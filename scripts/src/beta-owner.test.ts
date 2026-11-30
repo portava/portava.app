@@ -19,7 +19,7 @@ import { loadFlagPolicy, PROFILES_BOUNDARY_MARKER } from "./beta-config-core.js"
 import { REPO_ROOT } from "./beta-db-core.js";
 
 const KEY = "sb_publishable_test_beta_key";
-const BASE = "https://portava-beta.replit.app";
+const BASE = "https://rumazi-staging.onrender.com";
 const POLICY_FLAGS = Object.fromEntries(loadFlagPolicy().flags.map((e) => [e.flag, e.enabled]));
 
 interface World {

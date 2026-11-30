@@ -39,8 +39,8 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 export const CONFIRMATION = "CONFIGURE-BETA";
 export const FLAG_POLICY_PATH = resolve(__dir, "beta-flag-policy.json");
 
-/** The beta API's EXPECTED Replit origin (the fork is to be named portava-beta). Not a measured URL. */
-export const BETA_WEB_ORIGIN = "https://portava-beta.replit.app";
+/** The verified Render origin shared by the beta website, API and auth redirects. */
+export const BETA_WEB_ORIGIN = "https://rumazi-staging.onrender.com";
 /** The mobile app's URL scheme (travel-buddy-standalone/app.json `expo.scheme`). */
 export const APP_SCHEME = "travelbuddy";
 
