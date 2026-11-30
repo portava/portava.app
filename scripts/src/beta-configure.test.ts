@@ -431,6 +431,13 @@ describe("beta-configure — the right calls, in order", () => {
     assert.equal(api.auth.disable_signup, true);
   });
 
+  it("verifies already-configured Auth without an administrative write", async () => {
+    const api = stubApi({ auth: { ...BETA_AUTH_CONFIG } });
+    const { code } = await run(api);
+    assert.equal(code, 0);
+    assert.deepEqual(api.calls.filter((c) => c.path === "/config/auth").map((c) => c.method), ["GET", "GET"]);
+  });
+
   it("a database flag the policy does not name is forced OFF and the read-back expects it off", async () => {
     const api = stubApi({ flags: { disable_signups: false, invite_only_beta: false, rent_buddy_enabled: false, stories_enabled: false, hand_inserted_enabled: true } });
     const { code } = await run(api);
