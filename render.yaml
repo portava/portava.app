@@ -12,7 +12,9 @@ services:
       pnpm install --frozen-lockfile --prod=false &&
       pnpm --dir travel-buddy-standalone install --frozen-lockfile --prod=false &&
       bash scripts/build-production.sh
-    startCommand: pnpm --filter @workspace/api-server start
+    startCommand: >-
+      cd artifacts/api-server &&
+      exec node --max-old-space-size=256 --import ./dist/sentry-preload.mjs ./dist/index.mjs
     envVars:
       - key: NODE_VERSION
         value: 24.16.0
