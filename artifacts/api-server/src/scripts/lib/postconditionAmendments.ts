@@ -560,6 +560,31 @@ $reassert$;`,
       "EXECUTE checks of this block are still re-run.",
   },
   {
+    file: "3935_telegraph_member_window_sequence.sql",
+    blockLine: 262,
+    blockSha256: "4662d712b23962ee",
+    kind: "superseded",
+    drops: [{
+      lines: [273, 275],
+      failsWith: "telegraph_backfill_message_sequences is not the rebasing version",
+      supersededBy: "4005_telegraph_sequence_receipts.sql",
+    }],
+    reassertedBy: [],
+    reassert: `DO $reassert$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+     WHERE oid = 'public.telegraph_backfill_message_sequences(uuid)'::regprocedure
+       AND NOT prosecdef
+       AND encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = 'a26e80fa15c664a040c5c9068c1acc0d3730897c20426fa8a171e3947e7c61d2'
+  ) THEN
+    RAISE EXCEPTION 'RE-ASSERTION FAILED: expected the append-only sequence backfill installed by 4005.';
+  END IF;
+END
+$reassert$;`,
+    why: "4005 preserves issued sequence numbers and computes membership bounds from timestamps inline. Verify its exact function body and invoker mode. The other 3935 checks still run.",
+  },
+  {
     file: "3909_post_media_moderation_design_codified.sql",
     blockLine: 311,
     blockSha256: "077e76ecd98a828e",

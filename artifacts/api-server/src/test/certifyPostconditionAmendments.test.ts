@@ -27,6 +27,7 @@
  * Run: node --import tsx/esm --test src/test/certifyPostconditionAmendments.test.ts
  */
 import { describe, it } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -288,9 +289,18 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 37 blocks and 56 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 37);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 56);
+  it("anti-vacuity: the 38 blocks and 57 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 3935:262 superseded by 4005)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 38);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 57);
+  });
+
+  it("certifies the exact replacement backfill installed by 4005", () => {
+    const sql = sqlOf("4005_telegraph_sequence_receipts.sql");
+    const body = /CREATE OR REPLACE FUNCTION public\.telegraph_backfill_message_sequences\(p_thread_id uuid\)[\s\S]*? AS \$\$([\s\S]*?)\$\$;/.exec(sql)?.[1];
+    assert.ok(body);
+    const digest = createHash("sha256").update(body).digest("hex");
+    const amendment = POSTCONDITION_AMENDMENTS.find((a) => a.file === "3935_telegraph_member_window_sequence.sql");
+    assert.ok(amendment?.reassert?.includes(digest));
   });
 
   it("anti-vacuity for the count-pin rule (V-714 F4): it binds the 16 superseded kernel count statements (3826 superseded 2786's engine count)", () => {
