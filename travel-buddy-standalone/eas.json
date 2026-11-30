@@ -34,8 +34,8 @@
         "EXPO_PUBLIC_SENTRY_DSN": "none",
         "EXPO_PUBLIC_SUPABASE_URL": "https://emfpckykpzfturllshly.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC",
-        "EXPO_PUBLIC_API_BASE_URL": "https://portava-beta.replit.app",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://portava-beta.replit.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-staging.onrender.com",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-staging.onrender.com"
       },
       "ios": {
         "resourceClass": "m-medium"
@@ -50,8 +50,8 @@
         "EXPO_PUBLIC_SENTRY_DSN": "none",
         "EXPO_PUBLIC_SUPABASE_URL": "https://emfpckykpzfturllshly.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC",
-        "EXPO_PUBLIC_API_BASE_URL": "https://portava-beta.replit.app",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://portava-beta.replit.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-staging.onrender.com",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-staging.onrender.com"
       },
       "ios": {
         "resourceClass": "m-medium"

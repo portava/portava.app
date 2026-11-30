@@ -585,7 +585,7 @@ export async function provisionBeta(argv: readonly string[], d: ProvisionDeps): 
     d.log(`FAILED: portava-beta's Auth settings read back ${auth.status} disable_signup=${JSON.stringify(auth.body?.disable_signup)}; expected 200 and true.`);
     return 1;
   }
-  d.log("DONE: schema built, configuration applied, Supabase Auth refuses new users. Next: runbook steps 4-6 (fork, Secrets, deploy), then pnpm -C scripts beta:smoke --base https://portava-beta.replit.app");
+  d.log("DONE: schema built, configuration applied, Supabase Auth refuses new users. Next: verify the Render deployment using pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com");
   return 0;
 }
 
