@@ -13031,7 +13031,7 @@ withhold the venue for everything else, an unknown mode included.
     The venue reached the screen.
 - **Discovery "Live from events"** (`lib/eventPostsDiscovery.ts`). Its one
   caller is GET /discovery/feed, for a signed-in viewer only
-  (`artifacts/api-server/src/routes/discovery.ts:2689#? fetchEventPostsForDiscovery({`),
+  (`artifacts/api-server/src/routes/discovery.ts:2688#? fetchEventPostsForDiscovery({`),
   and the result is the envelope's `posts`. It is cached per (city, radius), not
   per viewer. Two paths:
   - Path A, a post the author linked to an event, used the post's own venue

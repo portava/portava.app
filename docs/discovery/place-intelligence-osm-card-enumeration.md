@@ -9,7 +9,7 @@
 
 **Method: enumerated from the code, not estimated.** Every "populated / absent"
 below was read out of the OSM→`DiscoveryPlace` mapping at
-`routes/discovery.ts:452-478` and the card at
+`routes/discovery.ts:460-486` and the card at
 `components/discovery/PlaceCard.tsx`. *Enumerate populations, do not estimate
 them* is a rail on this workstream; a guessed enumeration would be the wrong
 kind of input to a cost decision.

@@ -3744,7 +3744,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   the app called it. `travel-buddy-standalone/src/features/live/useSenseAutoCheck.ts:38#export function useSenseAutoCheck(`
   asks on sign-in, on return to the foreground (≥ 10 min apart) and when the resolved location moves to
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
-  (`travel-buddy-standalone/app/(tabs)/_layout.tsx:402#useGeofenceMonitor(); useSenseAutoCheck(`).
+  (`travel-buddy-standalone/app/(tabs)/_layout.tsx:394#useGeofenceMonitor(); useSenseAutoCheck(`).
 - `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:38#export function SenseNudgesPanel(` in the Sense section
   (`travel-buddy-standalone/app/compass-preferences.tsx:237#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens

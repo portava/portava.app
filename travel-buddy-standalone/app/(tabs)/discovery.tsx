@@ -164,6 +164,7 @@ function DiscoveryHubScreen() {
   const [destinationLng, setDestinationLng] = useState<number | null>(
     () => finiteOrNull(locationState.coords?.lng)
   );
+  const manualSelection = useRef(0);
   const [destinationZoom, setDestinationZoom] = useState<number>(11);
   // Debounced copies of destination — used by quota-limited API effects so that
   // rapid city changes (e.g. quickly scrolling the city picker) only trigger one
@@ -588,30 +589,39 @@ function DiscoveryHubScreen() {
   // picker scrolling, age to avoid 7 parallel requests per keystroke.
   // countsLoading gates tab dimming so no tab flickers "dimmed" before the full
   // batch resolves.
+  const countsSettled = destination === debouncedDestination && destinationLat === debouncedDestLat
+    && destinationLng === debouncedDestLng && (ageFilter !== 'custom' || (customAgeRange.min === debouncedAgeRange.min && customAgeRange.max === debouncedAgeRange.max));
   useEffect(() => {
     setCategoryCounts({});
-    if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
+    if (!countsSettled || !debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
     let cancelled = false;
-    getDiscoveryCategoryCounts(debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max).then((counts) => {
+    const filters = effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters;
+    getDiscoveryCategoryCounts(debouncedDestination, filters, contextMode, ageFilter, debouncedAgeRange.min,
+      debouncedAgeRange.max, debouncedDestLat, debouncedDestLng).then((counts) => {
       if (!cancelled) { setCategoryCounts(counts); setCountsLoading(false); }
     }).catch(() => {
       if (!cancelled) setCountsLoading(false);
     });
     return () => { cancelled = true; };
-  }, [debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange]);
+  }, [countsSettled, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, effectiveIntentMode,
+    contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max]);
 
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
   useEffect(() => {
     if (!isAuthed || locationState.place.city) return;
     let cancelled = false;
+    const selectionAtStart = manualSelection.current;
     listMyTrips().then((rows) => {
-      if (cancelled) return;
+      if (cancelled || selectionAtStart !== manualSelection.current) return;
       const list = Array.isArray(rows) ? rows : [];
       const active = list.find((r) => !tripWindowEnded(r) && ['planning', 'active', 'upcoming'].includes(r.status));
       if (active?.destinationCity && !locationState.place.city) {
         setDestination(active.destinationCity);
+        setDestinationLat(finiteOrNull(active.destinationLat));
+        setDestinationLng(finiteOrNull(active.destinationLng));
+        setDestinationZoom(11);
       }
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -696,6 +706,8 @@ function DiscoveryHubScreen() {
   };
 
   const handlePickDestination = useCallback((place: Place) => {
+    manualSelection.current += 1;
+    setDestinationZoom(11);
     setDestination(place.city ?? place.name);
     setDestinationLat(place.lat ?? null);
     setDestinationLng(place.lng ?? null);
@@ -707,7 +719,7 @@ function DiscoveryHubScreen() {
   //  - If a city is set but coords missing -> geocode the city (zoom 11).
   //  - If no city but a country is known -> geocode the country (country-level zoom 4).
   React.useEffect(() => {
-    if (destinationLat != null || destinationLng != null) return;
+    if (destinationLat != null && destinationLng != null) return;
     const key = process.env.EXPO_PUBLIC_MAPTILER_KEY;
     if (!key) return;
     const country = locationState.place.country ?? null;
@@ -731,13 +743,6 @@ function DiscoveryHubScreen() {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [destination, destinationLat, destinationLng, locationState.place.country]);
-
-  const handleSelectPlaceFromBar = useCallback((place: Place) => {
-    setDestination(place.city ?? place.name);
-    setDestinationLat(place.lat ?? null);
-    setDestinationLng(place.lng ?? null);
-    setManualCity(place).catch(() => {});
-  }, [setManualCity]);
 
   // ── Map vs list mode ─────────────────────────────────────────────────────
   const isMapMode = viewMode === 'map' || activeTab === 'for_you';
@@ -776,7 +781,7 @@ function DiscoveryHubScreen() {
         <Compass size={20} color={color.signal} />
         <Text style={styles.headerTitle} numberOfLines={1}>Discover</Text>
         <View style={{ flex: 1 }} />
-        <DestinationBar destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
+        <DestinationBar destination={destination} onSelectPlace={handlePickDestination} />
         {isAuthed && (
           <Pressable
             testID="submit-place-btn"
@@ -895,7 +900,7 @@ function DiscoveryHubScreen() {
             >
               {TABS.map((tab) => {
                 const active = tab.key === activeTab;
-                const count = categoryCounts[tab.key];
+                const count = countsSettled ? categoryCounts[tab.key] : undefined;
                 const isEmpty = !countsLoading && count !== undefined && count === 0;
                 const iconColor = active ? color.signal : (isEmpty ? color.faint : color.mute);
                 const countSuffix = !countsLoading && count !== undefined && count > 0 ? ` · ${count}` : '';

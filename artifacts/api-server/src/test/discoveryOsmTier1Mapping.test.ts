@@ -38,6 +38,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { discoveryOpenNow } from "../lib/discoveryOpeningHours.js";
 import { mapOsmElementToPlace } from "../routes/discovery.js";
 
 // Paris centre, so distances stay small and readable.
@@ -253,5 +254,32 @@ describe("Nothing that already worked was disturbed", () => {
     assert.equal(place.lat, 48.86);
     assert.equal(place.lng, 2.36);
     assert.ok(place.distanceKm != null && place.distanceKm > 0, "way centre still yields a distance");
+  });
+});
+
+describe("venue opening hours in Discovery", () => {
+  const at = (hours: string, iso: string) => discoveryOpenNow(hours, 40.71, -74.01, new Date(iso));
+
+  it("keeps 24-hour venues open independently of local time", () => {
+    assert.equal(discoveryOpenNow("24/7", null, null), true);
+  });
+
+  it("uses New York local time in summer and winter, including weekday ranges and the closing minute", () => {
+    assert.equal(at("Mo-Fr 09:00-10:00", "2026-07-08T13:00:00Z"), true);
+    assert.equal(at("Mo-Fr 09:00-10:00", "2026-07-08T14:00:00Z"), false);
+    assert.equal(at("Mo-Fr 09:00-10:00", "2026-12-02T14:00:00Z"), true);
+  });
+
+  it("carries an overnight period into the following day and handles split hours", () => {
+    assert.equal(at("Fr 22:00-02:00", "2026-07-11T05:00:00Z"), true);
+    assert.equal(at("Fr 22:00-02:00", "2026-07-11T06:00:00Z"), false);
+    assert.equal(at("Fr-Mo 09:00-12:00,14:00-18:00", "2026-07-11T17:00:00Z"), false);
+    assert.equal(at("Fr-Mo 09:00-12:00,14:00-18:00", "2026-07-11T18:00:00Z"), true);
+  });
+
+  it("keeps unsupported schedules and missing venue time zones unknown", () => {
+    assert.equal(at("Mo-Fr 09:00-18:00; PH off", "2026-07-08T14:00:00Z"), null);
+    assert.equal(at("sunrise-sunset", "2026-07-08T14:00:00Z"), null);
+    assert.equal(discoveryOpenNow("09:00-18:00", null, null), null);
   });
 });

@@ -14950,7 +14950,7 @@ catch, a stale entry, a lazy verdict, a reader without its try, a reader catch a
 ### 94.6 Found, not fixed (for the lead)
 
 - **`GET /discovery/feed` event posts are knowingly fail-OPEN on the block list**
-  (`artifacts/api-server/src/routes/discovery.ts:2642#const viewerBlocks = await fetchBlockedSet(sc, viewerId);`).
+  (`artifacts/api-server/src/routes/discovery.ts:2641#const viewerBlocks = await fetchBlockedSet(sc, viewerId);`).
   A returned error or a throw leaves `blockedIds` empty, and the event-post pipeline filters on exactly that set. This
   is symmetric, so it is not this lane's asymmetry. It is a documented posture already reported to the lead as a
   product decision (`docs/verification/privacy-authorization.md` §5, open item 3). The ledger records it as

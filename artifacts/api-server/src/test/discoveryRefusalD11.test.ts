@@ -42,7 +42,7 @@ import express from "express";
 import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import discoveryRouter, { _setTestDbPlacesOverride } from "../routes/discovery.js";
+import discoveryRouter, { _setTestDbPlacesOverride, _injectTestCacheEntry, _clearTestCacheEntry } from "../routes/discovery.js";
 import discoverySearchRouter from "../routes/discoverySearch.js";
 import {
   DISCOVERY_REFUSAL_CLASSES, discoveryRefusal, sendDiscoveryRefusal, logServeUnlessRefused,
@@ -361,6 +361,46 @@ describe("GET /discovery/feed", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("GET /discovery/counts", () => {
+  it("merges current database places into a warm badge count and preserves an unreadable category", async () => {
+    setClient();
+    const cached = { id: "node/73", name: "Cafe", category: "food", type: "cafe", description: null, distanceKm: 1,
+      lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null,
+      rating: null, isOpenNow: null, savedCount: 0 };
+    const key = "miami:food:10";
+    const path = "/api/discovery/counts?destination=Miami&lat=25.77&lng=-80.19";
+    _injectTestCacheEntry(key, [cached]);
+    try {
+      _setTestDbPlacesOverride(async (_dest, category) => category === "food" ? [cached, { ...cached, id: "db/74", name: "Bakery" }] : []);
+      assert.equal((await get(path)).body.counts.food, 2);
+      _setTestDbPlacesOverride(async (_dest, category) => {
+        if (category === "food") throw new Error("Database unavailable");
+        return [];
+      });
+      const result = (await get(path)).body;
+      assert.equal(result.counts.food, undefined);
+      assert.ok(result.refusal.failedSources.includes("food"));
+    } finally { _clearTestCacheEntry(key); }
+  });
+
+  it("counts a filtered category without serving cards or recording item impressions on warm and cold requests", async () => {
+    setClient({ rows: { feature_flags: [{ flag: "discovery_serve_log_enabled", enabled: true }] } });
+    const place = { id: "node/75", name: "Market", category: "food", type: "cafe", description: null, distanceKm: 1,
+      lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null,
+      rating: 4, isOpenNow: true, savedCount: 0 };
+    _setTestDbPlacesOverride(async () => [place, { ...place, id:"node/76", name:"Closed Cafe", isOpenNow:false }]);
+    const path = "/api/discovery?destination=Miami&category=food&lat=25.77&lng=-80.19&openNow=1&countOnly=1";
+    const key = "miami:food:10";
+    try {
+      for (const warm of [false, true]) {
+        if (warm) _injectTestCacheEntry(key, [place]);
+        const result = await get(path, true);
+        assert.equal(result.status, 200);
+        assert.equal(result.body.total, 1);
+        assert.deepEqual(result.body.places, []);
+        assertNoExposure("category badge request");
+      }
+    } finally { _clearTestCacheEntry(key); }
+  });
   it("refuses when EVERY category count failed, instead of answering `counts: {}`", async () => {
     setClient();
     _setTestDbPlacesOverride(async () => { throw new Error("discovery_places read exploded"); });

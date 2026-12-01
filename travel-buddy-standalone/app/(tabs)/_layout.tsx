@@ -20,7 +20,7 @@ import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
-import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
+import { getDiscoveryCategoryCountsBatch } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
 import { isTabPathActive } from '../../src/navigation/tabPath.ts';
@@ -355,10 +355,7 @@ export default function TabLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  // Prefetch Discovery data when the user is on an adjacent tab (Pulse or Trips).
-  // Warms the client-side in-memory cache so the Discovery tab paints instantly
-  // from cache when the user navigates there. Fires once per city change, after a
-  // 300 ms delay so it doesn't compete with the active tab's own data fetches.
+  // Warm the shared place sources on adjacent tabs without serving unseen recommendations.
   const prefetchCity = resolvedLocation.place.city ?? null;
   useEffect(() => {
     if (!prefetchCity) return;
@@ -367,11 +364,6 @@ export default function TabLayout() {
     const timer = setTimeout(() => {
       // Warm the batch counts endpoint (1 request covers all 7 category tabs)
       getDiscoveryCategoryCountsBatch(prefetchCity, 10).catch(() => {});
-      // Warm the For You OSM baseline (populates the client result cache)
-      getDiscoveryPlaces(
-        prefetchCity, 'for_you',
-        { radiusKm: 25, openNow: false, minRating: null },
-      ).catch(() => {});
     }, 300);
     return () => clearTimeout(timer);
   }, [pathname, prefetchCity]);

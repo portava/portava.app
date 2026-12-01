@@ -400,20 +400,21 @@ export function DiscoveryCategoryTab({
   mapBottomInset,
   onRefresh,
 }: DiscoveryCategoryTabProps) {
+  function readCachedPage() {
+    const { nearestUserLat, nearestUserLng } = resolveNearestFetchCoords(filters.sortBy, userLat, userLng);
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, {
+      ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat: nearestUserLat, userLng: nearestUserLng,
+    });
+  }
   // SWR: seed from in-memory client cache so second opens paint instantly.
-  const [places, setPlaces]         = useState<DiscoveryPlace[]>(() => {
-    if (!destination) return [];
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode)?.places ?? [];
-  });
-  const [loading, setLoading]       = useState<boolean>(() => {
-    if (!destination) return false;
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode) === null;
-  });
+  const [initialPage] = useState(() => destination ? readCachedPage() : null);
+  const [places, setPlaces] = useState<DiscoveryPlace[]>(initialPage?.places ?? []);
+  const [loading, setLoading] = useState(Boolean(destination && !initialPage));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
   const [page, setPage]             = useState(1);
-  const [total, setTotal]           = useState(0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(false);  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
-  const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
+  const [total, setTotal]           = useState(initialPage?.total ?? 0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(initialPage?.refusal?.coverage === 'partial');  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
+  const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(initialPage ? liveClaimsUnchecked(initialPage) : false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
@@ -438,20 +439,6 @@ export function DiscoveryCategoryTab({
   const userLngRef = useRef(userLng);
   userLatRef.current = userLat;
   userLngRef.current = userLng;
-
-  const applyClientFilters = (raw: DiscoveryPlace[]): DiscoveryPlace[] => {
-    let result = raw;
-    // Open Now filter: OSM has opening_hours occasionally — filter where present
-    if (filters.openNow) {
-      result = result.filter((p) => {
-        if (!p.openingHours) return true; // no data → include optimistically
-        return isLikelyOpen(p.openingHours);
-      });
-    }
-    // Min rating: OSM rarely carries ratings — no-op client-side for now
-    // (kept as a UI affordance; future backend pass can honour it)
-    return result;
-  };
 
   const showNudge = useCallback(() => {
     setLocationNudge(true);
@@ -547,21 +534,24 @@ export function DiscoveryCategoryTab({
       lastFetchedCoords.current = { lat: nearestUserLat, lng: nearestUserLng };
     }
 
-    const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
+    const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
     setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
     // Replace on page-1 (new query), append on subsequent pages (pagination).
-    setPlaces((prev) => nextPage === 1 ? filtered : [...prev, ...filtered]);
+    setPlaces((prev) => nextPage === 1 ? res.data.places : [...prev, ...res.data.places]);
     setPage(nextPage);
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, contextMode, intentMode, lat, lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // SWR: immediately hydrate with the cache for the active destination/category
     // so city or tab switches never show stale content from the previous query.
     const cachedResult = destination
-      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode)
+      ? readCachedPage()
       : null;
+    setTotal(cachedResult?.total ?? 0);
+    setPartial(cachedResult?.refusal?.coverage === 'partial');
+    setLiveUnchecked(cachedResult ? liveClaimsUnchecked(cachedResult) : false);
     if (cachedResult) {
-      setPlaces(cachedResult.places); setPartial(cachedResult.refusal?.coverage === 'partial');
+      setPlaces(cachedResult.places);
       setLoading(false);
     } else {
       setPlaces([]);
@@ -728,20 +718,6 @@ export function DiscoveryCategoryTab({
       )}
     </View>
   );
-}
-
-/** Crude heuristic: check if today's day abbreviation appears in opening hours */
-function isLikelyOpen(hours: string): boolean {
-  const now = new Date();
-  const dayAbbr = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][now.getDay()];
-  const hh = now.getHours() * 100 + now.getMinutes();
-  // Simple: if hours string mentions the day and seems to cover current hour
-  if (!hours.includes(dayAbbr ?? '')) return false;
-  const match = hours.match(/(\d{2}):(\d{2})-(\d{2}):(\d{2})/);
-  if (!match) return true; // can't parse, be optimistic
-  const open  = parseInt(match[1]!) * 100 + parseInt(match[2]!);
-  const close = parseInt(match[3]!) * 100 + parseInt(match[4]!);
-  return hh >= open && hh <= close;
 }
 
 const styles = StyleSheet.create({

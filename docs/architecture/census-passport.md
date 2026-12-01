@@ -114,7 +114,7 @@ than 98%. Three of them matter more than the rest:
    `PassportConsumerProjections` exists, is correct, and has six variants — but
    `buildConsumerProjection` has **three call sites** (Trips, Buddy, Event).
    Discovery, Compass, Telegraph and Safety still build their own identity
-   payloads from `profiles` (`routes/discovery.ts:1495,2514`;
+   payloads from `profiles` (`routes/discovery.ts:1480,2513`;
    `lib/inputAssistance/searchCandidates.ts:410,452,1561`), which is the precise duplication the
    module's own header says it exists to end, and **Map has no variant at all**.
    Four of §21's seven consumers, plus §35's closing rule, are

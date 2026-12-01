@@ -216,7 +216,7 @@ auth behaviour, and there is no route to wire it to.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
 mounted at `app/map/index.tsx:3201` - and it already searches, via `searchUnified()`
-(`src/services/discovery.ts:793`) against `GET /api/discovery/search`
+(`src/services/discovery.ts:819`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 
 1. The sheet's own spec (`MapSearchSheet.tsx:3-6`) lists nine searchable types.

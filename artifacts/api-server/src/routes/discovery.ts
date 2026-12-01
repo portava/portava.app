@@ -17,6 +17,7 @@
  * Graceful degradation: any network/parse error returns an empty list.
  */
 
+import { discoveryOpenNow } from "../lib/discoveryOpeningHours";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { provenanceStamp } from "../lib/placeProvenance.js";
@@ -224,7 +225,13 @@ function placeDisclaimerText(accuracyStatus: string | null | undefined): string 
   return null;
 }
 
+type DestinationPoint = { lat: number; lng: number };
+function sameDestinationPoint(a: DestinationPoint, b: DestinationPoint): boolean {
+  return a.lat === b.lat && a.lng === b.lng;
+}
+
 interface CacheEntry {
+  center?: DestinationPoint;
   places: DiscoveryPlace[];
   cachedAt: number;
 }
@@ -289,6 +296,7 @@ const _compassCandidateCache = new Map<string, {
   blockKey: string;
   /** `06` §5 — the model/feature shape this page was ranked under (DSV2-06). */
   rankVersion: string;
+  center: DestinationPoint;
   provenanceById: Map<string, DiscoveryRankProvenance>;
 }>();
 
@@ -606,29 +614,6 @@ function parseRating(tags: Record<string, string>): number | null {
   return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
 }
 
-/** Best-effort open-now check from an OSM opening_hours string. */
-function determineOpenNow(hours: string | null, lng: number | null): boolean | null {
-  if (!hours) return null;
-  // Evaluate open/closed in the VENUE's local time, not the server's. OSM has no
-  // timezone tag, so approximate the venue's UTC offset from its longitude (15°
-  // per hour). This is coarse — it ignores DST and political tz boundaries — but
-  // far better than the previous server-local computation, which was wrong by the
-  // whole server→venue offset (e.g. a Da Nang venue read against a UTC server was
-  // off by 7 hours). With no longitude we cannot place the venue in time, so
-  // return null (unknown) rather than assert a wrong open/closed.
-  if (lng == null) return null;
-  const offsetMs = Math.round(lng / 15) * 3_600_000;
-  const venueNow = new Date(Date.now() + offsetMs); // read via getUTC* for venue-local
-  const dayAbbr = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][venueNow.getUTCDay()];
-  if (dayAbbr && !hours.includes(dayAbbr)) return false;
-  const match = hours.match(/(\d{2}):(\d{2})-(\d{2}):(\d{2})/);
-  if (!match) return null; // present but unparseable — unknown
-  const hh    = venueNow.getUTCHours() * 100 + venueNow.getUTCMinutes();
-  const open  = parseInt(match[1]!) * 100 + parseInt(match[2]!);
-  const close = parseInt(match[3]!) * 100 + parseInt(match[4]!);
-  return hh >= open && hh <= close;
-}
-
 function buildAddress(tags: Record<string, string>): string | null {
   const parts: string[] = [];
   if (tags["addr:housenumber"] && tags["addr:street"]) {
@@ -775,7 +760,7 @@ export function mapOsmElementToPlace(
     phone:        tags.phone ?? tags["contact:phone"] ?? null,
     openingHours: tags.opening_hours ?? null,
     rating:       parseRating(tags),
-    isOpenNow:    determineOpenNow(tags.opening_hours ?? null, elLng),
+    isOpenNow:    discoveryOpenNow(tags.opening_hours ?? null, elLat, elLng),
   };
 }
 
@@ -1637,6 +1622,7 @@ router.get("/discovery", async (req, res) => {
   const category  = VALID_CATEGORIES.includes(req.query.category as string)
     ? (req.query.category as string)
     : "for_you";
+  const countOnly = req.query.countOnly === "1" && category !== "for_you";
   const radiusKm  = Math.max(1, Math.min(100, parseFloat(req.query.radiusKm as string) || defaultRadius));
   const { page, offset } = resolveDiscoveryPaging(req.query.page, req.query.cursor, PAGE_SIZE), exposure = newServeExposure(callerUserId);  // DC-22 — `page` keeps its exact old meaning; `cursor` is the second, additive vocabulary. Both resolve to ONE offset, so no serve path can disagree with another about which window it served.
   const radiusM   = Math.round(radiusKm * 1000);
@@ -1744,7 +1730,10 @@ router.get("/discovery", async (req, res) => {
   const engineMode = await resolveDiscoveryEngineMode(getServiceClient());
   /** Apply openNow / minRating / age filters to a set of places */
   function applyFilters(raw: DiscoveryPlace[]): DiscoveryPlace[] {
-    let list = raw;
+    const now = new Date();
+    let list = raw.map((place) => place.openingHours
+      ? { ...place, isOpenNow: discoveryOpenNow(place.openingHours, place.lat, place.lng, now) }
+      : place);
     if (openNow) {
       list = list.filter((p) => {
         if (p.isOpenNow === null) return true; // no data → optimistic include
@@ -1854,7 +1843,7 @@ router.get("/discovery", async (req, res) => {
         const pdeViewer = await loadPdeViewer(
           rankSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null,
         );
-        const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: true, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
+        const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: !countOnly, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
         // Same filters as the legacy path — comparing/serving a ranked full list
         // against a differently-filtered one would attribute to ranking what
         // filtering did.
@@ -1875,7 +1864,12 @@ router.get("/discovery", async (req, res) => {
       mode: parseIntentMode(req.query.intentMode),
     }); const liveFailA = await liveReadFailuresOf(liveRanked, servedFiltered);  // census-discovery §79 (A07): the rows whose live read this serve owed and could not make
     const dismA = await dismissGatedPlaces(callerUserId, liveRanked.places, dbFailedSources);  // "Not interested" — serve path 1 of 4.
-    const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; } const slice    = gateA.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
+    const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; }
+    if (countOnly) {
+      sendDiscoveryPlacesEnvelope(res, { total: gateA.places.length, places: [], destination, cached: true }, dismA.failedSources, offset, gateA.summary);
+      return;
+    }
+    const slice    = gateA.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
     const totalMs  = Date.now() - t0;
     req.log.info({ cacheLevel, destination, category, totalMs, pdeServed: pdeScoredById !== null }, "discovery: cache hit");
     // §7 New-to-Me annotation — additive, order-preserving, flag-gated, fail-safe.
@@ -1999,7 +1993,7 @@ router.get("/discovery", async (req, res) => {
   }
 
   // ── L1: in-process memory (fastest — zero network) ─────────────────────────
-  if (cached && isFresh(cached)) {
+  if (cached && isFresh(cached) && (!clientCoords || !cached.center || sameDestinationPoint(clientCoords, cached.center))) {
     await serveCachedPlaces(cached.places, "L1", cached.cachedAt);
     return;
   }
@@ -2011,9 +2005,12 @@ router.get("/discovery", async (req, res) => {
   //   goroutine re-fetches from Nominatim + Overpass and updates both caches.
   //   This eliminates cold-start blocking after a deploy or autoscale event.
   const dbCacheEntry = await readPlacesFromDb(key);
-  if (dbCacheEntry) {
+  const storedLat = dbCacheEntry?.entry.geocodeLat;
+  const storedLng = dbCacheEntry?.entry.geocodeLng;
+  const storedCenter = storedLat != null && storedLng != null ? { lat: storedLat, lng: storedLng } : undefined;
+  if (dbCacheEntry && (!clientCoords || (storedCenter && sameDestinationPoint(clientCoords, storedCenter)))) {
     // Populate L1 so the next in-process request skips the DB round-trip.
-    setCacheA(key, { places: dbCacheEntry.entry.places as DiscoveryPlace[], cachedAt: dbCacheEntry.entry.cachedAt });
+    if (storedCenter) setCacheA(key, { places: dbCacheEntry.entry.places as DiscoveryPlace[], cachedAt: dbCacheEntry.entry.cachedAt, center: storedCenter });
 
     if (!dbCacheEntry.isStale) {
       await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_fresh", dbCacheEntry.entry.cachedAt);
@@ -2024,14 +2021,13 @@ router.get("/discovery", async (req, res) => {
     // The background job does NOT block the response — only queryDbPlaces does.
     void (async () => {
       try {
-        // Always geocode by destination name (not clientCoords) so the background
-        // refresh stores a stable city coordinate with a display name in L2.
-        const freshCoords = await geocodeCached(destination!);
+        // Refresh the same destination area the cached OSM query actually covered.
+        const freshCoords = clientCoords ?? storedCenter ?? await geocodeCached(destination!);
         if (!freshCoords) return;
         const freshOsm = await queryOverpassDeduped(freshCoords.lat, freshCoords.lng, radiusM, category);
         const enriched  = freshOsm.length > 0 ? await enrichOsmSavedCounts(freshOsm) : freshOsm;
         if (enriched.length > 0) {
-          setCacheA(key, { places: enriched, cachedAt: Date.now() });
+          setCacheA(key, { places: enriched, cachedAt: Date.now(), center: freshCoords });
           void writePlacesToDb(key, destination!, category, radiusKm, enriched, freshCoords);
         }
       } catch { /* non-fatal background revalidation */ }
@@ -2090,7 +2086,7 @@ router.get("/discovery", async (req, res) => {
     // Only cache when we have results — avoids locking out a destination for
     // 2 hours if Overpass timed out or returned nothing transiently.
     if (enrichedOsm.length > 0) {
-      setCacheA(key, { places: enrichedOsm, cachedAt: Date.now() });
+      setCacheA(key, { places: enrichedOsm, cachedAt: Date.now(), center: coords });
       // L2 write (fire-and-forget) — persists across restarts for warm cold starts.
       void writePlacesToDb(key, destination!, category, radiusKm, enrichedOsm, coords);
     }
@@ -2116,7 +2112,7 @@ router.get("/discovery", async (req, res) => {
             // mismatch is a miss, so it falls through and re-ranks. The whole
             // rule — absence, freshness, authorization, version — is one pure
             // function so its precedence is testable (lib/discoveryCacheEligibility).
-            const cAcceptance = cacheBEntryUsable(cStored ?? null, {
+            const cAcceptance = cacheBEntryUsable(cStored && sameDestinationPoint(coords, cStored.center) ? cStored : null, {
               nowMs: Date.now(),
               blockKey: cBlockKey,
               rankVersion: CURRENT_RANK_VERSION,
@@ -2205,6 +2201,7 @@ router.get("/discovery", async (req, res) => {
             // Skip storage for nearest sort — position-dependent results must not be cached.
             if (!skipCache) {
               _compassCandidateCache.set(cCacheKey, {
+                center: coords,
                 places: compassRanked, at: Date.now(), blockKey: cBlockKey,
                 rankVersion: CURRENT_RANK_VERSION,
                 provenanceById: cProvenanceById,
@@ -2271,7 +2268,7 @@ router.get("/discovery", async (req, res) => {
       const rankSc   = getServiceClient();
       const rankCity = destination.split(",")[0]?.trim().toLowerCase() ?? null;
       const pdeViewer = await loadPdeViewer(rankSc, callerUserId, rankCity);
-      const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: true, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
+      const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: !countOnly, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
       ranked          = outcome.ranked;
       scoredByPlaceId = outcome.scoredById; coldServedStages = outcome.stages;
     } else {
@@ -2286,7 +2283,12 @@ router.get("/discovery", async (req, res) => {
       mode: parseIntentMode(req.query.intentMode),
     }); const liveFailD = await liveReadFailuresOf(coldLiveRanked, filtered);  // §79 (A07)
     const dismD = await dismissGatedPlaces(callerUserId, coldLiveRanked.places, dbFailedSources);  // "Not interested" — serve path 4 of 4.
-    const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; } const slice = gateD.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+    const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; }
+    if (countOnly) {
+      sendDiscoveryPlacesEnvelope(res, { total: gateD.places.length, places: [], destination, cached: false }, dismD.failedSources, offset, gateD.summary);
+      return;
+    }
+    const slice = gateD.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
     // Log impressions for exactly the items that were served — after filter + page slice.
     if (callerUserId && scoredByPlaceId.size > 0) {
       const servedScored = slice
@@ -2473,13 +2475,10 @@ router.get("/discovery/counts", async (req, res) => {
       COUNTABLE_CATS.map(async (cat) => {
         const k   = cacheKey(destination, cat, radiusKm);
         const hit = cache.get(k);
-        if (hit && isFresh(hit)) {
-          // Cache warm — zero network calls needed.
-          return { cat, total: hit.places.length };
-        }
-        // Cache cold — fetch Overpass + DB, then populate cache for subsequent requests.
+        // L1 contains only OSM rows. Read current database rows on both paths.
+        const warm = hit && isFresh(hit) && (!hit.center || sameDestinationPoint(coords, hit.center)) ? hit : null;
         const [osmPlaces, dbPlaces] = await Promise.all([
-          queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
+          warm ? Promise.resolve(warm.places) : queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
           // /discovery/counts resolves no caller, so there is no block
           // relationship to apply. A count can therefore include a row a
           // signed-in viewer would not be shown; this route returns totals,
@@ -2492,8 +2491,8 @@ router.get("/discovery/counts", async (req, res) => {
         // answer is unknown is exactly the corrupt accounting the ruling names.
         // Rejecting routes it into the failed-category set below.
         if (dbPlaces === null) throw new Error(`discovery_places unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
-        const enriched = osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
-        if (enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
+        const enriched = !warm && osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
+        if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now(), center: coords });
         return { cat, total: mergeAndDedup(enriched, dbPlaces).length };
       }),
     );
