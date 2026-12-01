@@ -1,3 +1,4 @@
+import { ListingTour } from '../../../src/features/rent-a-buddy/itinerary/ListingTour';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert,
@@ -101,7 +102,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
   const [expanded, setExpanded] = useState(false);
   return (
     <TravelCard style={{ marginBottom: space.md }}>
-      <Pressable onPress={() => setExpanded(e => !e)}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`Package details and landmark preview for ${pkg.title}`} onPress={() => setExpanded(e => !e)}>
         <View style={styles.pkgHeader}>
           <View style={{ flex: 1 }}>
             <Text style={styles.pkgTitle}>{pkg.title}</Text>
@@ -116,6 +117,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
           <Text style={[styles.pkgDesc, { marginTop: space.sm }]}>{pkg.description}</Text>
         ) : null}
       </Pressable>
+      {expanded && <ListingTour id={pkg.id} />}
       <Pressable style={styles.bookPkgBtn} onPress={onBook}>
         <Text style={styles.bookPkgBtnText}>Book This Package</Text>
       </Pressable>

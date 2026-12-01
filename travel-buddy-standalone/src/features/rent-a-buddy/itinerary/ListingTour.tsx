@@ -1,0 +1,37 @@
+import React, { useEffect, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { getBookedTour, getTourPreview } from '../../../services/rentABuddy';
+import { useSession } from '../../../context/SessionContext';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey';
+import { color, space } from '../../../theme/tokens';
+import { TourRoute } from './TourRoute';
+import type { PreviewStop, TourStop } from './types';
+
+type Props = { id: string; booked?: boolean };
+type Route = { stops: (PreviewStop | TourStop)[]; totalStops: number; city?: string | null };
+export function ListingTour(props: Props) {
+  const { userId } = useSession();
+  const scope = usePrivateSurfaceKey();
+  return userId ? <CurrentTour key={JSON.stringify([props.id, userId, scope, props.booked])} {...props} /> : null;
+}
+function CurrentTour({ id, booked = false }: Props) {
+  const [route, setRoute] = useState<Route | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    async function load() {
+      setFailed(false);
+      const result = booked ? await getBookedTour(id) : await getTourPreview(id);
+      if (stale) return;
+      if (!result.ok) { setFailed(result.error !== 'not_found' && result.error !== 'forbidden'); return; }
+      setRoute({ stops: result.data.stops, city: 'city' in result.data ? result.data.city : null, totalStops: 'totalStops' in result.data ? result.data.totalStops : result.data.stops.length });
+    }
+    void load();
+    return () => { stale = true; };
+  }, [id, booked, attempt]);
+  if (failed) return <View style={{ marginVertical: space.sm }}><Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)}>
+    <Text style={{ color: color.deep, paddingVertical: space.sm }}>Itinerary unavailable · Retry</Text>
+  </Pressable></View>;
+  return route ? <TourRoute stops={route.stops} totalStops={route.totalStops} booked={booked} city={route.city} /> : null;
+}

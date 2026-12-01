@@ -90,6 +90,7 @@ export interface BuddyPackage {
   priceUsd: number;
   maxGroup: number;
   isActive: boolean;
+  adminReviewStatus?: 'pending' | 'approved' | 'disabled';
   /** Included stops shown to travelers. */
   stops?: string[];
   /** Meetup instructions/rules shown after booking. */
@@ -1867,4 +1868,21 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
   out.sort((a, b) =>
     `${a.bookingDate} ${a.startTime ?? ''}`.localeCompare(`${b.bookingDate} ${b.startTime ?? ''}`));
   return { ok: true, data: out };
+}
+
+import type { TourItinerary, TourPreview } from '../features/rent-a-buddy/itinerary/types';
+
+export function getHostTour(packageId: string) {
+  return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`);
+}
+export function saveHostTour(packageId: string, tour: TourItinerary) {
+  return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`, {
+    method: 'PUT', body: JSON.stringify(tour),
+  });
+}
+export function getTourPreview(packageId: string) {
+  return apiFetch<TourPreview>(`/api/rent-a-buddy/packages/${encodeURIComponent(packageId)}/itinerary-preview`);
+}
+export function getBookedTour(bookingId: string) {
+  return apiFetch<TourItinerary>(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/itinerary`);
 }

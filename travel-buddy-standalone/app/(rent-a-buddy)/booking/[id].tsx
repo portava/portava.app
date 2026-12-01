@@ -1,3 +1,4 @@
+import { ListingTour } from '../../../src/features/rent-a-buddy/itinerary/ListingTour';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
@@ -535,6 +536,7 @@ export default function BookingDetail() {
         </View>
 
         {/* Meetup plan: map placeholder + route steps */}
+        {booking.packageId && <ListingTour id={booking.id} booked />}
         <MeetupBlock city={booking.city} />
 
         {/* Cash balance reminder */}

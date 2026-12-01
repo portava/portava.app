@@ -1,3 +1,4 @@
+import { ListingTour } from '../../src/features/rent-a-buddy/itinerary/ListingTour';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
@@ -400,6 +401,7 @@ export default function RentABuddyCheckout() {
         )}
 
         {/* Category */}
+        {!params.layoverSessionId && selectedPackage && <ListingTour id={selectedPackage.id} />}
         {!params.layoverSessionId && !selectedPackage && (
           <Section title="Type of experience">
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
