@@ -48,3 +48,17 @@ services:
         generateValue: true
       - key: PAYMENTS_ALLOW_LIVE
         value: "false"
+
+  - type: web
+    name: rumazi-tour-preview
+    runtime: static
+    branch: codex/render-free-staging
+    rootDir: public-tour
+    buildCommand: test -s index.html && test -s tour.css && test -s castillo.jpg && test -s bridge.jpg
+    staticPublishPath: .
+    domains:
+      - rumazi.com
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
