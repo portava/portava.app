@@ -1361,6 +1361,15 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     deepLink: '/rent-a-buddy/buddy/[id]',
   },
   {
+    key: 'rab-host-trips',
+    path: '(rent-a-buddy)/host-trips',
+    title: 'Host trips',
+    parent: 'rab-home',
+    icon: null,
+    requiresAuth: true,
+    featureFlag: 'rent_buddy_enabled',
+  },
+  {
     key: 'rab-booking',
     path: '(rent-a-buddy)/booking/[id]',
     title: 'Booking',
