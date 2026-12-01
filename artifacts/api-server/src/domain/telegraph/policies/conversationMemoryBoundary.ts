@@ -1069,7 +1069,7 @@ export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] 
   { file: "src/lib/batchSignMedia.ts", writers: ["_evictBatchSignEntry"], carries: "the reader only EVICTS a signed-URL cache entry by its URL (_cache.delete) when an image fails to load — it removes, it never stores." },
   { file: "src/lib/location/resolveCanonical.ts", writers: ["resolveCanonicalPlace"], carries: "cache / cacheOwner: place id → the canonical Place the server resolved, scoped to the signed-in account — places only." },
   { file: "src/services/compass.ts", writers: ["reportCompassViewed"], carries: "reportedViewedIds: the keys of Compass items whose 'viewed' outcome was already reported (so it is sent once) — ids only." },
-  { file: "src/services/discovery.ts", writers: ["getDiscoveryPlaces"], carries: "_CLIENT_CACHE: (destination, category, radius, page, intent) → the Discovery places page and its viewer scope — places, no conversation content." },
+  // The tab layout only prefetches category counts. That path no longer writes the Discovery places cache.
   // wave 5 correction: src/services/memoryResurfacingControls.ts un-reviewed — its readers were history readers only through the GET /memories/X false positive (REVIEWED_PREDICATE_READS, foot of file).
   { file: "src/services/savedPostsCache.ts", writers: ["setSaved"], carries: "_store: user id → post id → saved (boolean) — whether a post is bookmarked; no content." },
 ];
