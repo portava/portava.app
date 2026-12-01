@@ -4,11 +4,14 @@ import { HostTourEditor } from '../HostTourEditor';
 import { getHostTour, saveHostTour } from '../../../../services/rentABuddy';
 import type { TourStop } from '../types';
 
+// NOTE: Isolate API calls from the real Supabase client and its authentication refresh timer.
 jest.mock('../../../../services/rentABuddy', () => ({ getHostTour: jest.fn(), saveHostTour: jest.fn() }));
+// NOTE: Supply only the local test host without starting the real auth session.
 jest.mock('../../../../context/SessionContext', () => ({ useSession: () => ({ userId: 'host' }) }));
+// NOTE: Hold the viewer scope constant without mounting an authenticated session.
 jest.mock('../../../../hooks/usePrivateSurfaceKey', () => ({ usePrivateSurfaceKey: () => 'host:1' }));
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock('../../../wall/hooks/useReducedMotionSetting', () => ({ useReducedMotionSetting: () => true }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('../../../wall/hooks/useReducedMotionSetting', () => ({ ...jest.requireActual('../../../wall/hooks/useReducedMotionSetting'), useReducedMotionSetting: () => true }));
 
 it('reorders a saved route, previews exactly what a guest can see, and saves the full route with its revision', async () => {
   const market: TourStop = { landmark: 'Market', kind: 'market', teaser: 'Morning tasting', details: 'Meet at stall seven', preview: true };

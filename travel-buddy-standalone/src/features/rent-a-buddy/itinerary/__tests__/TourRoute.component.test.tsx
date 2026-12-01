@@ -5,7 +5,7 @@ import { render, fireEvent } from '@testing-library/react-native';
 import { TourRoute } from '../TourRoute';
 import type { TourStop } from '../types';
 
-jest.mock('../../../wall/hooks/useReducedMotionSetting', () => ({ useReducedMotionSetting: jest.fn(() => true) }));
+jest.mock('../../../wall/hooks/useReducedMotionSetting', () => ({ ...jest.requireActual('../../../wall/hooks/useReducedMotionSetting'), useReducedMotionSetting: jest.fn(() => true) }));
 const stops: TourStop[] = [
   { landmark: 'Old market', kind: 'market', teaser: 'Coffee roaster', preview: true, details: 'Entrance 7', minutes: 20 },
   { landmark: 'River lookout', kind: 'viewpoint', teaser: 'Sunset over the river', preview: true, details: 'Gate 3', minutes: 30 },
