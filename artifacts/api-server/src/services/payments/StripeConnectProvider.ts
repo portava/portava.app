@@ -5,11 +5,12 @@
  * payments in test mode until payment, identity, and tax readiness are
  * established").
  *
- * ── THIS ADAPTER HAS NEVER SPOKEN TO STRIPE ──────────────────────────────────
+ * ── SANDBOX CERTIFICATION IS PENDING ──────────────────────────────────
  * Every behaviour below is proven against a STUBBED transport
  * (test/helpers/stripeSimulator.ts) that asserts the method, path, form fields,
  * Idempotency-Key and Stripe-Account header of each request and answers in the
- * documented shapes. No request has been sent to api.stripe.com. It is
+ * documented shapes. Stripe’s temporary claimable sandbox key cannot create
+ * a connected account (POST /v1/accounts returns 403). The adapter is
  * registered `certified: false` (providerRegistry.ts), so no route can reach
  * it; certification needs a TEST secret key, the two webhook signing secrets
  * (platform endpoint, Connect endpoint) and a connected test account, and a

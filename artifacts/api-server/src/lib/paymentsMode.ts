@@ -11,7 +11,7 @@
  * ── THE RULE ────────────────────────────────────────────────────────────────
  * A provider key is classified by its documented PREFIX and nothing else:
  *
- *   Stripe   sk_test_ / rk_test_            -> test
+ *   Stripe   sk_test_ / rk_test_ / rkcs_test_ -> test
  *            sk_live_ / rk_live_            -> live
  *   Persona  persona_sandbox_               -> test
  *            persona_production_            -> live
@@ -57,7 +57,7 @@ export interface ProviderKeyDecision {
 }
 
 const PREFIXES: Record<KeyedProvider, { test: readonly string[]; live: readonly string[] }> = {
-  stripe: { test: ["sk_test_", "rk_test_"], live: ["sk_live_", "rk_live_"] },
+  stripe: { test: ["sk_test_", "rk_test_", "rkcs_test_"], live: ["sk_live_", "rk_live_"] },
   persona: { test: ["persona_sandbox_"], live: ["persona_production_"] },
   // Sumsub app tokens carry an environment prefix: `sbx:` for the sandbox app,
   // `prd:` for the production app (docs.sumsub.com, "App Tokens"). This mapping
@@ -281,7 +281,7 @@ export class MockWebhookRefusedError extends Error {
 // which variable holds the key and which process may run the fake.
 //
 //   PAYMENT_PROVIDER      none (default) | fake | <a registered adapter's name>
-//   STRIPE_SECRET_KEY     sk_test_/rk_test_ -> test · sk_live_/rk_live_ -> live ·
+//   STRIPE_SECRET_KEY     sk_test_/rk_test_/rkcs_test_ -> test · sk_live_/rk_live_ -> live ·
 //                         anything else -> unknown (always refused)
 //   PAYMENTS_ALLOW_LIVE   the exact string "true" lets a LIVE key or a
 //                         livemode event through. It never rescues an unknown key.
