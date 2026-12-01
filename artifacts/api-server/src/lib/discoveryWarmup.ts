@@ -3,7 +3,7 @@
  * caches on startup for the top 20 cities and repeat hourly.
  *
  * Strategy:
- *  • warmUpDiscoveryCache(port) — called once on startup; fires 20 × 4 = 80 HTTP
+ *  • warmUpDiscoveryCache(port) — called once on startup; makes up to 20 × 4 = 80 HTTP
  *    requests at 1.2-second intervals so Overpass/Nominatim aren't overwhelmed.
  *  • startDiscoveryCacheWarmer(port) — sets a recurring 1-hour timer that calls
  *    warmUpDiscoveryCache again, refreshing the L2 Postgres cache before entries
@@ -51,6 +51,14 @@ const REQUEST_TIMEOUT_MS  = 15_000;
 // How often to repeat the full warmup cycle (ms).
 const WARMUP_CYCLE_INTERVAL_MS = 60 * 60 * 1_000; // 1 hour
 
+function placeSourceAnswered(page: unknown): boolean {
+  if (!page || typeof page !== "object" || !("total" in page) || typeof page.total !== "number" || !Number.isSafeInteger(page.total) || page.total < 0) return false;
+  if (!("refusal" in page) || page.refusal == null) return true;
+  const refusal = page.refusal;
+  return typeof refusal === "object" && "coverage" in refusal && refusal.coverage === "partial" &&
+    "failedSources" in refusal && Array.isArray(refusal.failedSources) && !refusal.failedSources.includes("overpass");
+}
+
 // ── Core warm-up function ────────────────────────────────────────────────────
 
 /**
@@ -74,7 +82,8 @@ export async function warmUpDiscoveryCache(port: number): Promise<void> {
     "discovery warm-up: starting",
   );
 
-  let warmed = 0;
+  let answered = 0;
+  let consecutiveFailures = 0;
   let failed = 0;
 
   for (const { city, category } of pairs) {
@@ -83,23 +92,29 @@ export async function warmUpDiscoveryCache(port: number): Promise<void> {
 
     try {
       const url = `http://localhost:${port}/api/discovery?destination=${encodeURIComponent(city)}&category=${category}`;
-      const resp = await fetch(url, {
+      const requestUrl = category === "for_you" ? url : url + "&countOnly=1";
+      const resp = await fetch(requestUrl, {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { "x-warmup": "1" },
       });
-      if (resp.ok) {
-        warmed++;
-      } else {
-        failed++;
-        logger.warn({ city, category, status: resp.status }, "discovery warm-up: non-OK response");
+      if (!resp.ok) {
+        await resp.body?.cancel();
+        throw new Error(`Discovery returned HTTP ${resp.status}`);
       }
-    } catch (e) {
+      if (!placeSourceAnswered(await resp.json())) {
+        throw new Error("Discovery could not read the place source");
+      }
+      answered++;
+      consecutiveFailures = 0;
+    } catch (err) {
       failed++;
-      logger.warn({ city, category, err: e }, "discovery warm-up: request error");
+      consecutiveFailures++;
+      logger.warn({ city, category, err }, "discovery warm-up: request failed");
+      if (consecutiveFailures >= 3) break;
     }
   }
 
-  logger.info({ warmed, failed, total: pairs.length }, "discovery warm-up: complete");
+  logger.info({ answered, failed, skipped: pairs.length - answered - failed }, "discovery warm-up: complete");
 }
 
 // ── Hourly scheduler ─────────────────────────────────────────────────────────

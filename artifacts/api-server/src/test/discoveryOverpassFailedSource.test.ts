@@ -334,3 +334,26 @@ describe("§126 — the stale-L2 background revalidation does not write a trunca
     assert.ok(l2Writes().some((x) => JSON.stringify(x.payload).includes("OSM Taco")), "the background refresh wrote the fresh city");
   });
 });
+
+
+describe("background warm-up during an upstream outage", () => {
+  it("stops after three consecutive unusable responses, including refusals delivered over HTTP 200", async () => {
+    const { warmUpDiscoveryCache } = await import("../lib/discoveryWarmup.js");
+    const requests: URL[] = [];
+    const previous = globalThis.fetch;
+    globalThis.fetch = async input => {
+      requests.push(new URL(String(input)));
+      const missed = requests.length === 2
+        ? { coverage: "partial", failedSources: ["overpass"] }
+        : { coverage: "nothing", failedSources: ["discovery_places", "overpass"] };
+      return Response.json({ total: missed.coverage === "partial" ? 1 : 0, places: [], refusal: missed });
+    };
+    try {
+      await warmUpDiscoveryCache(3100);
+      assert.deepEqual(requests.map(u => u.searchParams.get("category")), ["food", "nightlife", "activities"]);
+      assert.ok(requests.every(u => u.searchParams.get("countOnly") === "1"));
+    } finally {
+      globalThis.fetch = previous;
+    }
+  });
+});
