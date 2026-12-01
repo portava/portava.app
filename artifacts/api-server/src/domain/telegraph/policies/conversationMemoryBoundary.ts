@@ -941,6 +941,7 @@ export const CLIENT_SHARED_STORE_RE =
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
+  { file: "src/services/mediaUrl.ts", carries: "The media hook subscribes to viewer changes and keeps media references and their signed or cached playback URLs in component state for that viewer. A viewer change clears the visible URLs. It receives no message body and sends no conversation content to memory." },
   { file: "src/hooks/usePrivateSurfaceKey.ts", carries: "The hook subscribes to account/session epoch changes and exposes a remount key. It carries owner identifiers and generation numbers so private screens discard stale state." },
   { file: "src/platform/input-assistance/hooks/useInputAssistance.ts", carries: "The hook subscribes to sharedPolicyStore for input-permission and performance policy. Its account/field request state stays local to the hook. The shared subscription carries policy settings, and it has no Memory writer." },
   /* wave 5 correction: StampAnimationContext un-reviewed — it was reached only through the GET /memories/X false positive (REVIEWED_PREDICATE_READS, foot of file) */ { file: "src/components/stamps/StampEarnedToast.tsx", carries: "showStampToast(stamp) and checkForNewStamps(delay) — a PassportStampNew from /stamps/me; no message content. A thread screen consumes it, nothing of the thread is handed in." },
@@ -955,7 +956,6 @@ export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; re
   { file: "src/hooks/useRecentPlaces.ts", carries: "a module-level useSyncExternalStore cache of Place[] from GET /api/me/recent-places (publishCache at useRecentPlaces.ts:44 is its only writer), plus loading, saveRecent(place, usedFor) which POSTs a Place, and reload — places only, no message content. It imports services/messagingOwnerRequest.ts only for the owner-scoped bearer token." },
   { file: "src/platform/input-assistance/hooks/useInputAccountEpoch.ts", carries: "useSyncExternalStore over services/discoveryViewerScope.ts: returns currentDiscoveryScope().epoch — a single number that changes on account switch; no content of any kind." },
 ];
-
 // ── Wave 5 (2026-10-17): T366's last stated hole — module-level state and device storage ──
 //
 // census-telegraph T366 (§67.2, its latest statement): "on the client, content

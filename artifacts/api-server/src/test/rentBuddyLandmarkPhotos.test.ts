@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import sharp from "sharp";
-import { createClient } from "@supabase/supabase-js";
 import { photoBucket, photoByteLimit, prepareLandmarkPhoto, ensurePrivatePhotoBucket } from "../lib/rentBuddyLandmarkPhotos.js";
 
 it("converts a metadata-bearing photo to a bounded JPEG and drops location metadata", async () => {
@@ -88,21 +87,19 @@ it("creates an absent private JPEG bucket and verifies concurrent creation or an
   let bucket: typeof settings | null = null;
   let competing = false;
   let posts = 0;
-  const storage = createClient("http://storage-fixture.local", "test-only", {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: async (input, init) => {
-      const req = new Request(input, init);
-      if (req.method === "POST") {
-        posts++;
-        assert.deepEqual(await req.json(), settings);
-        bucket = { ...settings };
-        if (competing) return Response.json({ statusCode: "409", message: "Bucket already exists" }, { status: 409 });
-        return Response.json({ name: photoBucket });
-      }
-      assert.equal(req.method, "GET");
-      return bucket ? Response.json(bucket) : Response.json({ statusCode: "404", message: "Bucket not found" }, { status: 404 });
-    } },
-  }).storage;
+  const storage: Parameters<typeof ensurePrivatePhotoBucket>[0] = {
+    async getBucket(id) {
+      assert.equal(id, photoBucket);
+      return bucket ? { data: bucket, error: null } : { data: null, error: { status: 404, message: "Bucket not found" } };
+    },
+    async createBucket(id, options) {
+      posts++;
+      assert.equal(id, photoBucket);
+      assert.deepEqual(options, { public: false, allowedMimeTypes: ["image/jpeg"], fileSizeLimit: photoByteLimit });
+      bucket = { ...settings };
+      return { error: competing ? { status: 409, message: "Bucket already exists" } : null };
+    },
+  };
   assert.equal(await ensurePrivatePhotoBucket(storage), true);
   assert.equal(await ensurePrivatePhotoBucket(storage), true);
   assert.equal(posts, 1);

@@ -10,7 +10,13 @@ export const photoByteLimit = 262144;
 export type PhotoReceipt = { id: string; owner_id: string; package_id: string };
 export const photoPath = (p: PhotoReceipt) => `${p.owner_id}/${p.package_id}/${p.id}.jpg`;
 
-type PhotoStorage = Pick<NonNullable<ReturnType<typeof getServiceClient>>["storage"], "getBucket" | "createBucket">;
+type BucketSettings = { id: string; public: boolean; file_size_limit?: number | null; allowed_mime_types?: string[] | null };
+type BucketError = { message: string; status?: string | number; statusCode?: string | number };
+
+interface PhotoStorage {
+  getBucket(id: string): Promise<{ data: BucketSettings | null; error: BucketError | null }>;
+  createBucket(id: string, options: { public: boolean; fileSizeLimit: number; allowedMimeTypes: string[] }): Promise<{ error: BucketError | null }>;
+}
 
 export async function ensurePrivatePhotoBucket(storage: PhotoStorage): Promise<boolean> {
   const read = await storage.getBucket(photoBucket);
