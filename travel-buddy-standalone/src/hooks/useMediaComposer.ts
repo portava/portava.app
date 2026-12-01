@@ -16,6 +16,7 @@
  *   // Render thumbnails
  *   <MediaAttachmentTray composer={composer} />
  */
+import { isVideoAsset, uploadMimeFor } from '../lib/media/normalizeUpload.core.ts';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -123,13 +124,11 @@ function assetToMediaItem(
   asset: ImagePicker.ImagePickerAsset,
   isCover: boolean,
 ): MediaItem {
-  const isVideo =
-    asset.type === 'video' ||
-    (asset.mimeType ?? '').startsWith('video/');
+  const isVideo = isVideoAsset(asset);
   return {
     id: makeId(),
     uri: asset.uri,
-    mimeType: asset.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg'),
+    mimeType: uploadMimeFor(asset),
     fileName: asset.fileName ?? null,
     fileSize: asset.fileSize ?? null,
     width: asset.width ?? null,
@@ -198,12 +197,12 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
     setItems((prev) => {
       if (prev.length >= policy.maxItems) return prev;
       // Validate
-      const isVideo = asset.type === 'video' || (asset.mimeType ?? '').startsWith('video/');
+      const isVideo = isVideoAsset(asset);
       const durationSec = asset.duration != null ? asset.duration / 1000 : null;
       const vResult = validateMedia(
         {
           uri: asset.uri,
-          mimeType: asset.mimeType,
+          mimeType: uploadMimeFor(asset),
           fileSize: asset.fileSize,
           type: isVideo ? 'video' : 'image',
           duration: durationSec,

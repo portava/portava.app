@@ -253,14 +253,15 @@ describe("beta-flag-policy.json — every flag the beta database will hold, deci
       // OFF until a redaction pass runs before the provider call (census-input-intelligence §42.37).
       ["reservation_import_enabled", "(5) D2-RES: no redaction before the provider call yet"],
     ]);
-    const expected = new Set<string>(SAFETY);
+    const mediaTestCapabilities = ["MEDIA_TAB_ENABLED", "MEDIA_FOLLOWING_ENABLED", "MEDIA_UPLOAD_VIDEO_ENABLED"];
+    const expected = new Set<string>([...SAFETY, ...mediaTestCapabilities]);
     for (const f of SEEDED_TRUE_NEWER_THAN_SNAPSHOT) { assert.ok(!(f in PRODUCTION_FLAGS), f); expected.add(f); }
     for (const [flag, value] of Object.entries(PRODUCTION_FLAGS)) {
       if (value === true && population.has(flag) && !EXCEPTIONS.has(flag)) expected.add(flag);
     }
     const on = policy.flags.filter((e) => e.enabled).map((e) => e.flag).sort();
     assert.deepEqual(on, [...expected].sort(), "the ON set changed: re-read the rationale and the lead's review before updating this rule");
-    assert.equal(on.length, 109, "pinned count (lead decision 2026-10-06; D2-RES 2026-10-09; owner directive 2026-10-24 for 3952): 6 safety controls + 100 production-TRUE flags + 3 newer seeded-TRUE flags (3513's crowd reports, 3952's two expiry sweeps)");
+    assert.equal(on.length, 112, "pinned count (lead decision 2026-10-06; D2-RES 2026-10-09; owner directive 2026-10-24 for 3952): 6 safety controls + 100 production-TRUE flags + 3 newer seeded-TRUE flags (3513's crowd reports, 3952's two expiry sweeps) + 3 invited media testing capabilities");
     for (const f of EXCEPTIONS.keys()) assert.equal(byFlag.get(f)?.enabled ?? false, false, `${f}: ${EXCEPTIONS.get(f)}`);
     assert.equal(byFlag.get("COMPASS_FALLBACK_MODE_ENABLED")?.enabled, false, "production reads FALSE");
   });

@@ -679,6 +679,33 @@ describe('MD320 — the device enforces the server envelope before a byte travel
     _setTestMediaNatives({ thumbnail: null });
   });
 
+  it('captures and releases a browser-recorded video without a seek index', async (t) => {
+    const video = {
+      duration: Infinity, videoWidth: 1280, videoHeight: 720,
+      onloadeddata: null as (() => void) | null,
+      set src(_uri: string) { queueMicrotask(() => this.onloadeddata?.()); },
+      removeAttribute: t.mock.fn(), load: t.mock.fn(),
+    };
+    const drawImage = t.mock.fn();
+    const canvas = {
+      width: 0, height: 0, getContext: () => ({ drawImage }),
+      toDataURL: () => 'data:image/jpeg;base64,poster',
+    };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+      createElement: (tag: string) => tag === 'video' ? video : canvas,
+    } });
+    try {
+      assert.equal(await extractVideoPoster('blob:camera-recording'), 'data:image/jpeg;base64,poster');
+      assert.deepEqual(drawImage.mock.calls[0].arguments, [video, 0, 0, 640, 360]);
+      assert.deepEqual(video.removeAttribute.mock.calls[0].arguments, ['src']);
+      assert.equal(video.load.mock.callCount(), 1);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'document', original);
+      else Reflect.deleteProperty(globalThis, 'document');
+    }
+  });
+
   it('DRIFT GUARD: the client envelope equals the server constants it mirrors', () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const server = join(here, '../../../../../artifacts/api-server/src/lib');

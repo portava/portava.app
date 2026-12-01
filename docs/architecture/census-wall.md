@@ -1753,7 +1753,7 @@ The first claim holds. The upload path stores three objects per image: the origi
   - `travel-buddy-standalone/src/features/wall/services/wallPrefetch.ts:257#const ref = pickWallImageRef(m, targetPx);`
   - `travel-buddy-standalone/src/features/wall/services/wallPrefetch.ts:254#for (const m of [drawnWallMediaOf(item)]) {`
   - `travel-buddy-standalone/src/features/wall/services/wallPrefetch.ts:329#return wallImageTargetPx(Dimensions.get('window'));`
-- **Same cache entry.** Both paths sign through `hydrateMediaUrls` with no transform, which goes through `batchSignUrls`' cache (`travel-buddy-standalone/src/services/mediaUrl.ts:90#Call batchSignUrls (handles chunking ≤50 per request + LRU cache).`). So a warmed ref and a drawn ref get the same signed URL and hit the same `expo-image` entry. No test here asserts that cache behaviour; this sentence rests on reading the code.
+- **Same cache entry.** Both paths sign through `hydrateMediaUrls` with no transform, which goes through `batchSignUrls`' cache (`travel-buddy-standalone/src/services/mediaUrl.ts:91#Call batchSignUrls (handles chunking ≤50 per request + LRU cache).`). So a warmed ref and a drawn ref get the same signed URL and hit the same `expo-image` entry. No test here asserts that cache behaviour; this sentence rests on reading the code.
 
 **Line-neutral.** Every edit in a file cited outside this section extends an existing line in place, and new helpers and imports sit at the file tails. That covers the Wall files and `lib/media/mediaProjection.ts`. The only citations repointed are this section's own. No citation elsewhere in `docs/` moved.
 

@@ -188,9 +188,13 @@ export async function prepareImageForUpload(asset: NormalizedAsset): Promise<Pre
  * video without a poster still posts (it shows the play placeholder, as every
  * video postcard did before this existed).
  */
-export async function extractVideoPoster(videoUri: string): Promise<string | null> {
+export async function extractVideoPoster(videoUri: string, nativeThumbnail?: ThumbnailFn): Promise<string | null> {
   try {
-    const run = await thumbnail();
+    if (typeof document !== 'undefined' && /^(blob:|data:video\/)/i.test(videoUri)) {
+      const { browserVideoPoster } = await import('./browserVideoPoster.ts');
+      return await browserVideoPoster(videoUri, POSTER_TIME_MS);
+    }
+    const run = nativeThumbnail ?? await thumbnail();
     const { uri } = await run(videoUri, { time: POSTER_TIME_MS, quality: 0.8 });
     return typeof uri === 'string' && uri.length > 0 ? uri : null;
   } catch {

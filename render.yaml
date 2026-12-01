@@ -38,6 +38,8 @@ services:
         value: https://emfpckykpzfturllshly.supabase.co
       - key: EXPO_PUBLIC_SUPABASE_ANON_KEY
         value: sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC
+      - key: SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED
+        value: "false"
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: SESSION_SECRET

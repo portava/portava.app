@@ -120,7 +120,10 @@ async function signUrl(
   transform?: { width?: number; quality?: number },
   ttlSeconds: number = SIGNED_TTL_SECONDS,
 ): Promise<string | null> {
-  const options = transform
+  // Existing production installations use the resizing service. Free beta uses the stored object.
+  const resizeSetting = process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED;
+  const resizeEnabled = resizeSetting === undefined ? process.env.PORTAVA_DEPLOYMENT_ENV !== "beta" : resizeSetting === "true";
+  const options = transform && resizeEnabled
     ? {
         transform: {
           ...(transform.width   !== undefined && { width:   transform.width   }),

@@ -26,6 +26,7 @@ import { uploadMediaResumable } from '../services/media.ts';
 import { uploadIdFor, abandonMessageMediaUpload } from '../services/media/messageMediaResumable.ts';
 import { deviceResumableTransport } from '../services/media/uploadHttp.ts';
 import type { PickedMedia } from '../services/media.ts';
+import { isVideoAsset, uploadMimeFor } from '../lib/media/normalizeUpload.core.ts';
 import { useMediaComposer } from './useMediaComposer.ts';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts';
 
@@ -130,13 +131,14 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       input.onchange = () => {
         const file = input.files?.[0];
         if (!file) { resolve(); return; }
-        const isVideo = file.type.startsWith('video/');
+        const picked = { uri: URL.createObjectURL(file), fileName: file.name, mimeType: file.type };
+        const isVideo = isVideoAsset(picked);
         const detectedType: 'image' | 'video' = isVideo ? 'video' : 'image';
-        const uri = URL.createObjectURL(file);
+
         // Synthesise a minimal ImagePickerAsset for onPickResult
         const synth: ImagePicker.ImagePickerAsset = {
-          uri,
-          mimeType: file.type,
+          uri: picked.uri,
+          mimeType: uploadMimeFor(picked),
           fileName: file.name,
           fileSize: file.size,
           type: detectedType,
