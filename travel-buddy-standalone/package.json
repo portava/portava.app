@@ -85,6 +85,7 @@
     "expo-web-browser": "~15.0.10",
     "livekit-client": "^2.20.1",
     "lucide-react-native": "^0.544.0",
+    "mediabunny": "1.66.5",
     "qrcode": "^1.5.4",
     "react": "19.1.0",
     "react-dom": "19.1.0",

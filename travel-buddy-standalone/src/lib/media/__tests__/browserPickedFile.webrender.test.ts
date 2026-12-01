@@ -1,0 +1,49 @@
+import { browserPickedFile } from '../browserPickedFile.web.ts';
+
+const mockDispose = jest.fn();
+const mockExecute = jest.fn(async () => {});
+let mockDiscardedTracks: object[] = [];
+jest.mock('mediabunny', () => ({
+  Input: class {
+    getVideoTracks() { return [{ getDisplayWidth: () => 320, getDisplayHeight: () => 180 }]; }
+    getAudioTracks() { return [{}]; }
+    computeDuration() { return 2; }
+    dispose() { mockDispose(); }
+  },
+  BlobSource: class {}, WEBM: {}, Output: class {}, Mp4OutputFormat: class {},
+  BufferTarget: class { buffer = new Uint8Array([1, 2]).buffer; },
+  Conversion: { init: async () => ({ isValid: true, discardedTracks: mockDiscardedTracks, execute: mockExecute }) },
+}));
+
+describe('browser picker prepares a single playable file for upload and retry', () => {
+  const original = URL.createObjectURL;
+  beforeEach(() => {
+    mockDiscardedTracks = [];
+    jest.clearAllMocks();
+    URL.createObjectURL = jest.fn(() => 'blob:picked');
+  });
+  afterEach(() => { URL.createObjectURL = original; });
+
+  it('keeps photos as selected files, including when the browser omits the MIME type', async () => {
+    const file = new File(['photo'], 'still.png');
+    const asset = await browserPickedFile(file);
+    expect(asset.file).toBe(file);
+    expect(asset.mimeType).toBe('image/png');
+    expect(asset.type).toBe('image');
+    expect(mockExecute).not.toHaveBeenCalled();
+  });
+  it('hands the picker a correctly named MP4 with dimensions and Expo duration', async () => {
+    const asset = await browserPickedFile(new File(['video'], 'clip.WEBM', { type: 'video/webm' }));
+    expect(asset).toMatchObject({ fileName: 'clip.mp4', mimeType: 'video/mp4', fileSize: 2, width: 320, height: 180, duration: 2000 });
+    expect((URL.createObjectURL as jest.Mock).mock.calls[0][0]).toBe(asset.file);
+    expect(mockExecute).toHaveBeenCalledTimes(1);
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+  });
+  it('reports a discarded audio track before a silent copy can be posted', async () => {
+    mockDiscardedTracks = [{ type: 'audio' }];
+    await expect(browserPickedFile(new File(['video'], 'clip.webm'))).rejects.toThrow('every track');
+    expect(mockExecute).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+  });
+});

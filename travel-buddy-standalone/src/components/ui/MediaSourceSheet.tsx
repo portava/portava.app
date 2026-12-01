@@ -30,6 +30,7 @@ import {
   Alert, Modal, View, Text, Pressable, StyleSheet,
   ActivityIndicator, Linking, Platform,
 } from 'react-native';
+import { browserPickedFile } from '../../lib/media/browserPickedFile';
 import * as ImagePicker from 'expo-image-picker';
 import { Camera, ImageIcon, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
@@ -88,40 +89,24 @@ export function MediaSourceSheet({
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.onchange = () => {
+    input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      const uri = URL.createObjectURL(file);
-      const isVideo = file.type.startsWith('video/');
-      // Synthesise a minimal ImagePickerAsset so callers get a uniform type
-      const synth: ImagePicker.ImagePickerAsset = {
-        uri,
-        mimeType: file.type,
-        fileName: file.name,
-        fileSize: file.size,
-        width: 0,
-        height: 0,
-        type: isVideo ? 'video' : 'image',
-        assetId: null,
-        base64: null,
-        exif: null,
-        duration: null,
-        pairedVideoAsset: undefined,
-      } as unknown as ImagePicker.ImagePickerAsset;
+      setBusy('library');
+      let synth: ImagePicker.ImagePickerAsset;
+      try {
+        synth = await browserPickedFile(file);
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'Could not prepare this file. Choose another file.');
+        return;
+      } finally {
+        setBusy(null);
+      }
+      const uri = synth.uri;
+      const isVideo = synth.type === 'video';
 
-      // Web: expo-av is unavailable so VideoStoryTrimSheet cannot render a
-      // preview. Instead, show a lightweight Alert warning the user that their
-      // video will be cropped to 9:16, giving them a chance to cancel and
-      // pick a better-framed file.
-      if (storyVideoTrim && isVideo) {
-        Alert.alert(
-          'Video will display in 9:16',
-          'Stories are shown in portrait 9:16 format. Your video will be cropped to fit — any content outside the centre frame may be cut off.',
-          [
-            { text: 'Choose different file', style: 'cancel', onPress: () => URL.revokeObjectURL(uri) },
-            { text: 'Post anyway', onPress: () => onResult(synth) },
-          ],
-        );
+      if (storyVideoTrim && isVideo && !window.confirm('Show this video as a portrait story? The edges may be cropped to fit 9:16.')) {
+        URL.revokeObjectURL(uri);
         return;
       }
 

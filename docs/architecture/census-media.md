@@ -11446,7 +11446,7 @@ showed.
   - TagPreviewSheet's report link was drawn at `opacity: 0.6`
     (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:410#opacity: 1, // was 0.6`).
   - MediaSourceSheet's denied rows were drawn at `opacity: 0.7`
-    (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:411#opacity: 1, // was 0.7`).
+    (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:396#opacity: 1, // was 0.7`).
   - Both are active controls: one reports a hashtag, one opens Settings. So
     WCAG 1.4.3's inactive-component exemption does not apply to them, and
     the opacity took their text to 1.8–3.0:1.

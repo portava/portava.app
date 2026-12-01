@@ -20,13 +20,13 @@
  * Returned `uploadResult` is set after a successful upload; reset on clear.
  */
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import { browserPickedFile } from '../lib/media/browserPickedFile';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform, Alert, Linking } from 'react-native';
 import { uploadMediaResumable } from '../services/media.ts';
 import { uploadIdFor, abandonMessageMediaUpload } from '../services/media/messageMediaResumable.ts';
 import { deviceResumableTransport } from '../services/media/uploadHttp.ts';
 import type { PickedMedia } from '../services/media.ts';
-import { isVideoAsset, uploadMimeFor } from '../lib/media/normalizeUpload.core.ts';
 import { useMediaComposer } from './useMediaComposer.ts';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts';
 
@@ -128,29 +128,16 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = accept;
-      input.onchange = () => {
+      input.oncancel = () => resolve();
+      input.onchange = async () => {
         const file = input.files?.[0];
         if (!file) { resolve(); return; }
-        const picked = { uri: URL.createObjectURL(file), fileName: file.name, mimeType: file.type };
-        const isVideo = isVideoAsset(picked);
-        const detectedType: 'image' | 'video' = isVideo ? 'video' : 'image';
-
-        // Synthesise a minimal ImagePickerAsset for onPickResult
-        const synth: ImagePicker.ImagePickerAsset = {
-          uri: picked.uri,
-          mimeType: uploadMimeFor(picked),
-          fileName: file.name,
-          fileSize: file.size,
-          type: detectedType,
-          width: 0,
-          height: 0,
-          assetId: null,
-          base64: null,
-          exif: null,
-          duration: null,
-          pairedVideoAsset: undefined,
-        } as unknown as ImagePicker.ImagePickerAsset;
-        mediaComposer.onPickResult(synth);
+        try {
+          mediaComposer.onPickResult(await browserPickedFile(file));
+        } catch (error) {
+          setUploadError(error instanceof Error ? error.message : 'Could not prepare this file.');
+          setState('failed');
+        }
         resolve();
       };
       input.click();
