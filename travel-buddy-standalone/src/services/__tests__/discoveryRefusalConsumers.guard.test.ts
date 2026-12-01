@@ -176,12 +176,12 @@ const CONSUMERS: Record<string, Consumer> = {
     partial: 'pins drawn under a "may be incomplete" banner; no places is the retryable error card, never the zero-results state',
     partialBranches: ['isPartialEmpty(res.data?.refusal, res.data?.places)', 'testID="map-places-partial"'],
   },
-  // Prefetch: the answers are DISCARDED (warmed into the service's own cache,
-  // which never holds a `coverage: "nothing"` body — discovery.refusal suite).
+  // Adjacent tabs warm the shared sources. The response is discarded and
+  // the layout never asks for results or renders badges.
   'app/(tabs)/_layout.tsx': {
-    uses: ['getDiscoveryCategoryCountsBatch', 'getDiscoveryPlaces'],
-    branches: ['getDiscoveryCategoryCountsBatch(prefetchCity, 10).catch(() => {});', ').catch(() => {});\n    }, 300);'],
-    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'DOES NOT CACHE a refused body' }],
+    uses: ['getDiscoveryCategoryCountsBatch'],
+    branches: ['getDiscoveryCategoryCountsBatch(prefetchCity, 10).catch(() => {});'],
+    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'reports a refused count set' }],
     partial: 'n/a — nothing rendered',
     partialBranches: [],
   },
