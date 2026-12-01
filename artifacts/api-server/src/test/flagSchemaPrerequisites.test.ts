@@ -247,6 +247,14 @@ describe("the script", () => {
   const run = (env: Record<string, string> = {}) =>
     spawnSync(process.execPath, ["--import", "tsx/esm", SCRIPT], { cwd: PKG_ROOT, encoding: "utf8", env: { ...process.env, ...env }, timeout: 120_000 });
 
+  it("can import the inventory without running the CLI or setting the process exit code", () => {
+    const result = spawnSync(process.execPath, ["--import", "tsx/esm", "-e",
+      'import("./src/scripts/checkFlagSchemaPrerequisites.ts").then(({ KNOWN }) => { if (!KNOWN) throw new Error("missing inventory"); })'],
+      { cwd: PKG_ROOT, encoding: "utf8", env: { ...process.env, FLAG_SCHEMA_SNAPSHOT: join(PKG_ROOT, "does-not-exist.json") } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+  });
+
   it("exits 0 on the committed snapshot, and reports every KNOWN entry it carries", () => {
     const r = run();
     assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -34,6 +34,7 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import tripsRouter from "../routes/trips.js";
+import hostTripsRouter from "../routes/rentBuddyHostTrips.js";
 import tripsExpansionRouter from "../routes/trips-expansion.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001"; // owner
@@ -83,10 +84,11 @@ function makeClient(state: State, fail: Set<FailKey>, users: Record<string, stri
     const eqCols: string[] = [];
     let op: "select" | "update" | "delete" | "insert" | "upsert" = "select";
     let payload: any = null;
+    let returnRows = false;
     const failed = (kind: string) => fail.has(`${table}:${kind}`) || eqCols.some((c) => fail.has(`${table}:${kind}@${c}`));
     const rows = () => (state[table] ?? []).filter((r) => filters.every((f) => f(r)));
     const b: any = {
-      select() { return b; },
+      select() { returnRows = op !== "select"; return b; },
       update(p: any) { op = "update"; payload = p; return b; },
       delete() { op = "delete"; return b; },
       insert(p: any) { op = "insert"; payload = p; return b; },
@@ -109,7 +111,7 @@ function makeClient(state: State, fail: Set<FailKey>, users: Record<string, stri
       async single() { return b.maybeSingle(); },
       then(onF: any, onR: any) {
         let out: any;
-        if (op === "update") { for (const r of rows()) Object.assign(r, payload); out = { data: null, error: null }; }
+        if (op === "update") { const updated = rows(); for (const r of updated) Object.assign(r, payload); out = { data: returnRows ? updated : null, error: null }; }
         else if (op === "delete") { state[table] = (state[table] ?? []).filter((r) => !filters.every((f) => f(r))); out = { data: null, error: null }; }
         else if (op === "insert" || op === "upsert") out = { data: null, error: null };
         else if (failed("list")) out = { data: null, error: { message: "boom", code: "08006" } };
@@ -131,13 +133,16 @@ function makeClient(state: State, fail: Set<FailKey>, users: Record<string, stri
   };
 }
 
-async function withServer(state: State, fail: Set<FailKey>, fn: (port: number) => Promise<void>) {
-  const client = makeClient(state, fail, { alice: ALICE, bob: BOB, carl: CARL });
+async function withServer(state: State, fail: Set<FailKey>, fn: (port: number) => Promise<void>,
+  rpc?: (name: string) => Promise<{data: unknown; error: null}>) {
+  const base = makeClient(state, fail, { alice: ALICE, bob: BOB, carl: CARL });
+  const client = { ...base, rpc: rpc ?? base.rpc };
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { error() {}, info() {}, warn() {} }; next(); });
+  app.use("/api", hostTripsRouter);
   app.use("/api", tripsExpansionRouter);
   app.use("/api", tripsRouter);
   app.use(globalErrorHandler as any);
@@ -292,6 +297,52 @@ describe("GET /trips/join-requests: the co-host's review queue (TRIP-F06)", () =
       const r = await call(port, "GET", `/api/trips/join-requests`, "alice");
       assert.equal(r.status, 503, JSON.stringify(r.body));
       assert.equal(r.body?.error, "degraded_unavailable");
+    });
+  });
+});
+
+describe("Rent-a-Buddy trip sharing on a database without migration 4025", () => {
+  const request = "d38ae8e4-3957-4ee9-be39-4dcadace022e";
+  const host = "10247a7a-57be-4471-a2b4-3b4ae742dd75";
+  for (const failedRead of ["rent_buddy_trip_shares:list", "trip_join_requests:list"]) {
+    it(`refuses the host request and its moderation before a write when ${failedRead} is unavailable`, async () => {
+      const s = baseState();
+      s.feature_flags = [{ flag: "rent_buddy_enabled", enabled: true }];
+      s.trip_join_requests = [{ id: request, rent_buddy_host_id: host, trip_id: TRIP, user_id: BOB, status: "pending" }];
+      const before = JSON.stringify(s);
+      await withServer(s, new Set([failedRead]), async port => {
+        const apply = await call(port,"POST",`/api/rent-a-buddy/hosts/${host}/trips/${TRIP}/join-request`,"bob");
+        assert.equal(apply.status,503); assert.equal(apply.body.message,"Host trip sharing is unavailable on this server.");
+        const approve = await call(port,"POST",`/api/trips/${TRIP}/join-requests/${request}/approve`,"alice");
+        assert.equal(approve.status,503); assert.equal(approve.body.message,"Host trip sharing is unavailable on this server.");
+        assert.equal(JSON.stringify(s),before);
+      });
+    });
+  }
+  it("returns a committed shared-trip request when the traveler is eligible and push is off", async () => {
+    const s = baseState();
+    s.feature_flags = [{ flag: "rent_buddy_enabled", enabled: true }, { flag: "push_notifications_enabled", enabled: false }];
+    s.rent_buddy_profiles = [{ id: host, user_id: ALICE, status: "active", admin_status: "active" }];
+    s.profiles = [{ id: ALICE, is_private: false, passport_visibility: "public", account_status: "active", expo_push_token: null }];
+    const calls: string[] = [];
+    await withServer(s, new Set(), async port => {
+      const result = await call(port,"POST",`/api/rent-a-buddy/hosts/${host}/trips/${TRIP}/join-request`,"bob");
+      assert.equal(result.status,200,JSON.stringify(result.body));
+      assert.deepEqual(result.body,{ status:"pending", requestId:request });
+      assert.deepEqual(calls,["request_rent_buddy_shared_trip"]);
+    }, async name => {
+      calls.push(name);
+      return { data: { status:"pending", requestId:request, created:true }, error:null };
+    });
+  });
+  it("leaves an ordinary approval available while 4025 is absent and Rent-a-Buddy and push are off", async () => {
+    const s = baseState();
+    s.feature_flags = [{ flag: "rent_buddy_enabled", enabled: false }, { flag: "push_notifications_enabled", enabled: false }];
+    s.trip_join_requests = [{ id: request, trip_id: TRIP, user_id: BOB, status: "pending" }];
+    await withServer(s, new Set(["rent_buddy_trip_shares:list","trip_join_requests:list"]), async port => {
+      const result = await call(port,"POST",`/api/trips/${TRIP}/join-requests/${request}/approve`,"alice");
+      assert.equal(result.status,200,JSON.stringify(result.body));
+      assert.equal(s.trip_join_requests[0].status,"approved");
     });
   });
 });

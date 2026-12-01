@@ -292,8 +292,13 @@ type Known = {
 export const KNOWN: Record<string, Known> = {
   rent_buddy_enabled: {
     classification: "guarded",
-    objects: ["rent_buddy_earnings_ledger.platform_fee_basis_points"],
-    note: "The November 9 snapshot records the marketplace enabled before 3601. The per-booking estimate resolves the fee schedule and probes both basis-point columns before any earnings entries or summary are written. Remove this entry when production provides 3601.",
+    objects: [
+      "rent_buddy_earnings_ledger.platform_fee_basis_points",
+      "rent_buddy_trip_shares", "rent_buddy_trip_shares.trip_id", "rent_buddy_trip_shares.owner_id",
+      "rent_buddy_trip_shares.buddy_id", "rent_buddy_trip_shares.share_mode", "rent_buddy_trip_shares.package_id",
+      "trip_join_requests.rent_buddy_host_id", "set_rent_buddy_trip_sharing()", "request_rent_buddy_shared_trip()", "approve_rent_buddy_shared_trip()",
+    ],
+    note: "The November 9 snapshot records the marketplace enabled before 3601. The per-booking estimate resolves the fee schedule and probes both basis-point columns before any earnings entries or summary are written. Host trip listing, requests and host-origin approvals independently probe the 4025 share table and request origin before any RPC. Remove the corresponding objects as production receives 3601 and 4025.",
   },
   // ── STRUCK OFF 2026-09-20: COMPASS_ENABLED ─────────────────────────────────
   //
@@ -821,4 +826,4 @@ function entriesAfterWatermark(
   return late;
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

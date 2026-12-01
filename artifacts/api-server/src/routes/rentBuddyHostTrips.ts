@@ -28,6 +28,21 @@ interface Trip {
 type Db = NonNullable<ReturnType<typeof getServiceClient>>;
 const unavailable = (res: Response) => sendError(res, "degraded_unavailable", "Host trip sharing is unavailable on this server.");
 
+/** Migration 4025 installs its procedures, share rows and request origin in one
+ * transaction. Probe the schema without reading a traveler's data or executing
+ * a write procedure. The individual RPC calls also fail closed on a missing function. */
+async function hostTripSchemaReady(db: Db, res: Response) {
+  try {
+    const [share, origin] = await Promise.all([
+      db.from("rent_buddy_trip_shares").select("trip_id,owner_id,buddy_id,share_mode,package_id").limit(0),
+      db.from("trip_join_requests").select("rent_buddy_host_id").limit(0),
+    ]);
+    if (share?.error === null && origin?.error === null) return true;
+  } catch { /* Connection and schema-cache failures cannot establish readiness. */ }
+  unavailable(res);
+  return false;
+}
+
 export function tripPeriod(t: Trip, now = new Date()) {
   const status = tripStatusAtRead(t, now);
   if (status === "completed") return "past";
@@ -50,13 +65,12 @@ async function context(req: Request, res: Response) {
   if (!auth) return null;
   const db = getServiceClient();
   if (!db) { unavailable(res); return null; }
-  if (!await requireRentBuddyEnabled(db, res)) return null;
   return { db, viewer: auth.user.id };
 }
 
-async function ownerHost(req: Request, res: Response) {
-  const ctx = await context(req, res);
-  if (!ctx) return null;
+type Session = NonNullable<Awaited<ReturnType<typeof context>>>;
+
+async function ownerHost(ctx: Session, res: Response) {
   const host = await ctx.db.from("rent_buddy_profiles").select("id").eq("user_id", ctx.viewer)
     .eq("status", "active").eq("admin_status", "active").maybeSingle();
   if (host.error) { unavailable(res); return null; }
@@ -64,9 +78,7 @@ async function ownerHost(req: Request, res: Response) {
   return { ...ctx, buddyId: host.data.id as string };
 }
 
-async function visibleHost(req: Request, res: Response) {
-  const ctx = await context(req, res);
-  if (!ctx) return null;
+async function visibleHost(ctx: Session, req: Request, res: Response) {
   const id = uuid.safeParse(req.params.buddyId);
   if (!id.success) { sendError(res, "not_found"); return null; }
   const host = await ctx.db.from("rent_buddy_profiles").select("user_id").eq("id", id.data)
@@ -96,7 +108,9 @@ async function publishedPackages(db: Db, buddyId: string, listings: { package_id
 const dashboard = "/rent-a-buddy/dashboard/trips";
 const listing = "/rent-a-buddy/hosts/:buddyId/trips";
 router.get(dashboard, asyncHandler(async (req: Request, res: Response) => {
-  const ctx = await ownerHost(req, res);
+  const session = await context(req, res);
+  if (!session || !await requireRentBuddyEnabled(session.db, res) || !await hostTripSchemaReady(session.db, res)) return;
+  const ctx = await ownerHost(session, res);
   if (!ctx) return;
   const cursor = uuid.optional().safeParse(req.query.cursor);
   if (!cursor.success) return sendError(res, "invalid_payload", "Invalid page cursor.");
@@ -118,7 +132,9 @@ router.get(dashboard, asyncHandler(async (req: Request, res: Response) => {
 }));
 
 router.put(dashboard + "/:tripId/sharing", asyncHandler(async (req: Request, res: Response) => {
-  const ctx = await ownerHost(req, res);
+  const session = await context(req, res);
+  if (!session || !await requireRentBuddyEnabled(session.db, res) || !await hostTripSchemaReady(session.db, res)) return;
+  const ctx = await ownerHost(session, res);
   if (!ctx) return;
   const tid = uuid.safeParse(req.params.tripId), parsed = sharing.safeParse(req.body);
   if (!tid.success || !parsed.success) return sendError(res, "invalid_payload", "Choose a valid sharing option.");
@@ -150,7 +166,9 @@ async function viewerStates(db: Db, viewer: string, ids: string[]) {
 }
 
 router.get(listing, asyncHandler(async (req: Request, res: Response) => {
-  const ctx = await visibleHost(req, res);
+  const session = await context(req, res);
+  if (!session || !await requireRentBuddyEnabled(session.db, res) || !await hostTripSchemaReady(session.db, res)) return;
+  const ctx = await visibleHost(session, req, res);
   if (!ctx) return;
   const cursor = uuid.optional().safeParse(req.query.cursor);
   if (!cursor.success) return sendError(res, "invalid_payload", "Invalid page cursor.");
@@ -187,8 +205,19 @@ router.get(listing, asyncHandler(async (req: Request, res: Response) => {
     ...(states.get(s.trip.id) ?? { requestStatus: null, requestId: null }) })), nextCursor: cards.length > PAGE ? page[PAGE - 1].trip.id : null });
 }));
 
+async function notifyHostOfRequest(req: Request, db: Db, owner: string, tripId: string) {
+  // Delivery is optional. Filing a request never depends on the push flag.
+  try {
+    const target = await db.from("profiles").select("expo_push_token").eq("id", owner).maybeSingle();
+    if (target.data?.expo_push_token) await sendTripPush(db, { userId: owner, tokens: [target.data.expo_push_token] },
+      { title: "New join request", body: "Someone requested to join your trip.", data: { type: "trip_join_request_received", tripId } });
+  } catch (err) { req.log?.warn({ err }, "Could not notify the host of a trip request"); }
+}
+
 router.post(listing + "/:tripId/join-request", asyncHandler(async (req: Request, res: Response) => {
-  const ctx = await visibleHost(req, res);
+  const session = await context(req, res);
+  if (!session || !await requireRentBuddyEnabled(session.db, res) || !await hostTripSchemaReady(session.db, res)) return;
+  const ctx = await visibleHost(session, req, res);
   if (!ctx) return;
   if (!ctx.maySeeUpcoming) return sendError(res, "not_found");
   const tid = uuid.safeParse(req.params.tripId), parsed = join.safeParse(req.body ?? {});
@@ -200,19 +229,14 @@ router.post(listing + "/:tripId/join-request", asyncHandler(async (req: Request,
   if (data?.status === "full") return sendError(res, "conflict", "This trip is full.");
   if (data?.status === "declined") return sendError(res, "conflict", "The host declined your earlier request.");
   if (!["pending", "member", "approved"].includes(data?.status)) return unavailable(res);
-  if (data.created === true) {
-    // Keep the application and the host's normal queue usable if push is offline.
-    try {
-      const target = await ctx.db.from("profiles").select("expo_push_token").eq("id", ctx.owner).maybeSingle();
-      if (target.data?.expo_push_token) await sendTripPush(ctx.db, { userId: ctx.owner, tokens: [target.data.expo_push_token] },
-        { title: "New join request", body: "Someone requested to join your trip.", data: { type: "trip_join_request_received", tripId: tid.data } });
-    } catch (err) { req.log?.warn({ err }, "Could not notify the host of a trip request"); }
-  }
+  if (data.created === true) await notifyHostOfRequest(req, ctx.db, ctx.owner, tid.data);
   res.json({ status: data.status, requestId: data.requestId ?? null });
 }));
 
 /** Called by the existing Trip moderator route after its actor, request and trust checks. */
 export async function approveSharedTripRequest(req: Request, res: Response, db: Db, actor: string, trip: string, request: string) {
+  // This exported entry is also reached through the ordinary Trips inbox.
+  if (!await requireRentBuddyEnabled(db, res) || !await hostTripSchemaReady(db, res)) return false;
   const envelope = readCommandEnvelope(req);
   if (!envelope.ok) { sendError(res, "invalid_payload", envelope.message); return false; }
   const { data, error } = await db.rpc("approve_rent_buddy_shared_trip", { p_actor: actor, p_trip: trip, p_request: request,
