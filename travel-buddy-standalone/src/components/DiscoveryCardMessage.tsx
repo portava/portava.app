@@ -308,13 +308,14 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-view"
-            onPress={() => router.push(
-              projection
-                ? (projection.deepLink as Href)
+            onPress={() => {
+              const destination = projection
+                ? projection.deepLink
                 : payload.sourceId
-                  ? (`/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}` as Href)
-                  : ('/(tabs)/discovery' as Href)
-            )}
+                  ? `/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}`
+                  : '/(tabs)/discovery';
+              router.push(destination as Href);
+            }}
           >
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
             <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>

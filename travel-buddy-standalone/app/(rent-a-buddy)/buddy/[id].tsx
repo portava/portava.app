@@ -399,6 +399,13 @@ export default function BuddyProfileScreen() {
           </View>
         </View>
 
+        <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
+          <TravelCard onPress={() => router.push({ pathname: '/(rent-a-buddy)/host-trips' as any, params: { buddyId: buddy.id } })}>
+            <Text style={styles.heading}>Trips with this host</Text>
+            <Text style={styles.pkgDesc}>Explore previous trips and see which upcoming trips you can ask to join.</Text>
+          </TravelCard>
+        </View>
+
         {/* Packages */}
         {data.packages.length > 0 && (
           <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
