@@ -412,6 +412,16 @@ function createRequestHandler(landingPageTemplate, appName, renderQrPng = render
   // Association files must resolve before any basePath/static handling — Apple
   // and Google fetch them at the domain root with no redirects allowed.
   if (req.method === "GET" || req.method === "HEAD") { if (pathname === "/landing-page.js") return serveLandingScript(req, res); if (pathname === "/qr-code.png") return serveQrCode(req, res, renderQrPng); // the landing page's own assets: helmet's CSP allows script-src 'self' only, so no inline script and no CDN QR library
+    if (process.env.PORTAVA_DEPLOYMENT_ENV === "beta" && pathname === "/buddy-dashboard/earnings") {
+      const expired = url.searchParams.get("onboarding") === "refresh";
+      const message = expired ? "Your Stripe link expired. Open Earnings and start payout setup again for a fresh link." : "Return to Earnings. Stripe may still need information before it can enable payouts.";
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      res.end(req.method === "HEAD" ? undefined : `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandbox payout setup</title><main><h1>Sandbox payout setup</h1><p>${message}</p>
+<p><a href="travelbuddy://buddy-dashboard/earnings">Open Earnings in the app</a></p></main></html>`);
+      return;
+    }
     const wellKnown = url.pathname; // deliberately pre-basePath
     if (wellKnown === "/.well-known/apple-app-site-association") {
       return serveAppleAppSiteAssociation(res);
