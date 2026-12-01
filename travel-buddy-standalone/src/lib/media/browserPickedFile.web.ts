@@ -1,6 +1,34 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
-import { VIDEO_MAX_DURATION_SECONDS, VIDEO_MAX_SIZE_BYTES } from '../../constants/mediaLimits.ts';
-import { isVideoAsset, uploadMimeFor } from './normalizeUpload.core.ts';
+import { IMAGE_MAX_SIZE_BYTES, VIDEO_MAX_DURATION_SECONDS, VIDEO_MAX_SIZE_BYTES } from '../../constants/mediaLimits.ts';
+import { IMAGE_MAX_EDGE_PX, IMAGE_QUALITY_STEPS, isVideoAsset, uploadMimeFor } from './normalizeUpload.core.ts';
+
+/** Decode the still locally so recipients can see iPhone photos on any supported browser. */
+async function browserHeicPhoto(file: File) {
+  if (file.size > IMAGE_MAX_SIZE_BYTES) throw new Error('Choose a photo under 10 MB.');
+  const { heicTo } = require('heic-to/csp') as typeof import('heic-to/csp');
+  const bitmap = await heicTo({ blob: file, type: 'bitmap' });
+  try {
+    const scale = Math.min(1, IMAGE_MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('This browser could not prepare the photo. Choose a JPEG or PNG.');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of IMAGE_QUALITY_STEPS) {
+      const jpeg = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (jpeg?.size && jpeg.size <= IMAGE_MAX_SIZE_BYTES) {
+        const name = file.name.replace(/\.(heic|heif)$/i, '') + '.jpg';
+        return { file: new File([jpeg], name, { type: 'image/jpeg' }), width: canvas.width, height: canvas.height };
+      }
+    }
+    throw new Error('Choose a smaller photo.');
+  } finally {
+    bitmap.close();
+  }
+}
 
 /** Prepare the selected file once so retries send identical bytes, including after a partial upload. */
 export async function browserPickedFile(file: File): Promise<ImagePickerAsset> {
@@ -10,7 +38,12 @@ export async function browserPickedFile(file: File): Promise<ImagePickerAsset> {
   let width = 0;
   let height = 0;
   let duration: number | null = null;
-  if (mimeType === 'video/webm') {
+  if (/^image\/hei[cf](?:-sequence)?$/i.test(mimeType)) {
+    const photo = await browserHeicPhoto(file);
+    ready = photo.file;
+    width = photo.width;
+    height = photo.height;
+  } else if (mimeType === 'video/webm') {
     if (file.size > VIDEO_MAX_SIZE_BYTES) throw new Error('Choose a video smaller than 50 MB.');
     // AVFoundation cannot play the WebM container. Keep conversion on the browser that picked it.
     const { Input, BlobSource, WEBM, Output, Mp4OutputFormat, BufferTarget, Conversion } = require('mediabunny') as typeof import('mediabunny');

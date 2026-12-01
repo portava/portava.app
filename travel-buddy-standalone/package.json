@@ -83,6 +83,7 @@
     "expo-task-manager": "~14.0.9",
     "expo-video-thumbnails": "~10.0.8",
     "expo-web-browser": "~15.0.10",
+    "heic-to": "1.6.7",
     "livekit-client": "^2.20.1",
     "lucide-react-native": "^0.544.0",
     "mediabunny": "1.66.5",

@@ -1,5 +1,8 @@
 import { browserPickedFile } from '../browserPickedFile.web.ts';
 
+const mockHeicTo = jest.fn();
+// NOTE: jsdom cannot decode a camera image. Supply the decoded bitmap at the codec boundary.
+jest.mock('heic-to/csp', () => ({ heicTo: (...args: unknown[]) => mockHeicTo(...args) }));
 const mockDispose = jest.fn();
 const mockExecute = jest.fn(async () => {});
 let mockDiscardedTracks: object[] = [];
@@ -25,6 +28,21 @@ describe('browser picker prepares a single playable file for upload and retry', 
   });
   afterEach(() => { URL.createObjectURL = original; });
 
+  it('resizes an iPhone still, sends JPEG bytes, and releases its bitmap', async () => {
+    const close = jest.fn();
+    mockHeicTo.mockResolvedValue({ width: 8000, height: 4000, close });
+    const canvas = document.createElement('canvas');
+    const context = { fillRect: jest.fn(), drawImage: jest.fn() };
+    Object.defineProperty(canvas, 'getContext', { value: () => context });
+    Object.defineProperty(canvas, 'toBlob', { value: (done: BlobCallback) => done(new Blob(['jpeg'], { type: 'image/jpeg' })) });
+    const create = jest.spyOn(document, 'createElement').mockReturnValueOnce(canvas);
+    try {
+      const asset = await browserPickedFile(new File(['heic'], 'Summer.HEIC'));
+      expect(asset).toMatchObject({ fileName: 'Summer.jpg', mimeType: 'image/jpeg', width: 4096, height: 2048, type: 'image' });
+      expect(asset.file?.type).toBe('image/jpeg');
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally { create.mockRestore(); }
+  });
   it('keeps photos as selected files, including when the browser omits the MIME type', async () => {
     const file = new File(['photo'], 'still.png');
     const asset = await browserPickedFile(file);
