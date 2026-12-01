@@ -275,6 +275,13 @@ async function apiFetch<T>(
   }
 }
 
+export function startSandboxPayoutOnboarding(country: string, settlementCurrency: string, stripeContactEmail: string) {
+  return apiFetch<{ onboardingUrl: string }>('/api/rent-a-buddy/me/payouts/onboarding', {
+    method: 'POST',
+    body: JSON.stringify({ country, settlementCurrency, stripeContactEmail }),
+  });
+}
+
 // ── Search ────────────────────────────────────────────────────────────────────
 
 export async function searchBuddies(params: BuddySearchParams): Promise<ApiResult<BuddySearchResult>> {

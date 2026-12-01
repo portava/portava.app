@@ -38,7 +38,7 @@ let base = "";
 /** Auth, profiles (role, account_status) and feature_flags — all the routes read through supabase. */
 function authClient() {
   return {
-    auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "invalid token" } }) },
+    auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token], email: token + "@example.test", email_confirmed_at: token === "t-buddy" ? "2026-11-30" : null } }, error: null } : { data: { user: null }, error: { message: "invalid token" } }) },
     from(table: string) {
       const f: Record<string, unknown> = {};
       const q: any = {
@@ -127,6 +127,26 @@ beforeEach(() => {
 });
 
 describe("the slice over HTTP, end to end against the fake provider", () => {
+  it("checks a Stripe email opt-in against the authenticated confirmed address and deployment", async () => {
+    const url = "/api/rent-a-buddy/me/payouts/onboarding";
+    const body = { country: "US", settlementCurrency: "USD", stripeContactEmail: "t-buddy@example.test" };
+    const oldEnv = process.env.PORTAVA_DEPLOYMENT_ENV;
+    try {
+      process.env.PORTAVA_DEPLOYMENT_ENV = "beta";
+      for (const [token, email] of [["t-traveler", "t-traveler@example.test"], ["t-buddy", "other@example.test"]]) {
+        assert.equal((await call("POST", url, token, { ...body, stripeContactEmail: email })).status, 400);
+      }
+      process.env.PORTAVA_DEPLOYMENT_ENV = "production";
+      assert.equal((await call("POST", url, "t-buddy", body)).status, 400);
+      assert.equal(store.recipients.size, 0);
+      process.env.PORTAVA_DEPLOYMENT_ENV = "beta";
+      assert.equal((await call("POST", url, "t-buddy", body)).status, 200);
+    } finally {
+      if (oldEnv === undefined) delete process.env.PORTAVA_DEPLOYMENT_ENV;
+      else process.env.PORTAVA_DEPLOYMENT_ENV = oldEnv;
+    }
+  });
+
   it("onboard -> quote -> checkout -> confirm -> signed webhooks over HTTP -> captured; then a refund", async () => {
     const ob = await call("POST", "/api/rent-a-buddy/me/payouts/onboarding", "t-buddy", { country: "us", settlementCurrency: "usd" });
     assert.equal(ob.status, 200, JSON.stringify(ob.body));

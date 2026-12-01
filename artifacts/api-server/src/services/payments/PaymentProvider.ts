@@ -764,6 +764,8 @@ export interface RefundSnapshot {
 export type RecipientEntityType = "individual" | "company";
 
 export interface CreateRecipientRequest {
+  /** Transient, verified email explicitly shared for Stripe sandbox onboarding. */
+  readonly stripeContactEmail?: string;
   readonly idempotencyKey: string;
   /** The recipient's profile id. Never sent to the provider as anything but opaque metadata. */
   readonly profileId: string;

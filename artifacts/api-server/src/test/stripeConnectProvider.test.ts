@@ -274,6 +274,41 @@ describe("SC4 — the Connect account configuration is required and has no defau
   }
 });
 
+describe("Stripe sandbox contact email", () => {
+  const request = { idempotencyKey: "stable-per-party", profileId: "party-1", country: "US", entityType: "individual" as const, settlementCurrency: "USD", returnUrl: "https://example.test", refreshUrl: "https://example.test" };
+  it("refuses a missing contact on beta and a shared email outside beta before contacting Stripe", async () => {
+    const beta = world(TEST_ENV({ PORTAVA_DEPLOYMENT_ENV: "beta" }));
+    assert.equal((await beta.provider.createRecipient(request)).status, "failed");
+    assert.equal(beta.sim.requests.length, 0);
+    const production = world(TEST_ENV({ PORTAVA_DEPLOYMENT_ENV: "production" }));
+    assert.equal((await production.provider.createRecipient({ ...request, stripeContactEmail: "buddy@example.test" })).status, "failed");
+    assert.equal(production.sim.requests.length, 0);
+  });
+
+  it("sends the consented email to Accounts v2, then reads the account state without email", async () => {
+    const paths: string[] = [];
+    const provider = createStripeConnectProvider({
+      env: TEST_ENV({ PORTAVA_DEPLOYMENT_ENV: "beta" }),
+      transport: async outgoing => {
+        paths.push(outgoing.path);
+        if (outgoing.method === "POST") {
+          assert.equal(outgoing.json?.contact_email, "buddy@example.test");
+          assert.deepEqual(outgoing.json?.metadata, { portava_ref: "party-1" });
+          assert.equal(outgoing.headers["Idempotency-Key"], request.idempotencyKey);
+          assert.equal(outgoing.headers["Content-Type"], "application/json");
+          return { status: 200, body: { id: "acct_test", livemode: false } };
+        }
+        assert.equal(outgoing.json, undefined);
+        return { status: 200, body: { id: "acct_test", country: "US", default_currency: "usd" } };
+      },
+    });
+    const result = await provider.createRecipient({ ...request, stripeContactEmail: "buddy@example.test" });
+    assert.deepEqual(paths, ["/v2/core/accounts", "/v1/accounts/acct_test"]);
+    assert.equal(result.status, "requires_action");
+    assert.ok(!JSON.stringify(result).includes("buddy@example.test"));
+  });
+});
+
 // ── SC5 ──────────────────────────────────────────────────────────────────────
 describe("SC5 — markets, models and events this adapter does not serve", () => {
   it("US, JP and TH are documented (stripe.com/global, 2026-10-05); PH and VN are not — Manila and Da Nang cannot be served by direct charges", () => {

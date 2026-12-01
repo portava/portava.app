@@ -126,12 +126,12 @@ const BOOKING_NOT_FOUND = Object.freeze({ error: "not_found", message: "Booking 
 export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSliceDeps = productionPaymentDeps): Router {
   const router = Router();
 
-  const userCtx = async (req: Request, res: Response): Promise<{ userId: string; deps: PaymentSliceDeps } | null> => {
+  const userCtx = async (req: Request, res: Response): Promise<{ userId: string; verifiedEmail?: string; deps: PaymentSliceDeps } | null> => {
     const auth = await requireUser(req, res);
     if (!auth) return null;
     const sc = getServiceClient() ?? auth.client;
     if (!(await requireRentBuddyEnabled(sc, res))) return null;
-    return { userId: auth.user.id, deps: makeDeps(sc) };
+    return { userId: auth.user.id, verifiedEmail: auth.user.email_confirmed_at ? auth.user.email : undefined, deps: makeDeps(sc) };
   };
 
   router.get("/rent-a-buddy/bookings/:bookingId/payment/quote", asyncHandler(async (req, res) => {
@@ -194,8 +194,15 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!ctx) return;
     const country = typeof req.body?.country === "string" ? req.body.country.toUpperCase() : "";
     const currency = typeof req.body?.settlementCurrency === "string" ? req.body.settlementCurrency.toUpperCase() : "";
-    const base = process.env["APP_RETURN_BASE_URL"] ?? "travelbuddy://rent-a-buddy/payouts";
+    const beta = process.env.PORTAVA_DEPLOYMENT_ENV === "beta";
+    const sharedEmail = req.body?.stripeContactEmail;
+    if (sharedEmail !== undefined && (!beta || typeof sharedEmail !== "string" || !ctx.verifiedEmail || sharedEmail !== ctx.verifiedEmail)) {
+      return sendError(res, "invalid_payload", "Choose your current verified email to continue with Stripe sandbox onboarding.");
+    }
+    const origin = process.env.EXPO_PUBLIC_WEB_ORIGIN;
+    const base = process.env["APP_RETURN_BASE_URL"] ?? (beta && origin ? new URL("/buddy-dashboard/earnings", origin).href : "travelbuddy://rent-a-buddy/payouts");
     send(res, await startRecipientOnboarding(ctx.deps, {
+      ...(sharedEmail !== undefined ? { stripeContactEmail: ctx.verifiedEmail } : {}),
       userId: ctx.userId, country, settlementCurrency: currency, returnUrl: `${base}?onboarding=done`, refreshUrl: `${base}?onboarding=refresh`,
     }));
   }));

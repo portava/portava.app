@@ -25,6 +25,7 @@ import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./de
 import type { RecipientRecord } from "./model.js";
 
 export interface StartOnboardingRequest {
+  readonly stripeContactEmail?: string;
   readonly userId: string;
   readonly country: string;
   readonly settlementCurrency: string;
@@ -60,6 +61,7 @@ export async function startRecipientOnboarding(deps: PaymentSliceDeps, req: Star
       // profile id: an id at the provider outlives an erasure here (OD-PAY-8).
       idempotencyKey: `rab-recipient:${partyId}:${deps.provider.id}`,
       profileId: partyId,
+      ...(deps.provider.id === "stripe" && req.stripeContactEmail ? { stripeContactEmail: req.stripeContactEmail } : {}),
       country: req.country,
       entityType: "individual",
       settlementCurrency: req.settlementCurrency,
@@ -92,7 +94,7 @@ export async function startRecipientOnboarding(deps: PaymentSliceDeps, req: Star
   }
 
   const link = await deps.provider.createRecipientOnboardingLink({
-    idempotencyKey: `rab-onboarding-link:${recipientRef}:${deps.now().toISOString().slice(0, 13)}`,
+    idempotencyKey: `rab-onboarding-link:${recipientRef}:${deps.newId()}`,
     recipientRef,
     returnUrl: req.returnUrl,
     refreshUrl: req.refreshUrl,

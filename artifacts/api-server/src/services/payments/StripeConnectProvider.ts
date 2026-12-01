@@ -6,15 +6,9 @@
  * established").
  *
  * ── SANDBOX CERTIFICATION IS PENDING ──────────────────────────────────
- * Every behaviour below is proven against a STUBBED transport
- * (test/helpers/stripeSimulator.ts) that asserts the method, path, form fields,
- * Idempotency-Key and Stripe-Account header of each request and answers in the
- * documented shapes. Stripe’s temporary claimable sandbox key cannot create
- * a connected account (POST /v1/accounts returns 403). The adapter is
- * registered `certified: false` (providerRegistry.ts), so no route can reach
- * it; certification needs a TEST secret key, the two webhook signing secrets
- * (platform endpoint, Connect endpoint) and a connected test account, and a
- * sandbox transcript produced with `{ certificationRun: true }`.
+ * Sandbox direct charges, capture, application-fee refunds and signed payment
+ * events have been exercised against Stripe. The registry still requires a
+ * complete certification run before enabling this adapter on hosted routes.
  *
  * ── WHAT IS SENT, AND WHERE IT WAS VERIFIED (provider docs, fetched 2026-10-05)
  *   direct charge     POST /v1/payment_intents with `Stripe-Account: <acct>` and
@@ -49,10 +43,10 @@
  *   * destination charges, transfers, payout HOLD (Stripe has none: Portava
  *     holds a payout by not requesting it — bookingPayments/payouts.ts),
  *     currency conversion. Each is reported false in `capabilities()`.
- *   * the Stripe API version is not pinned (`Stripe-Version`); pin it at
+ *   * the v1 Stripe API version is not pinned (`Stripe-Version`); pin it at
  *     certification.
  *
- * No npm dependency: `fetch` and form encoding only.
+ * No npm dependency: `fetch` with form or JSON encoding.
  */
 import {
   PAYMENT_CONNECT_WEBHOOK_SECRET_ENV,
@@ -188,6 +182,7 @@ export interface StripeRequest {
   readonly query: ReadonlyArray<readonly [string, string]>;
   /** Form-encoded body pairs (POST), in order. */
   readonly form: ReadonlyArray<readonly [string, string]>;
+  readonly json?: Record<string, unknown>;
   /** `Authorization`, `Idempotency-Key`, `Stripe-Account`, `Content-Type`. */
   readonly headers: Readonly<Record<string, string>>;
 }
@@ -205,7 +200,7 @@ export const fetchStripeTransport: StripeTransport = async (req) => {
   const res = await fetch(`${STRIPE_API_ORIGIN}${req.path}${qs}`, {
     method: req.method,
     headers: req.headers,
-    body: req.method === "POST" ? new URLSearchParams(req.form.map(([k, v]): [string, string] => [k, v])).toString() : undefined,
+    body: req.json ? JSON.stringify(req.json) : req.method === "POST" ? new URLSearchParams(req.form.map(([k, v]): [string, string] => [k, v])).toString() : undefined,
     signal: AbortSignal.timeout(20_000),
   });
   const text = await res.text();
@@ -309,17 +304,21 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const send = async (
     method: "GET" | "POST",
     path: string,
-    params: { form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
+    params: { json?: Obj; form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
   ): Promise<Call> => {
     const key = secretKey();
     if (typeof key !== "string") return { ok: false, refusal: key, status: 0, error: null };
     const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
     if (method === "POST") headers["Content-Type"] = "application/x-www-form-urlencoded";
+    if (params.json) {
+      headers["Content-Type"] = "application/json";
+      headers["Stripe-Version"] = "2026-11-18.endive";
+    }
     if (params.idempotencyKey) headers["Idempotency-Key"] = params.idempotencyKey;
     if (params.account) headers["Stripe-Account"] = params.account;
     let res: StripeResponse;
     try {
-      res = await transport({ method, path, query: params.query ?? [], form: params.form ?? [], headers });
+      res = await transport({ method, path, query: params.query ?? [], form: params.form ?? [], json: params.json, headers });
     } catch {
       return { ok: false, refusal: paymentUnavailable(id, "provider_unreachable", "Stripe could not be reached", true), status: 0, error: null };
     }
@@ -664,19 +663,44 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (!cur) return paymentUnavailable(id, "unsupported_market", `recipients in ${req.country} are not served by this adapter (stripe.com/global)`);
       if (cur !== req.settlementCurrency) return paymentUnavailable(id, "unsupported_currency", `a recipient in ${req.country} is settled in ${cur} by this adapter`);
       const c = STRIPE_CONNECT_ACCOUNT_CONFIGURATIONS[config];
-      const form: Array<[string, string]> = [
-        ["country", req.country],
-        ["default_currency", req.settlementCurrency.toLowerCase()],
-        ["business_type", req.entityType],
-        ["controller[fees][payer]", c.feesPayer],
-        ["controller[losses][payments]", c.lossesPayments],
-        ["controller[stripe_dashboard][type]", c.dashboard],
-        ["capabilities[card_payments][requested]", "true"],
-        ["capabilities[transfers][requested]", "true"],
-        // The platform's opaque reference for the recipient (a payment PARTY id on this platform): no name, no email.
-        [`metadata[${META.recipient}]`, req.profileId],
-      ];
-      const r = await send("POST", "/v1/accounts", { form, idempotencyKey: req.idempotencyKey });
+      let r: Call;
+      if (env.PORTAVA_DEPLOYMENT_ENV === "beta") {
+        if (!req.stripeContactEmail) return paymentFailed(id, "invalid_request", "Choose whether to share your verified email with Stripe.");
+        const json = {
+          contact_email: req.stripeContactEmail,
+          dashboard: c.dashboard,
+          identity: { country: req.country, entity_type: req.entityType },
+          defaults: {
+            currency: req.settlementCurrency.toLowerCase(),
+            responsibilities: { fees_collector: c.feesPayer === "account" ? "stripe" : "application", losses_collector: c.lossesPayments },
+          },
+          configuration: {
+            merchant: { capabilities: { card_payments: { requested: true } } },
+            recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+          },
+          metadata: { [META.recipient]: req.profileId },
+        };
+        const account = await send("POST", "/v2/core/accounts", { json, idempotencyKey: req.idempotencyKey });
+        if (!account.ok) return account.refusal;
+        const accountId = str(account.body.id);
+        if (!accountId || account.body.livemode !== false) return malformed("sandbox account");
+        r = await send("GET", `/v1/accounts/${encodeURIComponent(accountId)}`);
+      } else {
+        if (req.stripeContactEmail !== undefined) return paymentFailed(id, "invalid_request", "Email sharing is available on beta only.");
+        const form: Array<[string, string]> = [
+          ["country", req.country],
+          ["default_currency", req.settlementCurrency.toLowerCase()],
+          ["business_type", req.entityType],
+          ["controller[fees][payer]", c.feesPayer],
+          ["controller[losses][payments]", c.lossesPayments],
+          ["controller[stripe_dashboard][type]", c.dashboard],
+          ["capabilities[card_payments][requested]", "true"],
+          ["capabilities[transfers][requested]", "true"],
+          // The platform's opaque reference for the recipient (a payment PARTY id on this platform): no name, no email.
+          [`metadata[${META.recipient}]`, req.profileId],
+        ];
+        r = await send("POST", "/v1/accounts", { form, idempotencyKey: req.idempotencyKey });
+      }
       if (!r.ok) return r.refusal;
       const snap = recipientSnapshot(r.body, nowIso());
       if (!snap) return malformed("account");
