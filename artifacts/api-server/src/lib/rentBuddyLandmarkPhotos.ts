@@ -45,26 +45,52 @@ export async function prepareLandmarkPhoto(input: Buffer): Promise<Buffer> {
 }
 
 export async function sweepExpiredTourPhotos(db = getServiceClient(boundedServiceFetch())) {
-  if (!db) return;
+  if (!db) throw new Error("Landmark photo storage is unavailable");
   const cutoff = new Date().toISOString();
   const { data, error } = await db.from(photoTable).select("id").lte("expires_at", cutoff).order("expires_at").limit(100);
-  if (error) { if (error.code === "PGRST205" || error.code === "42P01") return; throw error; }
-  if (!data?.length) return;
+  if (error) { if (error.code === "PGRST205" || error.code === "42P01") return { status: "schema_pending" as const, removed: 0 }; throw error; }
+  if (!data?.length) return { status: "ready" as const, removed: 0 };
   // Recheck expiry under row lock. Retries include previous claims if Storage was unavailable.
   const claim = await db.from(photoTable).update({ removing: true }).in("id", data.map(r => r.id))
     .lte("expires_at", cutoff).select("id,owner_id,package_id");
   if (claim.error) throw claim.error;
-  if (!claim.data?.length) return;
+  if (!claim.data?.length) return { status: "ready" as const, removed: 0 };
   const removed = await db.storage.from(photoBucket).remove(claim.data.map(photoPath));
   if (removed.error) throw removed.error;
   const receipts = await db.from(photoTable).delete().in("id", claim.data.map(r => r.id)).eq("removing", true);
   if (receipts.error) throw receipts.error;
+  return { status: "ready" as const, removed: claim.data.length };
 }
 
+const cleanup = {
+  lastAttemptAt: null as string | null, lastSuccessAt: null as string | null,
+  consecutiveFailures: 0, schemaPending: false, removed: 0,
+};
+export const getTourPhotoCleanupStatus = () => ({ ...cleanup });
+
+export async function runTourPhotoCleanupTick(db = getServiceClient(boundedServiceFetch())) {
+  cleanup.lastAttemptAt = new Date().toISOString();
+  try {
+    const result = await sweepExpiredTourPhotos(db);
+    cleanup.schemaPending = result.status === "schema_pending";
+    cleanup.consecutiveFailures = 0;
+    cleanup.removed = result.removed;
+    if (!cleanup.schemaPending) cleanup.lastSuccessAt = new Date().toISOString();
+  } catch (err) {
+    cleanup.schemaPending = false; cleanup.consecutiveFailures++;
+    logger.warn({ err }, "Landmark photo cleanup failed");
+  }
+  return getTourPhotoCleanupStatus();
+}
+
+let timer: ReturnType<typeof setTimeout> | null = null;
 export function startTourPhotoCleanup() {
+  if (timer) return;
   const tick = async () => {
-    try { await sweepExpiredTourPhotos(); } catch (err) { logger.warn({ err }, "Landmark photo cleanup failed"); }
-    setTimeout(tick, 60 * 60_000).unref();
+    await runTourPhotoCleanupTick();
+    timer = setTimeout(tick, 60 * 60_000);
+    timer.unref();
   };
-  setTimeout(tick, 120_000).unref();
+  timer = setTimeout(tick, 120_000);
+  timer.unref();
 }

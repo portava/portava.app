@@ -14,6 +14,7 @@ import { requireRentBuddyEnabled } from "./rentABuddy.js";
 const router = Router();
 const id = z.string().uuid();
 const table = "rent_buddy_package_itineraries";
+const PROBE_ID = "00000000-0000-0000-0000-000000000000";
 const DB_FAILURE = "Could not load this itinerary. Please try again.";
 
 async function context(req: Request, res: Response) {
@@ -23,7 +24,17 @@ async function context(req: Request, res: Response) {
   if (!db) { sendError(res, "degraded_unavailable", DB_FAILURE); return null; }
   if (!await requireRentBuddyEnabled(db, res)) return null;
   res.set("Cache-Control", "private, no-store");
-  return { db, userId: auth.user.id };
+  // Beta can have the Rent-a-Buddy flag before either itinerary migration.
+  // Probe without loading a user's data, before any route writes or touches Storage.
+  try {
+    const [tour, photos] = await Promise.all([
+      db.from(table).select("package_id,revision,stops").eq("package_id", PROBE_ID).maybeSingle(),
+      db.from(photoTable).select("id,owner_id,package_id,ready,removing,expires_at").eq("id", PROBE_ID).maybeSingle(),
+    ]);
+    if (tour?.error === null && photos?.error === null) return { db, userId: auth.user.id };
+  } catch { /* A transport failure cannot establish readiness. */ }
+  sendError(res, "degraded_unavailable", "Tour itineraries are unavailable on this server.");
+  return null;
 }
 
 async function packageContext(req: Request, res: Response, owner: boolean) {

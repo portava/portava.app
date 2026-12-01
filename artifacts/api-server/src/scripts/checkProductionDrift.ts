@@ -132,6 +132,8 @@ interface Gap {
  * legacy-root renames.
  */
 export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
+  rent_buddy_package_itineraries: { classification: "unapplied", note: "4023 targets the Rent-a-Buddy beta rollout. The production catalog does not record this table. Itinerary routes verify the schema on the connected database before use." },
+  rent_buddy_landmark_photos: { classification: "unapplied", note: "4024 targets beta. The production catalog does not record the photo receipt table. Uploads require it and cleanup stays idle if it is absent." },
   // ── STRUCK OFF 2026-09-17: the twenty-six this ratchet was largest for ─────
   // Twenty-one Trips tables (2760-2794) and five that were not Trips at all —
   // map_telemetry_events, map_telemetry_drops (2202/2222), media_intent_signals

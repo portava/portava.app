@@ -213,7 +213,7 @@ function makeClient(profileRows: any[]) {
 let server: http.Server;
 let base: string;
 
-function get(path: string): Promise<{ status: number; raw: string; body: any }> {
+function get(path: string, method = "GET"): Promise<{ status: number; raw: string; body: any }> {
   return new Promise((resolve, reject) => {
     const url = new URL(path, base);
     const r = http.request(
@@ -221,7 +221,7 @@ function get(path: string): Promise<{ status: number; raw: string; body: any }> 
         hostname: url.hostname,
         port: Number(url.port),
         path: url.pathname + url.search,
-        method: "GET",
+        method,
         headers: { authorization: `Bearer ${TOKEN}` },
       },
       (res) => {
@@ -357,6 +357,7 @@ describe("GET /api/rent-a-buddy/sections — buddy DTO", () => {
 });
 
 import tourRouter from "../routes/rentBuddyTourItineraries.js";
+import { runTourPhotoCleanupTick } from "../lib/rentBuddyLandmarkPhotos.js";
 import { bookingHasTourAccess, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
 
 describe("bookable landmark tours", () => {
@@ -428,6 +429,56 @@ describe("bookable landmark tours", () => {
       assert.equal((await bookedPhoto()).status, 404); assert.equal(imagePaths.length, 0);
       booking.status = "scheduled"; booking.buddy_id = "unrelated"; assert.equal((await full()).status, 404);
       booking.buddy_id = pkg.buddy_id; booking.traveler_id = "another-user"; assert.equal((await full()).status, 404);
+    } finally { _setTestClient(null, false); }
+  });
+  it("refuses reads, writes and uploads before either migration is ready and retries after deployment", async () => {
+    const pkg = "3811dcb9-e371-4e51-8531-e54860409303";
+    const portfolio = "rent_buddy_package_itineraries", photos = "rent_buddy_landmark_photos";
+    let absent = portfolio;
+    let checkedListing = false;
+    const db = { ...makeClient([]), from(name: string) {
+      if (name === absent) {
+        const probe = { select: () => probe, eq: () => probe, maybeSingle: async () => ({ data: null, error: { code: "PGRST205" } }) };
+        return probe;
+      }
+      if (name === "rent_buddy_packages") checkedListing = true;
+      if (name === "feature_flags") return buildQuery([{ flag: "rent_buddy_enabled", enabled: true }]);
+      return buildQuery([]);
+    } };
+    _setTestClient(db, true);
+    try {
+      for (const missing of [portfolio, photos]) {
+        absent = missing;
+        assert.equal((await get(`/api/rent-a-buddy/packages/${pkg}/itinerary-preview`)).status, 503);
+        assert.equal((await get(`/api/rent-a-buddy/dashboard/packages/${pkg}/itinerary`, "PUT")).status, 503);
+        assert.equal((await get(`/api/rent-a-buddy/dashboard/packages/${pkg}/itinerary/photos`, "POST")).status, 503);
+        assert.equal(checkedListing, false);
+      }
+      absent = "";
+      assert.equal((await get(`/api/rent-a-buddy/packages/${pkg}/itinerary-preview`)).status, 404);
+      assert.equal(checkedListing, true);
+    } finally { _setTestClient(null, false); }
+  });
+
+  it("keeps photo cleanup idle on a pre-migration database and distinguishes an outage from an empty queue", async () => {
+    let error: { code: string } | null = { code: "42P01" };
+    const db = { from: (name: string) => {
+      assert.equal(name, "rent_buddy_landmark_photos");
+      const read = { select: () => read, lte: () => read, order: () => read, limit: async () => ({ error, data: error ? null : [] }) };
+      return read;
+    } };
+    _setTestClient(db, true);
+    try {
+      const waiting = await runTourPhotoCleanupTick();
+      assert.equal(waiting.schemaPending, true);
+      assert.equal(waiting.lastSuccessAt, null);
+      assert.equal(waiting.consecutiveFailures, 0);
+      error = { code: "57014" };
+      assert.equal((await runTourPhotoCleanupTick()).consecutiveFailures, 1);
+      error = null;
+      const ready = await runTourPhotoCleanupTick();
+      assert.equal(ready.consecutiveFailures, 0); assert.equal(ready.schemaPending, false);
+      assert.ok(ready.lastSuccessAt);
     } finally { _setTestClient(null, false); }
   });
   it("accepts an empty itinerary and refuses oversized routes, previews and unsupported fields", () => {

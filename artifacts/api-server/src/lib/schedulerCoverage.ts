@@ -1,5 +1,5 @@
 /**
- * Current registry: 73 schedulers; 25 reported, 13 durable, 46 with no trace.
+ * Current registry: 74 schedulers; 26 reported, 13 durable, 46 with no trace.
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -98,6 +98,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startIntelPromotionScheduler" },
   { start: "startMapNavigationRetentionScheduler" },
   { start: "startTripNearbyRetentionScheduler", reportedAs: ["tripNearbyRetention"] },
+  { start: "startTourPhotoCleanup", reportedAs: ["rentBuddyTourPhotoCleanup"] },
   { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] },
   { start: "startOutcomeRetention", reportedAs: ["telegraphOutcomeRetention"] },
   { start: "startIntelRetentionScheduler" },

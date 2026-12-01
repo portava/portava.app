@@ -378,7 +378,7 @@ function classify(o: {
 }
 
 function schedulerReports(): JobReport[] {
-  const reports: JobReport[] = []; const layoverMetrics=getLayoverMetricsStatus();reports.push({job: "layoverMetrics",status:classify({lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,requiresSuccess:true,staleAfterMs:layoverMetrics.staleAfterMs}),lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,detail:layoverMetrics.detail}); const heartbeat = schedulerHeartbeatReport(); reports.push({ job: "schedulerHeartbeat", ...heartbeat }); /* lib/schedulerHeartbeat.ts: one durable beat a minute for the whole process, so a stop of every scheduler at once (2026-09-30) is measured and answers 503. On this line so no cited line of this file moves. */
+  const reports: JobReport[] = []; appendTourPhotoCleanupReport(reports); const layoverMetrics=getLayoverMetricsStatus();reports.push({job: "layoverMetrics",status:classify({lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,requiresSuccess:true,staleAfterMs:layoverMetrics.staleAfterMs}),lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,detail:layoverMetrics.detail}); const heartbeat = schedulerHeartbeatReport(); reports.push({ job: "schedulerHeartbeat", ...heartbeat }); /* lib/schedulerHeartbeat.ts: one durable beat a minute for the whole process, so a stop of every scheduler at once (2026-09-30) is measured and answers 503. On this line so no cited line of this file moves. */
 
   const reconcile = getReconcileStatus();
   reports.push({
@@ -616,3 +616,15 @@ router.get("/healthz/schedulers", asyncHandler(async (_req, res) => { await sche
 export default router;
 import { getLayoverMetricsStatus } from '../lib/layoverMetricsScheduler.js';
 import { schedulerHeartbeatReady, schedulerHeartbeatReport } from "../lib/schedulerHeartbeat.js";
+
+import { getTourPhotoCleanupStatus } from "../lib/rentBuddyLandmarkPhotos.js";
+
+function appendTourPhotoCleanupReport(reports: JobReport[]) {
+  const job = getTourPhotoCleanupStatus();
+  reports.push({
+    job: "rentBuddyTourPhotoCleanup",
+    status: job.schemaPending ? "unknown" : classify({ lastRunAt: job.lastAttemptAt, lastSuccessAt: job.lastSuccessAt, consecutiveFailures: job.consecutiveFailures, requiresSuccess: true, staleAfterMs: 2 * 60 * 60_000 }),
+    lastRunAt: job.lastAttemptAt, lastSuccessAt: job.lastSuccessAt, consecutiveFailures: job.consecutiveFailures,
+    detail: job.schemaPending ? "Waiting for the landmark photo schema on this database" : `${job.removed} expired photos removed in the last successful pass`,
+  });
+}
