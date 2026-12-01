@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { getBookedTour, getTourPreview } from '../../../services/rentABuddy';
-import { useSession } from '../../../context/SessionContext';
-import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey';
-import { color, space } from '../../../theme/tokens';
-import { TourRoute } from './TourRoute';
-import type { PreviewStop, BookedTourStop } from './types';
+import { getBookedTour, getTourPreview } from '../../../services/rentABuddy.ts';
+import { useSession } from '../../../context/SessionContext.tsx';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
+import { color, space } from '../../../theme/tokens.ts';
+import { TourRoute } from './TourRoute.tsx';
+import type { PreviewStop, BookedTourStop } from './types.ts';
 
 type Props = { id: string; booked?: boolean };
 type Route = { revision: number; stops: (PreviewStop | BookedTourStop)[]; totalStops: number; city?: string | null };

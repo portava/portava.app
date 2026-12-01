@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { color, radius, space, type as textStyle } from '../../../theme/tokens';
-import { draftTourStops, readDraftLandmarks } from './tourDraft';
-import type { TourStop } from './types';
+import { color, radius, space, type as textStyle } from '../../../theme/tokens.ts';
+import { draftTourStops, readDraftLandmarks } from './tourDraft.ts';
+import type { TourStop } from './types.ts';
 
 interface DraftProps {
   durationMinutes: number;

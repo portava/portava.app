@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { TourDraftAssistant } from '../TourDraftAssistant';
-import { draftTourStops, readDraftLandmarks } from '../tourDraft';
+import { TourDraftAssistant } from '../TourDraftAssistant.tsx';
+import { draftTourStops, readDraftLandmarks } from '../tourDraft.ts';
 
 describe('host-guided tour drafts', () => {
   it('distributes the available time without inventing visit details or publishing stops', () => {

@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey';
-import { useSession } from '../../../context/SessionContext';
-import { useMediaPicker } from '../../../hooks/useMediaPicker';
-import { LandmarkPhoto } from './LandmarkPhoto';
-import { getHostTour, saveHostTour, uploadTourPhoto } from '../../../services/rentABuddy';
-import { color, radius, space } from '../../../theme/tokens';
-import { landmarkKinds, type TourStop } from './types';
-import { TourRoute } from './TourRoute';
-import { TourDraftAssistant } from './TourDraftAssistant';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
+import { useSession } from '../../../context/SessionContext.tsx';
+import { useMediaPicker } from '../../../hooks/useMediaPicker.ts';
+import { LandmarkPhoto } from './LandmarkPhoto.tsx';
+import { getHostTour, saveHostTour, uploadTourPhoto } from '../../../services/rentABuddy.ts';
+import { color, radius, space } from '../../../theme/tokens.ts';
+import { landmarkKinds, type TourStop } from './types.ts';
+import { TourRoute } from './TourRoute.tsx';
+import { TourDraftAssistant } from './TourDraftAssistant.tsx';
 
 interface Props { packageId: string; title: string; durationH: number; onClose: () => void }
 type StopDraft = TourStop & { key: number };

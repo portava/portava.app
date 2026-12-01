@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
-import { getTourPhoto } from '../../../services/rentABuddy';
-import { color, radius, space } from '../../../theme/tokens';
-import type { TourPhotoSource } from './types';
+import { getTourPhoto } from '../../../services/rentABuddy.ts';
+import { color, radius, space } from '../../../theme/tokens.ts';
+import type { TourPhotoSource } from './types.ts';
 
 export function LandmarkPhoto({ source, landmark }: { source: TourPhotoSource; landmark: string }) {
   return <Photo key={JSON.stringify(source)} source={source} landmark={landmark} />;

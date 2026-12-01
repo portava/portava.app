@@ -1,10 +1,10 @@
 import React from 'react';
 import { Animated, Linking } from 'react-native';
-import { useReducedMotionSetting } from '../../../wall/hooks/useReducedMotionSetting';
+import { useReducedMotionSetting } from '../../../wall/hooks/useReducedMotionSetting.ts';
 import { act, render, fireEvent } from '@testing-library/react-native';
-import { getTourPhoto } from '../../../../services/rentABuddy';
-import { TourRoute } from '../TourRoute';
-import type { TourStop } from '../types';
+import { getTourPhoto } from '../../../../services/rentABuddy.ts';
+import { TourRoute } from '../TourRoute.tsx';
+import type { TourStop } from '../types.ts';
 
 // NOTE: Isolate authenticated photo reads from the real Supabase session.
 jest.mock('../../../../services/rentABuddy', () => ({ getTourPhoto: jest.fn() }));

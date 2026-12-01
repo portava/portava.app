@@ -1,4 +1,4 @@
-import type { TourStop } from './types';
+import type { TourStop } from './types.ts';
 
 export function readDraftLandmarks(text: string, remainingStops: number) {
   const names = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);

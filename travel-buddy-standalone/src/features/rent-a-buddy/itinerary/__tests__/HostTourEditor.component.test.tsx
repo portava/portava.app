@@ -1,8 +1,8 @@
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
-import { HostTourEditor } from '../HostTourEditor';
-import { getHostTour, saveHostTour, getTourPhoto, uploadTourPhoto } from '../../../../services/rentABuddy';
-import type { TourStop } from '../types';
+import { HostTourEditor } from '../HostTourEditor.tsx';
+import { getHostTour, saveHostTour, getTourPhoto, uploadTourPhoto } from '../../../../services/rentABuddy.ts';
+import type { TourStop } from '../types.ts';
 
 // NOTE: Isolate API calls from the real Supabase client and its authentication refresh timer.
 jest.mock('../../../../services/rentABuddy', () => ({ getHostTour: jest.fn(), saveHostTour: jest.fn(), getTourPhoto: jest.fn(), uploadTourPhoto: jest.fn() }));

@@ -1873,7 +1873,7 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
 import { postLocalBinary } from "./media/postLocalBinary.ts";
 import { uploadMimeFor } from "../lib/media/normalizeUpload.core.ts";
 import type { PickedMedia } from "./media.ts";
-import type { TourItinerary, TourPreview, BookedTourStop, TourPhotoSource } from '../features/rent-a-buddy/itinerary/types';
+import type { TourItinerary, TourPreview, BookedTourStop, TourPhotoSource } from '../features/rent-a-buddy/itinerary/types.ts';
 
 export function getHostTour(packageId: string) {
   return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`);

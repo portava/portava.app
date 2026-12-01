@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Camera, ChevronLeft, ChevronRight, Flag, Landmark, MapPin, Mountain, ShoppingBasket, Trees, Utensils } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens';
-import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting';
-import { LandmarkPhoto } from './LandmarkPhoto';
-import type { PreviewStop, TourStop, TourPhotoSource } from './types';
+import { color, radius, space } from '../../../theme/tokens.ts';
+import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting.ts';
+import { LandmarkPhoto } from './LandmarkPhoto.tsx';
+import type { PreviewStop, TourStop, TourPhotoSource } from './types.ts';
 
 const PIN_SIZE = 44;
 const PIN_GAP = 18;
