@@ -439,7 +439,7 @@ function tokenAdopters(): TokenAdopter[] {
     pairs: [{ id: 'tripNearby.action', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text',
       at: [[nearbyCard, 'action:{...t.bodyStrong,color:color.signalStrong},'], [nearbyCard, /card:\{[^}]*backgroundColor:color\.paperRaised/], [nearbyCard, '<Text style={s.action}>']],
       component: nearbyCard, consumer: 'intrinsic' }],
-  }, itineraryPasteAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
+  }, itineraryPasteAdopter(), ...tripsCardAdopters(), ...tourPreviewAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
 }
 
 test('every new-token adopter outside §33 is enumerated, anchored, and clears AA on its own ground', () => {
@@ -878,3 +878,28 @@ test('wave-5 D: an adopter ground the shared lists do not name must be one trips
   assert.throws(() => adopterGround('sheetNoSuchGround' as SheetSurface), /no ground named sheetNoSuchGround/);
   assert.deepEqual(adopterGround('sheetPaperRaised'), ALL_SHEET_SURFACES.sheetPaperRaised);
 });
+
+
+function tourPreviewAdopters(): TokenAdopter[] {
+  const directory = 'src/features/rent-a-buddy/itinerary/';
+  const draft = directory + 'TourDraftAssistant.tsx';
+  const route = directory + 'TourRoute.tsx';
+  const editor = directory + 'HostTourEditor.tsx';
+  const marker: Needle = [route, "marker: { position: 'absolute', left: -dot.s10 / 2, top: -4, width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: color.signalStrong },"];
+  return [{
+    file: draft, draws: /<TourDraftAssistant\b/, consumers: [editor],
+    pairs: [{
+      id: 'tourDraft.error', component: draft, consumer: 'intrinsic', kind: 'text', fg: color.signalStrong, on: 'sheetPaperRaised',
+      at: [[draft, 'style={styles.error}'], [draft, "primaryText: { ...textStyle.bodyStrong, color: color.onInk }, error: { ...textStyle.small, color: color.signalStrong },"], [draft, /panel: \{[^}]*backgroundColor: color\.paperRaised/]],
+    }],
+  }, {
+    file: route, draws: /<TourRoute\b/, consumers: [editor, directory + 'ListingTour.tsx'],
+    pairs: [{
+      id: 'tourPreview.marker.track', component: route, consumer: 'intrinsic', kind: 'ui', fg: color.signalStrong, on: 'sheetHaze',
+      at: [marker, [route, 'style={s.progressTrack}'], [route, /progressTrack: \{[^}]*backgroundColor: color\.haze/]],
+    }, {
+      id: 'tourPreview.marker.panel', component: route, consumer: 'intrinsic', kind: 'ui', fg: color.signalStrong, on: 'sheetPaper',
+      at: [marker, [route, 'style={s.panel}'], [route, /panel: \{[^}]*backgroundColor: color\.paper,/]],
+    }],
+  }];
+}
