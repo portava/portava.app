@@ -1223,7 +1223,7 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
     .update({ status: "declined", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
     .eq("id", requestId)
     .select("id");
-  if (declinedErr) { if (req_.rent_buddy_host_id && declinedErr.code === "40001") { sendError(res, "conflict", "This request was already decided."); return; } sendError(res, "db_error", declinedErr.message); return; }
+  if (declinedErr) { if (declinedErr.code === "40001") { sendError(res, "conflict", "This request was already decided."); return; } sendError(res, "db_error", declinedErr.message); return; }
   if ((declinedRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
 
   await logActivity(sc, tripId, user.id, "join_request_declined", { requestId });
@@ -1300,7 +1300,7 @@ router.post("/trips/:tripId/join-requests/:requestId/cancel", async (req, res) =
     .update({ status: "cancelled" })
     .eq("id", requestId)
     .select("id");
-  if (cancelledErr) { if (req_.rent_buddy_host_id && cancelledErr.code === "40001") { sendError(res, "conflict", "This request was already decided."); return; } sendError(res, "db_error", cancelledErr.message); return; }
+  if (cancelledErr) { if (cancelledErr.code === "40001") { sendError(res, "conflict", "This request was already decided."); return; } sendError(res, "db_error", cancelledErr.message); return; }
   if ((cancelledRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
   res.json({ status: "cancelled", requestId });
 });
