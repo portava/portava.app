@@ -9717,7 +9717,7 @@ The trip page mounts the queue for a co-host
   found nothing (`travel-buddy-standalone/src/services/trips.ts:213#throw new TripsReadUnavailableError('This trip'`,
   `travel-buddy-standalone/src/services/trips.ts:235#throw new TripsReadUnavailableError('Your role`).
   The edit screen no longer swallows the role read, so an outage is not "Only the trip owner can
-  edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:98#const role = await getTripMemberRole(id);`).
+  edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:99#const role = await getTripMemberRole(id);`).
 - The members sheet said "1 member · No members yet." and "No friends left to invite." out of failed
   requests, and spun forever on a thrown `getTrip`. It now says it could not load, with Try again
   (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:230#Couldn't load the members.`,

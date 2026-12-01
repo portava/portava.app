@@ -157,7 +157,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   // by its writer and read by nothing, exactly as before. The schema is applied;
   // the feature is not on. docs/TRIPS-PRODUCTION-ACTIVATION.md keeps those two
   // states in separate columns for this reason.
-
+  rent_buddy_trip_shares: { classification: "unapplied", note: "4025 targets the host trip sharing beta. The production catalog does not record this table. The Rent-a-Buddy routes fail closed until the database supports the listing and request operations." },
   // ── STRUCK OFF 2026-09-21: seven tables, on two very different grounds ────
   //
   // map_telemetry_disabled_discards (2964) — STRUCK because its own removal
