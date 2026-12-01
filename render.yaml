@@ -31,7 +31,7 @@ services:
       - key: EXPO_PUBLIC_WEB_ORIGIN
         value: https://rumazi-staging.onrender.com
       - key: ALLOWED_ORIGINS
-        value: https://rumazi-staging.onrender.com,https://rumazi.com
+        value: https://rumazi-staging.onrender.com
       - key: SUPABASE_URL
         value: https://emfpckykpzfturllshly.supabase.co
       - key: EXPO_PUBLIC_SUPABASE_URL
