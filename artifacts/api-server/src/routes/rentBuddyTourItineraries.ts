@@ -4,6 +4,7 @@ import { collectBody } from "./postcardMediaTransport.js";
 import { guardUploadRequest, ALLOWED_MEDIA_MIME, MEDIA_SIZE_LIMITS } from "../lib/mediaPipeline.js";
 import { photoBucket, photoTable, photoPath, photoByteLimit, prepareLandmarkPhoto } from "../lib/rentBuddyLandmarkPhotos.js";
 import { z } from "zod";
+import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -54,13 +55,13 @@ async function readTour(db: NonNullable<ReturnType<typeof getServiceClient>>, pa
 }
 
 const editor = "/rent-a-buddy/dashboard/packages/:packageId/itinerary";
-router.get(editor, async (req, res) => {
+router.get(editor, asyncHandler(async (req: Request, res: Response) => {
   const ctx = await packageContext(req, res, true);
   if (!ctx) return;
   const tour = await readTour(ctx.db, ctx.packageId, res);
   if (tour) res.json(tour);
-});
-router.put(editor, async (req, res) => {
+}));
+router.put(editor, asyncHandler(async (req: Request, res: Response) => {
   const ctx = await packageContext(req, res, true);
   if (!ctx) return;
   const parsed = itineraryUpdate.safeParse(req.body);
@@ -75,13 +76,13 @@ router.put(editor, async (req, res) => {
   if (error?.code === "23514") return sendError(res, "invalid_payload", "One of the landmark photos is unavailable. Choose it again.");
   if (error) return sendError(res, "db_error", "Could not save this itinerary.");
   res.json(data);
-});
+}));
 
 type PackageContext = NonNullable<Awaited<ReturnType<typeof packageContext>>>;
 const preview = "/rent-a-buddy/packages/:packageId/itinerary-preview";
 const booked = "/rent-a-buddy/bookings/:bookingId/itinerary";
 
-router.post(editor + "/photos", async (req, res, next) => {
+router.post(editor + "/photos", asyncHandler(async (req: Request, res: Response, next) => {
   const ctx = await packageContext(req, res, true);
   if (!ctx) return;
   const mime = req.get("Content-Type")?.split(";")[0] ?? "";
@@ -93,7 +94,7 @@ router.post(editor + "/photos", async (req, res, next) => {
   }
   res.locals.tourPackage = ctx;
   next();
-}, collectBody(MEDIA_SIZE_LIMITS.image), async (req, res) => {
+}), collectBody(MEDIA_SIZE_LIMITS.image), asyncHandler(async (req: Request, res: Response) => {
   const ctx = res.locals.tourPackage as PackageContext;
   let jpeg: Buffer;
   try { jpeg = await prepareLandmarkPhoto((req as Request & { rawBody: Buffer }).rawBody); }
@@ -107,7 +108,7 @@ router.post(editor + "/photos", async (req, res, next) => {
   const saved = await ctx.db.from(photoTable).update({ ready: true }).eq("id", receipt.id);
   if (saved.error) return sendError(res, "db_error", "Could not save the photo.");
   res.status(201).json({ photoId: receipt.id });
-});
+}));
 
 async function sendPhoto(ctx: Pick<PackageContext, "db" | "packageId" | "ownerId">, photoId: unknown, res: Response) {
   const parsed = id.safeParse(photoId);
@@ -123,10 +124,10 @@ async function sendPhoto(ctx: Pick<PackageContext, "db" | "packageId" | "ownerId
   res.json({ dataUri: `data:image/jpeg;base64,${base64}` });
 }
 
-router.get(editor + "/photos/:photoId", async (req, res) => {
+router.get(editor + "/photos/:photoId", asyncHandler(async (req: Request, res: Response) => {
   const ctx = await packageContext(req, res, true);
   if (ctx) await sendPhoto(ctx, req.params.photoId, res);
-});
+}));
 
 async function bookingContext(req: Request, res: Response) {
   const ctx = await context(req, res);
@@ -146,15 +147,15 @@ async function bookingContext(req: Request, res: Response) {
 
 function viewerTourRoutes(path: string, mode: "preview" | "booking") {
   const scoped = (req: Request, res: Response) => mode === "preview" ? packageContext(req, res, false) : bookingContext(req, res);
-  router.get(path, async (req, res) => {
+  router.get(path, asyncHandler(async (req: Request, res: Response) => {
     const ctx = await scoped(req, res);
     if (!ctx) return;
     const tour = await readTour(ctx.db, ctx.packageId, res);
     if (!tour) return;
     if (mode === "preview") { res.json({ ...tourPreview(tour.stops), revision: tour.revision, city: ctx.city }); return; }
     res.json({ revision: tour.revision, stops: tour.stops.map(({ photoId, ...stop }) => ({ ...stop, ...(photoId ? { hasPhoto: true } : {}) })) });
-  });
-  router.get(path + "/photos/:revision/:index", async (req, res) => {
+  }));
+  router.get(path + "/photos/:revision/:index", asyncHandler(async (req: Request, res: Response) => {
     const ctx = await scoped(req, res);
     if (!ctx) return;
     const tour = await readTour(ctx.db, ctx.packageId, res);
@@ -163,7 +164,7 @@ function viewerTourRoutes(path: string, mode: "preview" | "booking") {
     if (String(tour.revision) !== req.params.revision || !/^(0|[1-9][0-9]?)$/.test(slot)) return sendError(res, "not_found");
     const visible = mode === "preview" ? tour.stops.filter(stop => stop.preview).slice(0, 3) : tour.stops;
     await sendPhoto(ctx, visible[Number(slot)]?.photoId, res);
-  });
+  }));
 }
 
 viewerTourRoutes(preview, "preview");

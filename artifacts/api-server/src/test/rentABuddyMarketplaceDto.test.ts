@@ -356,7 +356,6 @@ describe("GET /api/rent-a-buddy/sections — buddy DTO", () => {
   });
 });
 
-import { _setTestServiceClient } from "../lib/supabase.js";
 import tourRouter from "../routes/rentBuddyTourItineraries.js";
 import { bookingHasTourAccess, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
 
@@ -402,7 +401,7 @@ describe("bookable landmark tours", () => {
         : table === "blocks" && blocked ? [{ blocker_id: "host" }] : [];
       return buildQuery(rows);
     } };
-    _setTestClient(db, true); _setTestServiceClient(db);
+    _setTestClient(db, true);
     try {
       const preview = () => get(`/api/rent-a-buddy/packages/${packageId}/itinerary-preview`);
       const full = () => get(`/api/rent-a-buddy/bookings/${bookingId}/itinerary`);
@@ -429,7 +428,7 @@ describe("bookable landmark tours", () => {
       assert.equal((await bookedPhoto()).status, 404); assert.equal(imagePaths.length, 0);
       booking.status = "scheduled"; booking.buddy_id = "unrelated"; assert.equal((await full()).status, 404);
       booking.buddy_id = pkg.buddy_id; booking.traveler_id = "another-user"; assert.equal((await full()).status, 404);
-    } finally { _setTestClient(null, false); _setTestServiceClient(null); }
+    } finally { _setTestClient(null, false); }
   });
   it("accepts an empty itinerary and refuses oversized routes, previews and unsupported fields", () => {
     const valid = (stops: unknown[]) => itineraryUpdate.safeParse({ revision: 0, stops }).success;
