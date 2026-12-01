@@ -766,6 +766,25 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   });
 });
 
+it("a capture webhook arriving before confirm returns stays captured and refundable", async () => {
+  seedBooking(w);
+  await onboardBuddy(w);
+  const checkout = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+  assert.equal(checkout.httpStatus, 201);
+  const provider = w.deps.provider;
+  const deps = { ...w.deps, provider: { ...provider, confirmPaymentIntent: async (req: Parameters<typeof provider.confirmPaymentIntent>[0]) => {
+    const response = await provider.confirmPaymentIntent(req);
+    await deliverAll(w);
+    return response;
+  } } };
+  const result = await confirmBookingPayment(deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm_card", returnUrl: null });
+  assert.equal(result.httpStatus, 200);
+  assert.equal(result.body.state, "succeeded");
+  assert.equal(w.store.payments.get(String(checkout.body.paymentId))?.state, "succeeded");
+  const refund = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "cancelled_before_service" });
+  assert.equal(refund.httpStatus, 202);
+});
+
 describe("monthly payouts: finalised, completed, verified; small balances carried forward", () => {
   async function completedAndFinalised(): Promise<void> {
     await paidBooking(w);
@@ -773,6 +792,15 @@ describe("monthly payouts: finalised, completed, verified; small balances carrie
     w.store.bookings.set(BOOKING, { ...b, status: "completed", completedAt: "2026-08-20T18:00:00.000Z", disputeWindowExpiresAt: "2026-08-23T18:00:00.000Z" });
     w.clock.now = new Date("2026-09-03T00:00:00.000Z");
   }
+
+  it("keeps a captured payment out of payouts until the provider reports its settlement", async () => {
+    await completedAndFinalised();
+    const payment = [...w.store.payments.values()][0]!;
+    await w.store.updatePayment(payment.id, { settlement: null });
+    const plan = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08");
+    assert.equal(rows(plan.body["ineligible"])[0].reason, "not_settled");
+    assert.equal(w.store.payouts.size, 0);
+  });
 
   it("NO minimum configured for the currency -> nothing is paid, the balance is carried forward with that reason", async () => {
     await completedAndFinalised();

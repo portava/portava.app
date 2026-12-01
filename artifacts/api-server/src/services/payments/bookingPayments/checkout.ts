@@ -364,8 +364,18 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     // NOT 'succeeded' here, even if the snapshot says so: money is recognised by the signed webhook only.
     const snap = r.value;
     const state: BookingPaymentState = snap.state === "succeeded" ? "processing" : stateFromIntent(snap);
-    const w = await deps.store.updatePayment(open.id, { intentState: snap.state, state, updatedAt: now });
-    if (!w.ok) return READ_FAILED();
+    const w = await deps.store.updatePaymentIfUnchanged(open.id, open, { intentState: snap.state, state, updatedAt: now });
+    if (!w.ok) {
+      if (!w.conflict) return READ_FAILED();
+      // Stripe can deliver the signed capture while its confirmation call is still returning.
+      const current = await deps.store.findPaymentByIntent(deps.provider.id, open.intentRef);
+      if (!current.ok || !current.value) return READ_FAILED();
+      if (current.value.amountCapturedMinor > 0) return outcome(200, {
+        paymentId: open.id, state: current.value.state, nextAction: null, clientSecret: null,
+        message: "Your payment provider has confirmed this payment.",
+      });
+      if (current.value.intentState !== snap.state) return refusal(409, "payment_in_progress", "Your payment status changed. Refresh the booking before continuing.");
+    }
     return outcome(r.status === "requires_action" ? 202 : 200, {
       paymentId: open.id,
       state,

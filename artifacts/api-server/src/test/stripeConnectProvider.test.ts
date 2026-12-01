@@ -122,12 +122,14 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.equal(confirm.formMap["payment_method"], "pm_card_visa");
     assert.equal(confirm.formMap["return_url"], "app://back");
     assert.equal(confirm.headers["Idempotency-Key"], "c2-confirm");
-    okValue(await provider.capturePaymentIntent({ idempotencyKey: "c2-capture", intent: intentHandle(pi), amountMinor: "full", partial: null }), "capture");
+    const captured = okValue(await provider.capturePaymentIntent({ idempotencyKey: "c2-capture", intent: intentHandle(pi), amountMinor: "full", partial: null }), "capture");
+    assert.deepEqual(captured.settlement?.providerFee, { amount: { amountMinor: 62, currency: "USD" }, paidBy: "recipient" });
+    assert.equal(captured.settlement?.settled.amountMinor, captured.amountCapturedMinor - captured.platformFeeCollectedMinor - 62);
     const capture = sim.requests.find((x) => x.path.endsWith("/capture"))!;
     assert.equal(capture.formMap["amount_to_capture"], String(pi.amount.amountMinor));
     assert.equal(capture.formMap["application_fee_amount"], String(pi.platformFee.commissionMinor + pi.platformFee.payerFeeMinor + pi.platformFee.taxMinor));
     const reads = sim.requests.filter((x) => x.method === "GET" && x.path.startsWith("/v1/payment_intents/"));
-    assert.ok(reads.length > 0 && reads.every((x) => x.headers["Stripe-Account"] === rec && x.query.some(([k, v]) => k === "expand[]" && v === "latest_charge")));
+    assert.ok(reads.length > 0 && reads.every((x) => x.headers["Stripe-Account"] === rec && x.query.some(([k, v]) => k === "expand[]" && v === "latest_charge.balance_transaction")));
     const fee = sim.requests.filter((x) => x.path.startsWith("/v1/application_fees/"));
     assert.ok(fee.length > 0 && fee.every((x) => x.headers["Stripe-Account"] === undefined), "application fees live on the platform account");
     const open = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c2b", recipientRef: rec })), "create b");
@@ -138,6 +140,30 @@ describe("SC1 — what is sent to Stripe", () => {
     okValue(await provider.cancelPaymentIntent({ idempotencyKey: "c2c-cancel", intent: intentHandle(okValue(await provider.createPaymentIntent(await buildCharge({ key: "c2c", recipientRef: rec })), "c")), reason: "safety" }), "cancel c");
     assert.equal(sim.requests.at(-1)!.formMap["cancellation_reason"], undefined, "a reason with no honest Stripe match is not sent");
     assert.deepEqual(sim.violations, []);
+  });
+
+  it("requests redelivery when a captured charge has no balance transaction yet", async () => {
+    const env = TEST_ENV();
+    const { sim, provider } = world(env);
+    const rec = await onboard(provider, sim, "async-balance");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "async-pi", recipientRef: rec })), "create");
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "async-confirm", intent: intentHandle(pi), paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const delivery = sim.control.deliveries().find(d => JSON.parse(d.rawBody).type === "payment_intent.succeeded")!;
+    assert.ok(delivery);
+    const waiting = createStripeConnectProvider({ env, nowMs: () => T0, transport: async req => {
+      const response = await sim.transport(req);
+      if (req.method === "GET" && req.path.startsWith("/v1/payment_intents/")) {
+        const body = response.body as { latest_charge: Record<string, unknown> };
+        return { ...response, body: { ...body, latest_charge: { ...body.latest_charge, balance_transaction: null } } };
+      }
+      return response;
+    } });
+    const pending = await waiting.verifyAndParseWebhook(delivery);
+    assert.equal(pending.status, "unavailable");
+    if (pending.status === "unavailable") assert.equal(pending.retriable, true);
+    const ready = okValue(await provider.verifyAndParseWebhook(delivery), "settled redelivery");
+    assert.equal(ready.body.kind, "payment_intent");
   });
 
   it("a refund STATES refund_application_fee, true or false, as the caller chose", async () => {

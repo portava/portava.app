@@ -145,9 +145,19 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
       if (!pi || pi._account !== account) return err(404, "invalid_request_error", "resource_missing");
       const action = m[3];
       if (req.method === "GET" && !action) {
-        const expanded = req.query.some(([k, v]) => k === "expand[]" && v === "latest_charge");
+        const expanded = req.query.some(([k, v]) => k === "expand[]" && v === "latest_charge.balance_transaction");
         const body = publicIntent(pi);
-        if (expanded && pi["latest_charge"]) body["latest_charge"] = charges.get(String(pi["latest_charge"])) ?? null;
+        const charge = charges.get(String(pi["latest_charge"]));
+        if (expanded && charge) {
+          const amount = Number(pi["amount_received"]);
+          const currency = String(pi["currency"]);
+          const applicationFee = Number(fees.get(String(charge["application_fee"]))?.amount ?? 0);
+          const processingFee = Math.min(62, amount - applicationFee);
+          body["latest_charge"] = { ...charge, balance_transaction: amount === 0 ? null : {
+            amount, currency, fee: processingFee + applicationFee, net: amount - applicationFee - processingFee,
+            fee_details: [{ type: "stripe_fee", amount: processingFee, currency }, { type: "application_fee", amount: applicationFee, currency }],
+          } };
+        }
         return ok(body);
       }
       if (req.method !== "POST") return err(400, "invalid_request_error", "method_not_allowed");

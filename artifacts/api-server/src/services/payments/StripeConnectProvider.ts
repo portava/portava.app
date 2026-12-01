@@ -6,8 +6,8 @@
  * established").
  *
  * ── SANDBOX CERTIFICATION IS PENDING ──────────────────────────────────
- * Sandbox direct charges, capture, application-fee refunds and signed payment
- * events have been exercised against Stripe. The registry still requires a
+ * Sandbox direct charges, refunds, net payouts and their signed events have
+ * been exercised against Stripe. The registry still requires a
  * complete certification run before enabling this adapter on hosted routes.
  *
  * ── WHAT IS SENT, AND WHERE IT WAS VERIFIED (provider docs, fetched 2026-10-05)
@@ -38,8 +38,8 @@
  * the setting). Nothing else depends on it.
  *
  * ── NOT MODELLED IN THIS VERSION (said, not hidden) ──────────────────────────
- *   * `settlement` is always null: the balance transaction (Stripe's fee, the
- *     rate) is not read yet, so no provider-fee posting is made from Stripe.
+ *   * Only same-currency direct-charge settlements are supported. A capture
+ *     awaits Stripe's balance transaction before its net can enter a payout.
  *   * destination charges, transfers, payout HOLD (Stripe has none: Portava
  *     holds a payout by not requesting it — bookingPayments/payouts.ts),
  *     currency conversion. Each is reported false in `capabilities()`.
@@ -101,6 +101,7 @@ import {
   type RefundSnapshot,
   type RefundState,
   type RequestPayoutRequest,
+  type SettlementDetails,
   type ReverseOrHoldPayoutRequest,
   type WebhookDelivery,
 } from "./PaymentProvider.js";
@@ -359,6 +360,30 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   interface FeeFacts { readonly collectedMinor: number; readonly refundedMinor: number }
 
+  function chargeSettlement(charge: Obj | null, currency: string, captured: number, applicationFee: number): SettlementDetails | null {
+    const tx = charge?.balance_transaction;
+    if (!isObj(tx) || tx.currency !== currency || tx.amount !== captured || !Array.isArray(tx.fee_details)) return null;
+    const totalFee = int(tx.fee);
+    const net = int(tx.net);
+    if (totalFee === null || net === null || net + totalFee !== captured) return null;
+    let listedFee = 0;
+    let listedApplicationFee = 0;
+    for (const item of tx.fee_details) {
+      if (!isObj(item) || item.currency !== currency || typeof item.type !== "string") return null;
+      const amount = int(item.amount);
+      if (amount === null) return null;
+      listedFee += amount;
+      if (item.type === "application_fee") listedApplicationFee += amount;
+    }
+    if (listedFee !== totalFee || listedApplicationFee !== applicationFee) return null;
+    const unit = currency.toUpperCase();
+    return {
+      settled: { amountMinor: net, currency: unit }, conversion: null,
+      providerFee: { amount: { amountMinor: totalFee - applicationFee, currency: unit }, paidBy: "recipient" },
+      platformFeeSettled: null,
+    };
+  }
+
   const intentSnapshot = (pi: Obj, recipientRef: string, fee: FeeFacts | null, updatedAt: string): PaymentIntentSnapshot | null => {
     const intentRef = str(pi["id"]);
     const state = pi["status"] as PaymentIntentState;
@@ -384,7 +409,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       amountRefundedMinor: charge ? int(charge["amount_refunded"]) ?? 0 : 0,
       platformFeeCollectedMinor: fee ? fee.collectedMinor : 0,
       platformFeeRefundedMinor: fee ? fee.refundedMinor : 0,
-      settlement: null,
+      settlement: fee ? chargeSettlement(charge, currency, int(pi["amount_received"]) ?? 0, fee.collectedMinor) : null,
       clientSecret: awaitingPayer ? str(pi["client_secret"]) : null,
       livemode: pi["livemode"] === true,
       updatedAt,
@@ -396,7 +421,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   /** The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee counters. */
   const readIntentFull = async (h: IntentHandle, updatedAt = nowIso()): Promise<PaymentResult<PaymentIntentSnapshot>> => {
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
-    const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef });
+    const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge.balance_transaction"]], account: h.recipientRef });
     if (!r.ok) return r.refusal;
     const charge = isObj(r.body["latest_charge"]) ? r.body["latest_charge"] : null;
     let fee: FeeFacts = { collectedMinor: 0, refundedMinor: 0 };
@@ -812,7 +837,12 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (intentRef) {
         if (!accountRef) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
         const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
-        if (read.status === "ok") return done({ kind: "payment_intent", intent: read.value });
+        if (read.status === "ok") {
+          if (read.value.amountCapturedMinor > 0 && !read.value.settlement) {
+            return paymentUnavailable(id, "provider_unreachable", "Stripe has not reported a reconciled same-currency charge settlement yet", true);
+          }
+          return done({ kind: "payment_intent", intent: read.value });
+        }
         if (read.status === "failed" && (read.reason === "not_found" || read.reason === "provider_error")) return done({ kind: "ignored" });
         return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent could not be re-read", true);
       }

@@ -150,7 +150,8 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     if (refunds.value.some((r) => r.state === "requested" || r.state === "pending")) { ineligible.push({ paymentId: p.id, reason: "refund_pending" }); continue; }
     const settled = p.settlement?.settled.currency;
-    if (settled && settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
+    if (!settled) { ineligible.push({ paymentId: p.id, reason: "not_settled" }); continue; }
+    if (settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
     const key = `${p.recipientPartyId}\u0000${p.recipientRef}\u0000${p.amount.currency}\u0000${p.provider}`;
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
