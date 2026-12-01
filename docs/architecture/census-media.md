@@ -4344,9 +4344,9 @@ divergence is recorded, not hidden.
   words the post composer shows
   (`travel-buddy-standalone/src/services/media/mediaPrivacy.ts:141#export function locationPrivacyHint(`),
   its choices and its request fields are all derived from that table
-  (`travel-buddy-standalone/src/components/PulseCreate.tsx:738#{LOCATION_CHOICES.map(`,
-  `travel-buddy-standalone/src/components/PulseCreate.tsx:751#locationPrivacyHint(locationPrivacyMode`,
-  `travel-buddy-standalone/src/components/PulseCreate.tsx:461#...locationRequestFields(locationPrivacyMode, scheduledTime),`).
+  (`travel-buddy-standalone/src/components/PulseCreate.tsx:747#{LOCATION_CHOICES.map(`,
+  `travel-buddy-standalone/src/components/PulseCreate.tsx:760#locationPrivacyHint(locationPrivacyMode`,
+  `travel-buddy-standalone/src/components/PulseCreate.tsx:470#...locationRequestFields(locationPrivacyMode, scheduledTime),`).
   `artifacts/api-server/src/test/mediaPrivacyClientParity.test.ts` runs the
   table against the server's own `mapPublicPost`,
   `locationPrivacyModeToCeiling` and the create route's default, for every

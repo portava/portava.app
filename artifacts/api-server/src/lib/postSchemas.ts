@@ -245,7 +245,7 @@ export const createPostSchema = z
     filterId: z.enum(KNOWN_FILTER_IDS).optional().default('original'),
     filterIntensity: z.number().int().min(0).max(100).optional().default(100),
     mediaThumbnailUrl: appMediaRef.nullish(),
-    mediaDurationSeconds: z.number().int().min(0).max(10).nullish(),
+    mediaDurationSeconds: z.number().int().min(0).max(60).nullish(),
     // ── Delayed geotag fields ──────────────────────────────────────────────────
     locationPrivacyMode: locationPrivacyMode.optional(),
     publishAfterTime: z.string().datetime().nullish(),
