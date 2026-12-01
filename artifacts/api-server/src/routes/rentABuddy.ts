@@ -1306,7 +1306,7 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
 
   const [profileRes, packagesRes, addonsRes, availRes] = await Promise.all([
     serviceClient.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("id", buddyId).maybeSingle(),
-    serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", buddyId).eq("is_active", true),
+    serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", buddyId).eq("is_active", true).eq("admin_review_status", "approved"),
     serviceClient.from("rent_buddy_addons").select("*").eq("buddy_id", buddyId).eq("is_active", true),
     serviceClient.from("rent_buddy_availability")
       .select("*")
@@ -5126,7 +5126,7 @@ router.get("/rent-a-buddy/dashboard/packages", async (req, res) => {
   const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
   if (!bp) return res.json({ packages: [] });
   const { data } = await serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", (bp as any).id).order("created_at");
-  return res.json({ packages: data ?? [] });
+  return res.json({ packages: (data ?? []).map(hostPackageDto) });
 });
 
 router.post("/rent-a-buddy/dashboard/packages", async (req, res) => {
@@ -5148,14 +5148,14 @@ router.post("/rent-a-buddy/dashboard/packages", async (req, res) => {
 
   const { data, error } = await serviceClient.from("rent_buddy_packages").insert({
     buddy_id: (bp as any).id, title, description: description ?? null, category,
-    duration_h: durationH, price_usd: priceUsd, max_group: maxGroup, is_active: true,
+    duration_h: durationH, price_usd: priceUsd, max_group: maxGroup, is_active: req.body?.isActive !== false,
     stops: Array.isArray(stops) ? stops.filter((s: unknown) => typeof s === "string" && s).slice(0, 20) : [],
     meetup_rules: typeof meetupRules === "string" && meetupRules ? meetupRules.slice(0, 2000) : null,
     updated_at: new Date().toISOString(),
   }).select().maybeSingle();
   if (error) return sendError(res, "db_error", error.message);
 
-  return res.status(201).json({ pkg: data });
+  return res.status(201).json({ pkg: data ? hostPackageDto(data) : null });
 });
 
 router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => {
@@ -8374,3 +8374,8 @@ export function toPartySupportReport(r: any) {
 }
 import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
 import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,acceptLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js';
+
+function hostPackageDto(row: any) {
+  return { ...row, buddyId: row.buddy_id, durationH: Number(row.duration_h), priceUsd: Number(row.price_usd),
+    maxGroup: row.max_group, isActive: row.is_active, adminReviewStatus: row.admin_review_status, meetupRules: row.meetup_rules, createdAt: row.created_at, updatedAt: row.updated_at };
+}

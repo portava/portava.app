@@ -2256,7 +2256,7 @@ A THIRD class of refusal, beside the two `rentABuddyBookingErrors.ts` already ha
   `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:165#export function classifyBookingRefusal(`.
   Its ORDER is the behaviour — actionable must beat both of the others — and while it lived in a
   screen nothing could see that.
-- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:336#router.push(actionableRefusal.action.route`,
+- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:337#router.push(actionableRefusal.action.route`,
   a "Verify my ID" button inside the banner, which does **not** disable Booking, because a person
   who verifies and comes back must be able to press Confirm without rebuilding the form.
 - The two application doors:
@@ -4506,7 +4506,7 @@ exist. Two checkout defects nevertheless remain at this baseline:
   action also survived a later age refusal, outage, feature closure or successful booking. Submission
   now clears that stale action, and an age refusal disables and guards further submissions with the
   same age-relevant request context, including the safety-tutorial submission path (see §42.4)
-  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:236#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
+  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:237#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
 
 An actionable verification refusal still preserves the form and permits a new explicit request after
 visiting verification. Opening verification does not send a booking or claim success. Only a successful
@@ -4549,7 +4549,7 @@ after a nightlife age refusal. The server can apply different minimum ages to th
 (`artifacts/api-server/src/routes/rentABuddy.ts:1882#const minAge = category === "nightlife"`).
 
 Checkout now records the buddy, service city/country and category associated with an age refusal
-(`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:188#const ageRequestContext = JSON.stringify`).
+(`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:189#const ageRequestContext = JSON.stringify`).
 Changing that context clears the refusal; a late response for a different context cannot disable the
 current form. Selecting a city package changes its category and permits a new explicit request, not
 automatic booking or assumed eligibility. The server still decides that new request. Package-ID-only
