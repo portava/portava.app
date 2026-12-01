@@ -10,6 +10,24 @@ export const photoByteLimit = 262144;
 export type PhotoReceipt = { id: string; owner_id: string; package_id: string };
 export const photoPath = (p: PhotoReceipt) => `${p.owner_id}/${p.package_id}/${p.id}.jpg`;
 
+type PhotoStorage = Pick<NonNullable<ReturnType<typeof getServiceClient>>["storage"], "getBucket" | "createBucket">;
+
+export async function ensurePrivatePhotoBucket(storage: PhotoStorage): Promise<boolean> {
+  const read = await storage.getBucket(photoBucket);
+  const matches = (bucket: typeof read.data) => bucket?.id === photoBucket && bucket.public === false
+    && bucket.file_size_limit === photoByteLimit && bucket.allowed_mime_types?.length === 1
+    && bucket.allowed_mime_types[0] === "image/jpeg";
+  if (read.data) return matches(read.data);
+  const missing = read.error && ("status" in read.error && Number(read.error.status) === 404 ||
+    "statusCode" in read.error && Number(read.error.statusCode) === 404 || /^bucket not found$/i.test(read.error.message));
+  if (!missing) return false;
+  const created = await storage.createBucket(photoBucket, { public: false, allowedMimeTypes: ["image/jpeg"], fileSizeLimit: photoByteLimit });
+  if (!created.error) return true;
+  // Two hosts may have made the first upload together. An unrelated error
+  // or name collision may succeed here only if the exact safe bucket exists.
+  return matches((await storage.getBucket(photoBucket)).data);
+}
+
 export async function prepareLandmarkPhoto(input: Buffer): Promise<Buffer> {
   if (!verifyUploadedBytes(input, "image").ok) throw new Error("Choose a supported photo.");
   // libvips reads the header and enforces this limit before allocating decoded pixels.

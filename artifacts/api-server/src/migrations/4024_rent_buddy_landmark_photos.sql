@@ -1,7 +1,13 @@
 BEGIN;
 
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES ('rent-buddy-landmarks', 'rent-buddy-landmarks', false, 262144, ARRAY['image/jpeg']);
+-- The snapshot imports bucket rows before running this chain. A missing bucket
+-- is created through Storage on the first host upload. Lock down imported rows
+-- now and require the same settings for every later create or update.
+UPDATE storage.buckets SET public = false, file_size_limit = 262144, allowed_mime_types = ARRAY['image/jpeg']
+  WHERE id = 'rent-buddy-landmarks';
+ALTER TABLE storage.buckets ADD CONSTRAINT rent_buddy_landmark_bucket_private
+  CHECK (id <> 'rent-buddy-landmarks' OR (public IS FALSE AND file_size_limit IS NOT DISTINCT FROM 262144
+    AND allowed_mime_types IS NOT DISTINCT FROM ARRAY['image/jpeg']::text[]));
 
 -- Even an unrelated permissive Storage policy must never publish these images.
 CREATE POLICY rent_buddy_landmark_photos_private ON storage.objects

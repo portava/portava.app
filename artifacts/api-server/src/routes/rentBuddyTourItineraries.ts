@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { collectBody } from "./postcardMediaTransport.js";
 import { guardUploadRequest, ALLOWED_MEDIA_MIME, MEDIA_SIZE_LIMITS } from "../lib/mediaPipeline.js";
-import { photoBucket, photoTable, photoPath, photoByteLimit, prepareLandmarkPhoto } from "../lib/rentBuddyLandmarkPhotos.js";
+import { photoBucket, photoTable, photoPath, photoByteLimit, prepareLandmarkPhoto, ensurePrivatePhotoBucket } from "../lib/rentBuddyLandmarkPhotos.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -99,6 +99,7 @@ router.post(editor + "/photos", asyncHandler(async (req: Request, res: Response,
   let jpeg: Buffer;
   try { jpeg = await prepareLandmarkPhoto((req as Request & { rawBody: Buffer }).rawBody); }
   catch { return sendError(res, "invalid_payload", "Choose a smaller, readable photo."); }
+  if (!await ensurePrivatePhotoBucket(ctx.db.storage)) return sendError(res, "degraded_unavailable", "Landmark photo storage is unavailable.");
   const receipt = { id: randomUUID(), owner_id: ctx.ownerId, package_id: ctx.packageId };
   // Reserve first so an interrupted upload still has a cleanup record.
   const held = await ctx.db.from(photoTable).insert(receipt);
