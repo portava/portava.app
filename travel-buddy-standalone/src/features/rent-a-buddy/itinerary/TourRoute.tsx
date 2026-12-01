@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Camera, ChevronLeft, ChevronRight, Flag, Landmark, MapPin, Mountain, ShoppingBasket, Trees, Utensils } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { color, dot, radius, space } from '../../../theme/tokens.ts';
 import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting.ts';
 import { LandmarkPhoto } from './LandmarkPhoto.tsx';
 import type { PreviewStop, TourStop, TourPhotoSource } from './types.ts';
@@ -84,7 +84,7 @@ const s = StyleSheet.create({
   pin: { width: PIN_SIZE, height: PIN_SIZE, borderRadius: PIN_SIZE / 2, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.deep, alignItems: 'center', justifyContent: 'center' },
   activePin: { backgroundColor: color.deep }, connector: { width: PIN_GAP, height: 2, backgroundColor: color.deep },
   progressTrack: { height: 2, backgroundColor: color.haze, marginHorizontal: PIN_SIZE / 2, marginTop: space.sm, marginBottom: space.xs },
-  marker: { position: 'absolute', left: -5, top: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: color.signalStrong },
+  marker: { position: 'absolute', left: -dot.s10 / 2, top: -4, width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: color.signalStrong },
   landmark: { color: color.ink, fontWeight: '700', fontSize: 20 }, description: { marginTop: space.xs, color: color.ink, lineHeight: 21 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, step: { padding: 12 }, disabled: { opacity: 0.3 },
 });
