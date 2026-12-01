@@ -1,12 +1,12 @@
 import React from 'react';
 import { Linking } from 'react-native';
 import { render, fireEvent } from '@testing-library/react-native';
-import { SandboxPayoutSetup } from '../SandboxPayoutSetup';
+import { SandboxPayoutSetup } from '../SandboxPayoutSetup.tsx';
 
 const mockGetUser = jest.fn();
 const mockStart = jest.fn();
-jest.mock('../../../lib/supabase', () => ({ supabase: { auth: { getUser: () => mockGetUser() } } }));
-jest.mock('../../../services/rentABuddy', () => ({ startSandboxPayoutOnboarding: (...args: unknown[]) => mockStart(...args) }));
+jest.mock('../../../lib/supabase', () => ({ ...jest.requireActual('../../../lib/supabase'), supabase: { auth: { getUser: () => mockGetUser() } } }));
+jest.mock('../../../services/rentABuddy', () => ({ ...jest.requireActual('../../../services/rentABuddy'), startSandboxPayoutOnboarding: (...args: unknown[]) => mockStart(...args) }));
 
 const user = { id: 'buddy', email: 'buddy@example.test', email_confirmed_at: '2026-11-30' };
 const setup = async () => {

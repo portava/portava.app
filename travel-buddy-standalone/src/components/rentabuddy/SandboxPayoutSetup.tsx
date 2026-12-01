@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
-import { TravelButton, TravelCard } from '../primitives';
-import { supabase } from '../../lib/supabase';
-import { startSandboxPayoutOnboarding } from '../../services/rentABuddy';
-import { space } from '../../theme/tokens';
+import { TravelButton, TravelCard } from '../primitives.tsx';
+import { supabase } from '../../lib/supabase.ts';
+import { startSandboxPayoutOnboarding } from '../../services/rentABuddy.ts';
+import { space } from '../../theme/tokens.ts';
 
 const markets = [
   { country: 'US', currency: 'USD', label: 'United States' },

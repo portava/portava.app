@@ -15,8 +15,8 @@ import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
 
-import { SandboxPayoutSetup } from '../../../src/components/rentabuddy/SandboxPayoutSetup';
-import { useSession } from '../../../src/context/SessionContext';
+import { SandboxPayoutSetup } from '../../../src/components/rentabuddy/SandboxPayoutSetup.tsx';
+import { useSession } from '../../../src/context/SessionContext.tsx';
 
 function EarningBanner() {
   return (
