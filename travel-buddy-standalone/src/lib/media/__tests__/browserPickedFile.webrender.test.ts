@@ -3,6 +3,7 @@ import { browserPickedFile } from '../browserPickedFile.web.ts';
 const mockDispose = jest.fn();
 const mockExecute = jest.fn(async () => {});
 let mockDiscardedTracks: object[] = [];
+// NOTE: jsdom has no WebCodecs runtime. Model the complete conversion boundary so this test can force a dropped audio track.
 jest.mock('mediabunny', () => ({
   Input: class {
     getVideoTracks() { return [{ getDisplayWidth: () => 320, getDisplayHeight: () => 180 }]; }
