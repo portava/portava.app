@@ -536,7 +536,7 @@ export default function BookingDetail() {
         </View>
 
         {/* Meetup plan: map placeholder + route steps */}
-        {booking.packageId && <ListingTour id={booking.id} booked />}
+        {booking.packageId && <ListingTour key={booking.status} id={booking.id} booked />}
         <MeetupBlock city={booking.city} />
 
         {/* Cash balance reminder */}
