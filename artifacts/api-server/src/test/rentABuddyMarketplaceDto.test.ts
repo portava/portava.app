@@ -380,9 +380,15 @@ describe("bookable landmark tours", () => {
     const pkg = { id: packageId, buddy_id: "profile", is_active: true, admin_review_status: "approved", city: "Sunrise", host };
     const booking = { id: bookingId, traveler_id: USER, buddy_id: pkg.buddy_id, status: "scheduled", host, package: pkg };
     let blocked = false;
-    const db = { ...makeClient([]), from(table: string) {
+    const selectedId = "e52ec5ac-b688-4850-9698-983140ae796d";
+    const hiddenId = "809d2c92-5b59-45a1-836c-a57bbf88ee39";
+    const imagePaths: string[] = [];
+    const db = { ...makeClient([]), storage: { from: () => ({ download: async (path: string) => {
+      imagePaths.push(path); return { data: new Blob(["JPEG fixture"]), error: null };
+    } }) }, from(table: string) {
+      if (table === "rent_buddy_landmark_photos") return buildQuery([selectedId, hiddenId].map(id => ({ id, owner_id: host.user_id, package_id: packageId, ready: true, removing: false, expires_at: null })));
       if (table === "rent_buddy_package_itineraries") {
-        const q = buildQuery([{ package_id: packageId, revision: 1, stops: [market, garden] }]);
+        const q = buildQuery([{ package_id: packageId, revision: 1, stops: [{ ...garden, photoId: hiddenId }, { ...market, photoId: selectedId }] }]);
         const single = q.maybeSingle;
         q.maybeSingle = async () => {
           const result = await single();
@@ -402,13 +408,25 @@ describe("bookable landmark tours", () => {
       const full = () => get(`/api/rent-a-buddy/bookings/${bookingId}/itinerary`);
       const reply = await preview();
       assert.equal(reply.status, 200);
-      assert.deepEqual(reply.body, { totalStops: 2, city: "Sunrise", stops: [{ landmark: "Market", teaser: market.teaser, kind: "market" }] });
+      assert.deepEqual(reply.body, { revision: 1, totalStops: 2, city: "Sunrise", stops: [{ landmark: "Market", teaser: market.teaser, kind: "market", hasPhoto: true }] });
       assert.equal((await get(`/api/rent-a-buddy/dashboard/packages/${packageId}/itinerary`)).status, 404);
-      assert.deepEqual((await full()).body.stops, [market, garden]);
+      assert.deepEqual((await full()).body.stops, [{ ...garden, hasPhoto: true }, { ...market, hasPhoto: true }]);
+      const previewPhoto = (slot: string) => get(`/api/rent-a-buddy/packages/${packageId}/itinerary-preview/photos/${slot}`);
+      const bookedPhoto = () => get(`/api/rent-a-buddy/bookings/${bookingId}/itinerary/photos/1/0`);
+      assert.deepEqual((await previewPhoto("1/0")).body, { dataUri: "data:image/jpeg;base64," + Buffer.from("JPEG fixture").toString("base64") });
+      assert.equal(imagePaths.pop(), `host/${packageId}/${selectedId}.jpg`);
+      assert.equal((await previewPhoto("1/1")).status, 404);
+      assert.equal((await previewPhoto("0/0")).status, 404);
+      assert.equal((await bookedPhoto()).status, 200);
+      assert.equal(imagePaths.pop(), `host/${packageId}/${hiddenId}.jpg`);
+      assert.equal(imagePaths.length, 0);
       pkg.admin_review_status = "pending"; assert.equal((await preview()).status, 404);
       pkg.admin_review_status = "approved"; host.admin_status = "disabled"; assert.equal((await preview()).status, 404);
       host.admin_status = "active"; blocked = true; assert.equal((await preview()).status, 404); assert.equal((await full()).status, 404);
+      assert.equal((await previewPhoto("1/0")).status, 404);
+      assert.equal((await bookedPhoto()).status, 404);
       blocked = false; booking.status = "requested"; assert.equal((await full()).status, 404);
+      assert.equal((await bookedPhoto()).status, 404); assert.equal(imagePaths.length, 0);
       booking.status = "scheduled"; booking.buddy_id = "unrelated"; assert.equal((await full()).status, 404);
       booking.buddy_id = pkg.buddy_id; booking.traveler_id = "another-user"; assert.equal((await full()).status, 404);
     } finally { _setTestClient(null, false); _setTestServiceClient(null); }

@@ -5,10 +5,10 @@ import { useSession } from '../../../context/SessionContext';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey';
 import { color, space } from '../../../theme/tokens';
 import { TourRoute } from './TourRoute';
-import type { PreviewStop, TourStop } from './types';
+import type { PreviewStop, BookedTourStop } from './types';
 
 type Props = { id: string; booked?: boolean };
-type Route = { stops: (PreviewStop | TourStop)[]; totalStops: number; city?: string | null };
+type Route = { revision: number; stops: (PreviewStop | BookedTourStop)[]; totalStops: number; city?: string | null };
 export function ListingTour(props: Props) {
   const { userId } = useSession();
   const scope = usePrivateSurfaceKey();
@@ -25,7 +25,7 @@ function CurrentTour({ id, booked = false }: Props) {
       const result = booked ? await getBookedTour(id) : await getTourPreview(id);
       if (stale) return;
       if (!result.ok) { setFailed(result.error !== 'not_found' && result.error !== 'forbidden'); return; }
-      setRoute({ stops: result.data.stops, city: 'city' in result.data ? result.data.city : null, totalStops: 'totalStops' in result.data ? result.data.totalStops : result.data.stops.length });
+      setRoute({ revision: result.data.revision, stops: result.data.stops, city: 'city' in result.data ? result.data.city : null, totalStops: 'totalStops' in result.data ? result.data.totalStops : result.data.stops.length });
     }
     void load();
     return () => { stale = true; };
@@ -33,5 +33,6 @@ function CurrentTour({ id, booked = false }: Props) {
   if (failed) return <View style={{ marginVertical: space.sm }}><Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)}>
     <Text style={{ color: color.deep, paddingVertical: space.sm }}>Itinerary unavailable · Retry</Text>
   </Pressable></View>;
-  return route ? <TourRoute stops={route.stops} totalStops={route.totalStops} booked={booked} city={route.city} /> : null;
+  return route ? <TourRoute stops={route.stops} totalStops={route.totalStops} booked={booked} city={route.city}
+    photoFor={index => 'hasPhoto' in route.stops[index] && route.stops[index].hasPhoto ? { surface: booked ? 'booking' : 'preview', id, revision: route.revision, index } : undefined} /> : null;
 }

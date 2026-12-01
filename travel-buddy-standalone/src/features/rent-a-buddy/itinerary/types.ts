@@ -8,8 +8,15 @@ export interface TourStop {
   details: string;
   preview: boolean;
   minutes?: number;
+  photoId?: string;
 }
 
-export type PreviewStop = Pick<TourStop, 'landmark' | 'kind' | 'teaser'>;
+export type PreviewStop = Pick<TourStop, 'landmark' | 'kind' | 'teaser'> & { hasPhoto?: boolean };
 export interface TourItinerary { revision: number; stops: TourStop[] }
-export interface TourPreview { city?: string | null; totalStops: number; stops: PreviewStop[] }
+export interface TourPreview { revision: number; city?: string | null; totalStops: number; stops: PreviewStop[] }
+
+
+export type TourPhotoSource =
+  | { surface: 'host'; id: string; photoId: string }
+  | { surface: 'preview' | 'booking'; id: string; revision: number; index: number };
+export type BookedTourStop = Omit<TourStop, 'photoId'> & { hasPhoto?: boolean };

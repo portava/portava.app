@@ -1,10 +1,13 @@
 import React from 'react';
 import { Animated, Linking } from 'react-native';
 import { useReducedMotionSetting } from '../../../wall/hooks/useReducedMotionSetting';
-import { render, fireEvent } from '@testing-library/react-native';
+import { act, render, fireEvent } from '@testing-library/react-native';
+import { getTourPhoto } from '../../../../services/rentABuddy';
 import { TourRoute } from '../TourRoute';
 import type { TourStop } from '../types';
 
+// NOTE: Isolate authenticated photo reads from the real Supabase session.
+jest.mock('../../../../services/rentABuddy', () => ({ getTourPhoto: jest.fn() }));
 jest.mock('../../../wall/hooks/useReducedMotionSetting', () => ({ ...jest.requireActual('../../../wall/hooks/useReducedMotionSetting'), useReducedMotionSetting: jest.fn(() => true) }));
 const stops: TourStop[] = [
   { landmark: 'Old market', kind: 'market', teaser: 'Coffee roaster', preview: true, details: 'Entrance 7', minutes: 20 },
@@ -49,4 +52,21 @@ it('moves the route marker to the selected stop only when motion is enabled', as
     expect(still.getByText('River lookout')).toBeTruthy();
     expect(timing).not.toHaveBeenCalled();
   } finally { timing.mockRestore(); jest.mocked(useReducedMotionSetting).mockReturnValue(true); }
+});
+
+it('loads the selected slot only and discards an old image response after advancing', async () => {
+  let finish!: (value: Awaited<ReturnType<typeof getTourPhoto>>) => void;
+  const old = new Promise<Awaited<ReturnType<typeof getTourPhoto>>>(resolve => { finish = resolve; });
+  jest.mocked(getTourPhoto).mockReturnValueOnce(old)
+    .mockResolvedValueOnce({ ok: true, data: { dataUri: 'data:image/jpeg;base64,dHdv' } });
+  const screen = await render(<TourRoute stops={stops} totalStops={3} photoFor={index => ({ surface: 'preview', id: 'package', revision: 3, index })} />);
+  expect(getTourPhoto).toHaveBeenCalledTimes(1);
+  const [source, signal] = jest.mocked(getTourPhoto).mock.calls[0];
+  expect(source).toEqual({ surface: 'preview', id: 'package', revision: 3, index: 0 });
+  await fireEvent.press(screen.getByLabelText('Next landmark'));
+  expect(signal.aborted).toBe(true);
+  await act(async () => { finish({ ok: true, data: { dataUri: 'data:image/jpeg;base64,b25l' } }); });
+  const selected = await screen.findByLabelText('Photo of River lookout');
+  expect(selected.props.source.uri).toBe('data:image/jpeg;base64,dHdv');
+  expect(screen.queryByLabelText('Photo of Old market')).toBeNull();
 });

@@ -1,0 +1,46 @@
+import sharp from "sharp";
+import { getServiceClient } from "./supabase.js";
+import { boundedServiceFetch } from "./boundedServiceFetch.js";
+import { logger } from "./logger.js";
+import { verifyUploadedBytes } from "./mediaPipeline.js";
+
+export const photoBucket = "rent-buddy-landmarks";
+export const photoTable = "rent_buddy_landmark_photos";
+export const photoByteLimit = 262144;
+export type PhotoReceipt = { id: string; owner_id: string; package_id: string };
+export const photoPath = (p: PhotoReceipt) => `${p.owner_id}/${p.package_id}/${p.id}.jpg`;
+
+export async function prepareLandmarkPhoto(input: Buffer): Promise<Buffer> {
+  if (!verifyUploadedBytes(input, "image").ok) throw new Error("Choose a supported photo.");
+  // libvips reads the header and enforces this limit before allocating decoded pixels.
+  const image = sharp(input, { limitInputPixels: 50_000_000, failOn: "error" });
+  const buffer = await image.rotate().resize({ width: 860, height: 660, fit: "inside", withoutEnlargement: true })
+    .flatten({ background: "white" }).jpeg({ quality: 78, mozjpeg: true }).toBuffer();
+  if (buffer.length > photoByteLimit) throw new Error("Choose a smaller photo.");
+  return buffer;
+}
+
+export async function sweepExpiredTourPhotos(db = getServiceClient(boundedServiceFetch())) {
+  if (!db) return;
+  const cutoff = new Date().toISOString();
+  const { data, error } = await db.from(photoTable).select("id").lte("expires_at", cutoff).order("expires_at").limit(100);
+  if (error) { if (error.code === "PGRST205" || error.code === "42P01") return; throw error; }
+  if (!data?.length) return;
+  // Recheck expiry under row lock. Retries include previous claims if Storage was unavailable.
+  const claim = await db.from(photoTable).update({ removing: true }).in("id", data.map(r => r.id))
+    .lte("expires_at", cutoff).select("id,owner_id,package_id");
+  if (claim.error) throw claim.error;
+  if (!claim.data?.length) return;
+  const removed = await db.storage.from(photoBucket).remove(claim.data.map(photoPath));
+  if (removed.error) throw removed.error;
+  const receipts = await db.from(photoTable).delete().in("id", claim.data.map(r => r.id)).eq("removing", true);
+  if (receipts.error) throw receipts.error;
+}
+
+export function startTourPhotoCleanup() {
+  const tick = async () => {
+    try { await sweepExpiredTourPhotos(); } catch (err) { logger.warn({ err }, "Landmark photo cleanup failed"); }
+    setTimeout(tick, 60 * 60_000).unref();
+  };
+  setTimeout(tick, 120_000).unref();
+}

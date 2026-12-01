@@ -1,11 +1,14 @@
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { HostTourEditor } from '../HostTourEditor';
-import { getHostTour, saveHostTour } from '../../../../services/rentABuddy';
+import { getHostTour, saveHostTour, getTourPhoto, uploadTourPhoto } from '../../../../services/rentABuddy';
 import type { TourStop } from '../types';
 
 // NOTE: Isolate API calls from the real Supabase client and its authentication refresh timer.
-jest.mock('../../../../services/rentABuddy', () => ({ getHostTour: jest.fn(), saveHostTour: jest.fn() }));
+jest.mock('../../../../services/rentABuddy', () => ({ getHostTour: jest.fn(), saveHostTour: jest.fn(), getTourPhoto: jest.fn(), uploadTourPhoto: jest.fn() }));
+const mockPickMedia = jest.fn();
+// NOTE: Supply chosen media without opening the native picker in Jest.
+jest.mock('../../../../hooks/useMediaPicker', () => ({ useMediaPicker: () => ({ pickMedia: mockPickMedia }) }));
 // NOTE: Supply only the local test host without starting the real auth session.
 jest.mock('../../../../context/SessionContext', () => ({ useSession: () => ({ userId: 'host' }) }));
 // NOTE: Hold the viewer scope constant without mounting an authenticated session.
@@ -31,4 +34,24 @@ it('reorders a saved route, previews exactly what a guest can see, and saves the
   await fireEvent.press(screen.getByText('Save itinerary'));
   expect(saveHostTour).toHaveBeenCalledWith('p', { revision: 4, stops: [park, market] });
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('attaches a picked image to the selected stop and can remove it before saving', async () => {
+  const stop: TourStop = { landmark: 'Bridge', kind: 'viewpoint', teaser: '', details: '', preview: false };
+  jest.mocked(getHostTour).mockResolvedValue({ ok: true, data: { revision: 2, stops: [stop] } });
+  const asset = { uri: 'file:///bridge.jpg', type: 'image' };
+  mockPickMedia.mockResolvedValue([asset]);
+  jest.mocked(uploadTourPhoto).mockResolvedValue({ ok: true, data: { photoId: 'uploaded-id' } });
+  jest.mocked(getTourPhoto).mockResolvedValue({ ok: true, data: { dataUri: 'data:image/jpeg;base64,eA==' } });
+  const screen = await render(<HostTourEditor packageId="p" title="River tour" durationH={1} onClose={() => {}} />);
+  await fireEvent.press(await screen.findByText('Add landmark photo'));
+  await waitFor(() => expect(getTourPhoto).toHaveBeenCalledWith({ surface: 'host', id: 'p', photoId: 'uploaded-id' }, expect.anything()));
+  expect(uploadTourPhoto).toHaveBeenCalledWith('p', asset, expect.anything());
+  expect(screen.getByLabelText('Photo of Bridge')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Customer preview'));
+  expect(screen.queryByLabelText('Photo of Bridge')).toBeNull();
+  await fireEvent.press(screen.getByText('Edit stops'));
+  await fireEvent.press(screen.getByText('Remove photo'));
+  await fireEvent.press(screen.getByText('Save itinerary'));
+  expect(saveHostTour).toHaveBeenCalledWith('p', { revision: 2, stops: [{ ...stop, photoId: undefined }] });
 });

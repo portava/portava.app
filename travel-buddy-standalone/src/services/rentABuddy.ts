@@ -1870,7 +1870,10 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
   return { ok: true, data: out };
 }
 
-import type { TourItinerary, TourPreview } from '../features/rent-a-buddy/itinerary/types';
+import { postLocalBinary } from "./media/postLocalBinary.ts";
+import { uploadMimeFor } from "../lib/media/normalizeUpload.core.ts";
+import type { PickedMedia } from "./media.ts";
+import type { TourItinerary, TourPreview, BookedTourStop, TourPhotoSource } from '../features/rent-a-buddy/itinerary/types';
 
 export function getHostTour(packageId: string) {
   return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`);
@@ -1884,5 +1887,23 @@ export function getTourPreview(packageId: string) {
   return apiFetch<TourPreview>(`/api/rent-a-buddy/packages/${encodeURIComponent(packageId)}/itinerary-preview`);
 }
 export function getBookedTour(bookingId: string) {
-  return apiFetch<TourItinerary>(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/itinerary`);
+  return apiFetch<{ revision: number; stops: BookedTourStop[] }>(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/itinerary`);
+}
+
+export async function uploadTourPhoto(packageId: string, file: PickedMedia, signal: AbortSignal): Promise<ApiResult<{ photoId: string }>> {
+  try {
+    const token = await freshToken();
+    if (!token || signal.aborted) return { ok: false, error: 'unauthenticated' };
+    const url = `${apiBase()}/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary/photos`;
+    const res = await postLocalBinary(url, file.uri, { Authorization: `Bearer ${token}`, 'Content-Type': uploadMimeFor(file) }, { signal });
+    const body = await res.json();
+    return res.ok && typeof body.photoId === 'string' ? { ok: true, data: { photoId: body.photoId } } : { ok: false, error: body.error ?? 'upload_failed' };
+  } catch { return { ok: false, error: 'upload_failed' }; }
+}
+
+export function getTourPhoto(source: TourPhotoSource, signal: AbortSignal) {
+  const id = encodeURIComponent(source.id);
+  const route = source.surface === 'host' ? `dashboard/packages/${id}/itinerary/photos/${encodeURIComponent(source.photoId)}`
+    : `${source.surface === 'preview' ? `packages/${id}/itinerary-preview` : `bookings/${id}/itinerary`}/photos/${source.revision}/${source.index}`;
+  return apiFetch<{ dataUri: string }>(`/api/rent-a-buddy/${route}`, { signal, cache: 'no-store' });
 }

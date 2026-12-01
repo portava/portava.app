@@ -8,6 +8,7 @@ const stop = z.object({
   details: z.string().trim().max(1200),
   minutes: z.number().int().min(1).max(1440).optional(),
   preview: z.boolean(),
+  photoId: z.string().uuid().optional(),
 }).strict();
 
 export const itineraryUpdate = z.object({
@@ -18,7 +19,7 @@ export const itineraryUpdate = z.object({
 export function tourPreview(stops: z.infer<typeof stop>[]) {
   return {
     totalStops: stops.length,
-    stops: stops.filter(s => s.preview === true).slice(0, 3).map(({ landmark, kind, teaser }) => ({ landmark, kind, teaser })),
+    stops: stops.filter(s => s.preview === true).slice(0, 3).map(({ landmark, kind, teaser, photoId }) => ({ landmark, kind, teaser, ...(photoId ? { hasPhoto: true } : {}) })),
   };
 }
 

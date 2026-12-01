@@ -1,4 +1,8 @@
 import { Router, type Request, type Response } from "express";
+import { randomUUID } from "node:crypto";
+import { collectBody } from "./postcardMediaTransport.js";
+import { guardUploadRequest, ALLOWED_MEDIA_MIME, MEDIA_SIZE_LIMITS } from "../lib/mediaPipeline.js";
+import { photoBucket, photoTable, photoPath, photoByteLimit, prepareLandmarkPhoto } from "../lib/rentBuddyLandmarkPhotos.js";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -38,7 +42,7 @@ async function packageContext(req: Request, res: Response, owner: boolean) {
       (host.user_id !== ctx.userId && await isBlockedBetween(ctx.db, ctx.userId, host.user_id))) {
     sendError(res, "not_found"); return null;
   }
-  return { db: ctx.db, packageId, city: data?.city || host.city || null };
+  return { db: ctx.db, packageId, ownerId: host.user_id, city: data?.city || host.city || null };
 }
 
 async function readTour(db: NonNullable<ReturnType<typeof getServiceClient>>, packageId: string, res: Response) {
@@ -68,32 +72,100 @@ router.put(editor, async (req, res) => {
     : ctx.db.from(table).update(next).eq("package_id", ctx.packageId).eq("revision", revision);
   const { data, error } = await query.select("revision,stops").maybeSingle();
   if (error?.code === "23505" || (!error && !data)) return sendError(res, "conflict", "The itinerary changed. Reopen it before saving.");
+  if (error?.code === "23514") return sendError(res, "invalid_payload", "One of the landmark photos is unavailable. Choose it again.");
   if (error) return sendError(res, "db_error", "Could not save this itinerary.");
   res.json(data);
 });
 
-router.get("/rent-a-buddy/packages/:packageId/itinerary-preview", async (req, res) => {
-  const ctx = await packageContext(req, res, false);
+type PackageContext = NonNullable<Awaited<ReturnType<typeof packageContext>>>;
+const preview = "/rent-a-buddy/packages/:packageId/itinerary-preview";
+const booked = "/rent-a-buddy/bookings/:bookingId/itinerary";
+
+router.post(editor + "/photos", async (req, res, next) => {
+  const ctx = await packageContext(req, res, true);
   if (!ctx) return;
-  const tour = await readTour(ctx.db, ctx.packageId, res);
-  if (tour) res.json({ ...tourPreview(tour.stops), city: ctx.city });
+  const mime = req.get("Content-Type")?.split(";")[0] ?? "";
+  if (ALLOWED_MEDIA_MIME[mime]?.mediaType !== "image") return sendError(res, "invalid_payload", "Choose a supported photo.");
+  const guard = await guardUploadRequest(ctx.db, ctx.ownerId);
+  if (!guard.ok) {
+    if (guard.failure.code === "rate_limited") res.set("Retry-After", String(Math.ceil(guard.failure.retryAfterMs / 1000)));
+    return sendError(res, guard.failure.code, guard.failure.message);
+  }
+  res.locals.tourPackage = ctx;
+  next();
+}, collectBody(MEDIA_SIZE_LIMITS.image), async (req, res) => {
+  const ctx = res.locals.tourPackage as PackageContext;
+  let jpeg: Buffer;
+  try { jpeg = await prepareLandmarkPhoto((req as Request & { rawBody: Buffer }).rawBody); }
+  catch { return sendError(res, "invalid_payload", "Choose a smaller, readable photo."); }
+  const receipt = { id: randomUUID(), owner_id: ctx.ownerId, package_id: ctx.packageId };
+  // Reserve first so an interrupted upload still has a cleanup record.
+  const held = await ctx.db.from(photoTable).insert(receipt);
+  if (held.error) return sendError(res, "db_error", "Could not save the photo.");
+  const uploaded = await ctx.db.storage.from(photoBucket).upload(photoPath(receipt), jpeg, { contentType: "image/jpeg", upsert: false });
+  if (uploaded.error) return sendError(res, "db_error", "Could not upload the photo.");
+  const saved = await ctx.db.from(photoTable).update({ ready: true }).eq("id", receipt.id);
+  if (saved.error) return sendError(res, "db_error", "Could not save the photo.");
+  res.status(201).json({ photoId: receipt.id });
 });
 
-router.get("/rent-a-buddy/bookings/:bookingId/itinerary", async (req, res) => {
+async function sendPhoto(ctx: Pick<PackageContext, "db" | "packageId" | "ownerId">, photoId: unknown, res: Response) {
+  const parsed = id.safeParse(photoId);
+  if (!parsed.success) return sendError(res, "not_found");
+  const { data, error } = await ctx.db.from(photoTable).select("id,owner_id,package_id,expires_at")
+    .eq("id", parsed.data).eq("package_id", ctx.packageId).eq("owner_id", ctx.ownerId)
+    .eq("ready", true).eq("removing", false).maybeSingle();
+  if (error) return sendError(res, "db_error", "Could not load this photo.");
+  if (!data || (data.expires_at && Date.parse(data.expires_at) <= Date.now())) return sendError(res, "not_found");
+  const object = await ctx.db.storage.from(photoBucket).download(photoPath(data));
+  if (object.error || !object.data || object.data.size > photoByteLimit) return sendError(res, "not_found");
+  const base64 = Buffer.from(await object.data.arrayBuffer()).toString("base64");
+  res.json({ dataUri: `data:image/jpeg;base64,${base64}` });
+}
+
+router.get(editor + "/photos/:photoId", async (req, res) => {
+  const ctx = await packageContext(req, res, true);
+  if (ctx) await sendPhoto(ctx, req.params.photoId, res);
+});
+
+async function bookingContext(req: Request, res: Response) {
   const ctx = await context(req, res);
-  if (!ctx) return;
-  if (!id.safeParse(req.params.bookingId).success) return sendError(res, "not_found");
+  if (!ctx) return null;
+  if (!id.safeParse(req.params.bookingId).success) { sendError(res, "not_found"); return null; }
   const { data, error } = await ctx.db.from("rent_buddy_bookings")
     .select("traveler_id,buddy_id,status, package:rent_buddy_packages!inner(id,buddy_id), host:rent_buddy_profiles!inner(user_id)")
     .eq("id", req.params.bookingId).maybeSingle();
-  if (error) return sendError(res, "db_error", DB_FAILURE);
+  if (error) { sendError(res, "db_error", DB_FAILURE); return null; }
   const pkg = data?.package as unknown as { id: string; buddy_id: string } | null;
   const host = data?.host as unknown as { user_id: string } | null;
   if (!data || !pkg || !host || pkg.buddy_id !== data.buddy_id || !bookingHasTourAccess(data.status) ||
       (ctx.userId !== data.traveler_id && ctx.userId !== host.user_id) ||
-      await isBlockedBetween(ctx.db, data.traveler_id, host.user_id)) return sendError(res, "not_found");
-  const tour = await readTour(ctx.db, pkg.id, res);
-  if (tour) res.json(tour);
-});
+      await isBlockedBetween(ctx.db, data.traveler_id, host.user_id)) { sendError(res, "not_found"); return null; }
+  return { db: ctx.db, packageId: pkg.id, ownerId: host.user_id, city: null };
+}
 
+function viewerTourRoutes(path: string, mode: "preview" | "booking") {
+  const scoped = (req: Request, res: Response) => mode === "preview" ? packageContext(req, res, false) : bookingContext(req, res);
+  router.get(path, async (req, res) => {
+    const ctx = await scoped(req, res);
+    if (!ctx) return;
+    const tour = await readTour(ctx.db, ctx.packageId, res);
+    if (!tour) return;
+    if (mode === "preview") { res.json({ ...tourPreview(tour.stops), revision: tour.revision, city: ctx.city }); return; }
+    res.json({ revision: tour.revision, stops: tour.stops.map(({ photoId, ...stop }) => ({ ...stop, ...(photoId ? { hasPhoto: true } : {}) })) });
+  });
+  router.get(path + "/photos/:revision/:index", async (req, res) => {
+    const ctx = await scoped(req, res);
+    if (!ctx) return;
+    const tour = await readTour(ctx.db, ctx.packageId, res);
+    if (!tour) return;
+    const slot = String(req.params.index);
+    if (String(tour.revision) !== req.params.revision || !/^(0|[1-9][0-9]?)$/.test(slot)) return sendError(res, "not_found");
+    const visible = mode === "preview" ? tour.stops.filter(stop => stop.preview).slice(0, 3) : tour.stops;
+    await sendPhoto(ctx, visible[Number(slot)]?.photoId, res);
+  });
+}
+
+viewerTourRoutes(preview, "preview");
+viewerTourRoutes(booked, "booking");
 export default router;

@@ -3,7 +3,8 @@ import { Animated, Linking, Pressable, ScrollView, StyleSheet, Text, View } from
 import { Camera, ChevronLeft, ChevronRight, Flag, Landmark, MapPin, Mountain, ShoppingBasket, Trees, Utensils } from 'lucide-react-native';
 import { color, radius, space } from '../../../theme/tokens';
 import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting';
-import type { PreviewStop, TourStop } from './types';
+import { LandmarkPhoto } from './LandmarkPhoto';
+import type { PreviewStop, TourStop, TourPhotoSource } from './types';
 
 const PIN_SIZE = 44;
 const PIN_GAP = 18;
@@ -16,7 +17,7 @@ export function LandmarkIcon({ kind, size = 24, selected = false }: { kind: Prev
 }
 
 /** Each pin selects a landmark. Motion is user-triggered and the content remains navigable without animation. */
-export function TourRoute({ stops, totalStops, booked = false, city }: { stops: (PreviewStop | TourStop)[]; totalStops: number; booked?: boolean; city?: string | null }) {
+export function TourRoute({ stops, totalStops, booked = false, city, photoFor }: { stops: (PreviewStop | TourStop)[]; totalStops: number; booked?: boolean; city?: string | null; photoFor?: (index: number) => TourPhotoSource | undefined }) {
   const [active, setActive] = useState(0);
   const reduced = useReducedMotionSetting();
   const opacity = useRef(new Animated.Value(1)).current;
@@ -41,6 +42,7 @@ export function TourRoute({ stops, totalStops, booked = false, city }: { stops: 
   }, [index, reduced, opacity, markerX]);
 
   if (!stop) return null;
+  const photo = photoFor?.(index);
   return <View style={s.panel}>
     <View style={s.row}><Flag size={16} color={color.deep} /><Text style={s.heading}>{booked ? 'Tour itinerary' : 'Landmark preview'}</Text></View>
     <Text style={s.meta}>{booked ? `${totalStops} tour stops` : `${stops.length} featured · ${totalStops} tour stops`}</Text>
@@ -58,6 +60,7 @@ export function TourRoute({ stops, totalStops, booked = false, city }: { stops: 
     </ScrollView>
     <Animated.View style={{ opacity }} accessibilityLiveRegion="polite">
       <Text style={s.landmark}>{stop.landmark}</Text>
+      {photo && <LandmarkPhoto source={photo} landmark={stop.landmark} />}
       {!!stop.teaser && <Text style={s.description}>{stop.teaser}</Text>}
       {booked && 'minutes' in stop && stop.minutes != null && <Text style={s.meta}>{stop.minutes} min</Text>}
       {booked && 'details' in stop && !!stop.details && <Text style={s.description}>{stop.details}</Text>}
