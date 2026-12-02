@@ -1,3 +1,4 @@
+import { mentionTokenDigest, missingMentionTokenColumn } from '../../lib/mentionTokenDigest.js';
 /**
  * TaggingService
  *
@@ -26,7 +27,7 @@ import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js';
 
 // ─── Regex ────────────────────────────────────────────────────────────────────
 
-const MENTION_RE = /@([A-Za-z0-9_]{1,64})(?![A-Za-z0-9_])/g;
+const MENTION_RE = /(?<![\w@])@([A-Za-z0-9_]{1,64})(?![A-Za-z0-9_])/g;
 const HASHTAG_RE = /#([A-Za-z0-9]{2,64})/g;
 
 export function extractMentionHandles(content: string): string[] {
@@ -327,13 +328,15 @@ async function processMentions(
 
     // Dedup guard: if this (source, tagged_user) pair already exists,
     // skip — callers should not dispatch a second notification for re-processing.
-    const { data: existing, error: dedupErr } = await db
-      .from('tags')
-      .select('id')
+    const lookup = (columns: string) => db.from('tags').select(columns)
       .eq('source_type', sourceType)
       .eq('source_id', sourceId)
       .eq('tagged_user_id', profile.id)
-      .maybeSingle();
+      .maybeSingle<{ id: string; mention_token_digest?: string | null }>();
+    let { data: existing, error: dedupErr } = await lookup('id, mention_token_digest');
+    if (missingMentionTokenColumn(dedupErr)) {
+      ({ data: existing, error: dedupErr } = await lookup('id'));
+    }
 
     // The upsert below is ignoreDuplicates, so a failed read cannot write a
     // second tags row — but it CAN push the profile onto `taggedIds`, and
@@ -347,7 +350,18 @@ async function processMentions(
       continue;
     }
 
-    if (existing) continue; // Already tagged — at-most-once notification guaranteed
+    const binding = mentionTokenDigest(sourceType, sourceId, profile.id, profile.handle);
+    if (existing) {
+      // An edit after a rename can refer to the same person by another spelling.
+      // A single binding cannot prove both. Conservatively mark the row as
+      // ambiguous, preserving the same tag and its notification deduplication.
+      if (existing.mention_token_digest && existing.mention_token_digest !== binding) {
+        const { error } = await db.from('tags').update({ mention_token_digest: null })
+          .eq('id', existing.id).eq('mention_token_digest', existing.mention_token_digest);
+        if (error) logger?.warn({ code: error.code }, 'Could not mark edited mention as ambiguous');
+      }
+      continue;
+    }
 
     // approval_required: write status='pending', matching POST /api/tags.
     //
@@ -358,12 +372,14 @@ async function processMentions(
     // approval_required, and interactionPermissions implements it — silently
     // approving here defeated a privacy setting the rest of the system honours.
 
-    const { error: insErr } = await db
-      .from('tags')
-      .upsert(
-        { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status },
-        { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true },
-      );
+    // Preserve which literal actually matched before a future profile rename.
+    // 4037 verifies it against the locked profile and rejects a racing rename.
+    const tag = { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status };
+    const options = { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true };
+    let { error: insErr } = await db.from('tags').upsert({ ...tag, mention_token_digest: binding }, options);
+    if (missingMentionTokenColumn(insErr)) {
+      ({ error: insErr } = await db.from('tags').upsert(tag, options));
+    }
 
     if (insErr) {
       logger?.warn({ err: insErr, handle: profile.handle }, 'tags upsert failed');

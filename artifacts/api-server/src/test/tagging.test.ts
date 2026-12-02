@@ -101,7 +101,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string; 
             if (!opts3?.ignoreDuplicates) store[table][idx] = { ...store[table][idx], ...row };
             upsertedRows.push(store[table][idx]);
           } else {
-            const newRow = { id: `${table}-auto-${Date.now()}-${Math.random()}`, ...row };
+            const newRow = { id: `${table}-auto-${Date.now()}-${Math.random()}`, ...(table === 'tags' ? { suppressed:false } : {}), ...row };
             store[table].push(newRow);
             upsertedRows.push(newRow);
           }
@@ -200,6 +200,7 @@ function request(
 
 // ─── Pure function tests ──────────────────────────────────────────────────────
 
+import { mentionTokenDigest } from '../lib/mentionTokenDigest.js';
 import { extractMentionHandles, extractHashtagSlugs } from '../services/tagging/TaggingService.js';
 
 describe('extractMentionHandles', () => {
@@ -741,6 +742,103 @@ describe('enrichSpans — tag status', () => {
     });
   }
 
+  it('keeps a renamed recipient out of displayed text and never links a reassigned spelling to the new owner', async () => {
+    const author = 'cccc1111-0000-4000-8000-000000000003';
+    const handle = 'old_name';
+    const source = 'Visit @OLD_NAME or @independent. Contact desk@old_name.test.';
+    const profile = { id: alice, handle, tag_permission: 'anyone' };
+    const store: Record<string,Row[]> = {
+      profiles:[profile], tags:[], blocks:[], user_follows:[], hashtags:[], hashtag_usage:[],
+      posts:[{ id:post, author_id:author, visibility:'public', status:'active' }],
+    };
+    const sc = makeClient(store);
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const read = async () => (await enrichSpans(sc, 'post', [{ id:post, content:source }]))[post]!;
+    assert.deepEqual(await processTagging({ db:sc as any, authorId:author, sourceType:'post', sourceId:post, content:source }), [alice]);
+    assert.equal(store.tags![0]!.mention_token_digest, mentionTokenDigest('post',post,alice,handle));
+    assert.equal(JSON.stringify(store.tags).includes(handle), false);
+    assert.equal((await read()).tags[0]?.matchToken, handle);
+    profile.handle = 'new_name';
+    store.profiles!.push({ id:'other', handle, tag_permission:'anyone' });
+    for (const choice of ['anyone','nobody']) {
+      profile.tag_permission = choice;
+      const displayed = await read();
+      assert.equal(displayed.redactedContent, 'Visit [mention] or @independent. Contact desk@old_name.test.');
+      assert.deepEqual(displayed.tags, []);
+      assert.equal(JSON.stringify(displayed).includes('mention_token_digest'), false);
+    }
+  });
+
+  it('preserves independent tokens and other verified spans after an edit removes the private original', async () => {
+    const other = 'cccc1111-0000-4000-8000-000000000003';
+    const sc = makeClient({
+      tags:[
+        { id:'a', source_type:'post', source_id:post, tagged_user_id:alice, status:'approved', suppressed:false,
+          mention_token_digest:mentionTokenDigest('post',post,alice,'former') },
+        { id:'b', source_type:'post', source_id:post, tagged_user_id:other, status:'approved', suppressed:false,
+          mention_token_digest:mentionTokenDigest('post',post,other,'verified') },
+      ],
+      profiles:[{ id:alice,handle:'renamed',tag_permission:'nobody' }, { id:other,handle:'verified',tag_permission:'anyone' }],
+      hashtag_usage:[], hashtags:[], blocks:[],
+    });
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const content = 'Edited @verified @independent';
+    const result = (await enrichSpans(sc,'post',[{id:post,content}]))[post]!;
+    assert.equal(result.redactedContent, undefined);
+    assert.deepEqual(result.tags.map(tag=>[tag.id,content.slice(tag.startChar,tag.endChar)]),[[other,'@verified']]);
+  });
+
+  it('withholds a neighbor even with a valid binding when an unbound private row could share its historic spelling', async () => {
+    const other = 'cccc1111-0000-4000-8000-000000000003';
+    const content = 'An @old_handle tag, quoted at example@old_handle.test';
+    const sc = makeClient({
+      tags:[
+        { id:'legacy', source_type:'post', source_id:post, tagged_user_id:alice, status:'approved', suppressed:false },
+        { id:'new', source_type:'post', source_id:post, tagged_user_id:other, status:'approved', suppressed:false,
+          mention_token_digest:mentionTokenDigest('post',post,other,'old_handle') },
+      ],
+      profiles:[{ id:alice,handle:'renamed',tag_permission:'nobody' }, { id:other,handle:'old_handle',tag_permission:'anyone' }],
+      hashtag_usage:[], hashtags:[], blocks:[],
+    });
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const result = (await enrichSpans(sc,'post',[{id:post,content}]))[post]!;
+    assert.equal(result.redactedContent,'An [mention] tag, quoted at example@old_handle.test');
+    assert.deepEqual(result.tags,[]);
+  });
+
+  it('editing a known tag to a later spelling preserves deduplication and withholds both on opt-out', async () => {
+    const author = 'cccc1111-0000-4000-8000-000000000003';
+    const profile = { id:alice, handle:'first', tag_permission:'anyone' };
+    const store: Record<string,Row[]> = {
+      profiles:[profile], tags:[], blocks:[], user_follows:[], hashtags:[], hashtag_usage:[],
+      posts:[{ id:post, author_id:author, visibility:'public' }],
+    };
+    const sc = makeClient(store);
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const base = { db:sc as any, authorId:author, sourceType:'post' as const, sourceId:post };
+    assert.deepEqual(await processTagging({ ...base, content:'@first' }), [alice]);
+    profile.handle = 'second';
+    assert.deepEqual(await processTagging({ ...base, content:'@first @second' }), []);
+    assert.equal(store.tags!.length, 1);
+    assert.equal(store.tags![0]!.mention_token_digest, null);
+    profile.handle = 'third';
+    profile.tag_permission = 'nobody';
+    const result = await enrichSpans(sc,'post',[{id:post,content:'@first @second'}]);
+    assert.equal(result[post]!.redactedContent,'[mention] [mention]');
+  });
+
+  it('older private rows cannot prove which spelling belongs to a renamed recipient', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const sc = scFor('approved','nobody');
+    const content = '@former or @alice, email test@former.test and #Miami';
+    const out = await enrichSpans(sc,'post',[{ id:post,content },{ id:'unrelated',content:'@plain' }]);
+    assert.equal(out[post]!.redactedContent, '[mention] or [mention], email test@former.test and #Miami');
+    assert.deepEqual(out[post]!.tags, []);
+    assert.equal(out.unrelated!.redactedContent, undefined);
+  });
+
   it('does NOT render a pending tag', async () => {
     const { enrichSpans } = await import('../lib/enrichSpans.js');
     const out = await enrichSpans(scFor('pending'), 'post', [{ id: post, content: 'hey @alice' }]);
@@ -761,7 +859,8 @@ describe('enrichSpans — tag status', () => {
     const { enrichSpans } = await import('../lib/enrichSpans.js');
     const sc = makeClient({
       tags: [alice, 'bob'].map(id => ({ id: 'tag-' + id, source_type: 'post', source_id: post,
-        tagged_user_id: id, status: 'approved', suppressed: false })),
+        tagged_user_id: id, status: 'approved', suppressed: false,
+        mention_token_digest: mentionTokenDigest('post', post, id, id === alice ? 'alice' : 'bob') })),
       profiles: [{ id: alice, handle: 'alice', tag_permission: 'nobody' },
         { id: 'bob', handle: 'bob', tag_permission: 'anyone' }],
       hashtag_usage: [{ source_type: 'post', source_id: post, hashtag_id: 'h1' }],
@@ -779,7 +878,7 @@ describe('enrichSpans — tag status', () => {
     const { enrichSpans } = await import('../lib/enrichSpans.js');
     const sc = makeClient({
       tags: ['bob', 'alice'].map((id, index) => ({ id: String(index), source_type: 'post', source_id: post,
-        tagged_user_id: id, status: 'approved', suppressed: false })),
+        tagged_user_id: id, status: 'approved', suppressed: false, mention_token_digest: mentionTokenDigest('post', post, id, id) })),
       profiles: [{ id: 'alice', handle: 'alice', tag_permission: 'nobody' },
         { id: 'bob', handle: 'bob', tag_permission: 'anyone' }],
     }, { tagPageSize: 1 });

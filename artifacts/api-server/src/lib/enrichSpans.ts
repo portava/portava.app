@@ -1,3 +1,4 @@
+import { mentionTokenDigest, missingMentionTokenColumn } from './mentionTokenDigest.js';
 import { currentTagDisplayGrant } from './tagDisplayWatch.js';
 import { readBlockExclusions, isExcluded, exclusions, type ExclusionSet } from './exclusionSet.js';
 /**
@@ -194,13 +195,14 @@ export async function enrichSpans(
   const taggedUserIds: string[] = [
     ...new Set(((tagRows ?? []) as any[]).map((r: any) => r.tagged_user_id as string)),
   ];
-  const profileMap = new Map<string, {handle: string; visible: boolean}>();
+  const profileMap = new Map<string, {handle: string; visible: boolean; renamedAt: string | null}>();
   if (taggedUserIds.length > 0) {
     const { data: profiles, error } = await sc.from('profiles')
-      .select('id, handle, tag_permission').in('id', taggedUserIds);
+      .select('id, handle, tag_permission, username_updated_at').in('id', taggedUserIds);
     if (!error) for (const p of profiles ?? []) {
       if (p.handle) profileMap.set(p.id, {
         handle: p.handle,
+        renamedAt: p.username_updated_at ?? null,
         visible: ['anyone', 'interacted', 'friends_only', 'approval_required'].includes(p.tag_permission),
       });
     }
@@ -229,6 +231,11 @@ export async function enrichSpans(
   for (const id of sourceIds) rawTagsMap[id] = [];
   const privateHandles = new Map<string, Set<string>>();
   const unresolvedSources = new Set<string>();
+  const tokensBySource = new Map<string, Set<string>>();
+  for (const [id, content] of Object.entries(contentMap)) {
+    const tokens = (content ?? '').matchAll(/(?<![\w@])@([a-z0-9_]{1,64})(?![\w])/gi);
+    tokensBySource.set(id, new Set(Array.from(tokens, match => match[1]!.toLowerCase())));
+  }
 
   for (const row of (tagRows ?? []) as any[]) {
     const uid    = row.tagged_user_id as string;
@@ -239,10 +246,31 @@ export async function enrichSpans(
       continue;
     }
     const { handle } = profile;
-    if (!profile.visible || row.suppressed !== false || row.status !== 'approved') {
-      const hidden = privateHandles.get(row.source_id) ?? new Set<string>();
-      hidden.add(handle.toLowerCase());
-      privateHandles.set(row.source_id, hidden);
+    const tokens = tokensBySource.get(row.source_id)!;
+    const current = handle.toLowerCase();
+    const hidden = !profile.visible || row.suppressed !== false || row.status !== 'approved';
+    let spelling: string | undefined;
+    if (row.mention_token_digest) {
+      spelling = [...tokens].find(token => mentionTokenDigest(sourceType, row.source_id, uid, token) === row.mention_token_digest);
+      // The known original was edited out. Independently typed tokens do not
+      // belong to this recipient, even if this tag is currently private.
+      if (!spelling) continue;
+    } else {
+      // Legacy and ID-only rows do not identify an original token. Even the
+      // apparent owner of a token can have acquired that spelling later.
+      const renamed = profile.renamedAt && !(Date.parse(profile.renamedAt) < Date.parse(row.created_at));
+      if (hidden || renamed || !tokens.has(current)) {
+        unresolvedSources.add(row.source_id);
+        continue;
+      }
+      spelling = current;
+    }
+
+    if (hidden || spelling !== current) {
+      // A retired spelling must never lead to whoever subsequently claims it.
+      const withheld = privateHandles.get(row.source_id) ?? new Set<string>();
+      withheld.add(spelling);
+      privateHandles.set(row.source_id, withheld);
       continue;
     }
     rawTagsMap[row.source_id].push({
@@ -313,9 +341,15 @@ export async function enrichSpans(
 /** PostgREST can cap a successful read. A truncated tag list cannot establish
  * which remaining tokens are independently typed text. */
 async function readSourceTags(sc: any, sourceType: string, sourceIds: string[]): Promise<any[] | null> {
-  const query = () => sc.from('tags').select('id, source_id, tagged_user_id, suppressed, status', { count: 'exact' })
+  const legacyColumns = 'id, source_id, tagged_user_id, suppressed, status, created_at';
+  let columns = legacyColumns + ', mention_token_digest';
+  const query = () => sc.from('tags').select(columns, { count: 'exact' })
     .eq('source_type', sourceType).in('source_id', sourceIds);
-  const first = await query();
+  let first = await query();
+  if (missingMentionTokenColumn(first.error)) {
+    columns = legacyColumns;
+    first = await query();
+  }
   if (first.error || !Array.isArray(first.data)) return null;
   if (first.count == null || first.count === first.data.length) return first.data;
   const rows: any[] = [];

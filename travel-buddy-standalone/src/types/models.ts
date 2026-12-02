@@ -296,9 +296,9 @@ export interface HashtagSpan {
   endChar: number;
   isBlocked?: boolean;
 }
-
 /** Minimal @mention span used for RichText rendering (compatible with RichTextTag). */
 export interface TagSpan {
+  displayGrant?: string;
   type: 'user';
   id: string;
   matchToken: string;

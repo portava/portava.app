@@ -11916,7 +11916,7 @@ gateway) and `canMessage` — and the mention route could not have one, because 
 parser does not read `in`. All three now do
 (`artifacts/api-server/src/test/telegraphCallRestrictionD24.test.ts:122#describe("T220`;
 `artifacts/api-server/src/test/messagingPermissionsHardening.test.ts:248#describe("canMessage — a block either way denies`;
-`artifacts/api-server/src/test/telegraphMentionBlockFailClosed.test.ts:206#a genuinely blocked person is not a mention (T220)`).
+`artifacts/api-server/src/test/telegraphMentionBlockFailClosed.test.ts:229#a genuinely blocked person is not a mention (T220)`).
 
 ### 54.2 Row
 

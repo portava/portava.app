@@ -53,6 +53,9 @@ import assert from "node:assert/strict";
 
 import { _setTestClient } from "../lib/http.js";
 import { _setTestOpenAI } from "../lib/openai.js";
+import { getServiceClient } from "../lib/supabase.js";
+import { currentTagDisplayGrant } from "../lib/tagDisplayWatch.js";
+import { storedRecommendationBody } from "../lib/storedTelegraphRecommendation.js";
 import telegraphRouter from "../routes/telegraph.js";
 import {
   makeFakeClient,
@@ -104,6 +107,7 @@ function stubModel() {
 function seed(over: Record<string, any[]> = {}): Record<string, any[]> {
   return {
     feature_flags: [],
+    tag_display_revision: [{ singleton: true, revision: "11111111-2222-4333-8444-555555555555" }],
     blocks: [],
     user_follows: [],
     user_hashtag_follows: [],
@@ -116,7 +120,7 @@ function seed(over: Record<string, any[]> = {}): Record<string, any[]> {
   };
 }
 
-type Spans = { tagSpans?: any[]; hashtagSpans?: any[] };
+type Spans = { reason: string; tagSpans?: any[]; hashtagSpans?: any[] };
 
 function firstRec(body: any): Spans {
   assert.ok(Array.isArray(body?.recommendations), "expected a recommendations array");
@@ -126,12 +130,16 @@ function firstRec(body: any): Spans {
 
 describe("POST /telegraph/recommend — an unreadable block list must not admit a mention", () => {
   let h: RouterHarness;
+  const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   before(async () => {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "local-synthetic-signing-key";
     h = await startRouter(telegraphRouter);
   });
   after(async () => {
     await h.close();
+    if (originalKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = originalKey;
     _setTestOpenAI(null);
   });
   beforeEach(() => {
@@ -164,6 +172,21 @@ describe("POST /telegraph/recommend — an unreadable block list must not admit 
     assert.ok(Array.isArray(rec.tagSpans) && rec.tagSpans.length === 1, "expected one mention span");
     assert.equal(rec.tagSpans![0].id, MALLORY);
     assert.equal(rec.tagSpans![0].matchToken, "mallory");
+    assert.match(rec.tagSpans![0].displayGrant, /^[0-9a-f]{64}$/);
+    const client = getServiceClient();
+    assert.ok(client);
+    assert.equal(rec.tagSpans![0].displayGrant, await currentTagDisplayGrant(client, ALICE));
+    assert.notEqual(rec.tagSpans![0].displayGrant, await currentTagDisplayGrant(client, MALLORY));
+  });
+
+  it("withholds an AI handle and preserves its neighboring hashtag when the display revision is unavailable", async () => {
+    _setTestClient(makeFakeClient(seed({ tag_display_revision: [] })), true);
+    const response = await call(h.base, "POST", "/telegraph/recommend", ALICE, { count: 1 });
+    assert.equal(response.status, 200);
+    const rec = firstRec(response.body);
+    assert.equal(rec.tagSpans, undefined);
+    assert.ok(!rec.reason.includes("@mallory"));
+    assert.equal(rec.hashtagSpans?.[0].slug, "sunset");
   });
 
   // ── CASE 3 — the refusal is scoped, not a blanket empty ────────────────────
@@ -205,6 +228,7 @@ describe("POST /telegraph/recommend — an unreadable block list must not admit 
 // `.or()` with `in` matched nothing in the fake) can now be written and mean something.
 describe("POST /telegraph/recommend — a genuinely blocked person is not a mention (T220)", () => {
   let h: RouterHarness;
+  const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   before(async () => { h = await startRouter(telegraphRouter); });
   after(async () => { await h.close(); _setTestOpenAI(null); });
   beforeEach(() => { resetFakeIds(); _setTestOpenAI(stubModel()); });
@@ -223,4 +247,19 @@ describe("POST /telegraph/recommend — a genuinely blocked person is not a ment
       assert.ok(Array.isArray(rec.hashtagSpans) && rec.hashtagSpans.length === 1);
     });
   }
+});
+
+it("scrubs a saved AI card without returning embedded identity or invalid hashtag metadata", () => {
+  const reason = "Ask @mallory at #sunset; mail@example.com";
+  const start = reason.indexOf("#");
+  const raw = JSON.stringify({ title:"Walk", reason, tagSpans:[{ id:MALLORY, matchToken:"mallory" }],
+    hashtagSpans:[{slug:"sunset", startChar:start, endChar:start+7},{slug:"wrong", startChar:0, endChar:7}],
+    originalReason:reason });
+  assert.equal(storedRecommendationBody("text", raw), undefined);
+  const safe = storedRecommendationBody("ai_recommendation", raw)!;
+  assert.ok(!safe.includes("mallory") && !safe.includes(MALLORY));
+  const card = JSON.parse(safe);
+  assert.ok(card.reason.includes("mail@example.com"));
+  assert.deepEqual(card.hashtagSpans.map((h:any)=>card.reason.slice(h.startChar,h.endChar)),["#sunset"]);
+  assert.equal(storedRecommendationBody("ai_recommendation", "{broken @mallory"), "");
 });

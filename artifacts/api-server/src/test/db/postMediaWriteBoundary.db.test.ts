@@ -46,13 +46,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, exec, psql, scalar, seedUser, deleteUser } from "./localDb.js";
 
+import { HISTORICAL_POST_MEDIA, INSERT_OK } from "./historicalPostMediaGrants.js";
+
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3365_post_media_write_boundary.sql");
 const ROLLBACK = resolve(__dir, "../../../../../db/rollback/2026-09-27-3365-post-media-write-boundary-rollback.sql");
 const LEDGER_NAME = "3365_post_media_write_boundary.sql";
-const INSERT_OK = ["post_id", "user_id", "media_type", "storage_bucket", "storage_path", "public_url", "thumbnail_url",
-  "thumbnail_storage_path", "mime_type", "file_size_bytes", "duration_seconds", "width", "height", "sort_order"];
-const UPDATE_OK = INSERT_OK.filter((c) => c !== "post_id" && c !== "user_id");
 const SERVER_OWNED = ["id", "processing_status", "moderation_status", "created_at", "updated_at", "stamp_overlay",
   "canonical_place_id", "phash", "dedup_processed", "feed_storage_path", "feed_url"];
 
@@ -135,12 +134,12 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
     for (const u of [A, V]) if (u) deleteUser(u);
   });
 
-  it("G5-0 — 3365 is in force: anon writes nothing, authenticated writes only 2158's descriptor columns", () => {
+  it("G5-0 — 4026 reserves attachment creation for the service and only grants author-description edits", () => {
     const [now] = snaps(exec(SNAPSHOT));
     assert.deepEqual(now.writes.anon, { insert: [], update: [], table: [] }, "anon writes nothing");
     assert.deepEqual(now.writes.authenticated.table, [], "authenticated holds no table-level write");
-    assert.deepEqual(now.writes.authenticated.insert, INSERT_OK, "authenticated inserts exactly 2158's 14 columns");
-    assert.deepEqual(now.writes.authenticated.update, UPDATE_OK, "authenticated updates exactly 2158's 12 columns");
+    assert.deepEqual(now.writes.authenticated.insert, []);
+    assert.deepEqual(now.writes.authenticated.update, ["caption", "alt_text"]);
     assert.match(String(now.comment), /Column writes before 3365: \{.*\} ACL before 3365, which its rollback restores: \{[^}]*\}$/);
   });
 
@@ -192,7 +191,7 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
   it("G5-4 — SELECT and the policies are untouched on both shapes", () => {
     const [treeNow, treeRolled] = snaps(exec(`BEGIN;\n${SNAPSHOT}\n${unwrapped(ROLLBACK)}\n${SNAPSHOT}\nROLLBACK;`));
     assert.deepEqual(treeRolled.select, treeNow.select);
-    assert.deepEqual(treeNow.select, { anon: 23, authenticated: 23 }, "3363's 23 readable columns");
+    assert.deepEqual(treeNow.select, { anon: 23, authenticated: 25 }, "3363 grants 23 columns; 4026 adds two authenticated descriptions");
     assert.deepEqual(treeRolled.policies, treeNow.policies);
     const [pre, post] = snaps(exec(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${SNAPSHOT}\n${unwrapped(MIGRATION)}\n${SNAPSHOT}\nROLLBACK;`));
     assert.deepEqual(post.select, pre.select, "production shape: 3365 changes no SELECT");
@@ -209,7 +208,10 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
   });
 
   it("G5-5 — the rollback round-trips byte-identically on both shapes and deletes the ledger row; on the tree 3365 is a no-op", () => {
+    const [live] = snaps(exec(SNAPSHOT));
     const [now, rolled, reapplied] = snaps(exec(`BEGIN;
+      -- Reconstruct the 2158 descriptor boundary before testing the historical 3365 rollback.
+      ${HISTORICAL_POST_MEDIA}
       INSERT INTO public.schema_migration_ledger (filename, checksum, applied_by, notes)
         VALUES ('${LEDGER_NAME}', 'test', 'manual', 'postMediaWriteBoundary.db.test.ts') ON CONFLICT (filename) DO NOTHING;
       ${SNAPSHOT}
@@ -240,6 +242,6 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
     assert.equal(back.attacl, pre.attacl, "production shape: the column ACLs come back byte for byte");
     assert.equal(back.comment, pre.comment);
     assert.deepEqual(back.writes, pre.writes);
-    assert.deepEqual(snaps(exec(SNAPSHOT))[0], { ...now, ledger: 0 }, "the database is untouched by this test");
+    assert.deepEqual(snaps(exec(SNAPSHOT))[0], live, "the database is untouched by this test");
   });
 });

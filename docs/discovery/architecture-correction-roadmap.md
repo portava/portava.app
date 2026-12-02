@@ -56,6 +56,8 @@ The integrated local run passed 3,413 server checks and 218 PostgreSQL checks wi
 | 12. Invisible | Discovery people search, the traveler finder, Discovery autocomplete and input assistance suppressed Invisible profiles under both spellings. | Repeat with invited accounts on beta. |
 | 13. Name spelling | Forty signed-in checks cover ordinary names, all three spelling pairs in both directions, hidden exact matches, exact usernames with different display labels, mixed suggestions and city-aware pagination. Each result keeps its original display spelling. | Rehearse migration 4028 on beta. |
 
+The tag refresh test used two mounted clients on separate local API processes. One observed the change through the database fallback. A disconnected client may keep its last visible frame until the device detects the disconnection or the 20-second request timeout expires. Physical-device and hosted refresh timing still need measurement.
+
 [Trail audience tests](../../artifacts/api-server/src/test/db/trailsMemberVisibility.db.test.ts) · [Tag consent tests](../../artifacts/api-server/src/test/db/discoveryVerifyPhase03.db.test.ts) · [People search tests](../../artifacts/api-server/src/test/db/discoverySearchCanonicalFold.db.test.ts)
 
 ## How to record a correction

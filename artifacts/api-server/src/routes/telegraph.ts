@@ -16,13 +16,13 @@ import { getServiceClient } from "../lib/supabase";
 import { getOpenAI } from "../lib/openai";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import { buildCompassContext } from "../services/location/CompassLocationContext";
+import { currentTagDisplayGrant } from "../lib/tagDisplayWatch.js";
 import { redactMentionTokens, withholdUnverifiedMentions, type SpanHashtag, type SpanTag } from "../lib/enrichSpans";
 import { makeConfidence } from "../lib/liveIntelligence.js";
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { allowTelegraphHeader } from "../services/passport/PassportConsumerAccess.js";
 import { reciprocalTagPeers, tagCreationStatus, tagPrivacyByRecipient } from "../services/tagging/tagRelationships.js";
 const router = Router();
-
 const recommendSchema = z.object({
   interests: z.array(z.string()).max(15).optional(),
   travelStyle: z.string().max(50).optional(),
@@ -45,11 +45,11 @@ const VALID_PRICES = new Set(["free", "$", "$$", "$$$", "$$$$"]);
 function sanitizeRec(r: any, idx: number) {
   return {
     id: typeof r.id === "string" ? r.id : `rec_${Date.now()}_${idx}`,
-    title: typeof r.title === "string" ? r.title.slice(0, 120) : "Activity",
+    title: typeof r.title === "string" ? redactMentionTokens(r.title.slice(0, 120), undefined, true) : "Activity",
     category: VALID_CATEGORIES.has(r.category) ? r.category : "activity",
     reason: typeof r.reason === "string" ? r.reason.slice(0, 300) : "",
-    locationContext: typeof r.locationContext === "string" ? r.locationContext.slice(0, 150) : "",
-    estimatedTime: typeof r.estimatedTime === "string" ? r.estimatedTime.slice(0, 60) : "",
+    locationContext: typeof r.locationContext === "string" ? redactMentionTokens(r.locationContext.slice(0, 150), undefined, true) : "",
+    estimatedTime: typeof r.estimatedTime === "string" ? redactMentionTokens(r.estimatedTime.slice(0, 60), undefined, true) : "",
     priceLevel: VALID_PRICES.has(r.priceLevel) ? r.priceLevel : "$",
     imageUrl: typeof r.imageUrl === "string" ? r.imageUrl : null,
     // Phase 8 — Telegraph recommendations are model-generated, not verified
@@ -208,7 +208,7 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
         for (const r of recommendations) {
           const text = r.reason ?? "";
           for (const m of text.matchAll(/#([a-z0-9_]+)/gi))  allSlugs.add(m[1].toLowerCase());
-          for (const m of text.matchAll(/@([a-z0-9_]+)/gi)) allHandles.add(m[1].toLowerCase());
+          for (const m of text.matchAll(/(?<![\w@])@([a-z0-9_]{1,64})(?![\w])/gi)) allHandles.add(m[1].toLowerCase());
         }
 
         // ── 2. Resolve hashtags ──────────────────────────────────────────────
@@ -223,10 +223,10 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
           }
         }
 
-        // ── 3. Resolve @handles with permission enforcement ──────────────────
-        // Mirrors the tag_permission checks in GET /api/tags/suggestions.
+        // A change during enrichment leaves the older grant on this response.
+        const displayGrant = allHandles.size ? await currentTagDisplayGrant(sc, auth.user.id) : null;
         const allowedMentionMap: Record<string, { userId: string; handle: string }> = {};
-        if (allHandles.size > 0) {
+        if (displayGrant) {
           const { data: profiles } = await sc
             .from("profiles")
             .select("id, handle, tag_permission")
@@ -325,13 +325,13 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
             }
           }
 
-          for (const m of reasonText.matchAll(/@([a-z0-9_]+)/gi)) {
+          for (const m of reasonText.matchAll(/(?<![\w@])@([a-z0-9_]{1,64})(?![\w])/gi)) {
             const handle = m[1].toLowerCase();
             const meta = allowedMentionMap[handle];
-            if (meta) {
+            if (meta && displayGrant) {
               tagSpans.push({
                 type: "user",
-                id: meta.userId,
+                id: meta.userId, displayGrant,
                 matchToken: meta.handle,
                 startChar: m.index!,
                 endChar: m.index! + m[0].length,

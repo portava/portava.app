@@ -12,6 +12,7 @@ import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import type { TelegraphActivityRecommendation } from '../types/models.ts';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette, type TelegraphScheme } from '../features/telegraph/theme/telegraphTheme.ts';
+import { readStoredTelegraphRecommendation } from '../services/storedTelegraphRecommendation.ts';
 import { RichText } from './RichText.tsx';
 
 // census T123: a category hue is the card's edge, its badge tint AND its badge
@@ -133,7 +134,10 @@ export function TelegraphRecommendationCard({ rec, onAddToTrip, onDismiss, onSav
           {onShare && (
             <Pressable
               style={styles.iconBtn}
-              onPress={() => onShare(rec)}
+              onPress={() => {
+                const shareable = readStoredTelegraphRecommendation(JSON.stringify(rec));
+                if (shareable) onShare(shareable);
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Share this recommendation"

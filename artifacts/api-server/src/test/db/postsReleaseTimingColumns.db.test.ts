@@ -236,12 +236,10 @@ describe("census-media §50.16 — 3801: no client role reads when a post was re
     // post_media_public_select subqueries posts (id, status, visibility, trip_id) as the invoking role.
     assert.deepEqual(asOk({ role: "anon" }, `SELECT id FROM public.post_media WHERE post_id = '${DELAYED}';`), [MEDIA]);
     assert.deepEqual(asOk({ role: "authenticated", uid: S }, `SELECT id FROM public.post_media WHERE post_id = '${DELAYED}';`), [MEDIA]);
-    // post_media_owner_insert's WITH CHECK subqueries posts (id, author_id) as authenticated.
-    const ownPath = `${A}/n2b-own-${randomUUID()}.jpg`;
-    asOk({ role: "authenticated", uid: A },
-      `INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
-       VALUES ('${DELAYED}', '${A}', 'image', 'image/jpeg', '${ownPath}');`);
-    assert.equal(scalar(`SELECT count(*) FROM public.post_media WHERE storage_path = '${ownPath}'`), "1");
+    // The authenticated author can update a description through the existing row policy.
+    asOk({ role: "authenticated", uid: A }, `UPDATE public.post_media SET alt_text='author description' WHERE id='${MEDIA}'`);
+    asOk({ role: "authenticated", uid: S }, `UPDATE public.post_media SET alt_text='stranger description' WHERE id='${MEDIA}'`);
+    assert.equal(scalar(`SELECT alt_text FROM public.post_media WHERE id='${MEDIA}'`), "author description");
   });
 
   it("R3 — 3801's postcondition passes alone on the committed database; 3362's, re-run here, fails (why 3801 supersedes it)", () => {

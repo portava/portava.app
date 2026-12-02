@@ -85,6 +85,7 @@ import { useConversationHeader } from '../../src/features/telegraph/header/useCo
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
 import { sendTypedMessage, type SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts';
+import { readStoredTelegraphRecommendation } from '../../src/services/storedTelegraphRecommendation.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
 import type { TelegraphSuggestion, MeetupPrefill } from '../../src/services/telegraphChat';
 import { blockUser } from '../../src/services/blocks';
@@ -120,7 +121,6 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
@@ -950,17 +950,16 @@ function MessageBubble({
       {metadata}</Pressable>
     );
   }
-
   // AI recommendation card — body is JSON with TelegraphActivityRecommendation shape
   if (item.msgType === 'ai_recommendation') {
     if (dismissedAiMsgIds?.has(item.id)) return null;
-    const recPayload = (() => { try { return JSON.parse(item.body ?? ''); } catch { return null; } })();
+    const recPayload = readStoredTelegraphRecommendation(item.body ?? null);
     if (recPayload?.title) {
       return (
         <>
           <Pressable onLongPress={onLongPress} delayLongPress={300}>
             <TelegraphRecommendationCard
-              rec={{ ...recPayload, tagSpans: undefined }}
+              rec={recPayload}
               onAddToTrip={() => setPickerPayload({
                   id:       recPayload.id ?? recPayload.title,
                   name:     recPayload.title,
@@ -991,6 +990,7 @@ function MessageBubble({
         </>
       );
     }
+    return <>{metadata}</>;
   }
 
   let bodyToShow: string;

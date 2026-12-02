@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { AppState, type AppStateStatus } from 'react-native';
 import { useTagContentRefresh } from '../../hooks/useTagContentRefresh.ts';
 import { RichText } from '../RichText.tsx';
+import { readStoredTelegraphRecommendation } from '../../services/storedTelegraphRecommendation.ts';
 import { getTagPermission, removeSelfTag, updateTagPermission } from '../../services/tagging.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { expireTagLists, tagMayDisplay, withoutCachedUserTags, setTagDisplayGrant, redactCachedMentions } from '../../services/tagDisplayPrivacy.ts';
@@ -119,4 +120,15 @@ it('redacts only previously structured mentions when another session invalidates
   expect(screen.getByText(/@ordinary/)).toBeTruthy();
   expect(screen.getByText('#harbor')).toBeTruthy();
   expect(redactCachedMentions('@alice @bob @ordinary', entry)).toBe('•••••• •••• @ordinary');
+});
+
+it('renders and shares the same scrubbed legacy recommendation without trusting its embedded grant', () => {
+  const raw = JSON.stringify({ title: 'Walk', reason: '@alice at #dock with mail@example.com', tagSpans: [alice],
+    hashtagSpans: [{ slug:'dock', startChar:10, endChar:15 }], originalReason: '@alice' });
+  const publicCard = readStoredTelegraphRecommendation(raw)!;
+  expect(publicCard.reason).toBe('•••••• at #dock with mail@example.com');
+  expect(publicCard.hashtagSpans?.[0].slug).toBe('dock');
+  expect(JSON.stringify(publicCard)).not.toContain('alice');
+  expect(publicCard.tagSpans).toBeUndefined();
+  expect(readStoredTelegraphRecommendation('{ malformed @alice')).toBeNull();
 });

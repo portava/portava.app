@@ -1,3 +1,4 @@
+import { readStoredTelegraphRecommendation } from '../services/storedTelegraphRecommendation.ts';
 import { onTagDisplayRevision } from '../services/tagDisplayWatch.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
@@ -28,7 +29,6 @@ import {
   markHighlightsViewed,
   getThreadMessages, resumeThreadMessages,
   sendMessage, cancelPendingMessage,
-
   retryTranslation,
   getMyLanguageSettings,
   updateMyLanguageSettings,
@@ -734,6 +734,11 @@ export function useLanguageSettings() {
 import { redactCachedMentions, withoutCachedUserTags } from '../services/tagDisplayPrivacy.ts';
 
 function tagSafeMessageSnapshot(message: Message): Message {
+  if (message.msgType === 'ai_recommendation') {
+    const card = readStoredTelegraphRecommendation(message.body);
+    const body = card ? JSON.stringify(card) : '';
+    return { ...message, body, displayBody: body, originalBody: body, translated: false, tags: [] };
+  }
   if (!message.tags?.some(tag => tag.type === 'user')) return message;
   // Translations have different coordinates. Cache the sanitized original
   // when its annotations cannot certify a separate translated string.
