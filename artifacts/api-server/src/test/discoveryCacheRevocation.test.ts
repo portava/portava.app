@@ -378,7 +378,7 @@ describe("where the rule is wired (source guards)", () => {
     assert.match(comm, /submitterInGoodStanding\(row\.submitted_by, inactive\)/);
     assert.match(comm, /profiles:submitted_by!left \([^)]*account_status/, "the byline embed no longer carries account_status");
     const feed = route.slice(route.indexOf('router.get("/discovery/feed"'), route.indexOf('router.get("/discovery/community"'));
-    assert.match(feed, /placeBlockedIds = await withMutedAuthors\(sc, viewerId, viewerBlocks\)/);
+    assert.match(feed, /blockedIds = await fetchBlockedSet\(sc, viewerId\);\s*placeBlockedIds = await withMutedAuthors\(sc, viewerId, blockedIds\)/);
   });
 
   it("G3 DiscoveryRankingService's viewer blockedCreatorIds / mutedCreatorIds are read by nothing — threading real sets there would be inert", () => {

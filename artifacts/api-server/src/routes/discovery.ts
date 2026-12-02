@@ -2610,13 +2610,13 @@ router.get("/discovery/feed", async (req, res) => {
   // Auth header is optional on the feed; block-checking requires a viewer id.
   // When unauthenticated, pass null → fetchEventPostsForDiscovery returns [].
   let viewerId: string | null = null; let viewerUnresolved = false;  // census-discovery §98 (DV-83, §94.10): a Bearer token was presented and no viewer came back. The event-post read is then owed and cannot happen, which is a failed read, never an anonymous request's empty one
-  let blockedIds = new Set<string>();
-  // Same block relationship, kept separately for places because the two
-  // consumers want opposite behaviour when the read FAILS: event posts have
-  // always failed open (see the catch below), while a community place fails
-  // closed — null here, per submitterIsVisible. Stays an empty set when no
-  // viewer resolves, which is not a failure: there is simply nobody to block.
+  // No personal content is admitted until the viewer's block state resolves.
+  // Posts use the viewer's reciprocal blocks. Community places also apply mutes.
+  let blockedIds: Set<string> | null = null;
+  // Anonymous callers have no block relationship. For a signed-in request,
+  // null means the lookup failed and authored places must be withheld.
   let placeBlockedIds: Set<string> | null = new Set<string>();
+
   try {
     const sc = getServiceClient();
     if (sc) {
@@ -2626,65 +2626,49 @@ router.get("/discovery/feed", async (req, res) => {
         const { data: userData, error: userErr } = await getGatedUser(sc, token, { log: req.log }); if (!userData?.user?.id && userErr && authServiceUnreachable(userErr)) viewerUnresolved = true;  // §98 (D-W11X2-21): a REJECTED token (Auth's coded 4xx verdict, or auth-js's named rejection) is an anonymous caller; a lookup that did not happen (throw, network, 408, 429, 5xx, a code-less 4xx, no status) leaves the viewer unresolved
         if (userData?.user?.id) {
           viewerId = userData.user.id;
-          // Both directions of the block relationship, through the one helper
-          // that owns that query (one round trip instead of two). It returns
-          // null when the blocks table could not be read — PostgREST reports
-          // that in `error` rather than throwing, so the catch below never
-          // fires for it; that catch is about an UNRESOLVED VIEWER. The two
-          // consumers want opposite behaviour for a null, so it fans out here:
-          //  - event posts keep their documented fail-OPEN posture: `blockedIds`
-          //    stays empty and the pipeline below filters on exactly that set,
-          //    which means a failed read serves blocked users. Unchanged, but
-          //    it must stay observable — hence the warn.
-          //  - community places fail CLOSED: `placeBlockedIds` stays null and
-          //    submitterIsVisible withholds every authored row.
-          const viewerBlocks = await fetchBlockedSet(sc, viewerId); placeBlockedIds = await withMutedAuthors(sc, viewerId, viewerBlocks);  // census-discovery §47: places also exclude the viewer's mutes (fail-closed); event posts keep the BLOCK set alone and their documented posture.
-          if (viewerBlocks === null) {
+          // A service-client read can resolve to an error without throwing.
+          // An empty set is usable only after a successful read.
+          blockedIds = await fetchBlockedSet(sc, viewerId);
+          placeBlockedIds = await withMutedAuthors(sc, viewerId, blockedIds);
+          if (blockedIds === null) {
             req.log.warn(
               { userId: viewerId },
-              "discovery/feed: block-state read failed — blocked users are NOT being filtered from event posts",
+              "discovery/feed: withholding event posts because block state is unavailable",
             );
-          } else {
-            for (const id of viewerBlocks) blockedIds.add(id);
           }
         }
       }
     } else if (req.headers.authorization?.startsWith("Bearer ")) viewerUnresolved = true;  // §98: a presented token and no service client to resolve it with
   } catch (err) { rethrowAccountGateRefusal(err);  // a banned or suspended caller, or an unreadable account state, is refused (403 / 503) by the global handler — never served as an unresolved or anonymous viewer
-    // Reached for an unresolved viewer (the documented case) AND for a rejected
-    // blocks read that threw rather than resolving. Both leave `blockedIds`
-    // empty, so both are worth a line.
-    req.log.warn(
-      { err, userId: viewerId },
-      "discovery/feed: viewer/block-state resolution rejected — blocked users are NOT being filtered from event posts",
-    ); if (viewerId === null && req.headers.authorization?.startsWith("Bearer ")) viewerUnresolved = true;  // §98: a thrown resolution is an unresolved viewer, not an anonymous one
+    placeBlockedIds = null;
+    if (viewerId === null && req.headers.authorization?.startsWith("Bearer ")) viewerUnresolved = true;
+    req.log.warn({ err }, "discovery/feed: viewer restrictions unavailable");
   }
+  if (viewerUnresolved) placeBlockedIds = null;
 
   // ── Fetch places across all requested categories ───────────────────────────
-  try { const eventPostsReadStatus = { readFailed: viewerUnresolved };  // census-discovery §94 (DV-83, hunk §80.7): whether the event-post read FAILED (§98: or was owed to a viewer who could not be resolved) — carried onto the envelope below, never served as a quiet city
+  try { const eventPostsReadStatus = { readFailed: viewerUnresolved || (viewerId !== null && blockedIds === null) };  // census-discovery §94 (DV-83, hunk §80.7): whether the event-post read FAILED (§98: or was owed to a viewer who could not be resolved) — carried onto the envelope below, never served as a quiet city
     // TODO: denormalize is_event_post flag at write time to avoid per-request join
     const [categoryResults, eventPosts] = await Promise.all([
       Promise.all(
         effectiveCats.map(async (cat) => {
-          const [rawOsmPlaces, dbPlaces] = includePlaces
+          const [rawOsmPlaces, directory] = includePlaces
             ? await Promise.all([
                 queryOverpassDeduped(coords!.lat, coords!.lng, radiusM, cat),
-                queryDbPlaces(destination ?? "", cat, coords!.lat, coords!.lng, placeBlockedIds),
+                loadCuratedAndCanonicalPlaces(destination ?? "", cat, coords!.lat, coords!.lng, placeBlockedIds),
               ])
-            : [[], [] as DiscoveryPlace[]];
+            : [[], { places: [], failedSources: [] }];
           const osmPlaces = await enrichOsmSavedCounts(rawOsmPlaces);
-          // D11: null is "discovery_places could not be read". The feed still
-          // serves its OSM half — that half is a real result and withholding it
-          // would be its own lie — but the category is recorded so the envelope
-          // can say the community rows are missing rather than absent.
-          const dbReadFailed = dbPlaces === null; const osmReadFailed = overpassReadFailed(rawOsmPlaces);  // §94.10: the OSM half can fail too
-          const dbRows = dbPlaces ?? [];
-          return { cat, osmPlaces, dbPlaces: dbRows, dbReadFailed, osmReadFailed, merged: mergeAndDedup(osmPlaces, dbRows) };
+          const dbPlaces = directory.places;
+          return {
+            cat, osmPlaces, dbPlaces, dbReadFailed: directory.failedSources.length > 0,
+            osmReadFailed: overpassReadFailed(rawOsmPlaces), merged: mergeAndDedup(osmPlaces, dbPlaces),
+          };
         }),
       ),
       // Event-post pipeline — only runs when we have a viewer identity for block-checking;
       // returns [] when viewerId is null (unauthenticated request).
-      viewerId
+      viewerId && blockedIds
         ? fetchEventPostsForDiscovery({
             db:          getServiceClient()!,
             lat:         coords!.lat,
@@ -2716,7 +2700,23 @@ router.get("/discovery/feed", async (req, res) => {
       }
     }
 
-    const gateF = await layoverGatedPlaces(viewerId, allPlaces, "GET /discovery/feed"); if (!gateF.ok) { sendDiscoveryRefusal(res, emptyFeedEnvelope(destination ?? null, feedSessionId), gateF.refusal); return; } const total     = gateF.places.length;  // A14 — the feed serves the SAME merged discovery_places + OSM rows as GET /discovery, to the same traveller; see layoverGatedPlaces for what is NOT gated here and why.
+
+    // Apply the same current visibility rules as the category list before pagination.
+    // A moderation change may be newer than the map data or the stored place row.
+    // Applying this once to the merged group covers canonical and provider aliases.
+    // Only the final page is stamped and recorded as an impression.
+
+    // Failed sources travel with the partial response. A counted place and a
+    // logged impression must both represent an item the viewer can actually see.
+
+    const eligible = await dismissGatedPlaces(viewerId, allPlaces, []);
+    failedCats.push(...eligible.failedSources);
+    const gateF = await layoverGatedPlaces(viewerId, eligible.places, "GET /discovery/feed");
+    if (!gateF.ok) {
+      sendDiscoveryRefusal(res, emptyFeedEnvelope(destination ?? null, feedSessionId), gateF.refusal);
+      return;
+    }
+    const total = gateF.places.length;
     const slice     = gateF.places.slice(offset, offset + limit).map(toPublic);
     const nextOff   = offset + limit;
     const nextCursor = nextOff < total ? encodeOffset(nextOff) : null;

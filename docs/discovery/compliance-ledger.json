@@ -1,8 +1,8 @@
 {
   "generatedFrom": "checkCensusIntegrity CENSUS_INTEGRITY_DUMP=ALL",
   "note": "Verdicts are READ from the census and are never authored here. `blocker` is the one hand-maintained field; see the header of src/scripts/buildDiscoveryLedger.ts for why it is not derived. The blocker is a primary gate, not all acceptance criteria or permission to activate.",
-  "blockerReviewedAt": "2026-10-15",
-  "blockerEvidence": "docs/verification/discovery-completion-20261015.md",
+  "blockerReviewedAt": "2026-12-02",
+  "blockerEvidence": "docs/discovery/architecture-correction-roadmap.md",
   "total": 188,
   "byVerdict": {
     "C": 117,
@@ -10,10 +10,10 @@
     "N": 2
   },
   "openByBlocker": {
-    "PRODUCTION_ROLLOUT": 48,
-    "OBSERVATION_WINDOW": 3,
-    "OWNER_APPROVAL": 18,
-    "RUNTIME_EVIDENCE": 2
+    "PRODUCTION_ROLLOUT": 41,
+    "RUNTIME_EVIDENCE": 7,
+    "OBSERVATION_WINDOW": 4,
+    "OWNER_APPROVAL": 19
   },
   "rows": [
     {
@@ -56,7 +56,7 @@
       "id": "A10",
       "verdict": "W",
       "line": 14009,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "RUNTIME_EVIDENCE"
     },
     {
       "id": "A11",
@@ -74,7 +74,7 @@
       "id": "A13",
       "verdict": "W",
       "line": 14007,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "RUNTIME_EVIDENCE"
     },
     {
       "id": "A14",
@@ -740,13 +740,13 @@
       "id": "DV-54",
       "verdict": "W",
       "line": 18133,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "RUNTIME_EVIDENCE"
     },
     {
       "id": "DV-55",
       "verdict": "W",
       "line": 18135,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "RUNTIME_EVIDENCE"
     },
     {
       "id": "DV-56",
@@ -878,7 +878,7 @@
       "id": "DV-77",
       "verdict": "W",
       "line": 14012,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "RUNTIME_EVIDENCE"
     },
     {
       "id": "DV-78",
@@ -944,7 +944,7 @@
       "id": "DC-05",
       "verdict": "W",
       "line": 14870,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "OBSERVATION_WINDOW"
     },
     {
       "id": "DC-06",
@@ -1034,7 +1034,7 @@
       "id": "DC-20",
       "verdict": "W",
       "line": 14873,
-      "blocker": "PRODUCTION_ROLLOUT"
+      "blocker": "OWNER_APPROVAL"
     },
     {
       "id": "DC-21",

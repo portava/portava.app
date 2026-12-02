@@ -490,3 +490,33 @@ describe("bulk badge provider traffic", () => {
     assert.equal(peak, 1);
   });
 });
+
+describe("mixed-feed place eligibility", () => {
+  it("serves a canonical place, then removes its withheld map alias before pagination", async () => {
+    const state = world();
+    const id = "81111111-1111-4111-8111-000000000002";
+    const venue = { id, name: "Mixed Feed Bistro", primary_category: "food", city: "Miami", status: "active",
+      moderation_status: "visible", merged_into_place_id: null, latitude: 25.77, longitude: -80.19 };
+    state.tables.places = [venue];
+    use(state);
+    const initial = await get(FEED);
+    assert.ok(initial.places.some((p: { name: string }) => p.name === venue.name));
+    assert.ok(initial.places.some((p: { id: string }) => p.id === "node/71"));
+    venue.moderation_status = "withheld";
+    state.tables.external_place_references = [{ provider: "osm", provider_place_id: "node/71", place_id: id }];
+    const page = await get(FEED + "&limit=1");
+    assert.equal(page.total, initial.total - 2);
+    assert.equal(page.places.length, 1);
+    assert.ok(![venue.name, "OSM Taco"].includes(page.places[0].name));
+    assert.equal(page.nextCursor, null);
+  });
+
+  it("honors the signed-in viewer's dismissal on the feed", async () => {
+    const state = world();
+    state.tables.rank_events = [{ user_id: VIEWER, surface: "discovery", outcome: "dismiss", item_id: "node/71", served_at: new Date().toISOString() }];
+    use(state);
+    const hidden = await get(FEED);
+    assert.ok(hidden.places.length > 0);
+    assert.ok(!hidden.places.some((p: { id: string }) => p.id === "node/71"));
+  });
+});
