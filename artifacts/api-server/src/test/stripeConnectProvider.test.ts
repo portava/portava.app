@@ -513,3 +513,18 @@ it("disconnection closes a connected recipient even when earlier confirmations a
   }
   assert.equal(okValue(await provider.verifyAndParseWebhook(signed), "late deauthorization").body.kind, "recipient");
 });
+
+it("a signed charge.refund.updated retains its individual refund ID even when it names a payment intent", async () => {
+  const { sim, provider } = world();
+  const signed = sim.control.sign(JSON.stringify({
+    id:"evt_refund_specific",type:"charge.refund.updated",created:1,livemode:false,account:"acct_specific",
+    data:{object:{object:"refund",id:"re_specific_1234",payment_intent:"pi_specific_1234",amount:2701,currency:"usd",status:"succeeded",livemode:false}},
+  }),"connect");
+  const event = okValue(await provider.verifyAndParseWebhook(signed),"specific refund");
+  assert.equal(event.body.kind,"refund");
+  if (event.body.kind !== "refund") return;
+  assert.equal(event.body.refund.refundRef,"re_specific_1234");
+  assert.equal(event.body.refund.intentRef,"pi_specific_1234");
+  assert.equal(event.body.refund.amount.amountMinor,2701);
+  assert.equal(event.confirmsCapture,undefined);
+});

@@ -257,6 +257,7 @@ const isTestPath = (rel) => rel.includes('__tests__/') || /(^|\/)test\//.test(re
 // happens to a caller when the read fails?
 // ─────────────────────────────────────────────────────────────────────────────
 const CLASSIFIED = [
+  { flag: 'rab_verified_booking_commission', kind: 'CAPABILITY', reason: '4058 opts a new v2 booking with pinned commercial terms into verified commission accounting. The immutable booking stamp controls later processing even if the gate changes.' },
   { flag: 'rab_cumulative_booking_allocation', kind: 'CAPABILITY', reason: '4053 selects cumulative accounting for newly admitted bookings only when enabled. Its disabled branch locks legacy accounting.' },
   { flag: 'creator_booking_rate_publication', kind: 'CAPABILITY', reason: '4055 permits publication and pins dated terms on new bookings only when enabled. Existing signed terms survive the switch.' },
   { flag: 'discovery_booking_referral_pilot', kind: 'CAPABILITY', reason: '4051/4056 allow issuance, qualification and booking attribution only when enabled. Expiry continues independently.' },

@@ -89,6 +89,8 @@ export function createMemoryStore(): MemoryStore {
       return p;
     }),
 
+    holdsBookingCommission: () => r("holdsBookingCommission", () => false),
+    recordCommissionProof: async () => ({ok:true} as const),
     bookingAllocationVersion: () => r("bookingAllocationVersion", () => 1 as const),
     loadBooking: (id) => r("loadBooking", () => clone(bookings.get(id) ?? null)),
     setBookingPaymentStatus: (id, status) => w("setBookingPaymentStatus", () => {

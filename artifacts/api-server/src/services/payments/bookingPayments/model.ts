@@ -252,6 +252,11 @@ export interface WebhookEventReceipt {
 export interface BookingPaymentStore {
   /** Immutable at booking creation, shared by every payment attempt. */
   bookingAllocationVersion(bookingId: string): Promise<Read<1 | 2>>;
+  holdsBookingCommission(bookingId: string): Promise<Read<boolean>>;
+  recordCommissionProof(proof: {
+    provider: string; event: string; kind: "capture" | "refund" | "dispute"; payment: string;
+    reference: string; intent: string; recipient: string; currency: string; amount: number; fee: number | null;
+  }): Promise<Write>;
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
   /** The only booking write this slice makes: the `payment_status` projection. */
   setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed"): Promise<Write>;

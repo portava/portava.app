@@ -32,7 +32,7 @@
 import { createHash } from "node:crypto";
 import type { BookingPaymentRecord, MonthlyPayoutRecord } from "./model.js";
 
-export type LedgerAccount = "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld";
+export type LedgerAccount = "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld" | "hold_reserve";
 export type LedgerReason = "principal" | "tip" | "platform_fee" | "processor_fee" | "tax" | "refund" | "chargeback" | "payout" | "payout_return";
 export type LedgerPostingKind = "capture" | "refund" | "fee" | "chargeback" | "payout" | "payout_return";
 
@@ -140,7 +140,7 @@ const base = (p: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "i
  * `user_payable` (principal and tip, kept apart), the platform's revenue (the
  * commission) and the tax the platform must remit.
  */
-export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCounters, next: CaptureCounters, occurredAt: string, allocationEvent?: string): LedgerPosting[] {
+export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCounters, next: CaptureCounters, occurredAt: string, allocationEvent?: string, holdCommission = false): LedgerPosting[] {
   const out: LedgerPosting[] = [];
   const party = payment.recipientPartyId;
   const total = payment.amount.amountMinor;
@@ -175,7 +175,7 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
         entry("processor_clearing", null, dCap, "principal"),
         entry("user_payable", party, -principal, "principal"),
         entry("user_payable", party, -tipShare, "tip"),
-        entry("platform_revenue", null, -revenue, "platform_fee"),
+        entry(holdCommission ? "hold_reserve" : "platform_revenue", null, -revenue, "platform_fee"),
         entry("tax_withheld", null, -taxPart, "tax"),
       ]),
     });
@@ -196,7 +196,7 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
         entry("processor_clearing", null, -dRef, "refund"),
         entry("user_payable", party, dRef - dFeeRef - tipRefund, "refund"),
         entry("user_payable", party, tipRefund, "tip"),
-        entry("platform_revenue", null, revenue, "refund"),
+        entry(holdCommission ? "hold_reserve" : "platform_revenue", null, revenue, "refund"),
         entry("tax_withheld", null, taxPart, "refund"),
       ]),
     });

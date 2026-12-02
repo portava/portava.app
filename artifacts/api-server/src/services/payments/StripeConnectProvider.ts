@@ -835,11 +835,15 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const accountRef = str(event["account"]);
       const occurredAt = isoFromUnix(event["created"]) as string;
       const base = { provider: id, providerEventId: event["id"] as string, endpoint: delivery.endpoint, providerEventType: type, livemode: false, occurredAt, accountRef };
-      const done = (body: PaymentWebhookBody): PaymentResult<PaymentWebhookEvent> => paymentOk(id, { ...base, body });
+      const done = (body: PaymentWebhookBody): PaymentResult<PaymentWebhookEvent> => paymentOk(id, {
+        ...base, body,
+        ...(body.kind === "payment_intent" && ["payment_intent.succeeded","charge.succeeded","charge.captured"].includes(type)
+          ? { confirmsCapture: true as const } : {}),
+      });
 
       // Intents and charges: the event's object lacks the refunded and fee counters, so the intent is RE-READ
       // (providerRegistry.ts checklist item 7), stamped with the event's own time.
-      const intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") ? str(object["payment_intent"]) : null;
+      const intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") && type !== "charge.refund.updated" ? str(object["payment_intent"]) : null;
       if (intentRef) {
         if (!accountRef) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
         const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);

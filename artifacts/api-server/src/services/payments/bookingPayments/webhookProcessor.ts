@@ -168,13 +168,22 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
     st?.providerFee && st.providerFee.paidBy === "recipient" && st.providerFee.amount.currency === payment.amount.currency ? st.providerFee.amount.amountMinor : 0;
   const providerFee = planProviderFeePosting(payment, feeOf(payment.settlement), feeOf(snap.settlement ?? payment.settlement), occurredAt);
   let allocationEvent: string | undefined;
+  let holdCommission = false;
   if (prev.capturedMinor !== next.capturedMinor || prev.refundedMinor !== next.refundedMinor ||
       prev.feeCollectedMinor !== next.feeCollectedMinor || prev.feeRefundedMinor !== next.feeRefundedMinor) {
     const version = await deps.store.bookingAllocationVersion(payment.bookingId);
     if (!version.ok) return "booking allocation version unavailable";
-    if (version.value === 2) allocationEvent = eventId;
+    if (version.value === 2) {
+      allocationEvent = eventId;
+      const held = await deps.store.holdsBookingCommission(payment.bookingId);
+      if (!held.ok) return "booking commission terms unavailable";
+      holdCommission = held.value;
+      if (holdCommission && (snap.livemode || snap.recipientRef !== payment.recipientRef || payment.platformFee.payerFeeMinor !== 0)) {
+        return "commission capture account or booked terms differ";
+      }
+    }
   }
-  const failure = await postAll(deps, [...planPaymentPostings(payment, prev, next, occurredAt, allocationEvent), ...(providerFee ? [providerFee] : [])]);
+  const failure = await postAll(deps, [...planPaymentPostings(payment, prev, next, occurredAt, allocationEvent, holdCommission), ...(providerFee ? [providerFee] : [])]);
   if (failure) return failure;
 
   let state = stateFromIntent(snap);
@@ -305,6 +314,44 @@ async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, occur
   return w.ok ? "applied" : "payment write failed";
 }
 
+/** Only signature-verified provider events can establish a booked commission.
+ * Validate account and payment ownership before recording a provider fact.
+ * Synchronous checkout and refund responses can arrive before this delivery. */
+type CommissionProof = Parameters<PaymentSliceDeps["store"]["recordCommissionProof"]>[0];
+
+async function prepareVerifiedCommission(deps: PaymentSliceDeps, event: PaymentWebhookEvent): Promise<CommissionProof | string | null> {
+  const body = event.body;
+  const intent = body.kind === "payment_intent" ? body.intent : null;
+  const refund = body.kind === "refund" ? body.refund : null;
+  const dispute = body.kind === "dispute" ? body.dispute : null;
+  const fact = intent ?? refund ?? dispute;
+  if (!fact) return null;
+  const found = await deps.store.findPaymentByIntent(event.provider, fact.intentRef);
+  if (!found.ok) return "commission payment read failed";
+  const payment = found.value;
+  if (!payment) return null;
+  const held = await deps.store.holdsBookingCommission(payment.bookingId);
+  if (!held.ok) return "commission terms unreadable";
+  if (!held.value) return null;
+  if (event.livemode || fact.livemode || event.endpoint !== "connect" || event.accountRef !== payment.recipientRef
+      || fact.recipientRef !== payment.recipientRef || payment.provider !== event.provider || (!dispute && fact.amount.currency !== payment.amount.currency)) {
+    return "commission provider facts differ";
+  }
+  if (refund) {
+    const bound = await deps.store.findRefundByRef(event.provider, refund.refundRef);
+    if (!bound.ok) return "refund binding unreadable";
+    if (bound.value && (bound.value.bookingPaymentId !== payment.id || bound.value.currency !== refund.amount.currency ||
+        (bound.value.amountMinor !== null && bound.value.amountMinor !== refund.amount.amountMinor))) return "refund binding differs";
+    if (refund.state !== "succeeded") return null;
+  }
+  if (intent && (!event.confirmsCapture || intent.state !== "succeeded" || intent.amountCapturedMinor !== payment.amount.amountMinor)) return null;
+  return {
+    provider: event.provider, event: event.providerEventId, kind: dispute ? "dispute" : intent ? "capture" : "refund",
+    payment: payment.id, intent: fact.intentRef, reference: dispute?.disputeRef ?? refund?.refundRef ?? fact.intentRef, recipient: payment.recipientRef,
+    currency: payment.amount.currency, amount: dispute ? 0 : intent?.amountCapturedMinor ?? fact.amount.amountMinor, fee: intent?.platformFeeCollectedMinor ?? null,
+  };
+}
+
 /** Process one delivery end to end. Never throws. */
 export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: WebhookDelivery): Promise<SliceOutcome> {
   try {
@@ -321,8 +368,17 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
       endpoint: event.endpoint, type: event.providerEventType, occurredAt: event.occurredAt,
     });
     if (!receipt.ok) return RETRY("event record unavailable");
-    if (receipt.value.alreadyProcessed) return outcome(200, { received: true, outcome: "duplicate" });
 
+    const commission = await prepareVerifiedCommission(deps, event);
+    if (typeof commission === "string") return RETRY(commission);
+    // A prior server may have acknowledged a legitimate provider object without
+    // the new proof. Only a verified redelivery can complete it.
+    if (receipt.value.alreadyProcessed) {
+      if (commission && !(await deps.store.recordCommissionProof(commission)).ok) return RETRY("booking commission proof could not reconcile");
+      return outcome(200, { received: true, outcome: "duplicate" });
+    }
+    // Persist the non-payable condition before any mutable dispute projection.
+    if (commission?.kind === "dispute" && !(await deps.store.recordCommissionProof(commission)).ok) return RETRY("booking dispute hold unavailable");
     let result: WebhookEventOutcome | string;
     switch (event.body.kind) {
       case "payment_intent": result = await applyIntent(deps, event.body.intent, event.occurredAt, event.providerEventId); break;
@@ -334,6 +390,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
       default: result = "ignored";
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);
+    if (commission && commission.kind !== "dispute" && !(await deps.store.recordCommissionProof(commission)).ok) return RETRY("booking commission proof could not reconcile");
     const done = await deps.store.markWebhookEventProcessed(event.provider, event.providerEventId, result);
     if (!done.ok) return RETRY("event mark failed");
     return outcome(200, { received: true, outcome: result });

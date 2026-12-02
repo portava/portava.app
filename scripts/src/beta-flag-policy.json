@@ -2535,6 +2535,13 @@
       "evidence": []
     },
     {
+      "flag": "rab_verified_booking_commission",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: verified commission posting has been rehearsed only with synthetic local bookings. Hosted financial release and settlement require separate approval.",
+      "evidence": []
+    },
+    {
       "flag": "ranking_debug_incident_capture_enabled",
       "kind": "CAPABILITY",
       "enabled": false,

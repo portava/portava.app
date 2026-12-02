@@ -1117,6 +1117,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         providerEventId: e.id,
         endpoint: delivery.endpoint,
         providerEventType: e.type,
+        ...(e.data.kind === "payment_intent" && e.type === "payment_intent.succeeded" ? { confirmsCapture: true as const } : {}),
         livemode: e.livemode,
         occurredAt: e.created,
         accountRef: e.account as string | null,

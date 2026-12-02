@@ -139,6 +139,7 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
     switch (e.account) {
       case "processor_clearing":
         return ensure({ kind: "processor", label: posting.processor }, "processor_clearing", posting.currency);
+      case "hold_reserve":
       case "platform_revenue":
       case "tax_withheld":
         return ensure({ kind: "platform", label: platformLabel }, e.account, posting.currency);

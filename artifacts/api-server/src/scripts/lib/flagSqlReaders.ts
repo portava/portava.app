@@ -10,6 +10,9 @@ export interface SqlCapabilityReader {
 
 const enabled = (flag: string) => `EXISTS(SELECT FROM public.feature_flags WHERE flag='${flag}' AND enabled)`;
 export const sqlCapabilityReaders: SqlCapabilityReader[] = [
+  { flag: "rab_verified_booking_commission", routine: "lock_verified_booking_commission", bookingTrigger: "zz_lock_verified_booking_commission",
+    gating: [`NEW.hold_booking_commission := ${enabled("rab_verified_booking_commission")}`,
+      "IF NEW.hold_booking_commission AND (NEW.ledger_allocation_version<>2"] },
   { flag: "rab_cumulative_booking_allocation", routine: "lock_booking_allocation_version", bookingTrigger: "lock_booking_allocation_version",
     gating: [`NEW.ledger_allocation_version := CASE WHEN ${enabled("rab_cumulative_booking_allocation")} THEN 2 ELSE 1 END`] },
   { flag: "discovery_shadow_retention_enabled", routine: "purge_expired_discovery_shadow_serves",

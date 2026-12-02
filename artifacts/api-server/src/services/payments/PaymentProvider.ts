@@ -962,6 +962,9 @@ export type PaymentWebhookBody =
  * `paymentEventFold.ts` is the order-independent way to combine them.
  */
 export interface PaymentWebhookEvent {
+  /** This verified delivery affirms capture. Other events may re-read an
+   * already succeeded intent while reporting an unrelated state change. */
+  readonly confirmsCapture?: true;
   readonly provider: string;
   readonly providerEventId: string;
   /** The endpoint whose secret verified this event. */

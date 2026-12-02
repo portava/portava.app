@@ -1397,3 +1397,35 @@ it("a signed account disconnection revokes payment proof for search, and retries
   assert.equal((await processPaymentWebhook(w.deps, signed)).body["outcome"], "duplicate");
   assert.equal((await readBuddyPaymentReadiness(w.store, BUDDY)).state, "not_ready");
 });
+
+it("held bookings record only account-bound signed facts and keep their capture outside platform revenue", async () => {
+  w.store.holdsBookingCommission = async () => ({ok:true,value:true});
+  w.store.bookingAllocationVersion = async () => ({ok:true,value:2});
+  const received = new Map<string, string>();
+  w.store.recordCommissionProof = async proof => {
+    received.set(proof.event, proof.kind);
+    return {ok:true};
+  };
+  seedBooking(w);
+  await onboardBuddy(w);
+  const checkout = await startBookingCheckout(w.deps, {bookingId:BOOKING,actorUserId:TRAVELER});
+  assert.equal(checkout.httpStatus,201);
+  const confirm = await confirmBookingPayment(w.deps, {bookingId:BOOKING,actorUserId:TRAVELER,paymentMethodRef:"fake_pm_card",returnUrl:null});
+  assert.equal(confirm.httpStatus,200);
+  assert.equal(received.size,0);
+  const deliveries = w.fake.control.webhooks.deliver();
+  const succeeded = deliveries.find(e => JSON.parse(e.rawBody).data?.intent?.state === "succeeded")!;
+  const alternate = JSON.parse(succeeded.rawBody);
+  alternate.account = "fake_acct_unrelated";
+  alternate.id += "_wrong";
+  const wrong = w.fake.control.webhooks.signRawBody(JSON.stringify(alternate),"connect");
+  assert.equal((await processPaymentWebhook(w.deps,wrong)).httpStatus,503);
+  assert.equal(received.size,0);
+  assert.equal(w.ledger.postings.size,0);
+  for (const e of deliveries) assert.equal((await processPaymentWebhook(w.deps,e)).httpStatus,200);
+  assert.equal((await processPaymentWebhook(w.deps,succeeded)).httpStatus,200);
+  assert.deepEqual([...received.values()],["capture"]);
+  const legs=[...w.ledger.postings.values()].filter(p=>p.kind==="capture").flatMap(p=>p.entries);
+  assert.ok(legs.some(e=>e.account==="hold_reserve" && e.amountMinor<0));
+  assert.ok(legs.every(e=>e.account!=="platform_revenue"));
+});

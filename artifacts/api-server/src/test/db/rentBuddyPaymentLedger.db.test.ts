@@ -192,3 +192,47 @@ test("booking allocation version is locked at reservation and its cursor is priv
   `;
   assert.deepEqual(exec(statements), ["1", "2", "1", "f", "f"]);
 });
+
+test("verified commission is a booking-time choice with no public proof writes or unpaid release", { skip: !HAVE_DB }, () => {
+  const traveler = randomUUID();
+  const host = randomUUID();
+  const buddyProfile = randomUUID();
+  const historical = randomUUID();
+  const optedIn = randomUUID();
+  const reserve = (id: string, requested: boolean) => `
+    INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,group_size,city,category,
+      payment_mode,total_usd,deposit_usd,cash_balance_usd,status,country_code,hold_booking_commission)
+    VALUES ('${id}','${buddyProfile}','${traveler}',current_date+14,1,1,'Miami','local_tour',
+      'full_in_app',40,40,0,'confirmed','US',${requested});`;
+  const result = exec(`BEGIN;
+    INSERT INTO auth.users(id) VALUES ('${traveler}'),('${host}');
+    INSERT INTO public.profiles(id,handle,name) VALUES ('${traveler}','held_t_${RUN}','Traveler'),
+       ('${host}','held_b_${RUN}','Host') ON CONFLICT(id) DO NOTHING;
+    INSERT INTO public.rent_buddy_profiles(id,user_id,city) VALUES ('${buddyProfile}','${host}','Miami');
+    UPDATE public.feature_flags SET enabled=false WHERE flag='rab_verified_booking_commission';
+    ${reserve(historical,true)}
+    UPDATE public.feature_flags SET enabled=true WHERE flag IN
+      ('rab_verified_booking_commission','rab_cumulative_booking_allocation','creator_booking_rate_publication');
+    ${reserve(optedIn,false)}
+    UPDATE public.feature_flags SET enabled=false WHERE flag='rab_verified_booking_commission';
+    SELECT hold_booking_commission FROM public.rent_buddy_bookings WHERE id='${historical}';
+    SELECT hold_booking_commission FROM public.rent_buddy_bookings WHERE id='${optedIn}';
+    DO $$ BEGIN
+      BEGIN
+        UPDATE public.rent_buddy_bookings SET hold_booking_commission=false WHERE id='${optedIn}';
+        RAISE EXCEPTION 'Held booking terms changed';
+      EXCEPTION WHEN check_violation THEN NULL;
+      END;
+    END $$;
+    UPDATE public.rent_buddy_bookings SET status='completed' WHERE id='${optedIn}';
+    INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status,metadata)
+      VALUES ('${optedIn}','${traveler}','traveler_confirmed','completed_pending_traveler_confirmation','completed','{}');
+    SELECT EXISTS(SELECT FROM public.traveler_confirmed_booking_services WHERE booking_id='${optedIn}');
+    SELECT count(*) FROM public.rent_buddy_commission_entries WHERE booking_id='${optedIn}';
+    SELECT has_table_privilege('service_role','public.rent_buddy_commission_entries','INSERT,UPDATE,DELETE');
+    SELECT has_table_privilege('authenticated','public.rent_buddy_commission_proofs','SELECT,INSERT');
+    SELECT has_function_privilege('service_role','public.reconcile_verified_booking_commission(uuid)','EXECUTE');
+    SELECT has_function_privilege('authenticated','public.record_verified_booking_commission(jsonb)','EXECUTE');
+    ROLLBACK;`);
+  assert.deepEqual(result, ["f","t","t","0","f","f","f","f"]);
+});

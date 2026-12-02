@@ -343,6 +343,17 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
   };
 
   return {
+    async holdsBookingCommission(id) {
+      const { data, error } = await scopedSchemaQuery<{hold_booking_commission: boolean}>("bookingCommission", () =>
+        sc.from("rent_buddy_bookings").select("hold_booking_commission").eq("id", id).maybeSingle());
+      if (error?.unavailableSchema === "bookingCommission" && (error.code === "42703" || error.code === "PGRST204")) return readOk(false);
+      return !error && typeof data?.hold_booking_commission === "boolean" ? readOk(data.hold_booking_commission) : readFail("booking commission terms unavailable");
+    },
+    async recordCommissionProof(proof) {
+      const { error } = await scopedSchemaQuery("bookingCommission", () =>
+        sc.rpc("record_verified_booking_commission", {p: proof}));
+      return error ? writeFail("verified booking commission could not reconcile") : writeOk;
+    },
     bookingAllocationVersion: async (bookingId) => {
       const { data, error } = await scopedSchemaQuery<{ ledger_allocation_version: number }>("bookingAllocation", () =>
         sc.from("rent_buddy_bookings").select("ledger_allocation_version").eq("id", bookingId).maybeSingle());

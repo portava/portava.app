@@ -71,6 +71,7 @@ export function periodBounds(period: string): { start: Date; endExclusive: Date 
 }
 
 export type IneligibleReason =
+  | "commission_rehearsal"
   | "not_completed"
   | "completed_after_period"
   | "dispute_window_open"
@@ -139,6 +140,9 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
   const groups = new Map<string, BookingPaymentRecord[]>();
   for (const p of unpaid.value) {
     if (p.state !== "succeeded" && p.state !== "partially_refunded") { ineligible.push({ paymentId: p.id, reason: "not_settled" }); continue; }
+    const recognition = await deps.store.holdsBookingCommission(p.bookingId);
+    if (!recognition.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
+    if (recognition.value) { ineligible.push({ paymentId: p.id, reason: "commission_rehearsal" }); continue; }
     const b = await deps.store.loadBooking(p.bookingId);
     if (!b.ok || !b.value) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     const booking = b.value;
