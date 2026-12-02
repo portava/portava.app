@@ -128,6 +128,36 @@ BEGIN
 END
 $reassert$;`;
 
+/** Current SELECT ceiling for the three place-copy tables. The unchanged
+ * part of 3363 still checks required columns, place fields and table grants. */
+const PLACE_COPY_SELECT_REASSERT = `DO $reassert$
+DECLARE
+  extra text;
+BEGIN
+  WITH allowed(rel, columns) AS (VALUES
+    ('public.pulse_geo_tags'::regclass, ARRAY['id','post_id','user_id','created_at']),
+    ('public.passport_postcards'::regclass, ARRAY['id','post_id','user_id','media_url','caption','stamp_style',
+      'stamp_revoked','stamp_revoked_reason','stamp_revoked_at','stamp_revoked_by','visibility','status',
+      'created_at','updated_at','deleted_at','primary_media_type','media_count','has_video','pinned_at','note']),
+    ('public.post_media'::regclass, ARRAY['id','post_id','user_id','media_type','storage_bucket',
+      'storage_path','public_url','thumbnail_url','thumbnail_storage_path','mime_type','file_size_bytes',
+      'duration_seconds','width','height','processing_status','moderation_status','sort_order','created_at',
+      'updated_at','phash','dedup_processed','feed_storage_path','feed_url'])
+  )
+  SELECT string_agg(format('%s.%s (%s)', a.attrelid::regclass,a.attname,r), ', ') INTO extra
+  FROM allowed JOIN pg_attribute a ON a.attrelid=allowed.rel
+  CROSS JOIN unnest(ARRAY['anon','authenticated']) r
+  WHERE a.attnum>0 AND NOT a.attisdropped AND a.attname::text <> ALL(allowed.columns)
+    AND NOT (a.attrelid='public.post_media'::regclass AND r='authenticated' AND a.attname IN ('caption','alt_text'))
+    AND has_column_privilege(r,a.attrelid,a.attnum,'SELECT');
+  IF extra IS NOT NULL THEN RAISE EXCEPTION 'Place-copy SELECT ceiling exceeded: %', extra; END IF;
+  IF NOT (has_column_privilege('authenticated','public.post_media','caption','SELECT')
+      AND has_column_privilege('authenticated','public.post_media','alt_text','SELECT')) THEN
+    RAISE EXCEPTION 'Authenticated media descriptions cannot be read';
+  END IF;
+END
+$reassert$;`;
+
 /**
  * The kernel transforms 2764-2785 each pinned counts of trip_kernel_execute()'s
  * text true at THEIR point in the chain; the declarations below drop the
@@ -183,6 +213,17 @@ const KERNEL_COUNTS_WHY =
   "it installed, with 3826 adding the flight-status engine command; KERNEL_COUNTS_REASSERT re-pins every dropped count at its chain-end value.";
 
 export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
+  {
+    file: "3363_place_copies_client_column_grants.sql",
+    blockLine: 179,
+    blockSha256: "57719d9398231f9c",
+    kind: "superseded",
+    drops: [
+      { lines: [221, 228], failsWith: `${P} (3363): a client role can read a withheld column of post_media:`, supersededBy: "4026_post_media_owner_descriptions.sql" },
+    ],
+    reassert: PLACE_COPY_SELECT_REASSERT,
+    why: "4026 grants authenticated readers access to caption and alt_text on post_media. All other client column ceilings from 3363 still apply.",
+  },
   {
     file: "2151_passport_postcards_write_boundary.sql",
     blockLine: 107,

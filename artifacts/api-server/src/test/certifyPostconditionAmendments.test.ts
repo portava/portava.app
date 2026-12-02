@@ -89,6 +89,16 @@ export function dependencyTokens(blockText: string, span: string): Set<string> {
     const into = /\binto\s+([a-z_][a-z0-9_]*(?:\s*,\s*[a-z_][a-z0-9_]*)*)/i.exec(st)?.[1]?.split(",").map((x) => x.trim().toLowerCase()) ?? [];
     if ([...assigned, ...into].some((v) => vars.has(v))) for (const t of objectTokens(st)) tokens.add(t);
   }
+  // 3363 checks column grants by iterating the keys of a declared JSON
+  // object and resolving each key as a public regclass.
+  const loops = /FOR\s+(\w+)\s+IN\s+SELECT\s+jsonb_object_keys\((\w+)\)\s+LOOP\s+(\w+)\s*:=\s*\('public\.'\s*\|\|\s*\1\)::regclass/gi;
+  for (const [, , source, relation] of stripComments(blockText).matchAll(loops)) {
+    if (!vars.has(relation!.toLowerCase())) continue;
+    const declarations = /(\w+)\s+jsonb\s*:=\s*\$(\w*)\$(\{[\s\S]*?\})\$\2\$/gi;
+    for (const [, name, , json] of blockText.matchAll(declarations)) {
+      if (source === name) for (const table of Object.keys(JSON.parse(json!))) tokens.add(table);
+    }
+  }
   return tokens;
 }
 
@@ -289,9 +299,9 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 39 blocks and 58 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 3935:262 superseded by 4005, + 3365:195 superseded by 4026)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 39);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 58);
+  it("anti-vacuity: the 40 blocks and 59 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 3935:262 superseded by 4005, + 3363:179 and 3365:195 superseded by 4026)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 40);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 59);
   });
 
   it("certifies the exact replacement backfill installed by 4005", () => {

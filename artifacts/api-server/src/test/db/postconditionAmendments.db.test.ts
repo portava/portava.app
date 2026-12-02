@@ -124,6 +124,21 @@ describe("certify:migrations stage 4 — every declared amendment, at the chain 
     }
   });
 
+  it("keeps descriptive fields authenticated and every other withheld place-copy field private", () => {
+    const a = declOf("3363_place_copies_client_column_grants.sql", 179)!;
+    for (const [change, expected] of [
+      ["GRANT SELECT (alt_text) ON public.post_media TO anon", "Place-copy SELECT ceiling exceeded"],
+      ["GRANT SELECT (stamp_overlay) ON public.post_media TO authenticated", "Place-copy SELECT ceiling exceeded"],
+      ["GRANT SELECT (venue_name) ON public.pulse_geo_tags TO authenticated", "Place-copy SELECT ceiling exceeded"],
+      ["GRANT SELECT (location_name) ON public.passport_postcards TO anon", "Place-copy SELECT ceiling exceeded"],
+      ["REVOKE SELECT (caption) ON public.post_media FROM authenticated", "Authenticated media descriptions cannot be read"],
+    ]) {
+      const r = psql(`BEGIN;\n${change};\n${a.reassert}\nROLLBACK;\n`);
+      assert.notEqual(r.status, 0, change);
+      assert.ok(r.stderr.includes(expected), r.stderr);
+    }
+  });
+
   it("the trip kernel count re-assertion fails when ANY pinned count is off by one (V-714 F4)", () => {
     const a = declOf("2764_trip_kernel_stage_family.sql", 239)!;
     const text = a.reassert!;
