@@ -44,6 +44,7 @@
  * status and the viewer's role — nothing about other members.
  */
 
+import { afterKey, readWhole } from "../../../lib/feedReads.js";
 import { tripHasEnded } from '../invariants/tripStatus.js';
 import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js";
 /** Bumped when a field is renamed, removed, or changes meaning. */
@@ -148,8 +149,12 @@ export type TripViewerNextTripResult =
   | { ok: true; generatedAt: string; freshness: "live"; trip: TripViewerNextTripProjection | null }
   | { ok: false; reason: "TRIP_PROJECTION_UNAVAILABLE"; detail: string };
 
-/** How many candidate trips each of the two reads considers. A traveller's live trips are few. */
-const NEXT_TRIP_READ_CAP = 50;
+// Keep each request and each PostgREST IN filter bounded while reading every eligible trip.
+const TRIP_LOOKUP_BATCH = 50;
+const NEXT_TRIP_FIELDS = "id, destination_city, start_date, end_date, timezone, status";
+
+type NextTripRow = { id: string; destination_city: string | null; start_date: string | null; end_date: string | null; timezone: string | null; status: string };
+type MemberRow = { trip_id: string; role: string | null };
 
 /**
  * The viewer's next trip by Trips' definition, or `trip: null` when they have
@@ -158,39 +163,33 @@ const NEXT_TRIP_READ_CAP = 50;
 export async function readViewerNextTrip(sc: any, viewerId: string): Promise<TripViewerNextTripResult> {
   const generatedAt = new Date().toISOString();
   try {
-    const owned = await sc
-      .from("trips")
-      .select("id, destination_city, start_date, end_date, timezone, status")
-      .eq("owner_id", viewerId)
-      .in("status", [...NEXT_TRIP_STATUSES])
-      .limit(NEXT_TRIP_READ_CAP);
-    if (owned.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(owned.error.message ?? owned.error) };
+    const eligibleTrips = () => sc.from("trips").select(NEXT_TRIP_FIELDS, { count: "exact" }).in("status", [...NEXT_TRIP_STATUSES]);
+    const owned = await readWhole<NextTripRow>(
+      (after, size) => afterKey(eligibleTrips().eq("owner_id", viewerId).order("id").limit(size), "id", after),
+      row => row.id, { pageSize: TRIP_LOOKUP_BATCH },
+    );
+    if (!owned.ok) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: owned.error.message };
 
-    const memberships = await sc
-      .from("trip_members")
-      .select("trip_id, role")
-      .eq("user_id", viewerId)
-      .eq("status", "accepted")
-      .limit(NEXT_TRIP_READ_CAP);
-    if (memberships.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(memberships.error.message ?? memberships.error) };
+    const memberships = await readWhole<MemberRow>(
+      (after, size) => afterKey(sc.from("trip_members").select("trip_id, role", { count: "exact" })
+        .eq("user_id", viewerId).eq("status", "accepted").order("trip_id").limit(size), "trip_id", after),
+      row => row.trip_id, { pageSize: TRIP_LOOKUP_BATCH },
+    );
+    if (!memberships.ok) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: memberships.error.message };
 
-    const roleOf = new Map<string, string>();
-    for (const m of (memberships.data ?? []) as any[]) {
-      if (typeof m.trip_id === "string") roleOf.set(m.trip_id, typeof m.role === "string" ? m.role : "member");
-    }
-    const ownedRows = (owned.data ?? []) as any[];
-    const ownedIds = new Set(ownedRows.map((r) => String(r.id)));
-    const joinedIds = [...roleOf.keys()].filter((id) => !ownedIds.has(id));
-
-    let joinedRows: any[] = [];
-    if (joinedIds.length > 0) {
-      const joined = await sc
-        .from("trips")
-        .select("id, destination_city, start_date, end_date, timezone, status")
-        .in("id", joinedIds)
-        .in("status", [...NEXT_TRIP_STATUSES]);
-      if (joined.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(joined.error.message ?? joined.error) };
-      joinedRows = (joined.data ?? []) as any[];
+    const roleOf = new Map(memberships.value.map(m => [m.trip_id, m.role ?? "member"]));
+    const ownedRows = owned.value;
+    const ownedIds = new Set(ownedRows.map(trip => trip.id));
+    const joinedIds = [...roleOf.keys()].filter(id => !ownedIds.has(id));
+    const joinedRows: NextTripRow[] = [];
+    for (let start = 0; start < joinedIds.length; start += TRIP_LOOKUP_BATCH) {
+      const ids = joinedIds.slice(start, start + TRIP_LOOKUP_BATCH);
+      const joined = await readWhole<NextTripRow>(
+        (after, size) => afterKey(eligibleTrips().in("id", ids).order("id").limit(size), "id", after),
+        row => row.id, { pageSize: TRIP_LOOKUP_BATCH },
+      );
+      if (!joined.ok) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: joined.error.message };
+      joinedRows.push(...joined.value);
     }
 
     const candidates = [

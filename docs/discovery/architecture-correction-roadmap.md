@@ -12,7 +12,7 @@ Stage 2 has started. A public food badge reported two places when its list conta
 
 ### December 2 evidence
 
-An invited traveler on the local API saw one synthetic venue in the mixed feed, category list and badge count. After moderation withheld it, the feed and list omitted the venue and the badge fell from one to zero. A Miami food request returned 50 real places. Regression checks also cover a dismissed map item, a withheld map alias and a failed block lookup. The registered server Discovery suites passed all 3,057 checks after the cache correction below.
+An invited traveler on the local API saw one synthetic venue in the mixed feed, category list and badge count. After moderation withheld it, the feed and list omitted the venue and the badge fell from one to zero. A Miami food request returned 50 real places. Regression checks also cover a dismissed map item, a withheld map alias and a failed block lookup. The registered server Discovery suites passed all 3,059 checks after the cache and upcoming-trip corrections below.
 
 On an isolated database copy, an invited traveler received 20 of 50 Miami places on a cold request. All 20 impression records carried the six diversity axes. The first run recorded a maximum penalty of 0.90. A repeat matched all 20 returned recommendation identifiers to 20 stored impressions and recorded a maximum of 1.05. Cold start used two supplied interests. With both features switched off on the copy, 20 of 20 impressions still matched, with neither feature recorded. DV-54 and DV-55 still require signed-in observations from the specified production release.
 
@@ -21,6 +21,8 @@ The November 9 production catalog verifies the previously outstanding flags for 
 City-only browsing exposed a separate cache defect. The same canonical venue measured 1.1 km on the initial search and lost its distance on subsequent pages assembled from memory, fresh database cache or stale database cache. All three paths now use the saved destination center, with explicitly supplied traveler coordinates taking precedence. On the isolated PostgreSQL copy, 37 checks also passed across protected-location filtering, Trail constraints, attachment integrity, member visibility and health snapshot provenance.
 
 For A21, the invited-account rehearsal reproduced a visible canonical card refusing at the proposal step (HTTP 403). The save command now accepts Discovery’s displayed database identifier and looks up current visibility in both place sources. On the local API, the visible card produced a proposal (201), a confirmed save (200) and one saved row after retry. A second card was withheld between proposal and confirmation. Confirmation and retry both returned 403 and wrote zero saves. Current moderation also covers linked map identifiers. The feature-enabled command path still needs the traveler check from its target release.
+
+For A10, Going Soon previously considered only the first 50 owned trips or accepted memberships before choosing the earliest eligible trip. Discovery now reads the full set in bounded requests. The invited-account API check found Seoul among 55 owned trips and Tokyo among 55 joined trips. After the traveler left the Tokyo trip, it selected Osaka. Across the broader local run, 650 mobile component tests and 240 PostgreSQL-backed Discovery and Trail tests passed, with zero database skips. These runs exercise local behavior.
 
 ## How to record a correction
 

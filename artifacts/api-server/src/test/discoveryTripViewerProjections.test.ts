@@ -242,3 +242,15 @@ describe("V6 — each remaining direct read is the flag-OFF arm beside a Trip-ow
     assert.match(between, /if \(await discoveryTripViewerProjectionsOn\(db\)\) return nextTripCityFromProjection\(db, userId\);/);
   });
 });
+
+describe("going_soon considers the full eligible itinerary", () => {
+  for (const owner of [VIEWER, OTHER]) {
+    it(`finds the earliest ${owner === VIEWER ? "owned" : "joined"} trip after 50 later trips`, async () => {
+      const trips = Array.from({ length: 55 }, (_, i) => trip(`t-${String(i).padStart(3, "0")}`, owner, "upcoming",
+        i === 54 ? "2090-01-01" : "2090-02-01", i === 54 ? "Seoul" : "Osaka"));
+      const membership = owner === OTHER ? trips.map(t => ({ trip_id: t.id, user_id: VIEWER, status: "accepted", role: "member" })) : [];
+      const db = tracked(tripsWorld(true, { trips, trip_members: membership })).db;
+      assert.equal(await goingSoonCity(db), "Seoul");
+    });
+  }
+});
