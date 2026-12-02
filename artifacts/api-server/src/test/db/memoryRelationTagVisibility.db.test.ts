@@ -21,21 +21,22 @@ test("a Memory owner's graph honors tag revocation while preserving independent 
       WHERE source_id='${memory}' AND target_id='${recipient}' AND source_mode='LEGACY_IMPORTED';
     GRANT SELECT ON relation_id TO authenticated;
     ${role(owner)} ${visible}
-    SELECT json_build_object('ownerLookup',public.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
+    SELECT json_build_object('ownerLookup',authz.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
     ${role(neighbor)}
-    SELECT json_build_object('outsideLookup',public.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
+    SELECT json_build_object('outsideLookup',authz.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
     RESET ROLE; UPDATE public.profiles SET tag_permission='nobody' WHERE id='${recipient}';
     ${role(owner)} ${visible}
-    SELECT json_build_object('hidden',public.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
+    SELECT json_build_object('hidden',authz.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
     ${role(neighbor)} ${visible}
-    SELECT json_build_object('otherOwner',public.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
+    SELECT json_build_object('otherOwner',authz.memory_owner_can_read_tag_relation((SELECT id FROM relation_id)));
     RESET ROLE; UPDATE public.profiles SET tag_permission='anyone' WHERE id='${recipient}';
     ${role(owner)} ${visible}
     RESET ROLE; INSERT INTO public.profile_privacy_settings(user_id,allow_tagging) VALUES ('${recipient}',false);
     ${role(owner)} ${visible}
     RESET ROLE;
     SELECT json_build_object('kept', (SELECT status FROM public.memory_tags WHERE memory_id='${memory}' AND tagged_user_id='${recipient}'),
-      'anonymousAccess', has_function_privilege('anon','public.memory_owner_can_read_tag_relation(bigint)','EXECUTE'));
+      'publicRpc', to_regprocedure('public.memory_owner_can_read_tag_relation(bigint)') IS NOT NULL,
+      'anonymousAccess', has_function_privilege('anon','authz.memory_owner_can_read_tag_relation(bigint)','EXECUTE'));
     ROLLBACK;`);
   assert.equal(result.status, 0, result.stderr);
   const checks = result.stdout.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
@@ -44,7 +45,7 @@ test("a Memory owner's graph honors tag revocation while preserving independent 
   const all = [...allowed, `${recipient}/LEGACY_IMPORTED`].sort();
   assert.deepEqual(checks, [
     { edges: all }, { ownerLookup: true }, { outsideLookup: false }, { edges: allowed }, { hidden: false }, { edges: [] }, { otherOwner: false },
-    { edges: all }, { edges: allowed }, { kept: "approved", anonymousAccess: false },
+    { edges: all }, { edges: allowed }, { kept: "approved", publicRpc: false, anonymousAccess: false },
   ]);
 });
 

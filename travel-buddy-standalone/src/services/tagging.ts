@@ -85,7 +85,7 @@ export const TAG_PERMISSION_OPTIONS: { key: TagPermission; label: string; desc: 
   { key: 'anyone',       label: 'Anyone',                       desc: 'Anyone can @mention you in posts and messages' },
   { key: 'interacted',   label: "People I've interacted with",  desc: "People you follow, or people who have exchanged one-on-one messages with you" },
   { key: 'friends_only', label: 'Friends only',                  desc: 'People you follow who also follow you' },
-  { key: 'nobody',       label: 'Nobody',                       desc: "Nobody can add new tags. Your existing tags are hidden from others. You can still review and remove them privately." },
+  { key: 'nobody',       label: 'Nobody',                       desc: "Nobody can add new tags. Existing tags are hidden across Rumazi. You can still review and remove them privately here." },
 ];
 
 // ── Tag suggestion types ───────────────────────────────────────────────────────

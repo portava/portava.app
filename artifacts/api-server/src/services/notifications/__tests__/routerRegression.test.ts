@@ -11,11 +11,10 @@
  * field, every delivery-attempt row) is digested per category|eventType.
  *
  *   1. The golden digests were produced by the SAME matrix against origin/main
- *      77aac9e50's router (routerDecisionGolden.main.json). Every non-layover
- *      type must reproduce main's digest exactly.
- *   2. Only `layover.return.start_heading_back / leave_now / get_help` may
- *      differ — the change re-routes exactly those (and `explore`, which asks
- *      nothing of the traveller, routes exactly as on main).
+ *      77aac9e50's router (routerDecisionGolden.main.json). Each unrelated
+ *      type must reproduce that digest exactly.
+ *   2. The explicit changes cover the three actionable layover warnings, the
+ *      safety override and two consent-dependent tag notifications.
  *   3. The rollout switch changes nothing for any non-layover type, whatever
  *      the device rows say about capability.
  *
@@ -40,7 +39,8 @@ import { runRouterMatrix, digestByType, typeOf, type Decision } from "./routerDe
 const here = dirname(fileURLToPath(import.meta.url));
 const golden = JSON.parse(readFileSync(join(here, "routerDecisionGolden.main.json"), "utf8")) as { digests: Record<string, string> };
 
-const INTENDED = new Set(["airport|layover.return.start_heading_back", "airport|layover.return.leave_now", "airport|layover.return.get_help", /* 2026-10-17, census-telegraph T254 (W5S.1): circle.need_help_host_alert is §19 P0 SAFETY (urgent) but its name matched "circle", so the Compass gate held it in quiet hours (quiet_hours_active) even with the recipient's safety_override ON. NotificationRouter now maps every attentionLadder P0_SAFETY event to emergency_safety; the other five P0 types (safe_return.* x4, telegraph.sos) already matched by name, so this is the ONLY type that re-routes, and only its quiet+override push changes (src/test/p0SafetyCompassRouting.test.ts). */ "safe_return|circle.need_help_host_alert"]);
+const TAG_NOTICES = new Set(["pulse|pulse.user_tagged", "telegraph|telegraph.mention"]);
+const INTENDED = new Set([...TAG_NOTICES, "airport|layover.return.start_heading_back", "airport|layover.return.leave_now", "airport|layover.return.get_help", /* 2026-10-17, census-telegraph T254 (W5S.1): circle.need_help_host_alert is §19 P0 SAFETY (urgent) but its name matched "circle", so the Compass gate held it in quiet hours (quiet_hours_active) even with the recipient's safety_override ON. NotificationRouter now maps every attentionLadder P0_SAFETY event to emergency_safety; the other five P0 types (safe_return.* x4, telegraph.sos) already matched by name, so this is the ONLY type that re-routes, and only its quiet+override push changes (src/test/p0SafetyCompassRouting.test.ts). */ "safe_return|circle.need_help_host_alert"]);
 
 let decisions: Decision[] = [];
 before(async () => { decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, TEMPLATES); });
@@ -55,7 +55,7 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
     assert.equal(Object.keys(golden.digests).length, types.size, "the golden and the branch matrix cover the same types");
   });
 
-  it("every non-layover category|eventType reproduces main's decisions (golden digest)", () => {
+  it("every unrelated notification type reproduces the original routing decisions", () => {
     const now = digestByType(decisions);
     const changed = Object.keys(golden.digests).filter((t) => golden.digests[t] !== now[t]);
     const unintended = changed.filter((t) => !INTENDED.has(t));
@@ -63,10 +63,16 @@ describe("LAY-4a regression review: the shared router routes every unrelated typ
     assert.ok(Object.keys(golden.digests).length > 300);
   });
 
-  it("…and the three actionable layover return warnings are the ONLY types that changed", () => {
+  it("the changed types match the approved layover, safety and tag decisions", () => {
     const now = digestByType(decisions);
     const changed = Object.keys(golden.digests).filter((t) => golden.digests[t] !== now[t]).sort();
     assert.deepEqual(changed, [...INTENDED].sort());
+  });
+
+  it("withholds tag pushes when the recipient's current consent cannot be verified", () => {
+    const affected = decisions.filter(decision => TAG_NOTICES.has(typeOf(decision.key)));
+    assert.equal(new Set(affected.map(decision => typeOf(decision.key))).size, 2);
+    for (const decision of affected) assert.deepEqual(decision.sent, [], decision.key);
   });
 
   it("the rollout switch changes nothing for any non-layover type, even with a capable device registered", () => {

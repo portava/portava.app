@@ -939,6 +939,7 @@ export const CLIENT_SHARED_STORE_RE =
   /\bcreateContext\s*[<(]|\buseSyncExternalStore\s*[<(]|from\s+["'](?:zustand|jotai|valtio|mobx|redux|@reduxjs\/toolkit|react-redux|recoil)/;
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
+  { file: "src/components/NotificationToast.tsx", carries: "The toast queue refuses raw tag and mention notices. For a neutral activity notice it compares the recipient and session epoch locally and opens Activity Center. It does not write notification text to the shared visibility store." },
   { file: "src/components/RichText.tsx", carries: "The renderer subscribes to the current viewer's tag visibility store. Its preview and authored text stay in component state. It passes opaque display grants to the watcher and never publishes message text into the store." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
