@@ -234,6 +234,7 @@ describe("ARCHIVED — a Trail the database hides from clients is hidden by the 
       ["POST", "/content", { labels: [{ sourceType: "place", sourceId: PLACE_2, relationship: "supporting" }] }],
       ["POST", "/suggestions", { labels: [{ sourceType: "place", sourceId: PLACE_2, relationship: "supporting" }] }],
       ["POST", "/reports", { reason: "stale" }],
+      ["POST", "/membership-visibility", { ids: [], includeRelated: true }],
     ];
     for (const [method, path, body] of cases) {
       const db = makeDb(seed());

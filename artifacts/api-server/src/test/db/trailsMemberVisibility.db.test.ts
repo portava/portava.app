@@ -457,3 +457,35 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     assert.equal((await call("GET", `/v1/discovery/trails/${t}/modules`, crewMate)).text, first.text);
   });
 });
+
+test("open Trail rechecks bind membership and source to a currently readable Trail without recording exposures", { skip: !HAVE_DB }, async () => {
+  const owner = user("checkOwner"), viewer = user("checkViewer"), t = trail(), different = trail();
+  const hidden = randomUUID(), neighbor = randomUUID();
+  exec(`INSERT INTO public.posts(id,author_id,content,visibility,post_status) VALUES
+    ('${hidden}','${owner}','Synthetic post','public','published'), ('${neighbor}','${viewer}','Synthetic neighbor','public','published');`);
+  try {
+    const a = member(t, "post", hidden, owner), b = member(t, "post", neighbor, viewer), wrongTrail = member(different, "post", neighbor, viewer);
+    const path = `/v1/discovery/trails/${t}/membership-visibility`;
+    useBridge();
+    const refs = async () => {
+      const r = await call("POST", path, viewer, { ids: [a,b,wrongTrail] });
+      assert.equal(r.status, 200, r.text);
+      assert.equal(r.body.viewerId, viewer);
+      return r.body.members.sort((l: { id: string }, r: { id: string }) => l.id.localeCompare(r.id));
+    };
+    const pub = { id: b, sourceType: "post", sourceId: neighbor };
+    assert.deepEqual(await refs(), [{ id: a, sourceType: "post", sourceId: hidden }, pub].sort((l,r) => l.id.localeCompare(r.id)));
+    exec(`UPDATE public.posts SET visibility='private' WHERE id='${hidden}'`);
+    assert.deepEqual(await refs(), [pub]);
+    assert.equal((await call("POST", path, viewer, { ids: Array(101).fill(a) })).status, 400);
+    assert.equal(scalar(`SELECT count(*) FROM public.trail_member_exposures WHERE trail_id='${t}'`), "0");
+    useBridge({ failTables: { posts: { code: "42P01", message: "Synthetic missing source" } } });
+    assert.equal((await call("POST", path, viewer, { ids: [b] })).status, 503);
+    useBridge();
+    exec(`UPDATE public.trails SET created_by='${owner}',review_state='pending' WHERE id='${t}'`);
+    assert.equal((await call("POST", path, viewer, { ids: [b] })).status, 404);
+    const preview = await call("POST", path, owner, { ids: [a,b] });
+    assert.equal(preview.status, 200, preview.text);
+    assert.deepEqual(preview.body.members, [pub], "preview does not widen a participant's source audience");
+  } finally { exec(`DELETE FROM public.posts WHERE id IN ('${hidden}','${neighbor}')`); }
+});

@@ -43,7 +43,7 @@ import {
 import {
   listTrails, getTrail, getTrailModules, relatedTrails, trailTrending,
   proposeTrail, attachContentToTrail, detachContentFromTrail,
-  setTrailFollow, reportTrail, recordTrailHealthSnapshot,
+  setTrailFollow, reportTrail, recordTrailHealthSnapshot, readTrailMembershipVisibility,
   type TrailRefusal, type TrailRow,
 } from "../services/trails/TrailService.js";
 
@@ -611,6 +611,21 @@ router.get("/v1/discovery/me/trails", asyncHandler(async (req: Request, res: Res
   const r = await listOwnTrails(getServiceClient(), auth.user.id);
   if (r.refusal) return sendError(res, "degraded_unavailable", "Your Trails could not be read right now. Please try again shortly.");
   res.json({ trails: r.trails.map(toPublicTrail) });
+}));
+
+router.post("/v1/discovery/trails/:id/membership-visibility", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const trail = uuid.safeParse(req.params.id);
+  const request = z.object({ ids: z.array(uuid).max(100), includeRelated: z.boolean().optional() }).strict().safeParse(req.body);
+  if (!trail.success || !request.success) return sendError(res, "invalid_payload", "A Trail ID and at most 100 membership IDs are required.");
+  const sc = getServiceClient();
+  const r = await readTrailMembershipVisibility(sc, trail.data, auth.user.id, [...new Set(request.data.ids)]);
+  if (r.refusal || !r.trail) return sendTrailRefusal(res, r.refusal ?? "unknown_trail");
+  const related = request.data.includeRelated && r.trail.review_state === "approved" ? await relatedTrails(sc, trail.data) : null;
+  if (related?.refusal) return sendTrailRefusal(res, related.refusal);
+  res.json({ viewerId: auth.user.id, trail: toPublicTrail(r.trail), members: r.members, relatedIds: related?.edges.map(edge => edge.trail.id) ?? [] });
 }));
 
 export default router;

@@ -21,7 +21,7 @@ export default function TrailScreen() {
   return (
     <View style={s.root}>
       <AppHeader variant="detail" title="Trail" onBack={router.back} />
-      {id ? <TrailDetailView key={`${userId ?? 'guest'}:${id}`} trailId={id} visible={focused} onNavigate={(href) => router.push(href as never)} /> : null}
+      {id ? <TrailDetailView key={`${userId ?? 'guest'}:${id}`} trailId={id} viewerId={userId} visible={focused} onNavigate={(href) => router.push(href as never)} /> : null}
     </View>
   );
 }

@@ -65,6 +65,7 @@ describe('Trail review (lead ruling D-66)', () => {
 
   it('a pending Trail\'s page says it is waiting for review and offers no Follow, Report or related Trails', async () => {
     await render(<TrailDetailView trailId="tp" onNavigate={jest.fn()}
+      recheck={async () => ok({ trail: PENDING, members: [], relatedIds: [] })}
       loadTrail={jest.fn().mockResolvedValue(ok({ trail: PENDING, status: null, memberCount: 0 }))}
       loadModules={jest.fn().mockResolvedValue(ok([]))}
       loadRelated={jest.fn().mockResolvedValue(ok([{ trail: T, edgeType: 'related', direction: 'out' }]))}
@@ -79,6 +80,7 @@ describe('Trail review (lead ruling D-66)', () => {
 
   it('a rejected Trail\'s page shows the reason', async () => {
     await render(<TrailDetailView trailId="tr" onNavigate={jest.fn()}
+      recheck={async () => ok({ trail: REJECTED, members: [], relatedIds: [] })}
       loadTrail={jest.fn().mockResolvedValue(ok({ trail: REJECTED, status: null, memberCount: 0 }))}
       loadModules={jest.fn().mockResolvedValue(ok([]))} loadRelated={jest.fn().mockResolvedValue(ok([]))}
       loadFollow={jest.fn().mockResolvedValue(ok(false))} follow={jest.fn()} report={jest.fn()} loadPlaceName={placeName} />);
@@ -90,6 +92,8 @@ describe('Trail review (lead ruling D-66)', () => {
 
 describe('TrailDetailView', () => {
   const deps = (over: Record<string, unknown> = {}) => ({
+    recheck: async (_id: string, ids: string[]) => ok({ trail: T, relatedIds: [], members:
+      [{ id: 'c1', sourceType: 'place', sourceId: 'p1' }, { id: 'c2', sourceType: 'itinerary', sourceId: 'i1' }].filter(item => ids.includes(item.id)) }),
     loadTrail: jest.fn().mockResolvedValue(ok({ trail: T, status: 'healthy', memberCount: 2 })),
     loadModules: jest.fn().mockResolvedValue(ok([
       { key: 'trending_now', objective: 'momentum', horizonMs: null, items: [{ id: 'c1', sourceType: 'place', sourceId: 'p1' }, { id: 'c2', sourceType: 'itinerary', sourceId: 'i1' }], moreFromThisPlace: {}, explorationSlots: null },

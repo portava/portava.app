@@ -228,3 +228,23 @@ export async function proposeTrail(input: {
   if (res.status >= 500 || !body) return { state: 'unavailable', detail: isStr(body?.message) ? body.message : `HTTP ${res.status}` };
   return { state: 'refused', detail: String(body.message ?? body.error ?? `HTTP ${res.status}`) };
 }
+
+import { currentDiscoveryScope, viewerKeyForUser, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
+
+export interface TrailMembershipVisibility { trail: Trail; members: TrailModuleItem[]; relatedIds: string[] }
+
+export async function recheckTrailMembership(id: string, ids: string[], includeRelated: boolean): Promise<ApiRead<TrailMembershipVisibility>> {
+  const scope = currentDiscoveryScope();
+  if (!scope.viewer || scope.viewer === 'anon') return { state: 'off' };
+  const response = await sendDiscoveryWrite<TrailMembershipVisibility & { viewerId: string }>("POST",
+    `/api/v1/discovery/trails/${enc(id)}/membership-visibility`, { ids, includeRelated });
+  if (response.state !== 'done') return { state: 'unavailable', detail: 'Trail visibility could not be checked.' };
+  const data = response.data;
+  if (!isCurrentDiscoveryScope(scope) || typeof data?.viewerId !== 'string' || viewerKeyForUser(data.viewerId) !== scope.viewer || !isTrail(data.trail) || data.trail.id !== id || !data.trail.review
+      || !['approved','pending','rejected'].includes(data.trail.review.state)
+      || !Array.isArray(data.members) || !data.members.every(m => m && ids.includes(m.id) && isStr(m.sourceType) && isStr(m.sourceId))
+      || !Array.isArray(data.relatedIds) || !data.relatedIds.every(isStr)) {
+    return { state: 'unavailable', detail: 'Trail visibility could not be checked.' };
+  }
+  return { state: 'ok', data };
+}

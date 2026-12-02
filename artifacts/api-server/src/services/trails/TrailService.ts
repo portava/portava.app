@@ -2511,3 +2511,21 @@ async function trailMomentumWithheld(sc: any): Promise<TrendProducerPrivacyBlock
 }
 
 import { publicTrailPostAuthors } from "./trailPostAudience.js";
+
+// An open Trail checks only previously requested membership IDs. This read does
+// not build modules, settle exploration exposures, advance content or record an open.
+export async function readTrailMembershipVisibility(sc: any, trailId: string, viewerId: string, ids: string[]) {
+  if (!sc) return { refusal: "no_service_client" as const, trail: null, members: [] };
+  const t = await readTrail(sc, trailId, { ownerPreviewFor: viewerId });
+  if (t.refusal || !t.trail || !["approved", "pending", "rejected"].includes(t.trail.review_state ?? "")) {
+    return { refusal: t.refusal ?? "unknown_trail" as const, trail: null, members: [] };
+  }
+  if (!ids.length) return { refusal: null, trail: t.trail, members: [] };
+  const read = await sc.from("content_trails").select(MEMBER_COLUMNS).eq("trail_id", trailId).in("id", ids);
+  if (read.error || !Array.isArray(read.data)) return { refusal: "trails_unavailable" as const, trail: null, members: [] };
+  const sourceBound = (read.data as MemberRow[]).filter(row => ["post", "place", "event", "route"].includes(row.source_type));
+  const unread = new Set<string>();
+  const allowed = await servableMembers(sc, sourceBound, viewerId, Date.now(), unread);
+  if (unread.size) return { refusal: "trails_unavailable" as const, trail: null, members: [] };
+  return { refusal: null, trail: t.trail, members: allowed.map(row => ({ id: row.id, sourceType: row.source_type, sourceId: row.source_id })) };
+}
