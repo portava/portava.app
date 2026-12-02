@@ -23,6 +23,7 @@
  * Run: env -i PATH="$PATH" HOME=$TMPDIR TMPDIR=$TMPDIR TZ=UTC SUPABASE_URL=http://127.0.0.1:9 \
  *        SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test src/test/telegraphMessageNotifications.test.ts
  */
+import { mentionNoticeAllowedByFixture } from "./helpers/mentionNoticeRpcFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -90,7 +91,8 @@ function fake(seed: Record<string, Row[]>, failReads: string[] = []) {
     const p: any = new Proxy(t, { get(o, k) { if (k in o) return o[k as string]; if (k === "catch" || k === "finally") return undefined; return () => p; } });
     return p;
   }
-  return { db, from, rpc: async () => ({ data: null, error: { code: "PGRST202" } }) } as any;
+  return { db, from, rpc: async (name: string, args: Record<string, unknown>) => name === "mention_notice_allowed"
+    ? { data: mentionNoticeAllowedByFixture(db, args), error: null } : { data: null, error: { code: "PGRST202" } } } as any;
 }
 
 const member = (user_id: string, over: Row = {}) => ({ thread_id: THREAD, user_id, left_at: null, muted_at: null, ...over });
@@ -238,9 +240,14 @@ describe("T256 — dedupe, through the real NotificationService", () => {
   });
 
   it("a member the message already reached as an @mention (same causal id) is not told twice", async () => {
-    const sc = fake(world({ message_thread_members: [member(ALICE), member(BOB)], blocks: [] }));
+    const sc = fake(world({
+      message_thread_members: [member(ALICE), member(BOB)], blocks: [],
+      profiles: [{ id: ALICE, handle: "alice" }, { id: BOB, tag_permission: "anyone" }],
+      tags: [{ source_type: "message", source_id: MSG, tagger_id: ALICE, tagged_user_id: BOB, status: "approved", suppressed: false }],
+    }));
     const ns = new NotificationService(sc);
     await ns.create({ userId: BOB, eventType: "pulse.user_tagged", actorId: ALICE, sourceType: "message", sourceId: MSG, params: { taggerHandle: "alice", context: "@alice mentioned you in a message." }, causalEventId: messageCausalEventId(MSG) });
+    assert.equal(sc.db.notifications[0]?.event_type, "pulse.user_tagged", "the earlier mention actually persisted");
     await notifyNewMessage(sc, send(), { deps: { create: (i) => ns.create(i), route: async () => undefined } });
     assert.deepEqual(sc.db.notifications.map((n: Row) => n.event_type), ["pulse.user_tagged"]);
   });

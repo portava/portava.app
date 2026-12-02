@@ -231,8 +231,11 @@ function rowsOf<R>(container: any): { rows: R[]; truncated: boolean } | null {
   return { rows: container.rows as R[], truncated: container.truncated === true };
 }
 
-export function getMemoryTimeline(): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean }>> {
-  return call('GET', '/api/memories/timeline', (b) => rowsOf<MemoryTimelineRow>(b.timeline));
+export function getMemoryTimeline(): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean; tagDisplayGrant: string | null }>> {
+  return call('GET', '/api/memories/timeline', (b) => {
+    const timeline = rowsOf<MemoryTimelineRow>(b.timeline);
+    return timeline ? { ...timeline, tagDisplayGrant: typeof b.tagDisplayGrant === 'string' ? b.tagDisplayGrant : null } : null;
+  });
 }
 
 export function getMemoryPlaceHistory(placeId: string): Promise<MemorySocialResult<{ rows: MemoryPlaceHistoryRow[]; truncated: boolean }>> {
@@ -248,9 +251,9 @@ export function getMemoryPeopleHistory(personId: string): Promise<MemorySocialRe
 
 // ── Trip recap (HM-F15) ───────────────────────────────────────────────────────
 
-export function getTripMemoryRecap(tripId: string): Promise<MemorySocialResult<{ rows: TripRecapRow[] }>> {
+export function getTripMemoryRecap(tripId: string): Promise<MemorySocialResult<{ rows: TripRecapRow[]; tagDisplayGrant: string | null }>> {
   return call('GET', `/api/trips/${enc(tripId)}/memories/recap`,
-    (b) => (b?.recap && Array.isArray(b.recap.rows) ? { rows: b.recap.rows as TripRecapRow[] } : null));
+    (b) => (b?.recap && Array.isArray(b.recap.rows) ? { rows: b.recap.rows as TripRecapRow[], tagDisplayGrant: typeof b.tagDisplayGrant === 'string' ? b.tagDisplayGrant : null } : null));
 }
 
 /** `GET /memories/:id` also carries the participants disclosed to this viewer. */

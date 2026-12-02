@@ -23,7 +23,7 @@ import {
 import { getDeviceTimezone } from '../services/pushTokenService.ts';
 import { useTagDisplayGrant } from './useTagDisplayRead.ts';
 import { useNotificationTagRows } from './useNotificationTagRows.ts';
-import { activityUpdate, isMemoryTagNotice, MEMORY_TAG_NOTICE } from '../services/notificationMemoryPrivacy.ts';
+import { activityUpdate, isProtectedTagNotice, protectedTagEventType, tagNoticeViewer } from '../services/notificationTagPrivacy.ts';
 import { tagDisplayState } from '../services/tagDisplayPrivacy.ts';
 import { viewerKeyForToken, currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import { freshToken } from '../services/apiToken.ts';
@@ -202,14 +202,14 @@ export function useRecentNotifications() {
       replace(items, (previous, received) => {
         const settled = new Set(received.map(n => n.id));
         for (const id of settled) optimistic.current.delete(id);
-        return [...previous.filter(n => !isMemoryTagNotice(n) && optimistic.current.has(n.id)), ...received];
+        return [...previous.filter(n => !isProtectedTagNotice(n) && optimistic.current.has(n.id)), ...received];
       });
     } finally { if (request.current()) setLoading(false); }
   }, [start, replace]);
   const reload = useCallback(() => confirmed(true), [confirmed]);
   useEffect(() => { refresh.current = () => { void confirmed().catch(() => {}); }; }, [confirmed]);
   useEffect(() => subscribeNotificationEvents(event => {
-    if (event.id && typeof event.eventType === 'string' && !isMemoryTagNotice(event) && typeof event.title === 'string') {
+    if (event.id && typeof event.eventType === 'string' && !isProtectedTagNotice(event) && typeof event.title === 'string') {
       update(previous => {
         if (previous.some(n => n.id === event.id)) return previous;
         optimistic.current.add(event.id!);
@@ -272,17 +272,18 @@ export function useNotificationStream() {
           if (eventName === 'notification.created') {
             try {
               const notification = JSON.parse(dataStr) as AppNotification;
-              if (isMemoryTagNotice(notification)) {
+              const tagType = protectedTagEventType(notification);
+              if (tagType) {
                 // No raw actor, source, title, id or deep link reaches the bus.
-                emitNotificationEvent({ eventType: MEMORY_TAG_NOTICE });
+                emitNotificationEvent({ eventType: tagType });
                 const viewer = tagDisplayState().ownerId;
                 const scope = currentDiscoveryScope();
-                if (viewer && tagDisplayState().ownTagsVisible && viewerKeyForToken(token) === 'u:' + viewer && notification.userId === viewer && notification.id) {
+                if (viewer && tagDisplayState().ownTagsVisible && viewerKeyForToken(token) === 'u:' + viewer && tagNoticeViewer(notification) === viewer && notification.id) {
                   void listNotifications({ id: notification.id, limit: 1 }).then(result => {
                     if (!activeRef.current || appStateRef.current !== 'active' || scope.epoch !== currentDiscoveryScope().epoch ||
                         tagDisplayState().ownerId !== viewer || !tagDisplayState().ownTagsVisible || !result.ok) return;
-                    const row = result.data?.notifications.find(n => n.id === notification.id && n.userId === viewer &&
-                      isMemoryTagNotice(n) && /^[a-f0-9]{64}$/.test(n.tagDisplayGrant ?? ''));
+                    const row = result.data?.notifications.find(n => n.id === notification.id && tagNoticeViewer(n) === viewer &&
+                      protectedTagEventType(n) === tagType && /^[a-f0-9]{64}$/.test(n.tagDisplayGrant ?? ''));
                     if (row) showNotificationToast(activityUpdate(viewer));
                   }).catch(() => {});
                 }

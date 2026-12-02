@@ -2980,7 +2980,7 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
   so a push preview never carries an area. The template's link is
   `artifacts/api-server/src/services/notifications/NotificationTemplateService.ts:314#actionUrl: ({ shareId })`;
   both the in-app row (`travel-buddy-standalone/app/notifications.tsx:167#const target = normalizeNotificationRoute(notification.actionUrl);`)
-  and a push tap (`travel-buddy-standalone/src/hooks/useNotificationHandler.ts:33#return normalizeNotificationRoute(data.actionUrl);`) follow it (`normalizeNotificationRoute` leaves this path as it is).
+  and a push tap (`travel-buddy-standalone/src/hooks/useNotificationHandler.ts:37#return normalizeNotificationRoute(data.actionUrl);`) follow it (`normalizeNotificationRoute` leaves this path as it is).
 - **The sharer is told the truth.** The start response carries `recipientNotified`; when it is
   false the sharer sees
   `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:303#const notice = liveShareNoticeCopy(`,

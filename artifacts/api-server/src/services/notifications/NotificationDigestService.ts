@@ -1,3 +1,4 @@
+import { isTagNotice } from "./memoryTagNoticeVisibility.js";
 /**
  * NotificationDigestService
  *
@@ -181,7 +182,7 @@ export class NotificationDigestService {
       // so nothing that used to be digested stops being digested by accident.
       const all = (rows ?? []) as Array<{ id: string; title: string; body: string; priority: string; event_type?: string | null }>;
       // A digest embeds text and cannot withdraw an individual Memory tag later.
-      const notifications = all.filter((n) => n.event_type !== "trip.memory_tagged" && isDigestible(n.event_type) !== false);
+      const notifications = all.filter((n) => !isTagNotice(n.event_type) && isDigestible(n.event_type) !== false);
       if (notifications.length === 0) return;
 
       const label = CATEGORY_LABELS[category];

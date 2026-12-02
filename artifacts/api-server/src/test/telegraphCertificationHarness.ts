@@ -32,6 +32,7 @@
  *     send fixture able to count rows.
  */
 
+import { mentionNoticeAllowedByFixture } from "./helpers/mentionNoticeRpcFixture.js";
 import express, { type Express } from "express";
 import { createServer, type Server } from "node:http";
 
@@ -323,7 +324,7 @@ export function makeFakeClient(
       store[table] = store[table] ?? [];
       if (mode === "insert" || mode === "upsert") {
         const written: any[] = [];
-        const defaults = opts.columnDefaults?.[table] ?? {};
+        const defaults = { ...(table === "tags" ? { suppressed: false } : {}), ...opts.columnDefaults?.[table] };
         for (const r of pendingRows) {
           const row = { id: r.id ?? nextId(), ...defaults, ...r };
           if (mode === "upsert") {
@@ -456,7 +457,9 @@ export function makeFakeClient(
 
   return {
     from,
-    rpc: async () => ({ data: null, error: { message: "rpc not modelled by the certification harness" } }),
+    rpc: async (name, args = {}) => name === "mention_notice_allowed"
+      ? { data: mentionNoticeAllowedByFixture(store, args), error: null }
+      : { data: null, error: { message: "rpc not modelled by the certification harness" } },
     auth: {
       // The bearer token IS the user id, so one app serves every caller.
       getUser: async (token: string) =>

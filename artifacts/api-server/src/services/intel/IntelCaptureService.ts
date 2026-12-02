@@ -56,6 +56,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
  * pre-3002 branch becomes dead the day it is.
  */
 import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { recognizeConfirmedContribution } from "./LocalExpertRecognition.js";
 import { affectedRows } from "../../lib/affectedRows.js";
 import {
   CLAIM_TYPES,
@@ -821,11 +822,12 @@ export async function confirmClaim(
   const { error } = await sc.from("intel_confirmations").insert({
     claim_id: claimId, actor_id: actorId, stance, presence_level: presence.presenceLevel, observed_at: clamped.observedAt,
   });
-  if (error) {
-    if (String((error as any).code) === "23505") return { ok: true, deduped: true };
-    return { ok: false, reason: String((error as any).message ?? "db_error") };
+  const deduped = String(error?.code) === "23505";
+  if (error && !deduped) return { ok: false, reason: String(error.message ?? "db_error") };
+  if (stance === "agree" && !(await recognizeConfirmedContribution(sc, claimId, actorId))) {
+    return { ok: false, reason: "recognition_unavailable" };
   }
-  return { ok: true, deduped: false };
+  return { ok: true, deduped };
 }
 
 /**

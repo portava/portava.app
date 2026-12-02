@@ -12,10 +12,16 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, waitFor, fireEvent } from '@testing-library/react-native';
+import { render, waitFor, fireEvent, act } from '@testing-library/react-native';
 
 import { MemorySearchScreen } from '../MemorySearchScreen.tsx';
 import type { MemorySearchResult, MemorySearchPage } from '../memorySearchApi.ts';
+
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { setTagDisplayGrant } from '../../../services/tagDisplayPrivacy.ts';
+jest.mock('../../../services/tagDisplayWatch.ts', () => ({
+  ...jest.requireActual('../../../services/tagDisplayWatch.ts'), retainTagDisplayWatch: () => () => {},
+}));
 
 const M1 = 'dddddddd-dddd-dddd-dddd-dddddddddd01';
 
@@ -173,4 +179,23 @@ describe('MemorySearchScreen', () => {
     expect(sent).not.toHaveProperty('authorizedProjection');
     expect(sent).not.toHaveProperty('ownerId');
   });
+});
+
+it('removes stale person relevance and its effect on ordering while preserving typed search and independent hits', async () => {
+  const grant = 'a'.repeat(64), second = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  setDiscoveryViewerFromSession('searcher'); setTagDisplayGrant('searcher', grant);
+  const result = page({ tagDisplayGrant: grant, hits: [
+    { memoryId: M1, score: .09, dimensions: { person_relevance: .5, temporal_relevance: .05 }, row: { title: 'My @typed title', people: ['companion'] } },
+    { memoryId: second, score: .07, dimensions: { temporal_relevance: .3 }, row: { title: 'Other title' } },
+  ] });
+  const view = await render(<MemorySearchScreen search={searcher({ state: 'ok', page: result })} />);
+  await fireEvent.changeText(view.getByTestId('memory-search-input'), '@typed');
+  await fireEvent.press(view.getByTestId('memory-search-submit'));
+  expect(await view.findByText('the people in it')).toBeTruthy();
+  expect(view.getAllByTestId(/^memory-search-hit-/).map(node => node.props.testID)).toEqual([`memory-search-hit-${M1}`,`memory-search-hit-${second}`]);
+  await act(() => { setTagDisplayGrant('searcher', null); });
+  expect(view.queryByText('the people in it')).toBeNull();
+  expect(view.getAllByTestId(/^memory-search-hit-/).map(node => node.props.testID)).toEqual([`memory-search-hit-${second}`,`memory-search-hit-${M1}`]);
+  expect(view.getByTestId('memory-search-input').props.value).toBe('@typed');
+  expect(view.getByText('My @typed title')).toBeTruthy();
 });

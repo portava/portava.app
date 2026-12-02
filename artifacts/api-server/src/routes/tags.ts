@@ -710,13 +710,16 @@ router.get('/me/tags/hidden', async (req, res) => {
   if (profile.tag_permission !== 'nobody') { sendError(res, 'forbidden', 'Hidden tags are available when Nobody is selected'); return; }
 
   const pageSize = 30;
-  let query = client.from('tags').select('id, source_type, created_at, tagger_id')
+  let query = client.from('tags').select('id, source_type, created_at, tagger_id, tagged_user_id', { count: 'exact' })
     .eq('tagged_user_id', user.id).eq('suppressed', false).in('status', ['approved', 'pending'])
-    .order('id', { ascending: true }).limit(pageSize + 1);
+    .order('id', { ascending: true }).limit(pageSize);
   if (typeof cursor === 'string') query = query.gt('id', cursor);
-  const { data, error } = await query;
-  if (error || !Array.isArray(data)) { sendError(res, 'db_error', 'Could not load your hidden tags'); return; }
-  const page = data.slice(0, pageSize);
+  const { data: page, error, count } = await query;
+  if (error || !Array.isArray(page) || typeof count !== 'number' || !Number.isSafeInteger(count) ||
+      count < page.length || (count > 0 && !page.length) ||
+      page.some(row => row.tagged_user_id !== user.id || !isUuid(row.id))) {
+    sendError(res, 'db_error', 'Could not load your hidden tags'); return;
+  }
   const ids = [...new Set(page.map(row => row.tagger_id as string))];
   const handles = new Map<string, string>();
   if (ids.length) {
@@ -732,7 +735,7 @@ router.get('/me/tags/hidden', async (req, res) => {
   const tags = page.map(row => ({
     id: row.id, sourceType: row.source_type, taggedAt: row.created_at, taggerHandle: handles.get(row.tagger_id) ?? null,
   }));
-  res.set('Cache-Control', 'private, no-store').json({ tags, nextCursor: data.length > pageSize ? tags[pageSize - 1].id : null });
+  res.set('Cache-Control', 'private, no-store').json({ tags, nextCursor: count > tags.length ? tags[tags.length - 1].id : null });
 });
 
 router.post('/tags/display-watch', async (req, res) => {

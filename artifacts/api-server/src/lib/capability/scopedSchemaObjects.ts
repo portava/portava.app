@@ -1,5 +1,6 @@
 /** Only these individual objects have a reviewed failure path at the query site. */
 export const scopedSchemaObjects = {
+  localExpertRecognition: ["local_expert_eligible_author()", "record_local_expert_recognition()"],
   trailReport: ["trail_file_report()"],
   trailSuggestionDecision: [
     "trail_decide_suggestion()", "trail_suggestions_for_decision",
@@ -9,6 +10,7 @@ export const scopedSchemaObjects = {
     "trail_suggestions_for_decision.signal", "trail_suggestions_for_decision.state",
   ],
   peopleNames: ["discovery_people_name_matches()"],
+  mentionNotifications: ["mention_notice_deliverable()", "mention_notice_allowed()"],
   memoryTagInvites: ["memory_tag_recipients()", "memory_invite_participants()", "memory_tag_approval_allowed()", "memory_tag_notice_allowed()"],
   tagConversation: ["reciprocal_tag_dm_peers()"],
   tagDisplay: ["tag_display_revision", "tag_display_revision.revision", "tag_display_revision.singleton"],

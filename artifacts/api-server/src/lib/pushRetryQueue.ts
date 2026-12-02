@@ -13,6 +13,8 @@
  * enqueue and updated to 'sent' or 'failed' after final resolution.
  */
 
+import { isUuid } from "./followDecisions.js";
+import { isTagNotice, neutralActivityPush, persistedTagPushDecision } from "../services/notifications/memoryTagNoticeVisibility.js";
 import { memoryTagNotice } from "../services/memory/memoryTagInvites.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
@@ -118,6 +120,8 @@ export interface EnqueueOpts {
   userId: string;
   tokens: string[];
   payload: PushPayload;
+  /** Private retry bookkeeping, separate from the data delivered to the device. */
+  tagNoticeType?: string;
   /**
    * UUID of the notification_delivery_attempts row to update on final
    * resolution. Pass null when the attempt row could not be created — the
@@ -144,7 +148,7 @@ export class PushRetryQueue {
       notification_id:     opts.notificationId,
       user_id:             opts.userId,
       tokens:              opts.tokens,
-      payload:             opts.payload,
+      payload:             opts.tagNoticeType ? { ...neutralActivityPush(), tagNoticeType: opts.tagNoticeType } : opts.payload,
       attempt_count:       1,
       max_attempts:        MAX_ATTEMPTS,
       next_retry_at:       nextRetryAt,
@@ -250,20 +254,32 @@ export class PushRetryQueue {
     const newAttemptCount: number = prevAttemptCount + 1;
 
     try {
-      // Historical Memory tag pushes predate eventType. A Memory like also uses
-      // screen=memory, so the old payload alone needs its producer's exact title.
-      const isMemoryTag = payload?.data?.eventType === "trip.memory_tagged" ||
-        (payload?.data?.screen === "memory" && payload?.title === "You were tagged in a Memory");
-      if (isMemoryTag) {
-        const memoryId = payload.data?.memoryId;
-        const notice = typeof memoryId === "string" && await memoryTagNotice(this.db, userId, memoryId);
-        if (!notice || notice.error || notice.data !== true) {
-          await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "Memory tag no longer available for delivery");
+      const hintedType = payload?.tagNoticeType ?? payload?.data?.eventType;
+      const legacyMemory = payload?.data?.screen === "memory" && payload?.title === "You were tagged in a Memory";
+      const type = legacyMemory ? "trip.memory_tagged" : hintedType;
+      let deliveryPayload = payload as PushPayload;
+      const payloadId = payload?.data?.notificationId;
+      const receiptId = notificationId ?? (typeof payloadId === "string" && isUuid(payloadId) ? payloadId : null);
+      if (receiptId) {
+        const decision = await persistedTagPushDecision(this.db, userId, receiptId, type);
+        if (decision === "withhold") {
+          await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "Notification no longer available for delivery");
           return;
         }
+        if (decision === "neutral") deliveryPayload = neutralActivityPush();
+      } else if (isTagNotice(type)) {
+        // Older Memory workers queued directly before writing an inbox row.
+        const memoryId = payload?.data?.memoryId;
+        const notice = type === "trip.memory_tagged" && typeof memoryId === "string"
+          && await memoryTagNotice(this.db, userId, memoryId);
+        if (!notice || notice.error || notice.data !== true) {
+          await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "Tag no longer available for delivery");
+          return;
+        }
+        deliveryPayload = neutralActivityPush();
       }
       const doSend = _testSendPushFn ?? sendPushNotification;
-      const result = await doSend(tokens as string[], payload as PushPayload);
+      const result = await doSend(tokens as string[], deliveryPayload);
 
       // Clear any tokens that became permanently invalid since the item was enqueued
       // (DeviceNotRegistered = device gone; InvalidCredentials = always undeliverable).

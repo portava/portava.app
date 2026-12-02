@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { X } from 'lucide-react-native';
 import { color, space, type as t, radius, shadow } from '../theme/tokens.ts';
-import { ACTIVITY_UPDATE_NOTICE, isMemoryTagNotice } from '../services/notificationMemoryPrivacy.ts';
+import { ACTIVITY_UPDATE_NOTICE, isProtectedTagNotice } from '../services/notificationTagPrivacy.ts';
 import { subscribeTagDisplay, tagDisplayState } from '../services/tagDisplayPrivacy.ts';
 import { currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import type { AppNotification } from '../services/notifications.ts';
@@ -138,8 +138,8 @@ const toastQueue: Array<() => void> = [];
 let globalShowToast: ((notification: AppNotification) => void) | null = null;
 
 export function showNotificationToast(notification: AppNotification) {
-  // A raw Memory event can never supply text or a destination to a toast.
-  if (isMemoryTagNotice(notification)) return;
+  // A raw tag or mention event can never supply text or a destination to a toast.
+  if (isProtectedTagNotice(notification)) return;
   const epoch = currentDiscoveryScope().epoch;
   const current = () => notification.eventType !== ACTIVITY_UPDATE_NOTICE ||
     (notification.userId === tagDisplayState().ownerId && currentDiscoveryScope().epoch === epoch);

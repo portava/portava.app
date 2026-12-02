@@ -1054,3 +1054,29 @@ describe('private Memory tag review', () => {
     }
   });
 });
+
+it('private tag review keeps the next cursor when the server returns fewer than 30 eligible tags', async () => {
+  const userId = '81000000-0000-4000-8000-000000000001';
+  const first = '82000000-0000-4000-8000-000000000001', second = '82000000-0000-4000-8000-000000000002';
+  const store = { profiles: [{ id: userId, tag_permission: 'nobody' }], tags: [first, second].map(id => ({
+    id, source_type: 'post', created_at: '2026-01-01', suppressed: false, status: 'approved', tagged_user_id: userId,
+    tagger_id: '83000000-0000-4000-8000-000000000003',
+  })) };
+  _setTestClient(makeClient(store, { userId, tagPageSize: 1 }) as any, true);
+  const server = createServer(makeAppWithLog()).listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const port = (server.address() as { port: number }).port;
+    const page = async (cursor = '') => {
+      const res = await fetch(`http://127.0.0.1:${port}/api/me/tags/hidden${cursor}`, { headers: { Authorization: 'Bearer valid' } });
+      assert.equal(res.status, 200);
+      const body = await res.json() as { tags: { id: string }[]; nextCursor: string | null };
+      return { ids: body.tags.map(row => row.id), next: body.nextCursor };
+    };
+    assert.deepEqual(await page(), { ids: [first], next: first });
+    assert.deepEqual(await page('?cursor=' + first), { ids: [second], next: null });
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    _clearTestClient();
+  }
+});

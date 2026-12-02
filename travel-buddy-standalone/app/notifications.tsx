@@ -1,4 +1,4 @@
-import { isMemoryTagNotice } from '../src/services/notificationMemoryPrivacy.ts';
+import { isProtectedTagNotice } from '../src/services/notificationTagPrivacy.ts';
 /**
  * Activity Center — unified notification & activity feed.
  *
@@ -162,7 +162,7 @@ function ActivityCard({
   const [permDone, setPermDone] = useState<'accepted' | 'declined' | null>(null);
 
   const handlePress = useCallback(() => {
-    if (isMemoryTagNotice(notification) && !canOpenNotification?.(notification)) return;
+    if (isProtectedTagNotice(notification) && !canOpenNotification?.(notification)) return;
     if (!notification.readAt) onMarkRead(notification.id);
     const target = normalizeNotificationRoute(notification.actionUrl);
     if (target && !isFeaturedReq) {

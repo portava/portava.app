@@ -38,16 +38,16 @@
  *     event; the amount is read from the ledger that holds it
  *     (`lib/creatorLedgerStatus.ts` links the two by booking id).
  *
- * ── LOCAL EXPERT: NOT WIRED, AND WHY ────────────────────────────────────────
- * Its value event is `post_visit_confirmation` on an `intel_claims` subject.
- * The reward pass (`lib/intelRewardScheduler.ts`) books an earning when "a
- * contributor's observation reached the served live state" — which is not a
- * post-visit confirmation, and mapping one onto the other is a product
- * decision; the pass also reads observations, not the intel_claims id the
- * subject must name, and its payee is a contributor TOKEN resolved per pass.
- * The intel stack (2277/2278/3002/3003) cannot be replayed on the local
- * harness, so a wiring could not be proved end to end either. Recorded as a
- * residual in census §52 rather than wired on a guess.
+ * LOCAL EXPERT
+ * The separate Intel confirmation route issues a noncash credit for one
+ * consented factual contribution after an independent server-verified visit.
+ * See LocalExpertRecognition.ts and migration 4048. The existing served-
+ * observation reward follows its own rule. A confirmation in either direction
+ * earns the same credit, and duplicate agreements share one receipt.
+ * The Intel reward ledger records its beneficiary and opaque receipt.
+ * The creator conversions read uses creator_attributions, which still needs
+ * a privacy-preserving link to this confirmed event for DV-56.
+ * The Travel Partner pass below only handles completed, captured bookings.
  *
  * FAIL-CLOSED on `creator_attribution_enabled` (2922, seeded FALSE): with it off
  * the pass reads the flag and nothing else, and writes nothing.

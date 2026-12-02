@@ -62,6 +62,8 @@ interface DeleteCall {
 }
 
 interface FakeClientOpts {
+  inbox?: Array<Record<string, unknown>>;
+  inboxUnavailable?: boolean;
   /** push_notifications_enabled flag value returned by the feature_flags table (default: true) */
   pushEnabled?: boolean;
 }
@@ -157,6 +159,11 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       if (tableName === "push_retry_queue") {
         const matched = queueRows.filter(matchesFilters);
         return { data: matched, error: null };
+      }
+      if (tableName === "notifications") {
+        if (opts.inboxUnavailable) throw new Error("synthetic database unavailable");
+        const inbox = opts.inbox ?? [{ id: NOTIF_ID, event_type: "telegraph.message", user_id: USER_ID }];
+        return { data: inbox.find(matchesFilters) ?? null, error: null };
       }
       // feature_flags: isFlagEnabled reads push_notifications_enabled here.
       if (tableName === "feature_flags") {
@@ -4292,7 +4299,95 @@ describe("Memory participant notification retry", () => {
     });
     await new PushRetryQueue(client as any).processQueue();
     assert.deepEqual(seen.sort(), [denied, denied, allowed].sort());
-    assert.deepEqual(sent.sort(), ["New like on your Memory", "Tag still active"]);
+    assert.deepEqual(sent.sort(), ["New activity", "New like on your Memory"]);
     assert.deepEqual(db.updateCalls.filter(x => x.patch.status === "failed").map(x => x.filters.id).sort(), ["new", "old"]);
   });
+});
+
+describe("post and chat mention retries", () => {
+  it("rechecks the persisted notice for the queue recipient, retires denied and unavailable retries, and preserves ordinary pushes", async () => {
+    const cases = [
+      { eventType: "pulse.user_tagged", noticeId: "denied-post" },
+      { eventType: "pulse.user_tagged", noticeId: "open-post" },
+      { eventType: "telegraph.mention", noticeId: "denied-chat" },
+      { eventType: "telegraph.mention", noticeId: "open-chat" },
+      { eventType: "telegraph.mention", noticeId: "unavailable" },
+      { eventType: "pulse.user_tagged", noticeId: null },
+      { eventType: "pulse.post_comment", noticeId: "comment" },
+      { eventType: "telegraph.message", noticeId: "message" },
+    ];
+    const db = makeFakeClient(cases.map(({ eventType, noticeId }, i) => ({
+      id: "queue-" + i, user_id: USER_ID, notification_id: noticeId, tokens: [PUSH_TOKEN],
+      // A cached push payload cannot supply its own notice ID or recipient.
+      payload: { title: "push " + i, body: "", data: { eventType, notificationId: "open-post", userId: "other" } },
+      attempt_count: 1, max_attempts: 3, status: "queued", next_retry_at: new Date(0).toISOString(),
+    })), { inbox: cases.slice(-2).map(item => ({ id: item.noticeId, user_id: USER_ID, event_type: item.eventType })) });
+    const checks: string[] = [];
+    const client = { ...db, rpc: async (name: string, args: { p_recipient: string; p_notice: string }) => {
+      checks.push(args.p_notice);
+      assert.equal(name, "mention_notice_deliverable");
+      assert.equal(args.p_recipient, USER_ID);
+      if (args.p_notice === "unavailable") return { data: null, error: { code: "PGRST202" } };
+      return { data: args.p_notice.startsWith("open-"), error: null };
+    } };
+    const sent: string[] = [];
+    _setTestSendPush(async (_tokens, payload) => { sent.push(payload.title); return { sent: 1, errors: [], retryable: false }; });
+    await new PushRetryQueue(client as any).processQueue();
+    assert.deepEqual(checks.sort(), ["denied-chat", "denied-post", "open-chat", "open-post", "unavailable"]);
+    assert.deepEqual(sent.sort(), ["New activity", "New activity", "push 6", "push 7"]);
+    assert.deepEqual(db.updateCalls.filter(call => call.patch.status === "failed").map(call => call.filters.id).sort(),
+      ["queue-0", "queue-2", "queue-4", "queue-5"]);
+  });
+});
+
+it("derives protected retries from the stored receipt when a legacy payload omits or mislabels its event", async () => {
+  const source = "f0000000-0000-4000-8000-000000000001";
+  const payloadReceipt = "f0000000-0000-4000-8000-000000000002";
+  const inbox = [
+    { id: payloadReceipt, event_type: "trip.memory_tagged", user_id: USER_ID, metadata: { memoryId: source } },
+    { id: "memory", event_type: "trip.memory_tagged", user_id: USER_ID, metadata: { memoryId: source } },
+    { id: "old-memory", event_type: "trip.memory_tagged", user_id: USER_ID, action_url: "/memory/" + source },
+    { id: "retired", event_type: "trip.memory_tagged", user_id: USER_ID, dismissed_at: "now" },
+    { id: "expired", event_type: "trip.memory_tagged", user_id: USER_ID, expires_at: new Date(1).toISOString() },
+    { id: "other", event_type: "trip.memory_tagged", user_id: "a different recipient", action_url: "/memory/" + source },
+    { id: "chat", event_type: "telegraph.mention", user_id: USER_ID },
+    { id: "post", event_type: "pulse.user_tagged", user_id: USER_ID },
+    { id: "ordinary", event_type: "pulse.post_comment", user_id: USER_ID },
+  ];
+  const raw = { title: "Private actor", body: "Private body", data: { actionUrl: "/memory/withdrawn", memoryId: "obsolete", eventType: "pulse.post_comment" } };
+  const rows = [...inbox.map(r => r.id), "missing"].map(id => ({
+    id, notification_id: id === payloadReceipt ? null : id, user_id: USER_ID, tokens: [PUSH_TOKEN],
+    payload: id === payloadReceipt ? { ...raw, data: { ...raw.data, notificationId: payloadReceipt } } : id === "old-memory" ? { ...raw, data: {} } : raw,
+    attempt_count: 1, max_attempts: 3, status: "queued", next_retry_at: new Date(0).toISOString(),
+  }));
+  const db = makeFakeClient(rows, { inbox });
+  const checks: unknown[] = [];
+  const client = { ...db, rpc: async (name: string, args: Record<string, unknown>) => {
+    checks.push([name, args]);
+    return { data: args.p_notice !== "post", error: null };
+  } };
+  const delivered: unknown[] = [];
+  _setTestSendPush(async (_tokens, payload) => { delivered.push(payload); return { sent: 1, errors: [], retryable: false }; });
+  await new PushRetryQueue(client as any).processQueue();
+  assert.equal(delivered.length, 5);
+  assert.equal(delivered.filter(value => JSON.stringify(value) === JSON.stringify(raw)).length, 1);
+  const neutral = { title: "New activity", body: "Open Activity Center to see your updates.", data: { actionUrl: "/notifications" } };
+  for (const item of delivered.filter(value => JSON.stringify(value) !== JSON.stringify(raw))) assert.deepEqual(item, neutral);
+  assert.deepEqual(checks.filter(([name]: any) => name === "memory_tag_notice_allowed"),
+    Array(3).fill(["memory_tag_notice_allowed", { p_recipient: USER_ID, p_memory_id: source }]));
+  assert.deepEqual(checks.filter(([name]: any) => name === "mention_notice_deliverable").map(([, args]: any) => args.p_notice).sort(), ["chat", "post"]);
+  assert.deepEqual(db.updateCalls.filter(call => call.patch.status === "failed").map(call => call.filters.id).sort(),
+    ["expired", "missing", "other", "post", "retired"]);
+});
+
+it("keeps an unclassified historic retry pending during a receipt outage without sending its cached preview", async () => {
+  const db = makeFakeClient([{
+    id: QUEUE_ROW_ID, notification_id: NOTIF_ID, user_id: USER_ID, tokens: [PUSH_TOKEN],
+    payload: BASE_PAYLOAD, attempt_count: 1, max_attempts: 3, status: "queued", next_retry_at: new Date(0).toISOString(),
+  }], { inboxUnavailable: true });
+  let calls = 0;
+  _setTestSendPush(async () => { calls++; return { sent: 1, errors: [] }; });
+  await new PushRetryQueue(db as any).processQueue();
+  assert.equal(calls, 0);
+  assert.ok(db.updateCalls.some(call => call.filters.id === QUEUE_ROW_ID && call.patch.status === "queued" && call.patch.attempt_count === 2));
 });

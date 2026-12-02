@@ -23,11 +23,14 @@
  *    overlap and no model is called (census H111) — and the screen says so
  *    rather than presenting a box that looks like it understands sentences.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, TextInput, ScrollView,
   StyleSheet, ActivityIndicator,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useTagDisplayGrant } from '../../hooks/useTagDisplayRead.ts';
+import { subscribeTagDisplay, tagDisplayState } from '../../services/tagDisplayPrivacy.ts';
 import { Search, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import {
@@ -60,17 +63,52 @@ const DIMENSION_LABELS: Record<string, string> = {
 
 export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchMemoriesApi, onOpenMemory }: Props) {
   const [text, setText] = useState('');
-  const [result, setResult] = useState<MemorySearchResult | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const run = useCallback(async () => {
-    setBusy(true);
-    const r = await search({ intent, query: text.trim() || null, limit: 50 });
-    setResult(r);
+  const display = useSyncExternalStore(subscribeTagDisplay, tagDisplayState, tagDisplayState);
+  const scope = JSON.stringify([display.ownerId, intent]);
+  const [answer, setAnswer] = useState<{ scope: string; result: MemorySearchResult; viewer: string | null } | null>(null);
+  const last = useRef<{ scope: string; query: string | null } | null>(null);
+  const generation = useRef(0);
+  const focused = useRef(false);
+  const fetchQuery = useCallback(async (query: string | null, silent = false) => {
+    if (!focused.current) return;
+    const turn = ++generation.current;
+    const viewer = tagDisplayState().ownerId;
+    if (!silent) setBusy(true);
+    const result = await search({ intent, query, limit: 50 });
+    if (!focused.current || turn !== generation.current || viewer !== tagDisplayState().ownerId) return;
+    setAnswer({ scope, result, viewer });
     setBusy(false);
-  }, [search, intent, text]);
-
+  }, [search, scope]);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    setBusy(false);
+    if (last.current?.scope === scope) void fetchQuery(last.current.query);
+    return () => { focused.current = false; generation.current++; setAnswer(null); };
+  }, [fetchQuery, scope]));
+  const run = () => {
+    const query = text.trim() || null;
+    last.current = { scope, query };
+    return fetchQuery(query);
+  };
+  const result = answer?.scope === scope ? answer.result : null;
   const page: MemorySearchPage | null = result?.state === 'ok' ? result.page : null;
+  const permission = useTagDisplayGrant({ grant: page?.tagDisplayGrant, receipt: answer, viewerId: answer?.viewer ?? null,
+    invalidatePending: () => { generation.current++; setBusy(false); },
+    refresh: () => { if (last.current?.scope === scope) void fetchQuery(last.current.query, true); },
+  });
+  // The form searches words in titles, captions and places. Only the person
+  // dimension depends on saved tags. Remove its contribution when its receipt
+  // is no longer current, retaining other explanations and ordinary text.
+  const hits = (page?.hits ?? []).map(hit => {
+    const people = Array.isArray(hit.row.people) ? hit.row.people : [];
+    const mustMask = !permission.tagsVisible || (!permission.ownTagsVisible && people.includes(permission.viewerId) &&
+      people.every(id => id === permission.viewerId));
+    if (!mustMask || !(hit.dimensions.person_relevance > 0)) return hit;
+    const amount = hit.dimensions.person_relevance * (page?.capabilities?.rankingWeights?.person_relevance ?? 0);
+    return { ...hit, score: Number((hit.score - amount).toFixed(6)), dimensions: { ...hit.dimensions, person_relevance: 0 } };
+  });
+  if (page && hits.some((hit, i) => hit !== page.hits[i])) hits.sort((a,b) => b.score - a.score || a.memoryId.localeCompare(b.memoryId));
 
   return (
     <View style={s.wrap} testID="memory-search-screen">
@@ -137,7 +175,7 @@ export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchM
           {page.hits.length === 0 ? (
             <Text style={s.empty} testID="memory-search-empty">Nothing matched that search.</Text>
           ) : (
-            page.hits.map((h) => {
+            hits.map((h) => {
               const top = topDimension(h, page.capabilities?.rankingWeights);
               const place = hitPlace(h);
               return (

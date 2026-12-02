@@ -33,7 +33,7 @@ import { requireUser, sendError, safeSecretEquals } from "../lib/http.js"; impor
 import { getServiceClient } from "../lib/supabase.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { currentTagDisplayGrant } from "../lib/tagDisplayWatch.js";
-import { canReadMemoryTagNotices } from "../services/notifications/memoryTagNoticeVisibility.js";
+import { canReadMemoryTagNotices, hasMentionNoticeWithdrawal, isTagNotice } from "../services/notifications/memoryTagNoticeVisibility.js";
 import { isUuid } from "../lib/followDecisions.js";
 import { NotificationPreferenceService, isValidTimezone } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
@@ -105,12 +105,14 @@ router.get('/me/notifications', async (req, res) => {
   }
 
   try {
-    const grant = !category || category === 'trips' ? await currentTagDisplayGrant(sc, user.id) : null;
+    const mayIncludeTags = !category || ['trips', 'pulse', 'telegraph'].includes(category);
+    const grant = mayIncludeTags ? await currentTagDisplayGrant(sc, user.id) : null;
     const includeMemoryTags = !!grant && await canReadMemoryTagNotices(sc, user.id);
-    const result = await svc.list({ userId: user.id, id, category, priority, unreadOnly, limit, offset, since, includeMemoryTags });
+    const includeMentions = includeMemoryTags && category !== 'trips' && await hasMentionNoticeWithdrawal(sc, user.id);
+    const result = await svc.list({ userId: user.id, id, category, priority, unreadOnly, limit, offset, since, includeMemoryTags, includeMentions });
     res.set('Cache-Control', 'private, no-store').json({
       ...result, notifications: result.notifications.map(row =>
-        row.eventType === 'trip.memory_tagged' ? { ...row, tagDisplayGrant: grant } : row),
+        isTagNotice(row.eventType) ? { ...row, tagDisplayGrant: grant } : row),
     });
   } catch (err: any) {
     sendError(res, 'db_error', err.message);

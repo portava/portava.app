@@ -436,3 +436,27 @@ describe("confirmClaim clamps the presence level it persists", () => {
     assert.equal(junk._tables.intel_confirmations[0].presence_level, "P0");
   });
 });
+
+it("a saved agreement can finish recognition after a transient or pre-migration refusal", async () => {
+  const db = makeDb({ ...OFF, intel_rewards: true });
+  db._tables.intel_claims.push({ id: CLAIM, status: "active" });
+  let installed = false;
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    assert.equal(name, "local_expert_eligible_author");
+    assert.deepEqual(args, { p_claim: CLAIM, p_visitor: ACTOR });
+    return installed
+      ? { data: null, error: null }
+      : { data: null, error: { code: "PGRST202", message: "Could not find the function public.local_expert_eligible_author" } };
+  };
+  use(Object.assign(db, { rpc }));
+  const path = `/v1/intel/claims/${CLAIM}/confirm`;
+  const body = { stance: "agree", observedAt: OBSERVED, presenceLevel: "P4" };
+  const saved = await post(path, body);
+  assert.equal(saved.status, 503, JSON.stringify(saved.body));
+  assert.equal(db._tables.intel_confirmations.length, 1);
+  installed = true;
+  const retried = await post(path, body);
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+  assert.deepEqual(retried.body, { ok: true, deduped: true });
+  assert.equal(db._tables.intel_confirmations.length, 1);
+});

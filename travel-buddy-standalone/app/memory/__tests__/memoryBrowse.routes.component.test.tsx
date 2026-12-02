@@ -143,3 +143,17 @@ it('hides by-person rows and navigation after revocation, ignores a name in the 
   await act(() => finish({ ok: true, tagDisplayGrant: grant, rows: [], truncated: false }));
   expect(await screen.findByText('No shared memories yet')).toBeTruthy();
 });
+
+it('removes stale companion counts from an open timeline while keeping title, media and place', async () => {
+  setDiscoveryViewerFromSession('viewer'); setTagDisplayGrant('viewer', grant);
+  mockTimeline.mockResolvedValue({ ok: true, tagDisplayGrant: grant, truncated: false, rows: [{
+    memory_id: M1, title: 'City walk', media_count: 3, people: [PERSON], location_city: 'Lisbon',
+  }] });
+  await render(<TimelineRoute />);
+  expect(await screen.findByText(/with 1 person/)).toBeTruthy();
+  await act(() => { setTagDisplayGrant('viewer', 'b'.repeat(64)); });
+  expect(screen.queryByText(/with 1 person/)).toBeNull();
+  expect(screen.getByText('City walk')).toBeTruthy();
+  expect(screen.getByText('3 photos')).toBeTruthy();
+  expect(screen.getByText('Lisbon')).toBeTruthy();
+});

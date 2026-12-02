@@ -123,3 +123,43 @@ export function requiredCiTestFiles(scripts, workflow) {
   }
   return new Set([mediaTranslationFile, accountMediaFile, encodingFile]);
 }
+
+
+// DB-only tests run in the separate PostgreSQL job. Its own runner lists the
+// same first suite and remaining files it will execute after the migration replay.
+export function requiredLocalDbTestFiles(scripts, workflow, files) {
+  const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m)
+    .filter(job => job.startsWith("  api-server-local-db:\n"));
+  if (jobs.length !== 1 || scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") {
+    throw new Error("Local database registration requires its mandatory replay and test job");
+  }
+  const lines = jobs[0].split("\n").filter(line => !/^\s*#/.test(line));
+  const jobProperties = lines.filter(line => /^    \S/.test(line));
+  if (jobProperties.join("\n") !== [
+    "    name: api-server · kernel SQL executed on a throwaway database",
+    "    runs-on: ubuntu-latest",
+    "    timeout-minutes: 40",
+    "    needs: preflight",
+    "    services:",
+    "    steps:",
+  ].join("\n")) {
+    throw new Error("Local database tests require the unconditional CI job");
+  }
+  const requiredStep = [
+    "      - name: Restore baseline, replay the chain, run the database suites",
+    "        shell: bash",
+    "        env:",
+    "          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local",
+    "        run: |",
+    "          set -euo pipefail",
+    "          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:db-local",
+  ].join("\n");
+  const steps = lines.join("\n").split(/(?=^      - )/m).map(step => step.trimEnd());
+  requireStep(steps, requiredStep);
+  const registered = new Set(files);
+  if (files.length === 0 || registered.size !== files.length
+    || files.some(file => !/^src\/test\/db\/[^/\s]+\.db\.test\.ts$/.test(file))) {
+    throw new Error("The local database runner must enumerate distinct database test files");
+  }
+  return registered;
+}

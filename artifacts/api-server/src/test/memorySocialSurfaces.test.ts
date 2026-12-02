@@ -20,6 +20,7 @@
  * RED BEFORE GREEN: at 18518e982 the notification row has no `action_url`, and
  * `/me/saved-memories` is not a route (404).
  */
+import { _setTestFetch } from "../lib/push.js";
 import { memoryTagRpcFixture } from "./helpers/memoryTagRpcFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -175,6 +176,13 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 describe("HM-F12 — a tag notification lands on the screen that hosts the approval", () => {
   it("create-from-trip tags the crew and each notification carries /memory/<id>", async () => {
     const state = baseState();
+    state.profiles.find(person => person.id === CREW)!.expo_push_token = "ExponentPushToken[local-crew]";
+    state.feature_flags.push({ flag: "push_notifications_enabled", enabled: true });
+    const sent: any[] = [];
+    _setTestFetch((async (_url, init) => {
+      sent.push(...JSON.parse(String(init?.body)));
+      return { ok: false, status: 503 } as Response;
+    }) as typeof fetch);
     const app = await startApp(state);
     try {
       const { status, body } = await call(app.baseUrl, "POST", `/api/trips/${TRIP}/memory`, "owner-tok");
@@ -185,7 +193,30 @@ describe("HM-F12 — a tag notification lands on the screen that hosts the appro
       assert.equal(notes.length, 1);
       assert.equal(notes[0].event_type, "trip.memory_tagged");
       assert.equal(notes[0].action_url, `/memory/${body.memory.id}`);
-    } finally { await app.close(); }
+      const neutral = { title: "New activity", body: "Open Activity Center to see your updates.", data: { actionUrl: "/notifications" } };
+      assert.deepEqual(sent, [{ to: "ExponentPushToken[local-crew]", sound: "default", ...neutral }]);
+      assert.equal(state.push_retry_queue?.length, 1);
+      assert.equal(state.push_retry_queue[0].notification_id, notes[0].id);
+      assert.equal(state.push_retry_queue[0].user_id, CREW);
+      assert.deepEqual(state.push_retry_queue[0].payload, { ...neutral, tagNoticeType: "trip.memory_tagged" });
+    } finally { _setTestFetch(null); await app.close(); }
+  });
+  it("keeps a tagged Memory when its inbox write fails and sends no external alert or retry", async () => {
+    const state = baseState();
+    state.profiles.find(person => person.id === CREW)!.expo_push_token = "ExponentPushToken[local-crew]";
+    state.feature_flags.push({ flag: "push_notifications_enabled", enabled: true });
+    let requests = 0;
+    _setTestFetch((async () => { requests++; return { ok: false, status: 503 } as Response; }) as typeof fetch);
+    const app = await startApp(state, new Set(["notifications"]));
+    try {
+      const { status, body } = await call(app.baseUrl, "POST", `/api/trips/${TRIP}/memory`, "owner-tok");
+      assert.equal(status, 201);
+      assert.equal(body.taggedCount, 1);
+      await settle();
+      assert.equal(requests, 0);
+      assert.equal(state.notifications.length, 0);
+      assert.equal((state.push_retry_queue ?? []).length, 0);
+    } finally { _setTestFetch(null); await app.close(); }
   });
 });
 

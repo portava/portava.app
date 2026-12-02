@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { NotificationToastProvider, showNotificationToast } from '../NotificationToast.tsx';
-import { activityUpdate, MEMORY_TAG_NOTICE } from '../../services/notificationMemoryPrivacy.ts';
+import { activityUpdate } from '../../services/notificationTagPrivacy.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { tagDisplayState } from '../../services/tagDisplayPrivacy.ts';
 
@@ -17,7 +17,9 @@ it('never paints a raw Memory title or destination and expires its neutral toast
   const prompt = activityUpdate('viewer');
   try {
     await render(<NotificationToastProvider>{null}</NotificationToastProvider>);
-    await act(() => { showNotificationToast({ ...prompt, title: '@hidden', eventType: MEMORY_TAG_NOTICE, actionUrl: '/memory/secret' }); });
+    for (const eventType of ['trip.memory_tagged','pulse.user_tagged','telegraph.mention']) {
+      await act(() => { showNotificationToast({ ...prompt, title: '@hidden', eventType, actionUrl: '/memory/secret' }); });
+    }
     expect(screen.queryByText('@hidden')).toBeNull();
     await act(() => { showNotificationToast(prompt); });
     await fireEvent.press(screen.getByText('New activity'));

@@ -321,6 +321,26 @@ describe('signed Memory-tag notices', () => {
     } finally { mockNoticeFocused = true; }
   });
 
+  it.each(['pulse.user_tagged','telegraph.mention'])('hides both wire spellings of %s when Nobody is selected, and keeps ordinary notices', async eventType => {
+    const camel = { ...memory('camel'), eventType }, snake = { ...memory('snake'), eventType: undefined, event_type: eventType, userId: undefined, user_id: viewer };
+    const rows = [notif('normal'), camel, snake];
+    mockList.mockResolvedValue({ ok: true, data: { notifications: rows, total: 3 } });
+    mockRecent.mockResolvedValue(rows);
+    const inbox = await renderHook(() => useNotifications());
+    const bell = await renderHook(() => useRecentNotifications());
+    await act(async () => { await bell.result.current.reload(); });
+    await waitFor(() => expect(inbox.result.current.notifications.map(n => n.id)).toEqual(['normal','camel','snake']));
+    expect(bell.result.current.notifications.map(n => n.id)).toEqual(['normal','camel','snake']);
+    const previous = inbox.result.current.canOpenNotification;
+    await act(() => { grants.changeOwnTagChoice(true)(true); });
+    expect(inbox.result.current.notifications.map(n => n.id)).toEqual(['normal']);
+    expect(bell.result.current.notifications.map(n => n.id)).toEqual(['normal']);
+    expect(inbox.result.current.unreadCount).toBe(1);
+    expect(previous(camel as any)).toBe(false);
+    await act(() => { emitNotificationEvent({ id: 'raw', eventType, title: 'Sensitive raw title' }); });
+    expect(bell.result.current.notifications.some(n => n.id === 'raw')).toBe(false);
+  });
+
   it('keeps SSE Memory contents out of the bell, validates confirmed rows, discards delayed results across accounts', async () => {
     mockRecent.mockResolvedValueOnce([notif('one')]);
     const { result } = await renderHook(() => useRecentNotifications());

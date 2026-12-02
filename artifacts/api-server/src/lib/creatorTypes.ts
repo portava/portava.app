@@ -202,7 +202,7 @@ export const CREATOR_TYPE_FACTS: Readonly<Record<CreatorType, CreatorTypeFacts>>
     subjectKind: "intel_claim",
     subjectTable: "public.intel_claims",
     valueEvent: "post_visit_confirmation",
-    valueEventProducer: "services/intel/RewardOracle.ts",
+    valueEventProducer: "services/intel/LocalExpertRecognition.ts",
     noProducerReason: "",
     defaultRuleVersion: "creator-rules/local-expert/v1",
   },

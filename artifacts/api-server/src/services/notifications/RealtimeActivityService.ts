@@ -9,6 +9,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
+import { isTagNotice } from "./memoryTagNoticeVisibility.js";
 import { currentTagDisplayGrant } from "../../lib/tagDisplayWatch.js";
 import { readUnreadNotificationCounts } from "./unreadNotificationCounts.js";
 import type { NotificationRow } from "./NotificationService.js";
@@ -51,7 +52,7 @@ export class RealtimeActivityService {
     activityBus.emit({
       type:   'notification.created',
       userId: notification.userId,
-      payload: {
+      payload: isTagNotice(notification.eventType) ? { id: notification.id, userId: notification.userId, eventType: notification.eventType } : {
         id:        notification.id,
         category:  notification.category,
         eventType: notification.eventType,

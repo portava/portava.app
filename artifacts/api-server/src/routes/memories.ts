@@ -36,7 +36,7 @@ import {
   searchCapabilities,
 } from "../services/memory/memorySearchService.js";
 import { eligibleMemoryTagRecipients, createdMemoryTagRecipients, memoryTagApproval, memoryTagNotice } from "../services/memory/memoryTagInvites.js";
-import { sendPushWithRetry } from "../lib/pushWithRetry.js";
+import { sendMemoryTagPush, sendPushWithRetry } from "../lib/pushWithRetry.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
 import {
   loadParticipantVisibility,
@@ -356,35 +356,11 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
     // An invitation can be revoked between the create transaction and this worker.
     const approval = await memoryTagNotice(sc, taggedUserId, memory.id);
     if (approval.error || approval.data !== true) return;
-    const { data: owner } = await sc
-      .from("profiles")
-      .select("name, handle, expo_push_token")
-      .eq("id", memory.owner_id)
-      .maybeSingle();
-
-    const { data: tagged } = await sc
-      .from("profiles")
-      .select("expo_push_token")
-      .eq("id", taggedUserId)
-      .maybeSingle();
-
-    if (tagged?.expo_push_token) {
-      const ownerNameAllowed = await nameVisibleFor(sc, memory.owner_id);
-      const ownerName = truncateDisplayName(ownerNameAllowed
-        ? (owner?.name ?? (owner?.handle ? `@${owner.handle}` : "Someone"))
-        : (owner?.handle ? `@${owner.handle}` : "Someone"));
-      await sendPushWithRetry(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token] }, {
-        title: "You were tagged in a Memory",
-        body: `${ownerName} tagged you in a memory. Tap to approve or remove.`,
-        data: { eventType: "trip.memory_tagged", screen: "memory", memoryId: memory.id, actionUrl: `/memory/${memory.id}` },
-      });
-    }
-
     // supabase-js resolves rather than throws on a DB error, so the old
     // `.then(()=>{}).catch(()=>{})` discarded a failed insert silently — and this
     // notification is how the tagged user learns they can approve/remove the tag.
     // Still non-fatal, but a failure is now visible in the server log.
-    const { error: notifErr } = await sc.from("notifications").insert({
+    const { data: notice, error: notifErr } = await sc.from("notifications").insert({
       user_id: taggedUserId,
       actor_id: memory.owner_id,
       event_type: "trip.memory_tagged",
@@ -392,10 +368,15 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
       title: "You were tagged in a Memory",
       body: "Tap to approve or remove the tag.",
       metadata: { memoryId: memory.id, memoryTitle: memory.title },
-    });
+    }).select("id").maybeSingle();
     if (notifErr) {
       logger.warn({ err: notifErr, taggedUserId, memoryId: memory.id },
         "notifyTagged: notifications insert failed — tagged user not informed in-app");
+    }
+    if (notifErr || !notice?.id) return;
+    const { data: tagged } = await sc.from("profiles").select("expo_push_token").eq("id", taggedUserId).maybeSingle();
+    if (tagged?.expo_push_token) {
+      await sendMemoryTagPush(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token] }, notice.id);
     }
   } catch (err) {
     // Non-fatal, but observable.
@@ -897,7 +878,7 @@ async function serveCrewSearch(
   req: any,
   res: any,
   sc: any,
-  viewerId: string,
+  viewerId: string, tagDisplayGrant: string | null,
   body: { intent: { tripId?: string }; query?: string | null; people?: string[]; place?: string | null; trip?: string | null; event?: string | null; dateRange?: any; memoryType?: string | null; limit?: number },
 ): Promise<void> {
   const result = await runCrewMemorySearch(sc, viewerId, {
@@ -946,7 +927,7 @@ async function serveCrewSearch(
     }, "memories: crew search served a PARTIAL union");
   }
 
-  res.status(200).json({
+  res.set("Cache-Control", "private, no-store").status(200).json({ tagDisplayGrant,
     hits: v.hits.map((h) => ({ memoryId: h.memory_id, score: h.score, dimensions: h.dimensions, row: h.row })),
     deterministicMatchCount: v.deterministic_match_count,
     semanticRerankApplied: v.semantic_rerank_applied,
@@ -1022,13 +1003,13 @@ router.post("/memories/search", async (req, res) => {
     .safeParse(req.body ?? {});
   if (!parsed.success) { sendError(res, "invalid_payload", "Invalid search request"); return; }
   const body = parsed.data; if (body.memoryType) { const searchCanon = await readCanonicalGates(sc); if (searchCanon.memoryType === "unreadable") { sendError(res, "degraded_unavailable", "We could not search your memories right now. Please try again."); return; } if (searchCanon.memoryType !== "on") { sendError(res, "invalid_payload", "Searching by Memory type is not available yet."); return; } } // H40 (3803): a type filter over derivatives that carry no type would answer a different question; refused, never served empty
-
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
   if (body.intent.kind === "crew_trip") {
     if (!body.intent.tripId || !isUuid(body.intent.tripId)) {
       sendError(res, "invalid_payload", "tripId must be a UUID");
       return;
     }
-    await serveCrewSearch(req, res, sc, user.id, body);
+    await serveCrewSearch(req, res, sc, user.id, tagDisplayGrant, body);
     return;
   }
 
@@ -1040,7 +1021,7 @@ router.post("/memories/search", async (req, res) => {
     if (body.intent.ownerId !== user.id && (await isBlocked(sc, user.id, body.intent.ownerId))) {
       // The same answer a blocked viewer gets everywhere else on this surface:
       // an empty result, not a 403. A 403 tells them a block exists.
-      res.status(200).json({
+      res.set("Cache-Control", "private, no-store").status(200).json({ tagDisplayGrant,
         hits: [], deterministicMatchCount: 0, semanticRerankApplied: false,
         namespace: "PUBLIC", projectionId: "PublicMemoryProjection",
         engineVersion: searchCapabilities().engineVersion,
@@ -1093,7 +1074,7 @@ router.post("/memories/search", async (req, res) => {
     }
   }
 
-  res.status(200).json({
+  res.set("Cache-Control", "private, no-store").status(200).json({ tagDisplayGrant,
     hits: result.value.hits.map((h) => ({
       memoryId: h.memory_id,
       score: h.score,
@@ -1126,6 +1107,7 @@ router.get("/memories/graph", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   try {
+    const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
     const { data: rows, error, count } = await sc
       .from("memories")
       .select("id, owner_id, state, trip_id, place_id, canonical_location_id, starts_at, created_at", { count: "exact" })
@@ -1244,7 +1226,7 @@ router.get("/memories/graph", async (req, res) => {
     });
 
     res.set("Cache-Control", "private, no-store");
-    res.json({
+    res.json({ tagDisplayGrant,
       graph: {
         levels: {
           EPISODE: hierarchy.levels.EPISODE.map(project),
@@ -1398,7 +1380,7 @@ router.get("/memories/timeline", async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
   const { data: rows, error } = await sc
     .from("memories")
     .select(MEMORY_SELECT as any)
@@ -1456,7 +1438,7 @@ router.get("/memories/timeline", async (req, res) => {
     for (const [id, e] of significance) explanations[id] = e;
   }
 
-  res.json({
+  res.set("Cache-Control", "private, no-store").json({ tagDisplayGrant,
     timeline: {
       projectionId: definition.id,
       builderVersion: definition.builder_version,
@@ -2991,7 +2973,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
   const { data: trip, error: tripErr } = await sc
     .from("trips").select("id, owner_id").eq("id", tripId).maybeSingle();
   if (tripErr) {
@@ -3098,7 +3080,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     items: items.filter((it) => !recapHidden.keys.has(itemKey(it.memory_id, it.position))) as any, recapExcluded: recapExcludedOf(recapControls),
   });
 
-  res.json({
+  res.set("Cache-Control", "private, no-store").json({ tagDisplayGrant,
     recap: {
       tripId,
       projectionId: definition.id,

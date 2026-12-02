@@ -15,6 +15,7 @@ import { NotificationPreferenceService } from "./NotificationPreferenceService.j
 import { NotificationDeduplicationService, isCausalEventId } from "./NotificationDeduplicationService.js";
 import { renderTemplate, getTemplate, type NotificationCategory, type NotificationChannel, type NotificationPriority } from "./NotificationTemplateService.js";
 
+import { canCreateMentionNotice, isMentionNotice } from "./memoryTagNoticeVisibility.js";
 import { readUnreadNotificationCounts, type UnreadCounts } from "./unreadNotificationCounts.js";
 
 const logger = rootLogger.child({ service: "NotificationService" });
@@ -73,6 +74,7 @@ export interface NotificationRow {
 export interface ListNotificationsOptions {
   id?: string;
   includeMemoryTags?: boolean;
+  includeMentions?: boolean;
   userId: string;
   category?: string;
   priority?: string;
@@ -154,6 +156,10 @@ export class NotificationService {
     if (!title || !body || !category) {
       logger.warn({ eventType: input.eventType }, 'NotificationService.create: missing title/body/category');
       return { row: null, refusal: 'missing_fields' };
+    }
+
+    if (isMentionNotice(input.eventType) && !await canCreateMentionNotice(this.db, input)) {
+      return { row: null, refusal: 'privacy_blocked' };
     }
 
     // 2. Deduplication check
@@ -263,6 +269,7 @@ export class NotificationService {
 
     if (opts.id) query = query.eq('id', opts.id);
     if (!opts.includeMemoryTags) query = query.neq('event_type', 'trip.memory_tagged');
+    if (!opts.includeMentions) query = query.neq('event_type', 'pulse.user_tagged').neq('event_type', 'telegraph.mention');
     if (opts.category) query = (query as any).eq('category', opts.category);
     if (opts.priority) query = (query as any).eq('priority', opts.priority);
     if (opts.unreadOnly) query = (query as any).is('read_at', null);

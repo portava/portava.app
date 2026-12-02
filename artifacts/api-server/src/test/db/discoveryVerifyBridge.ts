@@ -257,13 +257,20 @@ export function bridge(opts: BridgeOpts): Bridge {
           failed.push(`${method} ${url.pathname} :: ${err.body.code} ${err.body.message}`);
           return respond(err.body, 400);
         }
-        const inner = `SELECT ${columns} FROM ${t}${whereClause(params, "")}${orderClause(params.get("order"))}`
+        const filtered = `FROM ${t}${whereClause(params, "")}`;
+        const inner = `SELECT ${columns} ${filtered}${orderClause(params.get("order"))}`
           + `${limit !== null ? ` LIMIT ${Number(limit)}` : ""}${offset !== null ? ` OFFSET ${Number(offset)}` : ""}`;
-        const sql = `${isFlags ? flagsCte() : ""}SELECT COALESCE(json_agg(_q), '[]'::json)::text FROM (${inner}) _q;`;
+        const exact = prefer.split(",").some((item) => item.trim() === "count=exact");
+        // Both reads share a snapshot. PostgREST counts all matching rows before pagination.
+        const total = exact ? `(SELECT count(*) ${filtered})` : "NULL";
+        const sql = `${isFlags ? flagsCte() : ""}SELECT json_build_object('rows', COALESCE(json_agg(_q), '[]'::json), 'total', ${total})::text FROM (${inner}) _q;`;
         const e = run(sql);
         if (!e.ok) return pgFailure(e);
-        const data = JSON.parse(e.stdout || "[]") as Row[];
-        const extra: Record<string, string> = /count=exact/.test(prefer) ? { "content-range": `0-${Math.max(0, data.length - 1)}/${data.length}` } : {};
+        const result = JSON.parse(e.stdout) as { rows: Row[]; total: number | null };
+        const data = result.rows;
+        const start = Number(offset ?? 0);
+        const range = data.length ? `${start}-${start + data.length - 1}` : "*";
+        const extra: Record<string, string> = exact ? { "content-range": `${range}/${result.total}` } : {};
         if (method === "HEAD") return new Response(null, { status: 200, headers: extra });
         if (single) {
           if (data.length !== 1) return respond({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: `The result contains ${data.length} rows`, hint: null }, 406);

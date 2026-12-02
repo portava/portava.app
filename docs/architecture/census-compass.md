@@ -3137,7 +3137,7 @@ mutes (`artifacts/api-server/src/compass/CompassNotificationEngine.ts:818#const 
 outcomes (`artifacts/api-server/src/compass/CompassNotificationEngine.ts:235#const OUTCOME_OF_ROUTE`). A preference read that failed is `readFailed`
 (`artifacts/api-server/src/compass/CompassNotificationEngine.ts:343#readFailed`) and reaches the engine as `available: null`, never as "available".
 `WALL` keeps the row in-app and suppresses the push with the reason on the log line
-(`artifacts/api-server/src/services/notifications/NotificationRouter.ts:216#decision.outcome === "wall"`). `artifacts/api-server/src/test/compassNotificationAttention.test.ts:21#Mutation`:
+(`artifacts/api-server/src/services/notifications/NotificationRouter.ts:217#decision.outcome === "wall"`). `artifacts/api-server/src/test/compassNotificationAttention.test.ts:21#Mutation`:
 21 cases; M1–M5 (engine bypassed, budget ignored, safety not overriding, expired window still
 notifying, unavailable read as available) each red. **Moves N → C.**
 

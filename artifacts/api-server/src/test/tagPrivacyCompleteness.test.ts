@@ -42,7 +42,7 @@ it("a capped optional privacy table cannot admit a later opted-out traveler to s
     assert.deepEqual(result.body.suggestions.map((p: { id: string }) => p.id).sort(), expected);
   } finally {
     await app.close();
-    _setTestClient(null);
+    _setTestClient(null, false);
     _setTestServiceClient(null);
   }
 });

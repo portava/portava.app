@@ -4,9 +4,6 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 API=$(cd "$HERE/../.." && pwd)
-[ -f "$HERE/.env.local-db" ] || { echo "::error::local-db: no .env.local-db — run scripts/local-db/up.sh first" >&2; exit 2; }
-# shellcheck disable=SC1091
-set -a; . "$HERE/.env.local-db"; set +a
 cd "$API"
 # FIRST, ALONE, ON THE FRESHLY REPLAYED CHAIN: the certify:migrations amendment
 # suite. Its claims are about the CHAIN END — a declared statement fails there, the
@@ -20,6 +17,13 @@ cd "$API"
 FIRST="src/test/db/postconditionAmendments.db.test.ts"
 [ -f "$FIRST" ] || { echo "::error::local-db: $FIRST is missing; it must run first, alone (run-tests.sh)" >&2; exit 2; }
 FILES=$(ls src/test/db/*.db.test.ts | grep -vxF "$FIRST" | tr '\n' ' ')
+if [ "${1:-}" = "--list" ]; then
+  printf '%s\n' "$FIRST" $FILES
+  exit 0
+fi
+[ -f "$HERE/.env.local-db" ] || { echo "::error::local-db: no .env.local-db — run scripts/local-db/up.sh first" >&2; exit 2; }
+# shellcheck disable=SC1091
+set -a; . "$HERE/.env.local-db"; set +a
 OUT_FIRST="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests-first.tap"
 OUT="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/tests.tap"
 mkdir -p "$(dirname "$OUT")"

@@ -36,6 +36,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
+import { _setTestTagDisplayKey, getTagDisplaySigner } from "../lib/supabase.js";
 import { _setTestClient } from "../lib/http.js";
 import memoriesRouter from "../routes/memories.js";
 import { scopeKeyOf } from "../services/memoryProjections/projectionRegistry.js";
@@ -162,6 +163,7 @@ function makeClient(
       lt(c: string, v: any) { filters.push((r) => r[c] < v); return obj; },
       not() { return obj; }, ilike() { return obj; }, or() { return obj; }, filter() { return obj; },
       order() { return obj; }, limit() { return obj; }, range() { return obj; },
+      abortSignal() { return obj; },
       maybeSingle() { single = true; return resolve(); },
       single() { single = true; return resolve(); },
       then(f: any, r: any) { return resolve().then(f, r); },
@@ -1141,4 +1143,39 @@ describe("§28.3 (H262): a named place or person is resolved before anything is 
       assert.notEqual(r.status, 404);
     } finally { await app2.close(); }
   });
+});
+
+it("stamps each authenticated timeline and search response with its viewer's prior consent revision", async () => {
+  const store = crewTables();
+  store.places = [{ id: TRIP, name: "Synthetic place" }];
+  store.tag_display_revision = [{ singleton: true, revision: "local-revision-one" }];
+  const app = await startApp({ store });
+  _setTestTagDisplayKey("synthetic-fixture-key");
+  try {
+    const expected = getTagDisplaySigner()!;
+    for (const viewer of [OWNER, VIEWER]) {
+      const recap = await fetch(app.baseUrl + `/api/trips/${TRIP}/memories/recap`, { headers: { Authorization: `Bearer ${viewer}` } });
+      const recapBody: any = await recap.json();
+      assert.equal(recap.status, 200, JSON.stringify(recapBody));
+      assert.equal(recap.headers.get("cache-control"), "private, no-store");
+      assert.equal(recapBody.tagDisplayGrant, expected(viewer, "local-revision-one"));
+      for (const intent of [null, { kind: "mine" }, { kind: "mine_place", placeId: TRIP }, { kind: "public", ownerId: OWNER }, { kind: "crew_trip", tripId: TRIP }]) {
+        const path = intent ? "/api/memories/search" : "/api/memories/timeline";
+        const response = await fetch(app.baseUrl + path, {
+          method: intent ? "POST" : "GET", headers: { Authorization: `Bearer ${viewer}`, "Content-Type": "application/json", connection: "close" },
+          ...(intent ? { body: JSON.stringify({ intent }) } : {}),
+        });
+        const json: any = await response.json();
+        assert.equal(response.status, 200, JSON.stringify({ intent, response: json }));
+        assert.equal(response.headers.get("cache-control"), "private, no-store");
+        assert.equal(json.tagDisplayGrant, expected(viewer, "local-revision-one"));
+      }
+    }
+    store.tag_display_revision = [];
+    const timeline = await fetch(app.baseUrl + "/api/memories/timeline", { headers: { Authorization: `Bearer ${OWNER}` } });
+    const result: any = await timeline.json();
+    assert.equal(timeline.status, 200);
+    assert.equal(result.tagDisplayGrant, null);
+    assert.ok(Array.isArray(result.timeline.rows));
+  } finally { _setTestTagDisplayKey(undefined); await app.close(); }
 });

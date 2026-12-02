@@ -151,7 +151,7 @@ describe('owner browse projections (HM-F11)', () => {
     responses.push({ status: 200, json: { timeline: { rows, truncated: false } } });
     const r = await getMemoryTimeline();
     expect(calls[0].url).toBe('http://api.test/api/memories/timeline');
-    expect(r).toEqual({ ok: true, rows, truncated: false });
+    expect(r).toEqual({ ok: true, rows, truncated: false, tagDisplayGrant: null });
   });
 
   it('an unbuildable timeline is an error, not an empty life', async () => {
@@ -187,7 +187,7 @@ describe('trip recap (HM-F15)', () => {
     responses.push({ status: 200, json: { recap: { tripId: UID, rows } } });
     const r = await getTripMemoryRecap(UID);
     expect(calls[0].url).toBe(`http://api.test/api/trips/${UID}/memories/recap`);
-    expect(r).toEqual({ ok: true, rows });
+    expect(r).toEqual({ ok: true, rows, tagDisplayGrant: null });
   });
 
   it('no recap for this viewer is not_found', async () => {
