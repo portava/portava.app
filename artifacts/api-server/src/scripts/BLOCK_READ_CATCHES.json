@@ -261,9 +261,9 @@
       "reads": [
         "fetchBlockedSet"
       ],
-      "fingerprint": "c19c6fbed9a25fd7",
-      "closedBy": "open-known",
-      "why": "KNOWINGLY OPEN for event posts: a thrown resolution leaves blockedIds empty and fetchEventPostsForDiscovery filters on exactly that set, so blocked authors' event posts are served (places stay closed via placeBlockedIds). Documented posture, reported as a product decision in docs/verification/privacy-authorization.md §5 (open item 3); re-recorded in census-telegraph §94."
+      "fingerprint": "86fd33ac5bca5a83",
+      "closedBy": "withholds",
+      "why": "The event-post reader runs only after the viewer and reciprocal block set resolve. On a returned error or an exception the feed withholds event posts and reports the failed source. The place path also withholds authored places when the viewer exclusions cannot be established."
     },
     {
       "key": "routes/discovery.ts::get /discovery/community::catch#1",
