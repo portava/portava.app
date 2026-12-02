@@ -214,6 +214,25 @@ describe("the creator-economy routes over a real database (census-discovery §52
       assert.equal(await contribution(), "unknown");
       exec(`UPDATE public.trail_content_suggestions SET state='accepted',decided_at=now() WHERE trail_id='${trail}' AND state='pending'`);
       assert.equal(await contribution(), "met");
+      // Use one database statement so the read has exactly the same clock as the boundary fixture.
+      exec(`DO $boundary$
+        DECLARE suggestion uuid; cutoff timestamptz := statement_timestamp() - interval '2160 hours';
+          boundary record; counted integer;
+        BEGIN
+          SELECT id INTO STRICT suggestion FROM public.trail_content_suggestions WHERE trail_id='${trail}' ORDER BY id LIMIT 1;
+          FOR boundary IN SELECT * FROM (VALUES (interval '1 microsecond',3), (interval '0',2), (interval '-1 microsecond',2)) AS cases(delta,expected) LOOP
+            UPDATE public.trail_content_suggestions SET decided_at=cutoff + boundary.delta WHERE id=suggestion;
+            SELECT (public.creator_pilot_checklist_facts('${creatorB}')->>'acceptedContributions')::integer INTO counted;
+            IF counted IS DISTINCT FROM boundary.expected THEN
+              RAISE EXCEPTION 'suggestion at cutoff + %: expected %, got %', boundary.delta, boundary.expected, counted;
+            END IF;
+          END LOOP;
+        END $boundary$;`);
+      assert.equal(scalar(`SELECT count(*) FROM public.trail_content_suggestions WHERE trail_id='${trail}'`), "3", "all rows remain physically present");
+      assert.equal(await contribution(), "unknown", "an expired third suggestion cannot qualify the creator between purge runs");
+      exec(`INSERT INTO public.trail_content_suggestions(trail_id,source_type,source_id,relationship,suggested_by,owner_id,state,decided_at)
+        VALUES ('${trail}','place',gen_random_uuid(),'supporting','${creatorB}','${creatorA}','accepted',now())`);
+      assert.equal(await contribution(), "met", "the two current neighbors plus a fresh acceptance meet the threshold");
       const ageFlag = () => scalar(`SELECT public.creator_pilot_checklist_facts('${creatorB}') ->> 'verifiedMinor'`);
       exec(`INSERT INTO public.identity_verifications(user_id,provider,provider_mode,status,is_over_18)
         VALUES ('${creatorB}','synthetic','live','pending',false), ('${creatorB}','synthetic','test','verified',false)`);

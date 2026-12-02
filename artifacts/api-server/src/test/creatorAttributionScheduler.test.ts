@@ -20,13 +20,14 @@ const BUDDY_USER = "33333333-3333-4333-8333-333333333333";
 const BOOKING_ID = "44444444-4444-4444-8444-444444444444";
 const BUDDY_PROFILE = "11111111-1111-4111-8111-111111111111";
 
-function fake(opts: { flagOn: boolean; slowFlag?: boolean }) {
+function fake(opts: { flagOn: boolean; slowFlag?: boolean; captured?: boolean; travelerConfirmed?: boolean }) {
   const reads: string[] = [];
   const writes: Array<{ table: string; payload: any }> = [];
   const from = (t: string) => {
     const s: any = {
       _f: [] as any[], _p: null as any, _single: false, _after: null as string | null,
-      select() { return s; }, eq(c: string, v: any) { s._f.push([c, v]); return s; }, in() { return s; },
+      select() { return s; }, eq(c: string, v: any) { s._f.push([c, v]); return s; },
+      in(c: string, ids: string[]) { s._f.push([c, ids]); return s; },
       neq() { return s; }, order() { return s; }, lte() { return s; }, limit() { return s; },
       gt(_column: string, value: string) { s._after = value; return s; },
       insert(p: any) { s._p = p; writes.push({ table: t, payload: p }); return s; },
@@ -46,7 +47,12 @@ function fake(opts: { flagOn: boolean; slowFlag?: boolean }) {
           const all = [{ id: BOOKING_ID, buddy_id: BUDDY_PROFILE, status: "completed" }];
           return res({ data: all.filter((b) => b.status === status && (s._after === null || b.id > s._after)), error: null });
         }
-        if (t === "rent_buddy_booking_payments") return res({ data: [{ booking_id: BOOKING_ID }], error: null });
+        if (t === "rent_buddy_booking_payments" || t === "traveler_confirmed_booking_services") {
+          const requestedIds = s._f.find(([column]: [string]) => column === "booking_id")?.[1];
+          const witnessed = t === "rent_buddy_booking_payments" ? opts.captured : opts.travelerConfirmed;
+          const data = witnessed && requestedIds?.includes(BOOKING_ID) ? [{ booking_id: BOOKING_ID }] : [];
+          return res({ data, error: null });
+        }
         if (t === "rent_buddy_profiles") return res({ data: [{ id: BUDDY_PROFILE, user_id: BUDDY_USER }], error: null });
         if (t === "creator_rule_versions") {
           return res({ data: [{ creator_type: "travel_partner", rule_version: "creator-rules/travel-partner/v1", params: {}, effective_from: "2026-01-01T00:00:00Z" }], error: null });
@@ -73,7 +79,7 @@ describe("SC — the attribution scheduler's tick", () => {
   });
 
   it("SC2. flag on: completed bookings are attributed to the buddy's profile, weight 1, no money on the row", async () => {
-    const f = fake({ flagOn: true });
+    const f = fake({ flagOn: true, captured: true, travelerConfirmed: true });
     _setTestClient(f.client);
     const t = await runCreatorAttributionTick();
     assert.equal(t.status === "ran" && t.outcome.ok, true, JSON.stringify(t));
@@ -84,6 +90,19 @@ describe("SC — the attribution scheduler's tick", () => {
        rows[0].weight, rows[0].gross_revenue_minor, rows[0].provisional_share_minor, rows[0].settled_minor],
       ["travel_partner", "booking", BOOKING_ID, BOOKING_ID, BUDDY_USER, 1, 0, 0, 0],
     );
+  });
+
+  it("waits for both processor capture and traveler confirmation before attributing a completed booking", async () => {
+    for (const captured of [false, true]) {
+      const f = fake({ flagOn: true, captured, travelerConfirmed: !captured });
+      _setTestClient(f.client);
+      const tick = await runCreatorAttributionTick();
+      assert.ok(tick.status === "ran" && tick.outcome.ok);
+      assert.equal(tick.outcome.value.awaitingCapture, captured ? 0 : 1);
+      assert.equal(tick.outcome.value.awaitingTravelerConfirmation, captured ? 1 : 0);
+      assert.equal(tick.outcome.value.attributed, 0);
+      assert.equal(f.writes.filter(write => write.table === "creator_attributions").length, 0);
+    }
   });
 
   it("SC3. an overlapping tick is skipped, so a pass never runs twice at once", async () => {
