@@ -76,7 +76,7 @@ const logger = rootLogger.child({ mod: "trailService" });
 
 export type TrailRefusal =
   | null
-  | "no_service_client" | "trails_unavailable"
+  | "no_service_client" | "trails_unavailable" | "suggestion_decision_unavailable"
   | "unknown_trail"
   | "invalid_request"
   | "db_error"
@@ -178,7 +178,8 @@ function isMissingRelation(error: any): boolean {
 }
 
 function refusalFor(error: any, where: string): TrailRefusal {
-  if (isMissingRelation(error) || error?.unavailableSchema === "trailSuggestionDecision") return "trails_unavailable";
+  if (error?.unavailableSchema === "trailSuggestionDecision") return "suggestion_decision_unavailable";
+  if (isMissingRelation(error)) return "trails_unavailable";
   // 3977 not applied: `review_state` is not there to read, so whether a Trail is
   // approved cannot be known — not "approved" (census-discovery §122).
   if (["42703", "PGRST204"].includes(String(error?.code ?? ""))) return "trails_unavailable";
@@ -1623,44 +1624,19 @@ export async function reportTrail(
   const t = await readTrail(sc, trailId);
   if (t.refusal || !t.trail) return { refusal: t.refusal, reported: false };
 
-  const contentTrailId = typeof input?.contentTrailId === "string" && input.contentTrailId.length > 0
-    ? input.contentTrailId : null;
-  // A membership report names a row OF THIS TRAIL. The foreign key only proves
-  // the row exists somewhere, so without this read a report filed against Trail
-  // A could name a membership of Trail B and be counted in A's `report_rate`.
-  // Unknown and elsewhere are the same answer, as for detach.
-  if (contentTrailId) {
-    const row = await sc.from("content_trails").select("id")
-      .eq("id", contentTrailId).eq("trail_id", trailId).maybeSingle();
-    if (row.error) return { refusal: refusalFor(row.error, "reportTrail.content"), reported: false };
-    if (!row.data) return { refusal: "unknown_trail", reported: false };
-  }
-
-  // `11` §1 "idempotency for retries": the same reporter re-submitting the same
-  // open report is a retry, answered as reported and written once. Racing
-  // duplicates can still both land — there is no unique index to arbitrate —
-  // and that is harmless: `distinctReportCount` counts one per reporter per
-  // target whatever the table holds.
-  let open = sc.from("trail_reports").select("id")
-    .eq("trail_id", trailId).eq("reported_by", reporterId).eq("reason", input?.reason).is("resolution", null);
-  open = contentTrailId ? open.eq("content_trail_id", contentTrailId) : open.is("content_trail_id", null);
-  const prior = await open.limit(1);
-  if (prior.error) return { refusal: refusalFor(prior.error, "reportTrail.prior"), reported: false };
-  if (((prior.data ?? []) as any[]).length > 0) return { refusal: null, reported: true, duplicate: true };
-
-  const { error } = await sc.from("trail_reports").insert({
-    trail_id: trailId,
-    content_trail_id: contentTrailId,
-    reported_by: reporterId,
-    reason: input?.reason,
-    // `resolution` is deliberately NOT written: §15 makes resolving an admin
-    // action, and a reporter who could set it would be closing their own report.
-  });
+  const { data, error } = await scopedSchemaQuery<string>("trailReport", () => sc.rpc("trail_file_report", {
+    p_trail_id: trailId, p_reporter_id: reporterId, p_reason: input.reason,
+    p_content_trail_id: input.contentTrailId || null,
+  }));
   if (error) {
-    if (String(error.code) === "23514") return { refusal: "invalid_request", reported: false };
+    if (error.unavailableSchema === "trailReport") return { refusal: "trails_unavailable", reported: false };
+    if (["22023", "23514"].includes(String(error.code))) return { refusal: "invalid_request", reported: false };
     return { refusal: refusalFor(error, "reportTrail"), reported: false };
   }
-  return { refusal: null, reported: true };
+  if (data === "unknown") return { refusal: "unknown_trail", reported: false };
+  if (data === "duplicate") return { refusal: null, reported: true, duplicate: true };
+  if (data === "reported") return { refusal: null, reported: true };
+  return { refusal: "db_error", reported: false };
 }
 
 /**
@@ -2464,16 +2440,16 @@ export async function decideSuggestion(
   sc: any, suggestionId: string, ownerId: string, decision: "accept" | "decline",
 ): Promise<DecideSuggestionResult> {
   if (!sc) return { refusal: "no_service_client", state: null };
-  if (decision === "decline") {
-    const { data, error } = await commitSuggestionDecision(sc, suggestionId, ownerId, decision);
-    return error ? { refusal: refusalFor(error, "decideSuggestion.decline"), state: null } : suggestionDecision(data, decision);
-  }
-
-  const read = () => sc.from("trail_content_suggestions")
-    .select("trail_id, source_type, source_id, relationship, signal, state").eq("id", suggestionId).eq("owner_id", ownerId).maybeSingle();
+  type DecisionInput = { trail_id: string; source_type: string; source_id: string; relationship: string; signal: string | null; state: string };
+  const read = () => scopedSchemaQuery<DecisionInput>("trailSuggestionDecision", () => sc.from("trail_suggestions_for_decision")
+    .select("trail_id, source_type, source_id, relationship, signal, state").eq("id", suggestionId).eq("owner_id", ownerId).maybeSingle());
   const { data, error } = await read();
   if (error) return { refusal: refusalFor(error, "decideSuggestion.read"), state: null };
   if (!data || data.state !== "pending") return suggestionDecision(data?.state ?? "unknown", decision);
+  if (decision === "decline") {
+    const committed = await commitSuggestionDecision(sc, suggestionId, ownerId, decision);
+    return committed.error ? { refusal: refusalFor(committed.error, "decideSuggestion.decline"), state: null } : suggestionDecision(committed.data, decision);
+  }
 
   const attach = await attachContentToTrail(sc, data.trail_id, [{
     sourceType: data.source_type, sourceId: data.source_id, relationship: data.relationship, signal: data.signal,

@@ -24,7 +24,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, exec, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, asUser, exec, scalar, seedUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
 import { _setTestClient, _clearTestClient } from "../../lib/http.js";
 import trailsRouter from "../../routes/trails.js";
@@ -326,6 +326,91 @@ describe("H5 — DC-20 over HTTP on the real schema", { skip: !HAVE_DB }, () => 
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.attached, 2);
+  });
+});
+
+describe("4044 — report retry and rollout", { skip: !HAVE_DB }, () => {
+  test("simultaneous reports create one open case and preserve prior opened and resolved history", async () => {
+    const who = user("rep-race"), t = trail();
+    const endpoint = `/v1/discovery/trails/${t}/reports`;
+    const racing = makeTrailBridge({ concurrent: true, barrier: {
+      match: (method, path) => method === "POST" && path.endsWith("/rpc/trail_file_report"), count: 4,
+    }, holdCommitMs: 50 });
+    _setTestClient(racing.client, true);
+    try {
+      const responses = await Promise.all(Array.from({ length: 4 }, () => call("POST", endpoint, who, { reason: "stale" })));
+      assert.ok(responses.every(r => r.status === 202));
+      assert.equal(responses.filter(r => r.body.duplicate).length, 3);
+      assert.equal(scalar(`SELECT count(*) FROM public.trail_reports WHERE trail_id='${t}';`), "1");
+    } finally {
+      _setTestClient(bridge!.client, true);
+    }
+    exec(`UPDATE public.trail_reports SET resolution='dismissed' WHERE trail_id='${t}';`);
+    assert.equal((await call("POST", endpoint, who, { reason: "stale" })).body.duplicate, undefined);
+    exec(`INSERT INTO public.trail_reports(trail_id,reported_by,reason) VALUES('${t}','${who}','stale');`);
+    const snapshot = () => scalar(`SELECT jsonb_agg(to_jsonb(r) ORDER BY id)::text FROM public.trail_reports r WHERE trail_id='${t}';`);
+    const beforeRetry = snapshot();
+    assert.equal((await call("POST", endpoint, who, { reason: "stale" })).body.duplicate, true);
+    assert.equal(snapshot(), beforeRetry);
+    for (const role of ["anon", "authenticated"]) {
+      assert.equal(scalar(`SELECT has_function_privilege('${role}', 'public.trail_file_report(uuid,uuid,text,uuid)', 'EXECUTE');`), "f");
+    }
+  });
+
+  test("a traveler loses report and replay access when a previously visible member is withdrawn", async () => {
+    const owner = user("rep-own"), viewer = user("rep-view"), t = trail(), p = post(owner);
+    const membership = member(t, "post", p, owner);
+    const endpoint = `/v1/discovery/trails/${t}/reports`;
+    const report = (reason: string, contentTrailId: string) => call("POST", endpoint, viewer, { reason, contentTrailId });
+    assert.equal((await report("stale", membership)).status, 202);
+    exec(`UPDATE public.profiles SET is_private=true WHERE id='${owner}';`);
+    const unknown = await report("stale", randomUUID());
+    assert.equal(unknown.status, 404);
+    for (const reason of ["stale", "abuse"]) {
+      const denied = await report(reason, membership);
+      assert.equal(denied.status, unknown.status);
+      assert.equal(denied.body.message, unknown.body.message);
+      assert.equal(denied.body.duplicate, undefined);
+    }
+    assert.equal(scalar(`SELECT count(*) FROM public.trail_reports WHERE content_trail_id='${membership}';`), "1");
+    assert.equal((await call("POST", endpoint, viewer, { reason: "abuse" })).status, 202);
+    exec(`UPDATE public.profiles SET is_private=false WHERE id='${owner}';`);
+    assert.equal((await report("stale", membership)).body.duplicate, true);
+    for (const role of ["anon", "authenticated"]) {
+      assert.equal(scalar(`SELECT has_function_privilege('${role}', 'authz.trail_member_source_visible_for(uuid,uuid)', 'EXECUTE');`), "f");
+    }
+  });
+
+  test("inactive event hosts and route owners lose their source audience for direct reads and reports", async () => {
+    const host = user("rep-host"), viewer = user("rep-visitor"), t = trail();
+    const event = randomUUID(), route = randomUUID();
+    exec(`INSERT INTO public.events(id,title,host_id,visibility,state) VALUES('${event}','${TAG} report event','${host}','public','open');
+          INSERT INTO public.route_plans(id,title,owner_user_id,status,accepted_at,accepted_by_user_id)
+          VALUES('${route}','${TAG} report route','${host}','active',now(),'${host}');`);
+    const eventMember = member(t, "event", event, host), routeMember = member(t, "route", route, host);
+    for (const active of [true, false]) {
+      if (!active) exec(`UPDATE public.profiles SET account_status='deactivated' WHERE id='${host}';`);
+      for (const [actor, id] of [[viewer, eventMember], [host, routeMember]]) {
+        const direct = asUser(actor, `SELECT id FROM public.content_trails WHERE id='${id}' AND trail_id='${t}';`);
+        assert.deepEqual(direct, active ? [id] : []);
+        assert.equal((await call("POST", `/v1/discovery/trails/${t}/reports`, actor, { reason: "stale", contentTrailId: id })).status, active ? 202 : 404);
+      }
+    }
+  });
+
+  test("missing 4044 refuses report creation and leaves ordinary reads available", async () => {
+    const who = user("rep-gap"), t = trail();
+    const withoutRpc = makeTrailBridge({ failTables: { "rpc/trail_file_report": {
+      code: "PGRST202", message: "Could not find the function public.trail_file_report in the schema cache",
+    } } });
+    _setTestClient(withoutRpc.client, true);
+    try {
+      assert.equal((await call("POST", `/v1/discovery/trails/${t}/reports`, who, { reason: "stale" })).status, 503);
+      assert.equal(scalar(`SELECT count(*) FROM public.trail_reports WHERE trail_id='${t}';`), "0");
+      assert.equal((await call("GET", `/v1/discovery/trails/${t}`, who)).status, 200);
+    } finally {
+      _setTestClient(bridge!.client, true);
+    }
   });
 });
 

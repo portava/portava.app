@@ -194,6 +194,13 @@ const CONSUMERS: Record<string, Consumer> = {
     partial: 'n/a — a count badge, not a list: the service omits a failed category and the badge renders an absent key as no count',
     partialBranches: [],
   },
+  'src/hooks/useSubmittedSearchWindow.ts': {
+    uses: ['searchUnified'],
+    branches: ["response.data.refusal?.coverage === 'nothing') return;"],
+    proofs: [{ file: 'app/__tests__/search.refusal.component.test.tsx', mentions: 'withholds people on a refused recheck and keeps the partial notice on recovery' }],
+    partial: 'passes the complete page envelope to SearchScreen, which displays eligible rows and their incomplete notice',
+    partialBranches: ['pages.push({ ...response.data, results });', 'callbacks.current.onPages(pages);'],
+  },
 };
 
 // ── Derivation ────────────────────────────────────────────────────────────────
@@ -342,9 +349,9 @@ describe('DV-83 — every refusal-carrying Discovery read has an accounted consu
     }
   });
 
-  it('G6. the census count: census-discovery §60 records ELEVEN consumer files — if this moves, so must the census', () => {
-    assert.equal(consumers.size, 11, `measured ${consumers.size}: ${[...consumers.keys()].join(', ')}`);
-    assert.equal(Object.keys(CONSUMERS).length, 11);
+  it('G6. the census count: census-discovery §60 records TWELVE consumer files — if this moves, so must the census', () => {
+    assert.equal(consumers.size, 12, `measured ${consumers.size}: ${[...consumers.keys()].join(', ')}`);
+    assert.equal(Object.keys(CONSUMERS).length, 12);
   });
 
   it('G7. §80: every consumer that renders a list says "incomplete" — the branch is present; the rest say why not', () => {

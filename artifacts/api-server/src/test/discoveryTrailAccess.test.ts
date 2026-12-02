@@ -29,6 +29,7 @@
  *   DV-24        a sub-Trail whose `child` edge write failed was unreachable
  *                although its `parent_trail_id` named the parent.
  */
+import { fakeTrailReport } from "./helpers/fakeTrailReport.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -157,7 +158,11 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
         : { data: { user: null }, error: { message: "invalid token" } };
     },
   };
-  return { from, auth, _tables: tables, _writes: writes };
+  async function rpc(name: string, args: Row) {
+    if (name === "trail_file_report") return fakeTrailReport(tables, args);
+    throw new Error(`Unmodelled RPC ${name}`);
+  }
+  return { from, auth, rpc, _tables: tables, _writes: writes };
 }
 
 const trail = (id: string, over: Row = {}): Row => ({

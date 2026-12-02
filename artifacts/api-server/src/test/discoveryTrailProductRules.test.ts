@@ -353,6 +353,7 @@ describe("S7 — DC-20: who may attach, and a stranger's suggestion waits (D-W10
     if (!held) return { data: "unknown", error: null };
     if (held.state === "pending") {
       held.state = args.p_decision === "accept" ? "accepted" : "declined";
+      held.decided_at = new Date().toISOString();
       if (held.state === "accepted") tables.content_trails.push({ ...held, contributor_id: held.owner_id, confidence: 0.4 });
     }
     return { data: held.state, error: null };

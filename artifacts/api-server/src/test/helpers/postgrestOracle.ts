@@ -73,6 +73,8 @@ export interface OracleWorld {
   rpc?: Record<string, OracleRpc>;
   /** When "abort", the transport itself fails before any response exists. */
   transport?: "ok" | "abort" | "network";
+  /** PostgREST db-max-rows limits returned rows while preserving the full exact count. */
+  maxRows?: number;
 }
 
 export interface OracleHandle {
@@ -327,6 +329,7 @@ export function makeOracle(world: OracleWorld): OracleHandle {
       const limit = u.searchParams.get("limit");
       if (limit !== null) rows = rows.slice(offset, offset + Number(limit));
       else if (offset) rows = rows.slice(offset);
+      if (world.maxRows !== undefined) rows = rows.slice(0, world.maxRows);
       if (method === "HEAD") {
         const headExtra: Record<string, string> = wantCount ? { "content-range": `*/${total}` } : {};
         return json(null, 200, headExtra);

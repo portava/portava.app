@@ -261,11 +261,11 @@ export async function recordTrailModuleExposures(
   }).map((i) => ({ source_type: i.sourceType, source_id: i.sourceId }));
   if (payload.length === 0) return "skipped";
   try {
-    const { error } = await sc.rpc("trail_record_member_exposures", {
+    const { data, error } = await sc.rpc("trail_record_member_exposures", {
       p_trail_id: trailId, p_items: payload, p_at: new Date(nowMs).toISOString(),
     });
     if (error) { logger.warn({ trailId, code: error?.code }, "trail module exposures not counted"); return "failed"; }
-    return "written";
+    return data === 0 ? "skipped" : "written";
   } catch {
     return "failed";
   }

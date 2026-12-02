@@ -549,11 +549,11 @@ A typed `da nang` matches BOTH through `search_key` and only the first through `
 | G94 | `ContextFit` | C | The policy gate is the context-fit term: only the field's declared entity types are ever queried (`gateway.ts:352-355`). |
 | G95 | `GeographicFit` | C ᵖ | `gateway.ts:426` passes `{lat, lng, userCity}` into `SearchQueryContext`; `searchQueryHelpers.ts:257-262#userCity` applies the city boost inside `searchQueryHelpers.ts:227#rankCombined` — the old pointer named `discoverySearch.ts`, which only imports and calls it. Pre-existing. |
 | G96 | `TripFit` | C | `lib/inputAssistance/rankingSignals.ts:337#export function applyTripFit` is the term, fed by `lib/inputAssistance/taskContext.ts:176#export function classifyFeasibility`, which marks every candidate sitting inside the ACTIVE Trip's city. It is applied inside `projection.ts`'s signal stack on every dispatched row, so a TYPED query in a Trip now carries a Trip-derived rank term — the exact thing this row said did not exist. Clamped by `SIGNAL_CEILING` and never below base, so an unrelated row is byte-identical. Proven in `src/test/inputAssistanceRankingSignals.test.ts` both as a unit and end-to-end (a Bangkok place outranks an identically-matching Da Nang place when `sessionContext.tripId` names a Bangkok Trip, and the SAME request without the Trip leaves the two indistinguishable — the control that makes the first assertion mean something). MUTATION: `applyTripFit → identity` reddens the unit test; short-circuiting `classifyFeasibility` reddens the end-to-end one. |
-| G97 | `TemporalFit` | C | **This row had already been moved by §8.4 and the move was never written back here — the two statements have been contradicting each other since Phase 9.** Re-derived, not inherited. The parsed ISO window is resolved once per request at `lib/inputAssistance/gateway.ts:288#const temporalWindow` and handed to the projection, where `lib/inputAssistance/rankingSignals.ts:104#export function applyTemporalFit` boosts a row starting inside it and demotes one starting outside, clamped by `lib/inputAssistance/rankingSignals.ts:59#export const SIGNAL_CEILING`. A ranking term, deliberately NOT the hard `startsAfter`/`startsBefore` filter this row used to ask for: `extractTemporal` fires on every weekday name, so a filter would DELETE "Saturday Night Market". MUTATION: forcing `temporalWindow` to `null` in the gateway reddens the end-to-end assertion in `src/test/inputAssistanceRankingSignals.test.ts:409#an event inside the parsed window` — applied and watched go RED this pass, together with its no-time-operator control. |
+| G97 | `TemporalFit` | C | **This row had already been moved by §8.4 and the move was never written back here — the two statements have been contradicting each other since Phase 9.** Re-derived, not inherited. The parsed ISO window is resolved once per request at `lib/inputAssistance/gateway.ts:288#const temporalWindow` and handed to the projection, where `lib/inputAssistance/rankingSignals.ts:104#export function applyTemporalFit` boosts a row starting inside it and demotes one starting outside, clamped by `lib/inputAssistance/rankingSignals.ts:59#export const SIGNAL_CEILING`. A ranking term, deliberately NOT the hard `startsAfter`/`startsBefore` filter this row used to ask for: `extractTemporal` fires on every weekday name, so a filter would DELETE "Saturday Night Market". MUTATION: forcing `temporalWindow` to `null` in the gateway reddens the end-to-end assertion in `src/test/inputAssistanceRankingSignals.test.ts:412#an event inside the parsed window` — applied and watched go RED this pass, together with its no-time-operator control. |
 | G98 | `RelationshipFit` | W | Real and load-bearing for recipient search, where the candidate pool **is** the viewer's graph (`socialIdentity.ts:63-116`). Absent everywhere else: `with_crew` / `followed` parse (`semanticParser.ts:418-425`) and then constrain nothing. |
 | G99 | `Freshness` | C | `liveSuggestions.ts:75-78` (+0.06 / +0.03), applied before the final rank at `gateway.ts:633-637`. |
 | G100 | `PriorSelection` | C | `personalization.ts:278-303`, clamped to `BOOST_CEILING` and restricted to `BOOSTABLE_TYPES` (`:82`), both mutation-proven. `input_selection_history` reached PRODUCTION on 2026-09-21 (migration 2258, `applied_by='manual'`), so the `☠prod` flag this row carried is now FALSE and is struck. Re-measured independently of the migration's own postconditions: `to_regclass` resolves, the RPC has one overload, RLS is on and only `service_role` holds a privilege. The term also reaches a path it used to miss: the `telegraph_recipient` branch is a full TAKEOVER that returned before the generic boost, so a recorded recipient pick fed nothing. It now applies inside that branch (`lib/inputAssistance/gateway.ts:486#const boostedRecips`), over the list the §47/§54 eligibility gate already produced — it REORDERS and adds nobody, asserted at `src/test/inputAssistancePersonalization.test.ts:636#adds NOBODY`. MUTATION: returning `recips` unmodified reddens the round-trip assertion. |
-| G101 | `TrustConfidence` | C | **This row had already been moved by §8.4 and the move was never written back here** — same Phase-9 contradiction as G97. Re-derived: `verified` and `is_official` are selected by `searchTravelers` (`lib/inputAssistance/searchCandidates.ts:151#verified?:`) and are now read into `confidence` by `lib/inputAssistance/rankingSignals.ts:130#export function applyTrustConfidence`, applied in the projection's signal stack at `lib/inputAssistance/projection.ts:109#applyTrustConfidence`. Official weighs above verified, both clamped by `rankingSignals.ts:59#export const SIGNAL_CEILING` strictly below the exact-match band, so §9's trust order holds and an unverified row is byte-identical. MUTATION: removing the `applyTrustConfidence` call from the stack reddens two assertions in `src/test/inputAssistanceRankingSignals.test.ts:269#a verified prefix match outranks` — applied and watched go RED this pass. |
+| G101 | `TrustConfidence` | C | **This row had already been moved by §8.4 and the move was never written back here** — same Phase-9 contradiction as G97. Re-derived: `verified` and `is_official` are selected by `searchTravelers` (`lib/inputAssistance/searchCandidates.ts:151#verified?:`) and are now read into `confidence` by `lib/inputAssistance/rankingSignals.ts:130#export function applyTrustConfidence`, applied in the projection's signal stack at `lib/inputAssistance/projection.ts:109#applyTrustConfidence`. Official weighs above verified, both clamped by `rankingSignals.ts:59#export const SIGNAL_CEILING` strictly below the exact-match band, so §9's trust order holds and an unverified row is byte-identical. MUTATION: removing the `applyTrustConfidence` call from the stack reddens two assertions in `src/test/inputAssistanceRankingSignals.test.ts:272#a verified prefix match outranks` — applied and watched go RED this pass. |
 | G102 | `Diversity` | C | `lib/inputAssistance/rankingSignals.ts:291#export function applyDiversity` is the within-type term. Each successive row repeating an already-seen display signature (`lib/inputAssistance/rankingSignals.ts:276#export function diversitySignature` — label + subtitle, article-stripped, alphanumeric-folded) loses `lib/inputAssistance/rankingSignals.ts:266#DIVERSITY_STEP = 0.04`, capped. Applied before the final rank at `lib/inputAssistance/gateway.ts:930#const diversified = applyDiversity`. It compares only against EARLIER rows of the same assistance type, so §9's type order is untouched, and it demotes rather than removes, because two real venues can share a name. The pre-existing per-type fan-out and the §13 reserved slot still do what they did; what is new is that a run of near-identical rows within one type is now spread. Proven in `src/test/inputAssistanceRankingSignals.test.ts` (progressive penalty, cap, cross-type non-interference, and byte-identity on a list with no repeats). MUTATION: returning `rows` unchanged from `applyDiversity` turns it RED. |
 | G103 | `PrivacyRisk` | **N** | Privacy is strictly binary in this system — included or excluded, fail-closed (`gateway.ts:419-424`). Nothing computes a risk weight, so nothing can be *demoted* for privacy risk rather than dropped. |
 | G104 | `Staleness` | W | Stale live claims are removed upstream by `readLiveClaimEnvelopes` and simply never appear, and `freshnessDisplay.ts:53-58` drops a stale label. Correct behaviour, but there is no staleness **penalty** in the score: a stale row is not demoted, it is invisible. |
@@ -1478,7 +1478,7 @@ sensitivity_level" now lands 224 lines short of the select it names.
 | G129 | `C ᵖ` (unreadable) | **C** | ᵖ | Structural: `lib/inputAssistance/types.ts:242#InputSuggestion` has no coordinate field, and `lib/inputAssistance/searchCandidates.ts:1546#sensitivity_level,` never selects a gem's exact pair. Deep-scanned by `src/test/inputAssistanceCertification.test.ts:294#findCoordLeaks`. **Phase 9 widened the projection by three fields and this deep scan still passes** (§8.4). |
 | G152 | `C ᵖ` (unreadable) | **C** | ᵖ | `lib/inputAssistance/validationSuite.ts:172#normalization` for hashtag validity, `:264#correction` for the row it produces; handles reuse the pre-existing `lib/usernameRules.ts`. |
 | G165 | `C ᵖ` (unreadable) | **C** | ᵖ | Realised in production by the pre-existing `travel-buddy-standalone/src/components/MentionInput.tsx:145#insertTag`, which keeps display text while recording structured tag spans. The platform's own version is still unconsumed. |
-| G184 | `C ᵖ` (unreadable) | **C** | ᵖ | `lib/inputAssistance/gateway.ts:642#ageRestrictedSet` and `:980#fetchBlockedSet`; the null-set refusal is the mutation-proven case in `src/test/inputAssistanceGateway.test.ts:385#suppresses`. |
+| G184 | `C ᵖ` (unreadable) | **C** | ᵖ | `lib/inputAssistance/gateway.ts:642#ageRestrictedSet` and `:980#fetchBlockedSet`; the null-set refusal is the mutation-proven case in `src/test/inputAssistanceGateway.test.ts:386#suppresses`. |
 | G185 | `C ᵖ` (unreadable) | **C** | ᵖ | `lib/inputAssistance/searchCandidates.ts:705#visibility`, `:886#visibility`, `:887#show_in_discovery`; proven through the gateway by `src/test/inputAssistanceCertification.test.ts:321#PUBLIC`. |
 | G186 | `C ᵖ` (unreadable) | **C** | ᵖ | `lib/inputAssistance/projection.ts:157#display-safe` — a fixed whitelist that still drops `metadata`, `privacyState`, `accessState`, owner/host ids and counts. **Phase 9 added three fields to that whitelist; none is private (§8.4).** |
 | G218 | `C ᵖ` (unreadable) | **C** | ᵖ | `lib/inputAssistance/gateway.ts:562#dispatchTypes` → `lib/inputAssistance/searchCandidates.ts:15#dispatchSearch`. |
@@ -6355,10 +6355,10 @@ is below the smallest gap between match tiers (0.14). So it reorders only WITHIN
 private friend's exact name still finds them first.
 
 Proof:
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:988#a private person ranks below a public one on the same tier`;
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1002#never across a match tier`;
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:968#an unknown answer about a person is the restrictive one`;
-- end to end through `POST /input-assistance/suggest`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1025#a gem whose position may not be surfaced is demoted below a placeable one`.
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:991#a private person ranks below a public one on the same tier`;
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1005#never across a match tier`;
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:971#an unknown answer about a person is the restrictive one`;
+- end to end through `POST /input-assistance/suggest`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1028#a gem whose position may not be surfaced is demoted below a placeable one`.
   The protected gem is seeded first, the placeable one leads, and both are returned.
 
 Mutants killed:
@@ -6375,7 +6375,7 @@ The 45 related server files pass, 977 tests in all, including `searchPlatformGol
 | --- | --- | --- | --- |
 | G261 | W | **C** | The in-memory store this cell named is gone. `suggestionHistory` reads the device-local, account-erased store through the live-policy gate (`travel-buddy-standalone/src/platform/input-assistance/services/suggestionHistory.ts:61#export function getRecentSelections(`). Proven by `travel-buddy-standalone/src/platform/input-assistance/services/__tests__/suggestionHistory.test.ts:112#PRIVACY: an ACCOUNT CHANGE leaves no history behind` (42.1). Like G253–G256 it has no app reader of its own, which is not what this cell was about. |
 | G260 | W | **C** | The null branch resolves an unresolved row against the field's retained canonical rows and refuses on ambiguity (`travel-buddy-standalone/src/platform/input-assistance/services/entityResolution.ts:129#if (matches.size !== 1) return null;`). It is reached by every accept (`travel-buddy-standalone/src/platform/input-assistance/components/SmartInput.tsx:350#const s = bindLocally(picked, policy);`), proven through the real component (42.2). |
-| G103 | N | **C** | A PrivacyRisk weight exists and demotes within a tier (`artifacts/api-server/src/lib/inputAssistance/rankingSignals.ts:514#export function privacyRisk(`, applied at `artifacts/api-server/src/lib/inputAssistance/projection.ts:124#), privacyRisk(r)),`). Proven end to end (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1025#a gem whose position may not be surfaced is demoted below a placeable one`, 42.3). |
+| G103 | N | **C** | A PrivacyRisk weight exists and demotes within a tier (`artifacts/api-server/src/lib/inputAssistance/rankingSignals.ts:514#export function privacyRisk(`, applied at `artifacts/api-server/src/lib/inputAssistance/projection.ts:124#), privacyRisk(r)),`). Proven end to end (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1028#a gem whose position may not be surfaced is demoted below a placeable one`, 42.3). |
 
 ### 42.5 Rows read, NOT moved
 
@@ -6438,10 +6438,10 @@ Every other row type is byte-identical. The related server files pass (57 files,
 TemporalFit, Trip-window and feasibility suites, whose fixtures include past-dated events.
 
 Proof:
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1130#a due-but-not-started event ranks below an upcoming one on the same tier`;
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1098#nothing is stale when the user asked about a time`;
-- end to end through `POST /input-assistance/suggest`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1157#an event that was due an hour ago and never started is demoted below the upcoming one`,
-  with its control `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1167#CONTROL: the same pair with the past event STARTED is level`.
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1133#a due-but-not-started event ranks below an upcoming one on the same tier`;
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1101#nothing is stale when the user asked about a time`;
+- end to end through `POST /input-assistance/suggest`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1160#an event that was due an hour ago and never started is demoted below the upcoming one`,
+  with its control `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1170#CONTROL: the same pair with the past event STARTED is level`.
 
 Mutants killed:
 - the wrapper dropped;
@@ -6452,7 +6452,7 @@ Mutants killed:
 
 | ID | from | **to** | evidence |
 | --- | --- | --- | --- |
-| G104 | W | **C** | A staleness PENALTY now exists for the stale rows that stay visible, by lead ruling 2026-10-07 (`artifacts/api-server/src/lib/inputAssistance/rankingSignals.ts:575#export function staleness(`). Applied at `artifacts/api-server/src/lib/inputAssistance/projection.ts:124#staleness(r, signals.temporalWindow ?? null, Date.now())`. Proven end to end (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1157#an event that was due an hour ago and never started is demoted below the upcoming one`). Stale live claims are still removed upstream, which this cell already called correct. |
+| G104 | W | **C** | A staleness PENALTY now exists for the stale rows that stay visible, by lead ruling 2026-10-07 (`artifacts/api-server/src/lib/inputAssistance/rankingSignals.ts:575#export function staleness(`). Applied at `artifacts/api-server/src/lib/inputAssistance/projection.ts:124#staleness(r, signals.temporalWindow ?? null, Date.now())`. Proven end to end (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1160#an event that was due an hour ago and never started is demoted below the upcoming one`). Stale live claims are still removed upstream, which this cell already called correct. |
 
 ### 42.9 Headline, restated after 42.8
 
@@ -6544,14 +6544,14 @@ requirement and capped the size at 0.10; 0.004 meets both.
 
 A test derives the headroom from the ceilings and from the projector's exact band, so moving either side turns it
 red. The personalization ceiling is exported, line-neutrally. The live ceiling is read from `liveSuggestions.ts`'s
-source, because that file is counted by three censuses and stays untouched (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1181#the demotion is smaller than the headroom`).
+source, because that file is counted by three censuses and stays untouched (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1184#the demotion is smaller than the headroom`).
 A second test checks the case the verifier built
-(`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1199#a private EXACT match still leads an OFFICIAL or TRIP-FIT public PREFIX match`).
+(`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1202#a private EXACT match still leads an OFFICIAL or TRIP-FIT public PREFIX match`).
 §42.3's sentence "below the smallest gap between match tiers (0.14)" is withdrawn; this paragraph replaces it.
 
 **F3. PrivacyRisk now reaches the @mention projector.**
 - Code: `artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts:337#confidence: applyPrivacyRisk(0.85, privacyRisk(r)),`.
-- Proven end to end: `artifacts/api-server/src/test/inputAssistanceSocialIdentity.test.ts:281#G103 (verifier F3): a locked-preview person trails a public one`.
+- Proven end to end: `artifacts/api-server/src/test/inputAssistanceSocialIdentity.test.ts:282#G103 (verifier F3): a locked-preview person trails a public one`.
 - Outside the term: the `telegraph_recipient` takeover. Its pool is eligibility-scoped (who the viewer may
   message), not a §15 ranking.
 
@@ -6620,7 +6620,7 @@ No bucket changes. G260 stays `C` on the fixed tree, and G199 stays `C`. Of 373 
 
 **The buckets.** They are the client's `mapTelemetry.distanceBucket`. The server holds a copy, pinned to it by a
 parity sweep every 50 m from 0 to 80 km
-(`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1260#uses exactly the app's approximate-distance buckets`).
+(`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1263#uses exactly the app's approximate-distance buckets`).
 
 **What is banded** (`artifacts/api-server/src/lib/inputAssistance/distanceBand.ts:55#export function rowDistanceBand(`):
 - places and events only (`artifacts/api-server/src/lib/inputAssistance/distanceBand.ts:45#const BANDED_RESULT_TYPES: ReadonlySet<string> = new Set(['places', 'events']);`);
@@ -6650,10 +6650,10 @@ The row shows and announces it.
 
 **Proof:**
 - end to end through `POST /input-assistance/suggest`:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1308#the request's own position yields a coarse band on a place row; a gem in the same answer gets none`
-  and `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1342#place_picker: a nearby place carries its coarse band`;
-- the refusals: `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1284#never a hidden gem, never a person` and
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1294#a row the protection pass coarsened or withheld carries no band`;
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1311#the request's own position yields a coarse band on a place row; a gem in the same answer gets none`
+  and `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1345#place_picker: a nearby place carries its coarse band`;
+- the refusals: `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1287#never a hidden gem, never a person` and
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1297#a row the protection pass coarsened or withheld carries no band`;
 - the real row: `travel-buddy-standalone/src/platform/input-assistance/components/__tests__/distanceBand.component.test.tsx:24#G176: a permitted band is shown on the location line and announced`.
 
 Thirteen mutants are killed, across the wiring, the refusals, the thresholds and the render.
@@ -6664,7 +6664,7 @@ three-way merge there.
 
 | ID | from | **to** | evidence |
 | --- | --- | --- | --- |
-| G176 | N | **C** | A coarse band on `InputSuggestion`, under the lead's precision ruling. It is computed only for places and events from a position the viewer already has, and never for a gem, a person, a protected position, or with no viewer position (`artifacts/api-server/src/lib/inputAssistance/distanceBand.ts:55#export function rowDistanceBand(`). Rendered and announced. Proven end to end (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1308#the request's own position yields a coarse band on a place row`). |
+| G176 | N | **C** | A coarse band on `InputSuggestion`, under the lead's precision ruling. It is computed only for places and events from a position the viewer already has, and never for a gem, a person, a protected position, or with no viewer position (`artifacts/api-server/src/lib/inputAssistance/distanceBand.ts:55#export function rowDistanceBand(`). Rendered and announced. Proven end to end (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1311#the request's own position yields a coarse band on a place row`). |
 
 ### 42.14 Headline, restated after 42.13
 
@@ -6795,7 +6795,7 @@ Each of the three strips is killed alone. **G176 stays `C` on this tree.** It re
 until this fix.
 
 **V3 — G104's window exemption is pinned through the wiring.**
-- Proof, end to end through `POST /input-assistance/suggest` with Date frozen: `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1370#'tonight': a completed event inside tonight's window is level with an upcoming one`.
+- Proof, end to end through `POST /input-assistance/suggest` with Date frozen: `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1373#'tonight': a completed event inside tonight's window is level with an upcoming one`.
   The same pair without time words demotes the finished event.
 - The projector passing `null` for the window is now killed.
 
@@ -6852,8 +6852,8 @@ fits, leave the action unproduced and keep the row `W` with the reason.
     lane (`travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:169#export function getOpenOnMapTarget(`).
   - `app/search.tsx` routes it (`travel-buddy-standalone/app/search.tsx:541#const onMap = getOpenOnMapTarget(suggestion);`).
   - Proof, end to end on both sides:
-    `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1419#global_search offers ONE 'Open on map'`,
-    `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1471#never a gem, person or protected position`,
+    `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1422#global_search offers ONE 'Open on map'`,
+    `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1474#never a gem, person or protected position`,
     and through the real hook, bridge, lift and dispatcher,
     `travel-buddy-standalone/app/__tests__/search.openOnMapDispatch.component.test.tsx:284#lifts the row into the action lane and opens the map`.
   - Ten mutants are killed across both sides.
@@ -6929,7 +6929,7 @@ Every mutant is killed.
   itself (G187).
 - An unreadable read is noted in the serve's coverage, never "none".
 - The gateway calls it for any field whose policy names `neighborhood`, on an existing line.
-- Proof: `artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:662#neighborhood_picker returns the NEIGHBOURHOOD`. Five mutants are killed.
+- Proof: `artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:663#neighborhood_picker returns the NEIGHBOURHOOD`. Five mutants are killed.
 - Production holds no neighbourhood rows today. That is a data gap, not a code gap.
 - `neighborhood_picker` is registered but unmounted, so G66 stays `W`.
 - The provider-reconciliation clause of the row has no producer by OD-INPUT-6.
@@ -7233,17 +7233,17 @@ below it.
 - Without a query, no row claims steps 1–2, so the zero state and context-free callers stay deterministic.
 
 **Proof.**
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1533#every row kind maps to its §9 position`
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1566#positions, not nudges`: one row per step
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1536#every row kind maps to its §9 position`
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1569#positions, not nudges`: one row per step
   from 3 to 11, with confidence rising down the list, returns in §9's order.
-- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1597#a demotion that crosses a tier still crosses the position`
+- `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1600#a demotion that crosses a tier still crosses the position`
 - End to end on `global_search` and `place_picker`: a blurb-only match in the Trip's city (0.45) leads a name match
   the Trip cannot place (0.6). Without the Trip, the order flips
-  (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1657#step 4 is a position end to end`).
+  (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1660#step 4 is a position end to end`).
 - End to end on both final-rank paths: a far prefix row leads a near weak row
-  (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1626#the gateway hands the request's query to the positions`).
+  (`artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1629#the gateway hands the request's query to the positions`).
 - The empty field puts an Upcoming Trip before the current location. Before this change the current location led on
-  input order (`artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:725#an upcoming Trip's destination precedes the current location`).
+  input order (`artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:726#an upcoming Trip's destination precedes the current location`).
 
 Fifteen mutants are killed (the test's MUTATION LOG). Every existing input and search suite passes unchanged.
 
@@ -7496,14 +7496,14 @@ nothing. The client then replaced its offline copy with nothing.
 §9 step 2
 (`artifacts/api-server/src/lib/inputAssistance/gateway.ts:895#if (correctionHelped && norm.correctedQuery) trustCtx.aliasedQuery = norm.correctedQuery;`).
 For "bangkkok", the city now leads a nearby bar that only shares its city
-(`artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:754#the corrected city leads a nearby row that only shares its city`).
+(`artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:755#the corrected city leads a nearby row that only shares its city`).
 The test is red before the fix and on the mutant. §42.29 is restated: a corrected serve claims step 2, never step 1.
 
 **F6 (G53): saved places.** Fixed in code before the verifier's report reached this lane. A saved place is step 7
 (§42.32, item 5), so §42.29's "a recent selection, then a saved … row" is true on this tree.
 
 **F7 (G66).** `likePattern`'s escaping is pinned
-(`artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:774#%, _ and the escape character itself are escaped`).
+(`artifacts/api-server/src/test/inputAssistanceGeoCore.test.ts:775#%, _ and the escape character itself are escaped`).
 
 **G32's row, restated.** The declaration and the checks are server-side only. The client policy carries no
 `validationRules`, and no client resolver exists. The hook's stale "wired in a later phase" comment now says so
@@ -7916,7 +7916,7 @@ existing picker of the viewer's own open Trips and writes through `POST /trips/:
 guard, Trust restriction gate) (`travel-buddy-standalone/app/search.tsx:1025#<TripInvitePickerSheet`); reorder lands
 on the chosen Trip's edit screen.
 
-Proof: `artifacts/api-server/src/test/inputAssistanceTripActions.test.ts:159#it("invite_crew: an EXACT handle` and
+Proof: `artifacts/api-server/src/test/inputAssistanceTripActions.test.ts:160#it("invite_crew: an EXACT handle` and
 `travel-buddy-standalone/app/__tests__/search.tripActions.component.test.tsx:272#it('TA1.`. Mutants killed: the
 gateway call, the flag gate, the exact-handle rule, both whole-text anchors, the unresolved-stop refusal, the
 malformed-chip refusal.
@@ -8306,7 +8306,7 @@ section 18's explicit crew/follow operators remain G116's separate contract.
   capabilities as the mounted search screen. With the same query and eligible
   candidates, following Dan changes their order; removing the follow restores it.
   The username-field control remains unchanged:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1695#describe("G98 RelationshipFit`.
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1698#describe("G98 RelationshipFit`.
 - The real search screen and hooks request that field and preserve the returned
   People order, with a no-follow control:
   `travel-buddy-standalone/app/__tests__/search.experiences.component.test.tsx:309#describe('SearchScreen`.
@@ -8764,21 +8764,21 @@ demote, and the demotion stays in `applyImpersonationRisk`, so a row is demoted 
 
 Proof. Each test runs through the real route or the real gateway with a fake client that applies `imatch`:
 - target outside the answer, verified and official:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1907#an impersonator ALONE in the answer is demoted when its verified target exists`;
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1910#an impersonator ALONE in the answer is demoted when its verified target exists`;
 - privacy and fail-closed:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1934#PRIVACY: a target the viewer's own search could not show does not count`,
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1951#FAIL-CLOSED: a target whose visibility cannot be read does not count`;
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1937#PRIVACY: a target the viewer's own search could not show does not count`,
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1954#FAIL-CLOSED: a target whose visibility cannot be read does not count`;
 - businesses:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2009#the verified listing leads its confusable copy when both match`,
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2017#the copy ALONE in the answer is demoted when the verified listing in its city exists`,
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2145#two copies in two cities: only the one beside the verified listing is demoted`;
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2012#the verified listing leads its confusable copy when both match`,
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2020#the copy ALONE in the answer is demoted when the verified listing in its city exists`,
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2148#two copies in two cities: only the one beside the verified listing is demoted`;
 - the pattern, including names in scripts the fold drops, which cannot crowd a real twin out of a bounded read:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2086#Tokyo and Bangkok cannot flood the read`;
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2089#Tokyo and Bangkok cannot flood the read`;
 - lookalike letters:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2198#end to end: a lookalike copy alone in the answer is demoted when its target exists`;
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2201#end to end: a lookalike copy alone in the answer is demoted when its target exists`;
 - @mentions and recipients:
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2257#@mention: the genuine account leads its confusable copy`,
-  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2280#Telegraph recipient: the genuine contact leads its confusable copy`.
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2260#@mention: the genuine account leads its confusable copy`,
+  `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2283#Telegraph recipient: the genuine contact leads its confusable copy`.
 
 Counts:
 - Ranking signals 114/114 (85 before, 29 added). Golden 42/42.
@@ -8854,7 +8854,7 @@ renderer only; how it presents on iOS and Android is an unmeasured device questi
 
 | id | was | now | evidence |
 | --- | --- | --- | --- |
-| G233 impersonation protections for people and businesses | W | **C** | People: a confusable copy is demoted below a verified or official account whether or not the account is in the answer (`artifacts/api-server/src/lib/inputAssistance/impersonationIndex.ts:160#export async function indexedImpersonators(`, `artifacts/api-server/src/lib/inputAssistance/rankingSignals.ts:458#!(r.id !== undefined && indexed?.has(r.id))`), on global search, @mentions and Telegraph recipients (`artifacts/api-server/src/lib/inputAssistance/gateway.ts:939#indexedImpersonators(sc, diversified, { userId })`, `artifacts/api-server/src/lib/inputAssistance/gateway.ts:522#indexedImpersonators(sc, refs, { userId })`, `artifacts/api-server/src/lib/inputAssistance/gateway.ts:491#indexedImpersonators(sc, boostedRecips, { userId })`), only against accounts the viewer's own search could show (`artifacts/api-server/src/lib/inputAssistance/impersonationIndex.ts:243#!hidden.has(id) && !gate.withheld.has(id)`). Businesses: an unverified listing confusable with an active verified `discovery_places` listing in its city is demoted (`artifacts/api-server/src/lib/inputAssistance/impersonationIndex.ts:278#.eq('verified', true)`). Tests `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1907#an impersonator ALONE in the answer is demoted`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2017#the copy ALONE in the answer is demoted`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2257#@mention: the genuine account leads its confusable copy`; 114/114 + golden 42/42; 12 red with the wiring reverted; 32/32 mutants killed. Limit, stated: the case-insensitive handle pattern is proven against a JS-RegExp fake of the read, not against PostgREST's own (ARE) matching. |
+| G233 impersonation protections for people and businesses | W | **C** | People: a confusable copy is demoted below a verified or official account whether or not the account is in the answer (`artifacts/api-server/src/lib/inputAssistance/impersonationIndex.ts:160#export async function indexedImpersonators(`, `artifacts/api-server/src/lib/inputAssistance/rankingSignals.ts:458#!(r.id !== undefined && indexed?.has(r.id))`), on global search, @mentions and Telegraph recipients (`artifacts/api-server/src/lib/inputAssistance/gateway.ts:939#indexedImpersonators(sc, diversified, { userId })`, `artifacts/api-server/src/lib/inputAssistance/gateway.ts:522#indexedImpersonators(sc, refs, { userId })`, `artifacts/api-server/src/lib/inputAssistance/gateway.ts:491#indexedImpersonators(sc, boostedRecips, { userId })`), only against accounts the viewer's own search could show (`artifacts/api-server/src/lib/inputAssistance/impersonationIndex.ts:243#!hidden.has(id) && !gate.withheld.has(id)`). Businesses: an unverified listing confusable with an active verified `discovery_places` listing in its city is demoted (`artifacts/api-server/src/lib/inputAssistance/impersonationIndex.ts:278#.eq('verified', true)`). Tests `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1910#an impersonator ALONE in the answer is demoted`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2020#the copy ALONE in the answer is demoted`, `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:2260#@mention: the genuine account leads its confusable copy`; 114/114 + golden 42/42; 12 red with the wiring reverted; 32/32 mutants killed. Limit, stated: the case-insensitive handle pattern is proven against a JS-RegExp fake of the read, not against PostgREST's own (ARE) matching. |
 | G159 flight and hotel text when the receiving field supports those objects | W | **C** | The Event location, a field that takes a place, now mounts the paste surface (`travel-buddy-standalone/src/components/selectors/GlobalPlacePicker.tsx:602#SINGLE_PLACE_PASTE_CONTEXTS.has(assistContext)`, `travel-buddy-standalone/app/events/create/index.tsx:1006#assistContext="event_location"`). A hotel confirmation resolves to the property alone (`artifacts/api-server/src/lib/inputAssistance/pasteExtraction.ts:481#const booking = classifyTravelBooking(lines);`), is reviewed as one pick (`travel-buddy-standalone/src/platform/input-assistance/paste/PasteReviewSheet.tsx:240#accessibilityRole={onPick ? 'radio' : 'checkbox'}`), and becomes the event's venue only when picked (`travel-buddy-standalone/app/events/__tests__/create.locationAssistance.component.test.tsx:453#G159: a hotel confirmation pasted into the Event location becomes the venue`). Flight text is refused, since no field takes a flight (`travel-buddy-standalone/app/events/__tests__/create.locationAssistance.component.test.tsx:474#G159: flight text is refused on the Event location`). Red before: 2 failed. With the client files at HEAD: 4 + 2 red. Green: jest 50/50, node 6/6, server 98/98. 15/15 mutants killed. |
 
 ### Headline, restated from the rows (wave 3)

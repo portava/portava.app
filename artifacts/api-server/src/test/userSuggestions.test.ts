@@ -42,6 +42,8 @@ type ProfileEntry = {
 };
 
 function makeFakeClient(state: {
+  rowCap?: number;
+  profile_privacy_settings?: { user_id: string; allow_profile_discovery: boolean }[];
   location_preferences?: { user_id: string; location_mode: string; sharing_paused: boolean; discovery_visibility: string }[];
   follows:       { follower_id: string; following_id: string }[];
   profiles:      ProfileEntry[];
@@ -91,6 +93,7 @@ function makeFakeClient(state: {
         if (table === "user_follows")  return state.follows;
         if (table === "profiles")      return state.profiles.map((p) => ({ account_status: "active", ...p }));
         if (table === "location_preferences") return state.location_preferences ?? [];
+        if (table === "profile_privacy_settings") return state.profile_privacy_settings ?? [];
         if (table === "blocks")         return state.blocks;
         if (table === "trips")         return state.trips ?? [];
         if (table === "trip_members")  return state.trip_members ?? [];
@@ -100,7 +103,10 @@ function makeFakeClient(state: {
 
       function rows() { return source().filter((r) => filters.every((f) => f(r))); }
 
-      async function resolveList() { const data = rows(); return { data, count: exactCount ? data.length : null, error: null }; }
+      async function resolveList() {
+        const all = rows();
+        return { data: all.slice(0, state.rowCap), count: exactCount ? all.length : null, error: null };
+      }
       async function resolveSingle() { const r = rows(); return { data: r[0] ?? null, error: null }; }
 
       return builder;
@@ -1600,4 +1606,29 @@ it("rechecks only this viewer’s prior recommendations and withholds a traveler
   assert.deepEqual([...(await getSeenIds(ME))].sort(), [hidden,neighbor]);
   _clearAllSeen();
   assert.deepEqual(await servedIds(await req("/users/suggestions")), [neighbor, other]);
+});
+
+it("keeps candidate opt-outs complete under a two-row PostgREST cap on GET and recheck", async () => {
+  _clearAllSeen();
+  const target = "abba0000-0000-4000-a000-000000000010";
+  const neighbor = "abba0000-0000-4000-a000-000000000011";
+  const third = "abba0000-0000-4000-a000-000000000012";
+  const profiles = [target, neighbor, third].map(id => ({ id, handle: id, name: id, avatar_url: null, is_private: false }));
+  const privacy = ["unrelated-1", "unrelated-2", third].map(user_id => ({ user_id, allow_profile_discovery: false }));
+  setup({ follows: [], blocks: [], profiles, profile_privacy_settings: privacy, rowCap: 2 });
+  const recheck = () => fetch(base + "/users/suggestions/recheck", { method: "POST",
+    headers: { Authorization: "Bearer " + ME_TOK, "Content-Type": "application/json" },
+    body: JSON.stringify({ ids: [target, neighbor, third] }) });
+  async function ids(response: Response) {
+    assert.equal(response.status, 200);
+    const { users } = await response.json() as { users: { id: string }[] };
+    return users.map(row => row.id).sort();
+  }
+  assert.deepEqual(await ids(await req("/users/suggestions")), [target, neighbor]);
+  privacy.push({ user_id: target, allow_profile_discovery: false });
+  assert.deepEqual(await ids(await recheck()), [neighbor]);
+  assert.deepEqual(await ids(await req("/users/suggestions")), [neighbor]);
+  privacy.push({ user_id: neighbor, allow_profile_discovery: false });
+  assert.deepEqual(await ids(await req("/users/suggestions")), []);
+  assert.deepEqual(await ids(await recheck()), []);
 });

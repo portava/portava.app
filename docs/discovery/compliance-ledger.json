@@ -13,8 +13,8 @@
     "EXTERNAL_SETTING": 2,
     "OBSERVATION_WINDOW": 4,
     "PRIVACY_LEGAL_REVIEW": 7,
-    "CODE": 8,
-    "PRODUCTION_ROLLOUT": 22,
+    "CODE": 7,
+    "PRODUCTION_ROLLOUT": 23,
     "OWNER_APPROVAL": 2
   },
   "rows": [
@@ -1036,7 +1036,7 @@
       "id": "DC-20",
       "verdict": "W",
       "line": 14873,
-      "blocker": "CODE"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DC-21",

@@ -95,8 +95,12 @@ function makeFakeClient(state: FakeState) {
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
       let _limitN = Infinity;
+      let countRequested = false;
       const builder: any = {
-        select() { return builder; },
+        select(_cols?: string, options?: { count?: string }) {
+          countRequested = options?.count === "exact";
+          return builder;
+        },
         eq(col: string, val: any) { filters.push((r) => r[col] === val); return builder; },
         neq(col: string, val: any) { filters.push((r) => r[col] !== val); return builder; },
         in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return builder; },
@@ -142,10 +146,9 @@ function makeFakeClient(state: FakeState) {
           return Promise.resolve({ data: matched[0] ?? null, error: null });
         },
         then(onF: any, onR: any) {
-          const matched = sourceRows
-            .filter((r) => filters.every((f) => f(r)))
-            .slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined);
-          return Promise.resolve({ data: matched, error: null }).then(onF, onR);
+          const matched = sourceRows.filter((r) => filters.every((f) => f(r)));
+          const data = matched.slice(_rangeStart, Math.min(_rangeEnd + 1, _rangeStart + _limitN));
+          return Promise.resolve({ data, error: null, count: countRequested ? matched.length : null }).then(onF, onR);
         },
       };
       return builder;
@@ -1844,7 +1847,7 @@ function setupIndexed(
       const extra: Array<(r: any) => boolean> = [];
       let cols = "";
       const select0 = b.select;
-      b.select = (c?: string) => { cols = String(c ?? ""); return select0.call(b, c); };
+      b.select = (c?: string, options?: { count?: string }) => { cols = String(c ?? ""); return select0.call(b, c, options); };
       b.filter = (col: string, op: string, val: string) => {
         if (op !== "imatch") throw new Error(`fake: unsupported filter operator ${op}`);
         const re = new RegExp(val, "i");

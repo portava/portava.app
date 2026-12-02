@@ -617,4 +617,24 @@ describe('mounted submitted people visibility', () => {
     expect(ui.getByTestId('result-newly-eligible')).toBeTruthy();
     expect(saveSearchHistory).toHaveBeenCalledTimes(2);
   });
+
+  it('withholds people on a refused recheck and keeps the partial notice on recovery', async () => {
+    mockTripSearchParams = {q:'museum',type:'all'};
+    const served = answer([place,person('Maya')]);
+    mockSearchUnified.mockResolvedValueOnce(served)
+      .mockResolvedValueOnce({ok:true,data:{...served.data,refusal:REFUSAL_NOTHING}})
+      .mockResolvedValueOnce({ok:true,data:{...served.data,refusal:{
+        ...REFUSAL_NOTHING,coverage:'partial',failedSources:['plans'],
+      }}});
+    const ui = await render(<SearchScreen />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
+    expect(ui.getByTestId('result-Maya')).toBeTruthy();
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(ui.queryByTestId('result-Maya')).toBeNull();
+    expect(ui.getByTestId('result-Sunrise Museum')).toBeTruthy();
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(ui.getByTestId('result-Maya')).toBeTruthy();
+    expect(ui.getByText(NOTICE_PARTIAL)).toBeTruthy();
+    expect(saveSearchHistory).toHaveBeenCalledTimes(1);
+  });
 });

@@ -137,3 +137,13 @@ it('drops people on browser disconnect and rechecks the open query on reconnect'
     else Reflect.deleteProperty(globalThis, 'removeEventListener');
   }
 });
+
+it('returns eligible places for an empty global field without publishing people or polling for them', async () => {
+  const view = await renderHook(() => useInputAssistance({fieldId:field,context:'global_search',text:''}));
+  await tick();
+  expect(view.result.current.suggestions.map(row => row.label)).toEqual(['Riverside Park']);
+  expect(view.result.current.answeredText).toBe('');
+  expect(mockGateway).toHaveBeenCalledTimes(1);
+  await tick(20_000);
+  expect(mockGateway).toHaveBeenCalledTimes(1);
+});

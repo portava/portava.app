@@ -338,6 +338,31 @@ describe("W9 — DC-20: a stranger's suggestion waits for the owner and spends n
     }
   });
 
+  test("a deployment with the older decision RPC refuses both actions when the retention view is missing", async () => {
+    const owner = user("rollout-owner"), visitor = user("rollout-visitor"), t = trail("active");
+    const p = post(owner);
+    const row = scalar(`INSERT INTO public.trail_content_suggestions
+      (owner_id,trail_id,source_type,source_id,relationship,state,decided_at)
+      VALUES ('${owner}','${t}','post','${p}','supporting','declined',now()-interval '91 days') RETURNING id;`);
+    const unavailable = makeTrailBridge({ failTables: { trail_suggestions_for_decision: {
+      code: "PGRST205", message: "Could not find the table 'public.trail_suggestions_for_decision' in the schema cache",
+    } } });
+    _setTestClient(unavailable.client, true);
+    try {
+      for (const action of ["accept", "decline"]) {
+        const response = await call("POST", `/v1/discovery/trail-suggestions/${row}/${action}`, owner);
+        assert.equal(response.status, 503);
+        assert.match(JSON.stringify(response.body), /Trail suggestion decisions are unavailable/);
+      }
+      assert.equal((await call("GET", `/v1/discovery/trails/${t}`, visitor)).status, 200);
+      assert.equal((await call("GET", "/v1/discovery/trail-suggestions/pending", owner)).status, 200);
+      assert.equal(scalar(`SELECT state FROM public.trail_content_suggestions WHERE id='${row}';`), "declined");
+      assert.equal(scalar(`SELECT count(*) FROM public.content_trails WHERE source_id='${p}';`), "0");
+    } finally {
+      _setTestClient(bridge!.client, true);
+    }
+  });
+
   test("concurrent owner decisions return the persisted outcome and commit the membership once", async () => {
     const owner = user("decision-owner"), stranger = user("decision-stranger"), t = trail("active");
     assert.equal(scalar("SELECT has_function_privilege('authenticated', 'public.trail_decide_suggestion(uuid,uuid,text)', 'EXECUTE');"), "f");

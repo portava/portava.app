@@ -99,7 +99,12 @@ export function makeRulesDb(seed: Record<string, Row[]>, opts: FakeRulesDbOption
     let wantCount = false;
     let selected: ReturnType<typeof projectionKeys> = null;
     const store = () => (tables[table] ??= []);
-    const matched = () => store().filter((r) => filters.every((f) => f(r)));
+    const matched = () => {
+      const source = table === "trail_suggestions_for_decision"
+        ? (tables.trail_content_suggestions ?? []).filter((row) => row.state === "pending" || Date.parse(row.decided_at) > Date.now() - 90 * 86400_000)
+        : store();
+      return source.filter((r) => filters.every((f) => f(r)));
+    };
     const rows = () => {
       let out = matched();
       if (orderBy.length > 0) {

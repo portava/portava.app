@@ -134,6 +134,7 @@ function sendTrailRefusal(res: Response, refusal: Exclude<TrailRefusal, null>): 
     case "trails_unavailable": case "no_service_client":
       // 503, not 500: nothing failed. The Trail object is not deployed here.
       return sendError(res, "degraded_unavailable", "trails are not available in this deployment");
+    case "suggestion_decision_unavailable": return sendError(res, "degraded_unavailable", "Trail suggestion decisions are unavailable on this deployment.");
     case "source_unreadable": return sendError(res, "degraded_unavailable", "the content could not be verified; nothing was attached"); // §61, retryable
     case "rate_limited": res.setHeader("Retry-After", "3600"); return sendError(res, "rate_limited", `You can start up to ${TRAIL_PROPOSALS_PER_DAY} Trails a day. Try again later.`); // census-discovery §84
     case "allowance_unreadable": return sendError(res, "degraded_unavailable", "We could not check how many Trails you have started today. Please try again shortly."); // §84, retryable

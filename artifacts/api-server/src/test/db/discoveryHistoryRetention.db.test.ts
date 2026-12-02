@@ -52,8 +52,11 @@ describe("Discovery daily aggregates and Trail retention", { skip: !HAVE_DB }, (
     exec(`BEGIN; SET LOCAL plpgsql.check_asserts=on; SET LOCAL timezone='UTC';
       UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_trail_record_retention_enabled';
       INSERT INTO public.trails(id,slug,title) VALUES ('30222222-2222-4000-8000-000000000001','qa-4027-retention','QA history');
+      -- Model pre-4045 history, including a day the current writer now refuses.
+      ALTER TABLE public.trail_member_exposures DISABLE TRIGGER check_trail_exposure_day;
       INSERT INTO public.trail_member_exposures(trail_id,source_type,source_id,served_on,impressions,updated_at)
       SELECT '30222222-2222-4000-8000-000000000001','place',gen_random_uuid(),current_date-d,1,now() FROM (VALUES(30),(31)) dates(d);
+      ALTER TABLE public.trail_member_exposures ENABLE TRIGGER check_trail_exposure_day;
       INSERT INTO public.trail_content_suggestions(trail_id,source_type,source_id,relationship,state,decided_at)
       SELECT '30222222-2222-4000-8000-000000000001','place',gen_random_uuid(),'supporting',state,decided
       FROM (VALUES ('pending',NULL::timestamptz),('accepted',now()-interval '91 days'),('declined',now()-interval '89 days')) events(state,decided);

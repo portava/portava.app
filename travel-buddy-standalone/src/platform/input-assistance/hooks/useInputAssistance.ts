@@ -176,14 +176,14 @@ export function useInputAssistance(
   }, [aiAssist, city, tz, draft]); const checkPair = checkDraftPair(checkDraft); const checkKey = checkPair ? `${checkPair.city ?? ''}|${checkPair.country ?? ''}`.toLowerCase() : ''; // §23 G149
   const resultScope = JSON.stringify([accountEpoch, fieldId, policy, sessionKey, latKey, lngKey, aiKey, capKey, checkKey, tzKey]);
   const globalSearch = policy?.context === 'global_search';
-  const activity = usePeopleSearchActivity(enabled && authoritative && globalSearch && trimmed.length >= 2);
+  const watchPeople = enabled && authoritative && globalSearch && trimmed.length >= 2;
+  const activity = usePeopleSearchActivity(watchPeople);
   const peopleKey = JSON.stringify([resultScope, trimmed, enabled, activity.generation]);
   const currentPeopleKey = useRef(peopleKey); currentPeopleKey.current = peopleKey;
   const authorizedPeople = useRef('');
   const safeRows = (rows: InputSuggestion[]) => globalSearch ? rows.filter(row => !isPeopleSuggestion(row)) : rows;
   const renderedScope = useRef(resultScope);
   const scopeCurrent = renderedScope.current === resultScope;
-
   useEffect(() => {
     const scheduler = schedulerRef.current;
     scheduler.cancel();
@@ -251,7 +251,7 @@ export function useInputAssistance(
     // under the raw text that produced it. See suggestionCache.ts.
     const cacheable = isCacheablePrivacyClass(policy.privacyClass);
     const cached = cacheable ? sharedSuggestionCache.get(cacheKey) : null;
-    if (globalSearch && !activity.available) {
+    if (watchPeople && !activity.available) {
       authorizedPeople.current = ''; setSuggestions(safeRows); setLoading(false); return;
     }
     if (cached && !globalSearch) {
@@ -360,12 +360,12 @@ export function useInputAssistance(
         request.signal,
       ).then((res) => {
         // Superseded by a newer keystroke — drop (§33 out-of-order guarantee).
-        if (!request.isCurrent() || (globalSearch && (currentPeopleKey.current !== peopleKey || !activity.isCurrent(activity.generation)))) return;
+        if (!request.isCurrent() || (globalSearch && currentPeopleKey.current !== peopleKey) || (watchPeople && !activity.isCurrent(activity.generation))) return;
 
         if (res.ok) {
-          const finalized = finalizeSuggestions(res.suggestions, policy.maxSuggestions);
+          const finalized = finalizeSuggestions(globalSearch && !watchPeople ? safeRows(res.suggestions) : res.suggestions, policy.maxSuggestions);
           if (res.refusal) { /* §80: an outage (refused or partial) is never cached */ } else if (cacheable && !finalized.some((s) => s.type === 'ai_suggestion')) sharedSuggestionCache.set(cacheKey, safeRows(finalized)); // G203: an AI row is never cached, so no exact-text hit can replay one without the network
-          authorizedPeople.current = res.refusal?.coverage === 'nothing' ? '' : peopleKey;
+          authorizedPeople.current = watchPeople && res.refusal?.coverage !== 'nothing' ? peopleKey : '';
           setSuggestions(trimmed.length === 0 && res.refusal && local ? finalizeSuggestions([...finalized, ...local], policy.maxSuggestions) : finalized); setRefusal(res.refusal ?? null); setAnsweredText(trimmed); // VERIFY-D2e F5: an EMPTY field's outage answer is "unreadable", never "empty" — the kept rows stay on screen after what could be read
           setUnavailable(false);
           setLoading(false);

@@ -1,6 +1,13 @@
 /** Only these individual objects have a reviewed failure path at the query site. */
 export const scopedSchemaObjects = {
-  trailSuggestionDecision: ["trail_decide_suggestion()"],
+  trailReport: ["trail_file_report()"],
+  trailSuggestionDecision: [
+    "trail_decide_suggestion()", "trail_suggestions_for_decision",
+    "trail_suggestions_for_decision.id", "trail_suggestions_for_decision.owner_id",
+    "trail_suggestions_for_decision.trail_id", "trail_suggestions_for_decision.source_type",
+    "trail_suggestions_for_decision.source_id", "trail_suggestions_for_decision.relationship",
+    "trail_suggestions_for_decision.signal", "trail_suggestions_for_decision.state",
+  ],
   peopleNames: ["discovery_people_name_matches()"],
   tagConversation: ["reciprocal_tag_dm_peers()"],
   tagDisplay: ["tag_display_revision", "tag_display_revision.revision", "tag_display_revision.singleton"],

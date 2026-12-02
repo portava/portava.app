@@ -17,6 +17,7 @@
  * DV-27 (no score reaches a client), DC-21 (trending by Trail — ONE of §4's
  * five).
  */
+import { fakeTrailReport } from "./helpers/fakeTrailReport.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -263,6 +264,7 @@ function makeDb(
    * not re-implemented here, where it could only agree with itself.
    */
   async function rpc(name: string, args: Row) {
+    if (name === "trail_file_report") return fakeTrailReport(tables, args);
     if (name === "trail_review_decide") {
       // 3977's trail_review_decide, at the level this suite needs: pending only; approve activates a proposed Trail.
       const row = tables.trails!.find((t) => t.id === args.p_trail_id);

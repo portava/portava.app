@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { searchUnified, type UnifiedSearchResponse, type UnifiedSearchResult } from '../services/discovery';
-import { usePeopleSearchActivity } from './usePeopleSearchActivity';
+import { searchUnified, type UnifiedSearchResponse, type UnifiedSearchResult } from '../services/discovery.ts';
+import { usePeopleSearchActivity } from './usePeopleSearchActivity.ts';
 
 type SearchOptions = NonNullable<Parameters<typeof searchUnified>[3]>;
 

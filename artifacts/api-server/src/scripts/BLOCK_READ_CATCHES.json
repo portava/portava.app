@@ -306,14 +306,14 @@
       "why": "Sets blockQueryFailed; the handler then answers db_error 'block state could not be read; nothing was searched'. Re-judged 2026-10-17 (wave 5, census-telegraph T220): the read in this try is now readBlockExclusions, which never rejects — every block-read failure takes the `!blocks.ok` branch, which sets the same failure flag; this catch (unchanged) is a backstop only."
     },
     {
-      "key": "routes/follows.ts::get /users/suggestions::catch#1",
+      "key": "routes/follows.ts::serveTravelerSuggestions::catch#1",
       "kind": "catch",
       "reads": [
         "readBlockExclusions"
       ],
       "fingerprint": "db3c50ca8b87d9d6",
       "closedBy": "withholds",
-      "why": "Sets blockStateUnknown; the handler then answers { users: [] } — no suggestion is served. Re-judged 2026-10-17 (wave 5, census-telegraph T220): the read in this try is now readBlockExclusions, which never rejects — every block-read failure takes the `!blocks.ok` branch, which sets the same failure flag; this catch (unchanged) is a backstop only."
+      "why": "The shared initial-suggestions and recheck handler sets blockStateUnknown and returns an empty users array on both routes. Re-judged 2026-10-17 (wave 5, census-telegraph T220): the read in this try is now readBlockExclusions, which never rejects — every block-read failure takes the `!blocks.ok` branch, which sets the same failure flag; this catch (unchanged) is a backstop only."
     },
     {
       "key": "routes/mapTravelers.ts::get /map/travelers::catch#1",
