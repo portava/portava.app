@@ -37,6 +37,7 @@
  *   SQ5  3503's postcondition is not decorative: a client grant left behind
  *        makes it raise.
  *   SQ6  3503 is idempotent: its body runs twice in one transaction.
+ *   SQ9  4051/4058 private writers own their sequences; clients and service_role have no direct access.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -163,12 +164,32 @@ SELECT 'ANON=' || has_sequence_privilege('anon', 'public.zz_3503_probe_seq', 'US
     || ' AUTH=' || has_table_privilege('authenticated', 'public.telegraph_report_evidence', 'SELECT,INSERT,UPDATE,DELETE')
     || ' SVC=' || (has_table_privilege('service_role', 'public.telegraph_report_evidence', 'SELECT')
                AND has_table_privilege('service_role', 'public.telegraph_report_evidence', 'INSERT'));`;
-    const before = inRolledBackTx(`GRANT SELECT, INSERT, UPDATE, DELETE ON public.telegraph_report_evidence TO anon, authenticated;\n${probe}`);
+    const setup = `${PRE_3503}\nGRANT SELECT, INSERT, UPDATE, DELETE ON public.telegraph_report_evidence TO anon, authenticated;`;
+    const before = inRolledBackTx(`${setup}\n${probe}`);
     assert.equal(before.status, 0, before.stderr);
     assert.match(before.stdout, /ANON=true AUTH=true SVC=true/);
-    const after = inRolledBackTx(`GRANT SELECT, INSERT, UPDATE, DELETE ON public.telegraph_report_evidence TO anon, authenticated;\n${body()}\n${probe}`);
+    const after = inRolledBackTx(`${setup}\n${body()}\n${probe}`);
     assert.equal(after.status, 0, after.stderr);
     assert.match(after.stdout, /ANON=false AUTH=false SVC=true/);
+  });
+
+  it("SQ9: the later private referral and commission writers retain exclusive access to their sequences", () => {
+    // Inspect current grants before any historical fixture. Use an independent migration
+    // object to distinguish older checkouts from an accidentally missing sequence.
+    const grants = rows<{ name: string; role: string; installed: boolean; present: boolean; allowed: boolean | null }>(`
+      SELECT name, role, to_regprocedure(writer) IS NOT NULL AS installed,
+        to_regclass(name) IS NOT NULL AS present,
+        has_sequence_privilege(role, to_regclass(name), 'USAGE,SELECT,UPDATE') AS allowed
+      FROM (VALUES
+        ('public.discovery_booking_referral_taps_id_seq', 'public.record_booking_referral_tap(uuid,uuid,uuid,uuid,text)'),
+        ('public.rent_buddy_commission_proofs_seq_seq', 'public.record_verified_booking_commission(jsonb)')
+      ) AS contracts(name,writer)
+      CROSS JOIN (VALUES ('anon'), ('authenticated'), ('service_role')) AS clients(role)`);
+    assert.equal(grants.length, 6);
+    for (const grant of grants) {
+      assert.equal(grant.present, grant.installed, `${grant.name}: the private writer and its sequence belong to the same migration`);
+      assert.equal(grant.allowed, grant.installed ? false : null, `${grant.name}: ${grant.role} must not have direct sequence access`);
+    }
   });
 
   it("SQ5: 3503's postcondition raises over a client grant left behind, for each client grantee", () => {
