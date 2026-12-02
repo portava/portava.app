@@ -1795,6 +1795,39 @@ describe("GET /api/discovery/search — events carry tripFit when a trip is in c
     const { results } = await r.json() as any;
     assert.equal("tripFit" in results[0].metadata, false);
   });
+
+  it("puts a fitting event first within the All results event group", async () => {
+    setup(tripTables());
+    const response = await get(`/discovery/search?q=paris&type=all&tripId=${TRIP_ID}`);
+    const { results } = await response.json() as any;
+    const events = results.filter((row: any) => row.type === "events");
+    assert.deepEqual(events.map((row: any) => row.id), [FITS_ID, CLASH_ID]);
+  });
+
+  it("keeps a trip-scoped event search in the same order across cursor sizes", async () => {
+    const tables = tripTables();
+    const clashes = Array.from({ length: 8 }, (_, i) => ({
+      ...tables.events[0]!, id: `conflict-${i}`, starts_at: at(`15:${45+i}`),
+    }));
+    tables.events = [...clashes, tables.events[1]!];
+    setup(tables);
+    const query = `/discovery/search?q=paris&type=events&tripId=${TRIP_ID}`;
+    const full = await (await get(`${query}&limit=20`)).json() as any;
+    const expected = full.results.map((row: any) => row.id);
+    assert.equal(expected[0], FITS_ID);
+    const found: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < expected.length; page++) {
+      const response = await get(`${query}&limit=1${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`);
+      const body = await response.json() as any;
+      assert.equal(body.results.length, 1);
+      found.push(body.results[0].id);
+      cursor = body.nextCursor;
+      if (!cursor) break;
+    }
+    assert.equal(cursor, null);
+    assert.deepEqual(found, expected);
+  });
 });
 
 // census-discovery §53 (B03): a buddy is suggested only when the MARKETPLACE row

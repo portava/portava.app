@@ -720,7 +720,7 @@ async function searchEvents(
       // events the broken filter would have surfaced.
       .not("state", "in", '("draft","cancelled","archived")')
       .order("starts_at", { ascending: true });
-
+    if (ctx?.tripId) evQ = evQ.order("id", { ascending: true });
     if (ctx?.startsAfter || ctx?.startsBefore) {
       // Time-intent active — apply the explicit date window and include past events in range
       if (ctx.startsAfter)  evQ = evQ.gte("starts_at", ctx.startsAfter);
@@ -2345,10 +2345,10 @@ async function dispatchOne(
   //   so that exact-handle/exact-title matches aren't excluded by DB ordering before
   //   ranking runs.  rankCombined then applies match-tier (primary) + city boost
   //   (tiebreak) in one pass, and we slice to the caller's requested page.
-  //
+  // Trip fit can promote a later event ahead of the cursor. Rank a stable pool on every page.
   // For types without location context, rankByMatchTier is sufficient.
-  // searchPlaces manages its own ordering (haversine/match-tier) — skip re-sort.
-  const pool = Math.min(offset + fetchLimit * 3, 100);
+  const maxPool = 100;
+  const pool = type === "events" && ctx?.tripId ? maxPool : Math.min(offset + fetchLimit * 3, maxPool);
   switch (type) {
     case "travelers": {
       const raw = await searchTravelers(sc, q, userId, blockedSet, ageRestrictedSet, 0, pool, false, ctx);
@@ -2494,9 +2494,9 @@ async function searchAll(
       unreadableSources.push(source);
       return [];
     }
-    return rankCombined(r.value, q, ctx?.userCity, { upcomingFirst: true });
+    const ranked = rankCombined(r.value, q, ctx?.userCity, { upcomingFirst: true });
+    return FAN_SOURCES[i] === "events" && ctx?.tripId ? leadWithTripFit(ranked) : ranked;
   });
-
   // ── Intent-category promotion ─────────────────────────────────────────────
   // When the client signals an intentCategory (food, beach, adventure, etc.),
   // the places bucket (index 5) is a place-category query — move it to the front

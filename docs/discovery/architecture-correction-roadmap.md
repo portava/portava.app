@@ -28,6 +28,10 @@ For DC-22, a malformed pagination cursor returned an empty first page despite 25
 
 A fresh invited traveler then received 54 card slots across three ranked pages but only 37 different places. Impressions from page one were changing the ordering of later pages. The ranked cursor now carries the first request time, and the mobile category screen sends that cursor on each load and retry. On the same local database, the three pages returned 20, 20 and 14 different places, reaching all 54 with zero repeats. A fresh search still uses the traveler’s latest impressions.
 
+For A05 and A18, a local invited traveler with a saved restaurant interest selected Quiet and Social in turn. Quiet ranked the synthetic library first and Social ranked the restaurant first on both the database and memory cache paths. All 16 impressions across the enabled and disabled runs matched the returned recommendation IDs. With both ranking controls disabled the restaurant stayed first.
+
+For A11, All results previously put an event that conflicted with a trip ahead of one that fit its free time. Paging through Events could also skip a fitting event and repeat a conflicting one. All now orders its event group by trip fit, and Events ranks the same candidate pool across pages. The local API returned all 11 events in the same order with either page size. After the traveler left the trip, search withheld its windows and commitment identifiers. The production search required for acceptance remains outstanding.
+
 ## How to record a correction
 
 For each row, keep the commit, environment, test or report, observed result and outstanding acceptance conditions together. Change the official verdict only after the linked criterion passes on its required environment. Recalculate the percentage from verified rows divided by 188. Local rehearsal, beta acceptance and production observation each answer a different question.
