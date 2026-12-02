@@ -169,6 +169,8 @@
 // Exit 0 only if every flag is classified, every reader matches, and every
 // entry is still true. Exit 1 otherwise.
 
+import { splitSqlStatements, stripSqlComments as stripRoutineComments } from "../src/scripts/lib/layoverCutoverCore.ts";
+import { sqlFlagReaderEvidence } from "../src/scripts/lib/flagSqlReaders.ts";
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -255,6 +257,9 @@ const isTestPath = (rel) => rel.includes('__tests__/') || /(^|\/)test\//.test(re
 // happens to a caller when the read fails?
 // ─────────────────────────────────────────────────────────────────────────────
 const CLASSIFIED = [
+  { flag: 'rab_cumulative_booking_allocation', kind: 'CAPABILITY', reason: '4053 selects cumulative accounting for newly admitted bookings only when enabled. Its disabled branch locks legacy accounting.' },
+  { flag: 'creator_booking_rate_publication', kind: 'CAPABILITY', reason: '4055 permits publication and pins dated terms on new bookings only when enabled. Existing signed terms survive the switch.' },
+  { flag: 'discovery_booking_referral_pilot', kind: 'CAPABILITY', reason: '4051/4056 allow issuance, qualification and booking attribution only when enabled. Expiry continues independently.' },
   {
     flag: 'discovery_place_dwell_privacy_approved', kind: 'CAPABILITY',
     reason: 'The place-dwell API checks this independent approval with the legacy rollout flag and fails closed. Migration 4034 keeps this capability off while its own traveler consent is pending.',
@@ -1890,6 +1895,7 @@ function stripSqlComments(sql) {
 
 /** flag name -> "file:line" of its first seeding row. */
 const seeded = new Map();
+const sqlReaders = sqlFlagReaderEvidence(sql => splitSqlStatements(stripRoutineComments(sql)));
 let migrationFileCount = 0;
 let seedStatementCount = 0;
 
@@ -1912,6 +1918,7 @@ if (!existsSync(MIGRATIONS_DIR)) {
     // reported totals and inviting the scanner to extract flag names out of
     // English. Stripped before matching, quote-aware so a `--` inside a
     // description literal is not mistaken for a comment.
+    sqlReaders.visit(`migrations/${f}`, text);
     text = stripSqlComments(text);
 
     // The schema qualifier is OPTIONAL. This matcher used to be
@@ -2119,6 +2126,9 @@ for (const e of CLASSIFIED) {
   classifiedByName.set(e.flag, e);
 }
 
+const sqlEvidence = sqlReaders.inspect();
+for (const issue of sqlEvidence.errors) fail(issue);
+uses.push(...sqlEvidence.uses);
 const inventory = new Map(); // flag -> {kind, source}
 for (const u of uses) {
   if (inventory.has(u.flag)) continue;

@@ -1,3 +1,4 @@
+import { readFlagState } from "./capability/schemaCapability.js";
 import { scopedSchemaQuery } from "./capability/scopedSchemaQuery.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { logger } from "./logger.js";
@@ -25,8 +26,7 @@ export async function runDiscoveryHistoryRetentionTick(sc = isServiceClientReady
       if (error) {
         const missing = error.code === "PGRST202" || error.code === "42883";
         if (!missing) throw error;
-        const marker = await sc.from("feature_flags").select("flag").eq("flag", "discovery_booking_referral_pilot").maybeSingle();
-        if (marker.error || marker.data !== null) throw error;
+        if (await readFlagState(sc, "discovery_booking_referral_pilot") !== "absent") throw error;
       }
     } catch (err) {
       logger.warn({ err }, "Booking referral expiry failed");
