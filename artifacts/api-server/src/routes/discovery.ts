@@ -2423,11 +2423,11 @@ function encodeOffset(n: number): string {
   return Buffer.from(String(n)).toString("base64url");
 }
 
-function decodeOffset(cursor: string): number {
-  try { return Math.max(0, parseInt(Buffer.from(cursor, "base64url").toString("utf8"), 10)); }
-  catch { return 0; }
+function decodeOffset(cursor: unknown): number {
+  const encoded = typeof cursor === "string" && cursor.length <= 24 ? cursor.replace(/={1,2}$/, "") : "";
+  const offset = Number(Buffer.from(encoded, "base64url").toString("utf8"));
+  return Number.isSafeInteger(offset) && offset >= 0 && encodeOffset(offset) === encoded ? offset : 0;
 }
-
 /**
  * GET /api/discovery/counts
  *

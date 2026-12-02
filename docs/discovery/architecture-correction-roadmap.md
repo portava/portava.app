@@ -24,6 +24,8 @@ For A21, the invited-account rehearsal reproduced a visible canonical card refus
 
 For A10, Going Soon previously considered only the first 50 owned trips or accepted memberships before choosing the earliest eligible trip. Discovery now reads the full set in bounded requests. The invited-account API check found Seoul among 55 owned trips and Tokyo among 55 joined trips. After the traveler left the Tokyo trip, it selected Osaka. Across the broader local run, 650 mobile component tests and 240 PostgreSQL-backed Discovery and Trail tests passed, with zero database skips. These runs exercise local behavior.
 
+For DC-22, a malformed pagination cursor returned an empty first page despite 25 available places in the regression fixture. The list and mixed feed now restart at offset zero for malformed or unsafe offsets. The route test covers partial numbers, negative offsets, unsafe integers, invalid encoding, and ordinary and padded valid cursors.
+
 ## How to record a correction
 
 For each row, keep the commit, environment, test or report, observed result and outstanding acceptance conditions together. Change the official verdict only after the linked criterion passes on its required environment. Recalculate the percentage from verified rows divided by 188. Local rehearsal, beta acceptance and production observation each answer a different question.
