@@ -1807,8 +1807,8 @@ router.get("/discovery", async (req, res) => {
   // Shared by L1 (in-memory) and L2 (Postgres) hit paths.  OSM places are
   // served from cache; community DB places are always re-queried (they change
   // more often and are not part of the OSM cache key).
-  async function serveCachedPlaces(osmPlaces: DiscoveryPlace[], cacheLevel: string, cachedAt: number | null): Promise<void> {
-    const distRef = userCoords ?? clientCoords;
+  async function serveCachedPlaces(osmPlaces: DiscoveryPlace[], cacheLevel: string, cachedAt: number | null, cachedCenter?: DestinationPoint): Promise<void> {
+    const distRef = userCoords ?? clientCoords ?? cachedCenter ?? null;
     // destination! — narrowed by the guard above; TypeScript can't see it through the closure.
     const { places: dbPlaces, failedSources: dbFailedSources } = await loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds);
     const osmWithDist = sortBy === "nearest" && distRef
@@ -1994,7 +1994,7 @@ router.get("/discovery", async (req, res) => {
 
   // ── L1: in-process memory (fastest — zero network) ─────────────────────────
   if (cached && isFresh(cached) && (!clientCoords || !cached.center || sameDestinationPoint(clientCoords, cached.center))) {
-    await serveCachedPlaces(cached.places, "L1", cached.cachedAt);
+    await serveCachedPlaces(cached.places, "L1", cached.cachedAt, cached.center);
     return;
   }
 
@@ -2013,7 +2013,7 @@ router.get("/discovery", async (req, res) => {
     if (storedCenter) setCacheA(key, { places: dbCacheEntry.entry.places as DiscoveryPlace[], cachedAt: dbCacheEntry.entry.cachedAt, center: storedCenter });
 
     if (!dbCacheEntry.isStale) {
-      await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_fresh", dbCacheEntry.entry.cachedAt);
+      await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_fresh", dbCacheEntry.entry.cachedAt, storedCenter);
       return;
     }
 
@@ -2033,7 +2033,7 @@ router.get("/discovery", async (req, res) => {
       } catch { /* non-fatal background revalidation */ }
     })();
 
-    await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_stale", dbCacheEntry.entry.cachedAt);
+    await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_stale", dbCacheEntry.entry.cachedAt, storedCenter);
     return;
   }
 

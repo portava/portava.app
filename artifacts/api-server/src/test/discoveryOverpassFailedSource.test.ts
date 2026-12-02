@@ -520,3 +520,30 @@ describe("mixed-feed place eligibility", () => {
     assert.ok(!hidden.places.some((p: { id: string }) => p.id === "node/71"));
   });
 });
+
+describe("city-only discovery distances", () => {
+  for (const cacheLevel of ["L1", "L2_fresh", "L2_stale"]) {
+    it(`keeps the destination distance on a ${cacheLevel} hit and gives supplied traveler coordinates precedence`, async () => {
+      const state = world();
+      const venue = { id: "81111111-1111-4111-8111-000000000003", name: "Distance Bistro", primary_category: "food",
+        city: "Miami", status: "active", moderation_status: "visible", merged_into_place_id: null, latitude: 25.78, longitude: -80.19 };
+      state.tables.places = [venue];
+      if (cacheLevel !== "L1") {
+        const fresh = cacheLevel === "L2_fresh";
+        state.tables.discovery_cache = [{ cache_key: "miami:food:10", destination: "Miami", category: "food", radius_km: 10,
+          places: [], cached_at: new Date(Date.now() - (fresh ? 30_000 : 3 * 3_600_000)).toISOString(),
+          expires_at: new Date(Date.now() + (fresh ? 60_000 : -60_000)).toISOString(), geocode_lat: 25.77, geocode_lng: -80.19 }];
+      }
+      use(state);
+      const distance = (body: { places: { name: string; distanceKm: number | null }[] }) =>
+        body.places.find(place => place.name === venue.name)?.distanceKm;
+      if (cacheLevel === "L1") assert.equal(distance(await get(COLD)), 1.1);
+      const cityOnly = "/discovery?destination=Miami&category=food&radiusKm=10&sortBy=nearest";
+      const cached = await get(cityOnly);
+      assert.equal(cached.meta.cacheLevel, cacheLevel);
+      assert.equal(distance(cached), 1.1);
+      const fromTraveler = await get(cityOnly + "&userLat=25.78&userLng=-80.19");
+      assert.equal(distance(fromTraveler), 0);
+    });
+  }
+});

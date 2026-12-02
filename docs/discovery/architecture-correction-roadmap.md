@@ -1,6 +1,6 @@
 # Discovery architecture correction roadmap
 
-The last requirement-by-requirement audit verified 117 of 188 requirements. The remaining 71 account for 37.8% of the architecture. Of these, 69 have implementation and two await commercial scope. The ledger assigns 41 primarily to rollout, 19 to owner decisions, four to observation windows and seven to runtime evidence. Some requirements have additional dependencies. Each row below links to its full acceptance record. [Audit baseline](../architecture/census-discovery.md#L18150) · [Machine-readable verdicts](compliance-ledger.json)
+The last requirement-by-requirement audit verified 117 of 188 requirements. The remaining 71 account for 37.8% of the architecture. Of these, 69 have implementation and two await commercial scope. The ledger assigns 34 primarily to owner decisions, 25 to runtime evidence, six to rollout, four to observation windows and two to external configuration or provider checks. Some requirements have additional dependencies. Each row below links to its full acceptance record. [Audit baseline](../architecture/census-discovery.md#L18150) · [Machine-readable verdicts](compliance-ledger.json)
 
 ## Current checkpoint
 
@@ -12,11 +12,13 @@ Stage 2 has started. A public food badge reported two places when its list conta
 
 ### December 2 evidence
 
-An invited traveler on the local API saw one synthetic venue in the mixed feed, category list and badge count. After moderation withheld it, the feed and list omitted the venue and the badge fell from one to zero. A Miami food request returned 50 real places. Regression checks also cover a dismissed map item, a withheld map alias and a failed block lookup. The registered server Discovery suites passed all 3,054 checks.
+An invited traveler on the local API saw one synthetic venue in the mixed feed, category list and badge count. After moderation withheld it, the feed and list omitted the venue and the badge fell from one to zero. A Miami food request returned 50 real places. Regression checks also cover a dismissed map item, a withheld map alias and a failed block lookup. The registered server Discovery suites passed all 3,057 checks after the cache correction below.
 
-On an isolated database copy, an invited traveler received 20 of 50 Miami places on a cold request. All 20 impression records carried the six diversity axes. The largest applied penalty was 0.90. The cold-start stage used two supplied interests. DV-54 and DV-55 still require signed-in observations from the specified production release.
+On an isolated database copy, an invited traveler received 20 of 50 Miami places on a cold request. All 20 impression records carried the six diversity axes. The first run recorded a maximum penalty of 0.90. A repeat matched all 20 returned recommendation identifiers to 20 stored impressions and recorded a maximum of 1.05. Cold start used two supplied interests. With both features switched off on the copy, 20 of 20 impressions still matched, with neither feature recorded. DV-54 and DV-55 still require signed-in observations from the specified production release.
 
-The November 9 production catalog verifies the previously outstanding flags for trip projections (A10), shared layover snapshots (A13), Trail health ordering (DC-05) and pending-upload cleanup (DV-77). The applied migration register also confirms the Trail suggestion schema (DC-20). Outstanding evidence includes a production projection request, agreed snapshot values across consumers, a week of Trail rotation, a bounded scheduler run, and Trail retention decisions and mutation evidence. The catalog records configuration and schema. The traveler, scheduler and retention checks have their own acceptance criteria. [Production catalog](../../artifacts/api-server/src/lib/capability/snapshots/20261109-post-4022-production-schema.json) · [Applied migrations](../../artifacts/api-server/src/lib/capability/production-applied-migrations.json) · [Per-row closure criteria](../verification/discovery-remaining-20261016.md)
+The November 9 production catalog verifies the previously outstanding flags for trip projections (A10 and A11), shared layover snapshots (A13), Trail health ordering (DC-05) and pending-upload cleanup (DV-77). The applied migration register also confirms the Trail suggestion schema (DC-20). Outstanding evidence includes a production projection request, agreed snapshot values across consumers, a week of Trail rotation, a bounded scheduler run, and Trail retention decisions and mutation evidence. The catalog records configuration and schema. The traveler, scheduler and retention checks have their own acceptance criteria. The primary blockers also incorporate the census's later classification of signed-in traveler checks, unavailable Sensing inputs, external routing and verification, and owner-held commercial or stop-control decisions. [Cross-requirement blocker review](../architecture/census-discovery.md#L17779) [Production catalog](../../artifacts/api-server/src/lib/capability/snapshots/20261109-post-4022-production-schema.json) · [Applied migrations](../../artifacts/api-server/src/lib/capability/production-applied-migrations.json) · [Per-row closure criteria](../verification/discovery-remaining-20261016.md)
+
+City-only browsing exposed a separate cache defect. The same canonical venue measured 1.1 km on the initial search and lost its distance on subsequent pages assembled from memory, fresh database cache or stale database cache. All three paths now use the saved destination center, with explicitly supplied traveler coordinates taking precedence. On the isolated PostgreSQL copy, 37 checks also passed across protected-location filtering, Trail constraints, attachment integrity, member visibility and health snapshot provenance.
 
 ## How to record a correction
 
@@ -37,17 +39,17 @@ The hosted beta moderation database is the first dependency for browsing. Engine
 
 | Requirement | Area | Primary gate | Action and acceptance evidence |
 | --- | --- | --- | --- |
-| [B04](../architecture/census-discovery.md#L13431) | Protected places | Release | Exercise search, suggestions and input assistance for a protected place. Verify suppression or location coarsening before cards or coordinates reach a client. |
-| [A25](../architecture/census-discovery.md#L15266) | Map recommendations | Release | Compare an eligible map pin and a suppressed candidate with the Discovery response for the same viewer and destination. |
-| [DC-22](../architecture/census-discovery.md#L14718) | Recommendation responses | Release | Follow a real recommendation through the next cursor. Verify stable identities, reasons and model provenance, alongside an empty last page. |
-| [A03](../architecture/census-discovery.md#L15265) | Place explanations | Release | Inspect served cards for the five candidate fields. Trace the why-now explanation, freshness and confidence to the facts that fired. |
-| [A07](../architecture/census-discovery.md#L15862) | Safety before promotion | Release | Test an active warning and a failed safety read. Verify that the same place cannot receive an opportunity promotion that conflicts with its safety state. |
+| [B04](../architecture/census-discovery.md#L13431) | Protected places | Runtime | Exercise search, suggestions and input assistance for a protected place. Verify suppression or location coarsening before cards or coordinates reach a client. |
+| [A25](../architecture/census-discovery.md#L15266) | Map recommendations | Runtime | Compare an eligible map pin and a suppressed candidate with the Discovery response for the same viewer and destination. |
+| [DC-22](../architecture/census-discovery.md#L14718) | Recommendation responses | Runtime | Follow a real recommendation through the next cursor. Verify stable identities, reasons and model provenance, alongside an empty last page. |
+| [A03](../architecture/census-discovery.md#L15265) | Place explanations | Runtime | Inspect served cards for the five candidate fields. Trace the why-now explanation, freshness and confidence to the facts that fired. |
+| [A07](../architecture/census-discovery.md#L15862) | Safety before promotion | Runtime | Test an active warning and a failed safety read. Verify that the same place cannot receive an opportunity promotion that conflicts with its safety state. |
 | [A10](../architecture/census-discovery.md#L14009) | Trip projections | Runtime | Search for trip plan items and the next trip through the domain projection. Revoke access and repeat with the same viewer. |
-| [A11](../architecture/census-discovery.md#L17263) | Available travel time | Release | Use a trip with a defined free-time window. Verify the signed-in search consumes the window supplied by Trips. |
+| [A11](../architecture/census-discovery.md#L17263) | Available travel time | Runtime | Use a trip with a defined free-time window. Verify the signed-in search consumes the window supplied by Trips. |
 | [A13](../architecture/census-discovery.md#L14007) | Layover snapshot | Runtime | Compare Trips, Map, Compass and Discovery for one layover session. Record the snapshot identifier, timing and eligibility on each. |
-| [A14](../architecture/census-discovery.md#L14008) | Layover activities | Release | Try feasible, too-long and unknown-duration activities against the same certified layover budget. Verify that only certified candidates are offered. |
-| [A21](../architecture/census-discovery.md#L17756) | Save from a Discovery card | Release | Save through the Telegraph command from the shipped client. Check the resulting saved record and retry behavior. |
-| [B03](../architecture/census-discovery.md#L17264) | Buddy discovery eligibility | Release | Exercise an eligible host and hosts lacking availability, current verification or payout readiness. Verify eligibility in search with the existing sandbox launch controls. |
+| [A14](../architecture/census-discovery.md#L14008) | Layover activities | External | Try feasible, too-long and unknown-duration activities against the same certified layover budget. Verify that only certified candidates are offered. |
+| [A21](../architecture/census-discovery.md#L17756) | Save from a Discovery card | Runtime | Save through the Telegraph command from the shipped client. Check the resulting saved record and retry behavior. |
+| [B03](../architecture/census-discovery.md#L17264) | Buddy discovery eligibility | External | Exercise an eligible host and hosts lacking availability, current verification or payout readiness. Verify eligibility in search with the existing sandbox launch controls. |
 | [DV-77](../architecture/census-discovery.md#L14012) | Media ingest cleanup | Runtime | Rehearse an abandoned multipart upload and one still uploading. Verify the sweeper removes only expired originals and preserves active work. |
 
 ## 3. Verify ranking and its controls (22 requirements)
@@ -56,14 +58,14 @@ Start with an eligible signed-in beta viewer and an approved test cohort. Where 
 
 | Requirement | Area | Primary gate | Action and acceptance evidence |
 | --- | --- | --- | --- |
-| [A01](../architecture/census-discovery.md#L17543) | Live ranking inputs | Release | Compare a candidate with and without a qualifying live condition and capture the served ordering and its evidence. |
-| [A05](../architecture/census-discovery.md#L14557) | Intent modes | Release | Serve the same destination in two supported modes on both cache paths. Confirm the selected intent reaches the ranking computation. |
-| [A18](../architecture/census-discovery.md#L15444) | Explicit traveler intent | Release | Compare a stated current intent with a conflicting generic preference. Check the stored intent feature on the items actually served. |
-| [DV-03](../architecture/census-discovery.md#L14556) | Personalized cache hits | Release | Compare cache hits for two viewers with different eligible preferences. Confirm the shared candidate cache still runs personalized ranking. |
-| [DV-09](../architecture/census-discovery.md#L15578) | Surface-specific ranking | Release | Capture the objective and an actual serve for Discovery, Pulse, Trails, trip planning and Trending. |
+| [A01](../architecture/census-discovery.md#L17543) | Live ranking inputs | Runtime | Compare a candidate with and without a qualifying live condition and capture the served ordering and its evidence. |
+| [A05](../architecture/census-discovery.md#L14557) | Intent modes | Runtime | Serve the same destination in two supported modes on both cache paths. Confirm the selected intent reaches the ranking computation. |
+| [A18](../architecture/census-discovery.md#L15444) | Explicit traveler intent | Runtime | Compare a stated current intent with a conflicting generic preference. Check the stored intent feature on the items actually served. |
+| [DV-03](../architecture/census-discovery.md#L14556) | Personalized cache hits | Runtime | Compare cache hits for two viewers with different eligible preferences. Confirm the shared candidate cache still runs personalized ranking. |
+| [DV-09](../architecture/census-discovery.md#L15578) | Surface-specific ranking | Runtime | Capture the objective and an actual serve for Discovery, Pulse, Trails, trip planning and Trending. |
 | [DV-12](../architecture/census-discovery.md#L15445) | Manipulation resistance | Owner | Resolve the data-use decision, then compare a coordinated save pattern with independent saves and verify the integrity stage handles them as specified. |
 | [DV-41](../architecture/census-discovery.md#L18062) | Dwell measurement | Owner | Settle the notice, consent and retention choices. Test active, passive-foreground, background and idle states against the approved rule. |
-| [DV-49](../architecture/census-discovery.md#L14419) | Graph-based retrieval | Release | Verify a candidate produced by the approved graph path reaches a real response and that an unsupported relationship contributes nothing. |
+| [DV-49](../architecture/census-discovery.md#L14419) | Graph-based retrieval | Runtime | Verify a candidate produced by the approved graph path reaches a real response and that an unsupported relationship contributes nothing. |
 | [DV-51](../architecture/census-discovery.md#L18060) | Graph decay | Release | Rebuild after the supporting behavior ages out. Verify the expired relationship ceases to supply candidates and telemetry alone cannot recreate it. |
 | [DV-52](../architecture/census-discovery.md#L17954) | Ranking debug records | Owner | Set the retention period and access rules. Rehearse the purge against expired and still-current samples, then record scheduler evidence. |
 | [DV-54](../architecture/census-discovery.md#L18133) | Ranking diversity | Runtime | Capture a signed-in serve with the six diversity dimensions and the resulting ordering. Inspect repeated recommendations as well as content variety. |
@@ -71,13 +73,13 @@ Start with an eligible signed-in beta viewer and an approved test cohort. Where 
 | [DV-70](../architecture/census-discovery.md#L17751) | Schema drift | Owner | Resolve the post-media client-update grant decision, reconcile the expected schema and verify that a fresh drift report explains every difference. |
 | [DV-72](../architecture/census-discovery.md#L15704) | Rebuildable projections | Owner | Rebuild the approved derived tables from source and compare their contents. Record the owner's decision for each proposed personal projection. |
 | [DV-78](../architecture/census-discovery.md#L17955) | Behavioral events | Owner | The November reconciliation identifies the Trail-open emitter in the client. Test its focus and owner boundaries. Obtain the outstanding collection decision before enabling it. |
-| [DC-01](../architecture/census-discovery.md#L15861) | Discovery output kinds | Release | Request the ten specified kinds through their normal clients. Match returned items to the impression and per-request records. |
+| [DC-01](../architecture/census-discovery.md#L15861) | Discovery output kinds | Runtime | Request the ten specified kinds through their normal clients. Match returned items to the impression and per-request records. |
 | [DC-11](../architecture/census-discovery.md#L18134) | Ranking pipeline | Owner | Resolve the outstanding engagement-data decision. Capture one signed-in serve that demonstrates the required stages in the prescribed order. |
 | [DC-12](../architecture/census-discovery.md#L15709) | Candidate sources | Owner | Determine the approved sources and exercise each on its normal route. Verify materialized and route-read candidates carry the same eligibility and distance semantics. |
 | [DC-14](../architecture/census-discovery.md#L14559) | Shadow comparison | Release | Rehearse a shadow serve. Verify the user-facing result and compare the stored alternative, overlap and utility for that same request. |
 | [DC-17](../architecture/census-discovery.md#L15860) | Feature provenance | Release | Trace a served feature to its input window, feature version, model version and computation time in the originating store. |
-| [DV-82](../architecture/census-discovery.md#L16255) | Rollout stop conditions | Release | Exercise each stop condition in rehearsal. Verify that every affected reader returns to its safe setting, including the cache path. |
-| [DC-32](../architecture/census-discovery.md#L16256) | Threshold enforcement | Release | Test the documented thresholds on both sides of their boundaries and record exactly which serving paths halt. |
+| [DV-82](../architecture/census-discovery.md#L16255) | Rollout stop conditions | Owner | Exercise each stop condition in rehearsal. Verify that every affected reader returns to its safe setting, including the cache path. |
+| [DC-32](../architecture/census-discovery.md#L16256) | Threshold enforcement | Owner | Test the documented thresholds on both sides of their boundaries and record exactly which serving paths halt. |
 
 ## 4. Verify Trails, trends and administration (16 requirements)
 
@@ -85,21 +87,21 @@ Use eligible test content and the same identifiers across the API, scheduler and
 
 | Requirement | Area | Primary gate | Action and acceptance evidence |
 | --- | --- | --- | --- |
-| [DV-21](../architecture/census-discovery.md#L14867) | Trail modules | Release | Open a Trail with eligible content for all five modules and compare the returned order with each module’s objective and time horizon. |
-| [DV-22](../architecture/census-discovery.md#L14868) | New Trail content | Release | Cycle through enough requests to cover the backlog. Match reserved-slot rotation to the exposure rows for new content. |
-| [DV-24](../architecture/census-discovery.md#L14871) | Trail relationships | Release | Create or approve the supported relationship kinds, navigate them from the client and verify access from both ends. |
-| [DC-04](../architecture/census-discovery.md#L14869) | Trail lifecycle | Release | Exercise the allowed Trail and member transitions. Confirm the persisted state and reject an invalid transition. |
+| [DV-21](../architecture/census-discovery.md#L14867) | Trail modules | Runtime | Open a Trail with eligible content for all five modules and compare the returned order with each module’s objective and time horizon. |
+| [DV-22](../architecture/census-discovery.md#L14868) | New Trail content | Runtime | Cycle through enough requests to cover the backlog. Match reserved-slot rotation to the exposure rows for new content. |
+| [DV-24](../architecture/census-discovery.md#L14871) | Trail relationships | Runtime | Create or approve the supported relationship kinds, navigate them from the client and verify access from both ends. |
+| [DC-04](../architecture/census-discovery.md#L14869) | Trail lifecycle | Runtime | Exercise the allowed Trail and member transitions. Confirm the persisted state and reject an invalid transition. |
 | [DC-05](../architecture/census-discovery.md#L14870) | Trail health | Observation | Verify one week of exposure rotation. Recompute all nine metrics for a controlled Trail. Verify the health snapshot affects module ordering when enabled. |
 | [DC-20](../architecture/census-discovery.md#L14873) | Trail authorization | Owner | Record the retention decision for decided suggestions and audit records. Exercise all nine Trail actions with the owner, an allowed contributor and an unrelated viewer. Inspect persisted effects. |
-| [DV-28](../architecture/census-discovery.md#L17948) | Trend lifecycle | Release | Rebuild trend cells for places Discovery actually served and observe a lifecycle transition tied to their canonical identifiers. |
-| [DV-29](../architecture/census-discovery.md#L17949) | Geographic momentum | Release | Verify a stored area-momentum cell against the location and time window that produced it. |
+| [DV-28](../architecture/census-discovery.md#L17948) | Trend lifecycle | Owner | Rebuild trend cells for places Discovery actually served and observe a lifecycle transition tied to their canonical identifiers. |
+| [DV-29](../architecture/census-discovery.md#L17949) | Geographic momentum | Owner | Verify a stored area-momentum cell against the location and time window that produced it. |
 | [DV-30](../architecture/census-discovery.md#L14146) | Exposure normalization | Release | Give two items different exposure volumes. Verify impressions affect the denominator and outcomes affect activity exactly once. |
 | [DV-31](../architecture/census-discovery.md#L15577) | Rediscovery | Release | Age a trend, trigger the governed retest and verify whether it reappears in a served page. |
-| [DV-33](../architecture/census-discovery.md#L17950) | Trend explanations | Release | Trace the driver in a user-visible trend explanation back to a recorded signal for that place. |
+| [DV-33](../architecture/census-discovery.md#L17950) | Trend explanations | Owner | Trace the driver in a user-visible trend explanation back to a recorded signal for that place. |
 | [DV-34](../architecture/census-discovery.md#L16068) | Independent convergence | Owner | Resolve the authorized signals. Test independent travelers and subsequent eligible posts against a correlated comparison group. |
-| [DC-06](../architecture/census-discovery.md#L17951) | Trend baselines | Release | Rebuild a cell with eligible exposure, location and Trail peers. Verify the computed peer factor and identify unavailable creator inputs. |
+| [DC-06](../architecture/census-discovery.md#L17951) | Trend baselines | Owner | Rebuild a cell with eligible exposure, location and Trail peers. Verify the computed peer factor and identify unavailable creator inputs. |
 | [DC-07](../architecture/census-discovery.md#L14154) | Trend storage | Owner | Record the policy decision, run the scheduled rebuild and verify its durable windows, snapshots, lifecycle and explanation records. |
-| [DC-21](../architecture/census-discovery.md#L17952) | Trending API | Release | Exercise the area endpoint above and below its privacy threshold. Confirm results and explanations match the stored cells. |
+| [DC-21](../architecture/census-discovery.md#L17952) | Trending API | Owner | Exercise the area endpoint above and below its privacy threshold. Confirm results and explanations match the stored cells. |
 | [DV-74](../architecture/census-discovery.md#L15579) | Admin audit | Release | Exercise the six authorized administrative actions and reconcile each to an audit row. Verify a suppressed item disappears from serving. |
 
 ## 5. Observe the rollout before retiring the old ranking path (3 requirements)
@@ -124,13 +126,13 @@ The two unbuilt requirements are here. Business choices can be made while organi
 | [DV-56](../architecture/census-discovery.md#L16752) | Creator value attribution | Owner | Agree eligible actions and beneficiaries. Rehearse a completed booking and show which contributor receives credit. |
 | [DV-57](../architecture/census-discovery.md#L16753) | Record earnings | Owner | Resolve the ledger and erasure policy, then demonstrate balanced double entry for a synthetic earning with settlement disabled. |
 | [DV-58](../architecture/census-discovery.md#L16754) | Versioned earning rules | Owner | Approve and publish the applicable share schedule. Recompute a historical earning with its original rule version. |
-| [DV-59](../architecture/census-discovery.md#L16755) | Fraud holds | Release | Rehearse a hold, a refused booking and a release. Reconcile the actor, reason and timestamps on both audit events. |
-| [DV-60](../architecture/census-discovery.md#L16756) | Historical recomputation | Release | Rebuild a past earning from recorded inputs under the applicable rule and compare it with both ledger entries. |
+| [DV-59](../architecture/census-discovery.md#L16755) | Fraud holds | Owner | Rehearse a hold, a refused booking and a release. Reconcile the actor, reason and timestamps on both audit events. |
+| [DV-60](../architecture/census-discovery.md#L16756) | Historical recomputation | Owner | Rebuild a past earning from recorded inputs under the applicable rule and compare it with both ledger entries. |
 | [DV-63](../architecture/census-discovery.md#L18064) | Auditable attribution and erasure | Owner | Resolve retention, erasure and the applicable fiscal anchor. Exercise the approved branch and demonstrate the retained audit evidence. |
-| [DV-64](../architecture/census-discovery.md#L16758) | Creator share | Release | Reconcile the canonical share view in both directions to a qualifying earning on the authoritative ledger. |
-| [DV-65](../architecture/census-discovery.md#L16759) | Reconstructable earnings | Release | Reconstruct all postings for one earning after the approved erasure path and verify both sides still reconcile. |
-| [DV-66](../architecture/census-discovery.md#L16760) | Immutable balances | Release | Demonstrate that permitted corrections cannot mutate an amount. Derive the balance again from ledger entries. |
-| [DV-67](../architecture/census-discovery.md#L18063) | Booking attribution linkage | Release | Agree the ingestion and credit-window contract. Carry the served recommendation through the buddy card, booking, storage and attribution; verify replay cannot duplicate credit. |
-| [DV-68](../architecture/census-discovery.md#L16762) | Reversals | Release | Refund the same sandbox earning twice. Verify one exact negation on each ledger and reconcile the resulting balance. |
-| [DV-69](../architecture/census-discovery.md#L16763) | Payout provider | Release | Decide the permitted provider scope. Verify disabled mode makes no payout and exercise the selected adapter in its sandbox if approved. |
+| [DV-64](../architecture/census-discovery.md#L16758) | Creator share | Owner | Reconcile the canonical share view in both directions to a qualifying earning on the authoritative ledger. |
+| [DV-65](../architecture/census-discovery.md#L16759) | Reconstructable earnings | Owner | Reconstruct all postings for one earning after the approved erasure path and verify both sides still reconcile. |
+| [DV-66](../architecture/census-discovery.md#L16760) | Immutable balances | Owner | Demonstrate that permitted corrections cannot mutate an amount. Derive the balance again from ledger entries. |
+| [DV-67](../architecture/census-discovery.md#L18063) | Booking attribution linkage | Owner | Agree the ingestion and credit-window contract. Carry the served recommendation through the buddy card, booking, storage and attribution; verify replay cannot duplicate credit. |
+| [DV-68](../architecture/census-discovery.md#L16762) | Reversals | Owner | Refund the same sandbox earning twice. Verify one exact negation on each ledger and reconcile the resulting balance. |
+| [DV-69](../architecture/census-discovery.md#L16763) | Payout provider | Owner | Decide the permitted provider scope. Verify disabled mode makes no payout and exercise the selected adapter in its sandbox if approved. |
 | [DC-23](../architecture/census-discovery.md#L18061) | Creator API | Owner | Decide thresholds and disclosure. Exercise the four creator reads and confirm the client displays the server's versioned answers. |
