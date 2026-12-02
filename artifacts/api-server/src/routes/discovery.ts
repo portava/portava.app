@@ -2477,23 +2477,23 @@ router.get("/discovery/counts", async (req, res) => {
         const hit = cache.get(k);
         // L1 contains only OSM rows. Read current database rows on both paths.
         const warm = hit && isFresh(hit) && (!hit.center || sameDestinationPoint(coords, hit.center)) ? hit : null;
-        const [osmPlaces, dbPlaces] = await Promise.all([
+        const [osmPlaces, directory] = await Promise.all([
           warm ? Promise.resolve(warm.places) : queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
-          // /discovery/counts resolves no caller, so there is no block
-          // relationship to apply. A count can therefore include a row a
-          // signed-in viewer would not be shown; this route returns totals,
-          // never place content.
-          queryDbPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
+          // This public endpoint applies the anonymous directory rules.
+          loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
         ]);
-        // D11: `null` is "discovery_places could not be read", not "no rows". A
-        // count taken over the OSM half alone is not a smaller number, it is a
-        // DIFFERENT number — and a category badge reading 12 when the real
-        // answer is unknown is exactly the corrupt accounting the ruling names.
-        // Rejecting routes it into the failed-category set below.
-        if (dbPlaces === null) throw new Error(`discovery_places unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
+        if (directory.failedSources.length || overpassReadFailed(osmPlaces)) {
+          throw new Error(`Discovery sources unavailable for ${cat}`);
+        }
         const enriched = !warm && osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
         if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now(), center: coords });
-        return { cat, total: mergeAndDedup(enriched, dbPlaces).length };
+        const candidates = mergeAndDedup(enriched, directory.places);
+        const governed = await governDiscoveryPlaces(getServiceClient(), candidates, place => place.id);
+        // Unreadable moderation means an unknown total, including on a warm cache.
+        if (!governed.readable) {
+          throw new Error(`Place moderation unavailable for ${cat}`);
+        }
+        return { cat, total: governed.rows.length };
       }),
     );
 
@@ -2533,7 +2533,7 @@ router.get("/discovery/counts", async (req, res) => {
       return;
     }
 
-    res.set("Cache-Control", "public, max-age=300"); // 5-minute browser/CDN cache
+    res.set("Cache-Control", "public, no-cache"); // A published moderation change must be rechecked before reuse.
     res.json({ counts, destination, cached: true });
   } catch (err) {
     req.log.error({ err }, "discovery/counts failed");

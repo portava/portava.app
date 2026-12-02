@@ -446,9 +446,9 @@ describe("GET /discovery/counts", () => {
   });
 
   it("does NOT hand a failure a five-minute cache header", async () => {
-    // The success path sets `Cache-Control: public, max-age=300`. Leaving it on
-    // the refusal would pin the masquerade in every CDN between here and the
-    // user for five minutes — a failure cached is a failure multiplied.
+    // The success path marks a revalidated public total. An explicitly cacheable response on
+    // the refusal would allow intermediaries to store a failed measurement for the
+    // user. A failure carries no public cache directive.
     setClient({ errorTables: ["discovery_places"] });
     const failed = await get("/api/discovery/counts?destination=Miami&lat=25.77&lng=-80.19");
     assert.ok(failed.body.refusal, "precondition: this request must have refused");
@@ -463,7 +463,7 @@ describe("GET /discovery/counts", () => {
     _setTestDbPlacesOverride(async () => []);
     const ok = await get("/api/discovery/counts?destination=Miami&lat=25.77&lng=-80.19");
     assert.equal(ok.body.refusal, undefined);
-    assert.equal(ok.headers["cache-control"], "public, max-age=300");
+    assert.equal(ok.headers["cache-control"], "public, no-cache");
   });
 
   it("a genuinely empty city carries counts and NO refusal — the control", async () => {

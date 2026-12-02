@@ -297,7 +297,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       assert.equal(feed.refusal, undefined);
       const { body: counts, cacheControl } = await getRaw(`/discovery/counts?destination=Braga${name.length}&lat=41.55&lng=-8.42&radiusKm=10`);
       assert.equal(counts.refusal, undefined, JSON.stringify(counts));
-      assert.equal(cacheControl, "public, max-age=300");
+      assert.equal(cacheControl, "public, no-cache");
     });
   }
 });
@@ -429,5 +429,33 @@ describe("staging's OpenStreetMap place provider", () => {
     assert.deepEqual(unavailable.places, []);
     assert.equal(unavailable.refusal?.coverage, "partial");
     assert.ok(unavailable.refusal.failedSources.includes("overpass"));
+  });
+});
+
+describe("public Discovery category badges", () => {
+  const counts = "/discovery/counts?destination=Miami&lat=25.77&lng=-80.19&radiusKm=10";
+
+  it("matches public food cards across canonical additions and later moderation of a cached map place", async () => {
+    const state = world();
+    const id = "81111111-1111-4111-8111-000000000001";
+    const canonical = { id, name: "Registry Bistro", primary_category: "food", city: "Miami", status: "active",
+      moderation_status: "visible", merged_into_place_id: null, latitude: 25.77, longitude: -80.19 };
+    state.tables.places = [canonical];
+    use(state);
+    const initial = await get(COLD);
+    assert.ok(initial.places.some((p: { name: string }) => p.name === canonical.name));
+    assert.equal((await get(counts)).counts.food, initial.total);
+    canonical.moderation_status = "withheld";
+    state.tables.external_place_references = [{ provider: "osm", provider_place_id: "node/71", place_id: id }];
+    const afterHold = await get(COLD);
+    assert.equal(afterHold.total, initial.total - 2);
+    assert.equal((await get(counts)).counts.food, afterHold.total);
+  });
+
+  it("omits the food badge when its map aliases cannot be checked", async () => {
+    use(world({ errorTables: ["external_place_references"] }));
+    const body = await get(counts);
+    assert.equal(body.counts.food, undefined);
+    assert.ok(body.refusal.failedSources.includes("food"));
   });
 });
