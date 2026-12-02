@@ -42,7 +42,7 @@ async function call(method: string, path: string, as: string, body?: unknown): P
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
-function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> = {}) {
+function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> = {}, readFailure?: Record<string, { code: string; message: string }>) {
   const answer = (name: string) => () => ({ data: outcomes[name] ?? { outcome: "moved" }, error: null });
   return makeRulesDb({
     profiles: [{ id: ADMIN, role: "admin", account_status: "active" }, { id: USER, role: "user", account_status: "active" }],
@@ -52,6 +52,7 @@ function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> 
     rank_events: Array.from({ length: 8 }, (_, i) => ({ id: `r${i}`, surface: "discovery", item_id: `db/${PL}`, outcome: "save", served_at: new Date(Date.now() - 3_600_000 - i).toISOString(), outcome_at: new Date().toISOString() })),
     ...extra,
   }, {
+    readFailure,
     rpc: {
       trail_admin_move_lifecycle: answer("trail_admin_move_lifecycle"),
       trail_admin_merge: answer("trail_admin_merge"),
@@ -62,7 +63,6 @@ function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> 
   });
 }
 const rpcCalls = (db: ReturnType<typeof world>) => db.writes.filter((w) => w.op === "rpc");
-
 describe("DV-74 — the gate: requireAdmin, and nothing is called for anyone else", () => {
   it("a signed-in non-admin is 403 on every action, and no function is called", async () => {
     const db = world();
@@ -186,6 +186,24 @@ describe("§86.14 — a resolved rpc error is a failed admin action, never a suc
       const r = await call("POST", path, ADMIN, body);
       assert.equal(r.status, 503, `${path}: ${JSON.stringify(r.body)}`);
       assert.equal(r.body.replayed, undefined, "nothing is reported as done");
+    }
+  });
+});
+
+describe("Trail moderation review history", () => {
+  it("distinguishes an empty review history from an unavailable relation", async () => {
+    const path = `/admin/discovery/trend-integrity/trails/${T}`;
+    _setTestClient(world({}, { trend_integrity_reviews: [] }) as any, true);
+    const empty = await call("GET", path, ADMIN);
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.reviews, []);
+
+    for (const code of ["42P01", "PGRST205"]) {
+      const failure = { trend_integrity_reviews: { code, message: "Missing review relation" } };
+      _setTestClient(world({}, {}, failure) as any, true);
+      const unavailable = await call("GET", path, ADMIN);
+      assert.equal(unavailable.status, 503, code);
+      assert.equal(unavailable.body.reviews, undefined);
     }
   });
 });

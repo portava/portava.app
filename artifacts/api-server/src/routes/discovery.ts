@@ -1992,52 +1992,7 @@ router.get("/discovery", async (req, res) => {
     } else { void logDiscoveryServe(getServiceClient(), { userId: "", servePoint: cacheLevel === "L1" ? DiscoveryServePoint.CACHE_A_L1 : cacheLevel === "L2_fresh" ? DiscoveryServePoint.CACHE_A_L2_FRESH : DiscoveryServePoint.CACHE_A_L2_STALE, items: slice, ...serveClockOf(exposure), context: { destination: destination!, category, cacheLevel, engineMode: engineMode.mode, modeReason: engineMode.reason } }); }  // §48 — an ANONYMOUS cache-A serve: no user-keyed row, one per-request row (lib/discoveryServeLog.ts foot)
   }
 
-  // ── L1: in-process memory (fastest — zero network) ─────────────────────────
-  if (cached && isFresh(cached) && (!clientCoords || !cached.center || sameDestinationPoint(clientCoords, cached.center))) {
-    await serveCachedPlaces(cached.places, "L1", cached.cachedAt, cached.center);
-    return;
-  }
-
-  // ── L2: Postgres (survives restarts; stale-while-revalidate) ───────────────
-  //
-  // Fresh L2 entry → serve immediately (only DB places query, not Overpass).
-  // Stale L2 entry → respond immediately with last-known data while a background
-  //   goroutine re-fetches from Nominatim + Overpass and updates both caches.
-  //   This eliminates cold-start blocking after a deploy or autoscale event.
-  const dbCacheEntry = await readPlacesFromDb(key);
-  const storedLat = dbCacheEntry?.entry.geocodeLat;
-  const storedLng = dbCacheEntry?.entry.geocodeLng;
-  const storedCenter = storedLat != null && storedLng != null ? { lat: storedLat, lng: storedLng } : undefined;
-  if (dbCacheEntry && (!clientCoords || (storedCenter && sameDestinationPoint(clientCoords, storedCenter)))) {
-    // Populate L1 so the next in-process request skips the DB round-trip.
-    if (storedCenter) setCacheA(key, { places: dbCacheEntry.entry.places as DiscoveryPlace[], cachedAt: dbCacheEntry.entry.cachedAt, center: storedCenter });
-
-    if (!dbCacheEntry.isStale) {
-      await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_fresh", dbCacheEntry.entry.cachedAt, storedCenter);
-      return;
-    }
-
-    // Stale: kick off background OSM revalidation, then serve stale data.
-    // The background job does NOT block the response — only queryDbPlaces does.
-    void (async () => {
-      try {
-        // Refresh the same destination area the cached OSM query actually covered.
-        const freshCoords = clientCoords ?? storedCenter ?? await geocodeCached(destination!);
-        if (!freshCoords) return;
-        const freshOsm = await queryOverpassDeduped(freshCoords.lat, freshCoords.lng, radiusM, category);
-        const enriched  = freshOsm.length > 0 ? await enrichOsmSavedCounts(freshOsm) : freshOsm;
-        if (enriched.length > 0) {
-          setCacheA(key, { places: enriched, cachedAt: Date.now(), center: freshCoords });
-          void writePlacesToDb(key, destination!, category, radiusKm, enriched, freshCoords);
-        }
-      } catch { /* non-fatal background revalidation */ }
-    })();
-
-    await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_stale", dbCacheEntry.entry.cachedAt, storedCenter);
-    return;
-  }
-
-  // ── Cache miss: full pipeline (Nominatim → Overpass → DB) ──────────────────
+  // Resolve the destination once for the cache checks and the provider query.
   try {
     const geocodeT0 = Date.now();
     const coords = clientCoords ?? await geocodeCached(destination);
@@ -2048,6 +2003,51 @@ router.get("/discovery", async (req, res) => {
       return;
     }
 
+    // Two cities can share a name. Reuse map rows only for the resolved search center.
+    if (cached && isFresh(cached) && (!cached.center || sameDestinationPoint(coords, cached.center))) {
+      await serveCachedPlaces(cached.places, "L1", cached.cachedAt, cached.center);
+      return;
+    }
+
+    // ── L2: Postgres (survives restarts; stale-while-revalidate) ───────────────
+    //
+    // Fresh L2 entry → serve immediately (only DB places query, not Overpass).
+    // Stale L2 entry → respond with last-known data from this center while a
+    //   background request refreshes the map candidates in both caches.
+    //   This eliminates cold-start blocking after a deploy or autoscale event.
+    const dbCacheEntry = await readPlacesFromDb(key);
+    const storedLat = dbCacheEntry?.entry.geocodeLat;
+    const storedLng = dbCacheEntry?.entry.geocodeLng;
+    const storedCenter = storedLat != null && storedLng != null ? { lat: storedLat, lng: storedLng } : undefined;
+    if (dbCacheEntry && storedCenter && sameDestinationPoint(coords, storedCenter)) {
+      // Populate L1 so the next in-process request skips the DB round-trip.
+      setCacheA(key, { places: dbCacheEntry.entry.places as DiscoveryPlace[], cachedAt: dbCacheEntry.entry.cachedAt, center: storedCenter });
+
+      if (!dbCacheEntry.isStale) {
+        await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_fresh", dbCacheEntry.entry.cachedAt, storedCenter);
+        return;
+      }
+
+      // Stale: kick off background OSM revalidation, then serve stale data.
+      // The background job does NOT block the response — only queryDbPlaces does.
+      void (async () => {
+        try {
+          // Refresh the same destination area the cached OSM query actually covered.
+          const freshOsm = await queryOverpassDeduped(coords.lat, coords.lng, radiusM, category);
+
+          const enriched  = freshOsm.length > 0 ? await enrichOsmSavedCounts(freshOsm) : freshOsm;
+          if (enriched.length > 0) {
+            setCacheA(key, { places: enriched, cachedAt: Date.now(), center: coords });
+            void writePlacesToDb(key, destination!, category, radiusKm, enriched, coords);
+          }
+        } catch { /* non-fatal background revalidation */ }
+      })();
+
+      await serveCachedPlaces(dbCacheEntry.entry.places as DiscoveryPlace[], "L2_stale", dbCacheEntry.entry.cachedAt, storedCenter);
+      return;
+    }
+
+    // ── Cache miss: full pipeline (geocode → Overpass → DB) ──────────────────
     // Query OSM and DB in parallel for speed.
     // DB distance computation uses userCoords when available so that nearest
     // sort measures from the user's actual position. OSM always queries from

@@ -32,6 +32,10 @@ For A05 and A18, a local invited traveler with a saved restaurant interest selec
 
 For A11, All results previously put an event that conflicted with a trip ahead of one that fit its free time. Paging through Events could also skip a fitting event and repeat a conflicting one. All now orders its event group by trip fit, and Events ranks the same candidate pool across pages. The local API returned all 11 events in the same order with either page size. After the traveler left the trip, search withheld its windows and commitment identifiers. The production search required for acceptance remains outstanding.
 
+For DV-74, Trail moderation previously returned an empty review history when the review table was missing. In a local database rehearsal, an administrator recorded a suppression and retried it, creating one audit row. Taking the review table offline returned HTTP 503. Restoring it returned the original review. An ordinary signed-in traveler received HTTP 403. The release criterion still requires evidence for all six administrative actions.
+
+For city-name searches, a cached result from a different city of the same name could appear when the traveler supplied no coordinates. Discovery now resolves the city before reusing the memory or database cache. The regression checks cover fresh and stale entries, entries without stored coordinates, and an unavailable geocoder.
+
 ## How to record a correction
 
 For each row, keep the commit, environment, test or report, observed result and outstanding acceptance conditions together. Change the official verdict only after the linked criterion passes on its required environment. Recalculate the percentage from verified rows divided by 188. Local rehearsal, beta acceptance and production observation each answer a different question.

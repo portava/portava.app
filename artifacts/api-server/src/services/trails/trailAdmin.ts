@@ -133,7 +133,7 @@ export async function trailTrendEvidence(sc: any, trailId: string, nowMs = Date.
   const { data, error } = await sc.from("trend_integrity_reviews")
     .select("id, verdict, reason, reviewed_by, evidence, created_at")
     .eq("subject_kind", "trail").eq("subject_id", trailId).order("created_at", { ascending: false }).limit(20);
-  if (error && !["42P01", "PGRST205"].includes(String(error.code))) return { ok: false, reason: "db_error" };
+  if (error) return { ok: false, reason: ["42P01", "PGRST205"].includes(String(error.code)) ? "unavailable" : "db_error" };
   return {
     ok: true, replayed: false,
     value: {

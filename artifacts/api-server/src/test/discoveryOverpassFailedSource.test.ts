@@ -525,6 +525,8 @@ describe("city-only discovery distances", () => {
   for (const cacheLevel of ["L1", "L2_fresh", "L2_stale"]) {
     it(`keeps the destination distance on a ${cacheLevel} hit and gives supplied traveler coordinates precedence`, async () => {
       const state = world();
+      state.tables.discovery_geocode_cache = [{ location_key: "miami", lat: 25.77, lng: -80.19,
+        display_name: "Miami", expires_at: new Date(Date.now() + 3_600_000).toISOString() }];
       const venue = { id: "81111111-1111-4111-8111-000000000003", name: "Distance Bistro", primary_category: "food",
         city: "Miami", status: "active", moderation_status: "visible", merged_into_place_id: null, latitude: 25.78, longitude: -80.19 };
       state.tables.places = [venue];
@@ -546,4 +548,53 @@ describe("city-only discovery distances", () => {
       assert.equal(distance(fromTraveler), 0);
     });
   }
+});
+
+describe("named destination cache isolation", () => {
+  for (const previous of ["L1", "L2_fresh", "L2_stale", "L2_without_center"]) {
+    it(`resolves a name-only search independently of an earlier ${previous} map center`, async () => {
+      const state = world();
+      const city = "Springfield" + previous;
+      const key = city.toLowerCase() + ":food:1";
+      const query = "/discovery?category=food&radiusKm=1&destination=" + city;
+      state.tables.discovery_geocode_cache = [{ location_key: city.toLowerCase(), lat: 39.80, lng: -89.64,
+        display_name: city, expires_at: new Date(Date.now() + 3_600_000).toISOString() }];
+      const past = new Date(Date.now() - 3 * 3_600_000).toISOString();
+      if (previous !== "L1") {
+        state.tables.discovery_cache = [{ cache_key: key, category: "food", destination: city, radius_km: 1,
+          cached_at: past, expires_at: previous === "L2_stale" ? past : new Date(Date.now() + 60_000).toISOString(),
+          geocode_lat: previous === "L2_without_center" ? null : 42.10, geocode_lng: previous === "L2_without_center" ? null : -72.59,
+          places: [{ id: "node/72", name: "Eastern cafe", category: "food", tags: ["cafe"], lat: 42.10, lng: -72.59 }] }];
+      }
+      use(state);
+      overpassJson = q => q.includes("39.8,-89.64")
+        ? overpassBody([{ id: 71, name: "Midwest cafe", lat: 39.80, lon: -89.64 }])
+        : overpassBody([{ id: 72, name: "Eastern cafe", lat: 42.10, lon: -72.59 }]);
+      if (previous === "L1") {
+        const selected = await get(query + "&lat=42.10&lng=-72.59");
+        assert.ok(selected.places.some((p: { name: string }) => p.name === "Eastern cafe"));
+      }
+      const named = await get(query);
+      const mapPlaces = (body: typeof named) => body.places.filter((p: { id: string }) => p.id.startsWith("node/")).map((p: { name: string }) => p.name);
+      assert.deepEqual(mapPlaces(named), ["Midwest cafe"]);
+      assert.equal(named.meta.cacheLevel, "miss");
+      const repeated = await get(query);
+      assert.equal(repeated.meta.cacheLevel, "L1");
+      assert.deepEqual(mapPlaces(repeated), ["Midwest cafe"]);
+    });
+  }
+
+  it("withholds a same-name warm page when the requested city's geocode fails", async () => {
+    use(world());
+    const query = "/discovery?category=food&radiusKm=1&destination=SpringfieldOffline";
+    const selected = await get(query + "&lat=42.1&lng=-72.59");
+    assert.ok(selected.places.some((p: { id: string }) => p.id === "node/71"));
+    const unresolved = await get(query);
+    assert.deepEqual(unresolved.places, []);
+    assert.equal(unresolved.refusal.class, "upstream_unavailable");
+    assert.equal(unresolved.meta.cacheLevel, "error");
+    const selectedAgain = await get(query + "&lat=42.1&lng=-72.59");
+    assert.equal(selectedAgain.meta.cacheLevel, "L1");
+    assert.ok(selectedAgain.places.some((p: { id: string }) => p.id === "node/71"));
+  });
 });
