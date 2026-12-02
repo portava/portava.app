@@ -698,6 +698,11 @@ const DISPOSITIONS = new Set([
 
 const INERT_SEEDED_FLAGS = [
   {
+    flag: 'tag_permission_consent_copy_enabled', seededIn: '3468_tag_permission_approval_required.sql:55', kind: 'CAPABILITY',
+    disposition: 'remove-from-seed',
+    reason: 'Owner decisions 10 and 11 made tag relationship rules and retroactive Nobody consent unconditional. Migration 4036 retires the historical switch; admin readers and writers exclude it even before that migration runs.',
+  },
+  {
     flag: 'ranking_debug_samples_purge_enabled', seededIn: '3922_ranking_debug_samples_purge_flag.sql:36', kind: 'CAPABILITY',
     disposition: 'remove-from-seed',
     reason: 'Owner decision 4 makes the seven-day retention unconditional. Migration 4033 removes the legacy flag, and the shared hidden flag list prevents generic admin routes from recreating it.',

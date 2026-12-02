@@ -590,7 +590,7 @@ router.delete('/admin/tags/:id', async (req, res) => {
 // this route answers `feature_disabled`.
 
 export const TAG_PERMISSION_APPROVAL_REQUIRED_FLAG = 'tag_permission_approval_required_enabled';
-export const TAG_PERMISSION_CONSENT_COPY_FLAG = 'tag_permission_consent_copy_enabled';
+// Owner decision 10 fixes the relationship meaning independently of feature flags.
 
 // ─── POST /api/tags/:id/approve — the tagged user approves a pending tag ───────
 

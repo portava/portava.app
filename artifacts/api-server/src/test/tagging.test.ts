@@ -26,7 +26,7 @@ import tagsRouter from '../routes/tags.js';
 
 type Row = Record<string, unknown>;
 
-function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string } = {}) {
+function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string; tagPageSize?: number } = {}) {
   const user = { id: opts.userId ?? 'user-aaaa-0001-0000-000000000000', email: 'test@example.com' };
 
   function builder(table: string): any {
@@ -80,6 +80,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
         return b;
       },
       is(col: string, val: unknown) { filters.push((r) => (r[col] ?? null) === val); return b; },
+      gt(col: string, val: string) { filters.push((r) => String(r[col] ?? '') > val); return b; },
       gte(col: string, val: string) { filters.push((r) => String(r[col] ?? '') >= val); return b; },
       lt(col: string, val: string) { filters.push((r) => String(r[col] ?? '') < val); return b; },
       order() { return b; },
@@ -129,7 +130,8 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
             store[table] = (store[table] ?? []).filter((r) => !toRemove.has(r));
             _rows = [];
           }
-          const results = applyFilters(_rows); const counted = _countExact ? { count: applyFilters(store[table] ?? []).length } : {}; // the exact count ignores limit/range
+          const matching = applyFilters(_rows);
+          const results = table === 'tags' && opts.tagPageSize ? matching.slice(0, opts.tagPageSize) : matching; const counted = _countExact ? { count: applyFilters(store[table] ?? []).length } : {}; // the exact count ignores limit/range
           if (_headOnly) { // head: true — the count only, no rows
             resolve({ data: null, count: applyFilters(store[table] ?? []).length, error: null });
             return;
@@ -771,6 +773,19 @@ describe('enrichSpans — tag status', () => {
     assert.deepEqual(tags.map(t => redactedContent!.slice(t.startChar, t.endChar)), ['@bob']);
     assert.deepEqual(hashtagUsages.map(h => redactedContent!.slice(h.startChar, h.endChar)), ['#Miami']);
     assert.ok(!JSON.stringify(tags).includes(alice));
+  });
+
+  it('hides a private mention even when its record is beyond the database response limit', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const sc = makeClient({
+      tags: ['bob', 'alice'].map((id, index) => ({ id: String(index), source_type: 'post', source_id: post,
+        tagged_user_id: id, status: 'approved', suppressed: false })),
+      profiles: [{ id: 'alice', handle: 'alice', tag_permission: 'nobody' },
+        { id: 'bob', handle: 'bob', tag_permission: 'anyone' }],
+    }, { tagPageSize: 1 });
+    const shown = (await enrichSpans(sc, 'post', [{ id: post, content: '@bob @alice @ordinary' }]))[post];
+    assert.equal(shown.redactedContent, '@bob [mention] @ordinary');
+    assert.deepEqual(shown.tags.map(tag => tag.matchToken), ['bob']);
   });
 
   it('still renders an approved tag (guards against over-filtering)', async () => {

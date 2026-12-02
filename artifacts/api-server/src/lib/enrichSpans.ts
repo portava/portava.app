@@ -189,11 +189,7 @@ export async function enrichSpans(
 
   // ── User-mention tags ──────────────────────────────────────────────────────
   const displayGrant = items.some(item => item.content?.includes('@')) ? await currentTagDisplayGrant(sc, viewerUserId) : null;
-  const { data: tagRows, error: tagError } = await sc
-    .from('tags')
-    .select('id, source_id, tagged_user_id, suppressed, status')
-    .eq('source_type', sourceType)
-    .in('source_id', sourceIds);
+  const tagRows = await readSourceTags(sc, sourceType, sourceIds);
 
   const taggedUserIds: string[] = [
     ...new Set(((tagRows ?? []) as any[]).map((r: any) => r.tagged_user_id as string)),
@@ -300,7 +296,7 @@ export async function enrichSpans(
   for (const id of sourceIds) {
     const content = contentMap[id] ?? '';
     const hidden = privateHandles.get(id);
-    const unresolved = !!tagError || !Array.isArray(tagRows) || unresolvedSources.has(id);
+    const unresolved = tagRows === null || unresolvedSources.has(id);
     const displayed = hidden || unresolved ? redactMentionTokens(content, hidden, unresolved) : content;
     result[id] = computePositions(
       displayed,
@@ -311,4 +307,26 @@ export async function enrichSpans(
   }
 
   return result;
+}
+
+
+/** PostgREST can cap a successful read. A truncated tag list cannot establish
+ * which remaining tokens are independently typed text. */
+async function readSourceTags(sc: any, sourceType: string, sourceIds: string[]): Promise<any[] | null> {
+  const query = () => sc.from('tags').select('id, source_id, tagged_user_id, suppressed, status', { count: 'exact' })
+    .eq('source_type', sourceType).in('source_id', sourceIds);
+  const first = await query();
+  if (first.error || !Array.isArray(first.data)) return null;
+  if (first.count == null || first.count === first.data.length) return first.data;
+  const rows: any[] = [];
+  let after: string | undefined;
+  while (rows.length < first.count) {
+    const page = query().order('id', { ascending: true }).limit(250);
+    const { data, error } = await (after ? page.gt('id', after) : page);
+    const last = data?.at(-1)?.id;
+    if (error || !Array.isArray(data) || typeof last !== 'string' || (after && last <= after)) return null;
+    rows.push(...data);
+    after = last;
+  }
+  return rows;
 }

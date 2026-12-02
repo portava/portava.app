@@ -838,7 +838,7 @@ describe("the chain-seed parser (beta-chain-seeds.ts): which reference rows the 
     assert.ok(real.indexOf("2136_profiles_auth_users_convergence.sql") > real.indexOf("2139_shared_content_tombstones.sql"), "ORDER_OVERRIDES moves");
   });
 
-  it("on this tree: seeded flags are all keyed exactly — every surviving flag and the keys retired by 2962 and 4033", () => {
+  it("on this tree: seeded flags are all keyed exactly — every surviving flag and the keys retired by 2962, 4033 and 4036", () => {
     const plans = planReferenceTables(model);
     const ff = plans.find((p) => p.table === "feature_flags")!;
     const seeded = Object.keys(ff.chainSeeded);
@@ -846,7 +846,7 @@ describe("the chain-seed parser (beta-chain-seeds.ts): which reference rows the 
     const chain = loadChainSource();
     const live = seededFlagPopulation([...chain.files], chain.read);
     for (const f of live.keys()) assert.ok(f in ff.chainSeeded, `${f} is left in feature_flags by the chain but not keyed`);
-    assert.deepEqual(seeded.filter((f) => !live.has(f)).sort(), ["intel_sensing_credentials_enabled", "intel_sensing_device_enrollment_enabled", "ranking_debug_samples_purge_enabled"]);
+    assert.deepEqual(seeded.filter((f) => !live.has(f)).sort(), ["intel_sensing_credentials_enabled", "intel_sensing_device_enrollment_enabled", "ranking_debug_samples_purge_enabled", "tag_permission_consent_copy_enabled"]);
     assert.equal(ff.chainSeeded.layover_crowd_reports_enabled, "3513_layover_crowd_reports_flag.sql:146");
     for (const at of Object.values(ff.chainSeeded)) {
       assert.ok(compareMigrationFilenames(at.split(":")[0], CHAIN_START_PREFIX) >= 0, `${at} is not a chain file`);
