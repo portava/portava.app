@@ -97,7 +97,7 @@ function makeDb(
   erroringTables: string[] = [],
 ) {
   const tables: Record<string, Row[]> = {
-    profiles: [USER, OTHER].map((id) => ({ id, account_status: "active", role: "user" })),
+    profiles: [USER, OTHER].map((id) => ({ id, account_status: "active", role: "user", is_private: false, passport_visibility: "public" })),
     trails: [], content_trails: [], trail_edges: [], trail_follows: [],
     trail_reports: [], trail_health_snapshots: [], rank_events: [],
     feature_flags: [{ flag: "trail_creation_enabled", enabled: true }], // lead ruling D-66: creation is behind 3977's flag

@@ -314,6 +314,48 @@ describe("W9 — DC-20: a stranger's suggestion waits for the owner and spends n
     assert.equal(dec.status, 200);
     assert.equal(scalar(`SELECT state || '|' || (decided_at IS NOT NULL) FROM public.trail_content_suggestions WHERE id = '${id}';`), "declined|true");
   });
+  test("missing 4041 refuses only suggestion decisions; ordinary Trail reads remain available", async () => {
+    const owner = user("rollout-owner"), stranger = user("rollout-viewer"), t = trail("active"), p = post(owner);
+    const label = { labels: [{ sourceType: "post", sourceId: p, relationship: "supporting" }] };
+    const unavailable = makeTrailBridge({ failTables: { "rpc/trail_decide_suggestion": {
+      code: "PGRST202", message: "Could not find the function public.trail_decide_suggestion in the schema cache",
+    } } });
+    _setTestClient(unavailable.client, true);
+    try {
+      assert.equal((await call("POST", `/v1/discovery/trails/${t}/suggestions`, stranger, label)).status, 202);
+      const id = scalar(`SELECT id FROM public.trail_content_suggestions WHERE source_id='${p}';`);
+      for (const action of ["accept", "decline"]) {
+        const response = await call("POST", `/v1/discovery/trail-suggestions/${id}/${action}`, owner);
+        assert.equal(response.status, 503);
+      }
+      assert.equal(scalar(`SELECT state FROM public.trail_content_suggestions WHERE id='${id}';`), "pending");
+      assert.equal(scalar(`SELECT count(*) FROM public.content_trails WHERE source_id='${p}';`), "0");
+      for (const path of ["/v1/discovery/trails", `/v1/discovery/trails/${t}`, `/v1/discovery/trails/${t}/modules`]) {
+        assert.equal((await call("GET", path, stranger)).status, 200);
+      }
+    } finally {
+      _setTestClient(bridge!.client, true);
+    }
+  });
+
+  test("concurrent owner decisions return the persisted outcome and commit the membership once", async () => {
+    const owner = user("decision-owner"), stranger = user("decision-stranger"), t = trail("active");
+    assert.equal(scalar("SELECT has_function_privilege('authenticated', 'public.trail_decide_suggestion(uuid,uuid,text)', 'EXECUTE');"), "f");
+    for (const other of ["decline", "accept"] as const) {
+      const p = post(owner);
+      const proposal = await call("POST", `/v1/discovery/trails/${t}/suggestions`, stranger,
+        { labels: [{ sourceType: "post", sourceId: p, relationship: "supporting" }] });
+      assert.equal(proposal.status, 202);
+      const id = scalar(`SELECT id FROM public.trail_content_suggestions WHERE source_id = '${p}';`);
+      const path = `/v1/discovery/trail-suggestions/${id}`;
+      const answers = await Promise.all([call("POST", `${path}/accept`, owner), call("POST", `${path}/${other}`, owner)]);
+      const state = scalar(`SELECT state FROM public.trail_content_suggestions WHERE id = '${id}';`);
+      assert.ok(state === "accepted" || state === "declined");
+      assert.deepEqual(answers.map((r) => r.status).sort(), other === "accept" ? [200, 200] : [200, 409]);
+      for (const r of answers.filter((v) => v.status === 200)) assert.equal(r.body.state, state);
+      assert.equal(scalar(`SELECT count(*) FROM public.content_trails WHERE trail_id = '${t}' AND source_id = '${p}';`), state === "accepted" ? "1" : "0");
+    }
+  });
 });
 
 describe("W10 — DV-21: Local Picks has its writer — an audited curate", { skip: !HAVE_DB }, () => {

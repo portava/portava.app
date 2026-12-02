@@ -17,11 +17,11 @@
  * completes it themselves — `routes/rentABuddy.ts`'s traveller-confirm and
  * complete transitions); a booking merely created, or marked complete by the
  * buddy alone (`completed_pending_traveler_confirmation`), is not attributed.
- * That traveller confirmation is the nearest thing the product records to a
- * verified booking. No payment is verified because none is taken (`09` §1;
- * pay-deposit / pay-full are 503 stubs) — whether "verified" should also
- * require a captured payment is an owner question (census §52), and this
- * producer does not answer it by waiting for one.
+ * Owner decision 17 also requires a processor-confirmed capture. The booking
+ * payment's captured amount is maintained by the verified webhook processor.
+ * Either event may arrive first. Each cycle revisits unpaid completions.
+ * This attribution records the service outcome and never releases funds or
+ * creates a second monetary entry.
  *
  * One row per booking:
  *   creator_type travel_partner · subject booking · value_event_id = the booking
@@ -77,6 +77,7 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 export interface ProducerPassTally {
   scanned: number;
   alreadyAttributed: number;
+  awaitingCapture: number;
   attributed: number;
   replayed: number;
   /** A completed booking whose buddy profile could not be read — named, never skipped silently. */
@@ -86,9 +87,8 @@ export interface ProducerPassTally {
   truncated: boolean;
   refusals: Array<{ bookingId: string; reason: string }>;
 }
-
 /**
- * One pass of the Travel Partner producer: every completed booking without an
+ * Every traveller-confirmed booking with a positive processor capture and no
  * attribution gets one. Idempotent twice over — bookings already attributed are
  * skipped, and a race with another pass replays onto 2920's unique
  * idempotency key rather than writing a second row.
@@ -137,7 +137,7 @@ export async function attributeCompletedTravelPartnerBookings(
     return { ok: true, value: null };
   };
   const tally: ProducerPassTally = {
-    scanned: 0, alreadyAttributed: 0, attributed: 0, replayed: 0,
+    scanned: 0, alreadyAttributed: 0, awaitingCapture: 0, attributed: 0, replayed: 0,
     noBeneficiary: 0, refused: 0, truncated: false, refusals: [],
   };
 
@@ -202,8 +202,12 @@ export async function attributeCompletedTravelPartnerBookings(
     }
     const attributed = new Set(done.map((row) => row.subject_id.toLowerCase()));
 
-    const todo = page.filter((b) => !attributed.has(String(b.id)));
-    tally.alreadyAttributed += page.length - todo.length;
+    const uncredited = page.filter((booking) => !attributed.has(booking.id));
+    tally.alreadyAttributed += page.length - uncredited.length;
+    const captures = await capturedBookings(sc, uncredited.map((booking) => booking.id));
+    if (!captures.ok) return captures;
+    const todo = uncredited.filter((booking) => captures.value.has(booking.id));
+    tally.awaitingCapture += uncredited.length - todo.length;
     if (todo.length > 0) {
       const buddyIds = [...new Set(todo.map((b) => String(b.buddy_id)))];
       const { data: buddies, error: buddyErr } = await sc
@@ -244,4 +248,27 @@ export async function attributeCompletedTravelPartnerBookings(
     if (!saved.ok) return saved;
   }
   return { ok: true, value: tally };
+}
+
+// More than one payment attempt may match a booking. Remove every matched
+// booking between reads so duplicates or a low response cap cannot hide others.
+async function capturedBookings(sc: any, ids: string[]): Promise<CreatorServiceResult<Set<string>>> {
+  const remaining = new Set(ids);
+  const captured = new Set<string>();
+  while (remaining.size > 0) {
+    const { data, error } = await sc.from("rent_buddy_booking_payments")
+      .select("booking_id").in("booking_id", [...remaining])
+      .eq("intent_state", "succeeded").gt("amount_captured_minor", 0)
+      .neq("intent_ref", "").limit(remaining.size);
+    if (error) return classifyDbError(error);
+    if (!Array.isArray(data) || data.some((row) => !row || !remaining.has(row.booking_id))) {
+      return fail("db_error", "creator payment capture lookup returned an invalid booking");
+    }
+    if (data.length === 0) break;
+    for (const row of data) {
+      captured.add(row.booking_id);
+      remaining.delete(row.booking_id);
+    }
+  }
+  return { ok: true, value: captured };
 }

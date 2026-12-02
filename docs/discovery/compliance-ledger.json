@@ -13,8 +13,8 @@
     "EXTERNAL_SETTING": 2,
     "OBSERVATION_WINDOW": 4,
     "PRIVACY_LEGAL_REVIEW": 7,
-    "CODE": 9,
-    "PRODUCTION_ROLLOUT": 21,
+    "CODE": 8,
+    "PRODUCTION_ROLLOUT": 22,
     "OWNER_APPROVAL": 2
   },
   "rows": [
@@ -730,7 +730,7 @@
       "id": "DV-52",
       "verdict": "W",
       "line": 17954,
-      "blocker": "CODE"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-53",

@@ -348,7 +348,15 @@ describe("S7 — DC-20: who may attach, and a stranger's suggestion waits (D-W10
   const seed = () => makeRulesDb({
     profiles: profiles(4), trails: [trailRow(T, { created_by: U(1) })], content_trails: [],
     posts: [postRow(P(1), U(2))], places: [{ id: CP(1), name: "Canon", latitude: null, longitude: null }],
-  });
+  }, { rpc: { trail_decide_suggestion(args, tables) {
+    const held = tables.trail_content_suggestions.find((row) => row.id === args.p_suggestion_id && row.owner_id === args.p_owner_id);
+    if (!held) return { data: "unknown", error: null };
+    if (held.state === "pending") {
+      held.state = args.p_decision === "accept" ? "accepted" : "declined";
+      if (held.state === "accepted") tables.content_trails.push({ ...held, contributor_id: held.owner_id, confidence: 0.4 });
+    }
+    return { data: held.state, error: null };
+  } } });
   it("attach: the author may; the Trail's creator may for authorless content; a stranger is refused not_content_owner and nothing is written", async () => {
     const db = seed();
     _setTestClient(db as any, true);

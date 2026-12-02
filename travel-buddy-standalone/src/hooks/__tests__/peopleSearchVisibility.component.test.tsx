@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useSearchSuggestions } from '../useSearchSuggestions.ts';
 import { useInputAssistance } from '../../platform/input-assistance/hooks/useInputAssistance.ts';
@@ -27,7 +27,7 @@ let visible = true;
 let outage = false;
 
 beforeEach(() => {
-  jest.useFakeTimers(); visible = true; outage = false;
+  jest.useFakeTimers({now: new Date('2026-12-02T12:00:00Z')}); visible = true; outage = false;
   setDiscoveryViewerFromSession('one'); _seedPolicyForTests(['global_search'], {global_search:{privacyClass:'public'}});
   registerField(field, 'global_search', { debounceMs: 100 }); sharedSuggestionCache.clear();
   setTelemetrySink(() => {}); stateListeners.clear();
@@ -79,9 +79,13 @@ it('checks mounted people again, withholds them offline and after account change
   await tick(20_000); await tick();
   expect(hook.result.current).toEqual({legacy:['Riverside Park'],gateway:['Riverside Park']});
   visible = true;
-  await lifecycle('background'); await lifecycle('active'); await tick();
-  expect(hook.result.current.legacy).toContain('Riverside Person');
-  expect(hook.result.current.gateway).toContain('Riverside Person');
+  const readsBeforeReturn = mockLegacy.mock.calls.length;
+  await lifecycle('background'); await lifecycle('active');
+  await waitFor(() => {
+    expect(mockLegacy.mock.calls.length).toBeGreaterThan(readsBeforeReturn);
+    expect(hook.result.current.legacy).toContain('Riverside Person');
+    expect(hook.result.current.gateway).toContain('Riverside Person');
+  }, {timeout: 1200});
   await lifecycle('background');
   expect(hook.result.current).toEqual({legacy:['Riverside Park'],gateway:['Riverside Park']});
   outage = true;

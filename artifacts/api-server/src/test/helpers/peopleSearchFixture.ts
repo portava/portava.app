@@ -8,12 +8,13 @@ export function fixturePeopleRows(profiles: readonly any[], privacy: readonly an
     const rule = settings.get(profile.id);
     if (rule?.allow_profile_discovery === false) return [];
     const name = rule?.show_real_name === true ? profile.name : null;
-    const values = [name, profile.handle, profile.username].filter((v): v is string => typeof v === "string");
+    const displayName = rule?.show_real_name === true ? profile.display_name : null;
+    const values = [displayName, name, profile.handle, profile.username].filter((v): v is string => typeof v === "string");
     const folded = values.map(foldPeopleName);
     if (!folded.some(v => v.includes(term))) return [];
     const rank = values.some(v => v.toLowerCase() === query.toLowerCase()) ? 0
       : folded.includes(term) ? 1 : folded.some(v => v.startsWith(term)) ? 2 : 3;
-    return [{ ...profile, name, match_rank: rank, match_label: (name ?? profile.handle ?? profile.username ?? "").toLowerCase() }];
+    return [{ ...profile, name, display_name: displayName, match_rank: rank, match_label: (displayName ?? name ?? profile.handle ?? profile.username ?? "").toLowerCase() }];
   }).sort((a,b) => a.match_rank - b.match_rank || a.match_label.localeCompare(b.match_label) || a.id.localeCompare(b.id));
 }
 

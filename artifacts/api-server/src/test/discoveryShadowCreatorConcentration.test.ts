@@ -83,6 +83,7 @@ function authorClient(opts: { rows?: any[]; error?: unknown; throws?: boolean } 
 
 const BASE = {
   userId: "u-1",
+  servedAt: "2026-01-04T01:02:03.456Z",
   destination: "Paris, France",
   category: "food",
   radiusKm: 10,

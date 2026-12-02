@@ -297,6 +297,8 @@ export function compareShadowPages(
 
 export interface ShadowServeParams {
   userId: string;
+  /** Time of the recommendation this comparison describes. */
+  servedAt: string;
   sessionId?: string | null;
 
   destination: string;
@@ -371,6 +373,7 @@ export async function logDiscoveryShadowServe(sc: any, p: ShadowServeParams): Pr
     const { error } = await sc.from("discovery_shadow_serves").insert({
       user_id:     p.userId,
       session_id:  p.sessionId ?? null,
+      observed_at: p.servedAt,
 
       destination: p.destination,
       category:    p.category,

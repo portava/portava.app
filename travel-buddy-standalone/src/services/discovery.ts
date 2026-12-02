@@ -1087,6 +1087,7 @@ export function postSearchSignal(
 // ── Unified search ────────────────────────────────────────────────────────────
 
 export interface UnifiedSearchResult {
+  recommendationId?: string;
   id: string;
   type: string;
   title: string;
@@ -1141,6 +1142,8 @@ export async function searchUnified(
     tz?: string;
     city?: string;
     tripId?: string;
+    /** Repeat the visibility read without emitting user intent or a new exposure. */
+    background?: boolean;
     /** Intent params forwarded from parseSearchIntent() — sent as URL query params */
     intentParams?: Record<string, string>;
   },
@@ -1148,9 +1151,14 @@ export async function searchUnified(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const accountScope = currentDiscoveryScope();
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not signed in' };
+  if (!isCurrentDiscoveryScope(accountScope) || (opts?.background && viewerKeyForToken(token) !== accountScope.viewer)) {
+    return { ok: false, error: VIEWER_CHANGED_ERROR };
+  }
   const params = new URLSearchParams({ q: query, type });
+  if (opts?.background) params.set('purpose', 'visibility_refresh');
   if (cursor)        params.set('cursor', cursor);
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));
@@ -1165,12 +1173,14 @@ export async function searchUnified(
   try {
     const res = await fetch(`${base}/api/discovery/search?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
+      ...(opts?.background ? { cache: 'no-store' as const } : {}),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
       return { ok: false, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = withParsedRefusal<UnifiedSearchResponse>(await res.json());
+    if (!isCurrentDiscoveryScope(accountScope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     // Signal search intent to Compass for For You feed personalisation.
     //
     // STILL SENT ON A REFUSAL, deliberately. This signal records that the USER
@@ -1182,7 +1192,7 @@ export async function searchUnified(
     // (rank_events → content_distribution_stats.eligible_impressions), which
     // this endpoint does not touch. A genuinely empty search signals too, so
     // "produced nothing" was never the criterion here.
-    postSearchSignal(query, { city: opts?.city ?? null });
+    if (!opts?.background) postSearchSignal(query, { city: opts?.city ?? null });
     return { ok: true, data };
   } catch {
     return { ok: false, error: 'Network error — check your connection' };
@@ -1284,8 +1294,9 @@ export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]
 export async function saveSearchHistory(query: string, searchType = 'all'): Promise<string | null> {
   const base = apiBase();
   if (!base) return null;
+  const account = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return null;
+  if (!token || !isCurrentDiscoveryScope(account) || viewerKeyForToken(token) !== account.viewer) return null;
   try {
     const res = await fetch(`${base}/api/me/search-history`, {
       method: 'POST',

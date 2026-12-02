@@ -96,6 +96,7 @@ function makeClient(state: State, fail: Failures = {}) {
     },
     from(table: string, candidates?: any[]) {
       const filters: Array<(r: any) => boolean> = [];
+      let exactCount = false;
       let firstEq: string | null = null;
       const key = () => candidates ? "ranked-people" : (table === "profile_privacy_settings" && firstEq ? `${table}:${firstEq}` : table);
       const source = (): any[] => {
@@ -108,10 +109,10 @@ function makeClient(state: State, fail: Failures = {}) {
         if (fail.thrown?.has(k)) return Promise.reject(new Error(`${k} unreachable`));
         if (fail.error?.has(k)) return Promise.resolve({ data: null, error: { message: `${k} read failed`, code: "57014" } });
         const rows = source().filter((r) => filters.every((f) => f(r)));
-        return Promise.resolve({ data: single ? rows[0] ?? null : rows, error: null });
+        return Promise.resolve({ data: single ? rows[0] ?? null : rows, error: null, count: exactCount ? rows.length : null });
       };
       const b: any = {
-        select: () => b,
+        select(_columns?: string, opts?: { count?: string }) { exactCount = opts?.count === "exact"; return b; },
         limit: () => b,
         order: () => b,
         gte: () => b,
@@ -292,4 +293,27 @@ it("withholds an exact visible name with a named refusal on a pre-4028 database"
   assert.deepEqual(body.users, []);
   assert.equal(body.refusal?.code, "people_search_schema_unavailable");
   assert.equal(body.refusal?.coverage, "nothing");
+});
+
+describe("Finder public display names", () => {
+  it("finds the chosen label through either spelling and hides a denied label", async () => {
+    const state = healthyState();
+    state.profiles = [
+      { id: ALICE, handle: "wayfinder", name: "First", display_name: "Ægir", account_status: "active" },
+      { id: BOB, handle: "mariner", name: "Second", display_name: "Aegir", account_status: "active" },
+      { id: DANA, handle: "helmsman", name: "Ægir", display_name: "Ægir", account_status: "active" },
+    ];
+    state.profile_privacy_settings = [ALICE, BOB, DANA].map(id => ({
+      user_id: id, allow_profile_discovery: true, show_real_name: id !== DANA,
+    }));
+    use(state);
+    for (const [query, alternate] of [["Ægir", "Aegir"], ["Aegir", "Ægir"]] as const) {
+      const res = await search(query);
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body.users.map((row: { displayName: string }) => row.displayName), [query, alternate]);
+    }
+    const byHandle = await search("helmsman");
+    assert.equal(byHandle.status, 200);
+    assert.equal(byHandle.body.users[0].displayName, null);
+  });
 });

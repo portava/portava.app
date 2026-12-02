@@ -47,6 +47,7 @@ import {
   computeLocalMomentum, MOMENTUM_BASELINE_WINDOW_MS, MOMENTUM_PAGE_SIZE, MOMENTUM_ROW_LIMIT,
   type MomentumRow,
 } from "../../lib/discoveryLocalMomentum.js";
+import { scopedSchemaQuery } from "../../lib/capability/scopedSchemaQuery.js";
 import type { DerivedStoreProvenance } from "../../lib/discoveryRankProvenance.js";
 import { governDiscoveryPlaces, readDiscoveryPlaceFacts } from '../../lib/discoveryPlaceGovernance.js';
 import {
@@ -177,7 +178,7 @@ function isMissingRelation(error: any): boolean {
 }
 
 function refusalFor(error: any, where: string): TrailRefusal {
-  if (isMissingRelation(error)) return "trails_unavailable";
+  if (isMissingRelation(error) || error?.unavailableSchema === "trailSuggestionDecision") return "trails_unavailable";
   // 3977 not applied: `review_state` is not there to read, so whether a Trail is
   // approved cannot be known — not "approved" (census-discovery §122).
   if (["42703", "PGRST204"].includes(String(error?.code ?? ""))) return "trails_unavailable";
@@ -403,13 +404,13 @@ export async function servableMembers(
     }
   }
   const blocked = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (blocked === null) unread?.add("blocks");
-
+  const publicPostAuthors = await publicTrailPostAuthors(sc, resolved, unread);
   return resolved.filter((m) => {
+    if (m.source_type === "post" && (!m.creatorId || !publicPostAuthors.has(m.creatorId))) return false;
     if (m.creatorId && (inactive === null || inactive.has(m.creatorId))) return false;
     return submitterIsVisible(m.contributor_id, blocked) && submitterIsVisible(m.creatorId, blocked);
   });
 }
-
 /**
  * Open reports as §11's `report_rate` numerator: ONE per reporter per target.
  *
@@ -1419,6 +1420,10 @@ export interface AttachResult {
   sourceRefusals?: AttachSourceRefusal[]; /** §86 (DC-20): labels held as PENDING suggestions for the content's owner — not members, no §4 budget spent. */ suggested?: number;
 }
 
+type TrailAttachmentActor =
+  | { userId: string | null; mode: "attach" | "suggest" }
+  | { userId: string; mode: "accept"; suggestionId: string };
+
 /**
  * `11` §3 actions 5 and 6 — suggest Trail association / attach content.
  *
@@ -1436,7 +1441,7 @@ export async function attachContentToTrail(
   sc: any,
   trailId: string,
   labels: ReadonlyArray<{ sourceType: string; sourceId: string; relationship: string; signal?: string | null }>,
-  actor: { userId: string | null; mode: "attach" | "suggest" },
+  actor: TrailAttachmentActor,
 ): Promise<AttachResult> {
   if (!sc) return { refusal: "no_service_client", attached: 0, capRefusals: [] };
   if (!Array.isArray(labels) || labels.length === 0) {
@@ -1522,7 +1527,14 @@ export async function attachContentToTrail(
       content_state: "just_arrived",
     }));
 
-  const { error } = await sc.from("content_trails").insert(rows);
+  const write = actor.mode === "accept"
+    ? await commitSuggestionDecision(sc, actor.suggestionId, actor.userId, "accept")
+    : await sc.from("content_trails").insert(rows);
+  const { error } = write;
+  if (actor.mode === "accept" && !error && write.data !== "accepted") {
+    const refusal = suggestionDecision(write.data, "accept").refusal;
+    return { refusal, attached: 0, capRefusals: [] };
+  }
   if (error) {
     if (isMissingRelation(error)) return { refusal: "trails_unavailable", attached: 0, capRefusals: capped.refusals };
     // 23505 (the label unique index) and 23514 (the §4 trigger) are both "the
@@ -2383,7 +2395,7 @@ interface OwnershipRouting {
 async function routeLabelsByOwnership(
   sc: any, trail: TrailRow,
   labels: ReadonlyArray<{ sourceType: string; sourceId: string; relationship: string; signal?: string | null }>,
-  verified: AttachSourceVerdict, actor: { userId: string | null; mode: "attach" | "suggest" },
+  verified: AttachSourceVerdict, actor: TrailAttachmentActor,
 ): Promise<OwnershipRouting> {
   const out: OwnershipRouting = { refusal: null, owned: [], refusals: [], suggested: 0 };
   const pending: Array<{ label: (typeof labels)[number]; owner: string | null }> = [];
@@ -2391,7 +2403,7 @@ async function routeLabelsByOwnership(
     if (verified.reasons[i] !== null) return;
     const owner = verified.ownerIds?.[i] ?? trail.created_by ?? null;
     if (actor.userId !== null && owner === actor.userId) out.owned.push(l);
-    else if (actor.mode === "attach") out.refusals.push({ sourceType: l.sourceType, sourceId: l.sourceId, relationship: l.relationship, signal: l.signal ?? null, reason: "not_content_owner" });
+    else if (actor.mode !== "suggest") out.refusals.push({ sourceType: l.sourceType, sourceId: l.sourceId, relationship: l.relationship, signal: l.signal ?? null, reason: "not_content_owner" });
     else pending.push({ label: l, owner });
   });
   for (const { label, owner } of pending) {
@@ -2433,36 +2445,47 @@ export async function listPendingSuggestions(sc: any, ownerId: string): Promise<
 
 export interface DecideSuggestionResult { refusal: TrailRefusal; state: "accepted" | "declined" | null; attach?: AttachResult }
 
-/**
- * The owner accepts (the label is attached through `attachContentToTrail` AS THE
- * OWNER, so existence, visibility, §4's cap and the promotion all run exactly as
- * for their own suggestion) or declines. Unknown and not-yours are one answer.
- */
+function commitSuggestionDecision(sc: any, suggestionId: string, ownerId: string, decision: "accept" | "decline") {
+  return scopedSchemaQuery<string>("trailSuggestionDecision", () => sc.rpc("trail_decide_suggestion", {
+    p_suggestion_id: suggestionId, p_owner_id: ownerId, p_decision: decision,
+  }));
+}
+
+function suggestionDecision(state: unknown, decision: "accept" | "decline"): DecideSuggestionResult {
+  if (state === "accepted" || state === "declined") {
+    return state === (decision === "accept" ? "accepted" : "declined")
+      ? { refusal: null, state } : { refusal: "invalid_request", state: null };
+  }
+  return { refusal: state === "unknown" ? "unknown_trail" : "db_error", state: null };
+}
+
+/** The owner accepts or declines a held suggestion. Only the database commits a decision. */
 export async function decideSuggestion(
   sc: any, suggestionId: string, ownerId: string, decision: "accept" | "decline",
 ): Promise<DecideSuggestionResult> {
   if (!sc) return { refusal: "no_service_client", state: null };
-  const { data, error } = await sc.from("trail_content_suggestions")
-    .select("id, trail_id, source_type, source_id, relationship, signal, owner_id, state").eq("id", suggestionId).maybeSingle();
+  if (decision === "decline") {
+    const { data, error } = await commitSuggestionDecision(sc, suggestionId, ownerId, decision);
+    return error ? { refusal: refusalFor(error, "decideSuggestion.decline"), state: null } : suggestionDecision(data, decision);
+  }
+
+  const read = () => sc.from("trail_content_suggestions")
+    .select("trail_id, source_type, source_id, relationship, signal, state").eq("id", suggestionId).eq("owner_id", ownerId).maybeSingle();
+  const { data, error } = await read();
   if (error) return { refusal: refusalFor(error, "decideSuggestion.read"), state: null };
-  if (!data || data.owner_id !== ownerId) return { refusal: "unknown_trail", state: null };
-  if (data.state !== "pending") {
-    return data.state === (decision === "accept" ? "accepted" : "declined")
-      ? { refusal: null, state: data.state } : { refusal: "invalid_request", state: null };
-  }
-  let attach: AttachResult | undefined;
-  if (decision === "accept") {
-    attach = await attachContentToTrail(sc, data.trail_id, [{
-      sourceType: data.source_type, sourceId: data.source_id, relationship: data.relationship, signal: data.signal ?? null,
-    }], { userId: ownerId, mode: "suggest" });
-    if (attach.refusal) return { refusal: attach.refusal, state: null, attach };
-    if (attach.attached === 0) return { refusal: null, state: null, attach }; // refused (cap, gone, no longer theirs): stays pending
-  }
-  const upd = await sc.from("trail_content_suggestions")
-    .update({ state: decision === "accept" ? "accepted" : "declined", decided_at: new Date().toISOString() })
-    .eq("id", suggestionId).eq("state", "pending").select("id");
-  if (upd.error) return { refusal: refusalFor(upd.error, "decideSuggestion.update"), state: null, attach };
-  return { refusal: null, state: decision === "accept" ? "accepted" : "declined", ...(attach ? { attach } : {}) };
+  if (!data || data.state !== "pending") return suggestionDecision(data?.state ?? "unknown", decision);
+
+  const attach = await attachContentToTrail(sc, data.trail_id, [{
+    sourceType: data.source_type, sourceId: data.source_id, relationship: data.relationship, signal: data.signal,
+  }], { userId: ownerId, mode: "accept", suggestionId });
+  if (attach.attached > 0) return { refusal: null, state: "accepted", attach };
+
+  // Another request may have committed while the source and label budget were
+  // being read. In particular, its new membership can consume the last slot.
+  const latest = await read();
+  if (latest.error) return { refusal: refusalFor(latest.error, "decideSuggestion.recheck"), state: null };
+  if (!latest.data || latest.data.state !== "pending") return suggestionDecision(latest.data?.state ?? "unknown", decision);
+  return { refusal: attach.refusal, state: null, attach };
 }
 
 /**
@@ -2510,3 +2533,5 @@ import { unfilteredTrendBlockReason, type TrendProducerPrivacyBlock } from "../.
 async function trailMomentumWithheld(sc: any): Promise<TrendProducerPrivacyBlock | null> {
   return unfilteredTrendBlockReason(sc);
 }
+
+import { publicTrailPostAuthors } from "./trailPostAudience.js";

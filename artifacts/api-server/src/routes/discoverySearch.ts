@@ -252,7 +252,10 @@ router.get("/discovery/search", async (req, res) => {
     // Stage 0b — serve point 8. Search ranks nothing and logs nothing today; a
     // grep of this file for rankCandidates / rankItemsForDiscovery /
     // drsRankItems / logImpression returns nothing at all.
-    const exposure = mintServeExposure(user.id), logSearchServe = (results: SearchResult[]) => {
+    const exposure = req.query.purpose === "visibility_refresh" ? null : mintServeExposure(user.id);
+    if (!exposure) res.set("Cache-Control","private, no-store");
+    const logSearchServe = (results: SearchResult[]) => {
+      if (!exposure) return;
       logServeUnlessRefused(res, sc, {
         userId: user.id, sessionId: exposure.sessionId, servedAt: exposure.servedAt,
         servePoint: DiscoveryServePoint.SEARCH,
@@ -265,7 +268,7 @@ router.get("/discovery/search", async (req, res) => {
     if (type === "all") {
       const { results, hasMore, nextCursor, unreadableSources } =
         await protectSearchPage(sc, await searchAll(sc, effectiveQ, user.id, blockedSet, ageRestrictedSet, offset, limit, ctx));
-      const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
+      const body = { results: exposure ? stampServedRecommendations(results, exposure) : results, nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
       if (unreadableSources.length > 0) {
         // "partial" as long as ANY source answered, even when this page happens
         // to be empty: the buckets that were read are a real result, and their
@@ -296,7 +299,7 @@ router.get("/discovery/search", async (req, res) => {
       const hasMore = raw.length > limit;
       const results = await protectSearchResults(sc, raw.slice(0, limit));
       const nextCursor = hasMore ? encodeCursor(offset + limit) : null;
-      const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
+      const body = { results: exposure ? stampServedRecommendations(results, exposure) : results, nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
       if (degradedSources.length > 0) {
         // INTRA-TYPE PARTIAL. The `type=all` branch above has carried this since
         // 2026-09-14 for a whole bucket that failed; this is the same statement

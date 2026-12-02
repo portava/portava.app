@@ -53,6 +53,7 @@ function makeClient(state: FakeState) {
           : { data: { user: null }, error: { message: "bad token" } },
     },
     from: (table: string, candidates?: any[]) => {
+      let exactCount = false;
       const filters: Array<(r: any) => boolean> = [];
 
       function source(): any[] {
@@ -68,7 +69,7 @@ function makeClient(state: FakeState) {
       function rows() { return source().filter((r) => filters.every((f) => f(r))); }
 
       const builder: any = {
-        select()               { return builder; },
+        select(_columns?: string, opts?: { count?: string }) { exactCount = opts?.count === "exact"; return builder; },
         eq(col: string, val: any)    { filters.push((r) => r[col] === val); return builder; },
         neq(col: string, val: any)   { filters.push((r) => r[col] !== val); return builder; },
         in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return builder; },
@@ -99,7 +100,8 @@ function makeClient(state: FakeState) {
           return builder;
         },
         then(onF: any, onR: any) {
-          return Promise.resolve({ data: rows(), error: null }).then(onF, onR);
+          const data = rows();
+          return Promise.resolve({ data, error: null, count: exactCount ? data.length : null }).then(onF, onR);
         },
       };
 

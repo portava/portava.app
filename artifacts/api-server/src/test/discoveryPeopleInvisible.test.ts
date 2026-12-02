@@ -25,6 +25,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import express from "express";
+import { createClient } from "@supabase/supabase-js";
 import discoverySearchRouter, { invalidateBuddyLaunchGateCache } from "../routes/discoverySearch.js";
 import { invalidateSearchProtectionFlagCache } from "../lib/discoverySearchProtection.js";
 import { invalidateDiscoveryTripProjectionFlagCache } from "../lib/discoveryTripProjectionConsumer.js";
@@ -328,7 +329,7 @@ describe("A24 — the viewer is never hidden from themself", () => {
         select: () => ({
           in: async (_c: string, ids: string[]) => {
             asked.push([...ids]);
-            return { data: ids.map((id) => ({ user_id: id, location_mode: "off" })), error: null };
+            return { data: ids.map((id) => ({ user_id: id, location_mode: "off" })), count: ids.length, error: null };
           },
         }),
       }),
@@ -338,6 +339,49 @@ describe("A24 — the viewer is never hidden from themself", () => {
     assert.deepEqual(asked, [[OFF]], "the viewer's own consent was read on a surface that publishes OTHER people");
     assert.ok(r.ok && !r.hidden.has(V1));
     assert.ok(r.ok && r.hidden.has(OFF));
+  });
+
+  it("rechecks capped preference rows and keeps genuine absences visible across batches", async () => {
+    const ids = Array.from({ length: 139 }, (_, i) => `bd000000-0000-4000-a000-${String(i).padStart(12, "0")}`);
+    const explicit = ids.filter((_, i) => i % 3 !== 0);
+    const hidden = new Set(explicit.filter((_, i) => i % 2 === 0));
+    const sizes: number[] = [];
+    const sc = createClient("http://127.0.0.1:9", "test-only", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(String(input));
+        assert.equal(url.pathname, "/rest/v1/location_preferences");
+        assert.match(new Headers(init?.headers).get("prefer") ?? "", /count=exact/);
+        const requested = (url.searchParams.get("user_id") ?? "").replace(/^in\.\(|\)$/g, "").split(",");
+        sizes.push(requested.length);
+        const matches = explicit.filter((id) => requested.includes(id));
+        const data = matches.slice(0, 3).map((id) => ({ user_id: id, sharing_paused: hidden.has(id) }));
+        const range = data.length ? `0-${data.length - 1}` : "*";
+        return Response.json(data, { headers: { "Content-Range": `${range}/${matches.length}` } });
+      } },
+    });
+    const r = await readDiscoveryInvisiblePeople(sc, [V1, ...ids, ids[0]!], V1);
+    assert.ok(r.ok);
+    assert.deepEqual(r.hidden, hidden);
+    assert.ok(sizes.every((size) => size <= 64));
+  });
+
+  it("withholds the entire read when its exact count, identity set or continuation is unreadable", async () => {
+    const row = { user_id: VIS, sharing_paused: false };
+    for (const response of [
+      { data: [] }, { data: [], count: null }, { data: [], count: 1 }, { data: [row], count: 0 },
+      { data: [row], count: 3 }, { data: [row, row], count: 2 }, { data: [{ user_id: DEF }], count: 1 },
+    ]) {
+      const sc = { from: () => ({ select: () => ({ in: async () => ({ ...response, error: null }) }) }) };
+      const r = await readDiscoveryInvisiblePeople(sc, [VIS, OFF], V1);
+      assert.equal(r.ok, false);
+    }
+    let reads = 0;
+    const sc = { from: () => ({ select: () => ({ in: async () => ++reads === 1
+      ? { data: [row], count: 2, error: null } : { data: null, count: null, error: { message: "unavailable" } } }) }) };
+    const r = await readDiscoveryInvisiblePeople(sc, [VIS, OFF], V1);
+    assert.equal(r.ok, false);
+    assert.equal(reads, 2);
   });
 
   it("S2 with only the viewer as a candidate there is no read at all", async () => {

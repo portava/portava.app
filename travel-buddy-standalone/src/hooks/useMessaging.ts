@@ -734,6 +734,7 @@ export function useLanguageSettings() {
 import { redactCachedMentions, withoutCachedUserTags } from '../services/tagDisplayPrivacy.ts';
 
 function tagSafeMessageSnapshot(message: Message): Message {
+  if (message.replyToTags?.length) message = { ...message, replyToBody: redactCachedMentions(message.replyToBody, message.replyToTags), replyToTags: undefined };
   if (message.msgType === 'ai_recommendation') {
     const card = readStoredTelegraphRecommendation(message.body);
     const body = card ? JSON.stringify(card) : '';

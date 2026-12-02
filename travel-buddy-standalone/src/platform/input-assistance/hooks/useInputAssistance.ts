@@ -360,7 +360,7 @@ export function useInputAssistance(
         request.signal,
       ).then((res) => {
         // Superseded by a newer keystroke — drop (§33 out-of-order guarantee).
-        if (!request.isCurrent() || (globalSearch && currentPeopleKey.current !== peopleKey)) return;
+        if (!request.isCurrent() || (globalSearch && (currentPeopleKey.current !== peopleKey || !activity.isCurrent(activity.generation)))) return;
 
         if (res.ok) {
           const finalized = finalizeSuggestions(res.suggestions, policy.maxSuggestions);

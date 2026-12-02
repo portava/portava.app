@@ -65,6 +65,7 @@ import {
   reverseCreatorTransaction,
 } from "../../services/creators/CreatorLedgerOperations.js";
 import { readMyCreatorLedger } from "../../services/creators/CreatorLedgerReader.js";
+import { seedSandboxBookingCapture } from "./creatorBookingCaptureFixture.js";
 import { attributeCompletedTravelPartnerBookings } from "../../services/creators/CreatorAttributionProducers.js";
 import { reconcileCanonicalAgainstSources } from "../../services/ledger/CanonicalShareReader.js";
 import { NONE_PAYOUT_PROVIDER, resolvePayoutProvider } from "../../services/creators/PayoutProvider.js";
@@ -212,8 +213,13 @@ async function runSyntheticLedger(): Promise<World> {
   assert.equal(revErr, null, JSON.stringify(revErr));
 
   // ── The Travel Partner producer attributes the completed booking (DV-56) ──
-  const tally = await attributeCompletedTravelPartnerBookings(on());
-  assert.equal(tally.ok, true, JSON.stringify(tally));
+  const clearCapture = seedSandboxBookingCapture(w.bookingK, w.C);
+  try {
+    const tally = await attributeCompletedTravelPartnerBookings(on());
+    assert.equal(tally.ok, true, JSON.stringify(tally));
+  } finally {
+    clearCapture();
+  }
 
   // ── A served recommendation, bound to the converting viewer (3386) ──
   w.item = `node/c11syn-${w.C.slice(9, 13)}`;

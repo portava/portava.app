@@ -1,3 +1,5 @@
+import { isPeopleSearchType } from '../src/hooks/usePeopleSearchActivity';
+import { consultedTripTiming, useSubmittedSearchWindow } from '../src/hooks/useSubmittedSearchWindow';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
@@ -138,9 +140,35 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<TextInput>(null);
-  const activeQueryRef = useRef('');
-  const activeTabRef = useRef<TabKey>('all');
   const tripTimingConsulted = useRef<boolean | undefined>(undefined);
+  const { begin, current, accept, invalidate, refresh, newResultsAvailable, peopleVisible } = useSubmittedSearchWindow(
+    query.trim(), activeTab, submitted, locationState.permissionStatus === 'granted',
+    () => {
+      setLoading(false); setLoadingMore(false); setCompassFallbackLoading(false);
+      setPartialSources(previous => previous ?? ['travelers']);
+      setCompassFallback(previous => previous.filter(row => !isPeopleSearchType(row.type)));
+    },
+    pages => {
+      const rows: UnifiedSearchResult[] = [];
+      const seen = new Set<string>();
+      const failures = new Set<string>();
+      for (const page of pages) {
+        if (page.refusal?.coverage === 'partial') {
+          for (const source of page.refusal.failedSources ?? []) failures.add(source);
+        }
+        for (const row of page.results) {
+          const key = `${row.type}:${row.id}`;
+          if (!seen.has(key)) { seen.add(key); rows.push(row); }
+        }
+      }
+      setResults(rows);
+      setNextCursor(pages[pages.length - 1].nextCursor);
+      setTimeLabel(pages[0].timeLabel ?? null);
+      setError(null); setPartialSources(pages.some(page => page.refusal?.coverage === 'partial') ? [...failures] : null);
+      tripTimingConsulted.current = tripId ? consultedTripTiming(rows) : undefined;
+    },
+  );
+  const visibleResults = peopleVisible ? results : results.filter(row => !isPeopleSearchType(row.type));
   const locationGranted = locationState.permissionStatus === 'granted';
 
   const userCoords = useMemo(() => {
@@ -184,7 +212,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
       setRecentSearches(history);
       setHistoryLoaded(true);
     });
-    return () => { alive = false; activeQueryRef.current = ''; };
+    return () => { alive = false; };
   }, []);
 
   /**
@@ -210,27 +238,25 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
       setTimeLabel(null);
       setSearched(true);
       setCompassFallback([]);
-      activeQueryRef.current = trimmed;
-      activeTabRef.current = tab;
     } else {
       setLoadingMore(true);
     }
 
+    const currentIntent = intentOverride ?? buildIntentParams(parseSearchIntent(trimmed), activeChips);
+    const ticket = begin(trimmed, tab, cursor, {
+      ...userCoords,
+      ...(tripId && (tab === 'events' || tab === 'all') ? { tripId } : {}),
+      tz,
+      intentParams: Object.keys(currentIntent).length ? currentIntent : undefined,
+    });
     try {
-      // Compute intentParams from the current parsed intent + active chips
-      // intentOverride is used when chips trigger a re-query so the caller
-      // can pass the just-updated chip set before React re-render flushes it.
-      const currentIntent = intentOverride !== undefined
-        ? intentOverride
-        : buildIntentParams(parseSearchIntent(trimmed), activeChips);
-      const res = await searchUnified(trimmed, tab, cursor, {
-        ...userCoords,
-        ...(tripId && (tab === 'events' || tab === 'all') ? { tripId } : {}),
-        tz,
-        intentParams: Object.keys(currentIntent).length > 0 ? currentIntent : undefined,
-      });
-
-      if (trimmed !== activeQueryRef.current || tab !== activeTabRef.current) return;
+      if (!current(ticket)) {
+        setLoading(false); setLoadingMore(false);
+        if (isFirstPage) setPartialSources(['travelers']);
+        return;
+      }
+      const res = await searchUnified(trimmed, tab, cursor, ticket.window.options);
+      if (!current(ticket)) return;
 
       if (!res.ok) {
         if (isFirstPage) setError(res.error);
@@ -257,9 +283,10 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
       if (!isFirstPage && consulted !== undefined && tripTimingConsulted.current !== undefined && consulted !== tripTimingConsulted.current) {
         setResults([]);
         setNextCursor(null);
-        await runSearch(trimmed, tab, null, currentIntent);
+        await refresh(false);
         return;
       }
+      accept(ticket, newRows);
       if (isFirstPage || consulted !== undefined) tripTimingConsulted.current = consulted;
       if (isFirstPage) {
         setResults(newRows);
@@ -304,10 +331,10 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
             city: intent.locationHint ?? userCoords?.city,
             limit: 6,
           }).then((cr) => {
-            if (trimmed !== activeQueryRef.current) return;
+            if (!current(ticket)) return;
             setCompassFallback(cr.ok && cr.data ? cr.data.recommendations : []);
           }).catch(() => {}).finally(() => {
-            setCompassFallbackLoading(false);
+            if (current(ticket)) setCompassFallbackLoading(false);
           });
         }
       } else {
@@ -318,12 +345,14 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
       }
       setNextCursor(newCursor);
     } catch {
-      if (isFirstPage) setError('Something went wrong. Tap to retry.');
+      if (isFirstPage && current(ticket)) setError('Something went wrong. Tap to retry.');
     } finally {
-      if (isFirstPage) setLoading(false);
-      else setLoadingMore(false);
+      if (current(ticket)) {
+        if (isFirstPage) setLoading(false);
+        else setLoadingMore(false);
+      }
     }
-  }, [userCoords, tz, activeChips, tripId]);
+  }, [userCoords, tz, activeChips, tripId, begin, current, accept, refresh]);
 
   // Debounce search trigger when query or tab changes
   useEffect(() => {
@@ -331,8 +360,8 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
     checkedMinute.current = searchMinute;
     if (!submitted || !results.some(row=>tripSearchType(row.type))) return;
     setResults(previous => previous.filter(row=>!tripSearchType(row.type)));
-    void runSearch(query, activeTab, null, buildIntentParams(detectedIntent,activeChips));
-  }, [searchMinute, submitted, results, runSearch, query, activeTab, detectedIntent, activeChips]);
+    void refresh();
+  }, [searchMinute, submitted, results, refresh]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -381,6 +410,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
   }, [query, activeTab, submitted]);
 
   function handleTabChange(tab: TabKey) {
+    if (tab !== activeTab) invalidate();
     setActiveTab(tab);
     setSubmitted(true); // tab tap while suggesting = run the full search scoped to it
     setResults([]);
@@ -395,7 +425,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
   function clearQuery() {
     setQuery('');
     setSubmitted(false);
-    activeQueryRef.current = ''; // invalidate in-flight search responses
+    invalidate();
     setResults([]);
     setNextCursor(null);
     setSearched(false);
@@ -410,10 +440,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
   function handleQueryChange(text: string) {
     setQuery(text);
     setSubmitted(false);
-    // Invalidate any in-flight full search: its response guard compares
-    // against activeQueryRef, so blanking it prevents a superseded request
-    // from committing stale results/history while we're back in suggest mode.
-    activeQueryRef.current = '';
+    invalidate();
   }
 
   const submitSearch = useCallback((q: string, tab?: TabKey) => {
@@ -529,7 +556,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
   }
 
   function handleLoadMore() {
-    if (loadingMore || loading || !nextCursor) return;
+    if (loadingMore || loading || !nextCursor || !peopleVisible) return;
     const currentIntent = buildIntentParams(detectedIntent, activeChips);
     runSearch(query, activeTab, nextCursor, currentIntent);
   }
@@ -578,7 +605,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
 
   const showTabs   = query.trim().length >= 2;
   const showEmptyStart = !showTabs;
-  const isEmpty    = searched && !loading && !error && results.length === 0;
+  const isEmpty    = searched && !loading && !error && !newResultsAvailable && visibleResults.length === 0;
 
   const needsLocationForNearby = timeLabel === 'Nearby (enable location)';
 
@@ -694,6 +721,13 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
             {SEARCH_PARTIAL_NOTICE}
           </Text>
         </View>
+      )}
+
+      {!suggestActive && !error && !loading && peopleVisible && newResultsAvailable && (
+        <Pressable accessibilityRole="button" style={styles.chip}
+          onPress={() => runSearch(query, activeTab, null, buildIntentParams(detectedIntent, activeChips))}>
+          <Text style={styles.chipText}>Show updated results</Text>
+        </Pressable>
       )}
 
       {/* Content area */}
@@ -921,7 +955,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
       ) : (
         /* Results list */
         <FlatList testID="discovery-search-results"
-          data={results}
+          data={visibleResults}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (
             <SearchResultCard
@@ -938,7 +972,7 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
               <View style={styles.loadingMore}>
                 <ActivityIndicator size="small" color={color.signal} />
               </View>
-            ) : results.length > 0 ? (
+            ) : visibleResults.length > 0 ? (
               /* Follow-up filter chips — re-query backend when toggled */
               <View style={styles.followUpSection}>
                 <Text style={styles.followUpLabel}>Refine results</Text>
@@ -1006,14 +1040,6 @@ function SearchContent({ params, tripId, viewerId }: { params: { q?: string; typ
   );
 }
 
-function consultedTripTiming(rows: UnifiedSearchResult[]): boolean | undefined {
-  for (const row of rows) {
-    const fit = row.metadata?.tripFit as { verdict?: string } | undefined;
-    if (row.type === 'events' && fit?.verdict) return fit.verdict !== 'NOT_CONSULTED';
-  }
-  return undefined;
-}
-
 function SubmitTripSearch({ query, onSubmit }: { query: string; onSubmit: (text: string) => void }) {
   return (
     <Pressable style={styles.searchBar} accessibilityRole="button" onPress={() => onSubmit(query)}>
@@ -1026,7 +1052,15 @@ export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string; type?: string; tripId?: string }>();
   const tripId = typeof params.tripId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.tripId) ? params.tripId : undefined;
   const { userId } = useSession();
-  return <SearchContent key={tripId ? `${userId}:${tripId}` : 'global'} params={params} tripId={tripId} viewerId={userId} />;
+  const priorViewer = useRef(userId);
+  const inheritedQuery = useRef<string | undefined>(undefined);
+  if (priorViewer.current !== userId) {
+    if (!tripId && priorViewer.current) inheritedQuery.current = params.q;
+    priorViewer.current = userId;
+  }
+  if (params.q !== inheritedQuery.current) inheritedQuery.current = undefined;
+  const scopedParams = inheritedQuery.current ? { ...params, q: undefined } : params;
+  return <SearchContent key={JSON.stringify([userId,tripId])} params={scopedParams} tripId={tripId} viewerId={userId} />;
 }
 
 const styles = StyleSheet.create({

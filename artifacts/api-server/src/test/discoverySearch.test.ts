@@ -1887,3 +1887,25 @@ describe("people match order survives profile presentation", () => {
     assert.equal(new Set([...first.results, ...second.results].map(row => row.id)).size, 4);
   });
 });
+
+describe("chosen display names in submitted search", () => {
+  it("orders the exact public spelling first on All and Travelers without exposing a hidden label", async () => {
+    const hidden = "aa000000-0000-4000-a000-000000000049";
+    setup({
+      profiles: [
+        { id: ALICE, handle: "compass", name: "First", display_name: "Œillet", account_status: "active" },
+        { id: BOB, handle: "boat", name: "Second", display_name: "Oeillet", account_status: "active" },
+        { id: hidden, handle: "harbor", name: "Œillet", display_name: "Œillet", account_status: "active" },
+      ],
+      profile_privacy_settings: [{ user_id: ALICE, show_real_name: true }, { user_id: BOB, show_real_name: true }],
+    });
+    for (const type of ["all", "travelers"]) {
+      for (const [query, alternate] of [["Œillet", "Oeillet"], ["Oeillet", "Œillet"]] as const) {
+        const res = await get(`/discovery/search?type=${type}&q=${encodeURIComponent(query)}`);
+        const body = await res.json() as any;
+        assert.equal(res.status, 200);
+        assert.deepEqual(body.results.filter((r: any) => r.type === "travelers").map((r: any) => r.title), [query, alternate]);
+      }
+    }
+  });
+});

@@ -30,6 +30,10 @@
  * of concurrent reads. All 41 stored response bodies and statuses are identical.
  *
  * The December 2 people search uses a ranked, parameterized RPC in place of the profiles OR filter.
+ * Its schema-aware query wrapper changes the order in which parallel buckets resume.
+ * Twelve combined-search, suggestion and gateway traces reflect that scheduling.
+ * All 41 response payloads, all HTTP statuses and every database read in each case
+ * matched the previous snapshot, including both block and visibility checks.
  *
  * Date is frozen (node:test mock timers, Date only) so recency and "upcoming"
  * terms cannot drift the golden between runs.

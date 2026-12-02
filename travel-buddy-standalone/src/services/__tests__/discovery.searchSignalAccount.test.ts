@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { _setDiscoveryTokenSourceForTests, postSearchSignal } from '../discovery.ts';
+import { _setDiscoveryTokenSourceForTests, postSearchSignal, saveSearchHistory, searchUnified } from '../discovery.ts';
 import { _resetDiscoveryViewerScopeForTests, currentDiscoveryScope, setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 
 const originalApiBase = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -150,4 +150,35 @@ test('an unconfigured API does not even start token lookup', async () => {
   await flush();
   assert.equal(source.mock.callCount(), 0);
   assert.equal(calls.length, 0);
+});
+
+test('passive result validation repeats the query and cursor without signaling a second search', async () => {
+  _setDiscoveryTokenSourceForTests(async () => tokenFor('account-a'));
+  await searchUnified('Maya','travelers','next',{background:true,city:'Sunrise',intentParams:{category:'local'}});
+  await flush();
+  assert.equal(calls.length,1);
+  const url = new URL(calls[0].url);
+  assert.deepEqual(Object.fromEntries(url.searchParams),{q:'Maya',type:'travelers',purpose:'visibility_refresh',cursor:'next',city:'Sunrise',category:'local'});
+  assert.equal(calls[0].init?.cache,'no-store');
+  await searchUnified('Maya','travelers');
+  await flush();
+  assert.equal(calls.filter(c => c.url.endsWith('/compass/signals/search')).length,1);
+});
+
+test('a passive read awaiting authentication cannot send the former viewer’s search for a new account', async () => {
+  const pending = pendingToken();
+  const answer = searchUnified('private search','all',null,{background:true});
+  setDiscoveryViewerFromSession('account-b');
+  pending.resolve(tokenFor('account-b'));
+  assert.equal((await answer).ok,false);
+  assert.equal(calls.length,0);
+});
+
+test('an account switch while an explicit history save waits for a token cannot write the old query for the new account', async () => {
+  const token = pendingToken();
+  const saved = saveSearchHistory('former viewer query');
+  setDiscoveryViewerFromSession('account-b');
+  token.resolve(tokenFor('account-b'));
+  assert.equal(await saved,null);
+  assert.equal(calls.length,0);
 });

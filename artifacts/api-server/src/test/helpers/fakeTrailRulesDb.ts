@@ -78,6 +78,7 @@ function lazy<T>(exec: () => T, extra: Record<string, unknown> = {}): any {
 export function makeRulesDb(seed: Record<string, Row[]>, opts: FakeRulesDbOptions = {}): FakeRulesDb {
   const tables: Record<string, Row[]> = { feature_flags: [], ...seed };
   // SQL defaults are present on real rows; malformed values remain overridable.
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: 'public', ...row }));
   tables.discovery_places = (tables.discovery_places ?? []).map(row => ({ status: 'active', ...row }));
   tables.places = (tables.places ?? []).map(row => ({ status: 'active', moderation_status: 'visible', merged_into_place_id: null, ...row }));
   const writes: FakeRulesDb["writes"] = [];

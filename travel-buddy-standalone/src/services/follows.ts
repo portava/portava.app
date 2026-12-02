@@ -232,15 +232,19 @@ export async function clearSuggestionsSeen(): Promise<FollowResult<{ cleared: bo
   }
 }
 
-export async function getSuggestedTravelers(limit = 10): Promise<FollowResult<TravelerSearchResult[]>> {
+export async function getSuggestedTravelers(limit = 10, recheckIds?: readonly string[]): Promise<FollowResult<TravelerSearchResult[]>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
     const res = await fetch(
-      `${apiBase()}/api/users/suggestions?limit=${limit}`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      recheckIds ? `${apiBase()}/api/users/suggestions/recheck` : `${apiBase()}/api/users/suggestions?limit=${limit}`,
+      recheckIds ? {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: recheckIds }),
+      } : { headers: { Authorization: `Bearer ${token}` } },
     );
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));

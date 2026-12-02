@@ -498,7 +498,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
 - **Grounds.** `06` §10: *"compute old ranking, compute PDE ranking, compare overlap … Feature flag must keep old user-visible output unchanged."*
 - **Reversibility.** The shadow runs only in `shadow` mode for a cohort, and production is `legacy`.
 - **Where it is implemented.**
-  - `artifacts/api-server/src/routes/discovery.ts:4466#async function observeForYouShadow(`
+  - `artifacts/api-server/src/routes/discovery.ts:4467#async function observeForYouShadow(`
   - `artifacts/api-server/src/routes/discovery.ts:1959#const shadowCands =`
   - Tests: S1–S3.
 
@@ -1158,7 +1158,7 @@ Lane W10-S1, 2026-09-28, branch `disc-w10-s1-search`. Census section: census-dis
   - It also keeps the Map sheet's gateway page (D-W10-S1-5) identical to `/discovery/search`, which it could not be under (a), (c) or (d).
 - **Reversibility:** revert the two edited lines in `routes/discoverySearch.ts`. Nothing is stored, so nothing is lost.
 - **Where it is implemented:**
-  - Code: `artifacts/api-server/src/routes/discoverySearch.ts:140#let q = applyAliases(stripEmoji(qAfterHandle));` and `artifacts/api-server/src/routes/discoverySearch.ts:414#const q = sanitizeQuery(applyAliases(stripEmoji(`, which apply `stripEmoji` from `lib/inputAssistance/queryNormalizer.ts`. `lib/inputAssistance/searchPage.ts` `prepareSearchQuery` does the same.
+  - Code: `artifacts/api-server/src/routes/discoverySearch.ts:140#let q = applyAliases(stripEmoji(qAfterHandle));` and `artifacts/api-server/src/routes/discoverySearch.ts:417#const q = sanitizeQuery(applyAliases(stripEmoji(`, which apply `stripEmoji` from `lib/inputAssistance/queryNormalizer.ts`. `lib/inputAssistance/searchPage.ts` `prepareSearchQuery` does the same.
   - Tests: `src/test/discoverySearchQueryPolicy.test.ts` Q2–Q6, restated as the visible diff §46.5 said they would be; `src/test/inputAssistanceMapSearchPage.test.ts` "E: an emoji in the query".
 
 - **The follow-up (independent verification at `bc0ba4a94`, decided and built the same day).** Four gaps in the first strip were found:
@@ -2016,7 +2016,7 @@ No APPROVAL REQUIRED entry is added. Arming the stop (D-W10-O-3) and gate 2 (D-W
 
 ### D-TMP-5 — `app/search.tsx` is not edited by this lane
 
-- **The question.** The brief names the global search's people section. On `main` its Travelers tab already routes a failed or refused read to the error state with "Tap to retry" (`travel-buddy-standalone/app/search.tsx:235#if (!res.ok) {`), and `GET /discovery/search` refuses an unreadable block or age set (`artifacts/api-server/src/routes/discoverySearch.ts:243#if (!blockedSet || !ageRestrictedSet) {`). What remains on `main` is the stale-answer race (same query and tab re-run; a superseded page 1 ending the newer one's loading).
+- **The question.** The brief names the global search's people section. On `main` its Travelers tab already routes a failed or refused read to the error state with "Tap to retry" (`travel-buddy-standalone/app/search.tsx:261#if (!res.ok) {`), and `GET /discovery/search` refuses an unreadable block or age set (`artifacts/api-server/src/routes/discoverySearch.ts:243#if (!blockedSet || !ageRestrictedSet) {`). What remains on `main` is the stale-answer race (same query and tab re-run; a superseded page 1 ending the newer one's loading).
 - **Decision.** Leave the file to the open branch `origin/claude/sensing-completion-20260925`, whose commit `c2221c48f` adds exactly that generation guard (D-W11X2-44) on lines this lane would have to rewrite. Editing them here would conflict with that branch and duplicate its fix.
 - **Consequence.** Until that branch lands, the race remains on `main`'s global search. Recorded in §106 as open.
 

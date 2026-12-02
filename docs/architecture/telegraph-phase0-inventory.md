@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-52 of 895 migration files reference at least one messaging table.
+52 of 899 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -110,7 +110,7 @@ touch no messaging table.
 | `src/routes/circle.ts` | 24 | message_threads, messages |
 | `src/routes/compass.ts` | 42 | message_thread_members, message_threads |
 | `src/routes/events.ts` | 92 | message_thread_members, message_threads, messages |
-| `src/routes/follows.ts` | 12 | message_thread_members |
+| `src/routes/follows.ts` | 13 | message_thread_members |
 | `src/routes/groupChat.ts` | 6 | message_thread_members, message_threads, messages |
 | `src/routes/hiddenGems.ts` | 27 | messages |
 | `src/routes/highlights.ts` | 25 | message_thread_members, message_threads, messages |

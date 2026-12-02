@@ -59,6 +59,25 @@ it('hides a mounted link and its open preview as soon as Nobody is selected, inc
   expect(links()).toEqual(['@bob']);
 });
 
+it('withholds tags if the stored choice cannot be verified and reports a mismatched save', async () => {
+  transport.mockResolvedValueOnce(reply({ tagPermission: 'anyone' }));
+  await getTagPermission();
+  await render(<RichText content={content} tags={entry} />);
+  expect(links()).toEqual(['@alice', '@bob']);
+
+  for (const unreadable of [reply({}), reply({ tagPermission: 'unexpected' }), reply({}, 503)]) {
+    transport.mockResolvedValueOnce(unreadable);
+    await act(async () => { expect((await getTagPermission()).ok).toBe(false); });
+    expect(links()).toEqual(['@bob']);
+  }
+  transport.mockResolvedValueOnce(reply({ tagPermission: 'nobody' }));
+  await act(async () => { expect((await updateTagPermission('anyone')).ok).toBe(false); });
+  expect(links()).toEqual(['@bob']);
+  transport.mockResolvedValueOnce(reply({ tagPermission: 'friends_only' }));
+  await act(async () => { expect((await getTagPermission()).ok).toBe(true); });
+  expect(links()).toEqual(['@alice', '@bob']);
+});
+
 it('keeps the newer write when a prior read returns late, preserves permanent removals, and fences account changes', async () => {
   transport.mockResolvedValueOnce(reply({ tagPermission: 'anyone' }));
   await getTagPermission();

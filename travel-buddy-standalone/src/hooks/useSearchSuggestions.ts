@@ -112,7 +112,7 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
         ctrl.signal,
       );
 
-      if (mySeq !== seqRef.current || currentKey.current !== allowedKey) return; // superseded by a newer keystroke
+      if (mySeq !== seqRef.current || currentKey.current !== allowedKey || !active.isCurrent(active.generation)) return; // superseded by a newer keystroke
 
       if (res.ok) {
         // `ok: true` IS NOT "the server answered". A refusal arrives as

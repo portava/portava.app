@@ -40,6 +40,7 @@ function captureClient(result: { error?: unknown } = {}) {
 
 const BASE = {
   userId: "u-1",
+  servedAt: "2026-01-04T01:02:03.456Z",
   destination: "Paris, France",
   category: "food",
   radiusKm: 10,
@@ -58,6 +59,7 @@ const BASE = {
   pdeSuppressedWrites: 6,
   engineMode: "shadow",
   modeReason: "resolved",
+  cohortReason: "user_listed",
 };
 
 describe("shadow comparison", () => {
@@ -124,6 +126,7 @@ describe("shadow write", () => {
     assert.deepEqual(row.pde_ids,    ["c", "a", "b"]);
     assert.equal(row.serve_point, 1);
     // Both timings.
+    assert.equal(row.observed_at, BASE.servedAt, "a delayed shadow write keeps the original serve time");
     assert.equal(row.legacy_ms, 12);
     assert.equal(row.pde_ms,    40);
     // Provenance — "shadow by configuration" must stay distinguishable from a

@@ -452,7 +452,9 @@ router.get('/me/tag-permission', async (req, res) => {
     return;
   }
 
-  res.status(200).json({ tagPermission: (data as any)?.tag_permission ?? 'anyone' });
+  const stored = TagPermissionWithApprovalSchema.safeParse({ tagPermission: data?.tag_permission });
+  if (!stored.success) { sendError(res, 'db_error', 'Could not verify your tag setting'); return; }
+  res.set('Cache-Control', 'private, no-store').status(200).json(stored.data);
 });
 
 // ─── PATCH /api/me/tag-permission ─────────────────────────────────────────────
@@ -485,8 +487,9 @@ router.patch('/me/tag-permission', async (req, res) => {
     return;
   }
 
+  if (data?.tag_permission !== parsed.data.tagPermission) { sendError(res, 'db_error', 'Could not confirm your tag setting'); return; }
   void wakeTagDisplayWatchers();
-  res.status(200).json({ tagPermission: (data as any).tag_permission });
+  res.set('Cache-Control', 'private, no-store').status(200).json(parsed.data);
 });
 
 // ─── DELETE /api/tags/:id — tagged user removes their own @mention tag ────────
@@ -692,6 +695,7 @@ router.get('/me/tags/pending', async (req, res) => {
 
 // Previously approved and pending tags remain available privately to their recipient.
 router.get('/me/tags/hidden', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user, client } = auth;

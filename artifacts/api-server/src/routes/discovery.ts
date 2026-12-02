@@ -1963,7 +1963,7 @@ router.get("/discovery", async (req, res) => {
             const pdeLive = await withDiscoveryLiveRank(shadowSc, applyFilters(outcome.ranked), { mode: parseIntentMode(req.query.intentMode) }); const pdeGate = await layoverGatedPlaces(callerUserId, (await dismissGatedPlaces(callerUserId, pdeLive.places, [])).places, "GET /discovery"); const pdeFiltered = pdeGate.ok ? pdeGate.places : [];  // census-discovery §47 (DC-14): the PDE page passes the SAME post-rank layers the served legacy page did — live rank, "Not interested", Layover — or the row records divergence that a dismissal caused and ranking did not, and persists a place the viewer dismissed as a page PDE "would have served".
             const pdeSlice    = pdeFiltered.slice(offset, offset + PAGE_SIZE);
             await logDiscoveryShadowServe(shadowSc, {
-              userId: callerUserId,
+              userId: callerUserId, servedAt: exposure.servedAt,
               destination: destination!, category, radiusKm, page, pageSize: PAGE_SIZE, sortBy,
               servePoint, cacheLevel,
               legacyIds:   slice.map((p) => p.id),
@@ -2150,7 +2150,7 @@ router.get("/discovery", async (req, res) => {
                 // false: the codes came from a ranker, not from this request.
                 reasonCodesById: reasonCodesByIdFromProvenance(cCacheHit.provenanceById),
               });
-              void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.CACHE_B_HIT, cacheLevel: "compass_candidate_hit", legacySlice: cSlice, legacyTotal: gateB.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 4 is inside the shadow comparison
+              void observeForYouShadow({ engineMode, viewerId: callerUserId, servedAt: exposure.servedAt, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.CACHE_B_HIT, cacheLevel: "compass_candidate_hit", legacySlice: cSlice, legacyTotal: gateB.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 4 is inside the shadow comparison
             }
 
             const compassProfile = await getCompassProfile(compassSc, callerUserId);
@@ -2240,7 +2240,7 @@ router.get("/discovery", async (req, res) => {
               // so its grounded factors are the honest source for them.
               reasonCodesById: reasonCodesByIdFromProvenance(cProvenanceById),
             });
-            void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.COMPASS_FRESH_RANK, cacheLevel: "compass_fresh_rank", legacySlice: cSlice, legacyTotal: gateC.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 5 is inside the shadow comparison
+            void observeForYouShadow({ engineMode, viewerId: callerUserId, servedAt: exposure.servedAt, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.COMPASS_FRESH_RANK, cacheLevel: "compass_fresh_rank", legacySlice: cSlice, legacyTotal: gateC.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 5 is inside the shadow comparison
           }
         } catch (err) { /* DV-07 — KEEP the fall-through (a ranker failure degrades to the rule-based path, never a 500) but SAY SO: a degraded serve and a healthy one were indistinguishable from outside the process. */ req.log.warn({ err, destination, category, engineMode: engineMode.mode }, "discovery: compass rank path failed — degrading to the rule-based path"); }
       }
@@ -4429,6 +4429,7 @@ function liveSafetyMetaEntry(failed: ReadonlySet<string>, slice: readonly { id: 
 }
 
 interface ForYouShadowArgs {
+  servedAt: string;
   engineMode: Awaited<ReturnType<typeof resolveDiscoveryEngineMode>>;
   viewerId: string;
   destination: string;
@@ -4478,7 +4479,7 @@ async function observeForYouShadow(a: ForYouShadowArgs): Promise<void> {
     const pdeFiltered = gate.ok ? gate.places : [];
     const pdeSlice    = pdeFiltered.slice(a.offset, a.offset + PAGE_SIZE);
     await logDiscoveryShadowServe(sc, {
-      userId: a.viewerId,
+      userId: a.viewerId, servedAt: a.servedAt,
       destination: a.destination, category: a.category, radiusKm: a.radiusKm, page: a.page, pageSize: PAGE_SIZE, sortBy: a.sortBy,
       servePoint: a.servePoint, cacheLevel: a.cacheLevel,
       legacyIds: a.legacySlice.map((p) => p.id), legacyItems: a.legacySlice, legacyTotal: a.legacyTotal, legacyMs: a.legacyMs,

@@ -28,6 +28,9 @@ import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider, type TaxProvider } from "../services/payments/TaxProvider.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import { quoteBookingPayment, startBookingCheckout, confirmBookingPayment } from "../services/payments/bookingPayments/checkout.js";
+import { attributeCompletedTravelPartnerBookings } from "../services/creators/CreatorAttributionProducers.js";
+import { paymentRow } from "../services/payments/bookingPayments/supabaseStore.js";
+import { client as creatorClient, database as creatorDatabase } from "./helpers/creatorAttributionProducerDb.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
 import { planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
@@ -130,6 +133,36 @@ const rows = (v: unknown): Row[] => v as Row[];
 
 let w: World;
 beforeEach(() => { w = world(); });
+
+it("the verified-booking producer consumes a signed capture once after service confirmation", async () => {
+  const creator = creatorDatabase(1);
+  const bookingId = creator.bookings[0]!.id;
+  seedBooking(w, { bookingId });
+  await onboardBuddy(w);
+  const args = { bookingId, actorUserId: TRAVELER };
+  const checkout = await startBookingCheckout(w.deps, args);
+  assert.equal(checkout.httpStatus, 201);
+  const confirmed = await confirmBookingPayment(w.deps, { ...args, paymentMethodRef: "fake_pm_card", returnUrl: null });
+  assert.equal(confirmed.httpStatus, 200);
+  const paymentId = String(checkout.body["paymentId"]);
+  const scan = async () => {
+    // Use the physical column mapping used by the Supabase booking payment store.
+    creator.paymentAttempts.set(bookingId, [paymentRow(w.store.payments.get(paymentId)!)]);
+    const result = await attributeCompletedTravelPartnerBookings(creatorClient(creator));
+    assert.equal(result.ok, true);
+    return creator.attributions.size;
+  };
+  assert.equal(await scan(), 0, "confirmation of checkout cannot substitute for a signed capture");
+  const events = w.fake.control.webhooks.deliver();
+  assert.ok(events.length > 0);
+  const tampered = { ...events[0]!, rawBody: events[0]!.rawBody + " " };
+  assert.equal((await processPaymentWebhook(w.deps, tampered)).httpStatus, 400);
+  assert.equal(await scan(), 0);
+  for (const event of events) assert.equal((await processPaymentWebhook(w.deps, event)).httpStatus, 200);
+  assert.equal(await scan(), 1);
+  for (const event of events) assert.equal((await processPaymentWebhook(w.deps, event)).httpStatus, 200);
+  assert.equal(await scan(), 1);
+});
 
 describe("buddy onboarding: identity first, then the provider's account", () => {
   it("a verified buddy gets an account and an onboarding link; the signed recipient webhook records it as payable", async () => {

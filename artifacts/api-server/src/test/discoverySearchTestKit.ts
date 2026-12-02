@@ -99,6 +99,7 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
     calls.tables.push(candidates ? "rpc:discovery_people_name_matches" : table);
     const filters: Array<(r: any) => boolean> = [];
     const named = new Set<string>();
+    let exactCount = false;
     let rangeFrom = 0;
     let rangeTo = Infinity;
     let limitN = Infinity;
@@ -128,7 +129,8 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       }));
 
     const b: any = {
-      select(cols?: string) {
+      select(cols?: string, options?: { count?: "exact" }) {
+        exactCount = options?.count === "exact";
         if (mode === "write") return b; // RETURNING after a write
         calls.selects.push({ table, cols: typeof cols === "string" ? cols : "*" });
         if (typeof cols === "string" && cols.trim() !== "*") {
@@ -217,7 +219,8 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           if (f) return f;
           if (mode === "write") return { data: null, error: null };
           const end = rangeTo < Infinity ? rangeTo + 1 : limitN < Infinity ? rangeFrom + limitN : undefined;
-          return { data: project(rowsNow().slice(rangeFrom, end)), error: null };
+          const matching = rowsNow();
+          return { data: project(matching.slice(rangeFrom, end)), error: null, count: exactCount ? matching.length : null };
         };
         return settle().then(onF, onR);
       },

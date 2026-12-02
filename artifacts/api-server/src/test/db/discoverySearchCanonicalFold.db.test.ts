@@ -276,3 +276,49 @@ describe("Discovery people spelling policy", { skip: !HAVE_DB }, () => {
     `);
   });
 });
+
+describe("Discovery public display-name search", { skip: !HAVE_DB }, () => {
+  it("matches all three display-only spellings before paging and redacts both names when consent is absent", () => {
+    exec(`
+      BEGIN;
+      DO $test$
+      DECLARE
+        original uuid := gen_random_uuid();
+        alternate uuid := gen_random_uuid();
+        hidden uuid := gen_random_uuid();
+        pair text[];
+        term text;
+        first_id uuid;
+        labels text[];
+        prefix text := 'qa' || left(gen_random_uuid()::text, 8);
+      BEGIN
+        INSERT INTO auth.users(id) VALUES(original),(alternate),(hidden);
+        INSERT INTO public.profiles(id,handle,name) VALUES
+          (original,'first'||prefix,'First'),(alternate,'second'||prefix,'Second'),(hidden,'third'||prefix,'Hidden');
+        INSERT INTO public.profile_privacy_settings(user_id,show_real_name) VALUES
+          (original,true),(alternate,true),(hidden,false)
+          ON CONFLICT(user_id) DO UPDATE SET show_real_name=excluded.show_real_name;
+        FOREACH pair SLICE 1 IN ARRAY ARRAY[['Straße','Strasse'],['Ægir','Aegir'],['Œil','Oeil']] LOOP
+          UPDATE public.profiles SET display_name=prefix||pair[1] WHERE id IN (original,hidden);
+          UPDATE public.profiles SET display_name=prefix||pair[2] WHERE id=alternate;
+          FOREACH term IN ARRAY pair LOOP
+            SELECT id INTO first_id FROM public.discovery_people_name_matches(prefix||term) LIMIT 1;
+            IF first_id IS DISTINCT FROM (CASE WHEN term=pair[1] THEN original ELSE alternate END) THEN
+              RAISE EXCEPTION 'Wrong exact-match winner for %', term;
+            END IF;
+            SELECT array_agg(display_name ORDER BY ordinality) INTO labels
+              FROM public.discovery_people_name_matches(prefix||term) WITH ORDINALITY;
+            IF labels IS DISTINCT FROM ARRAY[prefix||term, prefix||(CASE WHEN term=pair[1] THEN pair[2] ELSE pair[1] END)] THEN
+              RAISE EXCEPTION 'Missing, misspelled or unexpected public name for %', term;
+            END IF;
+          END LOOP;
+        END LOOP;
+        IF EXISTS (SELECT FROM public.discovery_people_name_matches('third'||prefix)
+          WHERE id=hidden AND (name IS NOT NULL OR display_name IS NOT NULL)) THEN
+          RAISE EXCEPTION 'Denied names must be redacted even on a handle match';
+        END IF;
+      END $test$;
+      ROLLBACK;
+    `);
+  });
+});

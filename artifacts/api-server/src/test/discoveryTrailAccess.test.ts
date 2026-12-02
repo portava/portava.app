@@ -76,6 +76,7 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
     profiles: [VIEWER, BLOCKED, AUTHOR, C1, C2, C3].map((id) => ({ id, account_status: "active" })),
     ...seed,
   };
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: "public", ...row }));
   tables.discovery_places = tables.discovery_places!.map(row => ({ status: 'active', ...row }));
   const broken = new Set(erroring);
   const writes: Array<{ table: string; op: string }> = [];

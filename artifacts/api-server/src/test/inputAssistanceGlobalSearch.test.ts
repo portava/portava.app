@@ -75,6 +75,7 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
 
       const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
+      let exactCount = false;
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
       let _limitN = Infinity;
@@ -85,7 +86,8 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
       }
 
       const builder: any = {
-        select(cols?: string) {
+        select(cols?: string, opts?: { count?: string }) {
+          exactCount = opts?.count === "exact";
           if (table === "profiles" && typeof cols === "string" && cols !== "*") {
             profileCols = cols.split(",").map((c) => c.trim());
           }
@@ -136,10 +138,9 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
           return Promise.resolve({ data: matched[0] ?? null, error: null });
         },
         then(onF: any, onR: any) {
-          const matched = project(sourceRows
-            .filter((r) => filters.every((f) => f(r)))
-            .slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined));
-          return Promise.resolve({ data: matched, error: null }).then(onF, onR);
+          const rows = sourceRows.filter((r) => filters.every((f) => f(r)));
+          const matched = project(rows.slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined));
+          return Promise.resolve({ data: matched, error: null, count: exactCount ? rows.length : null }).then(onF, onR);
         },
       };
       return builder;
@@ -560,5 +561,26 @@ describe("§20 G123 — a full event is demoted where the operating state is rel
     assert.deepEqual(events.map((s) => s.entityId), ["ev-open", "ev-full"], "the full event is demoted, not removed");
     assert.equal(events[1].availability, "full");
     assert.equal("availability" in events[0], false, "an open event states nothing");
+  });
+});
+
+describe("autocomplete for chosen public display names", () => {
+  it("ranks an exact display-only name first and withholds a hidden spelling", async () => {
+    const original = discoverablePerson(SKY, "navigator", "First");
+    const alternate = discoverablePerson(GEM_OWNER, "sailor", "Second");
+    const withheld = discoverablePerson(BLOCKED, "mariner", "Third");
+    setup({
+      profiles: [
+        { ...original.profile, display_name: "Straße" }, { ...alternate.profile, display_name: "Strasse" },
+        { ...withheld.profile, display_name: "Straße" },
+      ],
+      profile_privacy_settings: [original.privacy, alternate.privacy, { ...withheld.privacy, show_real_name: false }],
+    });
+    for (const [text, second] of [["Straße", "Strasse"], ["Strasse", "Straße"]] as const) {
+      const response = await post({ context: "global_search", text });
+      assert.equal(response.status, 200);
+      const { suggestions } = await response.json() as { suggestions: InputSuggestion[] };
+      assert.deepEqual(suggestions.filter(row => row.entityType === "user").map(row => row.label), [text, second]);
+    }
   });
 });

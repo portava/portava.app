@@ -309,11 +309,13 @@ describe('GET /tags/suggestions', () => {
 
 describe('GET /me/tag-permission', () => {
   let server: http.Server;
+  const profiles: Row[] = [];
 
   before(() => {
     const uid = 'aaaa0001-0000-0000-0000-000000000002';
+    profiles.push({ id: uid, handle: 'testuser', tag_permission: 'friends_only', role: 'user' });
     const client = makeClient(
-      { profiles: [{ id: uid, handle: 'testuser', tag_permission: 'friends_only', role: 'user' }] },
+      { profiles },
       { userId: uid },
     );
     _setTestClient(client, true);
@@ -328,6 +330,18 @@ describe('GET /me/tag-permission', () => {
     const { status, body } = await request(server, 'GET', '/api/me/tag-permission', { token: 'tok' });
     assert.equal(status, 200);
     assert.equal(body.tagPermission, 'friends_only');
+  });
+
+  it('withholds an unreadable or missing choice', async () => {
+    const profile = profiles[0];
+    try {
+      for (const rows of [[{ ...profile, tag_permission: null }], [{ ...profile, tag_permission: 'unsupported' }], []]) {
+        profiles.splice(0, profiles.length, ...rows);
+        const result = await request(server, 'GET', '/api/me/tag-permission', { token: 'tok' });
+        assert.ok(result.status >= 500);
+        assert.equal(result.body.tagPermission, undefined);
+      }
+    } finally { profiles.splice(0, profiles.length, profile); }
   });
 });
 

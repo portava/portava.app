@@ -2825,13 +2825,13 @@
         "profiles",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -2946,16 +2946,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -2972,6 +2968,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -3267,13 +3267,13 @@
         "profiles",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -3388,16 +3388,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -3414,6 +3410,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -3628,8 +3628,8 @@
         "profile_privacy_settings",
         "trips",
         "trip_plan_items",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
+        "profile_privacy_settings",
         "location_preferences",
         "profile_privacy_settings",
         "location_preferences",
@@ -3722,12 +3722,12 @@
           "cols": "id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "location_preferences",
@@ -4402,13 +4402,13 @@
         "profiles",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -4517,16 +4517,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -4543,6 +4539,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -5195,13 +5195,13 @@
         "profiles",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -5316,16 +5316,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -5342,6 +5338,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -6070,13 +6070,13 @@
         "profiles",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -6191,16 +6191,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -6217,6 +6213,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -6906,13 +6906,13 @@
         "profiles",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -7027,16 +7027,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -7053,6 +7049,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -7836,13 +7836,13 @@
         "profiles",
         "profiles",
         "trip_plan_items",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "post_media",
         "trips",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -7965,16 +7965,12 @@
           "cols": "id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -7991,6 +7987,10 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -8228,8 +8228,8 @@
         "user_privacy_settings",
         "rpc:discovery_people_name_matches",
         "feature_flags",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
+        "profile_privacy_settings",
         "location_preferences",
         "profile_privacy_settings",
         "location_preferences",
@@ -8266,12 +8266,12 @@
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "location_preferences",
@@ -9393,13 +9393,13 @@
         "trips",
         "profiles",
         "trip_plan_items",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "post_media",
         "trips",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -9518,16 +9518,12 @@
           "cols": "id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -9544,6 +9540,10 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -10216,13 +10216,13 @@
         "trips",
         "profiles",
         "trip_plan_items",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "event_rsvps",
         "profiles",
         "post_media",
         "trips",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -10341,16 +10341,12 @@
           "cols": "id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "event_rsvps",
@@ -10367,6 +10363,10 @@
         {
           "table": "trips",
           "cols": "id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",
@@ -10714,13 +10714,13 @@
         "trip_plan_items",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
         "rpc:discovery_people_name_matches",
-        "location_preferences",
+        "profile_privacy_settings",
         "profiles",
         "event_rsvps",
         "trips",
         "post_media",
+        "location_preferences",
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
@@ -10855,16 +10855,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly, match_rank, match_label"
         },
         {
-          "table": "location_preferences",
-          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "profiles",
@@ -10881,6 +10877,10 @@
         {
           "table": "post_media",
           "cols": "post_id, public_url, sort_order, processing_status, moderation_status"
+        },
+        {
+          "table": "location_preferences",
+          "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
           "table": "profile_privacy_settings",

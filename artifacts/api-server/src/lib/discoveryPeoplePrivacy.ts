@@ -97,30 +97,39 @@ export async function readDiscoveryInvisiblePeople(
   candidateIds: readonly string[],
   viewerId: string | null,
 ): Promise<DiscoveryInvisibleRead> {
-  const others = [...new Set(candidateIds)].filter((id) => Boolean(id) && id !== viewerId);
-  if (others.length === 0) return { ok: true, hidden: new Set() };
-
-  let rows: unknown;
+  const others = [...new Set(candidateIds)].filter((id) => id && id.toLowerCase() !== viewerId?.toLowerCase());
+  const ids = [...new Set(others.map((id) => id.toLowerCase()))];
+  const hiddenIds = new Set<string>();
   try {
-    const { data, error } = await sc
-      .from("location_preferences")
-      .select("user_id, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", others);
-    if (error) return { ok: false, relation: "location_preferences", error };
-    rows = data;
+    // Keep the IN filter small enough for a GET URL. Exact count describes
+    // all matching rows before the PostgREST response-row cap is applied.
+    const batchSize = 64;
+    for (let offset = 0; offset < ids.length; offset += batchSize) {
+      const pending = new Set(ids.slice(offset, offset + batchSize));
+      while (pending.size > 0) {
+        const { data, count, error } = await sc.from("location_preferences")
+          .select("user_id, location_mode, sharing_paused, discovery_visibility", { count: "exact" })
+          .in("user_id", [...pending]);
+        if (error) return { ok: false, relation: "location_preferences", error };
+        if (!Array.isArray(data) || !Number.isSafeInteger(count) ||
+            count < data.length || count > pending.size || (count > 0 && data.length === 0)) {
+          throw new Error("Incomplete location privacy response");
+        }
+        for (const row of data as LocationConsentRow[]) {
+          if (!row || typeof row.user_id !== "string" || !pending.delete(row.user_id.toLowerCase())) {
+            throw new Error("Invalid location privacy response");
+          }
+          const state = resolveInvisibleMode({ prefs: row, prefsError: null });
+          if (suppressesSurface(state, DISCOVERY_PEOPLE_SURFACE)) hiddenIds.add(row.user_id.toLowerCase());
+        }
+        // All existing rows were read. Only now may missing rows use the visible default.
+        if (count === data.length) break;
+      }
+    }
   } catch (error) {
     return { ok: false, relation: "location_preferences", error: error ?? new Error("read rejected") };
   }
-
-  const byId = new Map<string, LocationConsentRow>();
-  for (const r of (Array.isArray(rows) ? rows : []) as LocationConsentRow[]) {
-    if (r && typeof r.user_id === "string") byId.set(r.user_id, r);
-  }
-  const hidden = new Set<string>();
-  for (const id of others) {
-    const state = resolveInvisibleMode({ prefs: byId.get(id) ?? null, prefsError: null });
-    if (suppressesSurface(state, DISCOVERY_PEOPLE_SURFACE)) hidden.add(id);
-  }
+  const hidden = new Set(others.filter((id) => hiddenIds.has(id.toLowerCase())));
   return { ok: true, hidden };
 }
 

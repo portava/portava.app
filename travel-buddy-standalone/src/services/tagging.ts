@@ -83,9 +83,9 @@ export type TagPermission = 'anyone' | 'interacted' | 'friends_only' | 'nobody' 
 
 export const TAG_PERMISSION_OPTIONS: { key: TagPermission; label: string; desc: string }[] = [
   { key: 'anyone',       label: 'Anyone',                       desc: 'Anyone can @mention you in posts and messages' },
-  { key: 'interacted',   label: "People I've interacted with",  desc: "People you follow or have exchanged direct messages with" },
-  { key: 'friends_only', label: 'Mutual follows',     desc: 'People you follow who also follow you' },
-  { key: 'nobody',       label: 'Nobody',                       desc: "No new tags. Existing tags are hidden from others." },
+  { key: 'interacted',   label: "People I've interacted with",  desc: "People you follow, or people who have exchanged one-on-one messages with you" },
+  { key: 'friends_only', label: 'Friends only',                  desc: 'People you follow who also follow you' },
+  { key: 'nobody',       label: 'Nobody',                       desc: "Nobody can add new tags. Your existing tags are hidden from others. You can still review and remove them privately." },
 ];
 
 // ── Tag suggestion types ───────────────────────────────────────────────────────
@@ -199,7 +199,11 @@ export function buildDisplayText(suggestion: AnyMentionSuggestion): string {
 export async function getTagPermission() {
   const updateDisplay = readOwnTagChoice();
   const result = await apiGet<{ tagPermission: TagPermission }>('/api/me/tag-permission');
-  if (result.ok) updateDisplay(result.data?.tagPermission);
+  const choice = result.data?.tagPermission;
+  updateDisplay(choice);
+  if (result.ok && !tagPermissionOptions(true).some(option => option.key === choice)) {
+    return { ...result, ok: false, data: undefined, error: 'Could not verify your tag setting.' };
+  }
   return result;
 }
 
@@ -207,7 +211,9 @@ export async function getTagPermission() {
 export async function updateTagPermission(tagPermission: TagPermission) {
   const settleDisplay = changeOwnTagChoice(tagPermission === 'nobody');
   const result = await apiPatch<{ tagPermission: TagPermission }>('/api/me/tag-permission', { tagPermission });
-  settleDisplay(result.ok && result.data?.tagPermission === tagPermission);
+  const confirmed = result.ok && result.data?.tagPermission === tagPermission;
+  settleDisplay(confirmed);
+  if (result.ok && !confirmed) return { ...result, ok: false, error: 'Could not confirm your tag setting.' };
   return result;
 }
 

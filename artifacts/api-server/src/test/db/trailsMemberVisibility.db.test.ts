@@ -324,6 +324,48 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     assert.equal((await call("GET", `/v1/discovery/trails/${onlyHidden}`, stranger)).body.memberCount, 0);
   });
 
+  test("canonical and community place memberships follow current public approval, aliases, and lifecycle", async () => {
+    const owner = user("placeauthor"), viewer = user("placereader"), t = trail();
+    const [canonical, community, linked, osmAlias, osmTarget, shadow] = Array.from({ length: 6 }, () => randomUUID());
+    const osm = `node/${BigInt("0x" + canonical.replaceAll("-", "")).toString()}`;
+    const active = [canonical, community, linked, osmAlias, shadow];
+    const check = async (expected: string[]) => {
+      assert.deepEqual(new Set(asUser(viewer, `SELECT source_id FROM public.content_trails WHERE trail_id='${t}';`)), new Set(expected));
+      assert.equal((await call("GET", `/v1/discovery/trails/${t}`, viewer)).body.memberCount, expected.length);
+      const visible = await moduleSourceIds(t, viewer);
+      assert.ok([...visible].every(id => expected.includes(id)));
+    };
+    try {
+      for (const id of [canonical, osmTarget, shadow]) {
+        exec(`INSERT INTO public.places(id,name,normalized_name,status) VALUES('${id}','${TAG} canonical','${id}','active');`);
+      }
+      for (const id of [community, linked, osmAlias, shadow]) {
+        exec(`INSERT INTO public.discovery_places(id,name,place_type,status,submitted_by,canonical_location_id,osm_id)
+          VALUES ('${id}','${TAG} community','cafe','active','${owner}',${id === linked ? `'${canonical}'` : "NULL"},${id === osmAlias ? `'${osm}'` : "NULL"});`);
+      }
+      exec(`INSERT INTO public.external_place_references(place_id,provider,provider_place_id) VALUES('${osmTarget}','osm','${osm}');`);
+      for (const id of active) member(t, "place", id, owner);
+      await check(active);
+      exec(`UPDATE public.places SET moderation_status='withheld' WHERE id IN ('${canonical}','${osmTarget}','${shadow}');`);
+      await check([community]);
+      exec(`UPDATE public.discovery_places SET status='removed' WHERE id='${community}';`);
+      await check([]);
+      exec(`UPDATE public.places SET moderation_status='visible' WHERE id IN ('${canonical}','${osmTarget}','${shadow}');
+            UPDATE public.discovery_places SET status='active' WHERE id='${community}';`);
+      await check(active);
+      exec(`DELETE FROM public.discovery_places WHERE id='${community}';`);
+      await check(active.filter(id => id !== community));
+      const failed = new Set<string>();
+      const visible = await served({ failTables: { places: { code: "42703", message: "missing governance column" } } }, membersOf(t), viewer, failed);
+      assert.equal(visible.size, 0);
+      assert.ok(failed.has("places"));
+    } finally {
+      exec(`DELETE FROM public.external_place_references WHERE place_id='${osmTarget}';
+            DELETE FROM public.discovery_places WHERE id IN ('${community}','${linked}','${osmAlias}','${shadow}');
+            DELETE FROM public.places WHERE id IN ('${canonical}','${osmTarget}','${shadow}');`);
+    }
+  });
+
   test("direct authenticated Trail membership reads enforce the source audience even when source RLS admits the viewer", () => {
     const [host, viewer] = [user("rawhost"), user("rawviewer")];
     const t = trail();
@@ -347,6 +389,47 @@ describe("TV — §64: a Trail serves events and routes only as the product woul
     const query = `SELECT source_id FROM public.content_trails WHERE trail_id = '${t}';`;
     assert.deepEqual(asUser(viewer, query).sort(), [publicEvent, publicPost].sort());
     assert.deepEqual(asUser(host, query).sort(), [active, publicEvent, publicPost].sort());
+  });
+
+  test("a public-labeled post follows current account and passport privacy for attachment, previews and counts", async () => {
+    useBridge();
+    const host = user("privacyHost"), viewer = user("privacyViewer"), t = trail(), destination = trail(), post = randomUUID();
+    exec(`UPDATE public.trails SET review_state='approved' WHERE id='${t}';
+      INSERT INTO public.posts(id,author_id,content,visibility,post_status) VALUES ('${post}','${host}','TRAIL_SOURCE_CANARY','public','published');
+      INSERT INTO public.profile_privacy_settings(user_id,profile_visibility) VALUES ('${host}','public')
+        ON CONFLICT(user_id) DO UPDATE SET profile_visibility='public';`);
+    member(t, "post", post, host);
+    const raw = () => asUser(viewer, `SELECT source_id FROM public.content_trails WHERE trail_id='${t}';`);
+    const check = async (visible: boolean) => {
+      assert.deepEqual(raw(), visible ? [post] : [], "authenticated membership must share the live source audience");
+      const detail = await call("GET", `/v1/discovery/trails/${t}`, viewer);
+      assert.equal(detail.status,200);
+      assert.equal(detail.body.memberCount,visible ? 1 : 0);
+      assert.equal((await moduleSourceIds(t, viewer)).has(post), visible);
+      if (!visible) {
+        assert.ok(!detail.text.includes(post) && !detail.text.includes("TRAIL_SOURCE_CANARY"));
+        assert.ok(!(await served({}, membersOf(t), host)).has(post), "ownership does not make a private account publicly resharable");
+        const attached = await call("POST", `/v1/discovery/trails/${destination}/content`, host, {
+          labels: [{ sourceType: "post", sourceId: post, relationship: "supporting" }],
+        });
+        assert.equal(attached.status,409);
+        assert.equal(asUser(viewer,`SELECT source_id FROM public.content_trails WHERE trail_id='${destination}';`).length, 0);
+      }
+    };
+    await check(true);
+    for (const [conceal, restore] of [
+      [`UPDATE public.profiles SET is_private=true`, `UPDATE public.profiles SET is_private=false`],
+      [`UPDATE public.profiles SET passport_visibility='private'`, `UPDATE public.profiles SET passport_visibility='public'`],
+      [`UPDATE public.profiles SET passport_visibility='followers_only'`, `UPDATE public.profiles SET passport_visibility='public'`],
+      [`UPDATE public.profile_privacy_settings SET profile_visibility='private'`, `UPDATE public.profile_privacy_settings SET profile_visibility='public'`],
+      [`UPDATE public.profile_privacy_settings SET profile_visibility='followers_only'`, `UPDATE public.profile_privacy_settings SET profile_visibility='public'`],
+    ]) {
+      const ownerKey = conceal.includes("profile_privacy_settings") ? "user_id" : "id";
+      exec(`${conceal} WHERE ${ownerKey}='${host}';`);
+      await check(false);
+      exec(`${restore} WHERE ${ownerKey}='${host}';`);
+      await check(true);
+    }
   });
 
   test("TV8. retries: the same request twice is the same bytes", async () => {

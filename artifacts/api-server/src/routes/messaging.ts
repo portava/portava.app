@@ -94,7 +94,7 @@ import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEng
 import { recordTrustEvent } from '../services/trust/TrustEventService.js';
 import { getRestrictionState, DegradedPermissionCheckError } from '../services/trust/TrustRestrictionService.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichSpans, projectSentMessageMentions, type SpanTag } from '../lib/enrichSpans';
 import { storedRecommendationBody } from '../lib/storedTelegraphRecommendation.js';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
@@ -2458,7 +2458,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   let replyLinkageUnreadable = false;
   let replyQuotesUnreadable = false;
   let replyToIdMap: Record<string, string | null> = {};
-  let replyContextMap: Record<string, { body: string; senderName: string | null }> = {};
+  let replyContextMap: Record<string, { body: string; senderName: string | null; tags?: SpanTag[] }> = {};
   try {
     const allIds = rows.map((m) => m.id as string);
     if (allIds.length > 0) {
@@ -2526,7 +2526,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
           for (const qr of quotedWindowed) {
             const nameOk = !qIdentity.withhold(qr.sender_id) && (qr.sender_id === user.id || qAllowed.has(qr.sender_id as string));
             const qHandle = qIdentity.withhold(qr.sender_id) ? null : resolveHandle(qr.profile);
-            replyContextMap[qr.id] = {
+            replyContextMap[qr.id] = { tags: qr.msg_type === 'ai_recommendation' ? undefined : quotedSpans[qr.id]?.tags,
               body: storedRecommendationBody(qr.msg_type, qr.body) ?? quotedSpans[qr.id]?.redactedContent ?? qr.body ?? '',
               senderName: nameOk
                 ? (qr.profile?.name ?? qr.profile?.full_name ?? null)
@@ -2615,7 +2615,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
           ? { replyToId: replyToIdMap[m.id], replyContext: 'unavailable' as const }
           : {
               replyToId: replyToIdMap[m.id] ?? null,
-              replyToBody: replyToIdMap[m.id] ? (replyContextMap[replyToIdMap[m.id]!]?.body ?? null) : null,
+              ...(replyToIdMap[m.id] && replyContextMap[replyToIdMap[m.id]!]?.tags?.length ? { replyToTags: replyContextMap[replyToIdMap[m.id]!].tags } : {}), replyToBody: replyToIdMap[m.id] ? (replyContextMap[replyToIdMap[m.id]!]?.body ?? null) : null,
               replyToSenderName: replyToIdMap[m.id] ? (replyContextMap[replyToIdMap[m.id]!]?.senderName ?? null) : null,
             }),
       // Media fields (migration 0152_messages_media.sql).
@@ -3190,17 +3190,17 @@ router.post('/threads/:threadId/messages', async (req, res) => {
     }
   }
 
-  // Respond after tagging side-effects; translation and realtime dispatch remain background.
+  const sentSpans = await projectSentMessageMentions(sc, user.id, m.id, m.body);
   res.status(201).json({
     id: m.id,
     threadId: m.thread_id,
     senderId: m.sender_id,
-    body: m.body,
+    body: sentSpans?.redactedContent ?? m.body, ...(sentSpans ? { tags: sentSpans.tags, hashtagUsages: sentSpans.hashtagUsages } : {}),
     deleted: false,
     createdAt: m.created_at,
     editedAt: null,
-    displayBody: m.body,
-    originalBody: m.body,
+    displayBody: sentSpans?.redactedContent ?? m.body,
+    originalBody: sentSpans?.redactedContent ?? m.body,
     originalLanguage: null,
     translated: false,
     translationStatus: null,

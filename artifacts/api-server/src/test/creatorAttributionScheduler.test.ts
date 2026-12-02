@@ -27,7 +27,7 @@ function fake(opts: { flagOn: boolean; slowFlag?: boolean }) {
     const s: any = {
       _f: [] as any[], _p: null as any, _single: false, _after: null as string | null,
       select() { return s; }, eq(c: string, v: any) { s._f.push([c, v]); return s; }, in() { return s; },
-      order() { return s; }, lte() { return s; }, limit() { return s; },
+      neq() { return s; }, order() { return s; }, lte() { return s; }, limit() { return s; },
       gt(_column: string, value: string) { s._after = value; return s; },
       insert(p: any) { s._p = p; writes.push({ table: t, payload: p }); return s; },
       update(payload: any) { s._p = payload; writes.push({ table: t, payload }); return s; },
@@ -46,6 +46,7 @@ function fake(opts: { flagOn: boolean; slowFlag?: boolean }) {
           const all = [{ id: BOOKING_ID, buddy_id: BUDDY_PROFILE, status: "completed" }];
           return res({ data: all.filter((b) => b.status === status && (s._after === null || b.id > s._after)), error: null });
         }
+        if (t === "rent_buddy_booking_payments") return res({ data: [{ booking_id: BOOKING_ID }], error: null });
         if (t === "rent_buddy_profiles") return res({ data: [{ id: BUDDY_PROFILE, user_id: BUDDY_USER }], error: null });
         if (t === "creator_rule_versions") {
           return res({ data: [{ creator_type: "travel_partner", rule_version: "creator-rules/travel-partner/v1", params: {}, effective_from: "2026-01-01T00:00:00Z" }], error: null });

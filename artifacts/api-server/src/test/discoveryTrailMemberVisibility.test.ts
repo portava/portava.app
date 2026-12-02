@@ -51,6 +51,7 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
     profiles: PEOPLE.map((id) => ({ id, account_status: "active" })),
     ...seed,
   };
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: "public", ...row }));
   tables.discovery_places = tables.discovery_places!.map(row => ({ status: 'active', ...row }));
   tables.places = tables.places!.map(row => ({ status: 'active', moderation_status: 'visible', merged_into_place_id: null, ...row }));
   const broken = new Set(erroring);
@@ -513,4 +514,19 @@ describe("G — public members are served byte for byte as before", () => {
     });
     assert.equal(bytes, GOLDEN);
   });
+});
+
+it("withholds posts when a partial author-settings response could omit a restrictive row", async () => {
+  const host = HOST;
+  const { publicTrailPostAuthors } = await import("../services/trails/trailPostAudience.js");
+  const selectProfiles = () => ({ in: () => ({ eq: () => ({ eq: () => ({ data: [{ id: host }], error: null }) }) }) });
+  const selectSettings = (_columns: string, options: { count: string }) => {
+    assert.equal(options.count, "exact");
+    return { in: () => ({ data: [], count: 1, error: null }) };
+  };
+  const unread = new Set<string>();
+  const result = await publicTrailPostAuthors({ from: (table: string) => ({ select: table === "profiles" ? selectProfiles : selectSettings }) },
+    [{ source_type: "post", creatorId: host }], unread);
+  assert.deepEqual([...result], []);
+  assert.deepEqual([...unread], ["profile_privacy_settings"]);
 });

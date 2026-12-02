@@ -364,3 +364,17 @@ async function readSourceTags(sc: any, sourceType: string, sourceIds: string[]):
   }
   return rows;
 }
+
+
+/** A message or quote can be returned immediately after a successful send.
+ * Keep the committed send usable if an auxiliary permission read fails. */
+export async function projectSentMessageMentions(
+  sc: Parameters<typeof enrichSpans>[0], viewer: string, id: string, body: string | null,
+): Promise<ContentSpans | undefined> {
+  if (!body?.includes('@')) return undefined;
+  try {
+    return (await enrichSpans(sc, 'message', [{ id, content: body }], viewer))[id];
+  } catch {
+    return { redactedContent: withholdUnverifiedMentions(body), tags: [], hashtagUsages: [] };
+  }
+}

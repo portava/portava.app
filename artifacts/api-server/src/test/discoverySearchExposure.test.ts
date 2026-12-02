@@ -74,6 +74,18 @@ beforeEach(() => {
 });
 
 describe("DV-40 on GET /discovery/search (serve point 8)", () => {
+  it("returns current results for a passive recheck without recording a new exposure", async () => {
+    const { calls } = installKit(world());
+    for (const type of ["all", "places"]) {
+      const { status, body } = await kitGet(base, `/discovery/search?q=zork&type=${type}&purpose=visibility_refresh`);
+      assert.equal(status, 200);
+      assert.ok(body.results.length >= 3);
+      assert.ok(body.results.every((r: any) => !r.recommendationId));
+    }
+    await settle();
+    assert.equal(rankRows(calls).length, 0);
+  });
+
   for (const type of ["places", "all"]) {
     it(`X1/X2 — type=${type}: every item carries an id, and the log row at its position carries the SAME id`, async () => {
       const { calls } = installKit(world());
