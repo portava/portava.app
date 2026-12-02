@@ -1,3 +1,4 @@
+import { onTagDisplayRevision } from '../services/tagDisplayWatch.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * Messaging hooks — same {data, loading, error, reload} shape as other hooks.
@@ -269,7 +270,7 @@ export function useMyThreads() {
 export function useThreadMessages(threadId: string | null) {
   const { userId } = useSession();
   // Use a stable placeholder key when threadId is null so the hook call is unconditional.
-  const snapshotKey = threadId ? `messages:thread:${threadId}` : 'messages:thread:__none__';
+  const snapshotKey = threadId ? `messages:tag-safe-thread:${threadId}` : 'messages:tag-safe-thread:__none__';
   const { snapshot, save: saveSnapshot, clear: clearSnapshot } = useSnapshotCache<Message[]>(snapshotKey);
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
@@ -310,7 +311,7 @@ export function useThreadMessages(threadId: string | null) {
   useEffect(() => {
     if (snapshot === null) return;
     if (networkFetchedRef.current) return; // network already painted fresher data
-    setMessages(snapshot.map(message => ({ ...message, tags: withoutCachedUserTags(message.tags) })));
+    setMessages(snapshot.map(tagSafeMessageSnapshot));
     setLoading(false);
     if (__DEV__) {
       const elapsed = Date.now() - mountedAtRef.current;
@@ -337,7 +338,7 @@ export function useThreadMessages(threadId: string | null) {
       const toCache = msgs.filter(
         (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
       );
-      saveSnapshot(toCache.map(message => ({ ...message, tags: withoutCachedUserTags(message.tags) })));
+      saveSnapshot(toCache.map(tagSafeMessageSnapshot));
     } else {
       setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res)) setAccessLost(true);
     }
@@ -382,6 +383,9 @@ export function useThreadMessages(threadId: string | null) {
       return [...updated, ...fresh];
     });
   }, [threadId, userId]);
+
+  const hasUserMentions = messages.some(message => message.tags?.some(tag => tag.type === 'user'));
+  useEffect(() => hasUserMentions ? onTagDisplayRevision(silentPoll) : undefined, [hasUserMentions, silentPoll]);
 
   useThreadOutbox(threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError);
 
@@ -592,7 +596,7 @@ export function useThreadMessages(threadId: string | null) {
       const toCache = msgs.filter(
         (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
       );
-      saveSnapshot(toCache.map(message => ({ ...message, tags: withoutCachedUserTags(message.tags) })));
+      saveSnapshot(toCache.map(tagSafeMessageSnapshot));
     } else {
       setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res)) setAccessLost(true);
     }
@@ -727,4 +731,13 @@ export function useLanguageSettings() {
   return { data, loading, error, reload, update };
 }
 
-import { withoutCachedUserTags } from '../services/tagDisplayPrivacy.ts';
+import { redactCachedMentions, withoutCachedUserTags } from '../services/tagDisplayPrivacy.ts';
+
+function tagSafeMessageSnapshot(message: Message): Message {
+  if (!message.tags?.some(tag => tag.type === 'user')) return message;
+  // Translations have different coordinates. Cache the sanitized original
+  // when its annotations cannot certify a separate translated string.
+  const body = redactCachedMentions(message.body, message.tags);
+  return { ...message, body, displayBody: body, originalBody: body, translated: false,
+    tags: withoutCachedUserTags(message.tags) };
+}

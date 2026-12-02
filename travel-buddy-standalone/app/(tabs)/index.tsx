@@ -176,7 +176,7 @@ function Pulse() {
 
   // Stale-while-revalidate: pre-paint the Pulse feed from the previous session's
   // snapshot before any network round-trip completes.
-  const { snapshot: pulseSnapshot, save: savePulseSnapshot, clear: clearPulseSnapshot } = useSnapshotCache<PulseFeedItem[]>('pulse');
+  const { snapshot: pulseSnapshot, save: savePulseSnapshot, clear: clearPulseSnapshot } = useSnapshotCache<PulseFeedItem[]>('pulse-tag-safe');
   const { locationState, openCityPicker } = useLocationContext();
   const activeCity = locationState.place.city ?? null;
   const activeCitySlug = (activeCity ?? '').toLowerCase().replace(/\s+/g, '-');
@@ -315,7 +315,7 @@ function Pulse() {
   // Use snapshot only while the initial load is in-flight. Once any response
   // arrives (even empty) live data always wins — no stale items left on screen.
   const realItems = useMemo<PulseFeedItem[]>(
-    () => pulseLoadedOnce ? pulseFeed.items : (pulseSnapshot?.map(row => ({ ...row, spanTags: withoutCachedUserTags(row.spanTags) })) ?? pulseFeed.items),
+    () => pulseLoadedOnce ? pulseFeed.items : (pulseSnapshot?.map(tagSafePulseSnapshot) ?? pulseFeed.items),
     [pulseFeed.items, pulseSnapshot, pulseLoadedOnce],
   );
 
@@ -323,7 +323,7 @@ function Pulse() {
   // Save even on empty arrays so a genuinely-empty feed clears the old snapshot.
   useEffect(() => {
     if (!pulseFeed.loading && !pulseFeed.error) {
-      savePulseSnapshot(pulseFeed.items.map(row => ({ ...row, spanTags: withoutCachedUserTags(row.spanTags) })));
+      savePulseSnapshot(pulseFeed.items.map(tagSafePulseSnapshot));
     }
   }, [pulseFeed.items, pulseFeed.loading, pulseFeed.error, savePulseSnapshot]);
 
@@ -784,4 +784,11 @@ export default function PulseScreen() {
 }
 
 import { useTagContentRefresh } from '../../src/hooks/useTagContentRefresh';
-import { withoutCachedUserTags } from '../../src/services/tagDisplayPrivacy';
+import { redactCachedMentions, withoutCachedUserTags } from '../../src/services/tagDisplayPrivacy';
+
+function tagSafePulseSnapshot(row: PulseFeedItem): PulseFeedItem {
+  const tags = row.spanTags;
+  return { ...row, caption: redactCachedMentions(row.caption, tags),
+    blurb: redactCachedMentions(row.blurb, tags), question: redactCachedMentions(row.question, tags),
+    title: redactCachedMentions(row.title, tags), spanTags: withoutCachedUserTags(tags) };
+}

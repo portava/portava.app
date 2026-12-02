@@ -1428,6 +1428,9 @@ export async function loadTaggedPostIds(
   limit: number = DEFAULT_CANDIDATE_LIMIT,
 ): Promise<string[]> {
   try {
+    const { data: recipient, error: privacyError } = await sc.from("profiles")
+      .select("tag_permission").eq("id", viewerId).maybeSingle();
+    if (privacyError || !["anyone", "interacted", "friends_only", "approval_required"].includes(recipient?.tag_permission)) return [];
     const { data, error } = await (sc as any)
       .from("tags")
       // `created_at`, NOT `tagged_at`. The canonical 0043 migration declares
@@ -1439,7 +1442,7 @@ export async function loadTaggedPostIds(
       .select("source_id, created_at")
       .eq("tagged_user_id", viewerId)
       .eq("source_type", "post")
-      .eq("status", "approved")
+      .eq("status", "approved").eq("suppressed", false)
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) {

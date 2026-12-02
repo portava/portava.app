@@ -1,3 +1,4 @@
+import { watchTagDisplay, wakeTagDisplayWatchers } from '../lib/tagDisplayWatch.js';
 /**
  * Tag routes
  *
@@ -484,6 +485,7 @@ router.patch('/me/tag-permission', async (req, res) => {
     return;
   }
 
+  void wakeTagDisplayWatchers();
   res.status(200).json({ tagPermission: (data as any).tag_permission });
 });
 
@@ -532,6 +534,7 @@ router.delete('/tags/:id', async (req, res) => {
     return;
   }
 
+  void wakeTagDisplayWatchers();
   res.status(200).json({ ok: true });
 });
 
@@ -567,6 +570,7 @@ router.delete('/admin/tags/:id', async (req, res) => {
     return;
   }
 
+  void wakeTagDisplayWatchers();
   res.status(200).json({ ok: true });
 });
 
@@ -725,6 +729,25 @@ router.get('/me/tags/hidden', async (req, res) => {
     id: row.id, sourceType: row.source_type, taggedAt: row.created_at, taggerHandle: handles.get(row.tagger_id) ?? null,
   }));
   res.set('Cache-Control', 'private, no-store').json({ tags, nextCursor: data.length > pageSize ? tags[pageSize - 1].id : null });
+});
+
+router.post('/tags/display-watch', async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
+  const parsed = z.object({ after: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional() }).strict().safeParse(req.body);
+  if (!parsed.success) { sendError(res, 'invalid_payload', 'Invalid display revision'); return; }
+  res.setHeader('Cache-Control', 'private, no-store');
+  const connection = new AbortController();
+  const closed = () => connection.abort();
+  res.once('close', closed);
+  try {
+    const grant = await watchTagDisplay(sc, auth.user.id, parsed.data.after ?? null, connection.signal);
+    if (connection.signal.aborted) return;
+    if (!grant) { sendError(res, 'db_error', 'Could not verify tag visibility'); return; }
+    res.json({ grant });
+  } finally { res.off('close', closed); }
 });
 
 export default router;

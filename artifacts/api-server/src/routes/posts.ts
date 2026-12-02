@@ -3,7 +3,7 @@ import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger";
-import { enrichSpans } from "../lib/enrichSpans";
+import { enrichSpans, withholdUnverifiedMentions } from "../lib/enrichSpans";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 
 const postsLogger = rootLogger.child({ route: "posts" });
@@ -1372,7 +1372,7 @@ router.get("/posts", async (req, res) => {
       const eng = engMap.get(p.id) ?? UNKNOWN_POST_ENGAGEMENT; // census-media §47: null is "could not be read", never 0/false
       const spans = (followingSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [] };
       return {
-        ...safe,
+        ...safe, ...(spans.redactedContent !== undefined ? { content: spans.redactedContent } : {}),
         author: pr
           ? {
               id:         pr.id,
@@ -1553,7 +1553,7 @@ router.get("/posts", async (req, res) => {
     const eng = globalEngMap.get(p.id) ?? UNKNOWN_POST_ENGAGEMENT; // census-media §47: null is "could not be read", never 0/false
     const spans = (globalSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [] };
     return {
-      ...safe,
+      ...safe, ...(spans.redactedContent !== undefined ? { content: spans.redactedContent } : {}),
       author: pr ? { id: pr.id, handle: pr.handle, name: pr.name, avatarUrl: pr.avatar_url ?? null, isOfficial: (pr.is_official as boolean) ?? false } : null,
       likeCount: eng.likeCount,
       commentCount: eng.commentCount,
@@ -1741,7 +1741,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
   const tripFallback = tripSvc ? await mediaUrlsFallback(tripSvc, tripPosts, tripMediaByPost, tripMediaUnread) : new Map(); const mergedTrip = tripPosts.map((p) => { // 2026-10-24: as the following feed
     const pr = tripProfileMap[p.author_id];
     const eng = tripEngMap.get(p.id) ?? UNKNOWN_POST_ENGAGEMENT; // census-media §47: null is "could not be read", never 0/false
-    const spans = (tripSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [] };
+    const spans = (tripSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [], redactedContent: withholdUnverifiedMentions(p.content) };
     // public: any authenticated user; trip_only: accepted members only; private: no public engagement
     const canEngage = p.visibility === "public" || (p.visibility === "trip_only" && accepted);
     return {
@@ -1754,6 +1754,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
       savedByMe: eng.savedByMe,
       stampCount: eng.stampCount,
       isStampedByViewer: eng.isStampedByViewer,
+      ...(spans.redactedContent !== undefined ? { content: spans.redactedContent } : {}),
       canLike: canEngage,
       canComment: canEngage,
       canShare: canEngage,
@@ -2010,6 +2011,7 @@ router.get("/posts/:postId", async (req, res) => {
   const base = isAuthor
     ? post
     : withholdReleaseTiming(gemProtectPost(mapPublicPost(post), singlePostGemCtx!, user.id), user.id); // F6: the release instant is the author's alone
+  const detailSpans = base.content?.includes('@') ? (await enrichSpans(sc, 'post', [{ id: postId, content: base.content }], user.id))[postId] : undefined;
   const featuredByPortava = featuredRow
     ? { category: (featuredRow as any).category, featuredAt: (featuredRow as any).featured_at }
     : null;
@@ -2023,7 +2025,7 @@ router.get("/posts/:postId", async (req, res) => {
     : null;
 
   res.status(200).json({
-    ...base,
+    ...base, ...(detailSpans ? { content: detailSpans.redactedContent ?? base.content, tags: detailSpans.tags, hashtagUsages: detailSpans.hashtagUsages } : {}),
     author,
     // likeCount derives from content_stamps so it stays consistent with compat
     // like writes — posts.like_count is no longer updated in this write path.
@@ -2765,7 +2767,7 @@ router.get("/posts/:postId/comments", async (req, res) => {
     const spans = commentSpansMap[c.id] ?? { tags: [], hashtagUsages: [] };
     return {
       id: c.id,
-      body: c.body,
+      body: spans.redactedContent ?? c.body,
       createdAt: c.created_at,
       updatedAt: c.updated_at ?? null,
       canDelete: c.user_id === user.id || isPostAuthor,
@@ -3443,7 +3445,7 @@ router.get("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     const spans = replySpansMap[r.id] ?? { tags: [], hashtagUsages: [] };
     return {
       id: r.id,
-      body: r.body,
+      body: spans.redactedContent ?? r.body,
       parentCommentId: r.parent_comment_id,
       createdAt: r.created_at,
       updatedAt: r.updated_at ?? null,
@@ -3586,7 +3588,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     [{ id: (reply as any).id, content: (reply as any).body }],
     user.id,
   ).catch(() => ({} as Record<string, any>));
-  const spans = replySpans[(reply as any).id] ?? { tags: [], hashtagUsages: [] };
+  const spans = replySpans[(reply as any).id] ?? { tags: [], hashtagUsages: [], redactedContent: withholdUnverifiedMentions((reply as any).body) };
 
   // Language detection for reply body — fire-and-forget.
   const replyBodyTrimmed = (reply as any).body as string;
@@ -3598,7 +3600,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     ok: true,
     reply: {
       id: (reply as any).id,
-      body: (reply as any).body,
+      body: spans.redactedContent ?? (reply as any).body,
       parentCommentId: (reply as any).parent_comment_id,
       createdAt: (reply as any).created_at,
       updatedAt: null,

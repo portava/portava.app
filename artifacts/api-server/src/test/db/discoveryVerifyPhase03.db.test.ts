@@ -303,12 +303,12 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       assert.equal(tagRows(ownPost), 1, "the refused retry wrote nothing and removed nothing");
       const ownerList = await fetch(`${base}/api/me/tags/hidden`, { headers: { authorization: 'Bearer allows-token' } });
       assert.equal(ownerList.status, 200);
-      const page = await ownerList.json() as { tags: { id: string; sourceType: string; taggedAt: string }[]; nextCursor: string | null };
+      const page = await ownerList.json() as { tags: { id: string; sourceType: string; taggedAt: string; taggerHandle: string | null }[]; nextCursor: string | null };
       assert.equal(page.tags.length, 1);
       assert.equal(page.tags[0]!.sourceType, 'post');
       assert.equal(page.nextCursor, null);
       assert.deepEqual(Object.keys(page.tags[0]!).sort(), ['id', 'sourceType', 'taggedAt', 'taggerHandle']);
-      assert.equal((page.tags[0] as any).taggerHandle, scalar(`SELECT handle FROM public.profiles WHERE id='${author}'`));
+      assert.equal(page.tags[0]!.taggerHandle, scalar(`SELECT handle FROM public.profiles WHERE id='${author}'`));
       const hiddenId = page.tags[0]!.id;
       const another = await fetch(`${base}/api/me/tags/hidden`, { headers: { authorization: 'Bearer author-token' } });
       assert.equal(another.status, 403);
@@ -353,7 +353,8 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       assert.equal(last.nextCursor, null);
       const actual = [...first.tags,...last.tags].map(row => row.id);
       assert.equal(new Set(actual).size, actual.length);
-      assert.deepEqual(actual.filter(id => tagIds.includes(id)), tagIds);
+      const expectedIds = new Set<string>(tagIds);
+      assert.deepEqual(actual.filter(id => expectedIds.has(id)), tagIds);
       assert.equal(actual.includes(other), false);
     });
   });

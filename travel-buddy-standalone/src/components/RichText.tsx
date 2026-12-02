@@ -44,6 +44,7 @@ import {
   type RichTextHashtag,
   type Segment,
 } from './richTextSegments.ts';
+import { retainTagDisplayWatch } from '../services/tagDisplayWatch.ts';
 import { subscribeTagDisplay, tagDisplayState, tagMayDisplay } from '../services/tagDisplayPrivacy.ts';
 import { errorCopy } from '../lib/errorCopy.ts';
 
@@ -134,6 +135,11 @@ export function RichText({
 }: RichTextProps) {
   const display = useSyncExternalStore(subscribeTagDisplay, tagDisplayState, tagDisplayState);
   const [requestedPreview, setPreview] = useState<PreviewState | null>(null);
+  // A page can repeat the same grant on many rows. React only needs to
+  // reattach when the set changes, not on ordinary list re-renders.
+  const grants = [...new Set((tags ?? []).filter(tag => tag.type === 'user' && !tag.isBlocked && !tag.isDeleted && tag.displayGrant)
+    .map(tag => tag.displayGrant!))].sort().join(',');
+  useEffect(() => grants ? retainTagDisplayWatch(grants.split(',')) : undefined, [grants]);
   const visibleTags = tags?.filter(tag => tagMayDisplay(tag, display));
   const preview = requestedPreview?.kind === 'tag' && !visibleTags?.some(tag =>
     tag.type === requestedPreview.tag.type && tag.id === requestedPreview.tag.id && tag.tagRowId === requestedPreview.tag.tagRowId
@@ -141,7 +147,7 @@ export function RichText({
   useEffect(() => { if (requestedPreview && !preview) setPreview(null); }, [requestedPreview, preview]);
   const [removedTagRowIds, setRemovedTagRowIds] = useState<Set<string>>(new Set());
 
-  const hasTags     = (visibleTags?.length ?? 0) > 0;
+  const hasTags     = (tags?.length ?? 0) > 0;
   const hasHashtags = (hashtagUsages?.length ?? 0) > 0;
 
   // ── Plain-text fast-path — no saved metadata → no interactivity ──────────
@@ -150,7 +156,7 @@ export function RichText({
   }
 
   // ── Position-based rendering ──────────────────────────────────────────────
-  const segments = buildSegments(content, visibleTags ?? [], hashtagUsages ?? []);
+  const segments = buildSegments(content, tags ?? [], hashtagUsages ?? []);
 
   function renderSegment(seg: Segment, i: number): React.ReactNode {
     if (seg.kind === 'plain') {
@@ -158,9 +164,13 @@ export function RichText({
     }
 
     if (seg.kind === 'mention') {
+      if (seg.tag.type === 'user' && (!seg.interactive || !tagMayDisplay(seg.tag, display))) {
+        const known = seg.displayText.toLowerCase() === ('@' + seg.tag.matchToken).toLowerCase();
+        return <Text key={i}>{known ? '[mention]' : seg.displayText}</Text>;
+      }
       // Self-removed tags render as plain text immediately without a round-trip
       if (seg.tag.tagRowId && removedTagRowIds.has(seg.tag.tagRowId)) {
-        return <Text key={i}>{seg.displayText}</Text>;
+        return <Text key={i}>[mention]</Text>;
       }
       if (!seg.interactive) {
         return <Text key={i}>{seg.displayText}</Text>;

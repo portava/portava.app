@@ -2183,8 +2183,12 @@ router.get('/me/threads', async (req, res) => {
     req.log.warn({ userId: user.id }, 'me/threads: needs-action inputs unreadable — omitting the count rather than reporting zero');
   }
 
+  const previews = Object.values(lastMsgByThread).filter(m => m.body?.includes('@'));
+  const previewSpans = await enrichSpans(sc, 'message', previews.map(m => ({ id: m.id, content: m.body })), user.id);
   const threads = (threadsRes.data ?? []).map((t: any) => {
-    const lm = lastMsgByThread[t.id];
+    const original = lastMsgByThread[t.id];
+    const projected = original && previewSpans[original.id]?.redactedContent;
+    const lm = projected !== undefined && original ? { ...original, body: projected } : original;
     const mem = membershipMap[t.id] ?? {};
     const lastReadAt: string | null = mem.last_read_at ?? null;
 
@@ -2202,7 +2206,7 @@ router.get('/me/threads', async (req, res) => {
 
     let lastMessagePreview: any = null;
     if (lm) {
-      const tRow = lm.sender_id !== user.id && !isSharedCardRow(lm) && !lm.shared_card && !lm.structured_fallback ? translationsByMsgId[lm.id] : undefined; /* T448: never a card's translated snapshot; unsupported schemas also carry only their fallback. */
+      const tRow = projected === undefined && lm.sender_id !== user.id && !isSharedCardRow(lm) && !lm.shared_card && !lm.structured_fallback ? translationsByMsgId[lm.id] : undefined; /* T448: never a card's translated snapshot; unsupported schemas also carry only their fallback. */
       const display = buildDisplayFields( // decides exactly as the thread reader does, from the same row and the same helper
         { body: lm.body ?? null, deleted: false, senderId: lm.sender_id },
         user.id,
@@ -2518,11 +2522,12 @@ router.get('/threads/:threadId/messages', async (req, res) => {
             withinWindow(qr.created_at, visibleFrom, { senderId: qr.sender_id, viewerId: user.id })))).rows, { threadId, log: req.log })).rows; // a quoted shared card is the card as it is NOW (T448) — PR-TREL-5: a quoted location obeys the same rule
           // Universal display-name rule: quoted sender shows @handle unless opted in.
           const qAllowed = await nameVisibilitySet(sc, quotedWindowed.map((q: any) => q.sender_id)); const qIdentity = await identityWithheldAcrossBlocks(sc, user.id, quotedWindowed.map((q: any) => q.sender_id)); // §45d.3: a quoted sender's name does not cross a block either
+          const quotedSpans = await enrichSpans(sc, 'message', quotedWindowed.filter(q => q.body?.includes('@')).map(q => ({ id: q.id, content: q.body })), user.id);
           for (const qr of quotedWindowed) {
             const nameOk = !qIdentity.withhold(qr.sender_id) && (qr.sender_id === user.id || qAllowed.has(qr.sender_id as string));
             const qHandle = qIdentity.withhold(qr.sender_id) ? null : resolveHandle(qr.profile);
             replyContextMap[qr.id] = {
-              body: qr.body ?? '',
+              body: quotedSpans[qr.id]?.redactedContent ?? qr.body ?? '',
               senderName: nameOk
                 ? (qr.profile?.name ?? qr.profile?.full_name ?? null)
                 : (qHandle ? `@${qHandle}` : null),
@@ -2549,13 +2554,13 @@ router.get('/threads/:threadId/messages', async (req, res) => {
 
     const display = buildDisplayFields(
       {
-        body: isDeleted ? null : m.body,
+        body: isDeleted ? null : (spans?.redactedContent ?? m.body),
         deleted: isDeleted,
         senderId: m.sender_id,
         originalLanguage: m.original_language,
       },
       user.id,
-      tRow
+      tRow && !spans?.redactedContent
         ? {
             source_language: tRow.source_language,
             target_language: tRow.target_language,
@@ -2572,7 +2577,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
       senderHandle: resolveHandle(p),
       senderName: p.name ?? p.full_name ?? null,
       senderAvatarUrl: p.avatar_url ?? null,
-      body: isDeleted ? null : m.body,
+      body: isDeleted ? null : (spans?.redactedContent ?? m.body),
       ciphertext: isDeleted ? null : (m.ciphertext ?? null),
       ...((seqRead?.ok || canonicalSequence) ? { clientId: m.client_message_id ?? null } : {}),
       deleted: isDeleted,
@@ -4357,6 +4362,10 @@ router.get('/me/saved-messages', async (req, res) => {
     }))
     .sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0));
 
+  const savedSpans = await enrichSpans(sc, 'message', items.filter(m => m.body?.includes('@')).map(m => ({
+    id: m.messageId, content: m.body!,
+  })), user.id);
+  for (const item of items) item.body = savedSpans[item.messageId]?.redactedContent ?? item.body;
   res.status(200).json({ saved: items });
 });
 

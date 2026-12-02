@@ -751,7 +751,26 @@ describe('enrichSpans — tag status', () => {
     for (const permission of ['nobody', '', 'unknown']) {
       const spans = await enrichSpans(scFor('approved', permission), 'post', [{ id: post, content: 'hey @alice' }]);
       assert.deepEqual(spans[post].tags, []);
+      assert.equal(spans[post].redactedContent, 'hey [mention]');
     }
+  });
+
+  it('redacts only structured mentions and calculates other spans against the displayed text', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const sc = makeClient({
+      tags: [alice, 'bob'].map(id => ({ id: 'tag-' + id, source_type: 'post', source_id: post,
+        tagged_user_id: id, status: 'approved', suppressed: false })),
+      profiles: [{ id: alice, handle: 'alice', tag_permission: 'nobody' },
+        { id: 'bob', handle: 'bob', tag_permission: 'anyone' }],
+      hashtag_usage: [{ source_type: 'post', source_id: post, hashtag_id: 'h1' }],
+      hashtags: [{ id: 'h1', slug: 'Miami', is_blocked: false }],
+    });
+    const source = '📷 @ALICE, @bob and @alice #Miami @independent x@alice.test';
+    const { tags, hashtagUsages, redactedContent } = (await enrichSpans(sc, 'post', [{ id: post, content: source }]))[post];
+    assert.equal(redactedContent, '📷 [mention], @bob and [mention] #Miami @independent x@alice.test');
+    assert.deepEqual(tags.map(t => redactedContent!.slice(t.startChar, t.endChar)), ['@bob']);
+    assert.deepEqual(hashtagUsages.map(h => redactedContent!.slice(h.startChar, h.endChar)), ['#Miami']);
+    assert.ok(!JSON.stringify(tags).includes(alice));
   });
 
   it('still renders an approved tag (guards against over-filtering)', async () => {

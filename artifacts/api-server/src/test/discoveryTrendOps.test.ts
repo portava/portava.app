@@ -465,12 +465,13 @@ describe("daily history and Trail record retention", () => {
       });
       await runDiscoveryHistoryRetentionTick(db as any);
       assert.deepEqual(db.calls.filter(name => name.startsWith("rpc:")).map(name => name.split(":")[1]), [
+        "prune_discovery_trail_open_history",
         ...(daily ? ["refresh_discovery_daily_trend_history"] : []),
         ...(trail ? ["prune_discovery_trail_records"] : []),
       ]);
     }
     const unreadable = schedDb({ discovery_daily_trend_history_enabled: "error", discovery_trail_record_retention_enabled: "error" });
     await runDiscoveryHistoryRetentionTick(unreadable as any);
-    assert.deepEqual(unreadable.calls.filter(name => name.startsWith("rpc:")), []);
+    assert.deepEqual(unreadable.calls.filter(name => name.startsWith("rpc:")), ["rpc:prune_discovery_trail_open_history:undefined"]);
   });
 });

@@ -9,21 +9,15 @@
  * sets: does it explain, and does it ever hand another viewer's data or a raw
  * score to a non-admin?
  *
- *   X1  FLIPPED at §62 (was: DEFECT, pinned — every debug sample omitted the NOT
- *       NULL content_type/content_id of production's `ranking_debug_samples`,
- *       was refused 23502, and was swallowed). The writer now supplies the type
- *       always and a uuid content_id where the item has one, and 3421 lets a
- *       Discovery sample carry none: every sample LANDS, and the admin reads it.
- *   X2  GET /admin/ranking/debug-samples, on controlled rows: an admin reads
- *       the breakdowns (raw scores included); a signed-in non-admin gets 403
- *       and not one byte of either viewer's sample; no token is 401.
+ *   X1  Scoped samples retain masked scores and exclude identifying fields.
+ *   X2  Only an assigned incident reader receives the masked view.
  *   X3  GET /compass/graph/status (the graph's debug read): admin-only, counts
  *       equal to the tables', each city's depth; the non-admin is refused.
  *   X4  GET /compass/city-confidence (the graph read any signed-in user has):
  *       exactly five aggregate keys — never `signals`, never a person node key.
  *   X5  GET /discovery to a signed-in non-admin, on the legacy-ranked cold
  *       fetch: no score, component or feature vector on the response, and no
- *       other viewer's id anywhere in it. With the ranking experiment flag on
+ *       other viewer's id anywhere in it. With a scoped ranking incident open
  *       (in memory) the same serve exercises X1 on the LIVE path: one debug
  *       sample per candidate, every one landed (§62; was: every one refused).
  *   X0  the flag rows were never written; every request was modelled; the
@@ -53,7 +47,7 @@ const CITY = "p12explaincity";
 const KEY = `${CITY}:for_you:10`;
 let viewerA = "", viewerB = "", admin = "";
 const users: string[] = [];
-const sampleIds: string[] = [];
+
 let server: Server | null = null;
 let base = "";
 let b: Bridge;
@@ -88,7 +82,7 @@ function drsInput(itemId: string): RankingInput {
 }
 
 describe("DV-52 — the graph and Discovery's debug surfaces explain, and only to an admin (census-discovery §59)", { skip: !HAVE_DB }, () => {
-  let flagRowsBefore = "";
+  let flagRowsBefore = ""; const incident=randomUUID();
   const seeded = { nodes: [] as string[], edges: [] as string[] };
 
   before(async () => {
@@ -96,8 +90,9 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     users.push(viewerA, viewerB, admin);
     exec(`UPDATE public.profiles SET role = 'admin' WHERE id = '${admin}';`);
     flagRowsBefore = scalar(`SELECT COALESCE(json_agg(t ORDER BY flag), '[]'::json)::text FROM (SELECT flag, enabled FROM public.feature_flags WHERE flag IN ('RANKING_EXPERIMENT_ENABLED','discovery_serve_log_enabled','DISCOVERY_ENGINE_MODE')) t`) ?? "";
+    exec(`SELECT public.open_ranking_debug_incident('${incident}','test-${incident}','discovery',ARRAY['${viewerA}'::uuid],now()+interval '2 hours','${viewerB}',now()+interval '2 hours');`);
     b = bridge({
-      flags: { discovery_serve_log_enabled: { enabled: true }, RANKING_EXPERIMENT_ENABLED: { enabled: true } },
+      flags: { ranking_debug_incident_capture_enabled: {enabled:true}, discovery_serve_log_enabled: { enabled: true }, RANKING_EXPERIMENT_ENABLED: { enabled: true } },
       tokens: { "a-token": viewerA, "b-token": viewerB, "admin-token": admin },
     });
     _setTestClient(b.client, true);
@@ -122,6 +117,7 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     _setTestServiceClient(null as any);
     const u = users.map(lit).join(",");
     exec(
+      `SELECT public.close_ranking_debug_incident('${incident}'); DELETE FROM public.ranking_debug_access_log WHERE incident_id='${incident}'; DELETE FROM public.ranking_debug_incidents WHERE id='${incident}';\n` +
       `DELETE FROM public.ranking_debug_samples WHERE viewer_id IN (${u});\n` +
       `DELETE FROM public.compass_graph_edges WHERE src_key LIKE 'p12x-%' OR dst_key LIKE 'p12x-%' OR src_key IN (${u}) OR dst_key IN (${u});\n` +
       `DELETE FROM public.compass_graph_nodes WHERE node_key LIKE 'p12x-%' OR node_key IN (${u});\n` +
@@ -134,7 +130,7 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
   });
 
   // §59 pinned DV-52 here as test("X1. DEFECT, pinned: the DRS debug sample omits production's NOT NULL content_type/content_id — every sample is refused and swallowed"). §62 flipped it:
-  test("X1. FLIPPED (§62): the DRS debug sample carries content_type, a content_id only for a uuid item, and LANDS — the admin read returns it", async () => {
+  test("X1. approved sampled candidates yield masked scores without viewer, item or session IDs", async () => {
     const x1Session = randomUUID(), dbItem = "db/" + randomUUID(), uuidItem = randomUUID();   // uuidItem: a post-shaped item whose id IS a uuid
     const viewer = {
       viewerId: viewerA, travelStyles: ["food"], preferredLanguages: [], preferredCities: [CITY], currentCity: CITY,
@@ -147,38 +143,25 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     let out: unknown[] = [];
     try {
       out = await rankItems([drsInput(dbItem), drsInput("node/9912001"), { ...drsInput(uuidItem), itemType: "post" } as RankingInput], "discovery", viewer, b.client,
-        { flags: { RANKING_EXPERIMENT_ENABLED: true } } as any, { emitPerCandidateAnalytics: false });
+        { flags: { RANKING_EXPERIMENT_ENABLED: false, ranking_debug_incident_capture_enabled: true } } as any, { emitPerCandidateAnalytics: false });
     } finally { Math.random = realRandom; }
     assert.equal(out.length, 3, "precondition: the ranker ran and scored all three items");
     await new Promise((r) => setTimeout(r, 500));
     assert.deepEqual(b.failed.filter((f) => f.includes("/rest/v1/ranking_debug_samples")), [], `no sample was refused (was: each refused 23502):\n${b.failed.join("\n")}`);
-    const landed = (scalar(`SELECT string_agg(item_id || '|' || content_type || '|' || coalesce(content_id::text, '-'), ',') FROM public.ranking_debug_samples WHERE viewer_id = '${viewerA}' AND session_id = '${x1Session}'`) ?? "").split(",").sort();
-    assert.deepEqual(landed, [`${dbItem}|place|-`, `node/9912001|place|-`, `${uuidItem}|post|${uuidItem}`].sort(), "every sample lands: a type always, a uuid content_id only where the item id is one");
-    const asAdmin = await call("/api/admin/ranking/debug-samples?surface=discovery&limit=200", "admin-token");
-    assert.deepEqual([asAdmin.status, (asAdmin.body.samples as any[]).filter((s) => s.session_id === x1Session && s.components && typeof s.explanation_key === "string").length], [200, 3], "the admin read returns the sampler's OWN rows now");
+    const landed = scalar(`SELECT count(*) FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON s.id=d.incident_subject_id WHERE s.incident_id='${incident}' AND d.viewer_id IS NULL`);
+    assert.equal(landed,"3");
+    const engineer = await call(`/api/admin/ranking/debug-samples?incident=${incident}`, "b-token");
+    assert.equal(engineer.status,200); assert.equal(engineer.body.samples.length,3);
+    for (const secret of [viewerA, x1Session, dbItem, uuidItem]) assert.ok(!engineer.text.includes(secret));
   });
 
-  test("X2. the admin debug read explains with raw scores — to an admin only; a non-admin reads nothing of either viewer", async () => {
-    for (const [viewer, score] of [[viewerA, 12.3456], [viewerB, 65.4321]] as const) {
-      sampleIds.push(scalar(
-        `INSERT INTO public.ranking_debug_samples (viewer_id, content_type, content_id, final_score, surface, item_id, session_id, components, explanation_key) ` +
-        `VALUES ('${viewer}', 'place', gen_random_uuid(), ${score}, 'discovery', 'db/p12x-${viewer.slice(0, 8)}', 'p12x', '{"freshness": ${score}, "geographicRelevance": 1.5}'::jsonb, 'discovery:place:local') RETURNING id`)!);
+  test("X2. only the named engineer has a logged masked read", async () => {
+    for (const token of ["admin-token","a-token"]) {
+      const denied=await call(`/api/admin/ranking/debug-samples?incident=${incident}`,token);
+      assert.equal(denied.status,403);
     }
-    const asAdmin = await call("/api/admin/ranking/debug-samples?surface=discovery&limit=200", "admin-token");
-    assert.equal(asAdmin.status, 200, asAdmin.text.slice(0, 300));
-    const mine = (asAdmin.body.samples as any[]).filter((s) => sampleIds.includes(String(s.id)));
-    assert.equal(mine.length, 2, "the admin sees both viewers' breakdowns");
-    assert.deepEqual(mine.map((s) => Number(s.final_score)).sort(), [12.3456, 65.4321]);
-    assert.ok(mine.every((s) => s.components && typeof s.explanation_key === "string"), "each sample says HOW it was scored and which reason it was served under");
-
-    const asA = await call("/api/admin/ranking/debug-samples?surface=discovery", "a-token");
-    assert.equal(asA.status, 403, asA.text.slice(0, 300));
-    for (const leak of [viewerA, viewerB, "65.4321", "12.3456", "components", "final_score"]) {
-      assert.ok(!asA.text.includes(leak), `the non-admin's 403 carries no ${leak}`);
-    }
-    const anon = await call("/api/admin/ranking/debug-samples?surface=discovery", null);
-    assert.equal(anon.status, 401);
-    assert.ok(!anon.text.includes("65.4321"));
+    assert.equal((await call(`/api/admin/ranking/debug-samples?incident=${incident}`,null)).status,401);
+    assert.equal(scalar(`SELECT count(*) FROM public.ranking_debug_access_log WHERE incident_id='${incident}' AND granted`),"1");
   });
 
   test("X3. the graph's debug read is admin-only and its counts are the tables' own", async () => {
@@ -238,8 +221,7 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     assert.equal(r.status, 200, r.text.slice(0, 300));
     const refused = b.failed.filter((f) => f.includes("/rest/v1/ranking_debug_samples") && /23502/.test(f));
     assert.equal(refused.length, 0, `the cold fetch's ranker sampled every candidate and none was refused (was: 2 + 3 refused 23502):\n${b.failed.join("\n")}`);
-    assert.equal(Number(scalar(`SELECT count(1) FROM public.ranking_debug_samples WHERE viewer_id = '${viewerA}' AND session_id IS NULL AND surface = 'discovery' AND content_type = 'place' AND content_id IS NULL`)), 3,
-      "one landed per candidate (the PDE's DRS pass has no session id; X1's and X2's rows carry theirs)");
+    assert.equal(Number(scalar(`SELECT count(*) FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON s.id=d.incident_subject_id WHERE s.incident_id='${incident}'`)),6, "the authorized cold fetch added three samples");
     assert.equal(r.body?.meta?.cacheLevel, "miss", "precondition: the cold fetch, which ranks in-request");
     const items = r.body.places as any[];
     assert.equal(items.length, 3);
@@ -256,5 +238,56 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     // fix it refused exactly the five debug samples X1 (2) and X5 (3) provoked.
     assert.equal(b.failed.length, 0, b.failed.join("\n"));
     assert.ok(b.failed.every((f) => f.startsWith("POST /rest/v1/ranking_debug_samples :: 23502 ")), b.failed.join("\n"));
+  });
+});
+
+describe("4033 incident authority and seven-day expiry", {skip: !HAVE_DB}, () => {
+  test("operator-only grants, masked audited reads, bounded capture, replay, close, expiry and audit outage", () => {
+    const [subject, engineer, reviewer, outsider, id, other] = Array.from({ length: 6 }, () => randomUUID());
+    const args = `'${id}','test-${id}','discovery',ARRAY['${subject}'::uuid],now()+interval '1 hour','${engineer}',now()+interval '2 hours','${reviewer}',now()+interval '90 minutes'`;
+    const scope = (who:string, surface:string) => `public.current_ranking_debug_scope('${who}','${surface}')`;
+    const read = (who:string) => `public.read_ranking_debug_samples('${id}','${who}')`;
+    const capture = (who:string, surface:string) => `public.capture_ranking_debug_sample('${id}','${who}','${surface}','sensitive-item','place','sensitive-session',
+      33.1256,'{"viewerRelevance":3,"secret":"sensitive-payload","freshness":"sensitive-text"}')`;
+    const check = (condition:string, note:string) => `DO $x$ BEGIN IF (${condition}) IS NOT TRUE THEN RAISE EXCEPTION '${note}'; END IF; END $x$;`;
+    const denied = (stmt:string, code:string) => `DO $x$ BEGIN BEGIN ${stmt}; EXCEPTION WHEN SQLSTATE '${code}' THEN RETURN; END; RAISE EXCEPTION 'expected ${code}'; END $x$;`;
+    const sql = [
+      'BEGIN;',
+      `INSERT INTO auth.users(id,email) VALUES ${[subject,engineer,reviewer,outsider].map(u=>`('${u}','${u}@test.invalid')`).join(',')};`,
+      check(`${scope(subject,'discovery')} IS NULL`,'default off'),
+      denied(`PERFORM public.open_ranking_debug_incident('${other}','too-long-${id}','discovery',ARRAY['${subject}'::uuid],now()+interval '25 hours','${engineer}',now()+interval '2 hours')`,'23514'),
+      `SELECT public.open_ranking_debug_incident(${args}); SELECT public.open_ranking_debug_incident(${args});`,
+      denied(`PERFORM public.open_ranking_debug_incident(${args.replace("interval '1 hour'","interval '3 hours'")})`,'23505'),
+      'SET LOCAL ROLE authenticated;',
+      check(`NOT EXISTS (SELECT 1 FROM public.feature_flags WHERE flag='ranking_debug_incident_capture_enabled')`,'flag hidden from authenticated clients'),
+      denied(`PERFORM public.open_ranking_debug_incident(${args})`,'42501'),
+      denied(`PERFORM * FROM public.ranking_debug_samples`,'42501'),
+      denied(`PERFORM ${read(engineer)}`,'42501'),
+      'RESET ROLE; SET LOCAL ROLE service_role;',
+      denied(`PERFORM public.close_ranking_debug_incident('${id}')`,'42501'),
+      denied('PERFORM viewer_id FROM public.ranking_debug_samples','42501'),
+      denied("INSERT INTO public.ranking_debug_samples(content_type,final_score) VALUES('post',3)",'42501'),
+      check(`${scope(subject,'discovery')}='${id}'::uuid AND ${scope(outsider,'discovery')} IS NULL AND ${scope(subject,'pulse')} IS NULL`,'scope'),
+      check(`NOT ${capture(outsider,'discovery')} AND NOT ${capture(subject,'pulse')}`,'out of scope'),
+      check(capture(subject,'discovery'),'first write'),check(`NOT ${capture(subject,'discovery')}`,'capture replay'),
+      check(`jsonb_array_length(${read(engineer)})=1 AND jsonb_array_length(${read(reviewer)})=1 AND ${read(outsider)} IS NULL`,'named read only'),
+      'RESET ROLE;',
+      check(`(SELECT components='{"viewerRelevance":3}'::jsonb AND d.viewer_id IS NULL AND session_id IS NULL AND item_id IS NULL AND content_id IS NULL AND explanation_key IS NULL
+        FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON s.id=d.incident_subject_id WHERE s.incident_id='${id}')`,'masked storage'),
+      check(`(SELECT count(*) FILTER(WHERE granted)=2 AND count(*) FILTER(WHERE NOT granted)=1 FROM public.ranking_debug_access_log WHERE incident_id='${id}')`,'access auditing'),
+      `UPDATE public.ranking_debug_incidents SET approved_at=now()-interval '2 hours',capture_until=now()-interval '1 second',reviewer_until=now()-interval '1 second' WHERE id='${id}';`,
+      check(`${scope(subject,'discovery')} IS NULL AND NOT ${capture(subject,'discovery')} AND ${read(reviewer)} IS NULL`,'capture and individual access expire'),
+      `UPDATE public.ranking_debug_samples SET sampled_at=now()-interval '7 days' WHERE incident_subject_id IN(SELECT id FROM public.ranking_debug_incident_subjects WHERE incident_id='${id}');`,
+      check(`${read(engineer)}='[]'::jsonb`,'expired samples inaccessible before deletion'),
+      'SAVEPOINT audit_simulation;',
+      `ALTER TABLE public.ranking_debug_access_log ADD CONSTRAINT test_audit_down CHECK (incident_id<>'${id}'::uuid) NOT VALID;`,
+      denied(`PERFORM ${read(engineer)}`,'23514'),'ROLLBACK TO SAVEPOINT audit_simulation;',
+      `SELECT public.close_ranking_debug_incident('${id}'); SELECT public.close_ranking_debug_incident('${id}');`,
+      check(`${read(engineer)} IS NULL AND NOT ${capture(subject,'discovery')}`,'closed'),
+      `SELECT public.purge_ranking_incident_samples();`,
+      check(`NOT EXISTS(SELECT 1 FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON d.incident_subject_id=s.id WHERE s.incident_id='${id}')`,'physical expiry'),
+      'ROLLBACK;',
+    ].join('\n');
+    exec(sql);
   });
 });

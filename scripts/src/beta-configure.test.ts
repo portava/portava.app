@@ -73,6 +73,7 @@ const RENT_A_BUDDY = /^(rent_buddy|RENT_BUDDY|wall_rab|discovery_buddy)/;
  * test below red until it is added (verifier F6).
  */
 const POST_SNAPSHOT_SEEDED_TRUE = new Map<string, { on: boolean; why: string }>([
+  ["ranking_debug_incident_capture_enabled", { on: false, why: "Owner decision 4. Only an operator-approved incident may temporarily enable capture." }],
   ["layover_crowd_reports_enabled", { on: true, why: "3513 seeds it TRUE as production's default; lead decision 2026-10-06" }],
   ["discovery_serve_log_retention_enabled", { on: false, why: "3501 seeds it TRUE, but its 30-day period (Q11(a)) awaits legal review; held OFF, so beta's serve log is unbounded" }],
   ["layover_presence_expiry_enabled", { on: true, why: "3952 seeds it TRUE: production deleted expired presence at expires_at with no flag before 3952, and the owner's 2026-10-24 directive forbids expanding retention without authorization (census-layover §84); OFF = retention extended, only by explicit owner action" }],
@@ -1215,12 +1216,13 @@ describe("after a RESET rebuild — beta-config brings every chain-seeded flag t
   const rebuilt: Record<string, boolean> = Object.fromEntries([...leftByChain.values()].map((s) => [s.flag, s.everSetTrue]));
   const definitions = preBaselineFlagDefinitions();
 
-  it("the starting state is the case to prove: chain-seeded flags arrive ON, one of them OFF in the policy", () => {
+  it("reconciles every possible chain-enabled flag to its reviewed beta state", () => {
     for (const f of Object.keys(rebuilt)) assert.ok(f in ff.chainSeeded, `${f} is left by the chain, so the snapshot leaves it to the chain`);
     const on = Object.keys(rebuilt).filter((f) => rebuilt[f]).sort();
-    assert.deepEqual(on, ["discovery_serve_log_retention_enabled", "layover_crew_expiry_enabled", "layover_crowd_reports_enabled", "layover_presence_expiry_enabled", "map_telemetry_retention_enabled"],
-      "pinned 2026-10-24 (3501, 3513, 2960, 3952): a chain file that turns a flag on moves this — decide it in the policy"); // 3952 (census-layover §84): both expiry sweeps seeded TRUE, keeping production's deletion at expiry
-    assert.deepEqual(on.filter((f) => byFlag.get(f)?.enabled === false), ["discovery_serve_log_retention_enabled"]);
+    assert.deepEqual(on, ["discovery_serve_log_retention_enabled", "layover_crew_expiry_enabled", "layover_crowd_reports_enabled", "layover_presence_expiry_enabled", "map_telemetry_retention_enabled", "ranking_debug_incident_capture_enabled"],
+      "pinned 2026-12-02 (3501, 3513, 2960, 3952): a chain file that turns a flag on moves this — decide it in the policy"); // 3952 (census-layover §84): both expiry sweeps seeded TRUE, keeping production's deletion at expiry
+    // 4033 installs an operator function that can subsequently enable sampling. The rebuild fixture deliberately tests that worst case; a fresh database starts OFF.
+    assert.deepEqual(on.filter((f) => byFlag.get(f)?.enabled === false), ["discovery_serve_log_retention_enabled", "ranking_debug_incident_capture_enabled"]);
     // Every policy flag reaches the database: the chain seeds it, or it is pre-baseline (copied by the snapshot or created by b2).
     for (const e of policy.flags) assert.ok(e.flag in rebuilt || definitions.has(e.flag), `${e.flag} would be missing after a rebuild`);
   });

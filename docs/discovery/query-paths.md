@@ -159,6 +159,16 @@ DESC` (at most 50). **Index:** `idx_trails_review_pending` (partial on pending, 
 `idx_trails_created_by_review` (`(created_by, review_state)`, partial on a known creator). Cardinality: pending is
 bounded by 3975's three proposals per person per day; a person's own Trails are few.
 
+### QP-31 Private Trail-open history and expiry
+
+Migration 4034 locks one preference per signed-in traveler and writes at most one history row per
+intentional visit and retry key. A settings read checks for one unexpired open. A recommendation
+read can return the traveler’s visible opens from the past 720 hours only while both release gates
+and consent are active. The viewer/time index serves the account and cutoff. The separate time index
+serves the periodic purge across accounts. The synthetic plans in `query-paths-explain.sql` cover
+the two index predicates with 5,000 opens across 50 travelers. PostgreSQL used a bitmap index
+scan for 99 current opens from one traveler and an index scan for the 50 expired rows.
+
 ## 3. Findings this document does not fix
 
 - **Duplicate indexes in the baseline**, which no migration in this tree creates, so §4 does not register them. The 2026-08-19 baseline carries `discovery_cache_expires_idx` and `idx_discovery_cache_expires_at` (the same column), `discovery_geocode_cache_expires_idx` and `idx_discovery_geocode_cache_expires_at`, `discovery_places_type_idx` and `discovery_places_place_type_idx`, and `discovery_places_osm_id_idx` (unique) beside `idx_discovery_places_osm_id`. Each pair doubles the write cost for no read. Dropping an index in production is an operator decision, and this lane made none.
@@ -270,6 +280,10 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `trail_audit_staff_assignments` | `trail_audit_staff_assignments` | 4032 | not a hot path: scoped staff audit authorization | one assignment per staff member and Trail, subject to expiry |
 | index | `idx_daae_trail_audit_window` | `discovery_admin_audit_events` | 4032 | not a hot path: authorized staff audit history | reads recent Trail audit actions without including place-only records |
 | index | `discovery_admin_replay_receipts_audit_id_key` | `discovery_admin_replay_receipts` | 4032 | not a hot path: ties a moderation retry receipt to its original action | one receipt per audit event |
+| table | `discovery_trail_open_preferences` | `discovery_trail_open_preferences` | 4034 | QP-31 | one preference and consent version per traveler, locked by primary key when recording or clearing |
+| table | `discovery_trail_open_history` | `discovery_trail_open_history` | 4034 | QP-31 | one row per intentional visit, with retry deduplication by primary key and a 720-hour read cutoff |
+| index | `idx_trail_open_viewer_time` | `discovery_trail_open_history` | 4034 | QP-31 | account and time cutoff for the private read, settings check and account-scoped deletion |
+| index | `idx_trail_open_expiry` | `discovery_trail_open_history` | 4034 | QP-31 | finds expired history across all accounts for physical pruning |
 
 ## 5. What would turn this red
 

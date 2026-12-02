@@ -1,3 +1,4 @@
+import { onTagDisplayRevision } from '../../src/services/tagDisplayWatch.ts';
 /**
  * Meetup detail screen
  *
@@ -339,6 +340,8 @@ export default function MeetupScreen() {
     });
   }, [id]);
 
+  const hasMention = meetup?.descriptionTags?.some(tag => tag.type === 'user');
+  useFocusEffect(useCallback(() => hasMention ? onTagDisplayRevision(silentPoll) : undefined, [hasMention, silentPoll]));
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   useEffect(() => {

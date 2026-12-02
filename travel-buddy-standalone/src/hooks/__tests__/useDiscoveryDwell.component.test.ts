@@ -51,6 +51,8 @@ beforeEach(() => {
   Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => 'active' });
   for (const k of Object.keys(mockFlags)) delete mockFlags[k];
   mockFlags[DISCOVERY_DWELL_FLAG] = true;
+  // Exercise the legacy classifier only with an explicitly synthetic future policy.
+  mockFlags.discovery_place_dwell_privacy_approved = true;
   mockToken.value = 'test-token';
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -90,6 +92,18 @@ describe('useDiscoveryDwell', () => {
     await settle();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(appStateListener).toBeNull();
+  });
+
+  it('Trail approval and the legacy dwell switch cannot authorize measuring a place view', async () => {
+    mockFlags.discovery_place_dwell_privacy_approved = false;
+    mockFlags.discovery_trail_open_privacy_approved = true;
+    mockFlags.discovery_trail_open_telemetry_enabled = true;
+    const h = await mount(open);
+    expect(AppState.addEventListener).not.toHaveBeenCalled();
+    await at(10_000, () => h.result.current.noteInteraction());
+    await h.rerender({ ...open, visible: false });
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('H2. one emission when the view closes, classified from touch and foreground', async () => {

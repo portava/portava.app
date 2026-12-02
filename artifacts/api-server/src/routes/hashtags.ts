@@ -603,7 +603,7 @@ router.get('/hashtags/:slug/feed', async (req, res) => {
       const pr    = profileMap[p.author_id];
       const spans = spansMap[p.id] ?? { tags: [], hashtagUsages: [] };
       return {
-        id: p.id, type: 'post', content: p.content, mediaUrls: mediaByPost.get(p.id) ?? p.media_urls ?? [],
+        id: p.id, type: 'post', content: spans.redactedContent ?? p.content, mediaUrls: mediaByPost.get(p.id) ?? p.media_urls ?? [],
         createdAt: p.created_at, likeCount: p.like_count ?? 0, commentCount: p.comment_count ?? 0,
         author: pr
           ? {

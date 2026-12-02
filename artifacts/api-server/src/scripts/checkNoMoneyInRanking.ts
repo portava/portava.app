@@ -241,7 +241,7 @@ export const OUT_OF_SCOPE: readonly { file: string; why: string }[] = [
   },
   {
     file: "lib/rankingDebugSamplePurgeScheduler.ts",
-    why: "census-discovery §133 (DV-52): the hourly caller of purge_old_ranking_debug_samples(), behind its own flag. It deletes stored debug samples older than seven days; it scores, orders and reads no ranking input. \"ranking\" is the table's name, not its role.",
+    why: "census-discovery §133 (DV-52): the minute scheduler calls purge_ranking_incident_samples() for mandatory retention. It deletes stored debug samples older than seven days; it scores, orders and reads no ranking input. \"ranking\" is the table's name, not its role.",
   },
 ];
 

@@ -1,3 +1,4 @@
+import { onTagDisplayRevision } from '../services/tagDisplayWatch.ts';
 import { useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -21,6 +22,9 @@ export function useTagContentRefresh(lists: TagLists, reload: () => void) {
     refresh();
     // All three feed readers request 20 rows. Periodically re-read the first
     // page only; a silent recheck must never discard a later reading position.
+    const unwatch = onTagDisplayRevision(() => {
+      if (AppState.currentState === 'active' && latest.current.lists.length <= 20 && latest.current.lists.some(list => list?.some(tag => tag.type === 'user'))) latest.current.reload();
+    });
     const interval = setInterval(() => {
       if (AppState.currentState !== 'active' || latest.current.lists.length > 20) return;
       if (expireTagLists(latest.current.lists)) latest.current.reload();
@@ -28,6 +32,6 @@ export function useTagContentRefresh(lists: TagLists, reload: () => void) {
     const app = AppState.addEventListener('change', next => {
       if (next === 'active') refresh(); else retire();
     });
-    return () => { clearInterval(interval); app.remove(); retire(); };
+    return () => { unwatch(); clearInterval(interval); app.remove(); retire(); };
   }, []));
 }

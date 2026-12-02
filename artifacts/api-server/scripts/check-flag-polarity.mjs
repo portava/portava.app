@@ -255,6 +255,14 @@ const isTestPath = (rel) => rel.includes('__tests__/') || /(^|\/)test\//.test(re
 // happens to a caller when the read fails?
 // ─────────────────────────────────────────────────────────────────────────────
 const CLASSIFIED = [
+  {
+    flag: 'discovery_place_dwell_privacy_approved', kind: 'CAPABILITY',
+    reason: 'The place-dwell API checks this independent approval with the legacy rollout flag and fails closed. Migration 4034 keeps this capability off while its own traveler consent is pending.',
+  },
+  {
+    flag: 'discovery_trail_open_privacy_approved', kind: 'CAPABILITY',
+    reason: 'True permits the Trail-open API to check rollout, viewer consent and Trail visibility. False, absent or unreadable prevents recording. This flag alone grants no traveler consent.',
+  },
   // ── The ones that matter most: names whose polarity the conventions miss ──
   {
     flag: 'map_telemetry_retention_enabled',
@@ -689,6 +697,11 @@ const DISPOSITIONS = new Set([
 ]);
 
 const INERT_SEEDED_FLAGS = [
+  {
+    flag: 'ranking_debug_samples_purge_enabled', seededIn: '3922_ranking_debug_samples_purge_flag.sql:36', kind: 'CAPABILITY',
+    disposition: 'remove-from-seed',
+    reason: 'Owner decision 4 makes the seven-day retention unconditional. Migration 4033 removes the legacy flag, and the shared hidden flag list prevents generic admin routes from recreating it.',
+  },
   {
     flag: 'rent_buddy_allow_bookings_without_kyc', seededIn: '2074_rent_buddy_kyc_gate_flag.sql:37', kind: 'CAPABILITY',
     disposition: 'remove-from-seed',
@@ -1303,7 +1316,7 @@ const DIRECT_READS = [
 
   // ── Reads whose failure direction is genuinely fail-closed ───────────────
   { file: 'compass/CompassFallbackFeedBuilder.ts', flag: 'COMPASS_FALLBACK_MODE_ENABLED', reason: `Read directly, error branch ${V}: try/catch → false. Fail-closed.` },
-  { file: 'lib/creatorActivityScoreScheduler.ts',  flag: 'ACTIVITY_DISCOVERY_BOOST_ENABLED', reason: `Read directly, error branch ${V}: catch → false, with an inline comment stating the job is skipped rather than run on a degraded connection. Fail-closed.` }, { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_samples_purge_enabled', reason: 'census-discovery §133 (DV-52), verified by hand on this branch: readPurgeFlag returns the raw `enabled` value, and null on an error, a throw or an absent row. The tick calls purge_old_ranking_debug_samples only when that value is exactly TRUE; FALSE is `disabled`, null is `no_flag`, and neither issues a DELETE. Fail-closed: the read gates a DELETE, so every non-TRUE answer deletes nothing. Pinned by src/test/discoveryServeLogRetention.test.ts R1–R3.' },
+  { file: 'lib/creatorActivityScoreScheduler.ts',  flag: 'ACTIVITY_DISCOVERY_BOOST_ENABLED', reason: `Read directly, error branch ${V}: catch → false, with an inline comment stating the job is skipped rather than run on a degraded connection. Fail-closed.` },
   { file: 'lib/media/postMediaModerationHold.ts', flag: 'media_moderation_classifier_enabled', reason: 'The D-82 post-media hold (census-media MD269 (a), verifier F2, lane M 2026-10-07) reads the §36 stage flag itself so a failed read is told apart from FALSE: `error` → unknown and a throw → unknown, and unknown REFUSES the post write (503, try again); only an explicit enabled=true row turns the hold on, absent/false is off. Fail-closed for the gate it serves (held media never reaches a post on an unread flag). Pinned by src/test/mediaPostMediaHoldD82.test.ts "verifier F2".' },
   { file: 'lib/fsq/fsqPlaces.ts',                  flag: 'fsq_places_enabled',            reason: `Read directly, error branch ${V}: checks \`error\` → false AND catch → false. Fail-closed.` },
   { file: 'server/trips/planItemAudience.ts',     flag: 'trip_plan_selected_participants_enabled', reason: 'Read directly (both reads), error branch verified by hand at wave W plan-visibility (2026-10-12, census-trips §96): THREE-valued — an error or a throw is `unread`, never `off`. The write door (selectionStoreState) answers unread → 503 and off → the §90 422; the reader (readSelectedPlanItemIds) answers off → no selection and unread → null, which planItemAccessFor turns into no selection plus selectionUnread. Both directions fail closed; pinned by tripPlanVisibilityRuling.test.ts W6b/W6c.' },

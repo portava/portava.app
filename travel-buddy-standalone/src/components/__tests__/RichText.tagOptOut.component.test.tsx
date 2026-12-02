@@ -5,7 +5,7 @@ import { useTagContentRefresh } from '../../hooks/useTagContentRefresh.ts';
 import { RichText } from '../RichText.tsx';
 import { getTagPermission, removeSelfTag, updateTagPermission } from '../../services/tagging.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
-import { expireTagLists, tagMayDisplay, withoutCachedUserTags } from '../../services/tagDisplayPrivacy.ts';
+import { expireTagLists, tagMayDisplay, withoutCachedUserTags, setTagDisplayGrant, redactCachedMentions } from '../../services/tagDisplayPrivacy.ts';
 
 // NOTE: no native Auth client or device credentials are used by this mounted renderer.
 jest.mock('../../lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
@@ -20,8 +20,13 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (cb: () => () => void) => require('react').useEffect(cb, [cb]),
 }));
 
-const alice = { type: 'user' as const, id: 'alice-id', tagRowId: 'row-one', matchToken: 'alice', startChar: 0, endChar: 6 };
-const bob = { type: 'user' as const, id: 'bob-id', tagRowId: 'row-two', matchToken: 'bob', startChar: 7, endChar: 11 };
+// NOTE: transport and reconnect are covered separately; these tests inject only authenticated display decisions.
+jest.mock('../../services/tagDisplayWatch', () => ({
+  retainTagDisplayWatch: () => () => {}, onTagDisplayRevision: () => () => {},
+}));
+const grant = 'a'.repeat(64);
+const alice = { displayGrant: grant, type: 'user' as const, id: 'alice-id', tagRowId: 'row-one', matchToken: 'alice', startChar: 0, endChar: 6 };
+const bob = { displayGrant: grant, type: 'user' as const, id: 'bob-id', tagRowId: 'row-two', matchToken: 'bob', startChar: 7, endChar: 11 };
 const content = '@alice @bob';
 let entry = [alice, bob];
 const reply = (body: object, status = 200) => ({ ok: status === 200, status, json: async () => body }) as Response;
@@ -32,7 +37,7 @@ function links() {
   return screen.queryAllByRole('link').map(node => node.props.children);
 }
 
-beforeEach(() => { entry = [{ ...alice }, { ...bob }]; transport.mockReset(); global.fetch = transport; setDiscoveryViewerFromSession('alice-id'); });
+beforeEach(() => { entry = [{ ...alice }, { ...bob }]; transport.mockReset(); global.fetch = transport; setDiscoveryViewerFromSession('alice-id'); setTagDisplayGrant('alice-id', grant); });
 afterEach(() => { setDiscoveryViewerFromSession(null); global.fetch = originalFetch; });
 
 it('hides a mounted link and its open preview as soon as Nobody is selected, including newly mounted copies of the same payload', async () => {
@@ -72,7 +77,7 @@ it('keeps the newer write when a prior read returns late, preserves permanent re
 });
 
 it('withholds stale chips during a content refresh; the new response can restore only the remaining approved mention', async () => {
-  setDiscoveryViewerFromSession('viewer');
+  setDiscoveryViewerFromSession('viewer'); setTagDisplayGrant('viewer', grant);
   const stale = entry.map(chip => ({ ...chip }));
   const rendered = await render(<RichText content={content} tags={stale} />);
   expect(links()).toEqual(['@alice', '@bob']);
@@ -99,4 +104,19 @@ it('retires existing chips on background and uses the original content reader on
     expect(reload).toHaveBeenCalledTimes(1);
     await unmount();
   } finally { events.mockRestore(); }
+});
+
+it('redacts only previously structured mentions when another session invalidates the grant and drops the open preview', async () => {
+  setDiscoveryViewerFromSession('observer'); setTagDisplayGrant('observer', grant);
+  await render(<RichText content="@alice @bob @ordinary #harbor" tags={entry} hashtagUsages={[{ slug: 'harbor', startChar: 22, endChar: 29 }]} />);
+  await fireEvent(screen.getByText('@alice'), 'longPress');
+  expect(screen.getByText('Preview @alice')).toBeTruthy();
+  await act(() => { setTagDisplayGrant('observer', 'b'.repeat(64)); });
+  expect(links()).toEqual([]);
+  expect(screen.queryByText('@alice')).toBeNull();
+  expect(screen.queryByText('Preview @alice')).toBeNull();
+  expect(screen.getAllByText('[mention]')).toHaveLength(2);
+  expect(screen.getByText(/@ordinary/)).toBeTruthy();
+  expect(screen.getByText('#harbor')).toBeTruthy();
+  expect(redactCachedMentions('@alice @bob @ordinary', entry)).toBe('•••••• •••• @ordinary');
 });

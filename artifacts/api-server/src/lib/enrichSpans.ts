@@ -1,3 +1,4 @@
+import { currentTagDisplayGrant } from './tagDisplayWatch.js';
 import { readBlockExclusions, isExcluded, exclusions, type ExclusionSet } from './exclusionSet.js';
 /**
  * enrichSpans — batch-fetch persisted @mention tags and #hashtag usages for a
@@ -28,6 +29,7 @@ import { readBlockExclusions, isExcluded, exclusions, type ExclusionSet } from '
 export type SpanEntityType = 'user';
 
 export interface SpanTag {
+  displayGrant?: string;
   type: SpanEntityType;
   /** User UUID — used for profile API calls. */
   id: string;
@@ -58,6 +60,8 @@ export interface SpanHashtag {
 }
 
 export interface ContentSpans {
+  /** Present when the displayed source text had private mention tokens removed. */
+  redactedContent?: string;
   tags: SpanTag[];
   hashtagUsages: SpanHashtag[];
 }
@@ -68,7 +72,19 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Tags reference the recipient and source. Unmatched, independently typed text stays intact. */
+export function redactMentionTokens(content: string, hidden: ReadonlySet<string> | undefined, unresolved: boolean): string {
+  return content.replace(/(?<![\w@])@([a-z0-9_]{1,64})(?![\w])/gi, (token, handle: string) =>
+    unresolved || hidden?.has(handle.toLowerCase()) ? '[mention]' : token);
+}
+
+/** Used when a source can be read but its mention permissions cannot. */
+export function withholdUnverifiedMentions<T extends string | null | undefined>(content: T): T | string {
+  return typeof content === 'string' ? redactMentionTokens(content, undefined, true) : content;
+}
+
 interface RawTag {
+  displayGrant?: string;
   type: 'user';
   id: string;
   matchToken: string;
@@ -100,12 +116,13 @@ function computePositions(
 
   for (const tag of rawTags) {
     if (!tag.matchToken) continue;
-    const pattern = new RegExp(`@${escapeRegex(tag.matchToken)}(?=[^\\w]|$)`, 'gi');
+    const pattern = new RegExp(`(?<![\\w@])@${escapeRegex(tag.matchToken)}(?=[^\\w]|$)`, 'gi');
     let m: RegExpExecArray | null;
     while ((m = pattern.exec(content)) !== null) {
       result.tags.push({
         type: 'user',
         id: tag.id,
+        ...(tag.displayGrant ? { displayGrant: tag.displayGrant } : {}),
         matchToken: tag.matchToken,
         startChar: m.index,
         endChar: m.index + m[0].length,
@@ -171,33 +188,25 @@ export async function enrichSpans(
   if (sourceIds.length === 0) return result;
 
   // ── User-mention tags ──────────────────────────────────────────────────────
-  const { data: tagRows } = await sc
+  const displayGrant = items.some(item => item.content?.includes('@')) ? await currentTagDisplayGrant(sc, viewerUserId) : null;
+  const { data: tagRows, error: tagError } = await sc
     .from('tags')
-    .select('id, source_id, tagged_user_id')
+    .select('id, source_id, tagged_user_id, suppressed, status')
     .eq('source_type', sourceType)
-    .in('source_id', sourceIds)
-    .eq('suppressed', false)
-    // status: 0064 added 'pending' for approval_required tags and 'rejected'
-    // for declined ones. Only 'approved' may be rendered. Without this the
-    // approval flow was decorative — a tag awaiting the tagged user's consent
-    // was shown to every viewer the moment it was written, and the 202 that
-    // POST /api/tags returns described a gate that did not exist on the read
-    // side. Column is NOT NULL DEFAULT 'approved' (0064), so pre-approval rows
-    // still match.
-    .eq('status', 'approved');
+    .in('source_id', sourceIds);
 
   const taggedUserIds: string[] = [
     ...new Set(((tagRows ?? []) as any[]).map((r: any) => r.tagged_user_id as string)),
   ];
-
-  const profileMap: Record<string, string> = {};   // userId → handle
+  const profileMap = new Map<string, {handle: string; visible: boolean}>();
   if (taggedUserIds.length > 0) {
-    const { data: profiles } = await sc
-      .from('profiles')
-      .select('id, handle, tag_permission')
-      .in('id', taggedUserIds);
-    for (const p of (profiles ?? []) as any[]) {
-      if (p.handle && ['anyone', 'interacted', 'friends_only', 'approval_required'].includes(p.tag_permission)) profileMap[p.id] = p.handle;
+    const { data: profiles, error } = await sc.from('profiles')
+      .select('id, handle, tag_permission').in('id', taggedUserIds);
+    if (!error) for (const p of profiles ?? []) {
+      if (p.handle) profileMap.set(p.id, {
+        handle: p.handle,
+        visible: ['anyone', 'interacted', 'friends_only', 'approval_required'].includes(p.tag_permission),
+      });
     }
   }
 
@@ -222,16 +231,30 @@ export async function enrichSpans(
   // Build per-source raw tag whitelists
   const rawTagsMap: Record<string, RawTag[]> = {};
   for (const id of sourceIds) rawTagsMap[id] = [];
+  const privateHandles = new Map<string, Set<string>>();
+  const unresolvedSources = new Set<string>();
 
   for (const row of (tagRows ?? []) as any[]) {
     const uid    = row.tagged_user_id as string;
-    const handle = profileMap[uid];
-    if (!handle || !rawTagsMap[row.source_id]) continue;
+    const profile = profileMap.get(uid);
+    if (!rawTagsMap[row.source_id]) continue;
+    if (!profile) {
+      unresolvedSources.add(row.source_id);
+      continue;
+    }
+    const { handle } = profile;
+    if (!profile.visible || row.suppressed !== false || row.status !== 'approved') {
+      const hidden = privateHandles.get(row.source_id) ?? new Set<string>();
+      hidden.add(handle.toLowerCase());
+      privateHandles.set(row.source_id, hidden);
+      continue;
+    }
     rawTagsMap[row.source_id].push({
       type: 'user',
       id: uid,
       matchToken: handle,
       tagRowId: row.id as string,
+      ...(displayGrant && !isExcluded(blockedSet, uid) ? { displayGrant } : {}),
       ...(isExcluded(blockedSet, uid) ? { isBlocked:  true } : {}),
     });
   }
@@ -275,11 +298,16 @@ export async function enrichSpans(
 
   // ── Compute positions for each item ────────────────────────────────────────
   for (const id of sourceIds) {
+    const content = contentMap[id] ?? '';
+    const hidden = privateHandles.get(id);
+    const unresolved = !!tagError || !Array.isArray(tagRows) || unresolvedSources.has(id);
+    const displayed = hidden || unresolved ? redactMentionTokens(content, hidden, unresolved) : content;
     result[id] = computePositions(
-      contentMap[id] ?? '',
+      displayed,
       rawTagsMap[id]     ?? [],
       rawHashtagsMap[id] ?? [],
     );
+    if (displayed !== content) result[id].redactedContent = displayed;
   }
 
   return result;

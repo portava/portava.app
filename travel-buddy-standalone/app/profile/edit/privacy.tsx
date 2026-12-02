@@ -28,6 +28,7 @@ import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
   SaveBar, ChipGrid, useUnsavedGuard, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { TrailOpenHistorySettings } from '../../../src/components/privacy/TrailOpenHistorySettings';
 import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle';
 
 /**
@@ -262,6 +263,7 @@ export default function PrivacyVisibilityScreen() {
   if (!privacy) {
     return (
       <SettingsScreen title="Privacy & Visibility">
+        <TrailOpenHistorySettings />
         <SettingsSection subtitle={loadError ? 'Failed to load settings.' : undefined}>
           <SettingsRow
             title="Try again"
@@ -491,6 +493,7 @@ export default function PrivacyVisibilityScreen() {
       {/* Media v2 Phase 10 (§19): opt in/out of being asked to contribute a live
           view. ADDITIVE + flag-gated (media_request_a_view_enabled) — renders
           nothing until the capability is enabled. Off by default, revocable. */}
+      <TrailOpenHistorySettings />
       <ContributorViewOptInToggle />
     </SettingsScreen>
   );

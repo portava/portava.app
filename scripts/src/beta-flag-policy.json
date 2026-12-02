@@ -842,6 +842,13 @@
       "evidence": []
     },
     {
+      "flag": "discovery_daily_trend_history_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4027_discovery_history_retention.sql:5, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
       "flag": "discovery_diversity_axes_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
@@ -929,6 +936,13 @@
       "evidence": []
     },
     {
+      "flag": "discovery_place_dwell_privacy_approved",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: owner decision 6 keeps place-view duration collection closed pending separate approved wording, consent and retention. Migration 4034 enforces the hold.",
+      "evidence": []
+    },
+    {
       "flag": "discovery_platform_graph_provenance_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
@@ -1001,10 +1015,24 @@
       "evidence": []
     },
     {
+      "flag": "discovery_trail_open_privacy_approved",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: owner decision 7 requires privacy approval before collecting intentional Trail opens, in addition to the rollout switch and each signed-in traveler’s separate opt-in.",
+      "evidence": []
+    },
+    {
       "flag": "discovery_trail_open_telemetry_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF: seeded FALSE by 3923_discovery_trail_open_telemetry_flag.sql:32, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_trail_record_retention_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4027_discovery_history_retention.sql:6, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
       "evidence": []
     },
     {
@@ -2479,11 +2507,13 @@
       "evidence": []
     },
     {
-      "flag": "ranking_debug_samples_purge_enabled",
+      "flag": "ranking_debug_incident_capture_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
-      "reason": "OFF: seeded FALSE by 3922_ranking_debug_samples_purge_flag.sql:36, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
-      "evidence": []
+      "reason": "OFF: owner decision 4 permits account-linked samples only during a separately approved, scoped incident. The operator opens a time-limited grant when needed.",
+      "evidence": [
+        "test:artifacts/api-server/src/test/db/discoveryVerifyExplain.db.test.ts"
+      ]
     },
     {
       "flag": "rent_buddy_enabled",

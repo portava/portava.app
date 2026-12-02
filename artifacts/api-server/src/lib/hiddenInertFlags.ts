@@ -30,6 +30,7 @@ export const HIDDEN_INERT_FLAGS: ReadonlySet<string> = new Set([
   "intel_sensing_credentials_enabled",
   "intel_sensing_device_enrollment_enabled",
 
+  "ranking_debug_samples_purge_enabled", // 4033 made seven-day retention mandatory.
   "freeze_city",
   "freeze_event",
   "freeze_circle",

@@ -3,10 +3,22 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react-nativ
 import EditPostScreen from '../../../app/post/edit/[id].tsx';
 import { getPostById } from '../../services/posts.ts';
 import { updateMediaDescription } from '../../services/postcards.ts';
-jest.mock('expo-router', () => ({ router: { back: jest.fn() }, useLocalSearchParams: () => ({ id: 'post-one' }) }));
-jest.mock('../../context/SessionContext', () => ({ useSession: () => ({ userId: 'owner' }) }));
-jest.mock('../../services/posts.ts', () => ({ getPostById: jest.fn(), updatePost: jest.fn() }));
-jest.mock('../../services/postcards.ts', () => ({ updateMediaDescription: jest.fn() }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { back: jest.fn() }, useLocalSearchParams: () => ({ id: 'post-one' }),
+}));
+jest.mock('../../context/SessionContext', () => ({
+  ...jest.requireActual('../../context/SessionContext'),
+  useSession: () => ({ userId: 'owner' }),
+}));
+jest.mock('../../services/posts.ts', () => ({
+  ...jest.requireActual('../../services/posts.ts'),
+  getPostById: jest.fn(), updatePost: jest.fn(),
+}));
+jest.mock('../../services/postcards.ts', () => ({
+  ...jest.requireActual('../../services/postcards.ts'),
+  updateMediaDescription: jest.fn(),
+}));
 
 it('lets the owner edit one attachment and only sends the changed description fields', async () => {
   (getPostById as jest.Mock).mockResolvedValue({ ok: true, data: {

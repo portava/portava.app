@@ -16,7 +16,7 @@ import { getServiceClient } from "../lib/supabase";
 import { getOpenAI } from "../lib/openai";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import { buildCompassContext } from "../services/location/CompassLocationContext";
-import type { SpanHashtag, SpanTag } from "../lib/enrichSpans";
+import { redactMentionTokens, withholdUnverifiedMentions, type SpanHashtag, type SpanTag } from "../lib/enrichSpans";
 import { makeConfidence } from "../lib/liveIntelligence.js";
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { allowTelegraphHeader } from "../services/passport/PassportConsumerAccess.js";
@@ -198,7 +198,7 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
     //              are enforced using the same rules as the tag-suggestions endpoint.
     //              Handles that fail the permission check are excluded entirely so
     //              a user with tag_permission='nobody' never appears in AI output.
-    let enrichedRecommendations: typeof recommendations = recommendations;
+    let enrichedRecommendations = recommendations.map(r => ({ ...r, reason: withholdUnverifiedMentions(r.reason) }));
     try {
       const sc = getServiceClient();
       if (sc && recommendations.length > 0) {
@@ -306,7 +306,8 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
 
         // ── 4. Compute positioned spans per recommendation ───────────────────
         enrichedRecommendations = recommendations.map((r) => {
-          const reasonText = r.reason ?? "";
+          const denied = new Set([...allHandles].filter(handle => !allowedMentionMap[handle]));
+          const reasonText = redactMentionTokens(r.reason ?? "", denied, false);
           const hashtagSpans: SpanHashtag[] = [];
           const tagSpans: SpanTag[] = [];
 
@@ -341,7 +342,7 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
           const extras: Record<string, unknown> = {};
           if (hashtagSpans.length > 0) extras.hashtagSpans = hashtagSpans;
           if (tagSpans.length > 0)     extras.tagSpans     = tagSpans;
-          return Object.keys(extras).length > 0 ? { ...r, ...extras } : r;
+          return { ...r, reason: reasonText, ...extras };
         });
       }
     } catch { /* non-fatal — degrade to undecorated recommendations */ }
