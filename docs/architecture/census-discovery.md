@@ -18188,3 +18188,13 @@ Local evidence covers the launch scope and the named code paths. The captured co
 | CANNOT-VERIFY | **0** |
 
 CONSTRUCTED 188 / 188 = **100 %** under the approved launch scope. CORRECT 118 / 188 = **62.8 %**. The ledger tracks the partial financial implementation as a code gap.
+
+### December 2 local booking and referral verification
+
+Local synthetic travelers used the Discovery listing, booking and confirmation APIs. Signed events from a local test processor supplied the capture and refunds. The pilot issued zero creator earnings and made no disbursements. [Correction roadmap](../discovery/architecture-correction-roadmap.md)
+
+| ID | from | **to** | evidence |
+|---|---|---|---|
+| DV-26 | W | **W** | An approved Trail recommendation led to a qualifying listing tap, captured booking, traveler-confirmed service and one linked host attribution. The trace expired at the original impression’s 30-day deadline. A minimal receipt for service beyond that deadline still needs a legally approved purpose and retention period. |
+| DV-58 | W | **W** | Two separately designated local accounts approved and published dated rules. Bookings locked the launch baseline or their effective edition. Checkout and refund reconciliation kept the original terms after a later publication and after the feature was switched off. Approval of real rates, the authoritative ledger and release verification remain outstanding. |
+| DV-67 | W | **W** | Signed Buddy and Trail links routed the last qualifying tap within seven days to one booking and one referrer. Capture, the traveler’s own affirmative service event and the distinct host attribution were verified on local PostgreSQL. The trace withheld a revoked or expired claim. Release evidence remains outstanding. |

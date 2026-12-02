@@ -13,7 +13,7 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       booking uuid:=gen_random_uuid(); boundary uuid:=gen_random_uuid(); within_window uuid:=gen_random_uuid(); second_booking uuid:=gen_random_uuid();
       package uuid:=gen_random_uuid(); created timestamptz:=statement_timestamp(); sealed timestamptz;
     BEGIN
-      INSERT INTO auth.users(id) SELECT unnest(ARRAY[host,traveler,first_recipient,winner,outsider]);
+      INSERT INTO auth.users(id,created_at) SELECT u,created-interval '31 days' FROM unnest(ARRAY[host,traveler,first_recipient,winner,outsider]) u;
       INSERT INTO public.profiles(id,handle,name) SELECT u,'s'||left(u::text,8),'Synthetic' FROM unnest(ARRAY[host,traveler,first_recipient,winner,outsider]) u;
       INSERT INTO public.rent_buddy_profiles(id,user_id,city,status,admin_status,display_name) VALUES (profile,host,'Synthetic','active','active','Test host');
       INSERT INTO public.trails(id,slug,title,lifecycle_status,review_state) VALUES (trail,'qa-'||trail,'Synthetic Trail','active','approved');
@@ -34,6 +34,12 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       UPDATE public.trails SET review_state='rejected',review_reason='Synthetic review' WHERE id=trail;
       ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
       UPDATE public.trails SET review_state='approved' WHERE id=trail;
+      UPDATE auth.users SET created_at=created-interval '29 days' WHERE id=winner;
+      ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
+      UPDATE auth.users SET created_at=created-interval '31 days' WHERE id=winner;
+      UPDATE public.rank_events SET served_at=created-interval '720 hours' WHERE recommendation_id=winning_code;
+      ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
+      UPDATE public.rank_events SET served_at=created-interval '8 days' WHERE recommendation_id=winning_code;
       SELECT link_id INTO STRICT first_link FROM public.issue_discovery_booking_links(first_recipient,first_code,profile,NULL);
       SELECT link_id INTO STRICT winning_link FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail);
       ASSERT (SELECT link_id FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail))=winning_link;
@@ -121,5 +127,24 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       ASSERT NOT has_table_privilege('authenticated','public.rank_events','INSERT');
       ASSERT NOT has_function_privilege('authenticated','public.issue_discovery_booking_links(uuid,text,uuid,uuid)','EXECUTE');
       ASSERT NOT has_table_privilege('service_role','public.discovery_booking_referral_attributions','UPDATE');
+      -- An existing issued link cannot revive after its source deadline, even while
+      -- the original impression remains in storage and a cleanup pass is late.
+      ASSERT NOT has_table_privilege('service_role','public.discovery_booking_referral_attributions','SELECT');
+      UPDATE public.discovery_booking_referral_links SET activity_expires_at=created WHERE id=winning_link;
+      UPDATE public.discovery_booking_referral_attributions SET activity_expires_at=created WHERE booking_id IN (booking,within_window);
+      ASSERT NOT EXISTS(SELECT FROM public.issue_discovery_booking_links(winner,winning_code,NULL,trail));
+      PERFORM public.record_booking_referral_tap(traveler,winning_link,profile,NULL,'expired-link');
+      ASSERT NOT EXISTS(SELECT FROM public.discovery_booking_referral_taps WHERE click_id='expired-link');
+      SET LOCAL ROLE service_role;
+      PERFORM FROM public.verified_booking_referral_trace;
+      RESET ROLE;
+      UPDATE public.feature_flags SET enabled=false WHERE flag='discovery_booking_referral_pilot';
+      FOR party IN SELECT unnest(ARRAY[host,traveler,first_recipient,winner,outsider]) LOOP
+        ASSERT public.purge_expired_booking_referral_activity(1) BETWEEN 0 AND 1;
+      END LOOP;
+      ASSERT NOT EXISTS(SELECT FROM public.discovery_booking_referral_links WHERE id=winning_link);
+      ASSERT NOT EXISTS(SELECT FROM public.discovery_booking_referral_taps WHERE link_id=winning_link);
+      ASSERT NOT EXISTS(SELECT FROM public.discovery_booking_referral_attributions WHERE booking_id IN (booking,within_window));
+      ASSERT EXISTS(SELECT FROM public.discovery_booking_referral_links WHERE id=first_link);
     END $qa$; ROLLBACK;`);
 });

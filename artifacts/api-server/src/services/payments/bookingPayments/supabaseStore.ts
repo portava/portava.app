@@ -354,14 +354,30 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     },
     async loadBooking(bookingId) {
       try {
-        const { data, error } = await sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS).eq("id", bookingId).maybeSingle();
+        let legacyRateSchema = false;
+        let { data, error } = await scopedSchemaQuery<Record<string, unknown>>("creatorBookingRates",
+          () => sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS + ",booking_rate_terms").eq("id", bookingId).maybeSingle());
+        // A verified old schema has no signed editions. Other errors must never
+        // reprice an existing booking. 4055 also refuses stale payment writers.
+        if (error?.unavailableSchema === "creatorBookingRates" && ["42703", "PGRST204"].includes(error.code ?? "")
+            && /\bbooking_rate_terms\b/i.test(error.message ?? "")) {
+          legacyRateSchema = true;
+          ({ data, error } = await sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS).eq("id", bookingId).maybeSingle());
+        }
         if (error) return readFail("booking read failed");
         if (!data) return readOk(null);
         const b = data as Record<string, unknown>;
+        if (!legacyRateSchema && !Object.hasOwn(b, "booking_rate_terms")) return readFail("missing booked commission");
+        const terms = b["booking_rate_terms"] as { buddyCommissionBps?: unknown; version?: unknown; kind?: unknown; launchCashShareBps?: unknown; referralNetCommissionBps?: unknown; effectiveFrom?: unknown } | null;
+        const launchBaseline = terms?.kind === "owner_launch" && terms.version === "owner-launch/v1" &&
+          terms.launchCashShareBps === 0 && terms.referralNetCommissionBps === 0 && terms.effectiveFrom === null;
+        if (terms != null && (terms.buddyCommissionBps !== 1000 || typeof terms.version !== "string" ||
+            (!launchBaseline && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(terms.version)))) return readFail("invalid booked commission");
         const { data: bp, error: bpErr } = await sc.from("rent_buddy_profiles").select("user_id").eq("id", b["buddy_id"]).maybeSingle();
         if (bpErr) return readFail("buddy read failed");
         const booking: BookingForPayment = {
           bookingId: String(b["id"]),
+          ...(terms && { bookedCommission: { bps: Number(terms.buddyCommissionBps), version: "rab-booking/" + terms.version } }),
           status: String(b["status"]),
           paymentStatus: String(b["payment_status"]),
           travelerId: String(b["traveler_id"]),

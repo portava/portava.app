@@ -184,3 +184,49 @@ describe("the row builders write only what a patch names", () => {
     assert.equal("updated_at" in refundRow({ id: "r1", state: "requested" }), false);
   });
 });
+
+describe("booking-rate admission evidence across rollout", () => {
+  const booking = { id: "local", buddy_id: "local-buddy", total_usd: 40 };
+  async function load(responses: { data?: unknown; error?: unknown }[]) {
+    const queries: string[] = [];
+    const sc = {
+      from(table: string) {
+        const builder = {
+          select(columns: string) { queries.push(table + "." + columns); return builder; },
+          eq() { return builder; },
+          maybeSingle() { return Promise.resolve(responses.shift()); },
+        };
+        return builder;
+      },
+    };
+    const { supabaseBookingPaymentStore } = await import("../services/payments/bookingPayments/supabaseStore.js");
+    const result = await supabaseBookingPaymentStore(sc).loadBooking(booking.id);
+    return { result, queries };
+  }
+  it("uses legacy pricing only for a known missing edition column or an explicitly unpinned booking", async () => {
+    const old = await load([{ error: { code: "42703", message: "column rent_buddy_bookings.booking_rate_terms does not exist" } },
+      { data: booking }, { data: { user_id: "host" } }]);
+    assert.ok(old.result.ok && old.result.value && !old.result.value.bookedCommission);
+    assert.equal(old.queries.length, 3);
+    const unpinned = await load([{ data: { ...booking, booking_rate_terms: null } }, { data: { user_id: "host" } }]);
+    assert.ok(unpinned.result.ok && unpinned.result.value && !unpinned.result.value.bookedCommission);
+    assert.equal(unpinned.queries.length, 2);
+  });
+  it("quotes the explicit owner-launch baseline and rejects invented baseline shares", async () => {
+    const baseline = { kind: "owner_launch", version: "owner-launch/v1", effectiveFrom: null, buddyCommissionBps: 1000,
+      launchCashShareBps: 0, referralNetCommissionBps: 0 };
+    const match = await load([{ data: { ...booking, booking_rate_terms: baseline } }, { data: { user_id: "host" } }]);
+    assert.ok(match.result.ok);
+    assert.deepEqual(match.result.value?.bookedCommission, { bps: 1000, version: "rab-booking/owner-launch/v1" });
+    const wrong = await load([{ data: { ...booking, booking_rate_terms: { ...baseline, referralNetCommissionBps: 2000 } } }]);
+    assert.equal(wrong.result.ok, false);
+  });
+  it("refuses missing, malformed, unreadable and unrelated missing-column responses", async () => {
+    for (const response of [{ data: booking }, { data: { ...booking, booking_rate_terms: {} } },
+      { error: { code: "42501", message: "permission denied" } }, { error: { code: "42703", message: "unrelated missing column" } }]) {
+      const refused = await load([response]);
+      assert.equal(refused.result.ok, false);
+      assert.equal(refused.queries.length, 1);
+    }
+  });
+});

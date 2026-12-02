@@ -12,9 +12,9 @@
     "RUNTIME_EVIDENCE": 25,
     "EXTERNAL_SETTING": 2,
     "OBSERVATION_WINDOW": 4,
-    "PRIVACY_LEGAL_REVIEW": 7,
-    "CODE": 7,
-    "PRODUCTION_ROLLOUT": 23,
+    "PRIVACY_LEGAL_REVIEW": 8,
+    "PRODUCTION_ROLLOUT": 25,
+    "CODE": 4,
     "OWNER_APPROVAL": 2
   },
   "rows": [
@@ -573,8 +573,8 @@
     {
       "id": "DV-26",
       "verdict": "W",
-      "line": 15278,
-      "blocker": "CODE"
+      "line": 18198,
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-27",
@@ -765,8 +765,8 @@
     {
       "id": "DV-58",
       "verdict": "W",
-      "line": 16754,
-      "blocker": "CODE"
+      "line": 18199,
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-59",
@@ -819,8 +819,8 @@
     {
       "id": "DV-67",
       "verdict": "W",
-      "line": 18063,
-      "blocker": "CODE"
+      "line": 18200,
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-68",

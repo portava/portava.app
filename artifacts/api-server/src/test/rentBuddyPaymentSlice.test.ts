@@ -192,6 +192,22 @@ describe("buddy onboarding: identity first, then the provider's account", () => 
 });
 
 describe("quote: the commission is shown before checkout", () => {
+  it("retains the signed edition from booking through quote and payment attempt", async () => {
+    const version = "rab-booking/f3a6f8e2-8056-4e5d-9428-151eb5b10fac";
+    seedBooking(w, { bookedCommission: { bps: 1000, version } });
+    await onboardBuddy(w);
+    const request = { bookingId: BOOKING, actorUserId: TRAVELER, tipMinor: 1000 };
+    const quoted = await quoteBookingPayment(w.deps, request);
+    const quote = quoted.body["quote"] as QuoteBody;
+    assert.equal(quote.commission.ruleVersion, version);
+    assert.equal(quote.lines.find(line => line.key === "commission_from_service")?.amount.amountMinor, 400);
+    const started = await startBookingCheckout(w.deps, request);
+    assert.equal(started.httpStatus, 201);
+    const payments = await w.deps.store.listPaymentsForBooking(BOOKING);
+    assert.ok(payments.ok);
+    assert.equal(payments.value[0]?.commissionRuleVersion, version);
+  });
+
   it("10% of the PRE-TAX service price, taken from the price; tax on top; no deposit", async () => {
     seedBooking(w);
     await onboardBuddy(w);
@@ -1017,6 +1033,7 @@ describe("only a full-in-app booking is charged in the app", () => {
   it("PM2 the production store reads payment_mode off the booking", async () => {
     const { supabaseBookingPaymentStore } = await import("../services/payments/bookingPayments/supabaseStore.js");
     const row = {
+      booking_rate_terms: null,
       id: "b-1", status: "confirmed", payment_status: "not_required", traveler_id: "t-1", buddy_id: "bp-1",
       country_code: "US", total_usd: "40.00", booking_date: "2026-08-20", start_time: "15:00:00", city: "Miami",
       completed_at: null, dispute_window_expires_at: null, is_test_booking: false, payment_mode: "deposit_plus_cash",

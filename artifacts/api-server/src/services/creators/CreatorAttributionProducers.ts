@@ -13,10 +13,10 @@
  *
  * ── TRAVEL PARTNER: WHAT IS ATTRIBUTED, AND WHEN ────────────────────────────
  * The value event is `verified_booking` (`07` §3). A rent-a-buddy booking
- * reaches `status = 'completed'` only when the TRAVELLER confirms it (or
- * completes it themselves — `routes/rentABuddy.ts`'s traveller-confirm and
- * complete transitions); a booking merely created, or marked complete by the
- * buddy alone (`completed_pending_traveler_confirmation`), is not attributed.
+ * can also be completed by a timeout or settlement. The producer requires
+ * the booking traveler's own recorded confirmation on the traveler-confirm
+ * or complete route. The evidence view matches the signed actor and both
+ * endpoints of the transition. Missing confirmation withholds attribution.
  * Owner decision 17 also requires a processor-confirmed capture. The booking
  * payment's captured amount is maintained by the verified webhook processor.
  * Either event may arrive first. Each cycle revisits unpaid completions.
@@ -67,7 +67,7 @@ import {
   type CreatorServiceResult,
 } from "./CreatorAttributionService.js";
 
-/** The one booking status a traveller has confirmed. */
+/** Candidate status. The independent traveler-evidence view certifies service. */
 export const TRAVEL_PARTNER_VERIFIED_STATUS = "completed";
 
 export const PRODUCER_PAGE_SIZE = 500;

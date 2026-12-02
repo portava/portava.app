@@ -198,7 +198,7 @@ blocked.
 
 The table above describes the historical manual policy. Migration 4054 installs a separate, disabled policy for disposable local rehearsals. In that scope, a shadow comparison expires 720 elapsed hours after its original serve. The divergence report stops returning the comparison at that boundary even while cleanup is paused. A late delivery cannot restore it.
 
-Older records may contain their insertion time because the old writer could omit the serve timestamp. The local rehearsal excludes these records when its event clock is selected. An explicitly enabled purge removes them alongside expired records in bounded batches. Pausing the purge preserves the selected read boundary. The migration leaves deployment and scheduling to a separate decision. The existing recommendations-only testing policy retains its own configuration.
+Older records may contain their insertion time because the old writer could omit the serve timestamp. The local rehearsal excludes these records when its event clock is selected. When the local policy enables removal, the existing five-minute Discovery retention job deletes up to 500 such records or expired observations per tick. Pausing the purge preserves the selected read boundary. The migration leaves deployment and scheduling to a separate decision. The existing recommendations-only testing policy retains its own configuration.
 
 ## At window end — 2026-11-12
 

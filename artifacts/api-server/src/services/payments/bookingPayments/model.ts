@@ -55,6 +55,8 @@ export interface BookingForPayment {
   readonly travelerId: string;
   readonly buddyProfileId: string;
   readonly buddyUserId: string | null;
+  /** Present only for bookings admitted under a signed, effective rate edition. */
+  readonly bookedCommission?: { readonly bps: number; readonly version: string };
   /** The service country snapshotted on the booking (2212). */
   readonly serviceCountry: string | null;
   /** PRE-TAX service price in minor units (total_usd, which includes add-ons). Null when unreadable as money. */

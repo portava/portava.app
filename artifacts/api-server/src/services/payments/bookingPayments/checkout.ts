@@ -128,6 +128,8 @@ async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, re
   const q = await quoteBookingCharge(
     { serviceMinor: booking.serviceMinor, tipMinor, currency: booking.currency, buyerMarket, sellerMarket: recipient.country },
     deps.tax,
+    booking.bookedCommission ? [{ product: "rent_a_buddy_service", market: "*", ...booking.bookedCommission,
+      source: "Effective commercial terms at booking" }] : undefined,
   );
   if (!q.ok) {
     if (q.reason === "tax_not_configured" || q.reason === "tax_unavailable") return refusal(503, "payments_unavailable", "Payments are not available for this booking's location yet. No charge was made.", { reason: q.reason });

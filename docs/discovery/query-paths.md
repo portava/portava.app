@@ -226,6 +226,7 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `discovery_shadow_serves` | `discovery_shadow_serves` | 2092 | QP-23 | one row per shadow observation; 0 in production (never in shadow) |
 | index | `discovery_shadow_serves_key_observed_at` | `discovery_shadow_serves` | 2092 | not a hot path: per-request-key divergence drill-down in the report script | (destination, category, radius, time) |
 | index | `discovery_shadow_serves_serve_point_observed_at` | `discovery_shadow_serves` | 2092 | QP-23 | the divergence report's window |
+| index | `discovery_shadow_retention_clock` | `discovery_shadow_serves` | 4054 | QP-23 | one index entry per shadow observation; selects the next bounded batch by original-time provenance, event time and ID |
 | index | `discovery_shadow_serves_user_id` | `discovery_shadow_serves` | 2092 | not a hot path: account erasure (ON DELETE CASCADE from auth.users) | FK-side index |
 | table | `discovery_place_photos` | `discovery_place_photos` | 2095 | QP-06 | 15 rows in production |
 | index | `discovery_place_photos_expires_at_idx` | `discovery_place_photos` | 2095 | not a hot path: the expired / invalid sweep | range scan on `expires_at` |
@@ -296,6 +297,9 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `discovery_referral_approval_exposure` | `discovery_booking_referral_links` | 4051 | QP-32 | keeps repeated shares of the same served recommendation idempotent |
 | index | `discovery_referral_exposure` | `discovery_booking_referral_links` | 4051 | QP-32 | finds links removed when their served impression expires or is erased |
 | index | `discovery_referral_click_idempotency` | `discovery_booking_referral_taps` | 4051 | QP-32 | deduplicates a retried click for the same traveler |
+| index | `discovery_referral_links_expiry` | `discovery_booking_referral_links` | 4056 | QP-32 | bounds the cleanup of links at their original impression deadline |
+| index | `discovery_referral_attribution_expiry` | `discovery_booking_referral_attributions` | 4056 | QP-32 | drains expired pilot receipts independently of service or the pilot switch |
+| index | `discovery_referral_tap_link` | `discovery_booking_referral_taps` | 4056 | QP-32 | drains a popular expired link in bounded tap batches |
 | index | `discovery_referral_latest_tap` | `discovery_booking_referral_taps` | 4051 | QP-32 | reads the newest tap in the seven-day booking window with a deterministic tie breaker |
 
 ## 5. What would turn this red

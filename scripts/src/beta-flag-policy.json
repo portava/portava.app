@@ -689,6 +689,13 @@
       "evidence": []
     },
     {
+      "flag": "creator_booking_rate_publication",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: two-person publication is under local review. Hosted finance authority and creator pilot rates require separate approval.",
+      "evidence": []
+    },
+    {
       "flag": "disable_discovery_pde",
       "kind": "STOP",
       "enabled": false,
@@ -787,6 +794,13 @@
       "kind": "STOP",
       "enabled": false,
       "reason": "not engaged: the surface it stops stays available to testers (production's own state); an operator can engage it from the admin flag list.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_booking_referral_pilot",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: only synthetic local referral provenance is approved. Hosted credit requires pilot and retention review.",
       "evidence": []
     },
     {
@@ -977,6 +991,13 @@
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF although 3501_discovery_recommendations_retention.sql seeds it TRUE (newer than the 2026-09-22 snapshot): its 30-day period (Discovery Q11(a)) awaits legal review; discovery_serve_log_enabled is ON (production), so beta's serve log is unbounded.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_shadow_retention_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: the 30-day shadow retention scope has only been rehearsed locally and awaits privacy and legal approval.",
       "evidence": []
     },
     {
@@ -2504,6 +2525,13 @@
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF although production runs it ON: until Expo push credentials are configured for the beta build; lead decision 2026-10-06.",
+      "evidence": []
+    },
+    {
+      "flag": "rab_cumulative_booking_allocation",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: the versioned split is under local review. Existing bookings keep their original accounting version.",
       "evidence": []
     },
     {

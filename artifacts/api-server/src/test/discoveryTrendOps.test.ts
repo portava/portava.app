@@ -465,13 +465,16 @@ describe("daily history and Trail record retention", () => {
       });
       await runDiscoveryHistoryRetentionTick(db as any);
       assert.deepEqual(db.calls.filter(name => name.startsWith("rpc:")).map(name => name.split(":")[1]), [
-        "prune_discovery_trail_open_history",
+        "prune_discovery_trail_open_history", "purge_expired_booking_referral_activity",
         ...(daily ? ["refresh_discovery_daily_trend_history"] : []),
         ...(trail ? ["prune_discovery_trail_records"] : []),
       ]);
     }
-    const unreadable = schedDb({ discovery_daily_trend_history_enabled: "error", discovery_trail_record_retention_enabled: "error" });
+    const shadow = schedDb({ discovery_shadow_retention_enabled: { enabled: true } });
+    await runDiscoveryHistoryRetentionTick(shadow as any);
+    assert.equal(shadow.calls.filter(name => name.startsWith("rpc:purge_expired_discovery_shadow_serves")).length, 1);
+    const unreadable = schedDb({ discovery_daily_trend_history_enabled: "error", discovery_trail_record_retention_enabled: "error", discovery_shadow_retention_enabled: "error" });
     await runDiscoveryHistoryRetentionTick(unreadable as any);
-    assert.deepEqual(unreadable.calls.filter(name => name.startsWith("rpc:")), ["rpc:prune_discovery_trail_open_history:undefined"]);
+    assert.deepEqual(unreadable.calls.filter(name => name.startsWith("rpc:")), ["rpc:prune_discovery_trail_open_history:undefined", "rpc:purge_expired_booking_referral_activity:undefined"]);
   });
 });

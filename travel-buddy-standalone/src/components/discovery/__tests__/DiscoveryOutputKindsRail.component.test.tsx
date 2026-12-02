@@ -17,7 +17,7 @@
 import React from 'react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Share } from 'react-native';
 import * as linking from 'expo-linking';
 import * as service from '../../../services/rentABuddy.ts';
@@ -154,4 +154,30 @@ describe('pilot tour sharing', () => {
     expect(url).toHaveBeenCalledWith('buddy/second-host', { queryParams: { referralLink: 'chosen-link' } });
     expect(share).toHaveBeenCalledWith({ message: 'travelbuddy://buddy/second-host?referralLink=chosen-link' });
   });
+
+  it('hides an old listing picker and rechecks the selected tour before native sharing', async () => {
+    const first = { linkId: 'first', buddyId: 'first-host', label: 'First tour' };
+    const second = { linkId: 'second', buddyId: 'second-host', label: 'Second tour' };
+    const issue = jest.spyOn(service, 'issueBuddyReferralLinks').mockResolvedValue({ ok: true, data: { links: [first, second] } });
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    mockFlags = { discovery_output_kinds_enabled: true, discovery_booking_referral_pilot: true };
+    mockGet.mockResolvedValue({ ok: true, kind: 'trails', rankedBy: 'pde', items: [
+      { id: 'trail-one', title: 'Synthetic Trail', recommendationId: 'served-token' },
+    ] });
+    jest.useFakeTimers();
+    try {
+      const screen = await render(<DiscoveryOutputKindsRail kind="trails" destination={null} enabled />);
+      await fireEvent.press(await screen.findByText('Share a tour'));
+      await screen.findByText('Second tour');
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+      expect(screen.queryByText('Second tour')).toBeNull();
+      await fireEvent.press(screen.getByText('Share a tour'));
+      issue.mockResolvedValueOnce({ ok: true, data: { links: [first] } });
+      await fireEvent.press(await screen.findByText('Second tour'));
+      expect(share).not.toHaveBeenCalled();
+      expect(screen.queryByText('Second tour')).toBeNull();
+      expect(await screen.findByText('That tour is no longer available to share.')).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
 });
