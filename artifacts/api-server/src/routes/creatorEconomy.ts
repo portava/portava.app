@@ -5,9 +5,9 @@
  *   GET /creator-economy/me/attributions  `11` §6 "attributed conversions"
  *   GET /creator-economy/me/earnings      `11` §6 "provisional earnings"
  *
- * `11` §6's fourth read, "payout eligibility", is NOT served: `07` §4's
- * progression and its six eligibility inputs are the owner's rule, and a route
- * answering it would have to invent one (census §52).
+ *   GET /creator-economy/me/payout-eligibility    invite-only creator pilot checklist
+ *
+ * All four reads are private to the signed-in creator (owner decision 18).
  *
  * ── "NO CLIENT-SIDE EARNING CALCULATION" ────────────────────────────────────
  * Every figure below is computed on the server by
@@ -95,25 +95,20 @@ router.get("/creator-economy/me/earnings", asyncHandler(async (req, res) => {
 
 export default router;
 
-// ── census-discovery §134 (DC-23): `11` §6's fourth read, payout eligibility ──
-//
-// Appended below `export default router` so no cited line moves; a registration
-// here still runs at module evaluation, before any importer mounts the router.
-//
-// `07` §4 names a progression (Explorer … Creator Partner) and six inputs
-// eligibility "can consider", and sets no threshold. The thresholds are the
-// owner's (W10D-B5), so this read answers what is TRUE today: eligibility is
-// UNDECIDED, nothing is payable, and it says which decision is pending. It reads
-// no input, scores nothing and invents no rule. Behind the same gate as the other
-// three reads: with `creator_attribution_enabled` OFF it is `feature_disabled`.
-// When B5 is ruled, the answer below is where the rule plugs in.
-import { creatorLedgerEnabled } from "../services/creators/CreatorAttributionService.js";
-import { payoutEligibilityAnswer } from "../services/creators/creatorPayoutEligibility.js";
+// Owner decision 18. Check the feature before reading private pilot facts.
+import { readFlagState } from "../lib/featureFlags.js";
+import { readCreatorPayoutEligibility } from "../services/creators/creatorPayoutEligibility.js";
 
 router.get("/creator-economy/me/payout-eligibility", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const sc = getServiceClient() ?? auth.client;
-  if (!(await creatorLedgerEnabled(sc))) { sendCreatorRefusal(res, "disabled"); return; }
-  res.json({ payoutEligibility: payoutEligibilityAnswer() });
+  const flag = await readFlagState(sc, "creator_attribution_enabled");
+  if (flag === "off") { sendCreatorRefusal(res, "disabled"); return; }
+  if (flag === "on") {
+    const answer = await readCreatorPayoutEligibility(sc, auth.user.id).catch(() => null);
+    if (answer) { res.json({ payoutEligibility: answer }); return; }
+  }
+  sendError(res, "degraded_unavailable", "Your payout checklist is unavailable. Please try again.");
 }));

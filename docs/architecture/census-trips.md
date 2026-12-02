@@ -10513,7 +10513,7 @@ On 2026-10-12 the owner ruled on this PR (#691), verbatim:
 
 Now `artifacts/api-server/src/services/appeals/resolveAppeal.ts:410#return restoreTripMembershipOnAppeal(sc, appeal);`
 hands an absent member to
-`artifacts/api-server/src/services/appeals/resolveAppeal.ts:577#async function restoreTripMembershipOnAppeal(`, which:
+`artifacts/api-server/src/services/appeals/resolveAppeal.ts:582#async function restoreTripMembershipOnAppeal(`, which:
 checks that the approving moderator is an admin (fail closed); recovers the role at removal from the kernel's
 append-only ledger and reads the trip's status (`planAppealRestoration`: a live trip gets back its membership, an ended
 trip gets back its retained record only, live sharing is never restored); then sends ONE
@@ -10535,7 +10535,7 @@ and
 
 **Crew full (ruling bullet 3).** The kernel's insert meets 0115's cap and answers `TRIP_PARTICIPANT_CAPACITY_REACHED`
 inside its transaction: no row, no event, no receipt, nobody displaced. That is no longer a noop that calls the cap
-undecided. `artifacts/api-server/src/services/appeals/resolveAppeal.ts:632#if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") {`
+undecided. `artifacts/api-server/src/services/appeals/resolveAppeal.ts:637#if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") {`
 returns `crewFullPending`: the appeal is **upheld** (`approved`), the reversal is `restore_pending_crew_full` with
 `restored:false`, and `pending` carries the code `crew_full`, an operator message ("The trip's crew is full … An upheld
 appeal does not override the crew cap and no one was removed to make room"), an appellant sentence used in the approval
@@ -10543,7 +10543,7 @@ notice instead of "restore this by hand", and the retry path. The pending queue 
 until the member row exists. Proof:
 `artifacts/api-server/src/test/appealTripMembershipRestore.test.ts:511#it("crew full: the appeal is upheld with the restore PENDING (crew_full, retryable), nothing written, nobody displaced"`.
 
-**Operator retry path.** `artifacts/api-server/src/routes/appeals.ts:573#router.post("/appeals/:id/restoration/retry"`
+**Operator retry path.** `artifacts/api-server/src/routes/appeals.ts:577#router.post("/appeals/:id/restoration/retry"`
 is admin-only and accepts only an upheld `trip_membership` appeal; an appeal still `under_review` is told to approve it
 (PATCH), which runs the restore. It re-runs resolveAppeal's whole path with the retrying admin as the kernel actor: the
 admin check, the ledger, the plan, the flag, and the same appeal key. A refused command leaves no receipt, so the key
@@ -10561,7 +10561,7 @@ What happens on each other refusal:
   off, there is no command, the ledger can't be read, the actor is not an admin, or the kernel is unavailable (ruling
   bullet 1: "affected appeals remain pending until those prerequisites are ready"). If 3979 is unapplied, the
   installed kernel refuses the type
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:639#r.reason === "TRIP_COMMAND_UNKNOWN_TYPE"`)
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:644#r.reason === "TRIP_COMMAND_UNKNOWN_TYPE"`)
   before it touches any row, so nothing is written and the moderator is told that 3979 is missing.
 - **The appeal resolves with `restored:false` (deferred) and goes to the operator queue** when no retry can help: no
   removal is on the ledger, the role was never recorded, a later removal exists, or the trip status is unknown.

@@ -1,47 +1,64 @@
-/**
- * creatorPayoutEligibility — `11` §6's fourth creator read, answered honestly
- * while its rule does not exist (census-discovery §134, DC-23).
- *
- * `07` §4 "Earnings eligibility" gives a SUGGESTED progression and the inputs
- * eligibility CAN consider. It sets no threshold, no order of precedence and no
- * weighting: those are the owner's decision W10D-B5. Until it is made, the only
- * true answer for every creator is "undecided", with nothing payable. That is
- * what this returns. It reads nothing, so it cannot leak a trust or fraud signal
- * to the person it describes, and it cannot be mistaken for a computed verdict.
- */
+// Owner decision 18. This read describes admission to the invite-only pilot and
+// the checks required before payment. Nothing in it issues an invite or a payout.
+import { readCurrentIdentityVerification } from "../identityVerification/currentVerification.js";
 
-/** `07` §4's suggested progression, in the specification's order. Vocabulary only: no creator is placed on it. */
-export const PAYOUT_PROGRESSION = [
-  "explorer", "contributor", "trusted_contributor", "trail_builder_local_expert", "monetization_eligible", "creator_partner",
-] as const;
+type CheckState = "met" | "not_met" | "unknown";
+const check = (id: string, label: string, state: CheckState) => ({ id, label, state });
+const stateOf = (value: boolean | null): CheckState => value === null ? "unknown" : value ? "met" : "not_met";
 
-/** `07` §4's "eligibility can consider" list, in the specification's order. None is read here. */
-export const PAYOUT_ELIGIBILITY_INPUTS = [
-  "account_age", "verification", "trust_safety", "contribution_history", "fraud_signals", "payout_compliance",
-] as const;
-
-/** The decision the answer waits on. */
-export const PAYOUT_ELIGIBILITY_DECISION = "W10D-B5";
-
-export interface PayoutEligibilityAnswer {
-  status: "undecided";
-  eligible: null;
-  payable: false;
-  reason: "thresholds_unset";
-  decision: typeof PAYOUT_ELIGIBILITY_DECISION;
-  progression: readonly string[];
-  considers: readonly string[];
+interface PilotFacts {
+  accountMature: boolean | null;
+  goodStanding: boolean | null;
+  verifiedMinor: boolean | null;
+  approvedTrail: boolean;
+  acceptedContributions: number;
+  reviewHold: boolean;
 }
 
-/** The answer for any creator while W10D-B5 is open. */
-export function payoutEligibilityAnswer(): PayoutEligibilityAnswer {
+function validFacts(value: unknown): value is PilotFacts {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Partial<PilotFacts>;
+  return [v.accountMature, v.goodStanding, v.verifiedMinor].every(x => x === null || typeof x === "boolean")
+    && typeof v.approvedTrail === "boolean" && typeof v.reviewHold === "boolean"
+    && typeof v.acceptedContributions === "number" && Number.isInteger(v.acceptedContributions)
+    && v.acceptedContributions >= 0 && v.acceptedContributions <= 3;
+}
+
+export async function readCreatorPayoutEligibility(sc: any, creatorId: string) {
+  const [facts, identity] = await Promise.all([
+    sc.rpc("creator_pilot_checklist_facts", { p_creator: creatorId }),
+    readCurrentIdentityVerification(sc, creatorId),
+  ]);
+  if (facts?.error || !validFacts(facts?.data) || identity.state === "unreadable") return null;
+  const f = facts.data;
+  const adult: CheckState = f.verifiedMinor === true ? "not_met" : identity.state === "verified" && identity.providerMode === "live" && identity.adult ? "met" : "unknown";
+  const contributions = f.approvedTrail || f.acceptedContributions >= 3;
+  // A missing attempt, a self-reported birthday, a Buddy payout account, and a
+  // test identity are not affirmative verification for a creator payment.
+  // The pilot has no invitation, country list, tax/payout or review clearance feed.
+  const checklist = [
+    check("invitation", "Creator pilot invitation", "unknown"),
+    check("adult", "Age 18 or older", adult),
+    check("account_age", "Account open for 30 days", stateOf(f.accountMature)),
+    check("country", "Supported payout country", "unknown"),
+    check("contributions", "One approved Trail or three accepted contributions", contributions ? "met" : "unknown"),
+    check("standing", "Account in good standing", stateOf(f.goodStanding)),
+    check("reviews", "Fraud and compliance reviews cleared", f.reviewHold ? "not_met" : "unknown"),
+    check("identity", "Identity verified before payment", identity.state === "verified" && identity.providerMode === "live" ? "met" : "unknown"),
+    check("tax", "Tax details verified before payment", "unknown"),
+    check("payout", "Payout destination verified before payment", "unknown"),
+  ];
+  const held = checklist.some(item => item.state === "not_met");
+  const steps: string[] = [];
+  if (f.accountMature === false) steps.push("Check again when your account has been open for 30 days.");
+  if (adult !== "met" || identity.state !== "verified") steps.push("Review your identity verification to confirm your age and identity.");
+  if (!contributions) steps.push("Submit a Trail for approval or contribute to Trails and Hidden Gems. An appeal can request review of older contributions.");
+  steps.push("Wait for a creator pilot invitation and confirmation of your payout country and payment checks.");
   return {
-    status: "undecided",
-    eligible: null,
-    payable: false,
-    reason: "thresholds_unset",
-    decision: PAYOUT_ELIGIBILITY_DECISION,
-    progression: [...PAYOUT_PROGRESSION],
-    considers: [...PAYOUT_ELIGIBILITY_INPUTS],
+    status: held ? "on_hold" : "awaiting_confirmation", eligible: held ? false : null, payable: false as const,
+    reason: f.reviewHold || f.goodStanding === false ? "Account review required."
+      : held ? "An entry requirement has not been met." : "Pilot eligibility is awaiting confirmation.",
+    checklist, nextSteps: steps,
+    appeal: { pathname: "/appeals", targetType: "creator_payout_eligibility", targetId: creatorId },
   };
 }

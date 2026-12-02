@@ -18031,23 +18031,23 @@ plus one `behavior|analytics` node.
 - **The suites around it pass unchanged:** decay, revocation (including "every edge the builder writes belongs to a
   reconciled family") and the intelligence-graph suite, 107 of 107.
 
-**DC-23 — `11` §6's fourth read is served, and it answers what is true**
-(`artifacts/api-server/src/routes/creatorEconomy.ts:113#router.get("/creator-economy/me/payout-eligibility"`).
-- **What `07` §4 gives, and what it leaves open.** It gives a suggested progression and six inputs eligibility "can
-  consider", and no threshold, order or weighting. Those are the owner's decision, W10D-B5.
-- **What the read answers.** Undecided, `eligible: null`, nothing payable, and the pending decision named. It returns
-  the progression and the inputs as vocabulary
-  (`artifacts/api-server/src/services/creators/creatorPayoutEligibility.ts:37#export function payoutEligibilityAnswer(`).
-- **What it does not do.** It reads no input for the caller, so no trust or fraud signal reaches the person it
-  describes, and it invents no rule.
-- **The gate.** Like the other three reads, it is behind `creator_attribution_enabled`. With that flag OFF the answer
-  is `feature_disabled`, never "not eligible".
-- **Tests:** E1–E4 (`artifacts/api-server/src/test/creatorPayoutEligibility.test.ts:72#it("E3. ON ⇒ undecided`), over
-  the real router.
-- **Mutants**, each killed:
-  - M-i: the gate skipped. E1 and E3 went red.
-  - M-j: a verdict invented (`eligible: false`). E3 and E4 went red.
-  - M-k: an input read for the caller. E3 went red.
+**DC-23 — invite-only creator payout checklist (owner decision 18).**
+The original measurement recorded an undecided threshold. The owner supplied the pilot criteria on December 2, and the local rehearsal below records the resulting behavior.
+
+The fourth creator route binds eligibility to the signed-in account
+(`artifacts/api-server/src/routes/creatorEconomy.ts:102#router.get("/creator-economy/me/payout-eligibility"`).
+It shows documented age, account tenure, standing, contribution history, general review status, payment requirements,
+next steps and an appeal through the existing queue. The API represents missing evidence as unconfirmed.
+Current sources do not establish a creator pilot invitation, supported country, cleared fraud and compliance reviews,
+creator tax status or payout verification. Creator payouts remain disabled
+(`artifacts/api-server/src/services/creators/creatorPayoutEligibility.ts:27#export async function readCreatorPayoutEligibility`).
+Accepted Trail suggestions have a retention limit. Three recorded acceptances can establish the threshold.
+A smaller current count cannot establish that the creator never contributed enough. Approved Trails and active
+admin-approved Hidden Gems provide additional evidence. No follower count enters the checklist.
+Signed-out requests, the feature flag, cross-account access, source failures and appeals are covered
+(`artifacts/api-server/src/test/creatorPayoutEligibility.test.ts:71#it("serves approved criteria`).
+The database-backed route tests exercise both creators and the acceptance threshold
+(`artifacts/api-server/src/test/db/creatorLedgerRoutes.db.test.ts:192#test("RT7. pilot checklist`).
 
 ### 134.2 Row moves
 
@@ -18058,7 +18058,7 @@ None.
 | ID | from | **to** | evidence |
 |---|---|---|---|
 | DV-51 | W | **W** | **Ranker telemetry is no longer behaviour (§134.1).** Together with §133's complete read, the behaviour family is now built only from what viewers did. **Waiting on release (server deploy):** rumazi.com runs `4fb0fe5f5`, which carries neither §133 nor §134. Then awaits: 3921 applied + one production rebuild that retires or decays a stale GENUINE intent edge. Production has 10 such edges (`behavior:tap` ×9, `behavior:save` ×1), all ONE viewer's, so that evidence will be single-viewer and must say so. The 373 held telemetry edges are not evidence either way (§134.4). |
-| DC-23 | W | **W** | **All four `11` §6 reads are now served**, the fourth answering `undecided` (§134.1). BLOCKED: owner decision W10D-B5 (the thresholds) + `creator_attribution_enabled`, FALSE under C-11. **Waiting on release (server deploy)** for the fourth read. |
+| DC-23 | W | **W** | All four creator reads are served locally. The fourth uses owner decision 18 and remains gated. Missing pilot sources and beta verification are outstanding (§134.1). |
 | DV-41 | W | **W** | **Not built in batch 4, and why.** The planned item was opt-in enforcement for the case the owner rules an opt-in is required. D-OWNER1004-3 keeps dwell OFF until a privacy notice is written and approved, and records that whether the consent model "also needs an opt-in built" is **unknown**. An opt-in store, its default, its withdrawal and its wording ARE that consent model, so building one would decide it. It would also add a dark path that moves nothing, the lead's ground for leaving DV-78's client half (2026-10-24). **Corrected:** §131.4 read `discovery_dwell_telemetry_enabled` TRUE in production. It has been FALSE since 2026-10-23 21:39:49Z (read 2026-10-24), as D-OWNER1004-3 requires, and no dwell row exists. BLOCKED: D-OWNER1004-3's approved privacy notice. |
 | DV-67 | W | **W** | **Not built in batch 4, and why.** Carrying the served `recommendation_id` from the buddy card into the booking needs a `rent_buddy_bookings` column, the Rent-a-Buddy booking route (watched by the layover, passport, trips, trust and wall censuses, not this one) and the client booking flow. A caller that passes a recommendation is also what W10D-B7 (`11` §7's ingestion) decides, inside a credit window W10D-B3 has not set, and the ledger is held under C-11. Recorded and skipped, under the rule the lead set for code another census owns. BLOCKED: C-11 + W10D-B7 + W10D-B3. |
 | DV-63 | W | **W** | **Not built in batch 4, and why.** What remains is the erasure half: the retention anchor (a fiscal year-end per jurisdiction) and the purge. Both are legal rules, and the code that would carry them is #592's retain-pseudonymised 3513, an open PR marked DO NOT MERGE that pseudonymises ledger data. That is held, so nothing is built on top of it. BLOCKED: C-11 legal confirmation (W10D-B0). |

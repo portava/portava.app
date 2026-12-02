@@ -25,6 +25,8 @@ import { creatorPsqlClient, lit } from "./creatorLedgerPsqlClient.js";
 import { _setTestClient } from "../../lib/http.js";
 import creatorEconomyRouter from "../../routes/creatorEconomy.js";
 import adminCreatorLedgerRouter from "../../routes/adminCreatorLedger.js";
+import appealsRouter from "../../routes/appeals.js";
+import { _setTestServiceClient } from "../../lib/supabase.js";
 import {
   bookCreatorEarningUnderRule,
   recordCreatorAttributionUnderRule,
@@ -88,6 +90,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
     app.use(express.json());
     app.use(creatorEconomyRouter);
     app.use(adminCreatorLedgerRouter);
+    app.use(appealsRouter);
     await new Promise<void>((res) => { server = app.listen(0, "127.0.0.1", () => res()); });
     const addr = server!.address() as any;
     base = `http://127.0.0.1:${addr.port}`;
@@ -121,7 +124,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
 
   test("RT2. with the flag off every read answers feature_disabled — not an empty ledger that reads as 'you earned nothing'", async () => {
     flagOn = false; install();
-    for (const p of ["/creator-economy/me/earnings", "/creator-economy/me/attributions", "/creator-economy/me/impact"]) {
+    for (const p of ["/creator-economy/me/earnings", "/creator-economy/me/attributions", "/creator-economy/me/impact", "/creator-economy/me/payout-eligibility"]) {
       const r = await call("GET", p, "tok-a");
       assert.equal(r.status, 404, p);
       assert.equal(r.body.error, "feature_disabled", p);
@@ -186,4 +189,51 @@ describe("the creator-economy routes over a real database (census-discovery §52
     assert.equal(cee.provisional, 0, "the reversed revenue share is no longer provisional");
     assert.equal(cee.reversedNet, 0, "the reversal pair nets to zero");
   });
+  test("RT7. pilot checklist uses only the signed-in creator's evidence across the four reads", async () => {
+    exec(`UPDATE auth.users SET created_at=now()-interval '31 days' WHERE id='${creatorA}';
+      UPDATE auth.users SET created_at=now()-interval '29 days' WHERE id='${creatorB}';
+      INSERT INTO public.trails(slug,title,created_by,review_state)
+      VALUES ('pilot-' || '${creatorA}', 'Synthetic approved Trail', '${creatorA}', 'approved');`);
+    try {
+      const endpoint = "/creator-economy/me/payout-eligibility";
+      const a = await call("GET", endpoint, "tok-a"), b = await call("GET", endpoint + "?creatorId=" + creatorA, "tok-b");
+      assert.equal(a.status, 200, JSON.stringify(a.body));
+      assert.equal(b.status, 200, JSON.stringify(b.body));
+      const states = (answer: any) => Object.fromEntries(answer.checklist.map((c: any) => [c.id, c.state]));
+      assert.equal(states(a.body.payoutEligibility).account_age, "met");
+      assert.equal(states(a.body.payoutEligibility).contributions, "met");
+      assert.equal(states(b.body.payoutEligibility).account_age, "not_met");
+      assert.equal(states(b.body.payoutEligibility).contributions, "unknown");
+      assert.equal(b.body.payoutEligibility.payable, false);
+      assert.equal(b.body.payoutEligibility.appeal.targetId, creatorB);
+      const trail = scalar(`SELECT id FROM public.trails WHERE slug='pilot-' || '${creatorA}'`)!;
+      exec(`INSERT INTO public.trail_content_suggestions(trail_id,source_type,source_id,relationship,suggested_by,owner_id,state,decided_at)
+        SELECT '${trail}', 'place', gen_random_uuid(), 'supporting','${creatorB}','${creatorA}',state,CASE WHEN state='accepted' THEN now() END
+        FROM unnest(ARRAY['accepted','accepted','pending']) state;`);
+      const contribution = async () => states((await call("GET", endpoint, "tok-b")).body.payoutEligibility).contributions;
+      assert.equal(await contribution(), "unknown");
+      exec(`UPDATE public.trail_content_suggestions SET state='accepted',decided_at=now() WHERE trail_id='${trail}' AND state='pending'`);
+      assert.equal(await contribution(), "met");
+      const ageFlag = () => scalar(`SELECT public.creator_pilot_checklist_facts('${creatorB}') ->> 'verifiedMinor'`);
+      exec(`INSERT INTO public.identity_verifications(user_id,provider,provider_mode,status,is_over_18)
+        VALUES ('${creatorB}','synthetic','live','pending',false), ('${creatorB}','synthetic','test','verified',false)`);
+      assert.ok(!ageFlag(), "a pending attempt and a test identity cannot classify a creator as underage");
+      exec(`INSERT INTO public.identity_verifications(user_id,provider,provider_mode,status,failure_reason,is_over_18)
+        VALUES ('${creatorB}','synthetic','live','failed','underage',false)`);
+      assert.equal(ageFlag(), "true", "an authoritative underage verdict is a recorded entry requirement");
+      const db = creatorPsqlClient({ flags: { [FLAG]: true }, tokens });
+      _setTestServiceClient(db);
+      const appeal = { targetType: "creator_payout_eligibility", targetId: creatorA, reason: "Please review my contribution record." };
+      assert.equal((await call("POST", "/appeals", "tok-b", appeal)).status, 404);
+      const own = await call("POST", "/appeals", "tok-a", appeal);
+      assert.equal(own.status, 201, JSON.stringify(own.body));
+      assert.deepEqual([own.body.targetId, own.body.targetType, own.body.state], [creatorA, appeal.targetType, "submitted"]);
+      assert.equal(scalar("SELECT has_function_privilege('authenticated','public.creator_pilot_checklist_facts(uuid)','EXECUTE')"), "f");
+      assert.equal(scalar("SELECT has_function_privilege('anon','public.creator_pilot_checklist_facts(uuid)','EXECUTE')"), "f");
+    } finally {
+      _setTestServiceClient(null);
+      exec(`DELETE FROM public.appeals WHERE appellant_id='${creatorA}' AND target_type::text='creator_payout_eligibility'; DELETE FROM public.trails WHERE slug='pilot-' || '${creatorA}'`);
+    }
+  });
+
 });

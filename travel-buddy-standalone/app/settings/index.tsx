@@ -310,6 +310,8 @@ export default function Settings() {
       router.push('/compass-preferences' as any);
     } else if (label === 'Compass Settings') {
       router.push('/compass-settings' as any);
+    } else if (label === 'Creator payout eligibility') {
+      router.push('/settings/creator-payout' as any);
     } else if (label === 'My Appeals') {
       router.push('/appeals' as any);
     } else if (label === 'Reminders') {
@@ -330,7 +332,7 @@ export default function Settings() {
   }
 
   const SAFETY_ITEMS = ['Blocked accounts', 'Muted accounts', 'Restricted accounts', 'Safety & Privacy', 'Safe Return history', 'Emergency Contacts'];
-  const ACCOUNT_ITEMS = ['Edit profile', 'Change password', 'Notifications', 'Location settings', 'Reminders', 'Compass Preferences', 'Compass Settings', 'My Appeals',
+  const ACCOUNT_ITEMS = [...(live && isEnabled('creator_attribution_enabled') ? ['Creator payout eligibility'] : []), 'Edit profile', 'Change password', 'Notifications', 'Location settings', 'Reminders', 'Compass Preferences', 'Compass Settings', 'My Appeals',
     // Intelligence Gathering prompt-pause controls — only surfaced when capture is enabled (flag off by default).
     ...(isEnabled('intel_capture_quick_signal') ? ['Live intel prompts'] : [])];
 
