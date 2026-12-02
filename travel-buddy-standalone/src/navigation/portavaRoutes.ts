@@ -2024,6 +2024,16 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   },
 
   // ── Settings ──────────────────────────────────────────────────────────────
+  {
+    key: 'settings-creator-payout',
+    path: 'settings/creator-payout',
+    title: 'Creator payout eligibility',
+    parent: 'settings-index',
+    icon: null,
+    requiresAuth: true,
+    ownerOnly: true,
+    featureFlag: 'creator_attribution_enabled',
+  },
   { key: 'settings-community-guidelines', path: 'settings/community-guidelines', title: 'Community guidelines', parent: 'settings-index', icon: null, requiresAuth: false },
   { key: 'admin-reported-content', path: 'admin/reported-content', title: 'Reported content', parent: 'admin-moderation-reports', icon: null, requiresAuth: true, adminOnly: true },
   { key: 'admin-trail-reviews', path: 'admin/trail-reviews', title: 'Trail review', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true },
