@@ -330,7 +330,7 @@ function assertCursor(body: any, offset: number, what: string): void {
     `(total=${JSON.stringify(body?.total)}), or the cursor assertion below is vacuously null===null`,
   );
   assert.equal(
-    body.cursor, expectedCursor(offset, body.total),
+    cursorOffsetToken(body.cursor), expectedCursor(offset, body.total),
     `${what}: the cursor names the wrong window. A cursor that is emitted but ` +
     `off by even one page silently drops or repeats items on every walk — worse ` +
     `than emitting none at all`,
@@ -600,10 +600,14 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
       if (cursor === null) break;
     }
 
+    const cutoffs = cursors.filter((cursor): cursor is string => cursor !== null)
+      .map((cursor) => Buffer.from(cursor, "base64url").toString("utf8").split(":")[1]);
+    assert.match(cutoffs[0] ?? "", /^\d{13}$/);
+    assert.equal(cutoffs[1], cutoffs[0]);
     assert.equal(windows, 3, "45 rows at PAGE_SIZE 20 is exactly three windows, the last short");
     assert.deepEqual(
-      cursors, [cursorFor(PAGE_SIZE), cursorFor(2 * PAGE_SIZE), null],
-      "the emitted tokens must be base64url(20), base64url(40), then null — a cursor " +
+      cursors.map(cursorOffsetToken), [cursorFor(PAGE_SIZE), cursorFor(2 * PAGE_SIZE), null],
+      "the emitted tokens must advance through offsets 20, 40 and then terminate — a cursor " +
       "off by one page is a walk that skips or repeats twenty items",
     );
     assert.deepEqual(
@@ -1002,3 +1006,13 @@ describe("GET /discovery — a dismissed place does not come back", () => {
     );
   });
 });
+
+function cursorOffsetToken(token: string | null): string | null {
+  if (token === null) return null;
+  const bytes = Buffer.from(token, "base64url");
+  assert.equal(bytes.toString("base64url"), token);
+  const match = /^([1-9]\d*)(?::(\d{13}))?$/.exec(bytes.toString("utf8"));
+  assert.ok(match, "cursor must name a decimal offset and may carry a ranking-history cutoff");
+  if (match[2]) assert.ok(Number(match[2]) <= Date.now());
+  return cursorFor(Number(match[1]));
+}

@@ -67,8 +67,8 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
  * Page 1 of a 10-place category: 5 rows now, 5 more on page 2. Small pages so
  * FlatList's first render window (10 rows) shows every row the list holds.
  */
-const PAGE_1 = { ok: true, data: { places: range(1, 5), total: 10, destination: 'Paris', cached: false } };
-const PAGE_2 = { ok: true, data: { places: range(6, 10), total: 10, destination: 'Paris', cached: false } };
+const PAGE_1 = { ok: true, data: { cursor: 'ranked-next-page', places: range(1, 5), total: 10, destination: 'Paris', cached: false } };
+const PAGE_2 = { ok: true, data: { cursor: null, places: range(6, 10), total: 10, destination: 'Paris', cached: false } };
 /** What GET /discovery answers when it could not read page 2 at all. */
 const PAGE_2_REFUSED = {
   ok: true,
@@ -90,6 +90,7 @@ async function renderWithPage1() {
 async function scrollToEnd() {
   await act(async () => { await fireEvent(screen.getByTestId('main-scroll'), 'onEndReached'); });
   await act(async () => {});
+  expect(mockGetDiscoveryPlaces.mock.calls.at(-1)?.at(-1)).toBe('ranked-next-page');
 }
 
 const pageArg = (call: unknown[]) => call[3];

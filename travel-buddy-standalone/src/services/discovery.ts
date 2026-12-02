@@ -273,12 +273,12 @@ export function isDiscoveryIntentMode(v: unknown): v is DiscoveryIntentMode {
 }
 
 export interface DiscoveryResult {
+  cursor?: string | null;
   places: DiscoveryPlace[];
   total: number;
   destination: string;
   cached: boolean;
-  /**
-   * Present when the server refused. `places: []` beside a `coverage: "nothing"`
+  /** Present when the server refused. `places: []` beside a `coverage: "nothing"`
    * refusal is NOT a result — see the Refusals block at the top of this file.
    */
   refusal?: DiscoveryRefusal; /** census-discovery §79/§91 (A07): `liveSafety` is present only when a Live read this page owed FAILED, so its "open around now" claims were withheld. */ meta?: { liveSafety?: { readable: false; claimsWithheld: number } };
@@ -759,15 +759,14 @@ export async function getDiscoveryPlaces(
    * When true and page === 1, fires a fire-and-forget Compass search signal so
    * category_weights reflect the user's explicit browsing intent.
    *
-   * The default fetches an ordinary page without a search signal. A
-   * category_count asks the server for a total and never caches a page or
-   * records an impression for a category the viewer did not open.
+   * Ordinary page fetches send no search signal. Category counts skip the
+   * page cache and impressions for categories the viewer did not open.
    */
   requestPurpose: boolean | 'category_count' = false,
+  cursor?: string,
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
-
   const params = new URLSearchParams({
     destination,
     category,
@@ -788,6 +787,7 @@ export async function getDiscoveryPlaces(
     ...(isDiscoveryIntentMode(filters.intentMode) ? { intentMode: filters.intentMode } : {}),
     ...(requestPurpose === 'category_count' ? { countOnly: '1' } : {}),
   });
+  if (cursor) params.set('cursor', cursor);
   const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
   try {
     const res = await fetch(`${base}/api/discovery?${params}`, lease.init);
@@ -802,7 +802,7 @@ export async function getDiscoveryPlaces(
     // replay the outage from the DEVICE after it ended, with no network call left to notice the
     // recovery; a `coverage: "partial"` body IS cached, its items are real) or the scope moved
     // while this was in flight (a block or dismissal the page may predate).
-    if (requestPurpose !== 'category_count' && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
+    if (!cursor && requestPurpose !== 'category_count' && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
       const key = discoveryPageKey(destination, category, filters.radiusKm, page, filters.intentMode,
         { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng });
       if (key !== null) {

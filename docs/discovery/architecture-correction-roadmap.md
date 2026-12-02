@@ -26,6 +26,8 @@ For A10, Going Soon previously considered only the first 50 owned trips or accep
 
 For DC-22, a malformed pagination cursor returned an empty first page despite 25 available places in the regression fixture. The list and mixed feed now restart at offset zero for malformed or unsafe offsets. The route test covers partial numbers, negative offsets, unsafe integers, invalid encoding, and ordinary and padded valid cursors.
 
+A fresh invited traveler then received 54 card slots across three ranked pages but only 37 different places. Impressions from page one were changing the ordering of later pages. The ranked cursor now carries the first request time, and the mobile category screen sends that cursor on each load and retry. On the same local database, the three pages returned 20, 20 and 14 different places, reaching all 54 with zero repeats. A fresh search still uses the traveler’s latest impressions.
+
 ## How to record a correction
 
 For each row, keep the commit, environment, test or report, observed result and outstanding acceptance conditions together. Change the official verdict only after the linked criterion passes on its required environment. Recalculate the percentage from verified rows divided by 188. Local rehearsal, beta acceptance and production observation each answer a different question.

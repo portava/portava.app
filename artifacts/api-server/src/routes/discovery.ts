@@ -1624,7 +1624,7 @@ router.get("/discovery", async (req, res) => {
     : "for_you";
   const countOnly = req.query.countOnly === "1" && category !== "for_you";
   const radiusKm  = Math.max(1, Math.min(100, parseFloat(req.query.radiusKm as string) || defaultRadius));
-  const { page, offset } = resolveDiscoveryPaging(req.query.page, req.query.cursor, PAGE_SIZE), exposure = newServeExposure(callerUserId);  // DC-22 — `page` keeps its exact old meaning; `cursor` is the second, additive vocabulary. Both resolve to ONE offset, so no serve path can disagree with another about which window it served.
+  const { page, offset, seenBefore } = resolveDiscoveryPaging(req.query.page, req.query.cursor, PAGE_SIZE), exposure = newServeExposure(callerUserId);  // DC-22 — `page` keeps its exact old meaning; `cursor` is the second, additive vocabulary. Both resolve to ONE offset, so no serve path can disagree with another about which window it served.
   const radiusM   = Math.round(radiusKm * 1000);
   const openNow   = req.query.openNow === "1";
   const minRating = req.query.minRating ? parseFloat(req.query.minRating as string) : null;
@@ -1841,7 +1841,7 @@ router.get("/discovery", async (req, res) => {
       try {
         const rankSc    = getServiceClient();
         const pdeViewer = await loadPdeViewer(
-          rankSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null,
+          rankSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null, seenBefore,
         );
         const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: !countOnly, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
         // Same filters as the legacy path — comparing/serving a ranked full list
@@ -1866,7 +1866,7 @@ router.get("/discovery", async (req, res) => {
     const dismA = await dismissGatedPlaces(callerUserId, liveRanked.places, dbFailedSources);  // "Not interested" — serve path 1 of 4.
     const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; }
     if (countOnly) {
-      sendDiscoveryPlacesEnvelope(res, { total: gateA.places.length, places: [], destination, cached: true }, dismA.failedSources, offset, gateA.summary);
+      sendDiscoveryPlacesEnvelope(res, { total: gateA.places.length, places: [], destination, cached: true }, dismA.failedSources, offset, gateA.summary, pdeScoredById ? seenBefore ?? t0 : undefined);
       return;
     }
     const slice    = gateA.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
@@ -1889,7 +1889,7 @@ router.get("/discovery", async (req, res) => {
           ? { liveRank: { mode: liveRanked.mode, readable: liveRanked.readable, windowSize: liveRanked.windowSize, demoted: liveRanked.demoted } }
           : {}), ...liveSafetyEntry(liveFailA, slice),
       },
-    }, dismA.failedSources, offset, gateA.summary);   // D11 serve path 1 of 4 — the cache-A serve. A14 — the `layover` key is attached in the send helper, beside `cursor` and for the same reason: four paths physically cannot disagree about its name or its position.
+    }, dismA.failedSources, offset, gateA.summary, pdeScoredById ? seenBefore ?? t0 : undefined);   // D11 serve path 1 of 4 — the cache-A serve. A14 — the `layover` key is attached in the send helper, beside `cursor` and for the same reason: four paths physically cannot disagree about its name or its position.
     // Stage 0 instrumentation — serve points 1/2/3. Fire-and-forget, after the
     // response. These three paths ran no ranker; before this they wrote nothing
     // at all, which is why the 'discovery' surface had no rows.
@@ -2267,7 +2267,7 @@ router.get("/discovery", async (req, res) => {
     if (callerUserId) { const places = forYouM.places;  // §79 (C32): the ONE ranker's input — for a 3455-on for_you request, Compass's eligible candidates; otherwise the merge itself (forYouM.places IS `places`)
       const rankSc   = getServiceClient();
       const rankCity = destination.split(",")[0]?.trim().toLowerCase() ?? null;
-      const pdeViewer = await loadPdeViewer(rankSc, callerUserId, rankCity);
+      const pdeViewer = await loadPdeViewer(rankSc, callerUserId, rankCity, seenBefore);
       const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: !countOnly, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
       ranked          = outcome.ranked;
       scoredByPlaceId = outcome.scoredById; coldServedStages = outcome.stages;
@@ -2285,7 +2285,7 @@ router.get("/discovery", async (req, res) => {
     const dismD = await dismissGatedPlaces(callerUserId, coldLiveRanked.places, dbFailedSources);  // "Not interested" — serve path 4 of 4.
     const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; }
     if (countOnly) {
-      sendDiscoveryPlacesEnvelope(res, { total: gateD.places.length, places: [], destination, cached: false }, dismD.failedSources, offset, gateD.summary);
+      sendDiscoveryPlacesEnvelope(res, { total: gateD.places.length, places: [], destination, cached: false }, dismD.failedSources, offset, gateD.summary, scoredByPlaceId ? seenBefore ?? t0 : undefined);
       return;
     }
     const slice = gateD.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
@@ -2333,7 +2333,7 @@ router.get("/discovery", async (req, res) => {
           ? { liveRank: { mode: coldLiveRanked.mode, readable: coldLiveRanked.readable, windowSize: coldLiveRanked.windowSize, demoted: coldLiveRanked.demoted } }
           : {}), ...liveSafetyEntry(liveFailD, slice),
       },
-    }, dismD.failedSources, offset, gateD.summary);   // D11 serve path 4 of 4 — the cold fetch's legacy/PDE tail
+    }, dismD.failedSources, offset, gateD.summary, scoredByPlaceId ? seenBefore ?? t0 : undefined);   // D11 serve path 4 of 4 — the cold fetch's legacy/PDE tail
   } catch (err) {
     req.log.error({ err }, "discovery route failed");
     // D11 / `11` §9. `meta.cacheLevel: "error"` was already here and was ALMOST
@@ -3926,8 +3926,8 @@ function sendDiscoveryPlacesEnvelope<T extends { total: number }>(
   offset: number,
   // A14 — the Layover-mode summary, or null when the mode is not active. See
   // the note beside `cursor` below for why it is attached HERE and not in the
-  // four envelope literals.
   layover: DiscoveryLayoverSummary | null,
+  seenBefore?: number,
 ): void {
   // `cursor` is attached HERE, above the success/refusal branch, and that
   // position is the whole design:
@@ -3950,7 +3950,7 @@ function sendDiscoveryPlacesEnvelope<T extends { total: number }>(
   // exact key set and the exact order without being touched.
   const body = {
     ...envelope,
-    cursor: nextDiscoveryCursor(offset, PAGE_SIZE, envelope.total),
+    cursor: nextDiscoveryCursor(offset, PAGE_SIZE, envelope.total, seenBefore),
     ...(layover ? { layover } : {}),
   };
   if (failedSources.length === 0) {
@@ -4108,11 +4108,11 @@ function emptyDiscoveryPlacesEnvelope(destination: string | null, context: strin
  * Same rule and same alphabet as `GET /discovery/feed`'s `nextCursor`
  * (`nextOff < total ? encodeOffset(nextOff) : null`), so both Discovery routes
  * mint cursors `decodeOffset` reads — and this route's OUTPUT round-trips
- * straight back into its own `cursor` INPUT with no arithmetic in between.
  */
-function nextDiscoveryCursor(offset: number, pageSize: number, total: number): string | null {
+function nextDiscoveryCursor(offset: number, pageSize: number, total: number, seenBefore?: number): string | null {
   const next = offset + pageSize;
-  return next < total ? encodeOffset(next) : null;
+  if (next >= total) return null;
+  return seenBefore === undefined ? encodeOffset(next) : Buffer.from(`${next}:${seenBefore}`).toString("base64url");
 }
 
 /**
@@ -4240,18 +4240,18 @@ function withRecommendationIds<T extends { id: string }>(
  * rounded to a page boundary: rounding would silently drop or repeat items for
  * a client that paged from anywhere but a multiple of `pageSize`.
  *
- * `page` is still returned because the shadow observation records which page it
- * compared; a cursor-driven request reports the page its offset falls in.
+ * Shadow observations use the page containing the cursor’s offset.
  */
 function resolveDiscoveryPaging(
   rawPage: unknown, rawCursor: unknown, pageSize: number,
-): { page: number; offset: number } {
+): { page: number; offset: number; seenBefore?: number } {
   const page = Math.max(1, parseInt(rawPage as string) || 1);
   if (typeof rawCursor !== "string" || rawCursor.length === 0) {
     return { page, offset: (page - 1) * pageSize };
   }
-  const offset = decodeOffset(rawCursor);
-  return { page: Math.floor(offset / pageSize) + 1, offset };
+  const window = decodeRankedWindow(rawCursor);
+  const offset = window?.offset ?? decodeOffset(rawCursor);
+  return { page: Math.floor(offset / pageSize) + 1, offset, seenBefore: window?.seenBefore };
 }
 
 /* THE `cursor` KEY ON THIS ROUTE'S ENVELOPE — what it is called, and why.
@@ -4710,4 +4710,18 @@ function createBadgeMapReader(lat: number, lng: number, radiusM: number) {
     previous = current.then(() => {}, () => {});
     return current;
   };
+}
+
+// Only the history used to rank a signed-in list is frozen across pages. Visibility,
+// safety, and membership continue to be evaluated for the current request.
+function decodeRankedWindow(cursor: string): { offset: number; seenBefore: number } | null {
+  if (cursor.length > 42) return null;
+  const bytes = Buffer.from(cursor, "base64url");
+  if (bytes.toString("base64url") !== cursor) return null;
+  const match = /^([1-9]\d{0,15}):(\d{13})$/.exec(bytes.toString("utf8"));
+  if (!match) return null;
+  const offset = Number(match[1]);
+  const seenBefore = Number(match[2]);
+  if (!Number.isSafeInteger(offset) || seenBefore > Date.now()) return null;
+  return { offset, seenBefore };
 }

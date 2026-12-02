@@ -417,9 +417,9 @@ export function DiscoveryCategoryTab({
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(initialPage ? liveClaimsUnchecked(initialPage) : false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
+  const nextCursor = useRef(initialPage?.cursor);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
   const nudgeTimer                  = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Stores the coords that were active when the last fetch fired. */
   const lastFetchedCoords           = useRef<{ lat: number; lng: number } | null>(null);
   /**
    * Set to true synchronously at the start of load() when it will call the
@@ -480,7 +480,7 @@ export function DiscoveryCategoryTab({
     }
 
     const requestFilters = intentMode ? { ...currentFilters, intentMode } : currentFilters;  // no mode ⇒ the filters object passed before §71
-    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng);
+    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng, false, nextPage > 1 ? nextCursor.current ?? undefined : undefined);
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -536,17 +536,17 @@ export function DiscoveryCategoryTab({
 
     const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
     setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
-    // Replace on page-1 (new query), append on subsequent pages (pagination).
     setPlaces((prev) => nextPage === 1 ? res.data.places : [...prev, ...res.data.places]);
+    nextCursor.current = res.data.cursor;
     setPage(nextPage);
   }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, contextMode, intentMode, lat, lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    // SWR: immediately hydrate with the cache for the active destination/category
-    // so city or tab switches never show stale content from the previous query.
+    // Hydrate from the new category and destination before its network request finishes.
     const cachedResult = destination
       ? readCachedPage()
       : null;
+    nextCursor.current = cachedResult?.cursor;
     setTotal(cachedResult?.total ?? 0);
     setPartial(cachedResult?.refusal?.coverage === 'partial');
     setLiveUnchecked(cachedResult ? liveClaimsUnchecked(cachedResult) : false);
@@ -614,8 +614,9 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
+  const atEnd = nextCursor.current === null || (nextCursor.current === undefined && places.length >= total);
   const handleLoadMore = () => {
-    if (loadingMore.current || places.length >= total) return;
+    if (loadingMore.current || atEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
@@ -710,7 +711,7 @@ export function DiscoveryCategoryTab({
                   <Text style={styles.retryText}>Try again</Text>
                 </Pressable>
               </View>
-            ) : places.length >= total && places.length > 0 ? (
+            ) : atEnd && places.length > 0 ? (
               <Text style={styles.endText}>{places.length} places found</Text>
             ) : null
           }
