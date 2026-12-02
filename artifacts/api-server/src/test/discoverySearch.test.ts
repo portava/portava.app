@@ -21,6 +21,7 @@
  *   - Plans: trips with deleted/cancelled/banned status excluded from plan search
  *   - Cities/Countries: discovery opt-out (allow_profile_discovery=false) excluded; fail-closed on error
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -105,16 +106,20 @@ function makeFakeClient(
     Promise.resolve({ data: null, error: { message: "simulated DB error" } }).then(onF, _onR);
 
   return {
+    rpc(fn: string, args: { p_query: string }) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return this.from("profiles", fixturePeopleRows(state.profiles ?? [], state.profile_privacy_settings ?? [], args.p_query));
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === ME_TOK
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => {
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
 
-      const sourceRows: any[] = (state[table] ?? []).map(row => table === 'places'
+      const sourceRows: any[] = (candidates ?? state[table] ?? []).map(row => table === 'places'
         ? { moderation_status: 'visible', merged_into_place_id: null, ...row } : row);
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
@@ -1845,3 +1850,40 @@ function eligibleMarketplaceRow(userId: string) {
     id_verified: false, phone_verified: false,
   };
 }
+
+describe("people match order survives profile presentation", () => {
+  it("keeps exact usernames and opted-in legal names first when the title and handle differ", async () => {
+    for (const field of ["username", "name"]) {
+      setup({
+        profiles: [
+          { id: BOB, handle: "riverdale", username: "riverdale", name: "Riverdale", account_status: "active" },
+          { id: ALICE, handle: "navigator", username: "pilot", name: "Taylor", display_name: "The Navigator",
+            account_status: "active", [field]: "river" },
+        ],
+        profile_privacy_settings: [{ user_id: ALICE, show_real_name: true }, { user_id: BOB, show_real_name: true }],
+      });
+      const res = await get("/discovery/search?q=river&type=travelers");
+      const body = await res.json() as any;
+      assert.equal(res.status, 200);
+      assert.deepEqual(body.results.map((row: any) => row.id), [ALICE, BOB]);
+      assert.equal(body.results[0].title, "The Navigator");
+      assert.equal(body.results[0].subtitle, "@navigator");
+      assert.ok(!JSON.stringify(body).includes("match_rank"));
+    }
+  });
+
+  it("keeps a same-city prefix ahead of later pages even when it sits outside the initial smaller sample", async () => {
+    const profiles = Array.from({ length: 22 }, (_, index) => ({
+      id: `cc000000-0000-4000-a000-${String(index + 1).padStart(12, "0")}`,
+      handle: "river" + String(index).padStart(2, "0"), name: "Traveler", account_status: "active",
+      home_city: index === 13 ? "Lisbon" : "Porto",
+    }));
+    setup({ profiles });
+    const first = await (await get("/discovery/search?q=river&type=travelers&city=Lisbon&limit=2")).json() as any;
+    assert.equal(first.results[0].id, profiles[13]!.id);
+    assert.ok(first.nextCursor);
+    const second = await (await get("/discovery/search?q=river&type=travelers&city=Lisbon&limit=2&cursor=" + encodeURIComponent(first.nextCursor))).json() as any;
+    assert.equal(second.results.length, 2);
+    assert.equal(new Set([...first.results, ...second.results].map(row => row.id)).size, 4);
+  });
+});

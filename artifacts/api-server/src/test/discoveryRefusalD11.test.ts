@@ -127,10 +127,10 @@ function buildFakeClient(
     ...(opts.rows ?? {}),
   };
 
-  function from(table: string) {
+  function from(table: string, candidates?: any[]) {
     fromCalls.push(table);
     const preds: Array<(r: any) => boolean> = [];
-    const rows: any[] = rowsFor[table] ?? [];
+    const rows: any[] = candidates ?? rowsFor[table] ?? [];
     let selected: string[] = [];
 
     const b: any = {
@@ -190,7 +190,7 @@ function buildFakeClient(
           ? { data: { user: { id: VIEWER_ID } }, error: null }
           : { data: { user: null }, error: { message: "invalid token" } },
     },
-    from,
+    from, rpc: fixturePeopleRpc(from, rowsFor.profiles ?? [], rowsFor.profile_privacy_settings ?? []),
   };
 }
 
@@ -1401,3 +1401,5 @@ describe("GET /discovery/search?type=saved — a viewer's own shelf", () => {
     );
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

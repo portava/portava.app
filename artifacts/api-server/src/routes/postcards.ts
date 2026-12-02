@@ -551,7 +551,7 @@ const completeSchema = z.object({
  * One literal because clients branch on this text — the hardening suite asserts
  * it names both dimensions, and two copies would drift silently.
  */
-const DIMENSIONS_REQUIRED_MESSAGE = 'width and height are required to complete this upload.';
+const DIMENSIONS_REQUIRED_MESSAGE = 'The uploaded file must contain readable width and height.';
 
 /* ============================================================================
  * Why a failed media check is CLASSIFIED before it is reported
@@ -788,34 +788,8 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
       return;
     }
   } else {
-    // VIDEO — the bytes first, then the dimensions (census-media §37.8).
-    //
-    // For video, measuredWidth/measuredHeight are never set: the processing
-    // block above is gated on media_type === 'image'. The dimension guard
-    // further down resolves to the size the CONTAINER states (probed below,
-    // from the verified bytes) and only then to p.width/p.height.
-    //
-    // This used to refuse a payload without p.width/p.height HERE, before any
-    // storage read, so the specific message stayed reachable with the store
-    // down. That was right while the client's figure was the only source. It
-    // stopped being right once census-media §22 began probing the stored
-    // container: a client that sent no dimensions for a video whose container
-    // states them was refused for a size the server reads itself. So the
-    // payload is no longer refused on its face. The guard below refuses only
-    // when NEITHER source states a size; with the store down the answer is the
-    // storage failure (retryable), because the size is then genuinely unknown.
-    //
-    // Images are unaffected: their dimensions ARE the storage read (processImage
-    // measures them), and their guard is satisfied by construction or rejected.
-    //
-    // Fail-closed on storage is unchanged — nothing below is relaxed.
-    //
-    if (p.width == null || p.height == null) {
-      req.log.info({ mediaId, mediaType: 'video' }, 'postcards: complete without client dimensions — the container probe decides');
-    }
-    // (was: a pre-verification refusal — sendError(res, 'invalid_payload', DIMENSIONS_REQUIRED_MESSAGE); return;)
-    //
-
+    // The uploaded video must supply its own display size. Older clients can
+    // send picker estimates, but those values do not describe the stored bytes.
     // Verify the stored bytes are really a video, and really within the
     // ceiling.
     //
@@ -949,7 +923,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   const poster = admissiblePosterPath(storagePath, p.thumbnailPath);
   if (!poster.ok) { sendError(res, 'invalid_payload', poster.message); return; }
   const thumbnailUrl: string | null = poster.path ? `${STORAGE_BUCKET}/${poster.path}` : null;
-  const storedDuration = resolveStoredDuration(probedVideo, p.durationSeconds);
+  const storedDuration = resolveStoredDuration(probedVideo);
 
   // Optional stamp overlay — resolved & pinned server-side. An ineligible or
   // unavailable stamp NEVER blocks the upload: we complete without the overlay
@@ -981,8 +955,8 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     file_size_bytes:        p.fileSizeBytes,
     duration_seconds:       storedDuration.seconds,
     // Server-measured dimensions win over client-declared (audit trust fix).
-    width:                  measuredWidth ?? probedVideo?.width ?? p.width ?? null,
-    height:                 measuredHeight ?? probedVideo?.height ?? p.height ?? null,
+    width:                  measuredWidth ?? probedVideo?.width ?? null,
+    height:                 measuredHeight ?? probedVideo?.height ?? null,
     thumbnail_url:          thumbnailUrl,
     thumbnail_storage_path: poster.path,
     updated_at:             new Date().toISOString(),
@@ -992,15 +966,14 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   };
   if ((mediaRow as any).media_type === 'video' && storedDuration.source !== 'measured') {
     // §37: the container did not state a duration (a live-recorded WebM, a
-    // fragmented file with no timing). The stored value is the client's word,
-    // and the log says so rather than the row pretending it was measured.
+    // fragmented file with no timing). Leave the stored duration unknown.
     req.log.warn({ mediaId, source: storedDuration.source }, 'postcards: video duration not stated by its container');
   }
 
   // Dimension guard: width and height must be present before we can flip the
   // row to 'ready'. For images this is guaranteed — server-side processing
   // always measures dimensions (and rejects on failure). For videos the values
-  // come from the client; if they are missing we must refuse rather than write
+  // come from the container; if they are missing we must refuse rather than write
   // a NULL-dimension row that the thumbnail pipeline (migration 0208) would
   // silently skip on every future pass.
   if (baseUpdate.width === null || baseUpdate.height === null) {
@@ -1878,3 +1851,37 @@ export function POSTCARD_MEDIA_PINNED_MESSAGE(): string {
   return "This photo or video is under review or was removed by moderation, so it can't be deleted here.";
 }
 import { toCanonicalModerationStatus } from '../lib/media/mediaAssetContract.js';
+
+const descriptionPatch = z.object({
+  caption: z.string().max(2000).nullable().optional(),
+  altText: z.string().max(1000).nullable().optional(),
+}).strict().refine(value => value.caption !== undefined || value.altText !== undefined);
+
+router.patch('/postcards/:id/media/:mediaId/description', async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const { id: postId, mediaId } = req.params;
+  const parsed = descriptionPatch.safeParse(req.body);
+  if (!isValidUuid(postId) || !isValidUuid(mediaId) || !parsed.success) {
+    sendError(res, 'invalid_payload', 'Supply a valid media ID and a caption or alt text.');
+    return;
+  }
+  // Use the caller's verified JWT for this database request so RLS and the
+  // column grants apply exactly as they do on the authenticated REST endpoint.
+  const bearer = req.headers.authorization!;
+  const client = getServiceClient((url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', bearer);
+    return fetch(url, { ...init, headers });
+  });
+  if (!client) { sendError(res, 'server_not_configured', 'Service client unavailable'); return; }
+  const patch: { caption?: string | null; alt_text?: string | null } = {};
+  if (parsed.data.caption !== undefined) patch.caption = parsed.data.caption;
+  if (parsed.data.altText !== undefined) patch.alt_text = parsed.data.altText;
+  const { data, error } = await client.from('post_media').update(patch)
+    .eq('id', mediaId).eq('post_id', postId).eq('user_id', auth.user.id)
+    .select('id, caption, alt_text').maybeSingle();
+  if (error) { sendError(res, 'db_error', 'Could not save this media description.'); return; }
+  if (!data) { sendError(res, 'not_found', 'Editable media not found.'); return; }
+  res.json({ id: data.id, caption: data.caption, altText: data.alt_text });
+});

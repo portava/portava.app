@@ -184,7 +184,7 @@ export function sampleIntent(overrides: Partial<PaymentIntentSnapshot> = {}): Pa
 }
 
 export const sampleRecipient = (overrides: Partial<RecipientSnapshot> = {}): RecipientSnapshot => ({
-  recipientRef: "acct_1", profileId: "p1", country: "US", settlementCurrency: "USD", onboarding: "verified", chargesEnabled: true, payoutsEnabled: true,
+  recipientRef: "acct_1", profileId: "p1", country: "US", settlementCurrency: "USD", onboarding: "verified", chargesEnabled: true, payoutsEnabled: true, transfersActive: true, cardPaymentsActive: true,
   requirementsDue: [], requirementsDeadline: null, disabledReason: null, livemode: false, updatedAt: AT, ...overrides,
 });
 

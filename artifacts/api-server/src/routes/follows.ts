@@ -8,11 +8,11 @@ import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
-import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
-
+import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
+import { readDiscoveryInvisiblePeople } from "../lib/discoveryPeoplePrivacy.js";
+import { foldPeopleName, peopleNameCandidates } from "../lib/peopleNameSearch.js";
 const router = Router();
 
-/* Helper: does a profile exist? (service-role read) */
 async function profileExists(client: any, userId: string): Promise<boolean> {
   const { data, error } = await client.from("profiles").select("id").eq("id", userId).maybeSingle();
   if (error) return false;
@@ -680,14 +680,6 @@ router.get("/users/search", async (req, res) => {
   if (!q) { res.status(200).json({ users: [] }); return; }
 
   const limit = Math.min(Math.max(parseInt((req.query.limit as string) ?? "20", 10) || 20, 1), 50);
-  // safeOrIlikeValue, not a bare wildcard escape: `pattern` is spliced into an
-  // .or() FILTER EXPRESSION below, where `,` ends a predicate and starts the
-  // next one. Escaping only %/_ leaves that structure hazard open — a query of
-  // `zzz,name.ilike.` injected a bare `name.ilike.%` and returned arbitrary
-  // profiles instead of search matches. See lib/postgrestFilter.ts: the two
-  // hazards need two different functions and are not interchangeable.
-  const pattern = `%${safeOrIlikeValue(q)}%`;
-
   const { getServiceClient } = await import("../lib/supabase");
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
@@ -704,30 +696,27 @@ router.get("/users/search", async (req, res) => {
   const filterLanguage = (req.query.language as string | undefined)?.trim() ?? null;
   const filterInterest = (req.query.interest as string | undefined)?.trim() ?? null;
 
-  // Fetch matching profiles (ILIKE on name, handle, or username), excluding the caller.
+  // Match opted-in names, handles, and usernames before limiting the page.
   // Exclude deactivated/suspended/banned/deleted accounts.
-  let profileQuery = sc
-    .from("profiles")
-    .select("id, handle, username, name, avatar_url, is_private, account_status, home_city, home_country, spoken_languages, interests, verified, is_official")
-    .or(`name.ilike.${pattern},handle.ilike.${pattern},username.ilike.${pattern}`)
-    .neq("id", user.id)
-    .in("account_status", ["active"])
-    .limit(limit);
-
-  if (filterCity)     profileQuery = profileQuery.ilike("home_city", `%${filterCity}%`);
-  if (filterCountry)  profileQuery = profileQuery.ilike("home_country", `%${filterCountry}%`);
-  if (filterInterest) profileQuery = profileQuery.contains("interests", [filterInterest]);
-  if (filterLanguage) profileQuery = profileQuery.contains("spoken_languages", [filterLanguage]);
-
-  const { data: profiles, error: profErr } = await profileQuery;
+  const columns = "id, handle, username, name, avatar_url, is_private, account_status, home_city, home_country, spoken_languages, interests, verified, is_official";
+  const { data: profiles, error: profErr } = await peopleNameCandidates(sc, q, user.id, columns, ranked => {
+    let matches = ranked.neq("id", user.id).in("account_status", ["active"]);
+    if (filterCity) matches = matches.ilike("home_city", `%${filterCity}%`);
+    if (filterCountry) matches = matches.ilike("home_country", `%${filterCountry}%`);
+    if (filterInterest) matches = matches.contains("interests", [filterInterest]);
+    if (filterLanguage) matches = matches.contains("spoken_languages", [filterLanguage]);
+    return matches.limit(limit);
+  });
 
   if (profErr) {
     req.log.error({ err: profErr }, "user search failed");
-    sendError(res, "db_error", profErr.message);
+    sendError(res, "db_error", "The people search is temporarily unavailable.");
     return;
   }
 
-  const rows = profiles ?? [];
+  const inv = await readDiscoveryInvisiblePeople(sc, (profiles ?? []).map((p: any) => p.id), user.id);
+  if (!inv.ok) { sendError(res, "db_error", "search visibility could not be read"); return; }
+  const rows = (profiles ?? []).filter(p => !inv.hidden.has(p.id));
   if (rows.length === 0) { res.status(200).json({ users: [] }); return; }
 
   const ids = rows.map((p: any) => p.id as string);
@@ -894,7 +883,7 @@ router.get("/users/search", async (req, res) => {
 
   // Universal display-name rule: batch-resolve which subjects opted in.
   const allowedNames = await readNameVisibilitySet(sc, rows.map((p: any) => p.id)); if (!allowedNames) { sendError(res, "db_error", "name visibility could not be read"); return; } // tm-people: an unread name rule used to drop every name-matched row and answer "nobody"
-  const qLower = q.toLowerCase();
+  const qLower = foldPeopleName(q);
   const users = rows
     .filter((p: any) => !blockedSet.has(p.id as string))
     // Hidden names must not be searchable: if the query only matched the
@@ -904,7 +893,7 @@ router.get("/users/search", async (req, res) => {
       if (allowedNames.has(p.id as string)) return true;
       const h = ((p.handle as string | null) ?? "").toLowerCase();
       const un = ((p.username as string | null) ?? "").toLowerCase();
-      return h.includes(qLower) || un.includes(qLower);
+      return foldPeopleName(h).includes(qLower) || foldPeopleName(un).includes(qLower);
     })
     .map((p: any) => {
       // Private accounts leak nothing beyond the follow handle: no avatar,

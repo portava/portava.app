@@ -800,6 +800,8 @@ export interface RecipientSnapshot {
   readonly onboarding: RecipientOnboardingState;
   readonly chargesEnabled: boolean;
   readonly payoutsEnabled: boolean;
+  readonly transfersActive: boolean;
+  readonly cardPaymentsActive: boolean;
   /** The provider's requirement CODES still due. Codes only: no documents, numbers or dates of birth cross this boundary. */
   readonly requirementsDue: readonly string[];
   /** ISO 8601 by which the requirements must be met, when the provider sets one. */
@@ -945,6 +947,7 @@ export type PaymentWebhookBody =
   | { readonly kind: "payment_intent"; readonly intent: PaymentIntentSnapshot }
   | { readonly kind: "refund"; readonly refund: RefundSnapshot }
   | { readonly kind: "recipient"; readonly recipient: RecipientSnapshot }
+  | { readonly kind: "recipient_disconnected"; readonly recipientRef: string; readonly observedAt: string }
   | { readonly kind: "payout"; readonly payout: PayoutSnapshot }
   | { readonly kind: "dispute"; readonly dispute: DisputeSnapshot }
   /** Signature-verified, and about something this contract does not model. Acknowledge and drop. */
@@ -1453,6 +1456,7 @@ export function isRefundSnapshot(v: unknown): v is RefundSnapshot {
 export function isRecipientSnapshot(v: unknown): v is RecipientSnapshot {
   return (
     isObject(v) && nonEmpty(v["recipientRef"]) && ONBOARDING_STATES.includes(v["onboarding"] as RecipientOnboardingState) && isCountryCode(v["country"]) &&
+    typeof v["transfersActive"] === "boolean" && typeof v["cardPaymentsActive"] === "boolean" &&
     typeof v["chargesEnabled"] === "boolean" && typeof v["payoutsEnabled"] === "boolean" && typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
   );
 }
@@ -1484,6 +1488,8 @@ export function isPaymentWebhookBody(v: unknown): v is PaymentWebhookBody {
       return isPaymentIntentSnapshot(v["intent"]);
     case "refund":
       return isRefundSnapshot(v["refund"]);
+    case "recipient_disconnected":
+      return nonEmpty(v["recipientRef"]) && isIsoInstant(v["observedAt"]);
     case "recipient":
       return isRecipientSnapshot(v["recipient"]);
     case "payout":

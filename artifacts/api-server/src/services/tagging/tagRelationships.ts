@@ -1,0 +1,57 @@
+/** Only IDs returned by the service-only read can attest a reciprocal direct conversation. */
+export async function reciprocalTagPeers(
+  db: any, actor: string, targets: TagCandidate[], followsActor: Set<string>, privacy?: Map<string, TagPrivacy>,
+): Promise<Set<string>> {
+  const candidates = targets.filter(target => {
+    const needsInteraction = target.tag_permission === "interacted" || privacy?.get(target.id)?.who_can_tag === "interacted";
+    return needsInteraction && !followsActor.has(target.id);
+  }).map(target => target.id);
+  if (candidates.length === 0) return new Set();
+  try {
+    const { data, error } = await db.rpc("reciprocal_tag_dm_peers", { p_actor: actor, p_candidates: candidates });
+    if (!error && Array.isArray(data)) {
+      return new Set(data.filter(id => typeof id === "string" && candidates.includes(id)));
+    }
+  } catch { /* A conversation that could not be confirmed supplies no permission. */ }
+  return new Set();
+}
+
+/** Follows are relative to the person trying to tag. */
+function tagRelationshipAllows(setting: unknown, followsTarget: boolean, followsActor: boolean, mutualDm: boolean): boolean {
+  switch (setting) {
+    case "anyone": case "everyone": return true;
+    case "followers": return followsTarget;
+    case "friends": case "friends_only": return followsTarget && followsActor;
+    case "interacted": return followsActor || mutualDm;
+    default: return false;
+  }
+}
+
+type TagPrivacy = { who_can_tag?: string | null; allow_tagging?: boolean | null };
+type TagCandidate = { id: string; tag_permission?: string | null };
+
+/** Read any additional recipient opt-outs. A failed read withholds the affected surface. */
+export async function tagPrivacyByRecipient(db: any, targets: TagCandidate[]): Promise<Map<string, TagPrivacy> | null> {
+  const ids = targets.map(target => target.id);
+  if (!ids.length) return new Map();
+  try {
+    const [legacy, toggles] = await Promise.all([
+      db.from("user_privacy_settings").select("user_id, who_can_tag").in("user_id", ids),
+      db.from("profile_privacy_settings").select("user_id, allow_tagging").in("user_id", ids),
+    ]);
+    if (legacy.error || toggles.error || !Array.isArray(legacy.data) || !Array.isArray(toggles.data)) return null;
+    const choices = new Map<string, TagPrivacy>();
+    for (const row of legacy.data) choices.set(row.user_id, { who_can_tag: row.who_can_tag });
+    for (const row of toggles.data) choices.set(row.user_id, { ...choices.get(row.user_id), allow_tagging: row.allow_tagging });
+    return choices;
+  } catch { return null; }
+}
+
+export function tagCreationStatus(
+  profile: unknown, privacy: TagPrivacy | undefined, followsTarget: boolean, followsActor: boolean, mutualDm: boolean,
+): "approved" | "pending" | null {
+  if (privacy?.allow_tagging === false) return null;
+  const settings = privacy?.who_can_tag == null ? [profile] : [profile, privacy.who_can_tag];
+  if (!settings.every(setting => setting === "approval_required" || tagRelationshipAllows(setting, followsTarget, followsActor, mutualDm))) return null;
+  return settings.includes("approval_required") ? "pending" : "approved";
+}

@@ -447,10 +447,13 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     const disabledReason = str(req["disabled_reason"]);
     const charges = a["charges_enabled"] === true;
     const payouts = a["payouts_enabled"] === true;
+    const caps = isObj(a["capabilities"]) ? a["capabilities"] : {};
+    const transfersActive = caps["transfers"] === "active";
+    const cardPaymentsActive = caps["card_payments"] === "active";
     const submitted = a["details_submitted"] === true;
     let onboarding: RecipientOnboardingState;
     if (disabledReason && disabledReason.startsWith("rejected.")) onboarding = "rejected";
-    else if (charges && payouts && due.length === 0) onboarding = "verified";
+    else if (charges && payouts && transfersActive && cardPaymentsActive && due.length === 0 && !disabledReason) onboarding = "verified";
     else if (!submitted) onboarding = "not_started";
     else if (due.length > 0) onboarding = "in_progress";
     else if (pending.length > 0) onboarding = "pending_verification";
@@ -464,6 +467,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       onboarding,
       chargesEnabled: charges,
       payoutsEnabled: payouts,
+      transfersActive,
+      cardPaymentsActive,
       requirementsDue: due, // Stripe's requirement CODES (e.g. "individual.id_number"): names of fields, never their values
       requirementsDeadline: isoFromUnix(req["current_deadline"]),
       disabledReason,
@@ -751,10 +756,11 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     },
 
     async validateRecipient(recipientRef: string): Promise<PaymentResult<RecipientSnapshot>> {
+      const observedAt = nowIso();
       const r = await send("GET", `/v1/accounts/${encodeURIComponent(recipientRef)}`);
       if (!r.ok) return r.refusal;
-      const snap = recipientSnapshot(r.body, nowIso());
-      if (!snap) return malformed("account");
+      const snap = recipientSnapshot(r.body, observedAt);
+      if (!snap || snap.recipientRef !== recipientRef || snap.livemode) return malformed("account");
       if (snap.onboarding === "rejected") return paymentDeclined(id, "recipient_rejected", "Stripe rejected this connected account", snap);
       if (snap.onboarding === "verified") return paymentOk(id, snap);
       if (snap.onboarding === "pending_verification") {
@@ -858,9 +864,28 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         const snap = refundSnapshot(object, accountRef, { feeRefundedMinor: 0, fullyRefunded: fully }, occurredAt);
         return done(snap ? { kind: "refund", refund: snap } : { kind: "ignored" });
       }
-      if (type === "account.updated") {
-        const snap = recipientSnapshot(object, occurredAt);
-        return done(snap ? { kind: "recipient", recipient: snap } : { kind: "ignored" });
+      if (type === "account.updated" || type === "capability.updated" || type === "account.application.deauthorized") {
+        if (delivery.endpoint !== "connect" || !accountRef) return done({ kind: "ignored" });
+        if (type === "account.updated" && object["id"] !== accountRef) return done({ kind: "ignored" });
+        if (type === "capability.updated" && object["account"] !== accountRef) return done({ kind: "ignored" });
+        if (type === "account.application.deauthorized" && object["object"] !== "application") return done({ kind: "ignored" });
+        if (type === "capability.updated" && object["id"] !== "transfers" && object["id"] !== "card_payments") return done({ kind: "ignored" });
+        // Both deliveries may arrive late or share an event timestamp. Fetch the
+        // current full account, and order concurrent reads by their start time.
+        const observedAt = nowIso();
+        const read = await send("GET", `/v1/accounts/${encodeURIComponent(accountRef)}`);
+        if (!read.ok) {
+          if (read.status === 404 || (type === "account.application.deauthorized" && read.status === 403)) {
+            return done({ kind: "recipient_disconnected", recipientRef: accountRef, observedAt });
+          }
+          return read.refusal;
+        }
+        if (read.body["deleted"] === true && read.body["id"] === accountRef) {
+          return done({ kind: "recipient_disconnected", recipientRef: accountRef, observedAt });
+        }
+        const snap = recipientSnapshot(read.body, observedAt);
+        if (!snap || snap.livemode || snap.recipientRef !== accountRef) return malformed("account");
+        return done({ kind: "recipient", recipient: snap });
       }
       if (type.startsWith("payout.")) {
         if (!accountRef) return done({ kind: "ignored" }); // the platform's own payouts are not a recipient's

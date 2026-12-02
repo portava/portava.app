@@ -32,7 +32,7 @@ import { unfilteredTrendBlockReason, type TrendProducerPrivacyBlock } from "./di
 // The API's freshness bound IS this constant (lib/discoveryTrendExplanation TREND_SNAPSHOT_MAX_AGE_MS = MOMENTUM_CACHE_TTL_MS);
 // imported from its source so the explanation module keeps its one importer (its route).
 import { MOMENTUM_CACHE_TTL_MS as TREND_SNAPSHOT_MAX_AGE_MS } from "./discoveryLocalMomentum.js"; import { trendRebuildRpc } from "./discoveryTrendCanonicalContext.js";  // §133: which rebuild a tick calls
-
+import { runDiscoveryHistoryRetentionTick } from "./discoveryHistoryRetention.js";
 const logger = rootLogger.child({ job: "DiscoveryTrendRebuildScheduler" });
 
 /** D-W10-R1-11: half the freshness bound the API serves a run for. */
@@ -110,7 +110,7 @@ export async function runTrendRebuildTick(nowMs: number = Date.now()): Promise<T
 
 /** Start the periodic rebuild. Returns the interval handle so tests can cancel it. */
 export function startDiscoveryTrendRebuildScheduler(): ReturnType<typeof setInterval> {
-  const tick = () => { runTrendRebuildTick().catch((err) => logger.warn({ err }, "DiscoveryTrendRebuildScheduler: tick error")); };
+  const tick = () => { void runDiscoveryHistoryRetentionTick(); runTrendRebuildTick().catch((err) => logger.warn({ err }, "DiscoveryTrendRebuildScheduler: tick error")); };
   const startupTimer = setTimeout(tick, STARTUP_DELAY_MS);
   const interval = setInterval(tick, TREND_REBUILD_INTERVAL_MS);
   interval.unref();

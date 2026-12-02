@@ -1199,3 +1199,7 @@ C-11 has been open since the schema answered it twice, by accident and inconsist
 **Consequence.** **No census row moves.** #612 and #616 stay unmerged; `3520` stays unapplied; `3513` is independently held by §8.11 and §8.9.
 
 **Reversibility.** Documentation. Nothing was merged, applied, deployed or enabled to record it.
+
+## December 2 owner decisions
+
+The owner supplied all 28 decisions. The current record covers policy, launch scope, conditional approvals and the outstanding questions. [December 2 decisions](../ops/discovery-owner-decisions-20261202.md)

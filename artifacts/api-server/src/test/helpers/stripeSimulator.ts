@@ -32,6 +32,7 @@ export interface StripeSimulator {
   readonly violations: string[];
   readonly control: {
     verifyAccount(acct: string): void;
+    setCapability(acct: string, capability: "transfers" | "card_payments", status: string | null): void;
     pendingAccount(acct: string): void;
     rejectAccount(acct: string): void;
     declineNextConfirm(declineCode?: string): void;
@@ -327,8 +328,15 @@ export function createStripeSimulator(opts: { env: NodeJS.ProcessEnv; nowMs: () 
     control: {
       verifyAccount(acct) {
         const a = accounts.get(acct) as Obj;
-        Object.assign(a, { details_submitted: true, charges_enabled: true, payouts_enabled: true, requirements: { currently_due: [], pending_verification: [], disabled_reason: null, current_deadline: null } });
+        Object.assign(a, { details_submitted: true, charges_enabled: true, payouts_enabled: true, capabilities: { transfers: "active", card_payments: "active" }, requirements: { currently_due: [], pending_verification: [], disabled_reason: null, current_deadline: null } });
         emit("account.updated", acct, a);
+      },
+      setCapability(acct, capability, status) {
+        const account = accounts.get(acct)!;
+        const caps = account["capabilities"] as Obj;
+        if (status === null) delete caps[capability];
+        else caps[capability] = status;
+        emit("capability.updated", acct, { id: capability, account: acct, status });
       },
       pendingAccount(acct) {
         const a = accounts.get(acct) as Obj;

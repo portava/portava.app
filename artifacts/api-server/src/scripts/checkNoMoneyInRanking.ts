@@ -256,9 +256,9 @@ export interface AllowEntry {
 }
 
 export const ALLOWLIST: readonly AllowEntry[] = [
-  ...(["readBuddyPaymentReadiness", "payments", "bookingPayments", "payout", "payment", "layoverBuddyPaymentReadiness", "payment_parties", "rent_buddy_payment_recipients"] as const).map((identifier) => ({
+  ...(["buddyPaymentReadiness", "payments", "bookingPayments", "payout", "payment"] as const).map((identifier) => ({
     file: "services/airport/LayoverBuddyBooking.ts", identifier,
-    why: "ENFORCES eligibility for the owner-authorized L273 specialist booking: current identity, trust and payout readiness may only refuse an offer or booking. The narrow adapter reads party identity and recipient eligibility, never price, revenue, commission or ranking weight. The existing Buddy list-price ban remains unchanged.",
+    why: "ENFORCES eligibility for the owner-authorized L273 specialist booking: current identity, trust and payout readiness may only refuse an offer or booking. The shared readiness reader returns only its eligibility decision, never price, revenue, commission or ranking weight. The existing Buddy list-price ban remains unchanged.",
   })),
   ...(["currency", "amountMinor"] as const).map((identifier) => ({
     file: "services/airport/layoverObjectiveEvidence.ts", identifier,

@@ -76,16 +76,17 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string>, rpcLog: RpcC
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    rpc: async (name: string, args: any) => {
+    rpc(name: string, args: any): any {
+      if (name === "discovery_people_name_matches") return fixturePeopleRpc(this.from, state.profiles ?? [], state.profile_privacy_settings ?? [])(name, args);
       rpcLog.push({ name, args });
       if (tableErrors.has(`rpc:${name}`)) return { data: null, error: { message: "simulated rpc error" } };
       // 3783: a consented downstream outcome is counted in the aggregate (OD-INPUT-2).
       if (name === "input_record_task_outcome") return { data: true, error: null };
       return { data: null, error: null };
     },
-    from: (table: string) => {
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
@@ -919,3 +920,5 @@ describe("§44 telemetry ingest — the serve log the client had no destination 
     assert.ok(body.serverMs >= 0 && body.serverMs < 60_000);
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

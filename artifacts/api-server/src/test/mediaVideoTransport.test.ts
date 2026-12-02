@@ -119,12 +119,12 @@ describe("MD276 — duration and display size are READ FROM THE CONTAINER", () =
     assert.equal(probeVideoContainer(null), null);
   });
 
-  it("resolveStoredDuration: measured beats declared; declared only when the container is silent", () => {
+  it("resolveStoredDuration: only a measured container duration is stored", () => {
     const measured = probeVideoContainer(PLAIN_MP4);
-    assert.deepEqual(resolveStoredDuration(measured, 99), { seconds: 1.5, source: "measured" });
+    assert.deepEqual(resolveStoredDuration(measured), { seconds: 1.5, source: "measured" });
     const silent = probeVideoContainer(mp4WithLocation());
-    assert.deepEqual(resolveStoredDuration(silent, 7.25), { seconds: 7.25, source: "declared" });
-    assert.deepEqual(resolveStoredDuration(null, undefined), { seconds: null, source: "none" });
+    assert.deepEqual(resolveStoredDuration(silent), { seconds: null, source: "none" });
+    assert.deepEqual(resolveStoredDuration(null), { seconds: null, source: "none" });
     assert.equal(probedDurationSeconds(measured), 1.5);
   });
 });
@@ -646,19 +646,17 @@ describe("§37.8 on the wire — /complete uses the PROBED size when the client 
     });
     assert.equal(r.status, 400, JSON.stringify(r.body));
     assert.equal(r.body.error, "invalid_payload");
-    assert.match(String(r.body.message), /width and height are required/);
+    assert.match(String(r.body.message), /file must contain readable width and height/);
     assert.equal(state.updates.some((u) => u.table === "post_media" && u.patch.processing_status === "ready"), false);
     assert.equal(state.postMedia[0].processing_status, "pending");
   });
 
-  it("client dimensions and a silent container → the client's figure is still used (unchanged)", async () => {
+  it("client dimensions cannot turn an audio-only container into a measured video", async () => {
     state.objects.set(`post-media/${SLOT_PATH}`, Buffer.from(AUDIO_ONLY_M4A));
     const r = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/complete`, {
       mimeType: "video/mp4", fileSizeBytes: AUDIO_ONLY_M4A.length, width: 720, height: 1280,
     });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const write = state.updates.find((u) => u.table === "post_media" && u.patch.processing_status === "ready");
-    assert.equal(write?.patch.width, 720);
-    assert.equal(write?.patch.height, 1280);
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.ok(!state.updates.some((u) => u.table === "post_media" && u.patch.processing_status === "ready"));
   });
 });

@@ -499,6 +499,8 @@ export type PostcardVisibility = 'public' | 'private' | 'trip_only';
 
 /** Media item returned by the post_media backend (snake_case keys match API response). */
 export interface PostcardMediaItem {
+  caption?: string | null;
+  altText?: string | null;
   id: string;
   media_type: 'image' | 'video';
   url: string;

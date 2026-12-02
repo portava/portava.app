@@ -23,6 +23,7 @@ import { HAVE_DB, exec, scalar, rows, seedUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
 import { _setTestClient, _clearTestClient } from "../../lib/http.js";
 import trailsRouter from "../../routes/trails.js";
+import adminTrailsRouter from "../../routes/adminTrails.js";
 import { getTrailModules, settleTrailModulesServe, trailTrending, relatedTrails, declareTrailRelation } from "../../services/trails/TrailService.js";
 import { moveTrailLifecycleAsAdmin, mergeTrailsAsAdmin, reviewTrailEdgeAsAdmin, recordTrendIntegrityReview, curateTrailContentAsAdmin } from "../../services/trails/trailAdmin.js";
 import { TRAIL_EXPLORATION_FLAG } from "../../services/trails/trailExploration.js";
@@ -61,6 +62,7 @@ const key = () => `${TAG}-${randomUUID()}`;
 const app = express();
 app.use(express.json());
 app.use(trailsRouter);
+app.use(adminTrailsRouter);
 const server = http.createServer(app);
 let base = "";
 async function call(method: string, path: string, as: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -111,7 +113,7 @@ describe("W2 — DC-04 / DV-74: §15's moves and `11` §8's archive, audited in 
     }
     assert.equal(scalar(`SELECT lifecycle_status FROM public.trails WHERE id = '${t}';`), "archived");
     const a = audits(t);
-    assert.deepEqual(a.map((x) => [x.detail.from, x.detail.to]), [["active", "stale"], ["stale", "active"], ["active", "needs_update"], ["needs_update", "archived"]]);
+    assert.deepEqual(a.map((x) => x.detail), ["stale", "active", "needs_update", "archived"].map(outcome => ({ outcome })));
     assert.ok(a.every((x) => x.actor_user_id === admin && x.action === "trail_lifecycle" && x.reason.startsWith(TAG)));
     const replay = await moveTrailLifecycleAsAdmin(sc(), t, "archived", { userId: admin, reason: `${TAG} archived`, idempotencyKey: `${t}-archived` });
     assert.ok(replay.ok && replay.replayed, "the same request under the same key is a replay");
@@ -334,5 +336,46 @@ describe("W10 — DV-21: Local Picks has its writer — an audited curate", { sk
     const cap = await curateTrailContentAsAdmin(sc(), t, { sourceType: "post", sourceId: p, relationship: "primary" }, { userId: admin, reason: `${TAG} cap`, idempotencyKey: key() });
     assert.deepEqual(cap.ok ? null : cap.reason, "label_refused", "one primary Trail per content, whoever curates");
     assert.equal(audits(t).filter((x) => x.action === "trail_curate").length, 2);
+  });
+});
+
+describe("4032 Trail audit access and replay receipts", { skip: !HAVE_DB }, () => {
+  test("an assigned admin reads only the Trail's minimal account of the action over HTTP; direct table access and self-assignment are denied", async () => {
+    const staff=user("4032staff"), otherStaff=user("4032other"), nonStaff=user("4032user");
+    const subject=trail(), unrelated=trail(), k=key();
+    exec(`UPDATE public.profiles SET role='admin' WHERE id IN ('${staff}','${otherStaff}');
+      INSERT INTO public.trail_audit_staff_assignments(trail_id,staff_id,expires_at) VALUES
+        ('${subject}','${staff}',now()+interval '2 hours'),('${subject}','${nonStaff}',now()+interval '2 hours');`);
+    const request = { userId: otherStaff, reason: "Confirm a reported trend", idempotencyKey: k };
+    assert.equal((await recordTrendIntegrityReview(sc(),"trail",subject,"confirmed",{private_marker:"fixture_secret"},request)).ok,true);
+    // The place namespace can name the same textual id. It is not this Trail.
+    assert.equal((await recordTrendIntegrityReview(sc(),"place",subject,"suspect",{place_marker:"place_fixture"},{...request,idempotencyKey:key()})).ok,true);
+    const raw = rows<any>(`SELECT id,detail,idempotency_key FROM public.discovery_admin_audit_events WHERE subject_id='${subject}' AND subject_kind='trail'`)[0]!;
+    assert.deepEqual(raw.detail,{outcome:"confirmed"});
+    assert.equal(raw.idempotency_key,null);
+    assert.equal(scalar(`SELECT octet_length(request_hash) FROM public.discovery_admin_replay_receipts WHERE audit_id='${raw.id}'`),"32");
+    const replay=await recordTrendIntegrityReview(sc(),"trail",subject,"confirmed",{different_evidence:true},request);
+    assert.ok(replay.ok && replay.replayed);
+    if(replay.ok) assert.deepEqual(replay.value,{outcome:"replayed"});
+    assert.equal((await recordTrendIntegrityReview(sc(),"trail",subject,"suspect",{},request)).ok,false);
+    for (const role of ["service_role","anon","authenticated"]) {
+      assert.equal(scalar(`SELECT has_table_privilege('${role}','public.discovery_admin_audit_events','SELECT')
+        OR has_table_privilege('${role}','public.discovery_admin_replay_receipts','SELECT')
+        OR has_table_privilege('${role}','public.trail_audit_staff_assignments','INSERT')`),"f");
+    }
+    for (const role of ["anon","authenticated"]) assert.equal(scalar(`SELECT has_function_privilege('${role}','public.read_trail_admin_audit(uuid,uuid)','EXECUTE')`),"f");
+    assert.equal(scalar(`SELECT public.trail_admin_audit_assigned('${nonStaff}','${subject}')`),"f");
+    const url=(id:string)=>`/admin/discovery/trails/${id}/audit`;
+    const allowed=await call("GET",url(subject),staff);
+    assert.equal(allowed.status,200,JSON.stringify(allowed.body));
+    assert.equal(allowed.body.events.length,1);
+    assert.deepEqual(Object.keys(allowed.body.events[0]).sort(),["action","actor_user_id","created_at","outcome","reason","related_id","subject_id","subject_kind"].sort());
+    assert.equal(allowed.body.events[0].outcome,"confirmed");
+    assert.doesNotMatch(JSON.stringify(allowed.body),/fixture_secret|place_fixture/);
+    assert.equal((await call("GET",url(unrelated),staff)).status,403);
+    assert.equal((await call("GET",url(subject),otherStaff)).status,403);
+    assert.equal((await call("GET",url(subject),nonStaff)).status,403);
+    exec(`UPDATE public.trail_audit_staff_assignments SET expires_at=now()-interval '1 second' WHERE staff_id='${staff}'`);
+    assert.equal((await call("GET",url(subject),staff)).status,403);
   });
 });

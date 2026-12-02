@@ -27,9 +27,9 @@ import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
  * refusal paths) and the reads each one issues against a golden written at the
  * pre-move tree; src/test/searchPlatformBoundary.test.ts pins the direction.
  *
- * The privacy rules this code enforces are the route's, documented at the top
- * of routes/discoverySearch.ts, and they are unchanged.
+ * The route’s privacy rules are documented in routes/discoverySearch.ts.
  */
+import { foldPeopleName, peopleNameCandidates, peopleMatchEvidence } from "../peopleNameSearch.js";
 import { logger as rootLogger } from "../logger";
 import { resolveMediaForPosts } from "../postMediaResolve.js";
 import { isPostPublished } from "../postVisibility.js";
@@ -545,19 +545,14 @@ async function searchTravelers(
   // has not launched is not a candidate. Inert until the gate flag is on.
   if (isBuddy && await buddiesWithheldByLaunchGate(sc)) return []; const scopeIds = relationshipPersonIds(ctx); if (scopeIds !== null && scopeIds.length === 0) return []; // G116/G98: a person scope is the VIEWER's own edges — none (or unreadable) is nobody, and nothing is read
   try {
-    const pat = sqlPattern(q);
-    let query = sc
-      .from("profiles")
-      .select("id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly")
-      .or(`name.ilike.${pat},handle.ilike.${pat},username.ilike.${pat}`)
-      .neq("id", userId)
-      .in("account_status", ["active"])
-      .order("name", { ascending: true })
-      .range(offset, offset + fetchLimit - 1);
-
-    if (isBuddy) query = query.not("buddy_verified_at", "is", null); if (scopeIds !== null) query = query.in("id", [...scopeIds]); // G116/G98: narrowed at the query, so every gate below still runs on what is left
-
-    const { data, error } = await query;
+    const columns = "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly";
+    // Both ordinary and folded names are ranked in the database before the page boundary.
+    const { data, error } = await peopleNameCandidates(sc, q, userId, columns, ranked => {
+      let query = ranked.neq("id", userId).in("account_status", ["active"]);
+      if (isBuddy) query = query.not("buddy_verified_at", "is", null);
+      if (scopeIds !== null) query = query.in("id", [...scopeIds]);
+      return query.range(offset, offset + fetchLimit - 1);
+    });
     // supabase-js RESOLVES on a read failure, so `error` here is an outage and
     // `return []` makes it byte-identical to a query that matched nothing —
     // `11` §9's masquerade, through the back door of a destructure. `!data`
@@ -590,13 +585,13 @@ async function searchTravelers(
     // if the query matched only the (hidden) name, drop the row so searching
     // someone's name cannot reveal it belongs to them.
     const allowedNames = await nameVisibilitySet(sc, visible.map((p: any) => p.id as string));
-    const qLower = q.toLowerCase();
+    const qLower = foldPeopleName(q);
     const nameSafe = visible.filter((p: any) => {
       if (p.id === userId) return true;                 // viewer never redacted
       if (allowedNames.has(p.id as string)) return true;
       const h = ((p.handle as string | null) ?? "").toLowerCase();
       const un = ((p.username as string | null) ?? "").toLowerCase();
-      return h.includes(qLower) || un.includes(qLower);
+      return foldPeopleName(h).includes(qLower) || foldPeopleName(un).includes(qLower);
     });
     if (nameSafe.length === 0) return [];
 
@@ -652,7 +647,7 @@ async function searchTravelers(
       const isFollowing = followingSet.has(p.id as string);
       const isPrivate = ident ? ident.lockedPreview : true;
       return {
-        id: p.id,
+        id: p.id, ...peopleMatchEvidence(q, p.match_rank),
         type,
         title: presented ?? (p.handle as string) ?? "",
         subtitle: p.handle ? `@${p.handle as string}` : null,
@@ -2345,10 +2340,10 @@ async function dispatchOne(
   //   so that exact-handle/exact-title matches aren't excluded by DB ordering before
   //   ranking runs.  rankCombined then applies match-tier (primary) + city boost
   //   (tiebreak) in one pass, and we slice to the caller's requested page.
-  // Trip fit can promote a later event ahead of the cursor. Rank a stable pool on every page.
-  // For types without location context, rankByMatchTier is sufficient.
+  // Trip fit and same-city people can move earlier rows. Use the same candidate pool on every page.
   const maxPool = 100;
-  const pool = type === "events" && ctx?.tripId ? maxPool : Math.min(offset + fetchLimit * 3, maxPool);
+  const fixedPool = (type === "events" && ctx?.tripId) || ((type === "travelers" || type === "buddies") && ctx?.userCity);
+  const pool = fixedPool ? maxPool : Math.min(offset + fetchLimit * 3, maxPool);
   switch (type) {
     case "travelers": {
       const raw = await searchTravelers(sc, q, userId, blockedSet, ageRestrictedSet, 0, pool, false, ctx);

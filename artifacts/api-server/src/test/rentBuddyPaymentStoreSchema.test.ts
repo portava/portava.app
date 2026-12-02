@@ -26,6 +26,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const migration = readFileSync(join(here, "../migrations/3931_rent_buddy_payments.sql"), "utf8");
 const baseline = readFileSync(join(here, "../../baseline/20260819_baseline_structure.sql"), "utf8");
+const m4030 = readFileSync(join(here, "../migrations/4030_rent_buddy_recipient_capability_proof.sql"), "utf8");
 const m2212 = readFileSync(join(here, "../migrations/2212_rent_buddy_country_snapshot.sql"), "utf8");
 
 /** Column names of `CREATE TABLE [IF NOT EXISTS] public.<table> ( … );` in `sql`. */
@@ -39,6 +40,9 @@ function columnsOf(sql: string, table: string): Set<string> {
     if (!t || t.startsWith("--") || /^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b/i.test(t)) continue;
     const name = /^([a-z_][a-z0-9_]*)\s/.exec(t)?.[1];
     if (name) cols.add(name);
+  }
+  if (sql === migration && table === T_RECIPIENTS) {
+    for (const added of m4030.matchAll(/ADD COLUMN IF NOT EXISTS (\w+) boolean/g)) cols.add(added[1]!);
   }
   return cols;
 }
@@ -60,7 +64,7 @@ describe("every column the store names exists", () => {
     [T_REFUNDS, REFUND_COLUMNS, refundRow],
     [T_PAYOUTS, PAYOUT_COLUMNS, payoutRow],
   ] as const) {
-    it(`${table}: every selected column, and every column a write produces, is in 3931`, () => {
+    it(`${table}: every selected column, and every column a write produces, is in the migrated schema`, () => {
       const cols = columnsOf(migration, table);
       for (const c of list(select)) assert.ok(cols.has(c), `${table}.${c} (select)`);
       if (row) {
@@ -142,7 +146,7 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
-  it("every column a 3931 write or read names, as the extractor sees it, is a 3931 column", () => {
+  it("every payment column the extractor finds exists in its migrated table", () => {
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
       const cols = columnsOf(migration, s.table);

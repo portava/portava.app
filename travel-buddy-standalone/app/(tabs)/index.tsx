@@ -315,7 +315,7 @@ function Pulse() {
   // Use snapshot only while the initial load is in-flight. Once any response
   // arrives (even empty) live data always wins — no stale items left on screen.
   const realItems = useMemo<PulseFeedItem[]>(
-    () => pulseLoadedOnce ? pulseFeed.items : (pulseSnapshot ?? pulseFeed.items),
+    () => pulseLoadedOnce ? pulseFeed.items : (pulseSnapshot?.map(row => ({ ...row, spanTags: withoutCachedUserTags(row.spanTags) })) ?? pulseFeed.items),
     [pulseFeed.items, pulseSnapshot, pulseLoadedOnce],
   );
 
@@ -323,10 +323,12 @@ function Pulse() {
   // Save even on empty arrays so a genuinely-empty feed clears the old snapshot.
   useEffect(() => {
     if (!pulseFeed.loading && !pulseFeed.error) {
-      savePulseSnapshot(pulseFeed.items);
+      savePulseSnapshot(pulseFeed.items.map(row => ({ ...row, spanTags: withoutCachedUserTags(row.spanTags) })));
     }
   }, [pulseFeed.items, pulseFeed.loading, pulseFeed.error, savePulseSnapshot]);
 
+  useTagContentRefresh(feedMode === 'following' ? (followingFeed.data ?? []).map(row => row.tags) : realItems.map(row => row.spanTags),
+    feedMode === 'following' ? followingFeed.reload : pulseFeed.reload);
   const forYouFeed = useMemo<PulseFeedItem[]>(() => {
     // QA round 2, bug 9: was `realItems.filter(() => false)` for every filter
     // other than All/Posts — i.e. the Food filter could only ever return nothing.
@@ -780,3 +782,6 @@ export default function PulseScreen() {
     </ScreenErrorBoundary>
   );
 }
+
+import { useTagContentRefresh } from '../../src/hooks/useTagContentRefresh';
+import { withoutCachedUserTags } from '../../src/services/tagDisplayPrivacy';

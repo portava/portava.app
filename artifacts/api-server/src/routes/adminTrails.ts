@@ -43,6 +43,7 @@ const CONFLICTS: ReadonlySet<string> = new Set([
 
 function send(res: any, r: TrailAdminOutcome): void {
   if (r.ok) { res.status(r.replayed ? 200 : 201).json({ ...r.value, replayed: r.replayed }); return; }
+  if (r.reason === "forbidden") { res.status(403).json({ error: "forbidden" }); return; }
   if (r.reason === "unavailable") return sendError(res, "degraded_unavailable", "Trail moderation is currently unavailable on this deployment.");
   if (r.reason === "degraded") return sendError(res, "degraded_unavailable", "Trail moderation could not be completed; nothing was changed. Retry with the same idempotency key.");
   if (r.reason === "unknown_trail" || r.reason === "unknown_target" || r.reason === "unknown_content") return sendError(res, "not_found", r.reason);
@@ -122,7 +123,8 @@ router.get("/admin/discovery/trails/:id/audit", asyncHandler(async (req, res) =>
   if (!ctx) return;
   const id = IdParam.safeParse(req.params.id);
   if (!id.success) return sendError(res, "invalid_payload", "id must be a uuid");
-  const r = await readTrailAdminAudit(ctx.sc, id.data);
+  res.set("Cache-Control", "private, no-store");
+  const r = await readTrailAdminAudit(ctx.sc, ctx.userId, id.data);
   if (!r.ok) return send(res, r);
   res.json(r.value);
 }));
@@ -132,7 +134,8 @@ router.get("/admin/discovery/trend-integrity/trails/:id", asyncHandler(async (re
   if (!ctx) return;
   const id = IdParam.safeParse(req.params.id);
   if (!id.success) return sendError(res, "invalid_payload", "id must be a uuid");
-  const r = await trailTrendEvidence(ctx.sc, id.data);
+  res.set("Cache-Control", "private, no-store");
+  const r = await trailTrendEvidence(ctx.sc, ctx.userId, id.data);
   if (!r.ok) return send(res, r);
   res.json(r.value);
 }));

@@ -194,10 +194,10 @@ export async function enrichSpans(
   if (taggedUserIds.length > 0) {
     const { data: profiles } = await sc
       .from('profiles')
-      .select('id, handle')
+      .select('id, handle, tag_permission')
       .in('id', taggedUserIds);
     for (const p of (profiles ?? []) as any[]) {
-      if (p.handle) profileMap[p.id] = p.handle;
+      if (p.handle && ['anyone', 'interacted', 'friends_only', 'approval_required'].includes(p.tag_permission)) profileMap[p.id] = p.handle;
     }
   }
 
@@ -226,14 +226,13 @@ export async function enrichSpans(
   for (const row of (tagRows ?? []) as any[]) {
     const uid    = row.tagged_user_id as string;
     const handle = profileMap[uid];
-    if (!rawTagsMap[row.source_id]) continue;
+    if (!handle || !rawTagsMap[row.source_id]) continue;
     rawTagsMap[row.source_id].push({
       type: 'user',
       id: uid,
-      matchToken: handle ?? '',
+      matchToken: handle,
       tagRowId: row.id as string,
       ...(isExcluded(blockedSet, uid) ? { isBlocked:  true } : {}),
-      ...(!handle              ? { isDeleted:  true } : {}),
     });
   }
 

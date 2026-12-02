@@ -1,0 +1,102 @@
+import React from 'react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
+import { useTagContentRefresh } from '../../hooks/useTagContentRefresh.ts';
+import { RichText } from '../RichText.tsx';
+import { getTagPermission, removeSelfTag, updateTagPermission } from '../../services/tagging.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { expireTagLists, tagMayDisplay, withoutCachedUserTags } from '../../services/tagDisplayPrivacy.ts';
+
+// NOTE: no native Auth client or device credentials are used by this mounted renderer.
+jest.mock('../../lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
+// NOTE: only freshToken is exercised; the HTTP transport stays deterministic.
+jest.mock('../../services/apiToken', () => ({ freshToken: jest.fn(async () => 'local-test') }));
+// NOTE: replace the profile-fetching sheet so the test observes only preview visibility.
+jest.mock('../TagPreviewSheet', () => ({ TagPreviewSheet: ({ visible, label }: { visible: boolean; label: string }) =>
+  visible ? require('react').createElement(require('react-native').Text, {}, 'Preview ' + label) : null }));
+// NOTE: the hook is mounted without a navigator; navigation and focus are simulated independently.
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (cb: () => () => void) => require('react').useEffect(cb, [cb]),
+}));
+
+const alice = { type: 'user' as const, id: 'alice-id', tagRowId: 'row-one', matchToken: 'alice', startChar: 0, endChar: 6 };
+const bob = { type: 'user' as const, id: 'bob-id', tagRowId: 'row-two', matchToken: 'bob', startChar: 7, endChar: 11 };
+const content = '@alice @bob';
+let entry = [alice, bob];
+const reply = (body: object, status = 200) => ({ ok: status === 200, status, json: async () => body }) as Response;
+const transport = jest.fn();
+const originalFetch = global.fetch;
+
+function links() {
+  return screen.queryAllByRole('link').map(node => node.props.children);
+}
+
+beforeEach(() => { entry = [{ ...alice }, { ...bob }]; transport.mockReset(); global.fetch = transport; setDiscoveryViewerFromSession('alice-id'); });
+afterEach(() => { setDiscoveryViewerFromSession(null); global.fetch = originalFetch; });
+
+it('hides a mounted link and its open preview as soon as Nobody is selected, including newly mounted copies of the same payload', async () => {
+  transport.mockResolvedValueOnce(reply({ tagPermission: 'anyone' }));
+  await getTagPermission();
+  const rendered = await render(<RichText content={content} tags={entry} />);
+  expect(links()).toEqual(['@alice', '@bob']);
+  await fireEvent(screen.getByText('@alice'), 'longPress');
+  expect(screen.getByText('Preview @alice')).toBeTruthy();
+  let finish!: (response: Response) => void;
+  transport.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+  let write!: ReturnType<typeof updateTagPermission>;
+  await act(() => { write = updateTagPermission('nobody'); });
+  expect(links()).toEqual(['@bob']);
+  expect(screen.queryByText('Preview @alice')).toBeNull();
+  await act(async () => { finish(reply({ tagPermission: 'nobody' })); await write; });
+  await rendered.rerender(<RichText key="back" content={content} tags={entry} />);
+  expect(links()).toEqual(['@bob']);
+});
+
+it('keeps the newer write when a prior read returns late, preserves permanent removals, and fences account changes', async () => {
+  transport.mockResolvedValueOnce(reply({ tagPermission: 'anyone' }));
+  await getTagPermission();
+  await render(<RichText content={content} tags={entry} />);
+  let finish!: (response: Response) => void;
+  transport.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+  const older = getTagPermission();
+  await waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+  transport.mockResolvedValueOnce(reply({ tagPermission: 'nobody' }));
+  await act(async () => { await updateTagPermission('nobody'); finish(reply({ tagPermission: 'anyone' })); await older; });
+  expect(links()).toEqual(['@bob']);
+  transport.mockResolvedValueOnce(reply({ ok: true })).mockResolvedValueOnce(reply({ tagPermission: 'anyone' }));
+  await act(async () => { await removeSelfTag('row-one'); await updateTagPermission('anyone'); });
+  expect(links()).toEqual(['@bob']);
+  await act(() => { setDiscoveryViewerFromSession('bob-id'); });
+  expect(links()).toEqual([]);
+});
+
+it('withholds stale chips during a content refresh; the new response can restore only the remaining approved mention', async () => {
+  setDiscoveryViewerFromSession('viewer');
+  const stale = entry.map(chip => ({ ...chip }));
+  const rendered = await render(<RichText content={content} tags={stale} />);
+  expect(links()).toEqual(['@alice', '@bob']);
+  await act(() => { expireTagLists([stale]); });
+  expect(links()).toEqual([]);
+  await rendered.rerender(<RichText content={content} tags={[{ ...bob }]} />);
+  expect(links()).toEqual(['@bob']);
+  expect(withoutCachedUserTags(stale)).toEqual([]);
+});
+
+it('retires existing chips on background and uses the original content reader once when returning', async () => {
+  const listeners: Array<(state: AppStateStatus) => void> = [];
+  const events = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_name, listener) => {
+    listeners.push(listener as (state: AppStateStatus) => void); return { remove() {} };
+  }) as typeof AppState.addEventListener);
+  const reload = jest.fn();
+  try {
+    const { unmount } = await renderHook(() => useTagContentRefresh([entry], reload));
+    expect(tagMayDisplay(entry[1])).toBe(true);
+    await act(() => { for (const listener of listeners) listener('background'); });
+    expect(tagMayDisplay(entry[1])).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    await act(() => { for (const listener of listeners) listener('active'); });
+    expect(reload).toHaveBeenCalledTimes(1);
+    await unmount();
+  } finally { events.mockRestore(); }
+});

@@ -99,10 +99,10 @@ async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment
   if (!party.value) return notReady;
   const r = await deps.store.getRecipient(party.value);
   if (!r.ok) return READ_FAILED();
-  if (!r.value || r.value.provider !== deps.provider.id) return notReady;
+  if (!r.value || r.value.provider !== deps.provider.id || storedRecipientRefusal(r.value)) return notReady;
   const v = await deps.provider.validateRecipient(r.value.recipientRef);
   if (v.status === "failed" || v.status === "unavailable") return v.status === "unavailable" && v.retriable ? UNAVAILABLE() : notReady;
-  if (v.status !== "ok" || !v.value.chargesEnabled || !v.value.payoutsEnabled) return notReady;
+  if (v.status !== "ok" || v.value.livemode || v.value.recipientRef !== r.value.recipientRef || recipientRefusal(v.value)) return notReady;
   return { ...r.value, country: v.value.country, settlementCurrency: v.value.settlementCurrency };
 }
 
@@ -443,3 +443,5 @@ async function settleOwedCancels(deps: PaymentSliceDeps, payments: readonly Book
 function NOT_IN_APP(): SliceOutcome {
   return refusal(409, "payment_not_in_app", "This booking was agreed with part of the price paid directly to your Buddy, so it can't be paid in the app. No charge was made. Please contact support.");
 }
+
+import { recipientRefusal, storedRecipientRefusal } from "./recipientProof.js";

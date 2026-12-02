@@ -5,13 +5,14 @@
  *
  * Enforcement (all checked at write time before any insert):
  *  - tag_permission: nobody → skip; friends_only → mutual-follow check;
- *    interacted → any prior interaction check; anyone → always allowed
+ *    interacted → recipient follows author or exchanged direct messages; anyone → no relationship required
  *  - Block-list: if tagger blocks or is blocked by tagged user → skip
  *  - Per-item cap: max MAX_MENTIONS unique @mentions per content item
  *  - Per-hour cap: max MAX_TAGS_PER_HOUR author @tags in rolling 1-hour window
  *
  * Returns the list of user IDs successfully tagged (for notification callers).
  */
+import { reciprocalTagPeers, tagCreationStatus, tagPrivacyByRecipient } from './tagRelationships.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Logger } from 'pino';
 import { normalizedFriendshipPair } from '../../lib/friendDecisions.js';
@@ -223,6 +224,7 @@ async function processMentions(
   // (prevents notifying users who cannot see the message)
   let allowedUserIds: Set<string> | null = null;
   if (sourceType === 'message') {
+    allowedUserIds = new Set();
     try {
       const { data: msgRow } = await db
         .from('messages')
@@ -285,8 +287,7 @@ async function processMentions(
 
   // Prefetch follows for interacted/friends_only checks
   const profileIds = (profiles as any[]).map((p: any) => p.id);
-  let mutualFollowSet = new Set<string>();    // IDs that mutually follow author
-  let followsAuthorSet = new Set<string>();   // IDs that follow author
+  const followsAuthorSet = new Set<string>();   // IDs that follow author
   let authorFollowsSet = new Set<string>();   // IDs that the author follows
 
   if (profileIds.length > 0) {
@@ -306,12 +307,12 @@ async function processMentions(
       .in('follower_id', profileIds);
     for (const r of (followsAuthor ?? []) as any[]) followsAuthorSet.add(r.follower_id);
 
-    // Mutual = both sides
-    for (const id of authorFollowsSet) {
-      if (followsAuthorSet.has(id)) mutualFollowSet.add(id);
-    }
+
   }
 
+  const privacy = await tagPrivacyByRecipient(db, profiles as any[]);
+  if (!privacy) return [];
+  const directPeers = await reciprocalTagPeers(db, authorId, profiles as any[], followsAuthorSet, privacy);
   const taggedIds: string[] = [];
   const remainingSlots = MAX_TAGS_PER_HOUR - (hourCount ?? 0);
 
@@ -321,38 +322,8 @@ async function processMentions(
     // For messages: only tag users who are thread members (content-visibility guard)
     if (allowedUserIds !== null && !allowedUserIds.has(profile.id)) continue;
 
-    const perm: string = profile.tag_permission ?? 'anyone';
-    if (perm === 'nobody') continue;
-
-    if (perm === 'friends_only' && !mutualFollowSet.has(profile.id)) continue;
-
-    if (perm === 'interacted') {
-      // Accept if either follow direction exists (mutual, author→target, target→author)
-      const hasInteracted =
-        mutualFollowSet.has(profile.id) ||
-        followsAuthorSet.has(profile.id) ||
-        authorFollowsSet.has(profile.id);
-      if (!hasInteracted) {
-        // Also check if there's a message thread (quick heuristic)
-        const { data: threadCheck } = await db
-          .from('message_thread_members')
-          .select('thread_id')
-          .eq('user_id', authorId)
-          .limit(1);
-        const authorThreadIds = (threadCheck ?? []).map((r: any) => r.thread_id);
-        if (authorThreadIds.length > 0) {
-          const { data: sharedThread } = await db
-            .from('message_thread_members')
-            .select('thread_id')
-            .eq('user_id', profile.id)
-            .in('thread_id', authorThreadIds)
-            .maybeSingle();
-          if (!sharedThread) continue;
-        } else {
-          continue;
-        }
-      }
-    }
+    const status = tagCreationStatus(profile.tag_permission, privacy.get(profile.id), authorFollowsSet.has(profile.id), followsAuthorSet.has(profile.id), directPeers.has(profile.id));
+    if (!status) continue;
 
     // Dedup guard: if this (source, tagged_user) pair already exists,
     // skip — callers should not dispatch a second notification for re-processing.
@@ -386,7 +357,6 @@ async function processMentions(
     // route's behaviour is the correct one: 0064 exists specifically to support
     // approval_required, and interactionPermissions implements it — silently
     // approving here defeated a privacy setting the rest of the system honours.
-    const status = perm === 'approval_required' ? 'pending' : 'approved';
 
     const { error: insErr } = await db
       .from('tags')

@@ -29,10 +29,11 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
     Promise.resolve({ data: null, error: { message: "simulated DB error" } }).then(onF, onR);
 
   return {
-    from: (table: string) => {
+    rpc(fn: string, args: { p_query: string }): any { return fixturePeopleRpc(this.from, state.profiles ?? [], state.profile_privacy_settings ?? [])(fn, args); },
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
 
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
@@ -199,3 +200,5 @@ describe("G135 — served in global_search, propose-only", () => {
     }
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

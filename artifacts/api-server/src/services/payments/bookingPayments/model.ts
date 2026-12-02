@@ -85,6 +85,8 @@ export interface RecipientRecord {
   readonly onboarding: RecipientOnboardingState;
   readonly chargesEnabled: boolean;
   readonly payoutsEnabled: boolean;
+  readonly transfersActive: boolean;
+  readonly cardPaymentsActive: boolean;
   readonly requirementsDue: readonly string[];
   readonly providerUpdatedAt: string | null;
 }
@@ -261,6 +263,7 @@ export interface BookingPaymentStore {
   getRecipient(partyId: string): Promise<Read<RecipientRecord | null>>;
   findRecipientByRef(provider: string, recipientRef: string): Promise<Read<RecipientRecord | null>>;
   upsertRecipient(rec: RecipientRecord): Promise<Write>;
+  updateExistingRecipient(rec: RecipientRecord): Promise<Read<RecipientRecord | null>>;
 
   listPaymentsForBooking(bookingId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
   findPaymentByIntent(provider: string, intentRef: string): Promise<Read<BookingPaymentRecord | null>>;

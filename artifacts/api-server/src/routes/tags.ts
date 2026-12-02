@@ -13,6 +13,7 @@ import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet, resolveHandle } from '../lib/publicIdentity.js';
 import { isUuid } from '../lib/followDecisions.js';
+import { reciprocalTagPeers, tagCreationStatus, tagPrivacyByRecipient } from '../services/tagging/tagRelationships.js';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged, isFlagEnabled } from '../lib/featureFlags.js';
 import {
@@ -82,7 +83,7 @@ router.post('/tags', async (req, res) => {
   //   3. Location-type sources require friendship (stricter privacy for location context)
   let perms: Awaited<ReturnType<typeof resolveInteractionPermissions>>;
   try {
-    perms = await resolveInteractionPermissions(sc, user.id, tagged_user_id, (await isFlagEnabled(sc, TAG_PERMISSION_CONSENT_COPY_FLAG)) ? { tagDefinitions: 'consent_copy' } : {}); // census-discovery §81 (§63.7 Q5, APPROVAL REQUIRED)
+    perms = await resolveInteractionPermissions(sc, user.id, tagged_user_id, {});
   } catch (err) {
     req.log.error({ err }, 'permission engine failed for tag create');
     sendError(res, 'db_error', 'Permission check failed', { exposeDetail: true });
@@ -145,6 +146,7 @@ router.post('/tags', async (req, res) => {
     .single();
 
   if (error) {
+    if (error.code === '42501') { sendError(res, 'forbidden', 'This user does not allow tags from you'); return; }
     // Unique constraint violation → already tagged (idempotent)
     if ((error as any).code === '23505') {
       // supabase-js RESOLVES on a DB error, so an unbound `error` here fell
@@ -155,7 +157,7 @@ router.post('/tags', async (req, res) => {
       // is the one answer this branch must never guess at.
       const { data: existing, error: existingErr } = await sc
         .from('tags')
-        .select('id, status')
+        .select('id, status, suppressed')
         .eq('source_type', source_type)
         .eq('source_id', source_id)
         .eq('tagged_user_id', tagged_user_id)
@@ -165,7 +167,8 @@ router.post('/tags', async (req, res) => {
         sendError(res, 'db_error', 'Could not confirm the status of the existing tag');
         return;
       }
-      const existingStatus = (existing as any)?.status ?? 'approved';
+      if (!existing || existing.suppressed || !['pending', 'approved'].includes(existing.status)) { sendError(res, 'conflict', 'This tag is unavailable'); return; }
+      const existingStatus = existing.status;
       res.status(existingStatus === 'pending' ? 202 : 200).json({
         tagId: (existing as any)?.id ?? null,
         alreadyTagged: true,
@@ -191,7 +194,7 @@ router.post('/tags', async (req, res) => {
  * tag_permission enforcement at suggestion time:
  *   nobody        → excluded entirely
  *   friends_only  → only included when caller and profile are mutual follows
- *   interacted    → only included when caller follows OR is followed by the profile
+ *   interacted    → included when the profile follows the caller or both exchanged direct messages
  *   anyone        → always included (after block-list check)
  *
  * Query params:
@@ -327,14 +330,10 @@ router.get('/tags/suggestions', async (req, res) => {
 
   // Apply tag_permission at suggestion time (friends_only and interacted enforced here)
   // Cap at PER_TYPE_CAP users to match per-type cap applied to entity suggestions
+  const privacy = await tagPrivacyByRecipient(sc, profiles);
+  const directPeers = privacy ? await reciprocalTagPeers(sc, user.id, profiles, followsMe, privacy) : new Set<string>();
   const userSuggestions = profiles
-    .filter((p) => {
-      const perm: string = p.tag_permission ?? 'anyone';
-      if (perm === 'nobody') return false;
-      if (perm === 'friends_only') return iFollow.has(p.id) && followsMe.has(p.id);
-      if (perm === 'interacted')  return iFollow.has(p.id) || followsMe.has(p.id);
-      return true;
-    })
+    .filter((p) => privacy && tagCreationStatus(p.tag_permission, privacy.get(p.id), iFollow.has(p.id), followsMe.has(p.id), directPeers.has(p.id)))
     .filter((p) => {
       // Hidden-name-not-searchable: keep only if the subject opted in, or the
       // query matched the handle (handle is always public).
@@ -347,7 +346,7 @@ router.get('/tags/suggestions', async (req, res) => {
       handle: p.handle,
       name: allowedNames.has(p.id) ? (p.name ?? null) : null,
       avatarUrl: p.avatar_url ?? null,
-      tagPermission: p.tag_permission ?? 'anyone',
+      // Eligibility is already enforced above. The recipient's setting stays private.
       relationshipRank: rank(p.id),
     }))
     .sort((a, b) => a.relationshipRank - b.relationshipRank || a.handle.localeCompare(b.handle))
@@ -525,7 +524,7 @@ router.delete('/tags/:id', async (req, res) => {
   const { error } = await sc
     .from('tags')
     .update({ suppressed: true, suppressed_at: new Date().toISOString() })
-    .eq('id', tagId);
+    .eq('id', tagId).eq('tagged_user_id', user.id);
 
   if (error) {
     req.log.error({ err: error }, 'tags/:id self-suppress failed');
@@ -628,6 +627,7 @@ router.post('/tags/:id/approve', async (req, res) => {
     .eq('tagged_user_id', user.id)
     .eq('status', 'pending')
     .select('id');
+  if (error?.code === '42501') { sendError(res, 'forbidden', 'Your current setting keeps this tag hidden'); return; }
   if (error) { req.log.error({ err: error }, 'tag approve failed'); sendError(res, 'db_error', 'Could not approve the tag'); return; }
   if (!Array.isArray(updated) || updated.length !== 1) { sendError(res, 'conflict', 'The tag changed while it was being approved'); return; }
   res.status(200).json({ ok: true, tagId, status: 'approved' });
@@ -684,6 +684,47 @@ router.get('/me/tags/pending', async (req, res) => {
       taggerHandle: handles.get(t.tagger_id) ?? null,
     })),
   });
+});
+
+// Previously approved and pending tags remain available privately to their recipient.
+router.get('/me/tags/hidden', async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const { user, client } = auth;
+  const cursor = req.query.cursor;
+  if (cursor !== undefined && (typeof cursor !== 'string' || !isUuid(cursor))) {
+    sendError(res, 'invalid_payload', 'Invalid cursor');
+    return;
+  }
+  const { data: profile, error: profileError } = await client.from('profiles')
+    .select('tag_permission').eq('id', user.id).maybeSingle();
+  if (profileError || !profile) { sendError(res, 'db_error', 'Could not verify your tag setting'); return; }
+  if (profile.tag_permission !== 'nobody') { sendError(res, 'forbidden', 'Hidden tags are available when Nobody is selected'); return; }
+
+  const pageSize = 30;
+  let query = client.from('tags').select('id, source_type, created_at, tagger_id')
+    .eq('tagged_user_id', user.id).eq('suppressed', false).in('status', ['approved', 'pending'])
+    .order('id', { ascending: true }).limit(pageSize + 1);
+  if (typeof cursor === 'string') query = query.gt('id', cursor);
+  const { data, error } = await query;
+  if (error || !Array.isArray(data)) { sendError(res, 'db_error', 'Could not load your hidden tags'); return; }
+  const page = data.slice(0, pageSize);
+  const ids = [...new Set(page.map(row => row.tagger_id as string))];
+  const handles = new Map<string, string>();
+  if (ids.length) {
+    const blockSet = await readBlockExclusions(client, user.id, { among: ids });
+    const visible = ids.filter(id => !isExcluded(blockSet, id));
+    if (visible.length) {
+      const profiles = await client.from('profiles').select('id, handle').in('id', visible);
+      if (!profiles.error) for (const row of profiles.data ?? []) {
+        if (row.handle) handles.set(row.id, row.handle);
+      }
+    }
+  }
+  const tags = page.map(row => ({
+    id: row.id, sourceType: row.source_type, taggedAt: row.created_at, taggerHandle: handles.get(row.tagger_id) ?? null,
+  }));
+  res.set('Cache-Control', 'private, no-store').json({ tags, nextCursor: data.length > pageSize ? tags[pageSize - 1].id : null });
 });
 
 export default router;

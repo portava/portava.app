@@ -728,11 +728,11 @@ describe('enrichSpans — tag status', () => {
   const post = 'eeee1111-0000-4000-8000-000000000001';
   const alice = 'aaaa1111-0000-4000-8000-000000000011';
 
-  function scFor(status: string) {
+  function scFor(status: string, permission = 'anyone') {
     return makeClient({
       tags: [{ id: 'tagrow-1', source_type: 'post', source_id: post,
                tagged_user_id: alice, suppressed: false, status }],
-      profiles: [{ id: alice, handle: 'alice' }],
+      profiles: [{ id: alice, handle: 'alice', tag_permission: permission }],
       hashtag_usage: [],
       hashtags: [],
       blocks: [],
@@ -744,6 +744,14 @@ describe('enrichSpans — tag status', () => {
     const out = await enrichSpans(scFor('pending'), 'post', [{ id: post, content: 'hey @alice' }]);
     assert.deepEqual(out[post].tags, [],
       'a tag awaiting approval must not be rendered to viewers');
+  });
+
+  it('withholds the identity and row ID of an existing tag after the recipient opts out', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    for (const permission of ['nobody', '', 'unknown']) {
+      const spans = await enrichSpans(scFor('approved', permission), 'post', [{ id: post, content: 'hey @alice' }]);
+      assert.deepEqual(spans[post].tags, []);
+    }
   });
 
   it('still renders an approved tag (guards against over-filtering)', async () => {
@@ -759,6 +767,15 @@ describe('enrichSpans — tag status', () => {
 describe('processTagging — content-visibility failure modes', () => {
   const author = 'bbbb2222-0000-4000-8000-000000000021';
   const alice  = 'aaaa2222-0000-4000-8000-000000000022';
+
+  it('does not tag or notify anyone on a missing message', async () => {
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const store = { profiles: [{ id: alice, handle: 'alice', tag_permission: 'anyone' }], messages: [], tags: [] };
+    const ids = await processTagging({ db: makeClient(store) as any, authorId: author, sourceType: 'message',
+      sourceId: 'ffff3333-0000-4000-8000-000000000099', content: '@alice' });
+    assert.deepEqual(ids, []);
+    assert.deepEqual(store.tags, []);
+  });
 
   it('(8a) suppresses notifications when the post row cannot be found', async () => {
     // No `posts` row for this id at all. Visibility is therefore unknown, and an

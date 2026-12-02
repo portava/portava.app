@@ -30,7 +30,7 @@
  *   For `user` type the sheet expects a *handle* (calls getUserByHandle internally),
  *   so we pass `tag.matchToken` — NOT `tag.id` — as the sheet `id` prop.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Text, StyleSheet, Alert, type TextStyle, type StyleProp } from 'react-native';
 import { router } from 'expo-router';
 import { color } from '../theme/tokens.ts';
@@ -44,6 +44,7 @@ import {
   type RichTextHashtag,
   type Segment,
 } from './richTextSegments.ts';
+import { subscribeTagDisplay, tagDisplayState, tagMayDisplay } from '../services/tagDisplayPrivacy.ts';
 import { errorCopy } from '../lib/errorCopy.ts';
 
 // Re-export public types so consumers can import from 'RichText' as before.
@@ -131,10 +132,16 @@ export function RichText({
   hashtagColor,
   currentUserId,
 }: RichTextProps) {
-  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const display = useSyncExternalStore(subscribeTagDisplay, tagDisplayState, tagDisplayState);
+  const [requestedPreview, setPreview] = useState<PreviewState | null>(null);
+  const visibleTags = tags?.filter(tag => tagMayDisplay(tag, display));
+  const preview = requestedPreview?.kind === 'tag' && !visibleTags?.some(tag =>
+    tag.type === requestedPreview.tag.type && tag.id === requestedPreview.tag.id && tag.tagRowId === requestedPreview.tag.tagRowId
+  ) ? null : requestedPreview;
+  useEffect(() => { if (requestedPreview && !preview) setPreview(null); }, [requestedPreview, preview]);
   const [removedTagRowIds, setRemovedTagRowIds] = useState<Set<string>>(new Set());
 
-  const hasTags     = (tags?.length ?? 0) > 0;
+  const hasTags     = (visibleTags?.length ?? 0) > 0;
   const hasHashtags = (hashtagUsages?.length ?? 0) > 0;
 
   // ── Plain-text fast-path — no saved metadata → no interactivity ──────────
@@ -143,7 +150,7 @@ export function RichText({
   }
 
   // ── Position-based rendering ──────────────────────────────────────────────
-  const segments = buildSegments(content, tags ?? [], hashtagUsages ?? []);
+  const segments = buildSegments(content, visibleTags ?? [], hashtagUsages ?? []);
 
   function renderSegment(seg: Segment, i: number): React.ReactNode {
     if (seg.kind === 'plain') {
@@ -197,8 +204,9 @@ export function RichText({
       return (
         <Text
           key={i}
+          accessibilityRole={canNav ? 'link' : undefined}
           style={[_s.mention, mentionColor ? { color: mentionColor } : null]}
-          onPress={canNav ? () => navigateTag(seg.tag, currentUserId) : undefined}
+          onPress={canNav ? () => { if (tagMayDisplay(seg.tag)) navigateTag(seg.tag, currentUserId); } : undefined}
           onLongPress={handleLongPress}
           suppressHighlighting={canNav}
         >
@@ -229,7 +237,7 @@ export function RichText({
     setPreview(null);
     if (!p) return;
     if (p.kind === 'tag') {
-      if (canNavigateShortPress(p.tag)) navigateTag(p.tag, currentUserId);
+      if (tagMayDisplay(p.tag) && canNavigateShortPress(p.tag)) navigateTag(p.tag, currentUserId);
     } else {
       navigateHashtag(p.hashtag.slug);
     }

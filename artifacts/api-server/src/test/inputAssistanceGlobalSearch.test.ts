@@ -21,6 +21,7 @@
  * Reuses the fake-Supabase harness shape from inputAssistanceGateway.test.ts /
  * discoverySearch.test.ts (pure-logic, dead service-client host).
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -59,16 +60,20 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
     Promise.resolve({ data: null, error: { message: "simulated DB error" } }).then(onF, onR);
 
   return {
+    rpc(fn: string, args: { p_query: string }) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return this.from("profiles", fixturePeopleRows(state.profiles ?? [], state.profile_privacy_settings ?? [], args.p_query));
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === ME_TOK
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => {
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
 
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;

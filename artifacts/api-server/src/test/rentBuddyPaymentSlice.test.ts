@@ -1288,3 +1288,62 @@ describe("M5: sameInstant compares instants and fails closed on an unparsable st
     assert.equal(sameInstant("garbage", "garbage"), false);
   });
 });
+
+import { recheckBookingRecipient } from "../services/payments/bookingPayments/bookingRecipientReadiness.js";
+import { readBuddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
+
+describe("processor confirmation between search and booking", () => {
+  it("a host can be booked while verified, then loses search and booking eligibility without waiting for a webhook", async () => {
+    const w = world();
+    const ref = await onboardBuddy(w);
+    assert.deepEqual(await readBuddyPaymentReadiness(w.store, BUDDY), { state: "ready" });
+    assert.deepEqual(await recheckBookingRecipient(w.store, w.deps.provider, BUDDY), { state: "ready" });
+    w.fake.control.setRecipientOnboarding(ref, "restricted");
+    assert.deepEqual(await readBuddyPaymentReadiness(w.store, BUDDY), { state: "ready" });
+    assert.equal((await recheckBookingRecipient(w.store, w.deps.provider, BUDDY)).state, "not_ready");
+    assert.equal((await readBuddyPaymentReadiness(w.store, BUDDY)).state, "not_ready");
+    assert.equal(w.store.payments.size, 0);
+  });
+  it("a legacy row, an unavailable provider, a different account response or a failed save cannot allow a booking", async () => {
+    const w = world();
+    await onboardBuddy(w);
+    const account = w.store.recipients.get(BUDDY_PARTY)!;
+    const validate = w.deps.provider.validateRecipient;
+    const stub = (method: typeof validate) => ({ id: w.deps.provider.id, validateRecipient: method });
+    for (const field of ["transfersActive", "cardPaymentsActive"] as const) {
+      const legacy = { ...account };
+      Reflect.deleteProperty(legacy, field);
+      w.store.recipients.set(BUDDY_PARTY, legacy);
+      let called = false;
+      assert.equal((await recheckBookingRecipient(w.store, stub(async (ref) => { called = true; return validate(ref); }), BUDDY)).state, "not_ready");
+      assert.equal(called, false);
+    }
+    w.store.recipients.set(BUDDY_PARTY, account);
+    assert.equal((await recheckBookingRecipient(w.store, stub(async () => { throw new Error("offline"); }), BUDDY)).state, "unreadable");
+    const wrong = stub(async (ref) => {
+      const r = await validate(ref);
+      if (r.status !== "ok") throw new Error("expected verified fixture");
+      return { ...r, value: { ...r.value, recipientRef: "different-account" } };
+    });
+    assert.equal((await recheckBookingRecipient(w.store, wrong, BUDDY)).state, "unreadable");
+    w.store.failNext("updateExistingRecipient");
+    assert.equal((await recheckBookingRecipient(w.store, w.deps.provider, BUDDY)).state, "unreadable");
+  });
+});
+
+it("a signed account disconnection revokes payment proof for search, and retries are idempotent", async () => {
+  const w = world();
+  const ref = await onboardBuddy(w);
+  w.fake.control.setRecipientOnboarding(ref, "verified");
+  const [delivery] = w.fake.control.webhooks.deliver();
+  assert.ok(delivery);
+  const event = JSON.parse(delivery.rawBody);
+  const verified = await w.fake.verifyAndParseWebhook(delivery);
+  assert.equal(verified.status, "ok");
+  if (verified.status !== "ok" || verified.value.body.kind !== "recipient") throw new Error("expected account event");
+  event.data = { kind: "recipient_disconnected", recipientRef: ref, observedAt: verified.value.body.recipient.updatedAt };
+  const signed = w.fake.control.webhooks.signRawBody(JSON.stringify(event), "connect");
+  assert.equal((await processPaymentWebhook(w.deps, signed)).body["outcome"], "applied");
+  assert.equal((await processPaymentWebhook(w.deps, signed)).body["outcome"], "duplicate");
+  assert.equal((await readBuddyPaymentReadiness(w.store, BUDDY)).state, "not_ready");
+});

@@ -102,24 +102,12 @@ export function probedDurationSeconds(probe: VideoProbe | null): number | null {
 }
 
 /**
- * Decide the duration to STORE for an upload, given what the server measured
- * and what the client declared.
- *
- * The measured value wins whenever the container states one. The declared value
- * is used ONLY when the container is silent (a live-recorded WebM, a fragmented
- * file with no timing at all), and the result says so — `source: "declared"` —
- * so the caller can log that this row's duration is still the client's word.
+ * Only the uploaded object can establish a duration. A container without
+ * timing information leaves it unknown, including on older mobile clients.
  */
-export function resolveStoredDuration(
-  probe: VideoProbe | null,
-  declaredSeconds: number | null | undefined,
-): { seconds: number | null; source: "measured" | "declared" | "none" } {
-  const measured = probedDurationSeconds(probe);
-  if (measured != null && measured > 0) return { seconds: measured, source: "measured" };
-  if (typeof declaredSeconds === "number" && Number.isFinite(declaredSeconds) && declaredSeconds > 0) {
-    return { seconds: declaredSeconds, source: "declared" };
-  }
-  return { seconds: null, source: "none" };
+export function resolveStoredDuration(probe: VideoProbe | null): { seconds: number | null; source: "measured" | "none" } {
+  const seconds = probedDurationSeconds(probe);
+  return seconds != null && seconds > 0 ? { seconds, source: "measured" } : { seconds: null, source: "none" };
 }
 
 // ── ISO-BMFF ──────────────────────────────────────────────────────────────────

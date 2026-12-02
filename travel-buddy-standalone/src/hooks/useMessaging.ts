@@ -310,7 +310,7 @@ export function useThreadMessages(threadId: string | null) {
   useEffect(() => {
     if (snapshot === null) return;
     if (networkFetchedRef.current) return; // network already painted fresher data
-    setMessages(snapshot);
+    setMessages(snapshot.map(message => ({ ...message, tags: withoutCachedUserTags(message.tags) })));
     setLoading(false);
     if (__DEV__) {
       const elapsed = Date.now() - mountedAtRef.current;
@@ -337,7 +337,7 @@ export function useThreadMessages(threadId: string | null) {
       const toCache = msgs.filter(
         (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
       );
-      saveSnapshot(toCache);
+      saveSnapshot(toCache.map(message => ({ ...message, tags: withoutCachedUserTags(message.tags) })));
     } else {
       setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res)) setAccessLost(true);
     }
@@ -367,7 +367,7 @@ export function useThreadMessages(threadId: string | null) {
       let hasTranslationUpdate = false;
       const confirmedClients = new Set(incoming.map((message) => message.clientId).filter(Boolean));
       const updated = prev.filter((message) => !(message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed') || !confirmedClients.has(message.clientId)).map((m) => {
-        const edited = incomingById.get(m.id); if (edited && (edited.editedAt !== m.editedAt || edited.deleted !== m.deleted)) { hasTranslationUpdate = true; return edited; } // WP-08 TEL-F07: an edit or delete replaces the stale copy
+        const edited = incomingById.get(m.id); if (edited && (edited.editedAt !== m.editedAt || edited.deleted !== m.deleted || JSON.stringify(edited.tags ?? []) !== JSON.stringify(m.tags ?? []))) { hasTranslationUpdate = true; return edited; } // WP-08 TEL-F07: an edit or delete replaces the stale copy
         if (m.translationStatus === 'pending') { const refreshed = incomingById.get(m.id);
           if (refreshed && refreshed.translationStatus !== 'pending') {
             hasTranslationUpdate = true;
@@ -592,7 +592,7 @@ export function useThreadMessages(threadId: string | null) {
       const toCache = msgs.filter(
         (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
       );
-      saveSnapshot(toCache);
+      saveSnapshot(toCache.map(message => ({ ...message, tags: withoutCachedUserTags(message.tags) })));
     } else {
       setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res)) setAccessLost(true);
     }
@@ -726,3 +726,5 @@ export function useLanguageSettings() {
 
   return { data, loading, error, reload, update };
 }
+
+import { withoutCachedUserTags } from '../services/tagDisplayPrivacy.ts';

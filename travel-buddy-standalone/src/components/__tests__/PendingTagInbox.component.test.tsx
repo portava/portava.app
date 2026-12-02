@@ -86,3 +86,30 @@ describe('B — the inbox', () => {
     expect(screen.queryByText('Approve')).toBeNull();
   });
 });
+
+describe('recipient review of existing hidden tags', () => {
+  it('requests pages privately, retains a failed removal and removes only the chosen row after success', async () => {
+    const tagging = jest.requireMock('../../services/tagging.ts');
+    const load = jest.spyOn(tagging, 'fetchHiddenTags');
+    const remove = jest.spyOn(tagging, 'removeSelfTag');
+    load.mockResolvedValueOnce({ ok: true, data: { tags: [{ id: 'one', taggerHandle: 'ana', sourceType: 'post', taggedAt: null }], nextCursor: 'one' } });
+    load.mockResolvedValueOnce({ ok: true, data: { tags: [{ id: 'two', taggerHandle: null, sourceType: 'comment', taggedAt: null }], nextCursor: null } });
+    remove.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+    const { HiddenTagReview } = require('../HiddenTagReview.tsx');
+    try {
+      await render(<HiddenTagReview />);
+      expect(load).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Review hidden tags privately'));
+      await waitFor(() => expect(screen.getByText('@ana · post')).toBeTruthy());
+      await fireEvent.press(screen.getByText('Load more hidden tags'));
+      await waitFor(() => expect(screen.getByText('comment')).toBeTruthy());
+      expect(load).toHaveBeenLastCalledWith('one');
+      await fireEvent.press(screen.getByLabelText('Remove tag on @ana · post'));
+      await waitFor(() => expect(screen.getByText('Could not remove the tag. Try again.')).toBeTruthy());
+      await fireEvent.press(screen.getByLabelText('Remove tag on @ana · post'));
+      await waitFor(() => expect(screen.queryByText('@ana · post')).toBeNull());
+      expect(remove).toHaveBeenLastCalledWith('one');
+      expect(screen.getByText('comment')).toBeTruthy();
+    } finally { load.mockRestore(); remove.mockRestore(); }
+  });
+});

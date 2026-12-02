@@ -330,7 +330,7 @@ export default function MeetupScreen() {
       if (!prev) return prev;
       return {
         ...prev,
-        counts:         res.data!.counts,
+        counts:         res.data!.counts, description: res.data!.description, descriptionTags: res.data!.descriptionTags, descriptionHashtags: res.data!.descriptionHashtags,
         myRsvp:         res.data!.myRsvp ?? prev.myRsvp,
         timeOptions:    res.data!.timeOptions ?? prev.timeOptions,
         goingAttendees: res.data!.goingAttendees ?? prev.goingAttendees,

@@ -442,3 +442,74 @@ describe("SC7 — registered, UNCERTIFIED: no route can reach it", () => {
     assert.equal(live.ok, false);
   });
 });
+
+describe("direct-charge capability proof", () => {
+  it("re-reads the full account on a signed relevant update, even for a late activation or same-second events", async () => {
+    const { provider, sim } = world();
+    const ref = await onboard(provider, sim, "capability-proof");
+    sim.control.verifyAccount(ref);
+    const eventsBeforeRevocation = sim.control.deliveries();
+    for (const capability of ["transfers", "card_payments"] as const) {
+      for (const status of ["pending", "inactive", null]) {
+        sim.control.setCapability(ref, capability, status);
+        const result = await provider.validateRecipient(ref);
+        assert.equal(result.status, "requires_action");
+        if (result.status !== "requires_action") throw new Error("expected restricted account");
+        assert.equal(result.value[capability === "transfers" ? "transfersActive" : "cardPaymentsActive"], false);
+        for (const delivery of [...sim.control.deliveries(), ...eventsBeforeRevocation]) {
+          const event = okValue(await provider.verifyAndParseWebhook(delivery), "verify");
+          assert.equal(event.body.kind, "recipient");
+          if (event.body.kind === "recipient") assert.equal(event.body.recipient.onboarding, "restricted");
+        }
+      }
+      sim.control.setCapability(ref, capability, "active");
+      assert.equal((await provider.validateRecipient(ref)).status, "ok");
+    }
+  });
+  it("does not fetch another account named by a capability, and retries a processor read outage", async () => {
+    const { provider, sim } = world();
+    const ref = await onboard(provider, sim, "event-binding");
+    sim.control.verifyAccount(ref);
+    sim.control.deliveries();
+    sim.control.setCapability(ref, "transfers", "inactive");
+    const [delivery] = sim.control.deliveries();
+    assert.ok(delivery);
+    const event = JSON.parse(delivery.rawBody);
+    const count = sim.requests.length;
+    event.data.object.account = "acct_someone_else";
+    assert.equal(okValue(await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify(event), "connect")), "bound").body.kind, "ignored");
+    assert.equal(sim.requests.length, count);
+    sim.control.failNext(503);
+    assert.equal((await provider.verifyAndParseWebhook(delivery)).status, "unavailable");
+    assert.equal(okValue(await provider.verifyAndParseWebhook(delivery), "retry").body.kind, "recipient");
+  });
+});
+
+import { emptyPaymentEventState, applyPaymentEvent } from "../services/payments/paymentEventFold.js";
+
+it("disconnection closes a connected recipient even when earlier confirmations are replayed; a fresh account read restores eligibility", async () => {
+  const { provider, sim, tick } = world();
+  const ref = await onboard(provider, sim, "disconnect");
+  sim.control.verifyAccount(ref);
+  const [snapshot] = sim.control.deliveries();
+  assert.ok(snapshot);
+  const verified = okValue(await provider.verifyAndParseWebhook(snapshot), "confirmed");
+  const signed = sim.control.sign(JSON.stringify({
+    id: "evt_deauthorized", type: "account.application.deauthorized", created: 1,
+    livemode: false, account: ref, data: { object: { id: "ca_platform", object: "application" } },
+  }), "connect");
+  sim.control.failNext(403);
+  const disconnected = okValue(await provider.verifyAndParseWebhook(signed), "deauthorized");
+  assert.equal(disconnected.body.kind, "recipient_disconnected");
+  for (const events of [[verified, disconnected], [disconnected, verified]]) {
+    let state = emptyPaymentEventState();
+    for (const e of events) state = applyPaymentEvent(state, e).state;
+    assert.equal(state.recipients.has(ref), false);
+    tick();
+    const restored = okValue(await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify({
+      ...JSON.parse(snapshot.rawBody), id: "evt_reconnected",
+    }), "connect")), "reconnected");
+    assert.equal(applyPaymentEvent(state, restored).state.recipients.get(ref)?.transfersActive, true);
+  }
+  assert.equal(okValue(await provider.verifyAndParseWebhook(signed), "late deauthorization").body.kind, "recipient");
+});

@@ -42,7 +42,7 @@ export function withVerifiedLayoverSpecialists<T extends Record<string, Row[]>>(
   t.payment_parties = [...(t.payment_parties ?? []), ...owners.map((id) => ({ id: `party-${id}`, profile_id: id, kind: "user" }))];
   t.rent_buddy_payment_recipients = [...(t.rent_buddy_payment_recipients ?? []), ...owners.map((id) => ({
     party_id: `party-${id}`, provider: "stripe", recipient_ref: "fixture", onboarding: "verified",
-    charges_enabled: true, payouts_enabled: true, livemode: false,
+    charges_enabled: true, payouts_enabled: true, transfers_active: true, card_payments_active: true, provider_updated_at: "2026-01-01T12:00:00Z", livemode: false,
   }))];
   return tables;
 }

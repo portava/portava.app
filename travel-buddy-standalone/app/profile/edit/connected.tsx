@@ -30,6 +30,8 @@ import {
   getTagPermission, updateTagPermission,
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
 } from '../../../src/services/tagging'; import { PendingTagInbox } from '../../../src/components/PendingTagInbox';
+import { HiddenTagReview } from '../../../src/components/HiddenTagReview';
+import { useSession } from '../../../src/context/SessionContext';
 import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 
@@ -73,6 +75,11 @@ async function fetchCachedDriftReport(): Promise<SchemaDriftReport | null> {
 }
 
 export default function ConnectedFeaturesScreen() {
+  const { userId } = useSession();
+  return <ConnectedFeatures key={userId ?? 'signed-out'} signedIn={Boolean(userId)} />;
+}
+
+function ConnectedFeatures({ signedIn }: { signedIn: boolean }) {
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const { preferredLanguage, updateLanguage } = useLanguagePreference();
 
@@ -385,7 +392,8 @@ export default function ConnectedFeaturesScreen() {
             </View>
           ))
         )}
-        {approvalAvailable && (pendingTags.length > 0 || tagPermission === 'approval_required') ? (
+        {signedIn && !tagBusy && tagPermission === 'nobody' ? <HiddenTagReview /> : null}
+        {tagPermission !== 'nobody' && approvalAvailable && (pendingTags.length > 0 || tagPermission === 'approval_required') ? (
           <PendingTagInbox tags={pendingTags} onAnswered={(id) => setPendingTags((cur) => withoutPendingTag(cur, id))} />
         ) : null}
       </SettingsSection>

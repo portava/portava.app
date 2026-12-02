@@ -85,9 +85,12 @@ function makeFakeClient(state: FakeState) {
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    rpc: async () => ({ data: null, error: null }),
-    from: (table: string) => {
-      const sourceRows: any[] = [...(state[table] ?? [])];
+    rpc(fn: string, args: { p_query: string }): any {
+      if (fn === "discovery_people_name_matches") return this.from("profiles", fixturePeopleRows(state.profiles ?? [], state.profile_privacy_settings ?? [], args.p_query));
+      return Promise.resolve({ data: null, error: null });
+    },
+    from: (table: string, candidates?: any[]) => {
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
@@ -1836,8 +1839,8 @@ function setupIndexed(
   const reads = new Map<string, number>();
   _setTestClient({
     ...inner,
-    from: (table: string) => {
-      const b = inner.from(table);
+    from: (table: string, candidates?: any[]) => {
+      const b = inner.from(table, candidates);
       const extra: Array<(r: any) => boolean> = [];
       let cols = "";
       const select0 = b.select;
@@ -2285,3 +2288,5 @@ describe("§36 impersonation (G233) — @mentions and Telegraph recipients, whic
     assert.ok((out[0].confidence ?? 0) > (out[1].confidence ?? 0));
   });
 });
+
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";

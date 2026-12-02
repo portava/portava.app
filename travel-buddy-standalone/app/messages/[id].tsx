@@ -960,7 +960,7 @@ function MessageBubble({
         <>
           <Pressable onLongPress={onLongPress} delayLongPress={300}>
             <TelegraphRecommendationCard
-              rec={recPayload}
+              rec={{ ...recPayload, tagSpans: undefined }}
               onAddToTrip={() => setPickerPayload({
                   id:       recPayload.id ?? recPayload.title,
                   name:     recPayload.title,

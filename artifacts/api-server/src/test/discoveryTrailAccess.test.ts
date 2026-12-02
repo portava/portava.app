@@ -327,9 +327,9 @@ describe("REVOCATION — content removed or hidden after it was attached is no l
     })), []);
   });
 
-  it("a post made PRIVATE is withheld from everyone but its author", async () => {
+  it("a post made private is withheld inside Trails for all viewers", async () => {
     assert.deepEqual(await withPost(post(POST_1, { visibility: "private" })), []);
-    assert.deepEqual(await withPost(post(POST_1, { visibility: "private" }), AUTHOR), ["m-p"]);
+    assert.deepEqual(await withPost(post(POST_1, { visibility: "private" }), AUTHOR), []);
   });
 
   it("a creator whose account is no longer active is not distributed", async () => {

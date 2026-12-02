@@ -20,7 +20,7 @@ import type { SpanHashtag, SpanTag } from "../lib/enrichSpans";
 import { makeConfidence } from "../lib/liveIntelligence.js";
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { allowTelegraphHeader } from "../services/passport/PassportConsumerAccess.js";
-
+import { reciprocalTagPeers, tagCreationStatus, tagPrivacyByRecipient } from "../services/tagging/tagRelationships.js";
 const router = Router();
 
 const recommendSchema = z.object({
@@ -291,15 +291,14 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
               else followsMe.add(row.follower_id);
             }
 
+            const privacy = await tagPrivacyByRecipient(sc, profiles as any[]);
+            const directPeers = privacy ? await reciprocalTagPeers(sc, auth.user.id, profiles as any[], followsMe, privacy) : new Set<string>();
             for (const p of (profiles ?? []) as any[]) {
               if (blockErr)              break;    // block state unknown — admit nobody
               if (!p.handle) continue;
               const uid  = p.id as string;
-              const perm = (p.tag_permission ?? "anyone") as string;
               if (blockedSet.has(uid))   continue; // blocked — exclude
-              if (perm === "nobody")     continue; // user opted out entirely
-              if (perm === "friends_only" && !(iFollow.has(uid) && followsMe.has(uid))) continue;
-              if (perm === "interacted"   && !(iFollow.has(uid) || followsMe.has(uid))) continue;
+              if (!privacy || tagCreationStatus(p.tag_permission, privacy.get(uid), iFollow.has(uid), followsMe.has(uid), directPeers.has(uid)) !== "approved") continue;
               allowedMentionMap[(p.handle as string).toLowerCase()] = { userId: uid, handle: p.handle as string };
             }
           }

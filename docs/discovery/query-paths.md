@@ -260,6 +260,16 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `uq_tcs_pending_label` | `trail_content_suggestions` | 3488 | not a hot path: the one-open-suggestion-per-label arbiter, probed on insert (23505 is a retry) | partial on `state = 'pending'` |
 | index | `idx_tcs_owner_pending` | `trail_content_suggestions` | 3488 | not a hot path: GET /v1/discovery/trail-suggestions/pending, one owner's open rows newest first | partial on `state = 'pending'` |
 | index | `recommendations_created_at` | `recommendations` | 3501 | not a hot path: the hourly serve-log retention purge (`purge_expired_discovery_recommendations`), `WHERE created_at < now() - keep_days ORDER BY created_at LIMIT n` plus the "more remain?" probe, at most 25 statements an hour | census-discovery §120: the owner's 30-day TESTING retention clock; one entry per row (the table's cardinality). Harness, `enable_seqscan=off`: Bitmap Index Scan on it, `Index Cond: (created_at < (now() - '30 days'))` |
+| table | `discovery_daily_trend_counts` | `discovery_daily_trend_counts` | 4027 | not a hot path: daily place and neighborhood refresh | one aggregate per eligible subject and closed UTC day, retained for 30 days |
+| table | `discovery_daily_trend_days` | `discovery_daily_trend_days` | 4027 | not a hot path: daily trend rebuild progress | one row per closed day, including days with no qualifying subject |
+| table | `discovery_admin_audit_holds` | `discovery_admin_audit_holds` | 4027 | not a hot path: hold lookup during audit expiry | at most one documented hold per audit record |
+| index | `trail_member_exposures_retention_day` | `trail_member_exposures` | 4027 | not a hot path: scheduled expiry by display date | bounds the scan to exposures outside the 31-day window |
+| index | `trail_content_suggestions_retention_date` | `trail_content_suggestions` | 4027 | not a hot path: scheduled expiry by decision time | only resolved suggestions enter the 90-day expiry scan |
+| index | `discovery_admin_audit_retention_time` | `discovery_admin_audit_events` | 4027 | not a hot path: audit expiry by action time | finds candidate events older than 12 months before the legal-hold check |
+| table | `discovery_admin_replay_receipts` | `discovery_admin_replay_receipts` | 4032 | not a hot path: moderation retry and conflicting-key lookup | one request digest per normalized audit event, removed with its event |
+| table | `trail_audit_staff_assignments` | `trail_audit_staff_assignments` | 4032 | not a hot path: scoped staff audit authorization | one assignment per staff member and Trail, subject to expiry |
+| index | `idx_daae_trail_audit_window` | `discovery_admin_audit_events` | 4032 | not a hot path: authorized staff audit history | reads recent Trail audit actions without including place-only records |
+| index | `discovery_admin_replay_receipts_audit_id_key` | `discovery_admin_replay_receipts` | 4032 | not a hot path: ties a moderation retry receipt to its original action | one receipt per audit event |
 
 ## 5. What would turn this red
 

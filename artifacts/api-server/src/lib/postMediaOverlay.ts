@@ -61,3 +61,15 @@ export function _resetStampOverlayColCache(): void {
   _hasStampOverlayCol = null;
   _hasFeedVariantCol = null;
 }
+
+/** Older stores can still serve their existing media while the description migration rolls out. */
+let hasDescriptions = false;
+export async function postMediaDescriptionColumns(sc: any): Promise<string> {
+  if (!hasDescriptions) {
+    try {
+      const { error } = await sc.from('post_media').select('caption,alt_text').limit(0);
+      hasDescriptions = !error;
+    } catch { return ''; }
+  }
+  return hasDescriptions ? ', caption, alt_text' : '';
+}

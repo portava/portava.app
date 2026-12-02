@@ -60,10 +60,11 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => {
+    rpc(fn: string, args: { p_query: string }): any { return fixturePeopleRpc(this.from, state.profiles ?? [], state.profile_privacy_settings ?? [])(fn, args); },
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
 
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
@@ -438,3 +439,5 @@ describe("POST /input-assistance/suggest — rate limiting", () => {
     assert.equal(limited.status, 429);
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

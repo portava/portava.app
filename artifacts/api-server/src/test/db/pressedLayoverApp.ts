@@ -157,7 +157,7 @@ export async function seedVerifiedLayoverSpecialist(db: PressedDb, user: Pressed
   await db.exec(
     `UPDATE public.profiles SET verification_level='id_verified', date_of_birth='1990-01-01', phone_verified_at=now() WHERE id='${user.id}';` +
     `INSERT INTO public.identity_verifications(user_id, provider, provider_session_id, provider_mode, status, is_over_18, document_country, verified_at) VALUES ('${user.id}', 'stripe', 'fixture-${user.id}', 'live', 'verified', true, 'US', now());` +
-    `WITH party AS (INSERT INTO public.payment_parties(kind, profile_id) VALUES ('user', '${user.id}') RETURNING id) INSERT INTO public.rent_buddy_payment_recipients(party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, livemode) SELECT id, 'stripe', 'fixture-${user.id}', 'SG', 'SGD', 'verified', true, true, false FROM party;`,
+    `WITH party AS (INSERT INTO public.payment_parties(kind, profile_id) VALUES ('user', '${user.id}') RETURNING id) INSERT INTO public.rent_buddy_payment_recipients(party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, transfers_active, card_payments_active, provider_updated_at, livemode) SELECT id, 'stripe', 'fixture-${user.id}', 'SG', 'SGD', 'verified', true, true, true, true, now(), false FROM party;`,
   );
 }
 

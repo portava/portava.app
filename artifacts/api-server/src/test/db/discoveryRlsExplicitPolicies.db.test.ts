@@ -83,6 +83,7 @@ const kept = (t: string, op: Op, role: Role) => KEPT.find((k) => k.t === t && k.
 const NARROWED: Array<{ t: Table; policy: string; predicate: RegExp }> = [
   { t: "discovery_places", policy: "discovery_places_canonical_moderation", predicate: /submitted_by.*auth\.uid\(\).*OR discovery_place_is_visible\(id, canonical_location_id, osm_id\)/s },
   { t: "trails", policy: "trails_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
+  { t: "content_trails", policy: "content_trails_source_audience", predicate: /trail_member_source_visible\(id\)/ },
   { t: "content_trails", policy: "content_trails_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
   { t: "trail_edges", policy: "trail_edges_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
 ];
@@ -237,7 +238,7 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
     const fnExec = rows<{ a: boolean; u: boolean }>(`SELECT has_function_privilege('anon', 'public.rebuild_place_momentum(timestamptz)', 'EXECUTE') AS a,
                                                             has_function_privilege('authenticated', 'public.rebuild_place_momentum(timestamptz)', 'EXECUTE') AS u`)[0]!;
     if (fnExec.a || fnExec.u) failures.push("rebuild_place_momentum is client-executable");
-    // The three declared narrowings exist as declared: restrictive, SELECT, every role, and they read the review state.
+    // Each declared SELECT restriction must match its role and predicate.
     for (const n of NARROWED) {
       const p = pol.find((x) => x.tbl === n.t && x.polname === n.policy);
       if (!p) { failures.push(`${n.t}: narrowing ${n.policy} missing`); continue; }

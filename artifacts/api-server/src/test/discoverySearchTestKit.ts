@@ -20,6 +20,7 @@
  *   • `throwTables` makes the builder REJECT, which is the other shape a read
  *     can fail in (a network reset), and which every reader must also survive.
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { createServer, type Server } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
@@ -94,8 +95,8 @@ const UNMODELLED = ["csv", "geojson", "explain", "rollback", "returns", "abortSi
 
 /** Build the fake. `state` is read at CALL time, so a test may mutate it between requests. */
 export function makeKitClient(state: KitState, calls: KitCalls) {
-  function builder(table: string) {
-    calls.tables.push(table);
+  function builder(table: string, candidates?: any[]) {
+    calls.tables.push(candidates ? "rpc:discovery_people_name_matches" : table);
     const filters: Array<(r: any) => boolean> = [];
     const named = new Set<string>();
     let rangeFrom = 0;
@@ -118,7 +119,7 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       }
       return null;
     };
-    const rowsNow = () => (state.rows[table] ?? []).filter((r) => filters.every((f) => f(r)));
+    const rowsNow = () => (candidates ?? state.rows[table] ?? []).filter((r) => filters.every((f) => f(r)));
     const project = (rs: any[]) =>
       selectCols === null ? rs : rs.map((r) => ({
         ...Object.fromEntries(selectCols!.filter((c) => c in r).map((c) => [c, r[c]])),
@@ -252,8 +253,13 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           ? { data: { user: { id: VIEWER } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => (table === "feature_flags" ? flagBuilder() : builder(table)),
-    rpc: async () => ({ data: null, error: null }),
+    from: (table: string, candidates?: any[]) => (table === "feature_flags" ? flagBuilder() : builder(table, candidates)),
+    rpc(fn: string, args?: { p_query?: string }): any {
+      if (fn === "discovery_people_name_matches") {
+        return this.from("profiles", fixturePeopleRows(state.rows.profiles ?? [], state.rows.profile_privacy_settings ?? [], args?.p_query ?? ""));
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
   };
 }
 

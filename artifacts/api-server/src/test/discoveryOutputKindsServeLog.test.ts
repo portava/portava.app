@@ -176,3 +176,18 @@ describe("§94 — the output kinds are logged as a serve point (§91.7 item 1)"
       "an emerging discovery is a place: its id, and the kind the serve log infers for every place (gem / place)");
   });
 });
+
+it("DV-62 launch inventory has no sponsored source or recommendation kind", async () => {
+  const { DISCOVERY_CANDIDATE_SOURCES } = await import("../lib/discoveryCandidates/candidateSources.js");
+  assert.deepEqual(Object.keys(DISCOVERY_CANDIDATE_SOURCES).sort(), [
+    "current_trail", "editorial_curated", "emerging_discoveries", "exploration_pool", "followed_creators",
+    "graph_related", "nearby_places", "related_trails", "saved_similar", "social_circle", "trending_local", "trip_destination",
+  ]);
+  const d = db();
+  const sponsored = await get("/v1/discovery/recommendations/sponsored?destination=Miami");
+  assert.equal(sponsored.status, 404);
+  assert.equal(impressions(d).length, 0);
+  const organic = await get(TRAILS);
+  assert.equal(organic.status, 200);
+  assert.ok(organic.body.items.length > 0);
+});

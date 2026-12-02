@@ -478,6 +478,8 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       onboarding: r.onboarding,
       chargesEnabled: r.chargesEnabled,
       payoutsEnabled: r.payoutsEnabled,
+      transfersActive: r.onboarding === "verified",
+      cardPaymentsActive: r.onboarding === "verified",
       requirementsDue: Object.freeze([...r.requirementsDue]),
       requirementsDeadline: r.requirementsDeadline,
       disabledReason: r.disabledReason,

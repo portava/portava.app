@@ -2263,3 +2263,7 @@ No APPROVAL REQUIRED entry is added. Arming the stop (D-W10-O-3) and gate 2 (D-W
 - **Implemented:** active [ruleset 25205817](https://github.com/portava/portava.app/rules/25205817) targets only `refs/heads/main`, requires the CI, live-DB and unwired verdict contexts from GitHub Actions, requires checks against the latest base code, and has no bypass actors.
 - **Verified:** separate reads of the stored ruleset and main's effective rules agree; main reports `protected: true` at unchanged commit `324ed0dd2b61371afc6f20a5a843f89406b57cc8`. The unrelated August ruleset is unchanged. Evidence is in [main protection evidence](../discovery/main-branch-protection-20261015.json).
 - **Consequence:** DV-75 moves W → C in census §129. All unrelated owner decisions and production holds remain in force. No failed push or merge was attempted to test the rule.
+
+## December 2 owner decisions
+
+The owner supplied all 28 decisions. The current record covers policy, launch scope, conditional approvals and the outstanding questions. [December 2 decisions](../ops/discovery-owner-decisions-20261202.md)

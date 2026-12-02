@@ -500,6 +500,19 @@ $reassert$;`,
       "The recurrence-family and lost-command checks of the block are still re-run.",
   },
   {
+    file: "3365_post_media_write_boundary.sql",
+    blockLine: 195,
+    blockSha256: "edcbf152378c615a",
+    kind: "superseded",
+    drops: [{
+      lines: [218, 225],
+      failsWith: `${P} (3365): authenticated can write server-owned post_media column(s):`,
+      supersededBy: "4026_post_media_owner_descriptions.sql",
+    }],
+    why: "4026 grants attachment authors caption and alt_text updates under row security. Its postcondition checks "
+      + "the two allowed updates, the narrowed insert ceiling and the original prohibition on client references.",
+  },
+  {
     file: "3924_post_media_backfill_create_path_uploads.sql",
     blockLine: 179,
     blockSha256: "f676305f022458f3",

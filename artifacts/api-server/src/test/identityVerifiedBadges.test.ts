@@ -8,6 +8,7 @@
  * flag off (the seed), a read error, a test-key approval, a later failed check,
  * a withdrawn level. Each case names the mutation that turns it red.
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -234,10 +235,15 @@ async function travelers(endpoint: string, rows = travelerRows(), failure?: Trav
       return fail ? { message: "unreadable", code: "08006" } : null;
     },
   });
+  const scopedClient = { ...client, rpc(fn: string, args: any) {
+    if (fn !== "discovery_people_name_matches") return client.rpc(fn,args);
+    const ids = fixturePeopleRows(rows.profiles ?? [], rows.profile_privacy_settings ?? [], args.p_query).map(row => row.id);
+    return client.from("profiles").select("*").in("id", ids);
+  } };
   _resetVerifiedBadgeFlagCache();
   _clearAllSeen();
-  _setTestClient(client as any, true);
-  _setTestServiceClient(client as any);
+  _setTestClient(scopedClient as any, true);
+  _setTestServiceClient(scopedClient as any);
   const response = await fetch(`${base}/api${endpoint}`, { headers: { authorization: "Bearer tok-viewer" } });
   return { status: response.status, body: await response.json() as any, badgeReads };
 }

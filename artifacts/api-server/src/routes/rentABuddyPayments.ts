@@ -27,6 +27,7 @@ import { requireIdempotencyKey, requireUser, sendError } from "../lib/http.js";
 import { createHash } from "node:crypto";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
+import { buddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
 import { checkBookingParties } from "../lib/rentBuddyIdentityEligibility.js";
 import { readCurrentIdentityVerification } from "../services/identityVerification/currentVerification.js";
 import { getPaymentProvider } from "../services/payments/providerRegistry.js";
@@ -57,7 +58,7 @@ export function productionPaymentDeps(sc: any): PaymentSliceDeps {
       const r = paymentsReadiness();
       return { operational: r.operational, reason: r.reason };
     },
-    bookingParties: (booking) => checkBookingParties(sc, { travelerId: booking.travelerId, buddyUserId: booking.buddyUserId }),
+    bookingParties: (booking) => checkBookingParties(sc, { travelerId: booking.travelerId, buddyUserId: booking.buddyUserId }, { readPaymentReadiness: buddyPaymentReadiness }),
     personVerified: async (userId) => {
       const v = await readCurrentIdentityVerification(sc, userId);
       if (v.state === "unreadable") return "unreadable";

@@ -47,7 +47,7 @@ export const T_EVENTS = "payment_webhook_events";
 export const BOOKING_COLUMNS =
   "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, booking_date, start_time, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
 export const RECIPIENT_COLUMNS =
-  "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, requirements_due, provider_updated_at";
+  "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, transfers_active, card_payments_active, requirements_due, provider_updated_at";
 export const PAYMENT_COLUMNS =
   "id, booking_id, attempt_no, provider, idempotency_key, intent_ref, recipient_ref, recipient_party_id, charge_model, state, intent_state, currency, amount_minor, " +
   "service_minor, payer_fee_minor, tip_minor, tax_minor, commission_minor, platform_payer_fee_minor, platform_tax_minor, commission_bps, commission_rule_version, " +
@@ -207,6 +207,16 @@ export function paymentRow(p: Partial<BookingPaymentRecord>): Record<string, unk
   return paymentColumnsWritten;
 }
 
+function recipientFields(rec: RecipientRecord) {
+  return {
+    country: rec.country, settlement_currency: rec.settlementCurrency, onboarding: rec.onboarding,
+    charges_enabled: rec.chargesEnabled, payouts_enabled: rec.payoutsEnabled,
+    transfers_active: rec.transfersActive === true, card_payments_active: rec.cardPaymentsActive === true,
+    requirements_due: [...rec.requirementsDue], provider_updated_at: rec.providerUpdatedAt,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 function toRecipient(r: Record<string, unknown>): RecipientRecord {
   return {
     partyId: String(r["party_id"]),
@@ -217,6 +227,8 @@ function toRecipient(r: Record<string, unknown>): RecipientRecord {
     onboarding: r["onboarding"] as RecipientRecord["onboarding"],
     chargesEnabled: r["charges_enabled"] === true,
     payoutsEnabled: r["payouts_enabled"] === true,
+    transfersActive: r["transfers_active"] === true,
+    cardPaymentsActive: r["card_payments_active"] === true,
     requirementsDue: Array.isArray(r["requirements_due"]) ? (r["requirements_due"] as string[]) : [],
     providerUpdatedAt: str(r["provider_updated_at"]),
   };
@@ -399,11 +411,11 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     findRecipientByRef: (provider, ref) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle(), toRecipient),
     upsertRecipient: (rec) =>
       touched(sc.from("rent_buddy_payment_recipients").upsert({
-        party_id: rec.partyId, provider: rec.provider, recipient_ref: rec.recipientRef, country: rec.country,
-        settlement_currency: rec.settlementCurrency, onboarding: rec.onboarding, charges_enabled: rec.chargesEnabled,
-        payouts_enabled: rec.payoutsEnabled, requirements_due: [...rec.requirementsDue], provider_updated_at: rec.providerUpdatedAt,
-        updated_at: new Date().toISOString(),
+        party_id: rec.partyId, provider: rec.provider, recipient_ref: rec.recipientRef, ...recipientFields(rec),
       }, { onConflict: "party_id" }).select("party_id")),
+    updateExistingRecipient: (rec) => one(sc.from("rent_buddy_payment_recipients").update(recipientFields(rec))
+      .eq("party_id", rec.partyId).eq("provider", rec.provider).eq("recipient_ref", rec.recipientRef)
+      .select(RECIPIENT_COLUMNS).maybeSingle(), toRecipient),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
     findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),

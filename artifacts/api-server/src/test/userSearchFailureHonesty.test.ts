@@ -28,6 +28,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/userSearchFailureHonesty.test.ts
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -83,18 +84,22 @@ function healthyState(): State {
 
 function makeClient(state: State, fail: Failures = {}) {
   return {
+    rpc(fn: string, args: { p_query: string }) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return this.from("profiles", fixturePeopleRows(state.profiles ?? [], state.profile_privacy_settings ?? [], args.p_query));
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === TOK
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from(table: string) {
+    from(table: string, candidates?: any[]) {
       const filters: Array<(r: any) => boolean> = [];
       let firstEq: string | null = null;
-      const key = () => (table === "profile_privacy_settings" && firstEq ? `${table}:${firstEq}` : table);
+      const key = () => candidates ? "ranked-people" : (table === "profile_privacy_settings" && firstEq ? `${table}:${firstEq}` : table);
       const source = (): any[] => {
-        if (table === "profiles") return state.profiles.map((p) => ({ account_status: "active", ...p }));
+        if (table === "profiles") return (candidates ?? state.profiles).map((p) => ({ account_status: "active", ...p }));
         return ((state as any)[table] as any[] | undefined) ?? [];
       };
       const settle = (single: boolean) => {
@@ -211,6 +216,13 @@ describe("GET /users/search — healthy answers are unchanged", () => {
 });
 
 describe("GET /users/search — a failed read is said, not answered as empty", () => {
+  it("reports a missing ranking function or an interrupted request without searching unranked profiles", async () => {
+    for (const mode of ["error","thrown"] as const) {
+      use(healthyState(), { [mode]: new Set(["ranked-people"]) });
+      assertFailedRead(await search("alice"), "ranked people dependency " + mode);
+    }
+  });
+
   it("F1. the block-state read errors → db_error, not {users: []}", async () => {
     use(healthyState(), { error: new Set(["blocks"]) });
     assertFailedRead(await search("a"), "blocks error");

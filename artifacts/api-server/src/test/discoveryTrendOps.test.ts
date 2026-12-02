@@ -454,3 +454,23 @@ describe("DV-80 monitor input integrity", () => {
     assert.equal(readStaleContent(ok({ exposures: 4, stale_exposures: 2, served_items: 3, stale_items: 1 })).state, "measured");
   });
 });
+
+describe("daily history and Trail record retention", () => {
+  it("keeps each job off until its independent control is readable and enabled", async () => {
+    const { runDiscoveryHistoryRetentionTick } = await import("../lib/discoveryHistoryRetention.js");
+    for (const [daily, trail] of [[false,false],[true,false],[false,true],[true,true]] as const) {
+      const db = schedDb({
+        discovery_daily_trend_history_enabled: {enabled: daily},
+        discovery_trail_record_retention_enabled: {enabled: trail},
+      });
+      await runDiscoveryHistoryRetentionTick(db as any);
+      assert.deepEqual(db.calls.filter(name => name.startsWith("rpc:")).map(name => name.split(":")[1]), [
+        ...(daily ? ["refresh_discovery_daily_trend_history"] : []),
+        ...(trail ? ["prune_discovery_trail_records"] : []),
+      ]);
+    }
+    const unreadable = schedDb({ discovery_daily_trend_history_enabled: "error", discovery_trail_record_retention_enabled: "error" });
+    await runDiscoveryHistoryRetentionTick(unreadable as any);
+    assert.deepEqual(unreadable.calls.filter(name => name.startsWith("rpc:")), []);
+  });
+});

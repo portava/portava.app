@@ -11,34 +11,26 @@
  * the provider's onboarding webhooks keep current):
  *
  *   ready        a recipient row exists for the buddy's payment party, with
- *                onboarding = 'verified' AND charges_enabled = true
- *   not_ready    anything else: no payment party, no recipient row, onboarding
- *                still in progress, restricted or rejected, or charges disabled
- *   unreadable   either read failed (including "the table is not applied"):
- *                the check did not run, so the action is refused with a 503
- *                and nothing is said about the buddy
+ *                verified onboarding, charges and payouts enabled, and active
+ *                transfer and card-payment capabilities for our direct charge.
+ *   not_ready    a required observation is absent, pending, or restricted
+ *   unreadable   the payment state could not be checked
  *
- * The provider is NOT called here. A booking-creation or publish request reads
- * the stored row, as the identity gate reads stored verification rows. Checkout
- * asks the provider again (checkout.ts readyRecipient), because that is where
- * money moves.
- *
- * Until 3821 and 3931 are applied, every read is `unreadable`, so every booking
- * creation and every publish answers 503. That is the fail-closed reading of
- * "no unverified bookings", and bookings are already closed on this tree by
- * lib/rentBuddyKycGate.ts while identity verification is not operational.
+ * Search and publishing use the stored evidence. Booking independently reads
+ * the processor before creating a booking. Checkout checks again before payment.
  */
-import type { BookingPaymentStore, Read, RecipientRecord } from "./model.js";
+import type { BookingPaymentStore, Read } from "./model.js";
+import { storedRecipientRefusal, type StoredRecipientProof } from "./recipientProof.js";
 import { supabaseBookingPaymentStore } from "./supabaseStore.js";
 
 export type BuddyPaymentReadiness =
   | { readonly state: "ready" }
-  | { readonly state: "not_ready"; readonly why: "no_party" | "no_recipient" | "onboarding_incomplete" | "charges_disabled" }
+  | { readonly state: "not_ready"; readonly why: "no_party" | "no_recipient" | NonNullable<ReturnType<typeof storedRecipientRefusal>> }
   | { readonly state: "unreadable" };
 
 /** Decide from the two stored reads. Never throws. */
 export async function readBuddyPaymentReadiness(
-  store: Pick<BookingPaymentStore, "partyForProfile"> & { getRecipient(partyId: string): Promise<Read<Pick<RecipientRecord, "onboarding" | "chargesEnabled"> | null>> },
+  store: Pick<BookingPaymentStore, "partyForProfile"> & { getRecipient(partyId: string): Promise<Read<StoredRecipientProof | null>> },
   buddyUserId: string,
 ): Promise<BuddyPaymentReadiness> {
   try {
@@ -48,9 +40,8 @@ export async function readBuddyPaymentReadiness(
     const r = await store.getRecipient(party.value);
     if (!r.ok) return { state: "unreadable" };
     if (!r.value) return { state: "not_ready", why: "no_recipient" };
-    if (r.value.onboarding !== "verified") return { state: "not_ready", why: "onboarding_incomplete" };
-    if (r.value.chargesEnabled !== true) return { state: "not_ready", why: "charges_disabled" };
-    return { state: "ready" };
+    const why = storedRecipientRefusal(r.value);
+    return why ? { state: "not_ready", why } : { state: "ready" };
   } catch {
     return { state: "unreadable" };
   }

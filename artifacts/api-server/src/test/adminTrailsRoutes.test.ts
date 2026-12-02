@@ -54,6 +54,8 @@ function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> 
   }, {
     readFailure,
     rpc: {
+      trail_admin_audit_assigned: () => ({ data: outcomes.trail_admin_audit_assigned?.allowed ?? true, error: null }),
+      read_trail_admin_audit: answer("read_trail_admin_audit"),
       trail_admin_move_lifecycle: answer("trail_admin_move_lifecycle"),
       trail_admin_merge: answer("trail_admin_merge"),
       trail_admin_review_edge: answer("trail_admin_review_edge"),
@@ -146,6 +148,7 @@ describe("DV-74 — each action reaches its one audited function", () => {
     assert.ok(typeof r.body.momentum === "number" && r.body.momentum > 0, "the number itself, for an admin only");
     assert.equal(r.body.reviews.length, 1);
     assert.equal(r.body.reviews[0].verdict, "suppressed");
+    assert.equal(r.body.reviews[0].evidence, undefined);
   });
 });
 
@@ -205,5 +208,25 @@ describe("Trail moderation review history", () => {
       assert.equal(unavailable.status, 503, code);
       assert.equal(unavailable.body.reviews, undefined);
     }
+  });
+});
+
+describe("Trail audit staff assignments", () => {
+  it("uses the authenticated staff identity, refuses unassigned reads and never falls back to a table read", async () => {
+    const db = world({ read_trail_admin_audit: { outcome: "forbidden" }, trail_admin_audit_assigned: { allowed: false } });
+    _setTestClient(db as any, true);
+    assert.equal((await call("GET", `/admin/discovery/trails/${T}/audit?staffId=${USER}`, ADMIN)).status, 403);
+    assert.deepEqual(rpcCalls(db)[0]!.rows, { p_staff: ADMIN, p_trail: T });
+    assert.equal((await call("GET", `/admin/discovery/trend-integrity/trails/${T}`, ADMIN)).status, 403);
+  });
+  it("returns only the six policy fields for a granted Trail, including both endpoints of a reviewed edge", async () => {
+    const event = { actor_user_id: ADMIN, action: "trail_edge_review", subject_kind: "trail_edge", subject_id: T, related_id: T2,
+      created_at: "2026-01-01T00:00:00Z", reason: "Reviewed", outcome: "accepted" };
+    _setTestClient(world({ read_trail_admin_audit: { outcome: "read", events: [{ ...event, detail: { evidence: "private" }, idempotency_key: "private-key" }] } }) as any, true);
+    const result = await call("GET", `/admin/discovery/trails/${T}/audit`, ADMIN);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { subjectId: T, events: [event] });
+    _setTestClient(world({ read_trail_admin_audit: {} }) as any, true);
+    assert.equal((await call("GET", `/admin/discovery/trails/${T}/audit`, ADMIN)).status, 503);
   });
 });

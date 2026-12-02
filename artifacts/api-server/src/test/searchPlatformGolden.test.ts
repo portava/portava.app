@@ -29,6 +29,8 @@
  * end-date and timezone reads, the lower calendar-date bound, and the ordering
  * of concurrent reads. All 41 stored response bodies and statuses are identical.
  *
+ * The December 2 people search uses a ranked, parameterized RPC in place of the profiles OR filter.
+ *
  * Date is frozen (node:test mock timers, Date only) so recency and "upcoming"
  * terms cannot drift the golden between runs.
  *

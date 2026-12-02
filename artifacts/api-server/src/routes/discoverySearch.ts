@@ -396,7 +396,7 @@ export function orderSuggestGroups(
       g,
       i,
       tier: g.items.length
-        ? Math.max(...g.items.map((it) => matchTier(it.title, q, it.subtitle)))
+        ? Math.max(...g.items.map((it) => peopleTierFor(it, q) ?? matchTier(it.title, q, it.subtitle)))
         : -1,
     }))
     .sort((a, b) => (b.tier - a.tier) || (a.i - b.i))
@@ -676,3 +676,5 @@ import { withDiscoveryInvisibleGate } from "../lib/discoveryPeoplePrivacy.js";
 // by the same function the input gateway uses. Applied at the two edits above.
 // ─────────────────────────────────────────────────────────────────────────────
 import { stripEmoji } from "../lib/inputAssistance/queryNormalizer.js";
+
+import { peopleTierFor } from "../lib/peopleNameSearch.js";

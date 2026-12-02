@@ -103,6 +103,13 @@ export function createMemoryStore(): MemoryStore {
     findRecipientByRef: (provider, ref) => r("findRecipientByRef", () => clone([...recipients.values()].find((x) => x.provider === provider && x.recipientRef === ref) ?? null)),
     upsertRecipient: (rec) => w("upsertRecipient", () => { recipients.set(rec.partyId, clone(rec)); return ok; }),
 
+    updateExistingRecipient: (rec) => r("updateExistingRecipient", () => {
+      const held = recipients.get(rec.partyId);
+      if (!held || held.provider !== rec.provider || held.recipientRef !== rec.recipientRef) return null;
+      if (!olderRecipientProof(rec, held)) recipients.set(rec.partyId, clone(rec));
+      return clone(recipients.get(rec.partyId)!);
+    }),
+
     listPaymentsForBooking: (id) => r("listPaymentsForBooking", () => clone([...payments.values()].filter((p) => p.bookingId === id).sort((a, b) => a.attemptNo - b.attemptNo))),
     findPaymentByIntent: (provider, ref) => r("findPaymentByIntent", () => clone([...payments.values()].find((p) => p.provider === provider && p.intentRef === ref) ?? null)),
     insertPayment: (rec) => w("insertPayment", () => {
@@ -212,3 +219,5 @@ export function createMemoryLedger(): MemoryLedger {
     },
   };
 }
+
+import { olderRecipientProof } from "../../services/payments/bookingPayments/recipientProof.js";

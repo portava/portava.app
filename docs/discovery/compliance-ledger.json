@@ -5,16 +5,17 @@
   "blockerEvidence": "docs/discovery/architecture-correction-roadmap.md",
   "total": 188,
   "byVerdict": {
-    "C": 117,
-    "W": 69,
-    "N": 2
+    "C": 118,
+    "W": 70
   },
   "openByBlocker": {
     "RUNTIME_EVIDENCE": 25,
     "EXTERNAL_SETTING": 2,
     "OBSERVATION_WINDOW": 4,
-    "OWNER_APPROVAL": 34,
-    "PRODUCTION_ROLLOUT": 6
+    "PRIVACY_LEGAL_REVIEW": 7,
+    "CODE": 9,
+    "PRODUCTION_ROLLOUT": 21,
+    "OWNER_APPROVAL": 2
   },
   "rows": [
     {
@@ -489,7 +490,7 @@
       "id": "DV-12",
       "verdict": "W",
       "line": 15445,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-13",
@@ -573,7 +574,7 @@
       "id": "DV-26",
       "verdict": "W",
       "line": 15278,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DV-27",
@@ -585,13 +586,13 @@
       "id": "DV-28",
       "verdict": "W",
       "line": 17948,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-29",
       "verdict": "W",
       "line": 17949,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-30",
@@ -615,13 +616,13 @@
       "id": "DV-33",
       "verdict": "W",
       "line": 17950,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-34",
       "verdict": "W",
       "line": 16068,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-35",
@@ -663,7 +664,7 @@
       "id": "DV-41",
       "verdict": "W",
       "line": 18062,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-42",
@@ -729,7 +730,7 @@
       "id": "DV-52",
       "verdict": "W",
       "line": 17954,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DV-53",
@@ -753,79 +754,79 @@
       "id": "DV-56",
       "verdict": "W",
       "line": 16752,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DV-57",
       "verdict": "W",
       "line": 16753,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-58",
       "verdict": "W",
       "line": 16754,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DV-59",
       "verdict": "W",
       "line": 16755,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-60",
       "verdict": "W",
       "line": 16756,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-61",
-      "verdict": "N",
-      "line": 15286,
-      "blocker": "OWNER_APPROVAL"
+      "verdict": "W",
+      "line": 18178,
+      "blocker": "CODE"
     },
     {
       "id": "DV-62",
-      "verdict": "N",
-      "line": 15287,
-      "blocker": "OWNER_APPROVAL"
+      "verdict": "C",
+      "line": 18179,
+      "blocker": "NONE"
     },
     {
       "id": "DV-63",
       "verdict": "W",
       "line": 18064,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-64",
       "verdict": "W",
       "line": 16758,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-65",
       "verdict": "W",
       "line": 16759,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-66",
       "verdict": "W",
       "line": 16760,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-67",
       "verdict": "W",
       "line": 18063,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DV-68",
       "verdict": "W",
       "line": 16762,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DV-69",
@@ -837,7 +838,7 @@
       "id": "DV-70",
       "verdict": "W",
       "line": 17751,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-71",
@@ -849,7 +850,7 @@
       "id": "DV-72",
       "verdict": "W",
       "line": 15704,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DV-73",
@@ -885,7 +886,7 @@
       "id": "DV-78",
       "verdict": "W",
       "line": 17955,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DV-79",
@@ -909,7 +910,7 @@
       "id": "DV-82",
       "verdict": "W",
       "line": 16255,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DSV2-06",
@@ -951,13 +952,13 @@
       "id": "DC-06",
       "verdict": "W",
       "line": 17951,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DC-07",
       "verdict": "W",
       "line": 14154,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DC-08",
@@ -981,7 +982,7 @@
       "id": "DC-11",
       "verdict": "W",
       "line": 18134,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRIVACY_LEGAL_REVIEW"
     },
     {
       "id": "DC-12",
@@ -1035,13 +1036,13 @@
       "id": "DC-20",
       "verdict": "W",
       "line": 14873,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DC-21",
       "verdict": "W",
       "line": 17952,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DC-22",
@@ -1053,7 +1054,7 @@
       "id": "DC-23",
       "verdict": "W",
       "line": 18061,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "CODE"
     },
     {
       "id": "DC-24",
@@ -1107,7 +1108,7 @@
       "id": "DC-32",
       "verdict": "W",
       "line": 16256,
-      "blocker": "OWNER_APPROVAL"
+      "blocker": "PRODUCTION_ROLLOUT"
     },
     {
       "id": "DC-33",

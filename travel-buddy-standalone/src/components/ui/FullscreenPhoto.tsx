@@ -11,6 +11,7 @@ export interface FullscreenPhotoProps {
   uri: string;
   /** Original image references, never thumbnail URLs. */
   photos?: string[];
+  accessibilityLabel?: string;
   children?: React.ReactNode;
   fullscreenOnly?: boolean;
   onClose?: () => void;
@@ -27,7 +28,7 @@ export function FullscreenPhoto(props: FullscreenPhotoProps) {
   return <PhotoForViewer key={`${scope}:${props.uri}`} {...props} />;
 }
 
-function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensity, fullscreenOnly = false, onClose }: FullscreenPhotoProps) {
+function PhotoForViewer({ uri, photos, accessibilityLabel, children, style, filterId, filterIntensity, fullscreenOnly = false, onClose }: FullscreenPhotoProps) {
   const [open, setOpen] = useState(fullscreenOnly);
   const close = () => { setOpen(false); if (fullscreenOnly) onClose?.(); };
   const activity = useMediaSurfaceActivity(close);
@@ -76,7 +77,7 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
     },
   });
   return <View style={style}>
-    {!fullscreenOnly && <Pressable accessibilityRole="button" accessibilityLabel="View photo full screen" onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) setOpen(true); }} style={StyleSheet.absoluteFill}>
+    {!fullscreenOnly && <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ? `${accessibilityLabel}. View photo full screen` : "View photo full screen"} onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) setOpen(true); }} style={StyleSheet.absoluteFill}>
       {children}
       <View style={s.expand} pointerEvents="none"><Maximize2 size={22} color="#fff" /></View>
     </Pressable>}

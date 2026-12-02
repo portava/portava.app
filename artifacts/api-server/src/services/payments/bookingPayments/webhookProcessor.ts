@@ -36,7 +36,6 @@ import {
   type PaymentWebhookBody,
   type PaymentWebhookEvent,
   type PayoutSnapshot,
-  type RecipientSnapshot,
   type RefundSnapshot,
   type WebhookDelivery,
 } from "../PaymentProvider.js";
@@ -212,23 +211,19 @@ async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Promis
   return w.ok ? "applied" : "refund write failed";
 }
 
-async function applyRecipient(deps: PaymentSliceDeps, snap: RecipientSnapshot): Promise<WebhookEventOutcome | string> {
-  const found = await deps.store.findRecipientByRef(deps.provider.id, snap.recipientRef);
+async function applyRecipient(deps: PaymentSliceDeps, body: Extract<PaymentWebhookBody, { kind: "recipient" | "recipient_disconnected" }>): Promise<WebhookEventOutcome | string> {
+  const ref = body.kind === "recipient" ? body.recipient.recipientRef : body.recipientRef;
+  const found = await deps.store.findRecipientByRef(deps.provider.id, ref);
   if (!found.ok) return "store unreadable";
   if (!found.value) return "ignored";
   const held = found.value;
-  if (held.providerUpdatedAt && snap.updatedAt < held.providerUpdatedAt) return "stale";
-  const w = await deps.store.upsertRecipient({
-    ...held,
-    country: snap.country,
-    settlementCurrency: snap.settlementCurrency,
-    onboarding: snap.onboarding,
-    chargesEnabled: snap.chargesEnabled,
-    payoutsEnabled: snap.payoutsEnabled,
-    requirementsDue: [...snap.requirementsDue],
-    providerUpdatedAt: snap.updatedAt,
-  });
-  return w.ok ? "applied" : "recipient write failed";
+  if (body.kind === "recipient" && body.recipient.livemode) return "ignored";
+  const candidate = body.kind === "recipient" ? recipientRecord(held.partyId, deps.provider.id, body.recipient) : disconnectedRecipient(held, body.observedAt);
+  if (olderRecipientProof(candidate, held)) return "stale";
+  const w = await deps.store.updateExistingRecipient(candidate);
+  if (!w.ok) return "recipient write failed";
+  if (!w.value) return "ignored";
+  return olderRecipientProof(candidate, w.value) ? "stale" : "applied";
 }
 
 const PAYOUT_STATE: Record<PayoutSnapshot["state"], MonthlyPayoutState> = {
@@ -325,7 +320,8 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
     switch (event.body.kind) {
       case "payment_intent": result = await applyIntent(deps, event.body.intent, event.occurredAt); break;
       case "refund": result = await applyRefund(deps, event.body.refund); break;
-      case "recipient": result = await applyRecipient(deps, event.body.recipient); break;
+      case "recipient":
+      case "recipient_disconnected": result = await applyRecipient(deps, event.body); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
       case "dispute": result = await applyDispute(deps, event.body.dispute, event.occurredAt); break;
       default: result = "ignored";
@@ -344,3 +340,5 @@ export function sameInstant(a: string, b: string): boolean {
   const x = Date.parse(a), y = Date.parse(b);
   return Number.isFinite(x) && Number.isFinite(y) && x === y;
 }
+
+import { disconnectedRecipient, olderRecipientProof, recipientRecord } from "./recipientProof.js";

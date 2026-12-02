@@ -70,7 +70,7 @@ function world(): KitState {
       rent_buddy_payment_recipients: [{
         party_id: "party-1", provider: "fake", recipient_ref: "acct_verified",
         country: "US", settlement_currency: "USD", onboarding: "verified",
-        charges_enabled: true, payouts_enabled: true, requirements_due: [],
+        charges_enabled: true, payouts_enabled: true, transfers_active: true, card_payments_active: true, provider_updated_at: "2026-01-01T12:00:00Z", requirements_due: [],
       }],
     },
   });
@@ -234,6 +234,7 @@ describe("B03 payment eligibility consumes the domain without hosted I/O", () =>
       (state) => { state.rows.rent_buddy_payment_recipients = []; },
       ...[
         { provider: "stripe" }, { onboarding: "pending" }, { onboarding: "rejected" },
+        { provider_updated_at: null }, { provider_updated_at: "invalid" }, { transfers_active: undefined }, { card_payments_active: undefined }, { transfers_active: false }, { card_payments_active: false },
         { charges_enabled: false }, { payouts_enabled: false }, { recipient_ref: "" },
         { country: "ZZ" }, { country: "JP" }, { settlement_currency: "ZZZ" },
       ].map((patch) => (state: KitState) => { Object.assign(state.rows.rent_buddy_payment_recipients![0], patch); }),
@@ -299,7 +300,7 @@ describe("B03 payment eligibility consumes the domain without hosted I/O", () =>
         assert.equal(result.relation, table);
       }
     }
-    for (const column of ["rent_buddy_profiles.country", "profiles.verification_level", "identity_verifications.provider_mode", "rent_buddy_payment_recipients.payouts_enabled"]) {
+    for (const column of ["rent_buddy_profiles.country", "profiles.verification_level", "identity_verifications.provider_mode", "rent_buddy_payment_recipients.payouts_enabled", "rent_buddy_payment_recipients.transfers_active", "rent_buddy_payment_recipients.card_payments_active"]) {
       const state = world(); state.missingColumns.add(column);
       assert.equal((await read(state)).result.ok, false, column);
     }
