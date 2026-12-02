@@ -115,9 +115,9 @@ function bookingStatusFor(state: string): "pending" | "captured" | "partial" | "
 const CAS_MISS = Symbol("cas_miss");
 const CAS_ATTEMPTS = 4;
 
-async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string, eventId: string): Promise<WebhookEventOutcome | string> {
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-    const r = await applyIntentOnce(deps, snap, occurredAt);
+    const r = await applyIntentOnce(deps, snap, occurredAt, eventId);
     if (r !== CAS_MISS) return r;
   }
   return "payment changed concurrently on every attempt";
@@ -135,7 +135,7 @@ async function projectBooking(deps: PaymentSliceDeps, payment: BookingPaymentRec
   return null;
 }
 
-async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
+async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, occurredAt: string, eventId: string): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
   const payment = found.value;
@@ -167,7 +167,14 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   const feeOf = (st: PaymentIntentSnapshot["settlement"]): number =>
     st?.providerFee && st.providerFee.paidBy === "recipient" && st.providerFee.amount.currency === payment.amount.currency ? st.providerFee.amount.amountMinor : 0;
   const providerFee = planProviderFeePosting(payment, feeOf(payment.settlement), feeOf(snap.settlement ?? payment.settlement), occurredAt);
-  const failure = await postAll(deps, [...planPaymentPostings(payment, prev, next, occurredAt), ...(providerFee ? [providerFee] : [])]);
+  let allocationEvent: string | undefined;
+  if (prev.capturedMinor !== next.capturedMinor || prev.refundedMinor !== next.refundedMinor ||
+      prev.feeCollectedMinor !== next.feeCollectedMinor || prev.feeRefundedMinor !== next.feeRefundedMinor) {
+    const version = await deps.store.bookingAllocationVersion(payment.bookingId);
+    if (!version.ok) return "booking allocation version unavailable";
+    if (version.value === 2) allocationEvent = eventId;
+  }
+  const failure = await postAll(deps, [...planPaymentPostings(payment, prev, next, occurredAt, allocationEvent), ...(providerFee ? [providerFee] : [])]);
   if (failure) return failure;
 
   let state = stateFromIntent(snap);
@@ -318,7 +325,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
 
     let result: WebhookEventOutcome | string;
     switch (event.body.kind) {
-      case "payment_intent": result = await applyIntent(deps, event.body.intent, event.occurredAt); break;
+      case "payment_intent": result = await applyIntent(deps, event.body.intent, event.occurredAt, event.providerEventId); break;
       case "refund": result = await applyRefund(deps, event.body.refund); break;
       case "recipient":
       case "recipient_disconnected": result = await applyRecipient(deps, event.body); break;

@@ -89,6 +89,7 @@ export function createMemoryStore(): MemoryStore {
       return p;
     }),
 
+    bookingAllocationVersion: () => r("bookingAllocationVersion", () => 1 as const),
     loadBooking: (id) => r("loadBooking", () => clone(bookings.get(id) ?? null)),
     setBookingPaymentStatus: (id, status) => w("setBookingPaymentStatus", () => {
       const b = bookings.get(id);

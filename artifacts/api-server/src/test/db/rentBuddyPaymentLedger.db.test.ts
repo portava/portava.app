@@ -149,3 +149,46 @@ describe("Rent-a-Buddy payment postings on the real ledger (3821-3823 via ledger
     assert.equal(r.ok, true, JSON.stringify(r));
   });
 });
+
+test("booking allocation version is locked at reservation and its cursor is private", { skip: !HAVE_DB }, () => {
+  const traveler = randomUUID();
+  const host = randomUUID();
+  const profile = randomUUID();
+  const old = randomUUID();
+  const optedIn = randomUUID();
+  const offAgain = randomUUID();
+  const reserve = (id: string, requestedVersion: number) => `
+    INSERT INTO public.rent_buddy_bookings
+      (id, buddy_id, traveler_id, booking_date, duration_h, group_size, city, category, payment_mode,
+       total_usd, deposit_usd, cash_balance_usd, status, country_code, ledger_allocation_version)
+    VALUES ('${id}', '${profile}', '${traveler}', current_date + 14, 1, 1, 'Miami', 'local_tour',
+            'full_in_app', 40, 40, 0, 'confirmed', 'US', ${requestedVersion});`;
+  const statements = `
+    BEGIN;
+    INSERT INTO auth.users(id) VALUES ('${traveler}'), ('${host}');
+    INSERT INTO public.profiles(id, handle, name) VALUES
+      ('${traveler}', 'alloc_t_${RUN}', 'Traveler'), ('${host}', 'alloc_b_${RUN}', 'Host') ON CONFLICT(id) DO NOTHING;
+    INSERT INTO public.rent_buddy_profiles(id, user_id, city) VALUES ('${profile}', '${host}', 'Miami');
+    UPDATE public.feature_flags SET enabled=false WHERE flag='rab_cumulative_booking_allocation';
+    ${reserve(old, 2)}
+    UPDATE public.feature_flags SET enabled=true WHERE flag='rab_cumulative_booking_allocation';
+    ${reserve(optedIn, 1)}
+    UPDATE public.feature_flags SET enabled=false WHERE flag='rab_cumulative_booking_allocation';
+    ${reserve(offAgain, 2)}
+    DO $$
+    BEGIN
+      BEGIN
+        UPDATE public.rent_buddy_bookings SET ledger_allocation_version=2 WHERE id='${old}';
+        RAISE EXCEPTION 'Booking allocation changed after reservation';
+      EXCEPTION WHEN check_violation THEN NULL;
+      END;
+    END $$;
+    SELECT ledger_allocation_version FROM public.rent_buddy_bookings
+      WHERE id IN ('${old}','${optedIn}','${offAgain}')
+      ORDER BY array_position(ARRAY['${old}','${optedIn}','${offAgain}']::uuid[], id);
+    SELECT has_table_privilege('authenticated','public.rent_buddy_ledger_allocation_cursors','SELECT');
+    SELECT has_table_privilege('service_role','public.rent_buddy_ledger_allocation_cursors','UPDATE');
+    ROLLBACK;
+  `;
+  assert.deepEqual(exec(statements), ["1", "2", "1", "f", "f"]);
+});

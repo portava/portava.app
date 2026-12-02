@@ -343,6 +343,15 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
   };
 
   return {
+    bookingAllocationVersion: async (bookingId) => {
+      const { data, error } = await scopedSchemaQuery<{ ledger_allocation_version: number }>("bookingAllocation", () =>
+        sc.from("rent_buddy_bookings").select("ledger_allocation_version").eq("id", bookingId).maybeSingle());
+      // Before migration 4053 every booking uses v1. With a stale PostgREST
+      // schema the database independently refuses v1 money on any v2 booking.
+      if (error?.unavailableSchema === "bookingAllocation" && (error.code === "42703" || error.code === "PGRST204")) return readOk(1);
+      const version = data?.ledger_allocation_version;
+      return !error && (version === 1 || version === 2) ? readOk(version) : readFail("booking allocation version unavailable");
+    },
     async loadBooking(bookingId) {
       try {
         const { data, error } = await sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS).eq("id", bookingId).maybeSingle();
