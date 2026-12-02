@@ -20,6 +20,8 @@ The November 9 production catalog verifies the previously outstanding flags for 
 
 City-only browsing exposed a separate cache defect. The same canonical venue measured 1.1 km on the initial search and lost its distance on subsequent pages assembled from memory, fresh database cache or stale database cache. All three paths now use the saved destination center, with explicitly supplied traveler coordinates taking precedence. On the isolated PostgreSQL copy, 37 checks also passed across protected-location filtering, Trail constraints, attachment integrity, member visibility and health snapshot provenance.
 
+For A21, the invited-account rehearsal reproduced a visible canonical card refusing at the proposal step (HTTP 403). The save command now accepts Discovery’s displayed database identifier and looks up current visibility in both place sources. On the local API, the visible card produced a proposal (201), a confirmed save (200) and one saved row after retry. A second card was withheld between proposal and confirmation. Confirmation and retry both returned 403 and wrote zero saves. Current moderation also covers linked map identifiers. The feature-enabled command path still needs the traveler check from its target release.
+
 ## How to record a correction
 
 For each row, keep the commit, environment, test or report, observed result and outstanding acceptance conditions together. Change the official verdict only after the linked criterion passes on its required environment. Recalculate the percentage from verified rows divided by 188. Local rehearsal, beta acceptance and production observation each answer a different question.

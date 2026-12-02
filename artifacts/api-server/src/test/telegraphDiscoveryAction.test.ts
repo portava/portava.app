@@ -250,3 +250,50 @@ describe("T7 — cross-user", () => {
     assert.equal(tables.wishlist_places?.length, 0);
   });
 });
+
+describe("Discovery saves use the same current visibility as the cards", () => {
+  const canonical = { id: PLACE, name: "Night Market", status: "active", moderation_status: "visible", merged_into_place_id: null };
+
+  it("proposes and confirms a canonical-only card using the identifier the client displays", async () => {
+    stage({ flag: true, place: null });
+    tables.places = [{ ...canonical }];
+    const card = { ...CARD, placeId: `db/${PLACE}` };
+    const proposal = await propose(ALICE, card);
+    assert.equal(proposal.status, 201);
+    assert.equal(tables.wishlist_places!.length, 0);
+    const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+    assert.equal(result.status, 200);
+    assert.equal(tables.wishlist_places![0]?.place_id, card.placeId);
+  });
+
+  for (const placeId of [PLACE, `db/${PLACE}`, "node/4242"]) {
+    it(`refuses confirmation after the registry withholds a previously visible ${placeId} card`, async () => {
+      stage({ flag: true });
+      tables.places = [{ ...canonical }];
+      tables.external_place_references = [{ provider: "osm", provider_place_id: "node/4242", place_id: PLACE }];
+      const proposal = await propose(ALICE, { ...CARD, placeId });
+      assert.equal(proposal.status, 201);
+      tables.places[0]!.moderation_status = "withheld";
+      const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+      assert.equal(result.status, 403);
+      assert.equal(tables.wishlist_places!.length, 0);
+    });
+  }
+
+  it("withholds a community card after the viewer mutes its submitter", async () => {
+    stage({ flag: true });
+    const proposal = await propose();
+    assert.equal(proposal.status, 201);
+    tables.user_mutes = [{ muter_id: ALICE, muted_id: SUBMITTER }];
+    const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+    assert.equal(result.status, 403);
+    assert.equal(tables.wishlist_places!.length, 0);
+  });
+
+  it("refuses a map save when its moderation references cannot be read", async () => {
+    stage({ flag: true, failures: { "external_place_references:select": { message: "offline" } } });
+    const result = await propose(ALICE, { ...CARD, placeId: "node/4242" });
+    assert.equal(result.status, 403);
+    assert.equal(tables.wishlist_places!.length, 0);
+  });
+});
