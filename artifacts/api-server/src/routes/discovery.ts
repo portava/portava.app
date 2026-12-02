@@ -108,7 +108,7 @@ import {
 } from "../lib/discoveryCacheEligibility.js";
 import { logger } from "../lib/logger.js";
 import { readDiscoveryProvider } from '../lib/discoveryProviderDeadline.js';
-
+import { photonGeocode, photonPlaces, preferStagingPhoton } from '../lib/discoveryPhoton.js';
 const router = Router();
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
@@ -404,8 +404,8 @@ function geocodeCached(location: string): Promise<{ lat: number; lng: number; di
       pruneAndBound(_geocodeMemory, { max: GEOCODE_MAX_ENTRIES, ttlMs: GEOCODE_CACHE_TTL, timestampOf: (e) => e.at });
       return dbResult;
     }
-    // Miss: call Nominatim and persist to both levels.
-    const r = await geocode(location);
+    // Miss: resolve the destination, then persist a successful answer to both levels.
+    const r = await preferStagingPhoton(() => photonGeocode(location), () => geocode(location));
     _geocodeMemory.set(key, { r, at: Date.now() });
     pruneAndBound(_geocodeMemory, { max: GEOCODE_MAX_ENTRIES, ttlMs: GEOCODE_CACHE_TTL, timestampOf: (e) => e.at });
     if (r) void writeGeocodeToDb(key, r);
@@ -649,12 +649,12 @@ async function queryOverpass(
   const url = `${OVERPASS_URL}?data=${encodeURIComponent(query)}`;
   let data: { elements: OsmElement[] };
   try {
-    data = await readDiscoveryProvider(url, {
+    data = await preferStagingPhoton(() => photonPlaces(category, lat, lng, radiusM, MAX_FETCH), () => readDiscoveryProvider(url, {
       headers: { "User-Agent": "TravelBuddy/1.0 (travel-buddy-app; discovery)" },
     }, async response => {
       if (!response.ok) throw new Error(`Overpass returned ${response.status}`);
       return await response.json() as { elements: OsmElement[] };
-    });
+    }));
   } catch {
     return overpassFailed();  // census-discovery §94.10: [] as before, MARKED — the read did not happen
   }

@@ -10,6 +10,7 @@
  *    expire (2 h TTL) so a cold-started instance always finds warm DB entries.
  */
 
+import { usesStagingMapProvider } from "./discoveryPhoton.js";
 import { logger } from "./logger.js";
 
 // ── Cities ───────────────────────────────────────────────────────────────────
@@ -130,6 +131,8 @@ export async function warmUpDiscoveryCache(port: number): Promise<void> {
  * @param port  The port the API server is listening on.
  */
 export function startDiscoveryCacheWarmer(port: number): void {
+  // The public Photon service is for moderate interactive use. Warm the staging cache on demand.
+  if (usesStagingMapProvider()) return;
   // Run once immediately (non-blocking — don't await).
   warmUpDiscoveryCache(port).catch((e) =>
     logger.warn({ err: e }, "discovery warm-up: unhandled error"),

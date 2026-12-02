@@ -24,7 +24,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/discoveryOverpassFailedSource.test.ts
  */
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import express from "express";
@@ -355,5 +355,79 @@ describe("background warm-up during an upstream outage", () => {
     } finally {
       globalThis.fetch = previous;
     }
+  });
+});
+
+describe("staging's OpenStreetMap place provider", () => {
+  let originalEnvironment: string | undefined;
+  beforeEach(() => {
+    originalEnvironment = process.env.PORTAVA_DEPLOYMENT_ENV;
+    process.env.PORTAVA_DEPLOYMENT_ENV = "beta";
+    const db = world({ errorTables: ["places"] });
+    db.tables.discovery_places = [];
+    use(db);
+  });
+  afterEach(() => {
+    if (originalEnvironment === undefined) delete process.env.PORTAVA_DEPLOYMENT_ENV;
+    else process.env.PORTAVA_DEPLOYMENT_ENV = originalEnvironment;
+  });
+
+  it("geocodes the destination, serves named in-radius OSM places with an empty place catalog, and reuses them for counts", async t => {
+    const urls: URL[] = [];
+    const otherFetch = globalThis.fetch;
+    const feature = (id: number, value: string, lon: number, name = "Test Café") => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, 25.77] },
+      properties: { osm_type: "W", osm_id: id, osm_key: "amenity", osm_value: value, name, street: "Sample Street" },
+    });
+    t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+      const url = new URL(String(args[0]));
+      if (url.hostname !== "photon.komoot.io") return otherFetch(...args);
+      urls.push(url);
+      const features = url.pathname === "/api" ? [feature(10, "city", -80.19, "Photon Test City")] : [
+        feature(101, "cafe", -80.19), feature(101, "cafe", -80.19), feature(102, "bar", -80.19), feature(103, "cafe", 0),
+      ];
+      return Response.json({ type: "FeatureCollection", features });
+    });
+    const query = "/discovery?destination=Photon%20Test%20City&category=food&radiusKm=1";
+    const page = await get(query);
+    assert.deepEqual(page.places.map((p: { id: string }) => p.id), ["way/101"], JSON.stringify(page.refusal));
+    assert.equal(page.places[0].name, "Test Café");
+    assert.equal(page.refusal.coverage, "partial");
+    assert.ok(!page.refusal.failedSources.includes("overpass"));
+    const count = await get(query + "&countOnly=1");
+    assert.equal(count.total, 1);
+    assert.deepEqual(count.places, []);
+    assert.deepEqual(urls.map(u => u.pathname), ["/api", "/reverse"]);
+    assert.equal(urls[1]?.searchParams.get("radius"), "1");
+    assert.ok(urls[1]?.searchParams.get("include")?.includes("osm.amenity.cafe"));
+  });
+
+  it("withholds an external result when current moderation is unreadable", async t => {
+    use(world({ errorTables: ["external_place_references"] }));
+    const otherFetch = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) =>
+      String(args[0]).startsWith("https://photon.komoot.io/") ? Response.json({
+        type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-80.19, 25.77] },
+          properties: { name: "Test Cafe", osm_id: 101, osm_type: "N", osm_key: "amenity", osm_value: "cafe" } }],
+      }) : otherFetch(...args));
+    const page = await get(COLD);
+    assert.ok(!page.places.some((p: { id: string }) => p.id === "node/101"));
+    assert.ok(page.refusal.failedSources.includes("canonical_place_governance"));
+    assert.ok(!page.refusal.failedSources.includes("overpass"));
+  });
+
+  it("uses Overpass on a malformed Photon response, and reports an outage when both fail", async t => {
+    const otherFetch = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) =>
+      String(args[0]).startsWith("https://photon.komoot.io/") ? Response.json({ features: [] }) : otherFetch(...args));
+    const page = await get(COLD);
+    assert.ok(page.places.some((p: { name: string }) => p.name === "OSM Taco"), JSON.stringify(page.refusal));
+    _clearTestCacheEntry("miami:food:10");
+    overpass = "throws";
+    const unavailable = await get(COLD.replace("radiusKm=10", "radiusKm=2"));
+    assert.deepEqual(unavailable.places, []);
+    assert.equal(unavailable.refusal?.coverage, "partial");
+    assert.ok(unavailable.refusal.failedSources.includes("overpass"));
   });
 });
