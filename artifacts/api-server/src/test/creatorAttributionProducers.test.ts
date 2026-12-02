@@ -500,3 +500,17 @@ test("malformed capture evidence fails the page before any attribution and can b
     assert.equal((await pass(state)).attributed, 1);
   }
 });
+
+test("a captured completed booking awaits affirmative service evidence and is retried on the next pass", async () => {
+  const state = database(2);
+  const id = bookingId(1);
+  state.unconfirmedServices.add(id);
+  const result = await pass(state);
+  assert.equal(result.awaitingTravelerConfirmation, 1);
+  assert.equal(state.attributions.has(id), false);
+  assert.equal(state.attributions.size, 1);
+  state.unconfirmedServices.delete(id);
+  await pass(state);
+  await pass(state);
+  assert.equal(state.attributions.size, 2);
+});

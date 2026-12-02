@@ -17,8 +17,13 @@
 import React from 'react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Share } from 'react-native';
+import * as linking from 'expo-linking';
+import * as service from '../../../services/rentABuddy.ts';
 import { DiscoveryOutputKindsRail } from '../DiscoveryOutputKindsRail.tsx';
+
+jest.mock('expo-linking', () => ({ ...jest.requireActual('expo-linking'), createURL: jest.fn() }));
 
 let mockFlags: Record<string, boolean> = {};
 // NOTE: intentionally exhaustive — the provider fetches /api/feature-flags;
@@ -119,5 +124,34 @@ describe('DiscoveryOutputKindsRail (§94)', () => {
     await r.rerender(<DiscoveryOutputKindsRail kind="trails" destination="Miami" enabled refreshKey={2} />);
     expect(await r.findByTestId('discovery-output-kind-trails-unavailable')).toBeTruthy();
     expect(mockGet.mock.calls.length).toBeGreaterThan(afterFirst);
+  });
+});
+
+describe('pilot tour sharing', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('uses the selected signed Trail recommendation and shares only its opaque listing link', async () => {
+    const issue = jest.spyOn(service, 'issueBuddyReferralLinks').mockResolvedValue({ ok: true, data: { links: [
+      { linkId: 'first-link', buddyId: 'first-host', label: 'First tour' },
+      { linkId: 'chosen-link', buddyId: 'second-host', label: 'Second tour' },
+    ] } });
+    const url = jest.mocked(linking.createURL).mockReturnValue('travelbuddy://buddy/second-host?referralLink=chosen-link');
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    mockGet.mockResolvedValue({ ok: true, kind: 'trails', rankedBy: 'pde', items: [
+      { id: 'trail-one', title: 'Synthetic Trail', recommendationId: 'served-token' },
+    ] });
+    mockFlags = { discovery_output_kinds_enabled: true };
+    const screen = await render(<DiscoveryOutputKindsRail kind="trails" destination={null} enabled={true} />);
+    await screen.findByText('Synthetic Trail');
+    expect(screen.queryByText('Share a tour')).toBeNull();
+    expect(issue).not.toHaveBeenCalled();
+    mockFlags.discovery_booking_referral_pilot = true;
+    await screen.rerender(<DiscoveryOutputKindsRail kind="trails" destination={null} enabled={true} />);
+    await fireEvent.press(screen.getByText('Share a tour'));
+    await fireEvent.press(await screen.findByText('Second tour'));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(issue).toHaveBeenCalledWith('trail', 'trail-one', 'served-token');
+    expect(url).toHaveBeenCalledWith('buddy/second-host', { queryParams: { referralLink: 'chosen-link' } });
+    expect(share).toHaveBeenCalledWith({ message: 'travelbuddy://buddy/second-host?referralLink=chosen-link' });
   });
 });

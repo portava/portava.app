@@ -10,6 +10,8 @@ export const scopedSchemaObjects = {
     "trail_suggestions_for_decision.signal", "trail_suggestions_for_decision.state",
   ],
   peopleNames: ["discovery_people_name_matches()"],
+  bookingServiceEvidence: ["traveler_confirmed_booking_services", "traveler_confirmed_booking_services.booking_id"],
+  bookingReferral: ["issue_discovery_booking_links()", "record_booking_referral_tap()"],
   mentionNotifications: ["mention_notice_deliverable()", "mention_notice_allowed()"],
   memoryTagInvites: ["memory_tag_recipients()", "memory_invite_participants()", "memory_tag_approval_allowed()", "memory_tag_notice_allowed()"],
   tagConversation: ["reciprocal_tag_dm_peers()"],

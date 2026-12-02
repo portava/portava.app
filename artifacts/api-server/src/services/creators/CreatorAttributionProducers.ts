@@ -57,6 +57,7 @@
  * after the last flag read may still allow that checkpoint to commit. OFF at
  * entry guarantees no writes; this does not introduce a stronger flag policy.
  */
+import { scopedSchemaQuery } from "../../lib/capability/scopedSchemaQuery.js";
 import { randomUUID } from "node:crypto";
 import {
   creatorLedgerEnabled,
@@ -78,6 +79,7 @@ export interface ProducerPassTally {
   scanned: number;
   alreadyAttributed: number;
   awaitingCapture: number;
+  awaitingTravelerConfirmation: number;
   attributed: number;
   replayed: number;
   /** A completed booking whose buddy profile could not be read — named, never skipped silently. */
@@ -137,7 +139,7 @@ export async function attributeCompletedTravelPartnerBookings(
     return { ok: true, value: null };
   };
   const tally: ProducerPassTally = {
-    scanned: 0, alreadyAttributed: 0, awaitingCapture: 0, attributed: 0, replayed: 0,
+    scanned: 0, alreadyAttributed: 0, awaitingCapture: 0, awaitingTravelerConfirmation: 0, attributed: 0, replayed: 0,
     noBeneficiary: 0, refused: 0, truncated: false, refusals: [],
   };
 
@@ -206,8 +208,21 @@ export async function attributeCompletedTravelPartnerBookings(
     tally.alreadyAttributed += page.length - uncredited.length;
     const captures = await capturedBookings(sc, uncredited.map((booking) => booking.id));
     if (!captures.ok) return captures;
-    const todo = uncredited.filter((booking) => captures.value.has(booking.id));
-    tally.awaitingCapture += uncredited.length - todo.length;
+    const paid = uncredited.filter((booking) => captures.value.has(booking.id));
+    tally.awaitingCapture += uncredited.length - paid.length;
+    const pending = new Set(paid.map(booking => booking.id));
+    while (pending.size > 0) {
+      const { data, error } = await scopedSchemaQuery("bookingServiceEvidence", () => sc.from("traveler_confirmed_booking_services")
+        .select("booking_id").in("booking_id", [...pending]).limit(pending.size));
+      if (error) return classifyDbError(error);
+      if (!Array.isArray(data) || data.some(row => !row || !pending.has(row.booking_id))) {
+        return fail("db_error", "traveler completion evidence returned an invalid booking");
+      }
+      if (data.length === 0) break;
+      for (const row of data) pending.delete(row.booking_id);
+    }
+    tally.awaitingTravelerConfirmation += pending.size;
+    const todo = paid.filter(booking => !pending.has(booking.id));
     if (todo.length > 0) {
       const buddyIds = [...new Set(todo.map((b) => String(b.buddy_id)))];
       const { data: buddies, error: buddyErr } = await sc

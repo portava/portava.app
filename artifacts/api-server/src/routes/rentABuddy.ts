@@ -8379,3 +8379,48 @@ function hostPackageDto(row: any) {
   return { ...row, buddyId: row.buddy_id, durationH: Number(row.duration_h), priceUsd: Number(row.price_usd),
     maxGroup: row.max_group, isActive: row.is_active, adminReviewStatus: row.admin_review_status, meetupRules: row.meetup_rules, createdAt: row.created_at, updatedAt: row.updated_at };
 }
+
+import { scopedSchemaQuery } from "../lib/capability/scopedSchemaQuery.js";
+
+router.post("/rent-a-buddy/referral-links", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const serviceClient = sc(auth.client);
+  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  res.set("Cache-Control", "private, no-store");
+  if (!await isFlagEnabled(serviceClient, "discovery_booking_referral_pilot")) return res.json({ links: [] });
+  const { sourceType, sourceId, recommendationId } = req.body ?? {};
+  if (!["buddy","trail"].includes(sourceType) || typeof sourceId !== "string" || !UUID_RE.test(sourceId)
+    || typeof recommendationId !== "string" || !/^[a-zA-Z0-9_-]{22}$/.test(recommendationId)) {
+    return res.status(400).json({ error: "invalid_referral_source" });
+  }
+  const { data, error } = await scopedSchemaQuery("bookingReferral", () => serviceClient.rpc("issue_discovery_booking_links", {
+    p_actor: auth.user.id, p_recommendation: recommendationId,
+    p_buddy: sourceType === "buddy" ? sourceId : null, p_trail: sourceType === "trail" ? sourceId : null,
+  }));
+  if (error || !Array.isArray(data)) return res.status(503).json({ error: "booking_links_unavailable" });
+  return res.json({ links: data.map(link => ({ linkId: link.link_id, buddyId: link.buddy_id, label: link.display_name })) });
+});
+
+// A trusted pilot link names the listing and recipient server-side. Views,
+// saves, and bookings without a link never call this action.
+router.post("/rent-a-buddy/buddies/:buddyId/booking-link-taps", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const serviceClient = sc(auth.client);
+  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  if (!await isFlagEnabled(serviceClient, "discovery_booking_referral_pilot")) {
+    return res.json({ ok: true });
+  }
+  const { linkId, packageId = null, clickId } = req.body ?? {};
+  if (!UUID_RE.test(req.params.buddyId) || typeof linkId !== "string" || !UUID_RE.test(linkId)
+      || (packageId !== null && (typeof packageId !== "string" || !UUID_RE.test(packageId)))
+      || typeof clickId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(clickId)) {
+    return res.status(400).json({ error: "invalid_booking_link_tap" });
+  }
+  const { error } = await scopedSchemaQuery("bookingReferral", () => serviceClient.rpc("record_booking_referral_tap", {
+    p_viewer: auth.user.id, p_link: linkId, p_buddy: req.params.buddyId, p_package: packageId, p_click: clickId,
+  }));
+  if (error) return res.status(503).json({ error: "booking_link_tap_unavailable" });
+  return res.json({ ok: true });
+});

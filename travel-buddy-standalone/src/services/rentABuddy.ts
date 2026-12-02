@@ -1907,3 +1907,30 @@ export function getTourPhoto(source: TourPhotoSource, signal: AbortSignal) {
     : `${source.surface === 'preview' ? `packages/${id}/itinerary-preview` : `bookings/${id}/itinerary`}/photos/${source.revision}/${source.index}`;
   return apiFetch<{ dataUri: string }>(`/api/rent-a-buddy/${route}`, { signal, cache: 'no-store' });
 }
+
+/** Checkout can proceed if optional referral tracking is unavailable. */
+export async function recordBuddyBookingLinkTap(buddyId: string, linkId: string, packageId?: string): Promise<void> {
+  const controller = new AbortController();
+  const clickId = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      apiFetch(`/api/rent-a-buddy/buddies/${encodeURIComponent(buddyId)}/booking-link-taps`, {
+        method: 'POST',
+        body: JSON.stringify({ linkId, packageId, clickId }),
+        signal: controller.signal,
+      }),
+      new Promise<void>(resolve => { timeout = setTimeout(resolve, 1500); }),
+    ]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+    controller.abort();
+  }
+}
+
+export type BuddyReferralLink = { linkId: string; buddyId: string; label: string | null };
+export function issueBuddyReferralLinks(sourceType: 'buddy' | 'trail', sourceId: string, recommendationId: string) {
+  return apiFetch<{ links: BuddyReferralLink[] }>('/api/rent-a-buddy/referral-links', {
+    method: 'POST', body: JSON.stringify({ sourceType, sourceId, recommendationId }),
+  });
+}

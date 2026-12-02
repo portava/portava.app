@@ -169,6 +169,10 @@ serves the periodic purge across accounts. The synthetic plans in `query-paths-e
 the two index predicates with 5,000 opens across 50 travelers. PostgreSQL used a bitmap index
 scan for 99 current opens from one traveler and an index scan for the 50 expired rows.
 
+### QP-32 A shared recommendation through booking confirmation
+
+Share issuance looks up the signed actor’s single Discovery impression by recommendation ID, then checks active approvals for that recipient and listing. One impression and approval produce at most one share link. A booking selects the latest qualifying tap for its traveler and listing in the preceding 168 hours. The traveler, time and sequence index bounds this read. The booking’s own traveler must affirm completion. The audit lookup uses the existing booking index. A captured processor intent and that evidence can arrive in either order. Repeating either operation preserves the original verified timestamp.
+
 ## 3. Findings this document does not fix
 
 - **Duplicate indexes in the baseline**, which no migration in this tree creates, so §4 does not register them. The 2026-08-19 baseline carries `discovery_cache_expires_idx` and `idx_discovery_cache_expires_at` (the same column), `discovery_geocode_cache_expires_idx` and `idx_discovery_geocode_cache_expires_at`, `discovery_places_type_idx` and `discovery_places_place_type_idx`, and `discovery_places_osm_id_idx` (unique) beside `idx_discovery_places_osm_id`. Each pair doubles the write cost for no read. Dropping an index in production is an operator decision, and this lane made none.
@@ -284,6 +288,15 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `discovery_trail_open_history` | `discovery_trail_open_history` | 4034 | QP-31 | one row per intentional visit, with retry deduplication by primary key and a 720-hour read cutoff |
 | index | `idx_trail_open_viewer_time` | `discovery_trail_open_history` | 4034 | QP-31 | account and time cutoff for the private read, settings check and account-scoped deletion |
 | index | `idx_trail_open_expiry` | `discovery_trail_open_history` | 4034 | QP-31 | finds expired history across all accounts for physical pruning |
+| table | `discovery_booking_referral_approvals` | `discovery_booking_referral_approvals` | 4051 | QP-32 | one time-limited enrollment per approved recipient, listing and optional Trail |
+| table | `discovery_booking_referral_links` | `discovery_booking_referral_links` | 4051 | QP-32 | one opaque link per enrollment and actual served recommendation |
+| table | `discovery_booking_referral_taps` | `discovery_booking_referral_taps` | 4051 | QP-32 | one timestamped booking action per signed traveler and click receipt |
+| table | `discovery_booking_referral_attributions` | `discovery_booking_referral_attributions` | 4051 | QP-32 | one immutable recipient selection per booking, with one optional completion and capture timestamp |
+| index | `discovery_referral_approved_recipient` | `discovery_booking_referral_approvals` | 4051 | QP-32 | matches active invited recipients and listings when a link is issued |
+| index | `discovery_referral_approval_exposure` | `discovery_booking_referral_links` | 4051 | QP-32 | keeps repeated shares of the same served recommendation idempotent |
+| index | `discovery_referral_exposure` | `discovery_booking_referral_links` | 4051 | QP-32 | finds links removed when their served impression expires or is erased |
+| index | `discovery_referral_click_idempotency` | `discovery_booking_referral_taps` | 4051 | QP-32 | deduplicates a retried click for the same traveler |
+| index | `discovery_referral_latest_tap` | `discovery_booking_referral_taps` | 4051 | QP-32 | reads the newest tap in the seven-day booking window with a deterministic tie breaker |
 
 ## 5. What would turn this red
 

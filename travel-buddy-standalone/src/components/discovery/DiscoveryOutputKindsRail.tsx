@@ -24,6 +24,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
+import { BookingReferralShare } from './BookingReferralShare.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import {
   getOutputKindRecommendations, outputKindItemLabel, outputKindItemId,
@@ -104,6 +105,9 @@ export function DiscoveryOutputKindsRail({ kind, destination, enabled, refreshKe
           return (
             <View key={id} style={styles.card} testID={`discovery-output-kind-item-${id}`}>
               <Text style={styles.cardTitle} numberOfLines={2}>{outputKindItemLabel(kind, item) ?? ''}</Text>
+              {kind === 'trails' && item.recommendationId && (
+                <BookingReferralShare sourceType="trail" sourceId={id} recommendationId={item.recommendationId} />
+              )}
             </View>
           );
         })}

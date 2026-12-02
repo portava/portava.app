@@ -57,7 +57,7 @@ import {
   reverseCreatorTransaction,
 } from "../../services/creators/CreatorLedgerOperations.js";
 import { readMyCreatorLedger } from "../../services/creators/CreatorLedgerReader.js";
-import { seedSandboxBookingCapture } from "./creatorBookingCaptureFixture.js";
+import { seedSandboxBookingCapture, seedTravelerServiceConfirmation } from "./creatorBookingCaptureFixture.js";
 import { attributeCompletedTravelPartnerBookings } from "../../services/creators/CreatorAttributionProducers.js";
 import {
   computeCreatorShares,
@@ -258,6 +258,7 @@ describe("the creator ledger, end to end (census-discovery §52)", { skip: !HAVE
     const unpaid = await attributeCompletedTravelPartnerBookings(on());
     assert.equal(unpaid.ok, true, JSON.stringify(unpaid));
     assert.equal(scalar(`SELECT count(*) FROM public.creator_attributions WHERE subject_id = '${done}'`), "0");
+    seedTravelerServiceConfirmation(done);
     t.after(seedSandboxBookingCapture(done, creatorA));
     t.after(seedSandboxBookingCapture(pending, creatorB));
     const first = await attributeCompletedTravelPartnerBookings(on());

@@ -25,3 +25,10 @@ export function seedSandboxBookingCapture(bookingId: string, buddyUserId: string
     DELETE FROM public.payment_parties WHERE id = ${lit(party)};
   `, { single: true });
 }
+
+/** A separate own-traveler confirmation event for suites exercising the verified-service producer. */
+export function seedTravelerServiceConfirmation(bookingId: string): void {
+  exec(`INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status)
+    SELECT id,traveler_id,'traveler_confirmed','completed_pending_traveler_confirmation','completed'
+    FROM public.rent_buddy_bookings WHERE id=${lit(bookingId)} AND status='completed';`);
+}

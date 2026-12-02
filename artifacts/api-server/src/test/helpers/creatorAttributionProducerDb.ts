@@ -18,6 +18,7 @@ export function database(count: number) {
     enabled: true,
     cursor: { producer: "travel_partner", after_booking_id: null as string | null, cycle_upper_id: null as string | null, revision: randomUUID() } as Row | null,
     bookings: Array.from({ length: count }, (_, index) => ({ id: bookingId(index + 1), buddy_id: BUDDY_PROFILE, status: "completed" })),
+    unconfirmedServices: new Set<string>(),
     paymentAttempts: new Map<string, Row[]>(),
     profiles: [{ id: BUDDY_PROFILE, user_id: BUDDY_USER }] as Row[],
     attributions: new Map<string, Row>(),
@@ -61,6 +62,8 @@ export function client(state: Database) {
           rows = state.cursor ? [state.cursor] : [];
         } else if (table === "rent_buddy_bookings") {
           rows = state.bookings;
+        } else if (table === "traveler_confirmed_booking_services") {
+          rows = state.bookings.filter(b => !state.unconfirmedServices.has(b.id)).map(b => ({ booking_id: b.id }));
         } else if (table === "rent_buddy_booking_payments") {
           rows = bookingIds.flatMap((id) => state.paymentAttempts.get(id) ?? [capture(id)]);
         } else if (table === "rent_buddy_profiles") {

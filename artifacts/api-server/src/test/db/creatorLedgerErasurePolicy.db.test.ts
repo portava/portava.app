@@ -65,7 +65,7 @@ import {
   reverseCreatorTransaction,
 } from "../../services/creators/CreatorLedgerOperations.js";
 import { readMyCreatorLedger } from "../../services/creators/CreatorLedgerReader.js";
-import { seedSandboxBookingCapture } from "./creatorBookingCaptureFixture.js";
+import { seedSandboxBookingCapture, seedTravelerServiceConfirmation } from "./creatorBookingCaptureFixture.js";
 import { attributeCompletedTravelPartnerBookings } from "../../services/creators/CreatorAttributionProducers.js";
 import { reconcileCanonicalAgainstSources } from "../../services/ledger/CanonicalShareReader.js";
 import { NONE_PAYOUT_PROVIDER, resolvePayoutProvider } from "../../services/creators/PayoutProvider.js";
@@ -213,6 +213,7 @@ async function runSyntheticLedger(): Promise<World> {
   assert.equal(revErr, null, JSON.stringify(revErr));
 
   // ── The Travel Partner producer attributes the completed booking (DV-56) ──
+  seedTravelerServiceConfirmation(w.bookingK);
   const clearCapture = seedSandboxBookingCapture(w.bookingK, w.C);
   try {
     const tally = await attributeCompletedTravelPartnerBookings(on());
