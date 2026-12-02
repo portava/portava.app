@@ -8,7 +8,7 @@ The staging provider retrieved 49 Paris food places, 50 Miami food places and 50
 
 Stage 1 corrections were reproduced and tested locally. The ranking report now counts outcomes with comparable evidence in the requested window. The ecosystem report rejects malformed counts and inconsistent totals. On the local test database, the outcome report read four event rows and found zero comparable requirements out of eleven. The ecosystem report returned three measured monitors and five with insufficient samples. It proposed zero changes. Both requirements still need the live evidence specified below.
 
-Stage 2 has started. A public food badge reported two places when its list contained three. The bulk endpoint now includes public canonical places, checks current moderation on cached candidates and omits a count when the check fails. Regression cases cover a newly withheld map alias and a moderation outage. This corrects public badge behavior. Signed-in and production acceptance for the linked requirements remain open.
+Stage 2 has started. A public food badge reported two places when its list contained three. The bulk endpoint now includes public canonical places, checks current moderation on cached candidates and omits a count when the check fails. Regression cases cover a newly withheld map alias and a moderation outage. A cold badge request previously issued seven map lookups even when the directory was offline. The endpoint now checks directory availability first and spaces cold staging map lookups across categories. Signed-in and production acceptance for the linked requirements remain open.
 
 ## How to record a correction
 

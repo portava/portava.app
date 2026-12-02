@@ -108,7 +108,7 @@ import {
 } from "../lib/discoveryCacheEligibility.js";
 import { logger } from "../lib/logger.js";
 import { readDiscoveryProvider } from '../lib/discoveryProviderDeadline.js';
-import { photonGeocode, photonPlaces, preferStagingPhoton } from '../lib/discoveryPhoton.js';
+import { photonGeocode, photonPlaces, preferStagingPhoton, usesStagingMapProvider } from '../lib/discoveryPhoton.js';
 const router = Router();
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
@@ -2469,7 +2469,7 @@ router.get("/discovery/counts", async (req, res) => {
   if (!coords) { res.json({ counts: {}, destination, cached: false }); return; }
 
   const radiusM = Math.round(radiusKm * 1_000);
-
+  const readBadgeMap = createBadgeMapReader(coords.lat, coords.lng, radiusM);
   try {
     const results = await Promise.allSettled(
       COUNTABLE_CATS.map(async (cat) => {
@@ -2477,13 +2477,13 @@ router.get("/discovery/counts", async (req, res) => {
         const hit = cache.get(k);
         // L1 contains only OSM rows. Read current database rows on both paths.
         const warm = hit && isFresh(hit) && (!hit.center || sameDestinationPoint(coords, hit.center)) ? hit : null;
-        const [osmPlaces, directory] = await Promise.all([
-          warm ? Promise.resolve(warm.places) : queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
-          // This public endpoint applies the anonymous directory rules.
-          loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
-        ]);
-        if (directory.failedSources.length || overpassReadFailed(osmPlaces)) {
-          throw new Error(`Discovery sources unavailable for ${cat}`);
+        // An unreadable directory prevents a public count regardless of what
+        // the map returns. Keep the free provider available for visible lists.
+        const directory = await loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, new Set<string>());
+        if (directory.failedSources.length) throw new Error(`Directory unavailable for ${cat}`);
+        const osmPlaces = warm ? warm.places : await readBadgeMap(cat);
+        if (overpassReadFailed(osmPlaces)) {
+          throw new Error(`Map unavailable for ${cat}`);
         }
         const enriched = !warm && osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
         if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now(), center: coords });
@@ -4697,3 +4697,17 @@ export function servedPipelineStageFeatures(
 let _pipelineStageRecorderProbe: ((stages: PdeStages) => void) | null = null;
 /** Test seam (#783 verifier): see each stage report the summary is built from, or make it throw; pass null to restore. */
 export function _setPipelineStageRecorderProbeForTest(probe: ((stages: PdeStages) => void) | null): void { _pipelineStageRecorderProbe = probe; }
+
+/** Bulk badges share in-flight lookups with the visible list. In staging, let
+ * one category per batch use the free map provider at a time. List requests
+ * keep their own deadline and do not wait for unrelated badge categories. */
+function createBadgeMapReader(lat: number, lng: number, radiusM: number) {
+  const read = (category: string) => queryOverpassDeduped(lat, lng, radiusM, category);
+  if (!usesStagingMapProvider()) return read;
+  let previous: Promise<void> = Promise.resolve();
+  return (category: string) => {
+    const current = previous.then(() => read(category));
+    previous = current.then(() => {}, () => {});
+    return current;
+  };
+}

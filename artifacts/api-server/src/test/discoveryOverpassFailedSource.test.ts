@@ -459,3 +459,34 @@ describe("public Discovery category badges", () => {
     assert.ok(body.refusal.failedSources.includes("food"));
   });
 });
+
+describe("bulk badge provider traffic", () => {
+  it("skips map lookups for categories whose required directory is offline", async () => {
+    use(world({ errorTables: ["discovery_places"] }));
+    let calls = 0;
+    overpassJson = () => { calls++; return { elements: [] }; };
+    const response = await get("/discovery/counts?destination=BadgeOutage&lat=25.77&lng=-80.19&radiusKm=1");
+    assert.equal(response.refusal.code, "category_counts_failed");
+    assert.equal(calls, 0);
+  });
+
+  it("spaces a cold staging badge request across categories", async t => {
+    use(world());
+    const prev = process.env.PORTAVA_DEPLOYMENT_ENV;
+    process.env.PORTAVA_DEPLOYMENT_ENV = "beta";
+    t.after(() => { if (prev === undefined) delete process.env.PORTAVA_DEPLOYMENT_ENV; else process.env.PORTAVA_DEPLOYMENT_ENV = prev; });
+    const otherFetch = globalThis.fetch;
+    let active = 0, peak = 0, calls = 0;
+    t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+      if (!String(args[0]).startsWith("https://photon.komoot.io/")) return otherFetch(...args);
+      calls++; active++; peak = Math.max(peak, active);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      active--;
+      return Response.json({ type: "FeatureCollection", features: [] });
+    });
+    const response = await get("/discovery/counts?destination=BadgeSpacing&lat=25.77&lng=-80.19&radiusKm=1");
+    assert.equal(response.refusal, undefined);
+    assert.equal(calls, 7);
+    assert.equal(peak, 1);
+  });
+});
