@@ -299,9 +299,9 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 40 blocks and 59 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 3935:262 superseded by 4005, + 3363:179 and 3365:195 superseded by 4026)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 40);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 59);
+  it("anti-vacuity: the 41 blocks and 60 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 3935:262 superseded by 4005, + 3363:179 and 3365:195 superseded by 4026, + 3376:298 superseded by 4038)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 41);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 60);
   });
 
   it("certifies the exact replacement backfill installed by 4005", () => {

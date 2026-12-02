@@ -25,6 +25,7 @@
  * otherwise, which the reports render as UNOBSERVED rather than zero.
  * No user id is selected from either table: nothing here needs to know who.
  */
+import { REQUEST_LOG_SCHEMA_SQL, requestLogSource } from "./discoveryRequestLogSchema.js";
 import { spawnSync } from "node:child_process";
 import type { TraceRankEventRow, TraceServeRequestRow } from "./discoveryTraceCoverage.js";
 
@@ -56,20 +57,25 @@ SELECT COALESCE(json_agg(t ORDER BY t.served_at, t.id), '[]'::json)::text
 `;
 
 /** Does `public.recommendations` exist here? One row: t or f. */
-export const TRACE_SERVE_REQUESTS_PRESENT_SQL = `SELECT to_regclass('public.recommendations') IS NOT NULL;`;
+export const TRACE_SERVE_REQUESTS_PRESENT_SQL = REQUEST_LOG_SCHEMA_SQL;
 
 /** The `public.recommendations` read (run only when the table exists). */
-export const TRACE_SERVE_REQUESTS_SQL = `
+export function traceServeRequestsSql(legacy: boolean): string {
+  const source = requestLogSource(legacy);
+  return `
 WITH win AS (
   SELECT :'since'::timestamptz AS since, NULLIF(:'until', '')::timestamptz AS until
 )
-SELECT COALESCE(json_agg(t ORDER BY t.served_at, t.id), '[]'::json)::text FROM (
+SELECT CASE WHEN ${source.cutoff} >= :'since'::timestamptz THEN 'null'
+ ELSE COALESCE(json_agg(t ORDER BY t.served_at, t.id), '[]'::json)::text END FROM (
   SELECT q.id, q.viewer_class, q.surface, q.serve_point, q.served_count, q.item_ids,
          q.model_version, q.schema_version, q.served_at
-    FROM public.recommendations q CROSS JOIN win
+    FROM ${source.table} q CROSS JOIN win
    WHERE q.served_at >= win.since AND (win.until IS NULL OR q.served_at <= win.until)
 ) t;
 `;
+}
+export const TRACE_SERVE_REQUESTS_SQL = traceServeRequestsSql(false);
 
 /** Statement keywords none of the reads above may contain (asserted by the suite). */
 export const WRITE_KEYWORDS = /\b(insert|update|delete|merge|upsert|truncate|drop|alter|create|grant|revoke|comment|vacuum|copy|call|do)\b/i;
@@ -120,17 +126,18 @@ export function readTraceCorpus(
   if (!present.ok) return { ok: false, error: `recommendations probe failed: ${present.error}` };
   let serveRequests: TraceServeRequestRow[] | null = null;
   let serveRequestsUnobserved: string | null = null;
-  if (present.stdout === "t") {
-    const horizon = retentionHorizonBreach(dbUrl, vars);
+  if (present.stdout === "t" || present.stdout === "legacy") {
+    const horizon = retentionHorizonBreach(dbUrl, vars, present.stdout === "legacy");
     if (!horizon.ok) return { ok: false, error: horizon.error };
     if (horizon.breach) {
       serveRequestsUnobserved =
-        `the window starts before the per-request retention horizon (${horizon.horizon}; 3501, the owner's 30-day TESTING retention) — ` +
+        `the window extends to or before the per-request retention horizon (${horizon.horizon}; 3501, the owner's 30-day TESTING retention) — ` +
         "request rows older than it may have been purged, so request counts, empty serves, anonymous serves and exposures naming no request row are unobservable for this window";
     } else {
-      const rq = runReadOnly(dbUrl, TRACE_SERVE_REQUESTS_SQL, vars);
+      const rq = runReadOnly(dbUrl, traceServeRequestsSql(present.stdout === "legacy"), vars);
       if (!rq.ok) return { ok: false, error: `recommendations read failed: ${rq.error}` };
-      serveRequests = JSON.parse(rq.stdout || "[]") as TraceServeRequestRow[];
+      serveRequests = JSON.parse(rq.stdout || "[]") as TraceServeRequestRow[] | null;
+      if (serveRequests === null) serveRequestsUnobserved = "the window includes expired event-time request logs";
     }
   }
   return { ok: true, corpus: { rankEvents: JSON.parse(ev.stdout || "[]") as TraceRankEventRow[], serveRequests, serveRequestsUnobserved } };
@@ -140,11 +147,12 @@ export function readTraceCorpus(
 function retentionHorizonBreach(
   dbUrl: string,
   vars: Record<string, string>,
+  legacy: boolean,
 ): { ok: true; breach: boolean; horizon: string } | { ok: false; error: string } {
   const present = runReadOnly(dbUrl, TRACE_RETENTION_PRESENT_SQL);
   if (!present.ok) return { ok: false, error: `retention horizon probe failed: ${present.error}` };
   if (present.stdout !== "t") return { ok: true, breach: false, horizon: "" };
-  const r = runReadOnly(dbUrl, TRACE_RETENTION_SQL, vars);
+  const r = runReadOnly(dbUrl, traceRetentionSql(legacy), vars);
   if (!r.ok) return { ok: false, error: `retention horizon read failed: ${r.error}` };
   const [breach, horizon] = r.stdout.split("|");
   if (breach !== "true" && breach !== "false") return { ok: false, error: `retention horizon read answered ${JSON.stringify(r.stdout)}` };
@@ -174,7 +182,13 @@ export function dbUrlFrom(argv: readonly string[], env: Record<string, string | 
 export const TRACE_RETENTION_PRESENT_SQL = `SELECT to_regprocedure('public.discovery_recommendations_retention_cutoff()') IS NOT NULL;`;
 
 /** One row `t|<horizon>` when the window starts before the horizon, `f|<horizon or ''>` otherwise. */
-export const TRACE_RETENTION_SQL = `
-SELECT (h IS NOT NULL AND h > :'since'::timestamptz)::text || '|' || COALESCE(h::text, '')
-  FROM (SELECT public.discovery_recommendations_retention_cutoff() AS h) x;
+export function traceRetentionSql(legacy: boolean): string {
+  const { cutoff } = requestLogSource(legacy);
+  return `
+SELECT ((event_cutoff IS NOT NULL AND event_cutoff >= :'since'::timestamptz)
+         OR (event_cutoff IS NULL AND h IS NOT NULL AND h > :'since'::timestamptz))::text
+       || '|' || COALESCE(event_cutoff::text, h::text, '')
+  FROM (SELECT ${cutoff} AS event_cutoff, public.discovery_recommendations_retention_cutoff() AS h) x;
 `;
+}
+export const TRACE_RETENTION_SQL = traceRetentionSql(false);

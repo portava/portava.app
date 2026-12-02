@@ -46,6 +46,8 @@ The local booking database has the standard 1,000-basis-point test fee. The layo
 
 The integrated local run passed 3,413 server checks and 218 PostgreSQL checks with no skips. The Stripe sandbox's existing synthetic Buddy returned verified onboarding, charges and payouts enabled, and active transfers and card-payment capabilities through the application’s Stripe provider. Hosted invited-user Discovery, booking and webhook reconciliation remain separate acceptance steps.
 
+Decision 5 has a local event-time rehearsal for the per-request recommendation log. With the 30-day testing policy explicitly enabled, late-arriving rows expire from the time the recommendation was served, reports hide expired records during cleanup outages, and replay cannot recreate an expired request. The rehearsal left the hosted policy untouched. Raw exposure and outcome rows, outcome receipts, shadow comparisons and identifiable recommendation-graph edges still need their own expiry proof. Privacy and legal approval remains open.
+
 ### Owner decisions 9–13
 
 | Decision | Local behavior checked | Hosted acceptance |

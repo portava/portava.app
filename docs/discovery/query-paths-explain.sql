@@ -208,7 +208,7 @@ SELECT count(*) FROM public.rank_events
  WHERE surface = 'discovery' AND outcome = 'dismiss' AND outcome_at >= now() - interval '10 minutes' AND outcome_at < now();
 \echo '### QP-21 per-request serve record window (3376 recommendations_served_at)'
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
-SELECT serve_point, count(*) FROM public.recommendations WHERE served_at >= now() - interval '1 hour' GROUP BY serve_point;
+SELECT serve_point, count(*) FROM public.recommendations_visible WHERE served_at >= now() - interval '1 hour' GROUP BY serve_point;
 \echo '### QP-22 latest momentum for a place (2892)'
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT trend_state, recent_rate FROM public.place_momentum WHERE place_id = 'node/42' ORDER BY computed_at DESC LIMIT 1;

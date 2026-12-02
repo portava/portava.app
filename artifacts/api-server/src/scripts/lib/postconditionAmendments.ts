@@ -214,6 +214,15 @@ const KERNEL_COUNTS_WHY =
 
 export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
   {
+    file: "3376_discovery_recommendations_per_request.sql",
+    blockLine: 298,
+    blockSha256: "768aec4c2a222077",
+    kind: "superseded",
+    drops: [{ lines: [319, 322], failsWith: `${P} (3376): service_role cannot INSERT and SELECT recommendations.`, supersededBy: "4038_discovery_request_event_retention.sql" }],
+    reassertedBy: ["4038_discovery_request_event_retention.sql"],
+    why: "4038 retains INSERT on recommendations and grants SELECT only on its bounded read view. Its postcondition checks both sides of this boundary.",
+  },
+  {
     file: "3363_place_copies_client_column_grants.sql",
     blockLine: 179,
     blockSha256: "57719d9398231f9c",

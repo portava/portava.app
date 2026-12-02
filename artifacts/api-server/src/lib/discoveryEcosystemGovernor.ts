@@ -1,3 +1,4 @@
+import { REQUEST_LOG_SCHEMA_SQL, requestLogSource } from "./discoveryRequestLogSchema.js";
 /**
  * discoveryEcosystemGovernor — the MONITOR half of `06` §8's Ecosystem Governor
  * (census-discovery DV-80, §58). Measurement only.
@@ -204,24 +205,28 @@ SELECT json_build_object(
 `;
 
 /** Does 3376's per-request table exist here? One row: t or f. */
-export const ECOSYSTEM_PAGES_PRESENT_SQL = `SELECT to_regclass('public.recommendations') IS NOT NULL;`;
+export const ECOSYSTEM_PAGES_PRESENT_SQL = REQUEST_LOG_SCHEMA_SQL;
 
 /** Duplicate saturation on Discovery pages: one place under two ids on one served page. */
-export const ECOSYSTEM_PAGES_SQL = `
+export function ecosystemPagesSql(legacy: boolean): string {
+  const source = requestLogSource(legacy);
+  return `
 WITH win AS (SELECT :'since'::timestamptz AS since, :'until'::timestamptz AS until),
 pages AS (
   SELECT cardinality(q.item_ids) AS n,
          (SELECT count(DISTINCT regexp_replace(x, '^db/', '')) FROM unnest(q.item_ids) AS x) AS distinct_n
-    FROM public.recommendations q CROSS JOIN win
+    FROM ${source.table} q CROSS JOIN win
    WHERE q.served_at >= win.since AND q.served_at <= win.until AND q.served_count > 0
 )
-SELECT json_build_object(
+SELECT CASE WHEN ${source.cutoff} >= :'since'::timestamptz THEN json_build_object('retention_expired', true) ELSE json_build_object(
   'pages',                 (SELECT count(*) FROM pages),
   'pages_with_duplicates', (SELECT count(*) FROM pages WHERE distinct_n < n),
   'served_items',          COALESCE((SELECT sum(n) FROM pages), 0),
   'duplicate_items',       COALESCE((SELECT sum(n - distinct_n) FROM pages), 0)
-)::text;
+) END::text;
 `;
+}
+export const ECOSYSTEM_PAGES_SQL = ecosystemPagesSql(false);
 
 /** Every read above, for the suite's no-write assertion. */
 export const ECOSYSTEM_READS: readonly string[] = [
@@ -363,6 +368,7 @@ export function readDuplicateSaturation(pages: ReadOutcome, trails: ReadOutcome)
   const f = failed(pages);
   if (f) return f;
   const b = body(pages);
+  if (b?.["retention_expired"] === true) return { state: "input_absent", reason: "the window includes expired event-time request logs" };
   const n = count(b?.["pages"]), dupPages = count(b?.["pages_with_duplicates"]);
   const items = count(b?.["served_items"]), dupItems = count(b?.["duplicate_items"]);
   if (n === null || dupPages === null || items === null || dupItems === null || dupPages > n || dupItems > items) return MALFORMED;

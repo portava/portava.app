@@ -698,13 +698,14 @@ export function buildServeRequestRow(p: DiscoveryServeRequestParams): Record<str
 export async function logDiscoveryServeRequest(
   sc: any,
   p:  DiscoveryServeRequestParams,
-): Promise<"written" | "duplicate" | "rejected" | "absent" | "skipped"> {
+): Promise<"written" | "duplicate" | "expired" | "rejected" | "absent" | "skipped"> {
   try {
     if (_serveRequestTable === "absent") return "absent";
     if (!sc || typeof sc.rpc !== "function") return "skipped";
     if (!(await serveLogEnabled(sc))) return "skipped";
     const row = buildServeRequestRow(p);
     const { data, error } = await sc.rpc(SERVE_REQUEST_RPC, { p_row: row });
+    if (!error && data === "expired") return "expired";
     if (!error) return data === "duplicate" ? "duplicate" : "written";
     if (isMissingServeRequestTable(error)) {
       // Two serves in flight can both reach here before either latches; one

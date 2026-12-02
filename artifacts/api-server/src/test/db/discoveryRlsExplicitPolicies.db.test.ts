@@ -344,7 +344,10 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
        WHERE g.table_schema = 'public' AND g.table_name = ANY (${TABLE_ARRAY}) AND g.grantee = 'service_role'
          AND g.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE')`);
     const holds = (t: string, op: string) => writable.some((w) => w.tbl === t && w.priv === op);
-    for (const t of TABLES) assert.ok(holds(t, "SELECT") && holds(t, "INSERT"), `${t}: service_role must read and insert`);
+    for (const t of TABLES) {
+      assert.ok(holds(t, "INSERT"), `${t}: service_role must insert`);
+      assert.equal(holds(t, "SELECT"), t !== "recommendations", `${t}: direct service-role read privilege`);
+    }
     const ins: Record<Table, string> = {
       discovery_places: `INSERT INTO public.discovery_places (name, place_type) VALUES ('svc', 'bar') RETURNING ctid`,
       discovery_place_saves: `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${B}', '${PENDING}') RETURNING ctid`,
@@ -360,10 +363,18 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
       trail_follows: `INSERT INTO public.trail_follows (trail_id, user_id) VALUES ('${TRAIL2}', '${B}') RETURNING ctid`,
       trail_reports: `INSERT INTO public.trail_reports (trail_id, reason) VALUES ('${TRAIL2}', 'stale') RETURNING ctid`,
       trail_health_snapshots: `INSERT INTO public.trail_health_snapshots (trail_id, metrics, model_version) VALUES ('${TRAIL2}', '{}', 'svc') RETURNING ctid`,
-      recommendations: `INSERT INTO public.recommendations (id, viewer_class, session_id, surface, serve_point, model_version, served_count, served_at) VALUES ('p9svc${RE_B.replace(/-/g, "").slice(0, 17)}', 'anonymous', '${RE_B}', 'discovery', 1, 'p9', 0, now()) RETURNING ctid`,
+      recommendations: `INSERT INTO public.recommendations (id, viewer_class, session_id, surface, serve_point, model_version, served_count, served_at) VALUES ('p9svc${RE_B.replace(/-/g, "").slice(0, 17)}', 'anonymous', '${RE_B}', 'discovery', 1, 'p9', 0, now())`,
       rank_events: `INSERT INTO public.rank_events (user_id, item_id, surface) VALUES ('${B}', 'svc', 'discovery') RETURNING ctid`,
     };
     for (const t of TABLES) {
+      if (t === "recommendations") {
+        const result = exec(`BEGIN; SET LOCAL ROLE service_role;
+          ${ins[t]};
+          SELECT count(*) FROM public.recommendations_visible WHERE id = 'p9svc${RE_B.replace(/-/g, "").slice(0, 17)}';
+          ROLLBACK;`);
+        assert.deepEqual(result, ["1"], "the service reads its fresh request through the bounded view");
+        continue;
+      }
       // psql's \gset carries the inserted row's ctid to the next statement; the
       // whole sequence is one transaction that is rolled back.
       const steps = [`SET LOCAL ROLE service_role;`, `${ins[t]} \\gset ins_`,
