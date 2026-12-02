@@ -344,9 +344,20 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
        WHERE g.table_schema = 'public' AND g.table_name = ANY (${TABLE_ARRAY}) AND g.grantee = 'service_role'
          AND g.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE')`);
     const holds = (t: string, op: string) => writable.some((w) => w.tbl === t && w.priv === op);
+    // 2093 grants direct INSERT/SELECT. 4054 keeps raw INSERT and moves SELECT to
+    // the report view. Use its independent writer column to identify the installed contract.
+    const [shadow] = rows<{ sourceClock: boolean; reportView: boolean; rawColumnRead: boolean }>(`
+      SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.discovery_shadow_serves'::regclass
+        AND attname='has_source_time' AND NOT attisdropped) AS "sourceClock",
+        to_regclass('public.discovery_shadow_serves_visible') IS NOT NULL AS "reportView",
+        has_any_column_privilege('service_role','public.discovery_shadow_serves','SELECT') AS "rawColumnRead"`);
+    assert.ok(shadow);
+    assert.equal(shadow.reportView, shadow.sourceClock, "the 4054 writer and bounded report must exist together");
+    assert.equal(shadow.rawColumnRead, !shadow.sourceClock, "4054 forbids even column-level raw service reads");
     for (const t of TABLES) {
       assert.ok(holds(t, "INSERT"), `${t}: service_role must insert`);
-      assert.equal(holds(t, "SELECT"), t !== "recommendations", `${t}: direct service-role read privilege`);
+      const boundedRead = t === "recommendations" || (t === "discovery_shadow_serves" && shadow.sourceClock);
+      assert.equal(holds(t, "SELECT"), !boundedRead, `${t}: direct service-role read privilege`);
     }
     const ins: Record<Table, string> = {
       discovery_places: `INSERT INTO public.discovery_places (name, place_type) VALUES ('svc', 'bar') RETURNING ctid`,
@@ -354,7 +365,8 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
       discovery_place_reports: `INSERT INTO public.discovery_place_reports (place_id, reporter_id, reason) VALUES ('${PENDING}', '${B}', 'svc') RETURNING ctid`,
       discovery_cache: `INSERT INTO public.discovery_cache (cache_key, destination, category, radius_km, expires_at) VALUES ('p9:${RE_B}', 'x', 'x', 1, now()) RETURNING ctid`,
       discovery_geocode_cache: `INSERT INTO public.discovery_geocode_cache (location_key, lat, lng, display_name, expires_at) VALUES ('p9:${RE_B}', 0, 0, 'x', now()) RETURNING ctid`,
-      discovery_shadow_serves: `INSERT INTO public.discovery_shadow_serves (user_id, destination, category, radius_km, page, page_size, serve_point, legacy_total, pde_total, overlap_count, displaced_count, top_changed, engine_mode, mode_reason) VALUES ('${A}', 'x', 'x', 1, 0, 20, 1, 0, 0, 0, 0, false, 'shadow', 'resolved') RETURNING ctid`,
+      discovery_shadow_serves: `INSERT INTO public.discovery_shadow_serves (user_id, observed_at, destination, category, radius_km, page, page_size, sort_by, serve_point, legacy_total, pde_total, overlap_count, displaced_count, top_changed, engine_mode, mode_reason)
+        VALUES ('${A}', transaction_timestamp(), 'x', 'x', 1, 0, 20, 'p9svc-${RE_B}', 1, 0, 0, 0, 0, false, 'shadow', 'resolved')`,
       discovery_place_photos: `INSERT INTO public.discovery_place_photos (place_key, source, photo_url, expires_at) VALUES ('p9svc:${RE_B}', 'google', 'https://y', now()) RETURNING ctid`,
       place_momentum: `INSERT INTO public.place_momentum (place_id, recent_rate, mid_rate, prior_rate, total_weight, trend_state, model_version, event_weights, window_ms, thresholds) VALUES ('p9', 0, 0, 0, 0, 'unknown', 'p9', '{}', '{}', '{}') RETURNING ctid`,
       trails: `INSERT INTO public.trails (slug, title) VALUES ('p9-svc-${RE_B.slice(0, 8)}', 'svc') RETURNING ctid`,
@@ -367,6 +379,20 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
       rank_events: `INSERT INTO public.rank_events (user_id, item_id, surface) VALUES ('${B}', 'svc', 'discovery') RETURNING ctid`,
     };
     for (const t of TABLES) {
+      if (t === "discovery_shadow_serves") {
+        assert.equal(holds(t, "UPDATE"), false);
+        assert.equal(holds(t, "DELETE"), false);
+        const report = shadow.sourceClock ? "discovery_shadow_serves_visible" : "discovery_shadow_serves";
+        const visible = exec(`BEGIN; SET LOCAL ROLE service_role;
+          ${ins[t]}; SELECT count(*) FROM public.${report} WHERE sort_by='p9svc-${RE_B}'; ROLLBACK;`);
+        assert.deepEqual(visible, ["1"], "the service can read its own fresh comparison using the installed contract");
+        if (shadow.sourceClock) {
+          const raw = psql("SET LOCAL ROLE service_role; SELECT user_id FROM public.discovery_shadow_serves LIMIT 1;", { single: true });
+          assert.notEqual(raw.status, 0);
+          assert.match(raw.stderr, /permission denied for table discovery_shadow_serves/);
+        }
+        continue;
+      }
       if (t === "recommendations") {
         const result = exec(`BEGIN; SET LOCAL ROLE service_role;
           ${ins[t]};

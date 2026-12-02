@@ -260,6 +260,70 @@ function bindIdentifiers(sf: ts.SourceFile): Map<string, string | null> {
   return bound;
 }
 
+/** Attribute each PostgREST verb to its own query builder, including a const
+ * builder reused across statements. A SELECT on the result of an INSERT
+ * returns the written rows; it is not an independent read of the table. */
+export function projectionQueryAccess(file: string, source: string, constants: ReadonlyMap<string, string>) {
+  const reads = new Set<string>();
+  const writes = new Set<string>();
+  if (!source.includes("from")) return { reads, writes };
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const aliases = new Map<ts.Node, string>();
+  const aliasNames = new Set<string>();
+  const deferred: Array<{ receiver: ts.Identifier; tables: Set<string> }> = [];
+
+  function fromTable(expression: ts.Expression): string | undefined {
+    const call = unwrap(expression);
+    if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) ||
+        call.expression.name.text !== "from" || isStorageFrom(call)) return;
+    const receiver = unwrap(call.expression.expression);
+    if (ts.isIdentifier(receiver) && (receiver.text === "Array" || receiver.text === "Buffer")) return;
+    const arg = call.arguments[0];
+    if (arg && ts.isStringLiteralLike(arg)) return arg.text;
+    if (arg && ts.isIdentifier(arg)) return constants.get(arg.text);
+    return;
+  }
+
+  function visit(node: ts.Node): void {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer &&
+        ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const)) {
+      const table = fromTable(node.initializer);
+      if (table) {
+        aliases.set(node, table);
+        aliasNames.add(node.name.text);
+      }
+    }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const method = node.expression.name.text;
+      if (method === "select" || WRITE_METHODS.has(method)) {
+        const tables = method === "select" ? reads : writes;
+        const receiver = unwrap(node.expression.expression);
+        const table = fromTable(receiver);
+        if (table) tables.add(table);
+        else if (ts.isIdentifier(receiver)) deferred.push({ receiver, tables });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+
+  // Bind only files that actually use a potential alias. Lexical symbols
+  // distinguish a builder from a Set or parameter with the same name.
+  const uses = deferred.filter(({ receiver }) => aliasNames.has(receiver.text));
+  if (uses.length) {
+    const options = { noLib: true, noResolve: true, types: [] };
+    const host = ts.createCompilerHost(options);
+    host.getSourceFile = (path) => path === file ? sf : undefined;
+    const checker = ts.createProgram([file], options, host).getTypeChecker();
+    for (const { receiver, tables } of uses) {
+      const declaration = checker.getSymbolAtLocation(receiver)?.valueDeclaration;
+      const table = declaration && aliases.get(declaration);
+      if (table) tables.add(table);
+    }
+  }
+  return { reads, writes };
+}
+
 /**
  * Collect every table access under `dirs`.
  *

@@ -6802,7 +6802,7 @@ share a suffix — was found by the compiler and fixed by hand
   Two guards learned the layout: the projection-consumer discovery rule is
   about a file's NAME and now tests the basename, because the directory
   `projectionWorkers/` had made every worker in it a "projection writer"
-  (`scripts/checkProjectionConsumers.ts:243#PROJECTION_SHAPED.test(basename(w))`),
+  (`scripts/checkProjectionConsumers.ts:213#PROJECTION_SHAPED.test(basename(w))`),
   and the Phase 0 inventory finds routes under `server/trips/`
   (`scripts/tripWritePathInventory.ts:152#f.startsWith("src/server/trips/")`)
   and services under `domain/trips/` — regenerated: 161 routes, 66 modules.
