@@ -1984,8 +1984,8 @@ router.get("/discovery", async (req, res) => {
               cohortReason: shadowCohort.reason,
               cohortBucket: shadowCohort.bucket ?? null,
             });
-          } catch (err) {
-            req.log.warn({ err }, "discovery: shadow observation failed — the response was unaffected");
+          } catch {
+            req.log.warn("discovery: shadow observation failed — the response was unaffected");
           }
         })();
       }
@@ -4489,8 +4489,8 @@ async function observeForYouShadow(a: ForYouShadowArgs): Promise<void> {
       engineMode: a.engineMode.mode, modeReason: a.engineMode.reason,
       cohortReason: cohort.reason, cohortBucket: cohort.bucket ?? null,
     });
-  } catch (err) {
-    a.log.warn({ err }, "discovery: for_you shadow observation failed — the response was unaffected");
+  } catch {
+    a.log.warn({ servePoint: a.servePoint }, "discovery: for_you shadow observation failed — the response was unaffected");
   }
 }
 

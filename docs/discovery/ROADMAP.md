@@ -626,7 +626,7 @@ serve-point **class** — `cache_a` (1/2/3), `cold_rank` (6), `other` (everythin
 else) — at `lib/discoveryDivergenceReport.ts:78-82#classifyServePoint`. So 1–3 can never be summed
 with 4–5, but **4 and 5 are pooled into an unlabelled `other` bucket together
 with 7–10**, and the printed legend explains only `cache_a` and `cold_rank`
-(`scripts/reportDiscoveryDivergence.ts:78-81#NEVER`).
+(`scripts/reportDiscoveryDivergence.ts:70-73#NEVER`).
 
 That is harmless today — C1 is unwired, so no row can carry serve point 4 or 5 —
 and it becomes a real defect the moment C1 lands, because C1's own exit criterion
@@ -1434,7 +1434,7 @@ A read-only report over `discovery_shadow_serves`, modelled on
 
 | Req | State | Evidence |
 |---|---|---|
-| 1 — refuses on an empty window | **MET** | `reportDiscoveryDivergence.ts:65-73#rows.length` prints *"This is NOT evidence that PDE agrees with legacy"* and renders no groups |
+| 1 — refuses on an empty window | **MET** | `reportDiscoveryDivergence.ts:57-64#rows.length` prints *"This is NOT evidence that PDE agrees with legacy"* and renders no groups |
 | 2 — breaks down by `serve_point`, never sums 1–3 with 4–5 | **HALF MET** | It groups by serve-point **class** — `cache_a`(1/2/3) · `cold_rank`(6) · `other`(the rest) — `discoveryDivergenceReport.ts:78-82#classifyServePoint`. 1–3 can never be summed with 4–5, so the prohibition holds; the per-point breakdown does not exist, and **4/5 would land in an unlabelled `other` bucket alongside 7–10** |
 | 3 — breaks down by `cohort_reason` | **MET** | Part of the group key, `discoveryDivergenceReport.ts:148-149#groupKey` |
 | 4 — separates `sort_by` | **MET** | Also part of the group key, same line; `null` renders as `default` |

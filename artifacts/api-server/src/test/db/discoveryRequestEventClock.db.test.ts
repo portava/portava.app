@@ -186,3 +186,96 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
     }
   });
 });
+
+describe("Account-linked Discovery shadow copies have their own local event policy", { skip: !HAVE_DB }, () => {
+  const flag = "discovery_shadow_retention_enabled";
+  const cutoff = "statement_timestamp()-interval '720 hours'";
+  const user = randomUUID();
+  const seed = `INSERT INTO auth.users(id) VALUES ('${user}');`;
+  const policy = (mode: string, active: boolean) => `
+    UPDATE public.feature_flags SET enabled=${active},metadata=jsonb_set(metadata,'{clock}','"${mode}"')
+    WHERE flag='${flag}';`;
+  const insert = (origin: string, clock?: string) => `INSERT INTO public.discovery_shadow_serves
+    (user_id,destination,category,radius_km,page,page_size,serve_point,legacy_total,pde_total,overlap_count,
+     displaced_count,top_changed,engine_mode,mode_reason${clock ? ",observed_at" : ""})
+    VALUES ('${user}','local','local',3,1,10,1,1,1,1,0,false,'shadow','${origin}'${clock ? "," + clock : ""});`;
+  const safe = `LOCK TABLE public.discovery_shadow_serves IN SHARE ROW EXCLUSIVE MODE;
+    DO $$ BEGIN IF EXISTS(SELECT FROM public.discovery_shadow_serves)
+    THEN RAISE EXCEPTION 'Use a disposable empty shadow table'; END IF; END $$;`;
+  const local = (s: string) => exec(`BEGIN; ${safe} ${seed} ${s} ROLLBACK;`);
+  const purge = "public.purge_expired_discovery_shadow_serves(1)";
+  const view = "public.discovery_shadow_serves_visible";
+
+  it("applies original event time at the exact boundary, keeps the last microsecond, and refuses missing or future times", () => {
+    local(`SET LOCAL TIME ZONE 'America/New_York';
+      ${policy("observed_at", false)}
+      DO $$ BEGIN
+        ${insert("expired", `${cutoff} - interval '1 microsecond'`)}
+        ${insert("boundary", cutoff)}
+        ${insert("eligible", `${cutoff} + interval '1 microsecond'`)}
+        ${insert("missing")}
+        ${insert("future", "'infinity'")}
+        IF (SELECT array_agg(mode_reason) FROM public.discovery_shadow_serves) IS DISTINCT FROM ARRAY['eligible']
+        THEN RAISE EXCEPTION 'Incorrect event boundary or provenance'; END IF;
+      END $$;`);
+  });
+
+  it("reads genuine old-schema receipts while off, then hides expired and unclocked rows through a cleanup outage", () => {
+    const actual = local(`${policy("manual", false)}
+      ${insert("historic")}
+      ${insert("delayed", `${cutoff}-interval '1 second'`)}
+      ${insert("valid","statement_timestamp()")}
+      SET LOCAL ROLE service_role;
+      SELECT count(*) FROM ${view};
+      SELECT ${purge}->>'status';
+      RESET ROLE;
+      ${policy("observed_at", false)}
+      SET LOCAL ROLE service_role;
+      SELECT count(*) FROM ${view};
+      SELECT ${purge}->>'status';
+      RESET ROLE;
+      SELECT count(*) FROM public.discovery_shadow_serves;
+      ${policy("observed_at", true)}
+      SET LOCAL ROLE service_role;
+      SELECT ${purge};
+      SELECT ${purge};
+      SELECT ${purge};
+      RESET ROLE;
+      SELECT string_agg(mode_reason,',') FROM public.discovery_shadow_serves;
+      DELETE FROM auth.users WHERE id='${user}';
+      SELECT count(*) FROM public.discovery_shadow_serves;`);
+    assert.deepEqual(actual.slice(0, 5), ["3","disabled","1","disabled","3"]);
+    assert.deepEqual(actual.slice(5,8).map(v=>JSON.parse(v)), [
+      {status:"purged",deleted:1,more:true},{status:"purged",deleted:1,more:false},{status:"purged",deleted:0,more:false},
+    ]);
+    assert.deepEqual(actual.slice(8), ["valid","0"]);
+  });
+
+  it("keeps the clock selected when cleanup pauses so configuration cannot revive an expired backlog", () => {
+    for (const downgrade of [policy("manual",false), `DELETE FROM public.feature_flags WHERE flag='${flag}'`]) {
+      const result = psql(`BEGIN; ${policy("observed_at",true)} ${downgrade}; ROLLBACK;`);
+      assert.notEqual(result.status,0); assert.match(result.stderr,/selected event clock/);
+    }
+  });
+
+  it("fails closed for a missing or cross-dataset scope and keeps raw identities and deletes out of service access", () => {
+    for (const invalid of [
+      "metadata=metadata-'retention_scope'",
+      "metadata=jsonb_set(metadata,'{applies_to}','\"public.recommendations\"')",
+      "metadata=jsonb_set(metadata,'{keep_days}','31')",
+    ]) {
+      for (const op of [`SELECT * FROM public.discovery_shadow_retention_policy`, `SELECT ${purge}`, insert("replay", "statement_timestamp()")]) {
+        const result=psql(`BEGIN; ${safe} ${seed} ${policy("observed_at",true)}
+          UPDATE public.feature_flags SET ${invalid} WHERE flag='${flag}'; SET LOCAL ROLE service_role; ${op}; ROLLBACK;`);
+        assert.notEqual(result.status,0);
+        assert.match(result.stderr,/Invalid local shadow retention scope/);
+      }
+    }
+    for (const [role,sql] of [["service_role","SELECT user_id FROM public.discovery_shadow_serves"],
+      ["service_role","DELETE FROM public.discovery_shadow_serves WHERE false"],["anon",`SELECT * FROM ${view}`],
+      ["authenticated",`SELECT * FROM ${view}`],["authenticated",`SELECT ${purge}`]]) {
+      const result=psql(`BEGIN; SET LOCAL ROLE ${role}; ${sql}; ROLLBACK;`);
+      assert.notEqual(result.status,0); assert.match(result.stderr,/permission denied/);
+    }
+  });
+});

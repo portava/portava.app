@@ -194,6 +194,12 @@ hold a user's deletion request hostage. What D7=A was protecting against is a ro
 that says something different later than it said when written, and that is fully
 blocked.
 
+### Local event-time rehearsal for shadow comparisons
+
+The table above describes the historical manual policy. Migration 4054 installs a separate, disabled policy for disposable local rehearsals. In that scope, a shadow comparison expires 720 elapsed hours after its original serve. The divergence report stops returning the comparison at that boundary even while cleanup is paused. A late delivery cannot restore it.
+
+Older records may contain their insertion time because the old writer could omit the serve timestamp. The local rehearsal excludes these records when its event clock is selected. An explicitly enabled purge removes them alongside expired records in bounded batches. Pausing the purge preserves the selected read boundary. The migration leaves deployment and scheduling to a separate decision. The existing recommendations-only testing policy retains its own configuration.
+
 ## At window end — 2026-11-12
 
 This is a **decision**, taken by a person, on this agenda:

@@ -350,3 +350,32 @@ describe("Phase 9 — the WRITER actually stores the dimensions", () => {
     assert.equal(rows[0].row.pde_stages.portavaRank, true, "and the row is otherwise unchanged");
   });
 });
+
+describe("the divergence report uses the DB's shadow scope", () => {
+  it("falls back only on both named missing relations and refuses malformed, missing-half and permission failures", async () => {
+    const { readShadowDivergence } = await import("../lib/discoveryShadowDivergenceRead.js");
+    const control = "discovery_shadow_retention_policy";
+    const bounded = "discovery_shadow_serves_visible";
+    const legacy = "discovery_shadow_serves";
+    const missing = (name: string) => ({code:"PGRST205",message:`Could not find public.${name} in the schema cache`});
+    const denied = {code:"42501",message:"permission denied"};
+    for (const [controlError, readError, expected, reachesRaw] of [
+      [null,null,true,false], [missing(control),missing(bounded),true,true],
+      [missing(control),null,false,false], [null,missing(bounded),false,false],
+      [denied,null,false,false], [missing("other"),missing(bounded),false,false],
+    ] as const) {
+      const seen: string[] = [];
+      const db = {from(name: string) {
+        seen.push(name);
+        const reply = name===control ? {data:controlError?null:{cutoff:null},error:controlError}
+          : {data:name===bounded && readError ? null : [],error:name===bounded?readError:null};
+        const query = {select:()=>query,gte:()=>query,lte:()=>query,single:async()=>reply,
+          then: (resolve:(value:typeof reply)=>void) => resolve(reply)};
+        return query;
+      }};
+      const result = await readShadowDivergence(db as any,{since:"2026-01-01",until:null});
+      assert.equal(!result.error,expected);
+      assert.equal(seen.includes(legacy),reachesRaw);
+    }
+  });
+});
