@@ -182,3 +182,14 @@ test('an account switch while an explicit history save waits for a token cannot 
   assert.equal(await saved,null);
   assert.equal(calls.length,0);
 });
+
+test('a deep All recheck transmits its exact window width and fresh cursor', async () => {
+  _setDiscoveryTokenSourceForTests(async () => tokenFor('account-a'));
+  await searchUnified('Maya','all','fresh-150',{background:true,refreshLimit:50});
+  await flush();
+  assert.equal(calls.length,1);
+  const params = new URL(calls[0].url).searchParams;
+  assert.equal(params.get('limit'),'50');
+  assert.equal(params.get('cursor'),'fresh-150');
+  assert.equal(params.get('purpose'),'visibility_refresh');
+});

@@ -198,3 +198,52 @@ describe("DV-40 on GET /discovery/suggest (serve point 9)", () => {
     assert.equal(JSON.stringify(groups), before);
   });
 });
+
+it("reserves deliberate capacity under the shared limit across deep-window checks", async (t) => {
+  installKit(world());
+  const start = Date.now();
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => start + elapsed);
+  const read = (limit: number, passive = false) => kitGet(base,
+    `/discovery/search?q=zork&type=all&limit=${limit}${passive ? "&purpose=visibility_refresh" : ""}`);
+  for (let i = 0; i < 11; i++) assert.equal((await read(20)).status, 200);
+  for (const tick of [20_000, 40_000, 60_000]) {
+    elapsed = tick;
+    for (const width of [50, 50, 50, 50, 20]) assert.equal((await read(width, true)).status, 200);
+    assert.equal((await read(20)).status, 200);
+  }
+  // At 60s the shared window restarted with five refreshes and one deliberate
+  // search. The passive threshold leaves its last six requests for the user.
+  for (let i = 6; i < 24; i++) assert.equal((await read(50, true)).status, 200);
+  assert.equal((await read(50, true)).status, 429);
+  for (let i = 24; i < 30; i++) assert.equal((await read(20)).status, 200);
+  assert.equal((await read(20)).status, 429);
+  elapsed = 120_000;
+  assert.equal((await read(50, true)).status, 200);
+});
+
+it("returns the same mixed All rows and continuation with 20- and 50-position reads", async () => {
+  const state = world();
+  const rows = state.rows!;
+  const copies = (table: string, example: number) => Array.from({length:20}, (_, i) => ({
+    ...rows[table]![example], id: `b1000000-0000-4000-a000-${String(i+1).padStart(12,"0")}`,
+  }));
+  rows.profiles = copies("profiles",1);
+  rows.discovery_places = copies("discovery_places",0);
+  rows.hashtags = copies("hashtags",0);
+  installKit(state);
+  async function window(widths: number[]) {
+    let cursor: string | null = null;
+    const ids: string[] = [];
+    for (const limit of widths) {
+      const {status,body} = await kitGet(base,`/discovery/search?q=zork&type=all&limit=${limit}&purpose=visibility_refresh${cursor ? "&cursor="+encodeURIComponent(cursor):""}`);
+      assert.equal(status,200);
+      ids.push(...body.results.map((r: {type:string;id:string}) => `${r.type}:${r.id}`));
+      cursor = body.nextCursor;
+    }
+    return {ids,cursor};
+  }
+  const ordinary = await window([20,20,20]);
+  assert.equal(ordinary.ids.length,60);
+  assert.deepEqual(await window([50,10]),ordinary);
+});

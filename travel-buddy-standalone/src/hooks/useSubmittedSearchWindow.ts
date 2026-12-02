@@ -99,14 +99,23 @@ export function useSubmittedSearchWindow(
       original.options = withoutLocation;
     }
     const options = passive ? { ...original.options, background: true } : original.options;
+    // All slices one fixed mixed pool. Replaying up to 50 positions per read
+    // follows the same server cursors as ordinary 20-position pages. Travelers
+    // retains its own candidate-pool and ranking semantics.
+    const pageSize = 20;
+    const windowSize = pageSize * Math.max(1, original.pages);
+    const batch = passive && original.tab === 'all' && original.pages > 2;
+    let checkedPositions = 0;
     const pages: UnifiedSearchResponse[] = [];
     const visited = new Set<string>();
     let unseen = false;
     let cursor: string | null = null;
     let timing: boolean | undefined;
     try {
-      for (let i = 0; i < Math.max(1, original.pages); i++) {
-        const response = await searchUnified(original.query, original.tab, cursor, options);
+      while (checkedPositions < windowSize) {
+        const width = batch ? Math.min(50, windowSize - checkedPositions) : pageSize;
+        const response = await searchUnified(original.query, original.tab, cursor,
+          batch ? { ...options, refreshLimit: width } : options);
         if (!current(ticket) || !response.ok || response.data.refusal?.coverage === 'nothing') return;
 
         const pageTiming = original.options.tripId ? consultedTripTiming(response.data.results) : undefined;
@@ -128,6 +137,7 @@ export function useSubmittedSearchWindow(
           const receipt = original.served.get(key);
           return [receipt ? { ...row, recommendationId: receipt } : row];
         });
+        checkedPositions += width;
         pages.push({ ...response.data, results });
         cursor = response.data.nextCursor;
         if (!cursor || visited.has(cursor)) break;
@@ -135,7 +145,7 @@ export function useSubmittedSearchWindow(
       }
     } catch { return; }
     if (!current(ticket) || pages.length === 0) return;
-    original.pages = pages.length;
+    original.pages = Math.ceil(checkedPositions / pageSize);
     callbacks.current.onPages(pages);
     setNewResultsAvailable(unseen);
     setVerified(ticket.activity);

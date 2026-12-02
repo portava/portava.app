@@ -573,4 +573,48 @@ describe('mounted submitted people visibility', () => {
     expect(mockSearchUnified).toHaveBeenCalledTimes(3);
     expect(saveSearchHistory).toHaveBeenCalledTimes(1);
   });
+
+  it('rechecks eleven All pages in five reads per interval and preserves the next ordinary cursor', async () => {
+    mockTripSearchParams = {q:'museum',type:'all'};
+    const originals = Array.from({length:241}, (_, i) => i === 1 ? place : person('traveler-'+i));
+    let roster = originals;
+    const passive: Array<[string | null, number]> = [];
+    const active: Array<string | null> = [];
+    let holdLast: ReturnType<typeof pendingPage> | undefined;
+    mockSearchUnified.mockImplementation(async (_q, _type, cursor, options) => {
+      const offset = cursor ? Number(cursor.split(':')[1]) : 0;
+      const width = options.refreshLimit ?? 20;
+      if (options.background) passive.push([cursor, width]); else active.push(cursor);
+      if (holdLast && options.background && offset === 200) return holdLast.promise;
+      const next = offset + width < roster.length ? 'fresh:'+String(offset+width) : null;
+      return answer(roster.slice(offset, offset+width), next);
+    });
+    const ui = await render(<SearchScreen />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
+    for (let i = 1; i < 11; i++) await fireEvent(ui.getByTestId('discovery-search-results'),'onEndReached');
+    expect(active).toHaveLength(11);
+    roster = [person('newly-eligible'), ...originals.slice(1)];
+    const expectedReads = [[null,50],['fresh:50',50],['fresh:100',50],['fresh:150',50],['fresh:200',20]];
+    for (let i = 0; i < 3; i++) {
+      holdLast = pendingPage();
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+      expect(passive.slice(i*5)).toEqual(expectedReads);
+      expect(ui.queryByTestId('result-traveler-0')).toBeNull();
+      expect(ui.queryByTestId('result-traveler-2')).toBeNull();
+      expect(ui.getByTestId('result-Sunrise Museum')).toBeTruthy();
+      const pending = holdLast;
+      holdLast = undefined;
+      await act(async () => { pending.resolve(answer(roster.slice(200,220),'next:220')); });
+      expect(ui.getByTestId('result-traveler-2')).toBeTruthy();
+      expect(ui.queryByTestId('result-newly-eligible')).toBeNull();
+      expect(ui.queryByTestId('result-traveler-0')).toBeNull();
+    }
+    expect(saveSearchHistory).toHaveBeenCalledTimes(1);
+    await fireEvent(ui.getByTestId('discovery-search-results'),'onEndReached');
+    expect(active.at(-1)).toBe('next:220');
+    await fireEvent.press(ui.getByText('Show updated results'));
+    expect(active.at(-1)).toBeNull();
+    expect(ui.getByTestId('result-newly-eligible')).toBeTruthy();
+    expect(saveSearchHistory).toHaveBeenCalledTimes(2);
+  });
 });

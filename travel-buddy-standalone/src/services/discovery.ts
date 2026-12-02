@@ -1144,6 +1144,8 @@ export async function searchUnified(
     tripId?: string;
     /** Repeat the visibility read without emitting user intent or a new exposure. */
     background?: boolean;
+    /** Positions to recheck in the stable, mixed All result list. */
+    refreshLimit?: number;
     /** Intent params forwarded from parseSearchIntent() — sent as URL query params */
     intentParams?: Record<string, string>;
   },
@@ -1158,7 +1160,10 @@ export async function searchUnified(
     return { ok: false, error: VIEWER_CHANGED_ERROR };
   }
   const params = new URLSearchParams({ q: query, type });
-  if (opts?.background) params.set('purpose', 'visibility_refresh');
+  if (opts?.background) {
+    params.set('purpose', 'visibility_refresh');
+    if (opts.refreshLimit !== undefined) params.set('limit', String(opts.refreshLimit));
+  }
   if (cursor)        params.set('cursor', cursor);
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));

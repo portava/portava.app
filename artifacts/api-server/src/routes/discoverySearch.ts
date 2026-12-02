@@ -209,8 +209,8 @@ router.get("/discovery/search", async (req, res) => {
   const limit = parsed.data.limit ?? 20;
   const cursor = parsed.data.cursor;
 
-  // Rate limit: 30 req/min per user
-  const rl = checkRateLimit("discovery_search", user.id, 30, 60_000);
+  // Reserve the last six of the shared 30 requests per minute for deliberate searches.
+  const rl = checkRateLimit("discovery_search", user.id, req.query.purpose === "visibility_refresh" ? 24 : 30, 60_000);
   if (!rl.allowed) {
     res.setHeader("Retry-After", Math.ceil(rl.retryAfterMs / 1000).toString());
     sendError(res, "rate_limited", "Too many search requests. Please wait and try again.");
