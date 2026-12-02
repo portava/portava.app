@@ -546,3 +546,15 @@ describe('a malformed refusal is dropped, not passed through', () => {
     expect(res.data.refusal?.code).toBe('community_places_read_failed');
   });
 });
+
+it('encodes trip context and the events cursor only on their own search requests', async () => {
+  const tripId = '11111111-2222-4333-8444-555555555555';
+  nextResponse = { status: 200, body: { results: [], nextCursor: null } };
+  await searchUnified('markets', 'events', null, { tripId });
+  await searchUnified('markets', 'events', 'next+page=', { tripId });
+  await searchUnified('markets', 'events');
+  const queries = calls.map(raw => new URL(raw)).filter(url => url.pathname === '/api/discovery/search');
+  expect(queries.map(q => [q.searchParams.get('tripId'), q.searchParams.get('cursor')])).toEqual([
+    [tripId, null], [tripId, 'next+page='], [null, null],
+  ]);
+});

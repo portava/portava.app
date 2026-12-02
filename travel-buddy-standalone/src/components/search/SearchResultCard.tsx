@@ -27,6 +27,14 @@ import { taxonomySearchTerm } from './searchRoute.ts';
 
 export type { UnifiedSearchResult };
 
+const eventTimingLabels = new Map<string, string>([
+  ['FITS', 'Start time fits a free window'],
+  ['CONFLICT', 'Start time conflicts with your trip'],
+  ['OUTSIDE_TRIP', 'Starts outside your trip dates'],
+  ['UNPLACED', 'Start time unavailable'],
+  ['NOT_CONSULTED', 'Trip timing unavailable'],
+]);
+
 const TYPE_LABELS: Record<string, string> = {
   travelers: 'Traveler',
   buddies: 'Buddy',
@@ -221,6 +229,8 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
 
   const isTraveler = result.type === 'travelers' || result.type === 'buddies';
   const isEvent = result.type === 'events';
+  const tripFit = result.metadata?.tripFit as { verdict?: string } | undefined;
+  const eventTiming = isEvent && tripFit?.verdict ? eventTimingLabels.get(tripFit.verdict) : undefined;
   const isTrip = result.type === 'trips' || result.type === 'plans';
   const isPlace = result.type === 'places' || result.type === 'hidden_gems';
   const isSaveable = result.type === 'places' || result.type === 'hidden_gems' || result.type === 'posts';
@@ -416,6 +426,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           </View>
         )}
 
+        {eventTiming && <Text style={styles.reason}>{eventTiming}</Text>}
         {!!result.matchedReason && (
           <Text style={styles.reason} numberOfLines={1}>{result.matchedReason}</Text>
         )}

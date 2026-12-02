@@ -93,9 +93,9 @@ function buildIntentParams(
   return p;
 }
 
-export default function SearchScreen() {
+function SearchContent({ params, tripId, viewerId }: { params: { q?: string; type?: string }; tripId?: string; viewerId: string | null }) {
   const plainInset = usePlainBottomInset();
-  const params = useLocalSearchParams<{ q?: string; type?: string }>();
+
   const { locationState, requestLocation } = useActiveLocation();
 
   const [query, setQuery] = useState(params.q ?? '');
@@ -140,7 +140,7 @@ export default function SearchScreen() {
   const inputRef = useRef<TextInput>(null);
   const activeQueryRef = useRef('');
   const activeTabRef = useRef<TabKey>('all');
-
+  const tripTimingConsulted = useRef<boolean | undefined>(undefined);
   const locationGranted = locationState.permissionStatus === 'granted';
 
   const userCoords = useMemo(() => {
@@ -159,8 +159,8 @@ export default function SearchScreen() {
   }, []);
 
   // Live typeahead — active only in suggest mode with a viable query.
-  // Routes through the P1 gateway (`global_search`) additively: gateway rows are
-  // shown when available, else it degrades to the proven legacy typeahead.
+  // Generic typeahead has no trip timing, so scoped queries use explicit submission.
+  const tripEventScope = !!tripId && (activeTab === 'events' || activeTab === 'all');
   const suggestActive = !submitted && query.trim().length >= 2;
   const {
     groups: suggestGroups, actionSuggestions, loading: suggestLoading, recordPick,
@@ -174,7 +174,7 @@ export default function SearchScreen() {
     city: userCoords?.city,
     tz,
     surface: 'search',
-    enabled: suggestActive,
+    enabled: suggestActive && !tripEventScope,
   });
 
   useEffect(() => {
@@ -184,7 +184,7 @@ export default function SearchScreen() {
       setRecentSearches(history);
       setHistoryLoaded(true);
     });
-    return () => { alive = false; };
+    return () => { alive = false; activeQueryRef.current = ''; };
   }, []);
 
   /**
@@ -199,7 +199,7 @@ export default function SearchScreen() {
     tab: TabKey,
     cursor?: string | null,
     intentOverride?: Record<string, string>,
-  ) => {
+  ): Promise<void> => {
     const trimmed = q.trim();
     const isFirstPage = !cursor;
 
@@ -223,9 +223,9 @@ export default function SearchScreen() {
       const currentIntent = intentOverride !== undefined
         ? intentOverride
         : buildIntentParams(parseSearchIntent(trimmed), activeChips);
-
       const res = await searchUnified(trimmed, tab, cursor, {
         ...userCoords,
+        ...(tripId && (tab === 'events' || tab === 'all') ? { tripId } : {}),
         tz,
         intentParams: Object.keys(currentIntent).length > 0 ? currentIntent : undefined,
       });
@@ -245,22 +245,22 @@ export default function SearchScreen() {
       // Taken as empty it did TWO things, not one. The empty state SAID nothing
       // matched. The Compass fallback below then ACTED on that claim — a second
       // network call and a section of screen offering alternatives to a question
-      // nobody answered.
-      //
-      // The honest destination already exists in this component: the `error`
-      // branch, with its "Tap to retry" affordance, which is what a transport
-      // failure gets. A refusal is a failure that succeeded in transport, so it
-      // belongs there. `partial` is deliberately NOT routed here — the rows it
-      // carries are real, and showing them beats refusing them.
+      // nobody answered. Retain partial results, and offer a retry after a total refusal.
       if (res.data.refusal?.coverage === 'nothing') {
         if (isFirstPage) {
           setError('Search is unavailable right now — nothing was searched, so this is not a statement about what exists.');
         }
         return;
       }
-
       const { results: newRows, nextCursor: newCursor, timeLabel: label } = res.data;
-
+      const consulted = tripId ? consultedTripTiming(newRows) : undefined;
+      if (!isFirstPage && consulted !== undefined && tripTimingConsulted.current !== undefined && consulted !== tripTimingConsulted.current) {
+        setResults([]);
+        setNextCursor(null);
+        await runSearch(trimmed, tab, null, currentIntent);
+        return;
+      }
+      if (isFirstPage || consulted !== undefined) tripTimingConsulted.current = consulted;
       if (isFirstPage) {
         setResults(newRows);
         // Kept whether or not rows came back. With rows it qualifies them; with
@@ -294,7 +294,7 @@ export default function SearchScreen() {
               );
             }
           }).catch(() => {});
-        } else {
+        } else if (!(tripId && (tab === 'events' || tab === 'all'))) {
           // No results for any query — always fire Compass fallback regardless of active intent/chips
           const intent = parseSearchIntent(trimmed);
           setCompassFallbackLoading(true);
@@ -323,7 +323,7 @@ export default function SearchScreen() {
       if (isFirstPage) setLoading(false);
       else setLoadingMore(false);
     }
-  }, [userCoords, tz, activeChips]);
+  }, [userCoords, tz, activeChips, tripId]);
 
   // Debounce search trigger when query or tab changes
   useEffect(() => {
@@ -470,7 +470,7 @@ export default function SearchScreen() {
   // propose-only trip picker (user confirms which trip). Unknown/unhandled
   // actions are a no-op — the chip lane already filters to dispatchable actions,
   // so this never renders a dead chip and never throws.
-  const [addToTripPayload, setAddToTripPayload] = useState<AddToTripPayload | null>(null); const [tripAction, setTripAction] = useState<TripActionTarget | null>(null); const { userId: viewerId } = useSession(); // §21 G135 Trip actions
+  const [addToTripPayload, setAddToTripPayload] = useState<AddToTripPayload | null>(null); const [tripAction, setTripAction] = useState<TripActionTarget | null>(null); // §21 G135 Trip actions
 
   /**
    * §44 `action_completed` for the one dispatchable §21 action this screen owns.
@@ -592,7 +592,7 @@ export default function SearchScreen() {
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <ScreenHeader title="Search" back />
+      <ScreenHeader title={tripEventScope ? 'Search with trip timing' : 'Search'} back />
 
       {/* Search bar */}
       <View style={styles.searchBar}>
@@ -697,7 +697,7 @@ export default function SearchScreen() {
       )}
 
       {/* Content area */}
-      {suggestActive ? (
+      {suggestActive && tripEventScope ? <SubmitTripSearch query={query} onSubmit={submitSearch} /> : suggestActive ? (
         <SearchSuggestionsPanel
           query={query}
           groups={suggestGroups}
@@ -920,7 +920,7 @@ export default function SearchScreen() {
         </ScrollView>
       ) : (
         /* Results list */
-        <FlatList
+        <FlatList testID="discovery-search-results"
           data={results}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (
@@ -1004,6 +1004,29 @@ export default function SearchScreen() {
       />
     </KeyboardSafeScrollView>
   );
+}
+
+function consultedTripTiming(rows: UnifiedSearchResult[]): boolean | undefined {
+  for (const row of rows) {
+    const fit = row.metadata?.tripFit as { verdict?: string } | undefined;
+    if (row.type === 'events' && fit?.verdict) return fit.verdict !== 'NOT_CONSULTED';
+  }
+  return undefined;
+}
+
+function SubmitTripSearch({ query, onSubmit }: { query: string; onSubmit: (text: string) => void }) {
+  return (
+    <Pressable style={styles.searchBar} accessibilityRole="button" onPress={() => onSubmit(query)}>
+      <Search size={16} color={color.mute} /><Text style={styles.chipsLabel}>Search for “{query.trim()}”</Text>
+    </Pressable>
+  );
+}
+
+export default function SearchScreen() {
+  const params = useLocalSearchParams<{ q?: string; type?: string; tripId?: string }>();
+  const tripId = typeof params.tripId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.tripId) ? params.tripId : undefined;
+  const { userId } = useSession();
+  return <SearchContent key={tripId ? `${userId}:${tripId}` : 'global'} params={params} tripId={tripId} viewerId={userId} />;
 }
 
 const styles = StyleSheet.create({

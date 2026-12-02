@@ -580,7 +580,7 @@ function TripDetailScreen() {
             The traveller names the problem in the server's vocabulary and gets
             the server's plan; whether the disruption was declared is the
             server's word (with the kernel off it says "not declared"). */}
-        {live && trip.id ? <TripRescueEntry tripId={trip.id} attentionMode={attentionMode} /> : null}{live && trip.id ? <TripFreeTimeCard tripId={trip.id} /> : null}{live && trip.id ? <TripReplanCard tripId={trip.id} /> : null}{/* TM-live TRIP-F21: free time, I'm bored, opportunities, replan, pulse */}
+        {live && trip.id ? <TripRescueEntry tripId={trip.id} attentionMode={attentionMode} /> : null}{live && trip.id ? <TripFreeTimeCard tripId={trip.id} key={trip.id} /> : null}{live && trip.id ? <TripReplanCard tripId={trip.id} /> : null}{/* TM-live TRIP-F21: free time, I'm bored, opportunities, replan, pulse */}
 
         {/* ── §18 offline copy and queue ─────────────────────────────────
             The signed bundle kept as issued, its age and version judged by the

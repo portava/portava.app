@@ -29,7 +29,7 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 import { fetchCompassRecommendations } from '../../src/services/compass';
@@ -50,7 +50,7 @@ const HOME_CITY = 'Manila';
 jest.mock('expo-router', () => {
   const React = require('react');
   return {
-    useLocalSearchParams: () => ({ q: 'coffee' }),
+    useLocalSearchParams: () => mockTripSearchParams,
     router: {
       push:      jest.fn(),
       replace:   jest.fn(),
@@ -115,7 +115,7 @@ jest.mock('../../src/hooks/useActiveLocation', () => ({
 // NOTE: intentionally exhaustive — SessionContext pulls in Supabase client
 // initialisation that requires network/env unavailable under Jest.
 jest.mock('../../src/context/SessionContext', () => ({
-  useSession: () => ({ isAuthed: true, userId: 'user-1' }),
+  useSession: () => ({ isAuthed: true, userId: mockViewerId }),
 }));
 
 // NOTE: intentionally exhaustive — discovery.ts imports apiBase() and
@@ -208,7 +208,7 @@ jest.mock('react-native-safe-area-context', () => ({
 
 const mockSearchUnified = searchUnified as jest.Mock;
 const mockFetchCompass = fetchCompassRecommendations as jest.Mock;
-
+let mockTripSearchParams: { q: string; type?: string; tripId?: string } = { q: 'coffee' };
 const REFUSAL_NOTHING = {
   class: 'transient_db',
   code: 'search_failed',
@@ -413,5 +413,62 @@ describe('SearchScreen — a partial answer says so, with or without rows', () =
     const { queryByText } = await render(<SearchScreen />);
     await waitFor(() => { expect(queryByText('Tap to retry')).not.toBeNull(); }, PAST_DEBOUNCE);
     expect(queryByText(NOTICE_PARTIAL)).toBeNull();
+  });
+});
+
+let mockViewerId = 'user-1';
+describe('trip-aware event search', () => {
+  afterEach(() => { mockTripSearchParams = { q: 'coffee' }; mockViewerId = 'user-1'; jest.clearAllMocks(); });
+
+  it('uses the selected trip for paging and starts fresh on trip changes', async () => {
+    const tripA = '11111111-2222-4333-8444-555555555555';
+    const tripB = '11111111-2222-4333-8444-666666666666';
+    const first = { ok: true, data: { results: [{ id: 'a', type: 'events', title: 'Event A', actionState: {} }], nextCursor: 'first-trip' } };
+    let finishLate!: (value: unknown) => void;
+    mockSearchUnified.mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise(resolve => { finishLate = resolve; }))
+      .mockResolvedValue({ ok: true, data: { results: [], nextCursor: null } });
+    mockTripSearchParams = { q: 'coffee', type: 'events', tripId: tripA };
+    const ui = await render(<SearchScreen />);
+    await ui.findByTestId('result-a');
+    expect(mockSearchUnified).toHaveBeenCalledWith('coffee', 'events', null, expect.objectContaining({ tripId: tripA }));
+    await fireEvent(ui.getByTestId('discovery-search-results'), 'onEndReached');
+    expect(mockSearchUnified).toHaveBeenCalledWith('coffee', 'events', 'first-trip', expect.objectContaining({ tripId: tripA }));
+    mockTripSearchParams = { ...mockTripSearchParams, tripId: tripB };
+    await ui.rerender(<SearchScreen />);
+    expect(ui.queryByTestId('result-a')).toBeNull();
+    await waitFor(() => expect(mockSearchUnified).toHaveBeenCalledWith('coffee', 'events', null, expect.objectContaining({ tripId: tripB })), PAST_DEBOUNCE);
+    await act(async () => finishLate(first));
+    expect(ui.queryByTestId('result-a')).toBeNull();
+    expect(mockFetchCompass).not.toHaveBeenCalled();
+  });
+
+  it('refreshes page one when trip timing becomes unavailable while paging', async () => {
+    mockTripSearchParams = { q: 'coffee', type: 'events', tripId: '11111111-2222-4333-8444-555555555555' };
+    const page = (id: string, verdict: string, nextCursor: string | null) => ({ ok: true, data: {
+      results: [{ id, type: 'events', title: id, actionState: {}, metadata: { tripFit: { verdict } } }], nextCursor,
+    } });
+    mockSearchUnified.mockResolvedValueOnce(page('fitted', 'FITS', 'cursor'))
+      .mockResolvedValueOnce(page('changed', 'NOT_CONSULTED', null))
+      .mockResolvedValueOnce(page('public', 'NOT_CONSULTED', null));
+    const ui = await render(<SearchScreen />);
+    await ui.findByTestId('result-fitted');
+    await fireEvent(ui.getByTestId('discovery-search-results'), 'onEndReached');
+    await ui.findByTestId('result-public');
+    expect(ui.queryByTestId('result-fitted')).toBeNull();
+    expect(ui.queryByTestId('result-changed')).toBeNull();
+    expect(mockSearchUnified.mock.calls.map(call => call[2])).toEqual([null, 'cursor', null]);
+  });
+
+  it('clears trip-scoped rows when the signed-in viewer changes', async () => {
+    mockTripSearchParams = { q: 'coffee', type: 'events', tripId: '11111111-2222-4333-8444-555555555555' };
+    mockSearchUnified.mockResolvedValueOnce({ ok: true, data: { results: [{ id: 'earlier', type: 'events', title: 'Earlier search', actionState: {} }], nextCursor: null } })
+      .mockResolvedValueOnce({ ok: true, data: { results: [], nextCursor: null } });
+    const ui = await render(<SearchScreen />);
+    await ui.findByTestId('result-earlier');
+    mockViewerId = 'user-2';
+    await ui.rerender(<SearchScreen />);
+    expect(ui.queryByTestId('result-earlier')).toBeNull();
+    await waitFor(() => expect(mockSearchUnified).toHaveBeenCalledTimes(2), PAST_DEBOUNCE);
   });
 });

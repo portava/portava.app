@@ -16,8 +16,8 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
 import { Clock, Sparkles } from 'lucide-react-native';
-
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { failureLine } from '../../live/liveApi.ts';
 import {
@@ -108,6 +108,12 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
       {opps?.state === 'failed' ? <Text style={s.error} testID="trip-opps-failed">{failureLine(opps.call, 'options for your free time')}</Text> : null}
       {opps?.state === 'ok' && opps.value.suppressed ? (
         <Text style={s.detail} testID="trip-opps-suppressed">Suggestions are held back while the trip is in {opps.value.attentionMode.replace(/_/g, ' ').toLowerCase()} — {opps.value.reading}</Text>
+      ) : null}
+
+      {free?.state === 'ok' && free.value.windows.length > 0 && opps?.state === 'ok' && !opps.value.suppressed ? (
+        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/search', params: { tripId, type: 'events' } })}>
+          <Text style={s.action}>Search events for this trip</Text>
+        </Pressable>
       ) : null}
 
       <Pressable style={s.goBtn} disabled={asking} onPress={() => void askBored()} testID="trip-bored">

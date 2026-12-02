@@ -7,6 +7,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { router } from 'expo-router';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
@@ -58,6 +59,28 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     fireEvent.press(getByTestId(`trip-window-option-${EXP.id}-add`));
     await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toBe('Added to your plan (tentative).'));
     expect(calls.some((c) => c.method === 'POST' && c.path === `/api/trips/${TRIP}/opportunities/${encodeURIComponent(EXP.id)}/accept`)).toBe(true);
+  });
+
+  it('opens event search for this trip after a readable opportunity decision', async () => {
+    const push = jest.spyOn(router, 'push');
+    try {
+      serve(base({}));
+      const ui = await render(<TripFreeTimeCard tripId={TRIP} />);
+      fireEvent.press(await ui.findByText('Search events for this trip'));
+      expect(push).toHaveBeenCalledWith({ pathname: '/search', params: { type: 'events', tripId: TRIP } });
+    } finally { push.mockRestore(); }
+  });
+
+  it('withholds search when trip membership or attention cannot be confirmed', async () => {
+    serve(base({ 'GET /freedom-windows': { status: 403, body: { error: 'not_member' } } }));
+    const ui = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await ui.findByTestId('trip-free-failed');
+    expect(ui.queryByText('Search events for this trip')).toBeNull();
+    await ui.unmount();
+    serve(base({ 'GET /opportunities': { ...OPPS(), body: { ...OPPS().body, attention: {} } } }));
+    const unknown = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await unknown.findByTestId('trip-opps-suppressed');
+    expect(unknown.queryByText('Search events for this trip')).toBeNull();
   });
 
   it('with the kernel off, Add to plan says nothing was added, by name', async () => {

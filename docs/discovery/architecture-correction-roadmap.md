@@ -36,6 +36,8 @@ For DV-74, Trail moderation previously returned an empty review history when the
 
 For city-name searches, a cached result from a different city of the same name could appear when the traveler supplied no coordinates. Discovery now resolves the city before reusing the memory or database cache. The regression checks cover fresh and stale entries, entries without stored coordinates, and an unavailable geocoder.
 
+For A11 on mobile, the trip’s free-time card now opens event search with the selected trip. Search sends the trip ID on the first and later pages, and event cards name how each start time fits. Component tests cover switching travelers, switching trips, losing membership during pagination and ordinary search outside a trip.
+
 ## How to record a correction
 
 For each row, keep the commit, environment, test or report, observed result and outstanding acceptance conditions together. Change the official verdict only after the linked criterion passes on its required environment. Recalculate the percentage from verified rows divided by 188. Local rehearsal, beta acceptance and production observation each answer a different question.

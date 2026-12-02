@@ -1140,6 +1140,7 @@ export async function searchUnified(
     lng?: number;
     tz?: string;
     city?: string;
+    tripId?: string;
     /** Intent params forwarded from parseSearchIntent() — sent as URL query params */
     intentParams?: Record<string, string>;
   },
@@ -1149,11 +1150,11 @@ export async function searchUnified(
 
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not signed in' };
-
   const params = new URLSearchParams({ q: query, type });
   if (cursor)        params.set('cursor', cursor);
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));
+  if (opts?.tripId) params.set('tripId', opts.tripId);
   if (opts?.tz)          params.set('tz',   opts.tz);
   if (opts?.city)        params.set('city', opts.city);
   if (opts?.intentParams) {
@@ -1161,7 +1162,6 @@ export async function searchUnified(
       if (v) params.set(k, v);
     }
   }
-
   try {
     const res = await fetch(`${base}/api/discovery/search?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
