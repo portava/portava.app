@@ -11215,7 +11215,7 @@ This section moves NO row. All three are restated at W with their new evidence.
   - `discoveryRecommendationRecord.ts` gains no line.
   - In `useRankOutcome.ts`, the lines §48 and §50 cite (95, 115, 118, 243) hold their text.
   - `interactionPermissions.ts:817` holds §62's anchor.
-  - `discoveryVerifyPhase03.db.test.ts:176` holds P4's former title.
+  - `artifacts/api-server/src/test/db/discoveryVerifyPhase03.db.test.ts:206#P4. DEFECT, pinned` holds P4's former title.
 
 ### 63.7 Owner questions
 

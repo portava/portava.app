@@ -112,7 +112,7 @@ content at HEAD and **none of them ranks or logs**:
 |---|---|---|---|---|
 | `GET /discovery/feed` | `routes/discovery.ts:1545` | **No** | **No** | **No** — calls `queryOverpass` directly (`:1626`) |
 | `GET /discovery/counts` | `routes/discovery.ts:1488` | No | No | **Writes it** — see §1e |
-| `GET /discovery/search` | `lib/inputAssistance/searchCandidates.ts:1311` | **No** | **No** | No |
+| `GET /discovery/search` | [search handler at the audited revision](https://github.com/portava/portava.app/blob/93523f4fb0c2fc031fa94815b6d0ba20a32b1b0f/artifacts/api-server/src/routes/discoverySearch.ts#L1321) | **No** | **No** | No |
 | `GET /discovery/suggest` | `lib/inputAssistance/searchCandidates.ts:1597` | **No** | **No** | No |
 
 `grep` for `rankCandidates|rankItemsForDiscovery|drsRankItems|logImpression` over
