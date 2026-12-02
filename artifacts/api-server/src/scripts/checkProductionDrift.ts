@@ -132,6 +132,17 @@ interface Gap {
  * legacy-root renames.
  */
 export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
+  discovery_admin_audit_holds: { classification: "unapplied", note: "4027 protects Trail governance rows during retention. The cleanup operation requires this hold registry before deleting records." },
+  discovery_admin_replay_receipts: { classification: "unapplied", note: "4032 stores keyed Trail moderation replay evidence. The restricted moderation writer requires a matching audit operation." },
+  discovery_daily_trend_counts: { classification: "unapplied", note: "4027 restricts 30-day, thresholded daily aggregates to the service. The optional refresh scheduler only runs with its beta flag." },
+  discovery_daily_trend_days: { classification: "unapplied", note: "4027 records completed daily aggregation windows inside the same optional transaction as the daily counts." },
+  discovery_trail_open_history: { classification: "unapplied", note: "4034 stores intentionally opened Trails under per-user consent and expiry. Two release switches guard collection, and the SQL read rechecks visibility." },
+  discovery_trail_open_preferences: { classification: "unapplied", note: "4034 stores per-account Trail consent generations. Collection also requires two disabled-by-default release switches." },
+  ranking_debug_access_log: { classification: "unapplied", note: "4033 records diagnostic access inside the restricted incident audit RPC. No production capture approval was granted." },
+  ranking_debug_incident_subjects: { classification: "unapplied", note: "4033 limits incident capture to an explicit subject set. The capture RPC refuses unscoped captures." },
+  ranking_debug_incidents: { classification: "unapplied", note: "4033 authorizes incident-specific diagnostic capture. The incident capture flag defaults off and the database must confirm an active incident." },
+  tag_display_revision: { classification: "unapplied", note: "4035 supplies the server revision for signed tag display grants. An absent revision suppresses the grant and keeps persisted mentions concealed." },
+  trail_audit_staff_assignments: { classification: "unapplied", note: "4032 checks record-specific staff assignments inside its restricted audit read RPC. An absent assignment cannot grant a read." },
   rent_buddy_package_itineraries: { classification: "unapplied", note: "4023 targets the Rent-a-Buddy beta rollout. The production catalog does not record this table. Itinerary routes verify the schema on the connected database before use." },
   rent_buddy_landmark_photos: { classification: "unapplied", note: "4024 targets beta. The production catalog does not record the photo receipt table. Uploads require it and cleanup stays idle if it is absent." },
   // ── STRUCK OFF 2026-09-17: the twenty-six this ratchet was largest for ─────

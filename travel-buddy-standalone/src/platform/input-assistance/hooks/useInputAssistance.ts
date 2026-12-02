@@ -38,6 +38,7 @@ import {
 import { requestSuggestions } from '../services/inputAssistance.ts';
 import { sharedSuggestionCache, SuggestionCache, isCacheablePrivacyClass, inputSessionScopeKey } from '../services/suggestionCache.ts';
 import { createInputRequestScheduler } from '../services/inputRequestScheduler.ts';
+import { isPeopleSuggestion, usePeopleSearchActivity } from '../../../hooks/usePeopleSearchActivity.ts';
 import { useInputAccountEpoch } from './useInputAccountEpoch.ts';
 import { finalizeSuggestions, narrowToQuery } from '../services/suggestionRanking.ts';
 import { localZeroState, offlineZeroStateRows, retainZeroStateRows } from '../services/localZeroState.ts'; // §32 G200/G201 — saved/Trip zero-state rows (lead ruling 2026-10-07)
@@ -174,6 +175,12 @@ export function useInputAssistance(
     return JSON.stringify({ city: city ?? '', tz: tz ?? '', draft: draft ?? null });
   }, [aiAssist, city, tz, draft]); const checkPair = checkDraftPair(checkDraft); const checkKey = checkPair ? `${checkPair.city ?? ''}|${checkPair.country ?? ''}`.toLowerCase() : ''; // §23 G149
   const resultScope = JSON.stringify([accountEpoch, fieldId, policy, sessionKey, latKey, lngKey, aiKey, capKey, checkKey, tzKey]);
+  const globalSearch = policy?.context === 'global_search';
+  const activity = usePeopleSearchActivity(enabled && authoritative && globalSearch && trimmed.length >= 2);
+  const peopleKey = JSON.stringify([resultScope, trimmed, enabled, activity.generation]);
+  const currentPeopleKey = useRef(peopleKey); currentPeopleKey.current = peopleKey;
+  const authorizedPeople = useRef('');
+  const safeRows = (rows: InputSuggestion[]) => globalSearch ? rows.filter(row => !isPeopleSuggestion(row)) : rows;
   const renderedScope = useRef(resultScope);
   const scopeCurrent = renderedScope.current === resultScope;
 
@@ -244,7 +251,10 @@ export function useInputAssistance(
     // under the raw text that produced it. See suggestionCache.ts.
     const cacheable = isCacheablePrivacyClass(policy.privacyClass);
     const cached = cacheable ? sharedSuggestionCache.get(cacheKey) : null;
-    if (cached) {
+    if (globalSearch && !activity.available) {
+      authorizedPeople.current = ''; setSuggestions(safeRows); setLoading(false); return;
+    }
+    if (cached && !globalSearch) {
       setSuggestions(cached); setRefusal(null); setAnsweredText(trimmed);
       setLoading(false);
       setUnavailable(false);
@@ -281,7 +291,7 @@ export function useInputAssistance(
     // Privacy is the same gate as the exact-string cache: an uncacheable field
     // (personal / sensitive / private_message) neither wrote to the cache nor
     // reads from it here, so no viewer-scoped list is ever re-shown locally.
-    const localTier = cacheable
+    const prefixTier = cacheable
       ? (() => {
           const hit = sharedSuggestionCache.longestPrefix(cacheFieldId, trimmed, latKey, lngKey);
           if (!hit) return null;
@@ -310,6 +320,7 @@ export function useInputAssistance(
     // cross-device recents) and it is the authority on eligibility — so the
     // local list is what the field shows WHILE that answer is fetched, and what
     // it keeps if the answer never arrives.
+    const localTier = globalSearch && cached ? safeRows(cached) : prefixTier && safeRows(prefixTier);
     const local = localTier
       ?? (zeroStateTier || (trimmed.length === 0 && policy.minChars === 0)
         ? (() => {
@@ -318,7 +329,7 @@ export function useInputAssistance(
           })()
         : null);
     if (local) {
-      setSuggestions(local); setRefusal(null); setAnsweredText(null);
+      setSuggestions(safeRows(local)); setRefusal(null); setAnsweredText(null);
       setUnavailable(false);
     }
 
@@ -349,11 +360,12 @@ export function useInputAssistance(
         request.signal,
       ).then((res) => {
         // Superseded by a newer keystroke — drop (§33 out-of-order guarantee).
-        if (!request.isCurrent()) return;
+        if (!request.isCurrent() || (globalSearch && currentPeopleKey.current !== peopleKey)) return;
 
         if (res.ok) {
           const finalized = finalizeSuggestions(res.suggestions, policy.maxSuggestions);
-          if (res.refusal) { /* §80: an outage (refused or partial) is never cached */ } else if (cacheable && !finalized.some((s) => s.type === 'ai_suggestion')) sharedSuggestionCache.set(cacheKey, finalized); // G203: an AI row is never cached, so no exact-text hit can replay one without the network
+          if (res.refusal) { /* §80: an outage (refused or partial) is never cached */ } else if (cacheable && !finalized.some((s) => s.type === 'ai_suggestion')) sharedSuggestionCache.set(cacheKey, safeRows(finalized)); // G203: an AI row is never cached, so no exact-text hit can replay one without the network
+          authorizedPeople.current = res.refusal?.coverage === 'nothing' ? '' : peopleKey;
           setSuggestions(trimmed.length === 0 && res.refusal && local ? finalizeSuggestions([...finalized, ...local], policy.maxSuggestions) : finalized); setRefusal(res.refusal ?? null); setAnsweredText(trimmed); // VERIFY-D2e F5: an EMPTY field's outage answer is "unreadable", never "empty" — the kept rows stay on screen after what could be read
           setUnavailable(false);
           setLoading(false);
@@ -444,7 +456,7 @@ export function useInputAssistance(
           const mayRetain = offlineSurfaceAllowed(policy.offlinePolicy);
           const degradedRows = mayRetain ? offlineLocalRows(policy, trimmed, local ?? []) : [];
           setUnavailable(true);
-          setSuggestions(degradedRows); setRefusal(null); setAnsweredText(null);
+          authorizedPeople.current = ''; setSuggestions(safeRows(degradedRows)); setRefusal(null); setAnsweredText(null);
           setLoading(false);
 
           // ── §44 / §57 — THE DEGRADED SERVE, RECORDED (census G373) ───────
@@ -504,7 +516,7 @@ export function useInputAssistance(
             policy.telemetryPolicy,
           );
         } else {
-          // Transient error: keep whatever is on screen, just stop the spinner.
+          if (globalSearch) { authorizedPeople.current = ''; setSuggestions(safeRows); }
           setLoading(false);
         }
       });
@@ -518,9 +530,9 @@ export function useInputAssistance(
     // for this effect; depending on the object itself would re-fetch on every
     // render that produced an equal declaration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trimmed, enabled, authoritative, policy, fieldId, latKey, lngKey, sessionKey, aiKey, capKey, checkKey, tzKey, accountEpoch, resultScope, searchMinute]);
+  }, [trimmed, enabled, authoritative, policy, fieldId, latKey, lngKey, sessionKey, aiKey, capKey, checkKey, tzKey, accountEpoch, resultScope, searchMinute, globalSearch, activity.available, peopleKey]);
 
-  return { suggestions: scopeCurrent ? suggestions : [], loading, unavailable: scopeCurrent && unavailable, policy, requestId: scopeCurrent ? requestId : null, refusal: scopeCurrent ? refusal : null, policyAuthoritative: authoritative, answeredText: scopeCurrent ? answeredText : null };
+  return { suggestions: scopeCurrent ? (globalSearch && (!activity.available || authorizedPeople.current !== peopleKey) ? safeRows(suggestions) : suggestions) : [], loading, unavailable: scopeCurrent && unavailable, policy, requestId: scopeCurrent ? requestId : null, refusal: scopeCurrent ? refusal : null, policyAuthoritative: authoritative, answeredText: scopeCurrent ? answeredText : null };
 }
 
 // ── §23 census G149 — the pair a creation form asks the server to judge ──────

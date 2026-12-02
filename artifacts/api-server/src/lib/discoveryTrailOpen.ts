@@ -25,14 +25,15 @@ export async function acceptTrailOpen(sc: any, req: { body: unknown }, res: any,
     return;
   }
   const { trail_id, client_event_id, consent_version } = parsed.data;
-  let result: any;
+  let outcome: unknown;
   try {
-    result = await sc.rpc("record_discovery_trail_open", {
+    const { data, error } = await sc.rpc("record_discovery_trail_open", {
       p_viewer: userId, p_trail: trail_id, p_event: client_event_id, p_version: consent_version,
     });
-  } catch { /* handled below */ }
-  if (result?.error || !result) { sendError(res, "degraded_unavailable", "Trail history could not be checked"); return; }
-  switch (result.data) {
+    if (error) { sendError(res, "degraded_unavailable", "Trail history could not be checked"); return; }
+    outcome = data;
+  } catch { sendError(res, "degraded_unavailable", "Trail history could not be checked"); return; }
+  switch (outcome) {
     case "recorded": res.json({ ok: true, recorded: 1, duplicate: false }); return;
     case "duplicate": res.json({ ok: true, recorded: 0, duplicate: true }); return;
     case "disabled":
@@ -50,12 +51,14 @@ export async function trailOpenPrivacy(sc: any, req: { method: string; body: unk
     if (!body.success) { sendError(res, "invalid_payload", "Choose whether to remember Trail opens"); return; }
     operation = body.data.enabled ? "enable" : "pause";
   }
-  let result: any;
-  try { result = await sc.rpc("discovery_trail_open_privacy", { p_viewer: userId, p_operation: operation }); }
-  catch { /* handled below */ }
-  const data = result?.data;
-  if (!result?.error && data?.status === "disabled") { sendError(res, "feature_disabled", "Trail open history is off"); return; }
-  if (result?.error || data?.status !== "ok" || typeof data.enabled !== "boolean" || typeof data.available !== "boolean" ||
+  let data;
+  try {
+    const { data: settings, error } = await sc.rpc("discovery_trail_open_privacy", { p_viewer: userId, p_operation: operation });
+    if (error) { sendError(res, "degraded_unavailable", "Trail history settings could not be checked"); return; }
+    data = settings;
+  } catch { sendError(res, "degraded_unavailable", "Trail history settings could not be checked"); return; }
+  if (data?.status === "disabled") { sendError(res, "feature_disabled", "Trail open history is off"); return; }
+  if (data?.status !== "ok" || typeof data.enabled !== "boolean" || typeof data.available !== "boolean" ||
       typeof data.hasHistory !== "boolean" || (data.available && data.enabled ? !uuid.safeParse(data.version).success : data.version !== null)) {
     sendError(res, "degraded_unavailable", "Trail history settings could not be checked"); return;
   }

@@ -648,6 +648,12 @@ function main(): void {
   print(`LATENT — schema absent, flag OFF or no row in production; one UPDATE away from UNGUARDED (${latent.length})`, latent, REPORT);
   if (REPORT) print(`UNDECLARED ONLY — objects no migration creates; check:schema-references territory (${undeclaredOnly.length})`, undeclaredOnly, true);
 
+  const guardedQueries = new Map(findings.flatMap(f => f.queryGuarded.map(ref => [ref.key, ref] as const)));
+  if (guardedQueries.size) {
+    console.log(`\nQUERY-GUARDED — absent objects refused at their own data access (${guardedQueries.size})`);
+    for (const ref of guardedQueries.values()) console.log(`  ${ref.key}  ${ref.queryGuard}  ${ref.file}:${ref.line}`);
+  }
+
   // ── Ratchet ───────────────────────────────────────────────────────────────
   const seenFlags = new Set<string>();
   for (const r of [...unguarded, ...guarded]) {

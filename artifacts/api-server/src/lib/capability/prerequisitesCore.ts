@@ -64,6 +64,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { scopedSchemaObjects } from "./scopedSchemaObjects.js";
 import { requiredObjects, type CapabilityDefinition } from "./schemaRequirement.js";
 
 // ── The production snapshot ──────────────────────────────────────────────────
@@ -106,6 +107,8 @@ export function productionFlagState(snap: ProductionSnapshot, flag: string): Pro
 export type SchemaRefKind = "table" | "column" | "function";
 
 export interface SchemaRef {
+  /** A named query boundary discards partial data and reports a missing object. */
+  queryGuard?: keyof typeof scopedSchemaObjects;
   kind: SchemaRefKind;
   /** `table`, `table.column`, or `fn()` */
   key: string;
@@ -555,6 +558,28 @@ function closureOf(root: ts.Node, file: ParsedFile, cache: FileCache, maxHops = 
   return out;
 }
 
+/** Only the returned query expression of an inline callback to the real guard
+ * owns these objects. A sibling query, a similarly named helper, a different
+ * object, or any unguarded use elsewhere remains a feature prerequisite. */
+function queryGuard(at: ts.Node, file: ParsedFile, key: string): SchemaRef["queryGuard"] {
+  const callback = enclosingFunction(at);
+  if (!callback || !ts.isArrowFunction(callback) || ts.isBlock(callback.body)) return;
+  const call = callback.parent;
+  if (!ts.isCallExpression(call) || call.arguments[1] !== callback || !ts.isIdentifier(call.expression)) return;
+  const imported = file.imports.get(call.expression.text);
+  const expected = join(file.abs.slice(0, -file.rel.length), "lib", "capability", "scopedSchemaQuery");
+  if (!imported || imported.name !== "scopedSchemaQuery" || imported.abs !== expected || file.callables.has(call.expression.text)) return;
+  const scope = call.arguments[0];
+  if (!scope || !ts.isStringLiteralLike(scope) || !Object.hasOwn(scopedSchemaObjects, scope.text)) return;
+  const name = scope.text as keyof typeof scopedSchemaObjects;
+  return (scopedSchemaObjects[name] as readonly string[]).includes(key) ? name : undefined;
+}
+
+function retainLeastGuarded(refs: Map<string, SchemaRef>, ref: SchemaRef): void {
+  const previous = refs.get(ref.key);
+  if (!previous || (previous.queryGuard && !ref.queryGuard)) refs.set(ref.key, ref);
+}
+
 function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: number } {
   const refs = new Map<string, SchemaRef>();
   let unresolved = 0;
@@ -562,8 +587,7 @@ function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: num
     const { sf, rel } = file;
     const add = (kind: SchemaRefKind, table: string | null, name: string, at: ts.Node) => {
       const key = kind === "function" ? `${name}()` : kind === "table" ? name : `${table}.${name}`;
-      if (refs.has(key)) return;
-      refs.set(key, { kind, key, table, name, file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
+      retainLeastGuarded(refs, { kind, key, table, name, queryGuard: queryGuard(at, file, key), file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
     };
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
@@ -692,7 +716,9 @@ export interface FlagFinding {
   classification: Classification;
   registered: boolean;
   reads: Array<{ file: string; line: number; reader: string }>;
-  /** Every absent object, with where the closure names it. */
+  /** Absent objects refused independently at the specific query. */
+  queryGuarded: SchemaRef[];
+  /** Absent feature prerequisites, with where the closure names them. */
   missing: SchemaRef[];
   /** All distinct objects the closures name (absent or not). */
   refCount: number;
@@ -715,9 +741,11 @@ export function evaluateFlags(
     let unresolved = 0;
     for (const r of reads) {
       unresolved += r.unresolved;
-      for (const ref of r.refs) if (!refs.has(ref.key)) refs.set(ref.key, ref);
+      for (const ref of r.refs) retainLeastGuarded(refs, ref);
     }
-    const missing = [...refs.values()].filter((ref) => isAbsentInProduction(snap, ref));
+    const absent = [...refs.values()].filter(ref => isAbsentInProduction(snap, ref));
+    const missing = absent.filter(ref => !ref.queryGuard);
+    const queryGuarded = absent.filter(ref => ref.queryGuard);
     const production = productionFlagState(snap, flag);
     const registered = flag in registry;
     let classification: Classification = "ok";
@@ -731,6 +759,7 @@ export function evaluateFlags(
       classification,
       registered,
       reads: reads.map((r) => ({ file: r.file, line: r.line, reader: r.reader })),
+      queryGuarded,
       missing: missing.sort((a, b) => a.key.localeCompare(b.key)),
       refCount: refs.size,
       unresolved,

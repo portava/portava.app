@@ -47,7 +47,7 @@ import http from 'node:http';
 import app from '../app.js';
 import { _setTestClient } from '../lib/http.js';
 import sharp from 'sharp';
-import { mp4WithLocation } from './videoFixtures.js';
+import { recordedMp4WithLocation } from './videoFixtures.js';
 
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
 const POST_ID  = '22222222-2222-4222-8222-222222222222';
@@ -109,7 +109,7 @@ function reset() {
   signFails = false; downloadFails = false; uploadFails = false;
   probeStatus = 206; probeThrows = false;
   headBytes = mp4Head(); totalBytes = 500_000;
-  imageBytes = __jpeg; videoBytes = mp4WithLocation();
+  imageBytes = __jpeg; videoBytes = recordedMp4WithLocation();
 }
 
 // ── Fake supabase client ─────────────────────────────────────────────────────

@@ -708,6 +708,10 @@ router.get("/users/search", async (req, res) => {
     return matches.limit(limit);
   });
 
+  if (profErr?.unavailableSchema === "peopleNames") {
+    sendDiscoveryRefusal(res, { users: [] }, discoveryRefusal("transient_db", "people_search_schema_unavailable", "/users/search"));
+    return;
+  }
   if (profErr) {
     req.log.error({ err: profErr }, "user search failed");
     sendError(res, "db_error", "The people search is temporarily unavailable.");

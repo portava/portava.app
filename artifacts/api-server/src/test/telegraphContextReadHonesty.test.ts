@@ -106,7 +106,7 @@ function seed(over: Record<string, any[]> = {}): Record<string, any[]> {
     blocks: [],
     profiles: [
       { id: ALICE, handle: "alice", name: "Alice", account_status: null, auto_translate_messages: true },
-      { id: BOB, handle: "bob", name: "Bob", account_status: null, preferred_language: "es", auto_translate_messages: true },
+      { id: BOB, handle: "bob", name: "Bob", tag_permission: "anyone", account_status: null, preferred_language: "es", auto_translate_messages: true },
       { id: CAROL, handle: "carol", name: "Carol", account_status: null, auto_translate_messages: true },
     ],
     user_message_settings: [],

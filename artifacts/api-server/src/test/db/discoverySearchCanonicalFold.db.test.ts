@@ -179,6 +179,10 @@ describe("Discovery people spelling policy", { skip: !HAVE_DB }, () => {
   it("preserves authenticated writes to columns with the folded name index", () => {
     exec(`
       BEGIN;
+      DO $$ BEGIN
+        ASSERT NOT has_function_privilege('anon','public.discovery_fold_people_name(text)','EXECUTE');
+        ASSERT has_function_privilege('service_role','public.discovery_fold_people_name(text)','EXECUTE');
+      END $$;
       CREATE TEMP TABLE people_fold_write_control (name text);
       CREATE INDEX ON people_fold_write_control (public.discovery_fold_people_name(name));
       GRANT INSERT ON people_fold_write_control TO authenticated;

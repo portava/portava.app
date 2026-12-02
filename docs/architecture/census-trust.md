@@ -4598,8 +4598,8 @@ TV-U1, TV-P0**.
 
 The server follow-ups are now integrated and read in this tree. Search and suggestions attach the
 existing flag-gated current-verification projection only after admission, using final traveler IDs
-(`artifacts/api-server/src/routes/follows.ts:918#const badges = await readVerifiedBadges`,
-`artifacts/api-server/src/routes/follows.ts:1521#const badges = await readVerifiedBadges`). Only the
+(`artifacts/api-server/src/routes/follows.ts:922#const badges = await readVerifiedBadges`,
+`artifacts/api-server/src/routes/follows.ts:1525#const badges = await readVerifiedBadges`). Only the
 public tier is projected; legacy verification, ranking, order and private-preview fields are unchanged.
 Off/absent/unreadable badge flags omit the key without badge-data reads; failed badge reads withhold
 the badge, not the admitted traveler. Mounted fixture coverage is not SQL/RLS or deployed proof.

@@ -1,16 +1,11 @@
-import { createHmac } from "node:crypto";
-import type { getServiceClient } from "./supabase.js";
-
-function grantFor(viewer: string, revision: string): string | null {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  return key ? createHmac("sha256", key).update("tag-display-v1\0" + viewer + "\0" + revision).digest("hex") : null;
-}
+import { scopedSchemaQuery } from "./capability/scopedSchemaQuery.js";
+import { getTagDisplaySigner, type getServiceClient } from "./supabase.js";
 
 type Client = NonNullable<ReturnType<typeof getServiceClient>>;
 
 async function readRevision(sc: Client): Promise<string | null> {
   try {
-    const { data, error } = await sc.from("tag_display_revision").select("revision").eq("singleton", true).abortSignal(AbortSignal.timeout(2500)).maybeSingle();
+    const { data, error } = await scopedSchemaQuery<{ revision?: string }>("tagDisplay", () => sc.from("tag_display_revision").select("revision").eq("singleton", true).abortSignal(AbortSignal.timeout(2500)).maybeSingle());
     return !error && typeof data?.revision === "string" ? data.revision : null;
   } catch { return null; }
 }
@@ -18,9 +13,10 @@ async function readRevision(sc: Client): Promise<string | null> {
 /** Start this read before fetching approved tags. A concurrent revocation can
  * leave only the older grant on that response, never the newer one. */
 export async function currentTagDisplayGrant(sc: Client, viewer?: string): Promise<string | null> {
-  if (!viewer || !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const sign = getTagDisplaySigner();
+  if (!viewer || !sign) return null;
   const revision = await readRevision(sc);
-  return revision ? grantFor(viewer, revision) : null;
+  return revision ? sign(viewer, revision) : null;
 }
 
 type Listener = (revision: string | null) => void;
@@ -96,7 +92,7 @@ export function watchTagDisplay(sc: Client, viewer: string, after: string | null
     };
     const changed = (revision: string | null) => {
       observedAt = Date.now();
-      last = revision ? grantFor(viewer, revision) : null;
+      last = revision ? getTagDisplaySigner()?.(viewer, revision) ?? null : null;
       if (last !== after) finish(last);
     };
     const cancelled = () => finish(null);

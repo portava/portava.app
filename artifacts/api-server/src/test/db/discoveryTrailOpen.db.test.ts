@@ -46,6 +46,8 @@ describe("4034 private intentional Trail opens", {skip:!HAVE_DB},()=>{
         ASSERT public.record_discovery_trail_open('${viewer}','${hidden}','${event}',v)='not_found';
         ASSERT (SELECT count(*) FROM public.read_discovery_trail_open_history('${viewer}'))=1;
         ASSERT (SELECT count(*) FROM public.read_discovery_trail_open_history('${other}'))=0;
+        ASSERT (SELECT count(*)=1 AND bool_and(trail_id IS NULL AND opened_at IS NULL)
+          FROM public.discovery_trail_open_records('${viewer}',true));
         ASSERT public.discovery_trail_open_privacy('${viewer}','pause')->>'hasHistory'='true';
         ASSERT NOT EXISTS(SELECT FROM public.read_discovery_trail_open_history('${viewer}'));
         pref:=public.discovery_trail_open_privacy('${viewer}','enable'); next:=(pref->>'version')::uuid;
@@ -65,6 +67,10 @@ describe("4034 private intentional Trail opens", {skip:!HAVE_DB},()=>{
         ASSERT public.discovery_trail_open_privacy('${viewer}','clear')->>'status'='ok';
         ASSERT NOT has_table_privilege('service_role','public.discovery_trail_open_history','SELECT');
         ASSERT NOT has_function_privilege('authenticated','public.read_discovery_trail_open_history(uuid)','EXECUTE');
+        ASSERT NOT has_function_privilege('authenticated','public.discovery_trail_open_records(uuid,boolean)','EXECUTE');
+        ASSERT NOT has_function_privilege('anon','public.discovery_trail_open_records(uuid,boolean)','EXECUTE');
+        ASSERT has_function_privilege('service_role','public.discovery_trail_open_records(uuid,boolean)','EXECUTE');
+        ASSERT NOT (SELECT prosecdef FROM pg_proc WHERE oid='public.read_discovery_trail_open_history(uuid)'::regprocedure);
         BEGIN UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_place_dwell_privacy_approved';
           RAISE EXCEPTION 'opened dwell without its own policy'; EXCEPTION WHEN check_violation THEN NULL; END;
       END $$; ROLLBACK;`);

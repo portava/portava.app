@@ -939,6 +939,7 @@ export const CLIENT_SHARED_STORE_RE =
   /\bcreateContext\s*[<(]|\buseSyncExternalStore\s*[<(]|from\s+["'](?:zustand|jotai|valtio|mobx|redux|@reduxjs\/toolkit|react-redux|recoil)/;
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
+  { file: "src/components/RichText.tsx", carries: "The renderer subscribes to the current viewer's tag visibility store. Its preview and authored text stay in component state. It passes opaque display grants to the watcher and never publishes message text into the store." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
   { file: "src/services/mediaUrl.ts", carries: "The media hook subscribes to viewer changes and keeps media references and their signed or cached playback URLs in component state for that viewer. A viewer change clears the visible URLs. It receives no message body and sends no conversation content to memory." },
@@ -1056,6 +1057,8 @@ export interface ReviewedClientModuleState {
 }
 
 export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] = [
+  { file: "src/services/tagDisplayPrivacy.ts", writers: ["tagMayDisplay"], carries: "A WeakMap keys the rendered tag object to its issuing viewer session. The value is an identity token, and the weak keys cannot be enumerated or recovered as conversation content." },
+  { file: "src/services/tagDisplayWatch.ts", writers: ["onTagDisplayRevision", "retainTagDisplayWatch"], carries: "Holds mounted refetch callbacks and reference counts keyed by opaque viewer-specific grants. The authenticated watch sends its prior grant and receives the new grant. No message payload or tag object is sent or persisted." },
   { file: "src/hooks/usePostPlaybackLayer.ts", writers: ["enterPostPlaybackLayer"], carries: "The shared stack contains opaque layer symbols and notifies subscribers. Its writer pushes a symbol and returns a cleanup that removes it. It never stores media or message data." },
   { file: "src/services/discoveryViewerScope.ts", writers: ["onDiscoveryScopeChange"], carries: "The module adds/removes subscriber callbacks to signal viewer-scope replacement. Its state is account identity, epoch and listeners. Conversation bodies are not passed through those callbacks." },
   { file: "src/components/trip/NeighborhoodMatchSheet.tsx", writers: ["self:LocationCheckSheet"], carries: "`_sessionMapFullScreen = true` when the person opens the map full screen — one boolean UI preference for the session; no content." },

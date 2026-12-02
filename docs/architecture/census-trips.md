@@ -7489,7 +7489,7 @@ that is 99.1 % constructed has run out of work it can do by itself.
    `KNOWN_PRODUCTION_GAPS` entry that no longer exists: the twenty-one Trips
    tables reached production between 2026-09-16 20:13 and 21:01 UTC and were
    struck off the ratchet, per
-   `artifacts/api-server/src/scripts/checkProductionDrift.ts:137#STRUCK OFF 2026-09-17`
+   `artifacts/api-server/src/scripts/checkProductionDrift.ts:148#STRUCK OFF 2026-09-17`
    and the block that follows it. Ninety rows rest on one of these, AND NONE OF
    THEM MOVES ON THIS: `trip_kernel_enabled` and
    `trip_operational_projections_enabled` are both still FALSE in production, so

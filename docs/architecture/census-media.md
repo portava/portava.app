@@ -1679,7 +1679,7 @@ is in the committed production baseline (`baseline/20260907_production_tables.tx
 and is **written on the post-create path** —
 `artifacts/api-server/src/routes/posts.ts:912#sourceType: 'post',` hands the new
 post's id to `processTagging`, which upserts at
-`artifacts/api-server/src/services/tagging/TaggingService.ts:359#.from('tags')`
+`artifacts/api-server/src/services/tagging/TaggingService.ts:362#.from('tags')`
 after the tag-permission, block and rate checks. The bucket reported zero over a
 populated table, and the comment that explained the zero is the same defect
 class §10.1 records against itself: an absence asserted without opening the

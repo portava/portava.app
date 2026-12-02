@@ -336,6 +336,26 @@ describe("DV-52 — seven-day incident retention runs independently of capture",
       assert.deepEqual(f.flagReads,[]); assert.deepEqual(f.rpcs,[DEBUG_PURGE_RPC]);
     }
   });
+  it("distinguishes a pre-4033 schema from a broken incident purge without invoking legacy deletion", async () => {
+    const absent = {data:null,error:{code:"PGRST202",message:"RPC not found"}};
+    const pre = purgeFake({flag:null,answer:absent});
+    const status = await runDebugSamplePurgeTick(pre.client);
+    assert.equal(status.lastOutcome, "not_deployed");
+    assert.equal(status.lastSuccessAt, null);
+    assert.equal(status.consecutiveFailures, 0);
+    assert.match(debugSamplePurgeHealthDetail(status) ?? "", /not deployed/);
+    assert.deepEqual(pre.rpcs, [DEBUG_PURGE_RPC]);
+    assert.deepEqual(pre.flagReads, ["ranking_debug_incident_capture_enabled"]);
+    assert.equal(pre.upserts[0].last_success_at, undefined);
+    for (const opts of [{flag:{enabled:false}}, {flagError:true}]) {
+      const failed = purgeFake({...opts, answer:absent});
+      assert.equal((await runDebugSamplePurgeTick(failed.client)).lastOutcome, "failed");
+    }
+    const installed = purgeFake({answer:{data:0,error:null}});
+    await runDebugSamplePurgeTick(installed.client);
+    assert.equal((await runDebugSamplePurgeTick(pre.client)).lastOutcome, "failed");
+  });
+
   it("R3 ON: one purge call, its count reported, success persisted", async () => {
     const f = purgeFake({ flag: { enabled: true }, answer: { data: 7, error: null } });
     const s = await runDebugSamplePurgeTick(f.client, new Date("2026-10-23T22:00:00.000Z"));

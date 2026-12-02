@@ -53,7 +53,7 @@ import assert from "node:assert/strict";
 
 import { _setTestClient } from "../lib/http.js";
 import { _setTestOpenAI } from "../lib/openai.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient, _setTestTagDisplayKey } from "../lib/supabase.js";
 import { currentTagDisplayGrant } from "../lib/tagDisplayWatch.js";
 import { storedRecommendationBody } from "../lib/storedTelegraphRecommendation.js";
 import telegraphRouter from "../routes/telegraph.js";
@@ -130,16 +130,14 @@ function firstRec(body: any): Spans {
 
 describe("POST /telegraph/recommend — an unreadable block list must not admit a mention", () => {
   let h: RouterHarness;
-  const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   before(async () => {
-    process.env.SUPABASE_SERVICE_ROLE_KEY = "local-synthetic-signing-key";
+    _setTestTagDisplayKey("local-synthetic-signing-key");
     h = await startRouter(telegraphRouter);
   });
   after(async () => {
     await h.close();
-    if (originalKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    else process.env.SUPABASE_SERVICE_ROLE_KEY = originalKey;
+    _setTestTagDisplayKey(undefined);
     _setTestOpenAI(null);
   });
   beforeEach(() => {
@@ -228,7 +226,6 @@ describe("POST /telegraph/recommend — an unreadable block list must not admit 
 // `.or()` with `in` matched nothing in the fake) can now be written and mean something.
 describe("POST /telegraph/recommend — a genuinely blocked person is not a mention (T220)", () => {
   let h: RouterHarness;
-  const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   before(async () => { h = await startRouter(telegraphRouter); });
   after(async () => { await h.close(); _setTestOpenAI(null); });
   beforeEach(() => { resetFakeIds(); _setTestOpenAI(stubModel()); });

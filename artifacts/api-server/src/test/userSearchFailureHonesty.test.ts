@@ -49,7 +49,7 @@ const TOK   = "tok-me";
  * one table two different reads use (profile_privacy_settings: the discovery
  * opt-out filters on allow_profile_discovery, the name rule on show_real_name).
  */
-type Failures = { error?: Set<string>; thrown?: Set<string> };
+type Failures = { missingNameSearch?: boolean; error?: Set<string>; thrown?: Set<string> };
 
 type State = {
   profiles: Array<Record<string, unknown>>;
@@ -104,6 +104,7 @@ function makeClient(state: State, fail: Failures = {}) {
       };
       const settle = (single: boolean) => {
         const k = key();
+        if (fail.missingNameSearch && k === "ranked-people") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find public.discovery_people_name_matches" } });
         if (fail.thrown?.has(k)) return Promise.reject(new Error(`${k} unreachable`));
         if (fail.error?.has(k)) return Promise.resolve({ data: null, error: { message: `${k} read failed`, code: "57014" } });
         const rows = source().filter((r) => filters.every((f) => f(r)));
@@ -282,4 +283,13 @@ describe("GET /users/search — the emergency stop refuses, it does not pose as 
     use(healthyState(), { error: new Set(["feature_flags"]) });
     assertStopRefusal(await search("a"));
   });
+});
+
+it("withholds an exact visible name with a named refusal on a pre-4028 database", async () => {
+  use(healthyState(), { missingNameSearch: true });
+  const { status, body } = await search("Alice");
+  assert.equal(status, 200);
+  assert.deepEqual(body.users, []);
+  assert.equal(body.refusal?.code, "people_search_schema_unavailable");
+  assert.equal(body.refusal?.coverage, "nothing");
 });

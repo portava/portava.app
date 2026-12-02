@@ -956,6 +956,12 @@ describe("GET /admin/ranking/debug-samples", () => {
     _setTestClient(makeFakeClient(true), true);
     assert.equal((await makeReq("GET", "/admin/ranking/debug-samples")).status, 403);
   });
+  it("denies a syntactically valid incident when its audited read is not installed", async () => {
+    _setTestClient({ ...makeFakeClient(true), rpc: async () => ({data:null,error:{code:"PGRST202"}}) } as any,true);
+    const {status,body} = await makeReq("GET", "/admin/ranking/debug-samples?incident=aaaaaaaa-0000-4000-8000-000000000001");
+    assert.equal(status,403);
+    assert.equal(body.samples,undefined);
+  });
   it("passes filters and the authenticated identity to the audited masked read", async () => {
     const incident = "aaaaaaaa-0000-4000-8000-000000000001";
     let seen: any;

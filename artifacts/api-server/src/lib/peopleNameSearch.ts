@@ -1,3 +1,5 @@
+import { scopedSchemaQuery } from "./capability/scopedSchemaQuery.js";
+
 // Keep spelling equivalence local to people search. Display names and handles stay verbatim.
 export function foldPeopleName(value: string): string {
   return value.toLowerCase().replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe");
@@ -5,16 +7,11 @@ export function foldPeopleName(value: string): string {
 
 export async function peopleNameCandidates(
   sc: any, term: string, viewerId: string, columns: string, filter: (query: any) => any,
-): Promise<{ data: any[] | null; error: unknown }> {
-  try {
-    const ranked = sc.rpc("discovery_people_name_matches", { p_query: term, p_viewer: viewerId }).select(columns + ", match_rank, match_label")
+) {
+  return scopedSchemaQuery<any[]>("peopleNames", () => filter(sc.rpc("discovery_people_name_matches", { p_query: term, p_viewer: viewerId }).select(columns + ", match_rank, match_label")
       .order("match_rank", { ascending: true })
       .order("match_label", { ascending: true })
-      .order("id", { ascending: true });
-    return await filter(ranked);
-  } catch (error) {
-    return { data: null, error };
-  }
+      .order("id", { ascending: true })));
 }
 
 // The database can see an eligible username or legal name that differs from

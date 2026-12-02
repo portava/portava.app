@@ -284,7 +284,9 @@ describe("4033 incident authority and seven-day expiry", {skip: !HAVE_DB}, () =>
       denied(`PERFORM ${read(engineer)}`,'23514'),'ROLLBACK TO SAVEPOINT audit_simulation;',
       `SELECT public.close_ranking_debug_incident('${id}'); SELECT public.close_ranking_debug_incident('${id}');`,
       check(`${read(engineer)} IS NULL AND NOT ${capture(subject,'discovery')}`,'closed'),
-      `SELECT public.purge_ranking_incident_samples();`,
+      check(`NOT (SELECT prosecdef FROM pg_proc WHERE oid='public.purge_old_ranking_debug_samples()'::regprocedure)`,'legacy purge delegates as invoker'),
+      'SET LOCAL ROLE authenticated;', denied('PERFORM public.purge_old_ranking_debug_samples()','42501'),
+      'SET LOCAL ROLE service_role;', 'SELECT public.purge_old_ranking_debug_samples();', 'RESET ROLE;',
       check(`NOT EXISTS(SELECT 1 FROM public.ranking_debug_samples d JOIN public.ranking_debug_incident_subjects s ON d.incident_subject_id=s.id WHERE s.incident_id='${id}')`,'physical expiry'),
       'ROLLBACK;',
     ].join('\n');

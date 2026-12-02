@@ -18,10 +18,9 @@
  *   trust_restrictions (select "restriction_type")
  *     -> the user's active restriction types from `restrictions`, else none
  *   payment_parties (select "id") + rent_buddy_payment_recipients
- *     -> since OD-PAY-10's second half (services/payments/bookingPayments/
- *        recipientReadiness.ts): a listed user has a payment party and a
- *        recipient row with onboarding 'verified' and charges enabled, unless
- *        `payments` says otherwise; an unlisted user has no party
+ *     -> a listed user has a recipient at the local fake payment provider,
+ *        a matching stored capability observation and a writable refresh row.
+ *        An unlisted user has no party. The payments option can withhold proof.
  *
  * Every other query — including the verified-MINOR read
  * (lib/travelerVerification.ts readVerifiedAgeSignal, a different select) —
@@ -30,16 +29,28 @@
  * the decision. `test/rentBuddyIdentityEligibility.test.ts` proves the decision
  * itself, including every refusal.
  */
+import { before, after } from "node:test";
+import { randomUUID } from "node:crypto";
+import { sharedFakePaymentProvider } from "../../services/payments/providerRegistry.js";
 import { CURRENT_VERIFICATION_COLUMNS } from "../../services/identityVerification/currentVerification.js";
 
 type Row = Record<string, unknown>;
 
-function rowsBuilder(rowsFor: (filters: Record<string, unknown>) => Row[]) {
+// These route suites run in isolated node:test workers. Select the registered
+// local provider for their duration. Its normal environment guard still runs.
+const previousProvider = process.env["PAYMENT_PROVIDER"];
+before(() => { process.env["PAYMENT_PROVIDER"] = "fake"; });
+after(() => {
+  if (previousProvider === undefined) delete process.env["PAYMENT_PROVIDER"];
+  else process.env["PAYMENT_PROVIDER"] = previousProvider;
+});
+
+function rowsBuilder(rowsFor: (filters: Record<string, unknown>) => Row[] | Promise<Row[]>) {
   const filters: Record<string, unknown> = {};
   let single = false;
   let limit = Infinity;
-  const result = () => {
-    const rows = rowsFor(filters).slice(0, limit);
+  const result = async () => {
+    const rows = (await rowsFor(filters)).slice(0, limit);
     return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
   };
   const q: any = {
@@ -61,7 +72,7 @@ export interface VerifiedPartiesOptions {
   /** Active Trust restriction types per user id (e.g. { [buddy]: ["hosting"] }). */
   restrictions?: Record<string, string[]>;
   /** The buddy's payment-provider state per user id, when it is not "ready" (the default for a listed user). */
-  payments?: Record<string, "no_party" | "no_recipient" | "onboarding_incomplete" | "charges_disabled" | "unreadable">;
+  payments?: Record<string, "no_party" | "no_recipient" | "onboarding_incomplete" | "charges_disabled" | "capability_inactive" | "provider_revoked" | "unreadable">;
 }
 
 /**
@@ -76,8 +87,9 @@ export function withVerifiedBookingParties<C extends { from: (t: string) => any 
   const listed = new Set(verifiedUserIds === "everyone" ? [] : verifiedUserIds);
   const verified = { has: (id: string) => verifiedUserIds === "everyone" || listed.has(id) };
   const wrapped = Object.create(client) as C;
+  const paymentTable = paymentFixture(verified, options);
   (wrapped as any).from = (table: string) => {
-    if (table === "payment_parties" || table === "rent_buddy_payment_recipients") return paymentRead(table, verified, options);
+    if (table === "payment_parties" || table === "rent_buddy_payment_recipients") return paymentTable(table);
     const inner = client.from(table);
     if (table !== "identity_verifications" && table !== "profiles" && table !== "trust_restrictions") return inner;
     const select = (columns?: string, ...rest: unknown[]) => {
@@ -114,36 +126,54 @@ export function withVerifiedBookingParties<C extends { from: (t: string) => any 
 
 const PARTY_PREFIX = "party-";
 
-/** The two payment reads, answered for the listed users (no suite's fake knows these tables). */
-function paymentRead(table: string, verified: { has(id: string): boolean }, options: VerifiedPartiesOptions) {
-  const unreadable = () => {
-    const q: any = rowsBuilder(() => []);
-    const fail = async () => ({ data: null, error: { message: "relation does not exist", code: "PGRST205" } });
-    q.maybeSingle = fail; q.single = fail;
-    q.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => fail().then(resolve, reject);
+/** One isolated set of stored recipient rows for this client, backed by the
+ * same local provider instance the real route's registry consults. */
+function paymentFixture(verified: { has(id: string): boolean }, options: VerifiedPartiesOptions) {
+  const accounts = new Map<string, Promise<Row>>();
+  async function seed(id: string): Promise<Row> {
+    const provider = sharedFakePaymentProvider();
+    if (!provider) throw new Error("The local booking payment provider is unavailable");
+    const created = await provider.createRecipient({
+      idempotencyKey: randomUUID(), profileId: id, country: "US", settlementCurrency: "USD",
+      entityType: "individual", returnUrl: "https://example.test/return", refreshUrl: "https://example.test/refresh",
+    });
+    if (created.status !== "requires_action" || !created.value) throw new Error("Failed to seed a local payment recipient");
+    const ref = created.value.recipientRef;
+    const snapshot = provider.control.setRecipientOnboarding(ref, "verified");
+    const state = options.payments?.[id];
+    if (state === "provider_revoked") provider.control.setRecipientOnboarding(ref, "restricted");
+    return {
+      party_id: `${PARTY_PREFIX}${id}`, provider: provider.id, recipient_ref: ref,
+      country: snapshot.country, settlement_currency: snapshot.settlementCurrency,
+      onboarding: state === "onboarding_incomplete" ? "in_progress" : snapshot.onboarding,
+      charges_enabled: state === "charges_disabled" ? false : snapshot.chargesEnabled,
+      payouts_enabled: snapshot.payoutsEnabled,
+      transfers_active: state === "capability_inactive" ? false : snapshot.transfersActive,
+      card_payments_active: snapshot.cardPaymentsActive,
+      requirements_due: [...snapshot.requirementsDue], provider_updated_at: snapshot.updatedAt,
+    };
+  }
+
+  return (table: string) => {
+    let update: Row | undefined;
+    const q = rowsBuilder(async (filters) => {
+      if (table === "payment_parties") {
+        const id = String(filters["profile_id"]);
+        if (options.payments?.[id] === "unreadable") throw new Error("payment party read failed");
+        return verified.has(id) && options.payments?.[id] !== "no_party" ? [{ id: `${PARTY_PREFIX}${id}` }] : [];
+      }
+      const partyId = String(filters["party_id"]);
+      if (!partyId.startsWith(PARTY_PREFIX)) return [];
+      const id = partyId.slice(PARTY_PREFIX.length);
+      if (!verified.has(id) || options.payments?.[id] === "no_recipient") return [];
+      if (!accounts.has(id)) accounts.set(id, seed(id));
+      const row = await accounts.get(id)!;
+      if (!Object.entries(filters).every(([column,value]) => row[column] === value)) return [];
+      // The refresh is update-only and matches party, provider and account.
+      if (update) Object.assign(row, update);
+      return [row];
+    });
+    q.update = (patch: Row) => { update = patch; return q; };
     return q;
   };
-  const q: any = {
-    select: (_columns?: string) => q,
-    eq: (col: string, value: unknown) => {
-      if (table === "payment_parties" && col === "profile_id") {
-        const id = String(value);
-        const st = options.payments?.[id];
-        if (st === "unreadable") return unreadable();
-        return rowsBuilder(() => (verified.has(id) && st !== "no_party" ? [{ id: `${PARTY_PREFIX}${id}` }] : []));
-      }
-      if (table === "rent_buddy_payment_recipients" && col === "party_id") {
-        const id = String(value).slice(PARTY_PREFIX.length);
-        const st = options.payments?.[id];
-        if (st === "no_recipient") return rowsBuilder(() => []);
-        return rowsBuilder(() => [{
-          party_id: String(value), provider: "fake", recipient_ref: `fake_acct_${id}`, country: "US", settlement_currency: "USD",
-          onboarding: st === "onboarding_incomplete" ? "in_progress" : "verified", charges_enabled: st !== "charges_disabled",
-          payouts_enabled: st !== "charges_disabled", requirements_due: [], provider_updated_at: null,
-        }]);
-      }
-      return rowsBuilder(() => []);
-    },
-  };
-  return q;
 }

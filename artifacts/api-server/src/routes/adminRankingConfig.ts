@@ -569,6 +569,9 @@ router.get("/admin/ranking/debug-samples", asyncHandler(async (req, res) => {
     p_incident: incident, p_reader: auth.user.id, p_limit: limit,
     p_surface: surface ?? null, p_type: content_type ?? null, p_version: ranking_version ?? null,
   });
+  if (error?.code === "PGRST202" || (error?.code === "42883" && String(error.message).includes("read_ranking_debug_samples"))) {
+    sendError(res, "forbidden", "A current incident grant is required"); return;
+  }
   if (error) { sendError(res, "db_error", "Could not verify and log incident access"); return; }
   if (!Array.isArray(data)) { sendError(res, "forbidden", "A current incident grant is required"); return; }
   res.set("Cache-Control", "private, no-store").json({ samples: data, limit });

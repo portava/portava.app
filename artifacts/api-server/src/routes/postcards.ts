@@ -1852,6 +1852,8 @@ export function POSTCARD_MEDIA_PINNED_MESSAGE(): string {
 }
 import { toCanonicalModerationStatus } from '../lib/media/mediaAssetContract.js';
 
+import { postMediaDescriptionColumns } from '../lib/postMediaOverlay.js';
+
 const descriptionPatch = z.object({
   caption: z.string().max(2000).nullable().optional(),
   altText: z.string().max(1000).nullable().optional(),
@@ -1875,12 +1877,20 @@ router.patch('/postcards/:id/media/:mediaId/description', async (req, res) => {
     return fetch(url, { ...init, headers });
   });
   if (!client) { sendError(res, 'server_not_configured', 'Service client unavailable'); return; }
+  if (!await postMediaDescriptionColumns(client)) {
+    sendError(res, 'degraded_unavailable', 'Media descriptions are unavailable on this server.');
+    return;
+  }
   const patch: { caption?: string | null; alt_text?: string | null } = {};
   if (parsed.data.caption !== undefined) patch.caption = parsed.data.caption;
   if (parsed.data.altText !== undefined) patch.alt_text = parsed.data.altText;
   const { data, error } = await client.from('post_media').update(patch)
     .eq('id', mediaId).eq('post_id', postId).eq('user_id', auth.user.id)
     .select('id, caption, alt_text').maybeSingle();
+  if (error && ['42703', 'PGRST204'].includes(error.code) && /\b(caption|alt_text)\b/.test(error.message)) {
+    sendError(res, 'degraded_unavailable', 'Media descriptions are unavailable on this server.');
+    return;
+  }
   if (error) { sendError(res, 'db_error', 'Could not save this media description.'); return; }
   if (!data) { sendError(res, 'not_found', 'Editable media not found.'); return; }
   res.json({ id: data.id, caption: data.caption, altText: data.alt_text });

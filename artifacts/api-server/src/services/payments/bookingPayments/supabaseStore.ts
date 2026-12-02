@@ -1,3 +1,4 @@
+import { scopedSchemaQuery } from "../../../lib/capability/scopedSchemaQuery.js";
 /**
  * The production BookingPaymentStore: migration 3931's tables plus the booking
  * reads and the one booking write (`payment_status`), through a SERVICE-ROLE
@@ -407,15 +408,15 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         return readFail("payment_account_ensure threw");
       }
     },
-    getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
-    findRecipientByRef: (provider, ref) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle(), toRecipient),
+    getRecipient: (partyId) => one(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle()), toRecipient),
+    findRecipientByRef: (provider, ref) => one(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle()), toRecipient),
     upsertRecipient: (rec) =>
-      touched(sc.from("rent_buddy_payment_recipients").upsert({
+      touched(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").upsert({
         party_id: rec.partyId, provider: rec.provider, recipient_ref: rec.recipientRef, ...recipientFields(rec),
-      }, { onConflict: "party_id" }).select("party_id")),
-    updateExistingRecipient: (rec) => one(sc.from("rent_buddy_payment_recipients").update(recipientFields(rec))
+      }, { onConflict: "party_id" }).select("party_id"))),
+    updateExistingRecipient: (rec) => one(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").update(recipientFields(rec))
       .eq("party_id", rec.partyId).eq("provider", rec.provider).eq("recipient_ref", rec.recipientRef)
-      .select(RECIPIENT_COLUMNS).maybeSingle(), toRecipient),
+      .select(RECIPIENT_COLUMNS).maybeSingle()), toRecipient),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
     findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),

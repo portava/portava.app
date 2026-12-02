@@ -1,3 +1,4 @@
+import { scopedSchemaQuery } from "../../lib/capability/scopedSchemaQuery.js";
 import { mentionTokenDigest, missingMentionTokenColumn } from '../../lib/mentionTokenDigest.js';
 /**
  * TaggingService
@@ -355,9 +356,11 @@ async function processMentions(
       // An edit after a rename can refer to the same person by another spelling.
       // A single binding cannot prove both. Conservatively mark the row as
       // ambiguous, preserving the same tag and its notification deduplication.
-      if (existing.mention_token_digest && existing.mention_token_digest !== binding) {
-        const { error } = await db.from('tags').update({ mention_token_digest: null })
-          .eq('id', existing.id).eq('mention_token_digest', existing.mention_token_digest);
+      const previousDigest = existing.mention_token_digest;
+      const tagId = existing.id;
+      if (previousDigest && previousDigest !== binding) {
+        const { error } = await scopedSchemaQuery('tagBinding', () => db.from('tags').update({ mention_token_digest: null })
+          .eq('id', tagId).eq('mention_token_digest', previousDigest));
         if (error) logger?.warn({ code: error.code }, 'Could not mark edited mention as ambiguous');
       }
       continue;
@@ -376,7 +379,7 @@ async function processMentions(
     // 4037 verifies it against the locked profile and rejects a racing rename.
     const tag = { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status };
     const options = { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true };
-    let { error: insErr } = await db.from('tags').upsert({ ...tag, mention_token_digest: binding }, options);
+    let { error: insErr } = await scopedSchemaQuery('tagBinding', () => db.from('tags').upsert({ ...tag, mention_token_digest: binding }, options));
     if (missingMentionTokenColumn(insErr)) {
       ({ error: insErr } = await db.from('tags').upsert(tag, options));
     }

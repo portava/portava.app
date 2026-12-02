@@ -1,3 +1,4 @@
+import { scopedSchemaQuery } from "../../lib/capability/scopedSchemaQuery.js";
 /** Only IDs returned by the service-only read can attest a reciprocal direct conversation. */
 export async function reciprocalTagPeers(
   db: any, actor: string, targets: TagCandidate[], followsActor: Set<string>, privacy?: Map<string, TagPrivacy>,
@@ -8,11 +9,11 @@ export async function reciprocalTagPeers(
   }).map(target => target.id);
   if (candidates.length === 0) return new Set();
   try {
-    const { data, error } = await db.rpc("reciprocal_tag_dm_peers", { p_actor: actor, p_candidates: candidates });
+    const { data, error } = await scopedSchemaQuery<unknown[]>("tagConversation", () => db.rpc("reciprocal_tag_dm_peers", { p_actor: actor, p_candidates: candidates }));
     if (!error && Array.isArray(data)) {
-      return new Set(data.filter(id => typeof id === "string" && candidates.includes(id)));
+      return new Set(data.filter((id): id is string => typeof id === "string" && candidates.includes(id)));
     }
-  } catch { /* A conversation that could not be confirmed supplies no permission. */ }
+  } catch { return new Set(); }
   return new Set();
 }
 

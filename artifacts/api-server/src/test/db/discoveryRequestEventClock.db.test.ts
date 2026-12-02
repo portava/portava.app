@@ -151,6 +151,20 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
     }
   });
 
+  it("reports an invalid policy even when the requested window has no events", () => {
+    for (const query of [traceServeRequestsSql(false), ecosystemPagesSql(false)]) {
+      const result = psql(`BEGIN; ${clock("served_at", false)}
+        UPDATE public.feature_flags SET metadata=metadata || '{"keep_days":31}'::jsonb WHERE flag='${flag}';
+        SET LOCAL ROLE service_role;
+        \\set since '9999-01-01T00:00:00Z'
+        \\set until '9999-01-01T00:00:00Z'
+        ${query}
+        ROLLBACK;`);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /testing policy/);
+    }
+  });
+
   it("withholds raw and direct legacy-purge access, and refuses corrupt scope or retention settings", () => {
     for (const role of ["anon","authenticated","service_role"]) {
       const result = psql(`BEGIN; SET LOCAL ROLE ${role}; SELECT id FROM public.recommendations LIMIT 0; ROLLBACK;`);
@@ -160,10 +174,14 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
     assert.notEqual(direct.status, 0); assert.match(direct.stderr,/permission denied/);
     for (const bad of [{retention_scope:"production"}, {keep_days:31}, {clock:"unknown"}, {applies_to:"rank_events"}]) {
       for (const probe of ["SELECT count(*) FROM public.recommendations_visible", `SELECT ${purge}`, `SELECT ${rpc("invalid","now()")}`]) {
-        const result = psql(`BEGIN; ${clock("served_at", true)}
+        // An empty relation needs no row predicate. Seed a valid request before
+        // corrupting the policy so the view must decide whether it may be read.
+        const result = psql(`BEGIN; ${safe} ${clock("served_at", true)}
+          ${fixture("invalidPolicy", "statement_timestamp()")}
           UPDATE public.feature_flags SET metadata=metadata || '${JSON.stringify(bad)}'::jsonb WHERE flag='${flag}';
           SET LOCAL ROLE service_role; ${probe}; ROLLBACK;`);
-        assert.notEqual(result.status, 0); assert.match(result.stderr,/testing policy/);
+        assert.notEqual(result.status, 0, `refuse ${probe} under ${JSON.stringify(bad)}`);
+        assert.match(result.stderr,/testing policy/);
       }
     }
   });

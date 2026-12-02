@@ -1,7 +1,7 @@
 /**
  * Delete expired ranking diagnostics regardless of incident or experiment state.
  * The migration supplies a dedicated seven-day purge; before it is installed a
- * failed pass is observable and cannot call the older, unapproved scheduler.
+ * verified absence is reported separately. An API failure never authorizes the legacy purge.
  */
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
@@ -16,7 +16,7 @@ export const PURGE_INTERVAL_MS = 60 * 1_000;
 /** Let the process finish booting before the first pass. */
 export const PURGE_STARTUP_DELAY_MS = 1_000;
 
-export type DebugSamplePurgeOutcome = "purged" | "failed";
+export type DebugSamplePurgeOutcome = "purged" | "not_deployed" | "failed";
 
 export interface DebugSamplePurgeStatus {
   lastAttemptAt: string | null;
@@ -54,6 +54,7 @@ function resolveClient(db?: any): any | null {
 export function debugSamplePurgeHealthDetail(s: Readonly<DebugSamplePurgeStatus>): string | undefined {
   switch (s.lastOutcome) {
     case null: return undefined;
+    case "not_deployed": return "incident cleanup is not deployed; no rows deleted";
     case "purged": return `last pass: deleted ${s.lastDeleted ?? 0} sample(s) older than the purge's 7 days`;
     case "failed": return `last pass FAILED: ${s.lastFailure ?? "unknown"}`;
   }
@@ -76,6 +77,17 @@ export async function runDebugSamplePurgeTick(db?: any, now: Date = new Date()):
       const count = typeof data === "string" && /^\d+$/.test(data) ? Number(data) : data;
       if (error) {
         outcome = "failed"; failure = `${PURGE_RPC}: ${error.code ?? "database error"}`;
+        // A missing RPC on a fresh pre-4033 installation is different from a
+        // broken retention worker. Never consult the capture switch to skip a purge.
+        const missing = error.code === "PGRST202" ||
+          (error.code === "42883" && String(error.message).includes(PURGE_RPC));
+        if (missing && !_status.lastSuccessAt) {
+          const marker = await client.from("feature_flags").select("flag")
+            .eq("flag", "ranking_debug_incident_capture_enabled").maybeSingle();
+          if (!marker.error && marker.data === null) {
+            outcome = "not_deployed"; failure = null;
+          }
+        }
       } else if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
         outcome = "failed"; failure = `${PURGE_RPC} returned an invalid count`;
       } else {
@@ -90,7 +102,10 @@ export async function runDebugSamplePurgeTick(db?: any, now: Date = new Date()):
   _status.lastDeleted = deleted;
   _status.lastFailure = failure;
   if (outcome === "failed") _status.consecutiveFailures += 1;
-  else { _status.consecutiveFailures = 0; _status.lastSuccessAt = attemptAt; }
+  else {
+    _status.consecutiveFailures = 0;
+    if (outcome === "purged") _status.lastSuccessAt = attemptAt;
+  }
 
   if (client) {
     const row: Record<string, unknown> = { job: JOB_KEY, last_run_at: attemptAt };

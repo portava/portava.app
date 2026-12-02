@@ -76,9 +76,9 @@ AS $$
       OR public.discovery_fold_people_name(p.username) LIKE pattern.needle ESCAPE '!')
   ORDER BY match_rank, match_label, p.id
 $$;
--- Every role already entitled to write a profile must evaluate its index
--- expressions. This pure text transformation reads no tables.
-GRANT EXECUTE ON FUNCTION public.discovery_fold_people_name(text) TO PUBLIC;
+-- The signed-in profile owner and the service can write indexed names.
+REVOKE ALL ON FUNCTION public.discovery_fold_people_name(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.discovery_fold_people_name(text) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.discovery_people_name_matches(text,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.discovery_people_name_matches(text,uuid) TO service_role;
 

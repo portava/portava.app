@@ -17,17 +17,17 @@ export async function runDiscoveryHistoryRetentionTick(sc = isServiceClientReady
     } catch (err) {
       logger.warn({ err }, "Trail open expiry failed");
     }
-    for (const [enabled, rpc] of [
-      [() => isFlagEnabled(sc, "discovery_daily_trend_history_enabled"), "refresh_discovery_daily_trend_history"],
-      [() => isFlagEnabled(sc, "discovery_trail_record_retention_enabled"), "prune_discovery_trail_records"],
+    for (const [flag, enabled, run] of [
+      ["discovery_daily_trend_history_enabled", () => isFlagEnabled(sc, "discovery_daily_trend_history_enabled"), () => sc.rpc("refresh_discovery_daily_trend_history", {})],
+      ["discovery_trail_record_retention_enabled", () => isFlagEnabled(sc, "discovery_trail_record_retention_enabled"), () => sc.rpc("prune_discovery_trail_records", {})],
     ] as const) {
       try {
         if (!await enabled()) continue;
-        const { data, error } = await sc.rpc(rpc, {});
+        const { data, error } = await run();
         if (error) throw error;
-        logger.info({ rpc, result: data }, "Discovery history retention");
+        logger.info({ flag, result: data }, "Discovery history retention");
       } catch (err) {
-        logger.warn({ rpc, err }, "Discovery history retention failed");
+        logger.warn({ flag, err }, "Discovery history retention failed");
       }
     }
   } finally {
