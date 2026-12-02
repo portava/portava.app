@@ -1656,3 +1656,7 @@ All eight ruled 2026-08-14 by the delegated operator.
 | D6 | **A then B** as staged escalation; C only with the owner |
 | D7 | **A** — append-only `discovery_shadow_serves` |
 | D8 | **A** — real impression rows at every serve point |
+
+## December 2026 architecture corrections
+
+The [staged correction roadmap](architecture-correction-roadmap.md) maps the 71 open audit requirements to their dependencies and acceptance evidence. It records the first measurement and browsing fixes.

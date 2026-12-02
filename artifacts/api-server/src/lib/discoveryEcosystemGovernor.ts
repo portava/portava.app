@@ -234,8 +234,8 @@ export const ECOSYSTEM_READS: readonly string[] = [
 // ═════════════════════════════════════════════════════════════════════════════
 
 function count(v: unknown): number | null {
-  const n = typeof v === "string" ? Number(v) : v;
-  return typeof n === "number" && Number.isFinite(n) && n >= 0 && Math.floor(n) === n ? n : null;
+  const n = typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : v;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
 function body(o: ReadOutcome): Record<string, unknown> | null {
@@ -507,6 +507,9 @@ export function readStaleContent(o: ReadOutcome | undefined): MonitorReading {
   const b = body(o);
   const ex = count(b?.["exposures"]), staleEx = count(b?.["stale_exposures"]), items = count(b?.["served_items"]), staleItems = count(b?.["stale_items"]);
   if (ex === null || staleEx === null || items === null || staleItems === null || staleEx > ex || staleItems > items) return MALFORMED;
+  const freshEx = ex - staleEx, freshItems = items - staleItems;
+  // Every distinct item in either group must have at least one exposure.
+  if (staleItems > staleEx || freshItems > freshEx || (staleItems === 0 && staleEx > 0) || (freshItems === 0 && freshEx > 0)) return MALFORMED;
   return share(staleEx, ex, {
     measure: "Discovery exposures of items first served ≥ 30 days before the window's end with no positive outcome in those 30 days, per exposure",
     exposures: ex, staleExposures: staleEx, servedItems: items, staleItems,
