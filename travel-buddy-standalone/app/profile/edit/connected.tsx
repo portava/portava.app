@@ -76,10 +76,11 @@ async function fetchCachedDriftReport(): Promise<SchemaDriftReport | null> {
 
 export default function ConnectedFeaturesScreen() {
   const { userId } = useSession();
-  return <ConnectedFeatures key={userId ?? 'signed-out'} signedIn={Boolean(userId)} />;
+  return <ConnectedFeatures key={userId ?? 'signed-out'} viewerId={userId} />;
 }
 
-function ConnectedFeatures({ signedIn }: { signedIn: boolean }) {
+function ConnectedFeatures({ viewerId }: { viewerId: string | null | undefined }) {
+  const signedIn = Boolean(viewerId);
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const { preferredLanguage, updateLanguage } = useLanguagePreference();
 
@@ -399,7 +400,7 @@ function ConnectedFeatures({ signedIn }: { signedIn: boolean }) {
             </View>
           ))
         )}
-        {signedIn && !tagBusy && tagPermission === 'nobody' ? <HiddenTagReview /> : null}
+        {signedIn && !tagBusy && tagPermission === 'nobody' ? <HiddenTagReview viewerId={viewerId} /> : null}
         {tagPermission && tagPermission !== 'nobody' && approvalAvailable && (pendingTags.length > 0 || tagPermission === 'approval_required') ? (
           <PendingTagInbox tags={pendingTags} onAnswered={(id) => setPendingTags((cur) => withoutPendingTag(cur, id))} />
         ) : null}

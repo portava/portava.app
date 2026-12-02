@@ -18,8 +18,9 @@
 
 // NOTE: intentionally exhaustive — apiToken reaches the Supabase auth session,
 // which this suite does not exercise.
+let mockTokenValue = 'test-token';
 jest.mock('../apiToken.ts', () => ({
-  freshToken: async () => 'test-token',
+  freshToken: async () => mockTokenValue,
 }));
 
 import {
@@ -112,7 +113,7 @@ describe('participants (HM-F12)', () => {
     responses.push({ status: 200, json: { tags: [{ userId: UID, status: 'pending', rung: 'NAMED', name: 'B', handle: 'b' }], anonymousParticipants: 1 } });
     const r = await getMemoryTags(MID);
     expect(calls[0]).toMatchObject({ url: `http://api.test/api/memories/${MID}/tags`, method: 'GET' });
-    expect(r).toEqual({ ok: true, tags: [{ userId: UID, status: 'pending', rung: 'NAMED', name: 'B', handle: 'b' }], anonymousParticipants: 1 });
+    expect(r).toEqual({ ok: true, tagDisplayGrant: null, tags: [{ userId: UID, status: 'pending', rung: 'NAMED', name: 'B', handle: 'b' }], anonymousParticipants: 1 });
   });
 
   it('PATCHes the tag with the action and an Idempotency-Key', async () => {
@@ -167,10 +168,10 @@ describe('owner browse projections (HM-F11)', () => {
   });
 
   it('shared history reads GET /memories/people/:personId', async () => {
-    responses.push({ status: 200, json: { sharedHistory: { rows: [{ memory_id: MID }], truncated: true } } });
+    responses.push({ status: 200, json: { tagDisplayGrant: 'a'.repeat(64), sharedHistory: { rows: [{ memory_id: MID }], truncated: true } } });
     const r = await getMemoryPeopleHistory(UID);
     expect(calls[0].url).toBe(`http://api.test/api/memories/people/${UID}`);
-    expect(r).toEqual({ ok: true, rows: [{ memory_id: MID }], truncated: true });
+    expect(r).toEqual({ ok: true, tagDisplayGrant: 'a'.repeat(64), rows: [{ memory_id: MID }], truncated: true });
   });
 
   it('a malformed 200 is an error, not an empty history', async () => {
@@ -209,4 +210,17 @@ describe('share gate (HM-F13)', () => {
     const r = await prepareMemoryShare(MID);
     expect(r.ok).toBe(false);
   });
+});
+
+it('private self-removal uses the same authenticated viewer as the outgoing command', async () => {
+  try {
+    mockTokenValue = 'x.' + btoa(JSON.stringify({ sub: 'another-owner' })) + '.x';
+    const denied = await respondToMemoryTag(MID, UID, 'remove', { expectedViewerId: UID });
+    expect(denied.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+    mockTokenValue = 'x.' + btoa(JSON.stringify({ sub: UID })) + '.x';
+    responses.push({ status: 200, json: { status: 'removed' } });
+    expect(await respondToMemoryTag(MID, UID, 'remove', { expectedViewerId: UID })).toEqual({ ok: true, status: 'removed' });
+    expect(calls).toHaveLength(1);
+  } finally { mockTokenValue = 'test-token'; }
 });

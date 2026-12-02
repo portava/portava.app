@@ -53,6 +53,7 @@ export type NotificationCategory =
 export type NotificationPriority = 'urgent' | 'important' | 'normal' | 'low';
 
 export interface AppNotification {
+  tagDisplayGrant?: string | null;
   id: string;
   userId: string;
   category: NotificationCategory;
@@ -100,6 +101,7 @@ export interface CategoryPreference {
 // ── API calls ─────────────────────────────────────────────────────────────────
 
 export interface ListNotificationsParams {
+  id?: string;
   category?: NotificationCategory;
   priority?: NotificationPriority;
   unread?: boolean;
@@ -112,6 +114,7 @@ export async function listNotifications(
   params: ListNotificationsParams = {},
 ): Promise<{ ok: boolean; data: { notifications: AppNotification[]; total: number } | null; message?: string }> {
   const qs = new URLSearchParams();
+  if (params.id) qs.set('id', params.id);
   if (params.category) qs.set('category', params.category);
   if (params.priority) qs.set('priority', params.priority);
   if (params.unread)   qs.set('unread', 'true');
@@ -122,9 +125,26 @@ export async function listNotifications(
   return apiFetch(`/api/me/notifications${q ? `?${q}` : ''}`);
 }
 
-export async function getUnreadNotificationCount(): Promise<number> {
-  const res = await apiFetch<{ unreadCount: number }>('/api/me/notifications/unread-count');
-  return res.ok ? (res.data?.unreadCount ?? 0) : 0;
+export interface UnreadNotificationCounts {
+  ordinaryUnreadCount: number;
+  memoryTagUnreadCount: number;
+  viewerId: string;
+  tagDisplayGrant: string | null;
+}
+
+export function getUnreadNotificationCount(): Promise<number>;
+export function getUnreadNotificationCount(parts: true): Promise<UnreadNotificationCounts | null>;
+export async function getUnreadNotificationCount(parts = false) {
+  const res = await apiFetch<Partial<UnreadNotificationCounts> & { unreadCount?: number }>('/api/me/notifications/unread-count');
+  const data = res.data;
+  if (!parts) return res.ok ? (data?.unreadCount ?? 0) : 0;
+  if (!res.ok || !data) return null;
+  const { ordinaryUnreadCount, memoryTagUnreadCount, viewerId, tagDisplayGrant } = data;
+  if (typeof viewerId !== 'string' || !viewerId ||
+      typeof ordinaryUnreadCount !== 'number' || !Number.isSafeInteger(ordinaryUnreadCount) || ordinaryUnreadCount < 0 ||
+      typeof memoryTagUnreadCount !== 'number' || !Number.isSafeInteger(memoryTagUnreadCount) || memoryTagUnreadCount < 0 ||
+      ordinaryUnreadCount + memoryTagUnreadCount !== data.unreadCount) return null;
+  return { ordinaryUnreadCount, memoryTagUnreadCount, viewerId, tagDisplayGrant: typeof tagDisplayGrant === 'string' ? tagDisplayGrant : null };
 }
 
 export async function markNotificationRead(notificationId: string): Promise<boolean> {

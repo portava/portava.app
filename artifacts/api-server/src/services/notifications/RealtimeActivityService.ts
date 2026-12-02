@@ -9,6 +9,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
+import { currentTagDisplayGrant } from "../../lib/tagDisplayWatch.js";
+import { readUnreadNotificationCounts } from "./unreadNotificationCounts.js";
 import type { NotificationRow } from "./NotificationService.js";
 
 const logger = rootLogger.child({ service: "RealtimeActivityService" });
@@ -104,24 +106,17 @@ export class RealtimeActivityService {
    */
   async emitUnreadUpdate(userId: string): Promise<void> {
     try {
-      const now = new Date().toISOString();
-      const { count, error } = await (this.db
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .is('read_at', null)
-        .is('dismissed_at', null)
-        .or(`expires_at.is.null,expires_at.gt.${now}`) as any);
-
-      if (error || count == null) {
-        logger.warn({ err: error, userId }, 'RealtimeActivityService: unread count unknown — not emitting (a wrong zero would clear the badge)');
+      const grant = await currentTagDisplayGrant(this.db, userId);
+      const counts = await readUnreadNotificationCounts(this.db, userId, !!grant);
+      if (!counts) {
+        logger.warn({ userId }, 'RealtimeActivityService: unread count unknown — not emitting (a wrong zero would clear the badge)');
         return;
       }
 
       activityBus.emit({
         type:    'unread_count.updated',
         userId,
-        payload: { unreadCount: count },
+        payload: { ...counts },
       });
     } catch (err) {
       logger.warn({ err, userId }, 'RealtimeActivityService: unread count emit failed');

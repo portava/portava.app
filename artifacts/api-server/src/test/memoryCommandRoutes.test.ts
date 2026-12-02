@@ -38,6 +38,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/memoryCommandRoutes.test.ts
  */
+import { memoryTagRpcFixture } from "./helpers/memoryTagRpcFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -132,10 +133,12 @@ function makeFakeClient(state: KernelState, opts: { failTables?: Set<string> } =
     }
     return obj;
   }
-  const rpc = makeKernelRpc(state);
+  const kernelRpc = makeKernelRpc(state);
+  const inviteRpc = memoryTagRpcFixture(chain);
   return {
     from(table: string) { return chain(table); },
-    rpc,
+    rpc: (fn: string, args: Record<string, any>) =>
+      fn === "memory_kernel_execute" ? kernelRpc(fn, args) : inviteRpc(fn, args),
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
   };

@@ -9,6 +9,7 @@ export const scopedSchemaObjects = {
     "trail_suggestions_for_decision.signal", "trail_suggestions_for_decision.state",
   ],
   peopleNames: ["discovery_people_name_matches()"],
+  memoryTagInvites: ["memory_tag_recipients()", "memory_invite_participants()", "memory_tag_approval_allowed()", "memory_tag_notice_allowed()"],
   tagConversation: ["reciprocal_tag_dm_peers()"],
   tagDisplay: ["tag_display_revision", "tag_display_revision.revision", "tag_display_revision.singleton"],
   tagBinding: ["tags.mention_token_digest"],

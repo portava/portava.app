@@ -81,9 +81,9 @@ function tables(): Record<string, any[]> {
     memory_tags: [],
     memory_derivative_registry: [],
     profiles: [
-      { id: OWNER, account_status: "active", name: "Owner", handle: "owner", avatar_url: null },
-      { id: VIEWER, account_status: "active", name: "Viewer", handle: "viewer", avatar_url: null },
-      { id: STRANGER, account_status: "active", name: "S", handle: "s", avatar_url: null },
+      { tag_permission: "anyone", id: OWNER, account_status: "active", name: "Owner", handle: "owner", avatar_url: null },
+      { tag_permission: "anyone", id: VIEWER, account_status: "active", name: "Viewer", handle: "viewer", avatar_url: null },
+      { tag_permission: "anyone", id: STRANGER, account_status: "active", name: "S", handle: "s", avatar_url: null },
     ],
     blocks: [],
     feature_flags: [],

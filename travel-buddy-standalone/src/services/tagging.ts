@@ -333,3 +333,15 @@ export function pendingTagLine(t: PendingTag): string {
   const where = t.sourceType === 'comment' ? 'a comment' : t.sourceType === 'message' ? 'a message' : 'a post';
   return `${who} tagged you in ${where}`;
 }
+
+export interface HiddenMemoryTag {
+  id: string;
+  status: 'approved' | 'pending';
+  taggedAt: string | null;
+}
+
+export function fetchHiddenMemoryTags(cursor?: string) {
+  return apiGet<{ tags: HiddenMemoryTag[]; nextCursor: string | null }>(
+    '/api/me/tags/hidden-memories' + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''),
+  );
+}

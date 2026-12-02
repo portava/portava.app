@@ -1,3 +1,4 @@
+import { isMemoryTagNotice } from '../src/services/notificationMemoryPrivacy.ts';
 /**
  * Activity Center — unified notification & activity feed.
  *
@@ -149,16 +150,19 @@ function ActivityCard({
   notification,
   onMarkRead,
   onDismiss,
+  canOpenNotification,
 }: {
   notification: AppNotification;
   onMarkRead: (id: string) => void;
   onDismiss: (id: string) => void;
+  canOpenNotification: (notice: AppNotification) => boolean;
 }) {
   const isFeaturedReq = isFeaturedPermissionRequest(notification);
   const [permBusy, setPermBusy] = useState<'accept' | 'decline' | null>(null);
   const [permDone, setPermDone] = useState<'accepted' | 'declined' | null>(null);
 
   const handlePress = useCallback(() => {
+    if (isMemoryTagNotice(notification) && !canOpenNotification?.(notification)) return;
     if (!notification.readAt) onMarkRead(notification.id);
     const target = normalizeNotificationRoute(notification.actionUrl);
     if (target && !isFeaturedReq) {
@@ -168,7 +172,7 @@ function ActivityCard({
         Alert.alert('Content unavailable', 'This content is no longer available.', [{ text: 'OK' }]);
       }
     }
-  }, [notification, onMarkRead, isFeaturedReq]);
+  }, [notification, onMarkRead, isFeaturedReq, canOpenNotification]);
 
   const handleFeaturedPermission = useCallback(async (action: 'accept' | 'decline') => {
     const postId = getPostIdFromActionUrl(notification.actionUrl);
@@ -252,7 +256,7 @@ export default function ActivityCenter() {
   const lastMarkedReadAt = useRef<Record<string, number>>({});
 
   const activeTabDef = TABS.find((t) => t.key === activeTab) ?? TABS[0];
-  const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss } =
+  const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss, canOpenNotification } =
     useNotifications(activeTabDef.category ? { category: activeTabDef.category } : {});
   const { incoming: incomingRequests, loading: reqLoading, reload: reloadRequests } = useRequests();
 
@@ -357,6 +361,7 @@ export default function ActivityCenter() {
           renderItem={({ item }) => (
             <ActivityCard
               notification={item}
+              canOpenNotification={canOpenNotification}
               onMarkRead={markRead}
               onDismiss={dismiss}
             />

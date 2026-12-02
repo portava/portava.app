@@ -31,20 +31,45 @@ function tagRelationshipAllows(setting: unknown, followsTarget: boolean, follows
 type TagPrivacy = { who_can_tag?: string | null; allow_tagging?: boolean | null };
 type TagCandidate = { id: string; tag_permission?: string | null };
 
+/** Optional settings have at most one row per recipient. PostgREST can return
+ * only a prefix, while its exact count includes all matching rows. */
+async function readTagPrivacyRows(
+  ids: string[],
+  field: keyof TagPrivacy,
+  read: (pending: string[]) => PromiseLike<{ data: unknown; count: number | null; error?: unknown }>,
+): Promise<Map<string, TagPrivacy> | null> {
+  const result = new Map<string, TagPrivacy>();
+  for (let start = 0; start < ids.length; start += 64) {
+    const pending = new Set(ids.slice(start, start + 64));
+    while (pending.size) {
+      const { data, count, error } = await read([...pending]);
+      if (error || !Array.isArray(data) || typeof count !== "number" || !Number.isSafeInteger(count) ||
+          count < data.length || count > pending.size || (count > 0 && data.length === 0)) return null;
+      for (const row of data) {
+        if (!row || typeof row.user_id !== "string" || !pending.delete(row.user_id)) return null;
+        const value = row[field];
+        if (value !== null && typeof value !== (field === "who_can_tag" ? "string" : "boolean")) return null;
+        result.set(row.user_id, { [field]: value });
+      }
+      if (data.length === count) break;
+    }
+  }
+  return result;
+}
+
 /** Read any additional recipient opt-outs. A failed read withholds the affected surface. */
 export async function tagPrivacyByRecipient(db: any, targets: TagCandidate[]): Promise<Map<string, TagPrivacy> | null> {
-  const ids = targets.map(target => target.id);
-  if (!ids.length) return new Map();
+  const ids = [...new Set(targets.map(target => target.id))];
   try {
     const [legacy, toggles] = await Promise.all([
-      db.from("user_privacy_settings").select("user_id, who_can_tag").in("user_id", ids),
-      db.from("profile_privacy_settings").select("user_id, allow_tagging").in("user_id", ids),
+      readTagPrivacyRows(ids, "who_can_tag", page =>
+        db.from("user_privacy_settings").select("user_id, who_can_tag", { count: "exact" }).in("user_id", page)),
+      readTagPrivacyRows(ids, "allow_tagging", page =>
+        db.from("profile_privacy_settings").select("user_id, allow_tagging", { count: "exact" }).in("user_id", page)),
     ]);
-    if (legacy.error || toggles.error || !Array.isArray(legacy.data) || !Array.isArray(toggles.data)) return null;
-    const choices = new Map<string, TagPrivacy>();
-    for (const row of legacy.data) choices.set(row.user_id, { who_can_tag: row.who_can_tag });
-    for (const row of toggles.data) choices.set(row.user_id, { ...choices.get(row.user_id), allow_tagging: row.allow_tagging });
-    return choices;
+    if (!legacy || !toggles) return null;
+    for (const [id, choice] of toggles) legacy.set(id, { ...legacy.get(id), ...choice });
+    return legacy;
   } catch { return null; }
 }
 

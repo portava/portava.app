@@ -75,7 +75,10 @@ function baseState(over: Partial<State> = {}): State {
     memory_tags: [{ memory_id: M, tagged_user_id: TAGGED, status: "pending" }],
     blocks: [],
     feature_flags: [],
-    profiles: [{ id: OWNER, account_status: "active", name: "Owner", handle: "owner", avatar_url: null }],
+    profiles: [
+      { id: OWNER, account_status: "active", name: "Owner", handle: "owner", avatar_url: null },
+      { id: TAGGED, account_status: "active", tag_permission: "anyone" },
+    ],
     errorTables: new Set<string>(),
     ...over,
   };
@@ -162,7 +165,13 @@ function makeClient(state: State) {
 
   return {
     from,
-    async rpc(fn: string): Promise<Result> { return { data: null, error: { message: `unknown rpc ${fn}` }, count: null }; },
+    async rpc(fn: string, args: Record<string, unknown>): Promise<Result> {
+      if (fn === "memory_tag_approval_allowed") {
+        const recipient = state.profiles.find(row => row.id === args.p_recipient);
+        return { data: recipient?.tag_permission === "anyone", error: null, count: null };
+      }
+      return { data: null, error: { message: `unknown rpc ${fn}` }, count: null };
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === "owner-tok"
@@ -278,6 +287,17 @@ describe("§24 correction rates are counted by the live routes (kernel flag OFF)
       assert.equal(state.memory_tags[0]!.status, "approved", "control: the decision was applied");
       assert.equal(counts().participantCorrections, 1);
       assert.equal(readMemoryKernelMetrics().participant_correction_rate, 1);
+    } finally { await app.close(); }
+  });
+
+  it("a refused approval keeps the pending record and adds no correction", async () => {
+    const state = baseState({ profiles: [{ id: TAGGED, tag_permission: "nobody" }] });
+    const app = await startApp(state);
+    try {
+      const { status } = await patchReq(app.baseUrl, `/api/memories/${M}/tags/${TAGGED}`, { action: "approve" }, "tagged-tok");
+      assert.equal(status, 403);
+      assert.equal(state.memory_tags[0]!.status, "pending");
+      assert.equal(counts().participantCorrections, 0);
     } finally { await app.close(); }
   });
 

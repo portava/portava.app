@@ -19,7 +19,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http, { createServer } from 'node:http';
 import express from 'express';
-import { _setTestClient, _setTestServiceClient } from '../lib/http.js';
+import { _setTestClient, _setTestServiceClient, _clearTestClient } from '../lib/http.js';
 import tagsRouter from '../routes/tags.js';
 
 // ─── Fake Supabase builder ────────────────────────────────────────────────────
@@ -131,7 +131,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string; 
             _rows = [];
           }
           const matching = applyFilters(_rows);
-          const results = table === 'tags' && opts.tagPageSize ? matching.slice(0, opts.tagPageSize) : matching; const counted = _countExact ? { count: applyFilters(store[table] ?? []).length } : {}; // the exact count ignores limit/range
+          const results = ['tags','memory_tags'].includes(table) && opts.tagPageSize ? matching.slice(0, opts.tagPageSize) : matching; const counted = _countExact ? { count: applyFilters(store[table] ?? []).length } : {}; // the exact count ignores limit/range
           if (_headOnly) { // head: true — the count only, no rows
             resolve({ data: null, count: applyFilters(store[table] ?? []).length, error: null });
             return;
@@ -1011,6 +1011,46 @@ describe('POST /api/tags — disable_tagging is an emergency stop', () => {
       assert.deepEqual(store.tags, [], 'no tag row may be written while the stop is engaged');
     } finally {
       server.close();
+    }
+  });
+});
+
+describe('private Memory tag review', () => {
+  const viewer = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const other = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const memory = (n: number) => `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const path = '/api/me/tags/hidden-memories';
+
+  it('lists only removable self tags across capped pages and returns no source details', async () => {
+    const rows = ['pending','approved','removed','approved','approved'].map((status, i) => ({
+      memory_id: memory(i+1), tagged_user_id: i === 4 ? other : viewer, status, created_at: '2026-01-31T12:00:00Z',
+      'memories.state': i === 3 ? 'deleted' : 'draft', owner_id: other, title: 'private title', visibility: 'private',
+    }));
+    const store = { profiles: [{ id: viewer, tag_permission: 'nobody' }], memory_tags: rows };
+    _setTestClient(makeClient(store, { userId: viewer, tagPageSize: 1 }) as any, true);
+    const server = createServer(makeAppWithLog()).listen(0, '127.0.0.1');
+    try {
+      await new Promise<void>(resolve => server.once('listening', resolve));
+      const address = server.address() as { port: number };
+      const url = `http://127.0.0.1:${address.port}${path}`;
+      const headers = { Authorization: 'Bearer valid' };
+      const first = await fetch(`${url}?userId=${other}`, { headers });
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('Cache-Control'), 'private, no-store');
+      assert.deepEqual(await first.json(), {
+        tags: [{ id: memory(1), status: 'pending', taggedAt: rows[0].created_at }], nextCursor: memory(1),
+      });
+      const last = await fetch(`${url}?cursor=${memory(1)}`, { headers });
+      assert.deepEqual(await last.json(), {
+        tags: [{ id: memory(2), status: 'approved', taggedAt: rows[1].created_at }], nextCursor: null,
+      });
+      assert.equal((await fetch(url)).status, 401);
+      assert.equal((await fetch(`${url}?cursor=broken`, { headers })).status, 400);
+      store.profiles[0].tag_permission = 'anyone';
+      assert.equal((await fetch(url, { headers })).status, 403);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      _clearTestClient();
     }
   });
 });

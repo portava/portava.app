@@ -29,6 +29,7 @@
  *
  * Run: node --import tsx/esm --test src/test/memoriesTripMemoryDegraded.test.ts
  */
+import { memoryTagRpcFixture } from "./helpers/memoryTagRpcFixture.js";
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -124,7 +125,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
   }
   return {
     from(table: string) { return chain(table); },
-    rpc: async () => ({ data: null, error: { message: "no rpc" } }),
+    rpc: memoryTagRpcFixture(chain),
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
   };

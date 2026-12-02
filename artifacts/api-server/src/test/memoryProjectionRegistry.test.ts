@@ -101,6 +101,7 @@ function fixture(): Tables {
       { memory_id: "m1", media_url: "b.jpg", media_type: "image/jpeg", position: 1 },
       { memory_id: "m3", media_url: "c.jpg", media_type: "image/jpeg", position: 0 },
     ],
+    profiles: [FRIEND, BLOCKED].map(id => ({ id, tag_permission: "anyone" })),
     memory_tags: [
       { memory_id: "m1", tagged_user_id: FRIEND, status: "approved" },
       { memory_id: "m3", tagged_user_id: FRIEND, status: "pending" },

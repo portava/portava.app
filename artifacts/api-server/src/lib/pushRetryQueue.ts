@@ -13,6 +13,7 @@
  * enqueue and updated to 'sent' or 'failed' after final resolution.
  */
 
+import { memoryTagNotice } from "../services/memory/memoryTagInvites.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "./logger.js";
 import { sendPushNotification, type PushPayload } from "./push.js";
@@ -249,6 +250,18 @@ export class PushRetryQueue {
     const newAttemptCount: number = prevAttemptCount + 1;
 
     try {
+      // Historical Memory tag pushes predate eventType. A Memory like also uses
+      // screen=memory, so the old payload alone needs its producer's exact title.
+      const isMemoryTag = payload?.data?.eventType === "trip.memory_tagged" ||
+        (payload?.data?.screen === "memory" && payload?.title === "You were tagged in a Memory");
+      if (isMemoryTag) {
+        const memoryId = payload.data?.memoryId;
+        const notice = typeof memoryId === "string" && await memoryTagNotice(this.db, userId, memoryId);
+        if (!notice || notice.error || notice.data !== true) {
+          await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, "Memory tag no longer available for delivery");
+          return;
+        }
+      }
       const doSend = _testSendPushFn ?? sendPushNotification;
       const result = await doSend(tokens as string[], payload as PushPayload);
 

@@ -78,7 +78,7 @@ function req(
 // ── Fake client ───────────────────────────────────────────────────────────────
 
 interface FakeState {
-  profiles?: Array<{ id: string; role?: string; expo_push_token?: string | null }>;
+  profiles?: Array<{ id: string; tag_permission?: string; role?: string; expo_push_token?: string | null }>;
   notifications?: Array<Record<string, any>>;
   notificationPreferences?: Array<Record<string, any>>;
   notificationCategoryPreferences?: Array<Record<string, any>>;
@@ -642,7 +642,42 @@ describe("GET /api/me/notifications/unread-count", () => {
     const r = await req("GET", "/api/me/notifications/unread-count");
     assert.equal(r.status, 200);
     assert.equal(typeof r.body.unreadCount, "number");
+    assert.equal(r.body.ordinaryUnreadCount + r.body.memoryTagUnreadCount, r.body.unreadCount);
+    assert.equal(r.body.viewerId, USER_ID);
   });
+});
+
+it("unread Memory notices require the migrated database and a current display choice; ordinary notices survive", async () => {
+  const subject = { id: USER_ID, tag_permission: "anyone" };
+  const ordinary = { user_id: USER_ID, event_type: "trip.invite_received", read_at: null, dismissed_at: null };
+  const tag = { ...ordinary, event_type: "trip.memory_tagged" };
+  const client = makeFakeClient({ profiles: [subject], notifications: [
+    ordinary, tag, { ...tag, read_at: "already" }, { ...tag, dismissed_at: "removed" }, { ...tag, user_id: ADMIN_ID },
+  ] });
+  client.rpc = async (name: string, args: Record<string, unknown>) => {
+    assert.equal(name, "memory_tag_notice_allowed");
+    assert.deepEqual(args, { p_recipient: USER_ID, p_memory_id: null });
+    return { data: false, error: null };
+  };
+  const service = new NotificationService(client);
+  const parts = (memoryTagUnreadCount: number) => ({ unreadCount: 1 + memoryTagUnreadCount, ordinaryUnreadCount: 1, memoryTagUnreadCount });
+  assert.deepEqual(await service.getUnreadCount(USER_ID, true), parts(1));
+  assert.equal(await service.getUnreadCount(USER_ID), 2);
+  subject.tag_permission = "nobody";
+  assert.deepEqual(await service.getUnreadCount(USER_ID, true), parts(0));
+  const { RealtimeActivityService, activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+  const messages: unknown[] = [];
+  const unsubscribe = activityBus.subscribe(event => {
+    if (event.type === "unread_count.updated" && event.userId === USER_ID) messages.push(event.payload);
+  });
+  try {
+    await new RealtimeActivityService(client).emitUnreadUpdate(USER_ID);
+    assert.deepEqual(messages, [parts(0)]);
+  } finally { unsubscribe(); }
+  subject.tag_permission = "anyone";
+  client.rpc = async () => ({ data: null, error: { code: "PGRST202" } });
+  assert.deepEqual(await service.getUnreadCount(USER_ID, true), parts(0));
+  assert.equal(await service.getUnreadCount(USER_ID), 1);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@ import {
   StyleSheet, ActivityIndicator, Alert, Dimensions,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Trash2, Globe, Users, Lock, Eye,
@@ -22,9 +22,10 @@ import {
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import {
   getMemory, deleteMemoryItem, deleteMemory,
-  addMemoryItem, type Memory, type MemoryItem,
+  addMemoryItem, type MemoryItem,
 } from '../../src/services/memories';
 import { MemorySocialBar } from '../../src/features/memories/social/MemorySocialBar.tsx';
+import { useTagDisplayRead } from '../../src/hooks/useTagDisplayRead.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
@@ -68,27 +69,19 @@ export default function MemoryDetailScreen() {
   const { userId } = useSession();
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  const [memory, setMemory] = useState<Memory | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const fetchMemory = useCallback(async () => {
+    if (!id) return { ok: false as const, message: 'Memory not found' };
+    const result = await getMemory(id);
+    if (!result.ok) return result;
+    const memory = result.memory as MemoryWithParticipants;
+    return { ok: true as const, data: memory, grant: memory.tagDisplayGrant };
+  }, [id]);
+  const { data: memory, update: setMemory, loading, error, reload: load, tagsVisible, canDisplayNow, viewerId, ownTagsVisible } =
+    useTagDisplayRead(`${userId ?? ''}/${id}`, fetchMemory);
   const [addingMedia, setAddingMedia] = useState(false);
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
 
   const isOwner = memory?.ownerId === userId;
-
-  // ── Load ────────────────────────────────────────────────────────────────────
-
-  const load = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError('');
-    const result = await getMemory(id);
-    setLoading(false);
-    if (!result.ok) { setError(result.message); return; }
-    setMemory(result.memory);
-  }, [id]);
-
-  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   // §32 memory_viewed — once per memory, once it has actually loaded (every
   // entry path to a memory lands on this screen, so this is the single count).
@@ -375,9 +368,9 @@ export default function MemoryDetailScreen() {
           {/* §14 Executable Memories: Do this again / Add to trip / Take me back, compiled against the world now */}
           <MemoryActionBar memoryId={memory.id} autoAction={isAutoAction(requestedAction) ? requestedAction : null} />
           <MemoryParticipantsSection
-            memoryId={memory.id}
-            participants={(memory as MemoryWithParticipants).tags ?? []}
-            anonymousCount={(memory as MemoryWithParticipants).anonymousParticipants ?? 0}
+            memoryId={memory.id} canDisplayNow={canDisplayNow}
+            participants={tagsVisible && viewerId === userId ? (memory.tags ?? []).filter(person => person.userId !== userId || ownTagsVisible) : []}
+            anonymousCount={tagsVisible && viewerId === userId ? memory.anonymousParticipants ?? 0 : 0}
             viewerId={userId ?? null} isOwner={isOwner} onChanged={load}
           />
           <MemoryBrowseLinks memory={memory} isOwner={isOwner} />

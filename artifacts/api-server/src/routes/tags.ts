@@ -754,4 +754,34 @@ router.post('/tags/display-watch', async (req, res) => {
   } finally { res.off('close', closed); }
 });
 
+// The private Memory review shows only the recipient's own tag metadata.
+// memory_id identifies their existing self-removal command. No Memory content,
+// other participants, owner identity, source URL or visibility is returned.
+router.get('/me/tags/hidden-memories', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const { client, user } = auth;
+  const cursor = req.query.cursor;
+  if (cursor !== undefined && (typeof cursor !== 'string' || !isUuid(cursor))) {
+    sendError(res, 'invalid_payload', 'Invalid cursor'); return;
+  }
+  const profile = await client.from('profiles').select('tag_permission').eq('id', user.id).maybeSingle();
+  if (profile.error || !profile.data) { sendError(res, 'db_error', 'Could not verify your tag setting'); return; }
+  if (profile.data.tag_permission !== 'nobody') { sendError(res, 'forbidden', 'Select Nobody to review hidden tags'); return; }
+
+  let query = client.from('memory_tags').select('memory_id,tagged_user_id,status,created_at,memories!inner(state)', { count: 'exact' })
+    .eq('tagged_user_id', user.id).in('status', ['pending', 'approved']).neq('memories.state', 'deleted')
+    .order('memory_id', { ascending: true }).limit(30);
+  if (typeof cursor === 'string') query = query.gt('memory_id', cursor);
+  const { data, error, count } = await query;
+  if (error || !Array.isArray(data) || count == null || count < data.length || (count > 0 && !data.length)
+      || data.some(row => row.tagged_user_id !== user.id || !isUuid(row.memory_id)
+        || !['approved', 'pending'].includes(row.status))) {
+    sendError(res, 'db_error', 'Could not load your hidden Memory tags'); return;
+  }
+  const tags = data.map(row => ({ id: row.memory_id, status: row.status, taggedAt: row.created_at }));
+  res.json({ tags, nextCursor: count > tags.length ? tags[tags.length - 1].id : null });
+});
+
 export default router;

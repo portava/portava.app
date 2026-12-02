@@ -89,6 +89,7 @@ const M_MALLORY_PUBLIC = "33333333-0000-4000-8000-000000000008";
 const M_TRIP_CREW = "33333333-0000-4000-8000-000000000009";
 
 interface State {
+  hiddenTagIds?: string[];
   blocksError?: boolean;
   tagsError?: boolean;
   crewError?: boolean;
@@ -153,10 +154,10 @@ function fixture() {
         caption: "bridge", position: 0, created_at: "2026-03-04T14:00:00.000Z" },
     ],
     profiles: [
-      { id: ALICE, handle: "alice", name: "Alice" },
-      { id: BOB, handle: "bob", name: "Bob" },
-      { id: CARL, handle: "carl", name: "Carl" },
-      { id: MALLORY, handle: "mallory", name: "Mallory" },
+      { tag_permission: "anyone", id: ALICE, handle: "alice", name: "Alice" },
+      { tag_permission: "anyone", id: BOB, handle: "bob", name: "Bob" },
+      { tag_permission: "anyone", id: CARL, handle: "carl", name: "Carl" },
+      { tag_permission: "anyone", id: MALLORY, handle: "mallory", name: "Mallory" },
     ],
     blocks: [{ blocker_id: MALLORY, blocked_id: ALICE }],
     trips: [
@@ -178,6 +179,7 @@ interface Client { client: any; writes: Array<{ table: string; op: string }>; pr
 
 function makeClient(state: State = {}): Client {
   const db = fixture();
+  for (const person of db.profiles!) if (state.hiddenTagIds?.includes(person.id)) person.tag_permission = "nobody";
   if (state.placeCoords) db.discovery_places = db.discovery_places!.map((p) => ({ ...p, ...state.placeCoords }));
   const writes: Array<{ table: string; op: string }> = [];
   if (state.patch) db.memories = db.memories!.map((m) => (state.patch![m.id] ? { ...m, ...state.patch![m.id] } : m));
@@ -974,4 +976,16 @@ describe("§10 — the owner's location-precision rung reaches the Compass Memor
       assert.equal(bare.place_withheld, true, "a withheld trip is a withheld place fact");
     });
   });
+});
+
+it("withdrawn Memory tags do not reveal approved or pending participation to Compass", async () => {
+  const { client } = makeClient({ hiddenTagIds: [CARL] });
+  const shared: any = await executeMemoryCompassTool(client, ALICE, "memory_get_shared", { personHandle: "carl" });
+  assert.deepEqual(shared.memories, []);
+  assert.deepEqual(shared.unconfirmed_participation, []);
+  for (const memoryId of [M_OWN_WITH_CARL, M_OWN_CARL_PENDING]) {
+    const evidence: any = await executeMemoryCompassTool(client, ALICE, "memory_get_evidence", { memoryId });
+    assert.equal(evidence.confirmed_participants, 0);
+    assert.equal(evidence.unconfirmed_participants, 0);
+  }
 });

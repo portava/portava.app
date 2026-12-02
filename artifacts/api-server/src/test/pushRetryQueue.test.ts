@@ -4263,3 +4263,36 @@ describe("_formatDeadTokenErrors() — last_error string format stability", () =
     }
   });
 });
+
+describe("Memory participant notification retry", () => {
+  it("rechecks stored and current payloads against the queue recipient before sending; likes remain deliverable", async () => {
+    const seen: string[] = [];
+    const sent: string[] = [];
+    const denied = "10000000-0000-4000-8000-000000000001";
+    const allowed = "10000000-0000-4000-8000-000000000002";
+    const cases = [
+      { id: "old", title: "You were tagged in a Memory", data: { screen: "memory", memoryId: denied } },
+      { id: "new", title: "Tag invitation", data: { eventType: "trip.memory_tagged", memoryId: denied } },
+      { id: "open", title: "Tag still active", data: { eventType: "trip.memory_tagged", memoryId: allowed } },
+      { id: "like", title: "New like on your Memory", data: { screen: "memory", memoryId: denied } },
+    ];
+    const db = makeFakeClient(cases.map(item => ({
+      id: item.id, user_id: USER_ID, tokens: [PUSH_TOKEN], payload: { title: item.title, body: "", data: item.data },
+      attempt_count: 1, max_attempts: 3, status: "queued", next_retry_at: new Date(0).toISOString(),
+    })));
+    const client = { ...db, rpc: async (fn: string, args: { p_recipient: string; p_memory_id: string }) => {
+      assert.equal(fn, "memory_tag_notice_allowed");
+      assert.equal(args.p_recipient, USER_ID);
+      seen.push(args.p_memory_id);
+      return { data: args.p_memory_id === allowed, error: null };
+    } };
+    _setTestSendPush(async (_tokens, payload) => {
+      sent.push(payload.title);
+      return { sent: 1, errors: [], retryable: false };
+    });
+    await new PushRetryQueue(client as any).processQueue();
+    assert.deepEqual(seen.sort(), [denied, denied, allowed].sort());
+    assert.deepEqual(sent.sort(), ["New like on your Memory", "Tag still active"]);
+    assert.deepEqual(db.updateCalls.filter(x => x.patch.status === "failed").map(x => x.filters.id).sort(), ["new", "old"]);
+  });
+});

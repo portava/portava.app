@@ -17,14 +17,14 @@
  * POST   /memories/:id/save              — save (idempotent)
  * DELETE /memories/:id/save              — unsave
  * POST   /memories/:id/share             — share gate: readability, then the Telegraph MEMORY reference
- *
  * POST   /trips/:tripId/memory           — create-from-trip (owner only)
  * POST   /events/:eventId/memory         — handled in events.ts (stub upgraded below)
  *
  * GET    /users/:userId/memories         — public memory listing for a profile
  * GET    /memories                       — discovery feed (public only)
  */
-
+import { currentTagDisplayGrant } from "../lib/tagDisplayWatch.js";
+import { publicTagRecipientIds } from "../services/tagging/tagDisplayEligibility.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
@@ -35,6 +35,7 @@ import {
   runCrewMemorySearch,
   searchCapabilities,
 } from "../services/memory/memorySearchService.js";
+import { eligibleMemoryTagRecipients, createdMemoryTagRecipients, memoryTagApproval, memoryTagNotice } from "../services/memory/memoryTagInvites.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
 import {
@@ -352,6 +353,9 @@ function requireIdempotencyKey(req: any, res: any): string | null {
 
 async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise<void> {
   try {
+    // An invitation can be revoked between the create transaction and this worker.
+    const approval = await memoryTagNotice(sc, taggedUserId, memory.id);
+    if (approval.error || approval.data !== true) return;
     const { data: owner } = await sc
       .from("profiles")
       .select("name, handle, expo_push_token")
@@ -372,7 +376,7 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
       await sendPushWithRetry(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token] }, {
         title: "You were tagged in a Memory",
         body: `${ownerName} tagged you in a memory. Tap to approve or remove.`,
-        data: { screen: "memory", memoryId: memory.id, actionUrl: `/memory/${memory.id}` },
+        data: { eventType: "trip.memory_tagged", screen: "memory", memoryId: memory.id, actionUrl: `/memory/${memory.id}` },
       });
     }
 
@@ -513,6 +517,7 @@ router.post("/memories", async (req, res) => {
     state: d.state,
   };
 
+  const eligible = await eligibleMemoryTagRecipients(sc, user.id, d.taggedUserIds, req.log);
   const created = await dispatchMemoryCommand<any>({
     sc,
     commandType: "CREATE_MEMORY",
@@ -522,7 +527,7 @@ router.post("/memories", async (req, res) => {
     payload: {
       to_state: createState,
       visibility: d.visibility,
-      write: insertRow, tagged_user_ids: d.taggedUserIds, // 3911: the participants, tagged as PENDING in the kernel's own transaction (2711 ignores the key; the route then tags below, as before)
+      write: insertRow, tagged_user_ids: eligible,
       select: precisionEnabled ? MEMORY_CREATE_SELECT_WITH_PRECISION : MEMORY_CREATE_SELECT,
     },
     legacy: async () => {
@@ -542,39 +547,8 @@ router.post("/memories", async (req, res) => {
   if (!created.ok) { sendCommandFailure(req, res, created); return; }
   const memory = created.body;
 
-  // Tag users if provided. §17 ADD_PERSON — the participant set is part of the
-  // Memory, and a replay of CREATE_MEMORY must not tag anyone twice, which is
-  // why this is skipped on a duplicate: the original command already did it.
-  const kernelTagged = created.taggedUserIds ?? null; if (kernelTagged !== null) { for (const uid of kernelTagged) notifyTagged(sc, memory, uid); } else if (d.taggedUserIds.length > 0 && !created.duplicate) { // 3911: an array is the kernel's answer — it tagged exactly these, in the create's transaction, and nothing is written here; null (2711, kernel off) keeps the pre-3911 insert below, and a replay is skipped as before
-    const tagRows = d.taggedUserIds
-      .filter((uid) => uid !== user.id)
-      .map((uid) => ({
-        memory_id: (memory as any).id,
-        tagged_user_id: uid,
-        status: "pending",
-      }));
-
-    if (tagRows.length > 0) {
-      // `.then(undefined, () => {})` — MEASURED THIS SESSION: that is a
-      // REJECTION handler, and supabase-js RESOLVES on a database error, so it
-      // never ran for the failure it was written to absorb. The tag insert
-      // failing meant nobody was tagged, no notification row was written, and
-      // the route answered 201 with a `taggedUserIds` the caller had every
-      // reason to believe had landed. Not fatal to the Memory — the Memory is
-      // created and correct — so the response stays 201, but the failure is now
-      // visible in the log and the per-user notification loop is skipped rather
-      // than told about tags that do not exist.
-      const { error: tagErr } = await sc.from("memory_tags").insert(tagRows);
-      if (tagErr) {
-        req.log.error({ err: tagErr, memoryId: (memory as any).id, count: tagRows.length },
-          "memories: create tagged nobody — memory_tags insert failed");
-      } else {
-        for (const uid of d.taggedUserIds.filter((u) => u !== user.id)) {
-          notifyTagged(sc, memory, uid);
-        }
-      }
-    }
-  }
+  const invited = await createdMemoryTagRecipients(sc, memory.id, user.id, eligible, created, req.log);
+  for (const uid of invited) void notifyTagged(sc, memory, uid);
 
   // Phase 14 — a memory made at a recommended event/place is the strongest
   // realized-outcome signal; link it back to the originating recommendation.
@@ -1248,7 +1222,7 @@ router.get("/memories/graph", async (req, res) => {
       viewerId: user.id,
       viewerIsCrew: false,
       blockedIds,
-      nameAllowedIds: new Set(),
+      nameAllowedIds: new Set(), displayAllowedIds: await publicTagRecipientIds(sc, participantIds),
     }, participantIds.map((id) => ({ tagged_user_id: id, status: "approved" })));
     const disclosedIds = new Set(disclosed.participants.map((participant) => participant.userId));
     const safeMoments = linked.moments.map((moment) => ({
@@ -1582,7 +1556,7 @@ router.get("/memories/people/:personId", async (req, res) => {
     sendError(res, "not_found", "No shared history");
     return;
   }
-
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
   const { data: tagRows, error: tagErr } = await sc
     .from("memory_tags")
     .select("memory_id, tagged_user_id, status")
@@ -1594,9 +1568,9 @@ router.get("/memories/people/:personId", async (req, res) => {
     sendError(res, "degraded_unavailable", "We could not build your shared history. Please try again.");
     return;
   }
-  const approved = (tagRows ?? []) as any[];
+  const displayAllowed = await publicTagRecipientIds(sc, tagRows?.length ? [personId] : []);
+  const approved = displayAllowed.has(personId) ? (tagRows ?? []) as any[] : [];
   const memoryIds = [...new Set(approved.map((t) => t.memory_id as string))];
-
   const owned: any[] = [];
   for (const batch of chunkIds(memoryIds)) {
     const { data, error } = await sc
@@ -1629,7 +1603,7 @@ router.get("/memories/people/:personId", async (req, res) => {
   });
   const disclosed = discloseProjectionRows(definition, scope, built as any);
 
-  res.json({
+  res.set("Cache-Control", "private, no-store").json({ tagDisplayGrant,
     sharedHistory: {
       personId,
       projectionId: definition.id,
@@ -1735,13 +1709,13 @@ router.get("/memories/:id", async (req, res) => {
   const singleMemoryGemCtx = await loadMemoryGemContext(sc, [memory]); const placedMemory = await placesForViewer(sc, [memory], user.id, new Date()); if (!placedMemory.ok) { req.log.error({ memoryId: memory.id, detail: placedMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16: a non-owner sees the place through the owner's corrections (3673)
   const safeMemory = protectMemoryRow(placedMemory.rows[0], singleMemoryGemCtx, user.id, precisionClamp); const canonGates = await readCanonicalGates(sc); const canonRead = await readStoredCanonicalFields(sc, [String(memory.id)], canonGates, "serve"); if (!canonRead.ok) { req.log.error({ memoryId: memory.id, detail: canonRead.detail }, "memories: type / occurrence name unreadable — refusing rather than serving a Memory without them"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } const canonPayload = canonicalPayloadFor(user.id, canonGates, memory, safeMemory, canonRead); // H40/H71 (3803/3804): the occurrence name reaches a non-owner only with the unchanged stored place reference this viewer is served (H-16/H-17)
 
-  // §10's person visibility ladder, and §23's `canSeeParticipant`. Before this,
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
+  // Before the §10 person visibility ladder and §23 canSeeParticipant,
   // EVERY memory_tags row went out with its `tagged_user_id` to every viewer
   // permitted to read the Memory — so a person who had not consented (`pending`)
   // was profile-linked to it, and a person who had used the one exit the product
   // offers (`removed`) was still shipped by id. See
-  // services/memory/memoryParticipantVisibility.ts for the rung order and why
-  // the rung is derived rather than stored.
+  // services/memory/memoryParticipantVisibility.ts for disclosure order.
   const tagRows = (tags.data ?? []) as any[];
   const participantIds = [...new Set(tagRows.map((t: any) => String(t.tagged_user_id ?? "")).filter(Boolean))];
   const participantCtx = await loadParticipantVisibility(sc, memory, user.id, participantIds);
@@ -1767,8 +1741,8 @@ router.get("/memories/:id", async (req, res) => {
     telegraphSource = source.error ? null : Boolean(source.data);
   }
 
-  res.json({
-    memory: {
+  res.set("Cache-Control", "private, no-store").json({
+    memory: { tagDisplayGrant,
       ...mapMemory(withCanonicalPayload(safeMemory, canonPayload), user.id), ...(redirectedFrom ? { redirectedFrom } : {}),
       ...(memory.owner_id === user.id ? { telegraphSource } : {}),
       items: await withMemoryItemRenditions(sc, user.id, ((items.data ?? []) as any[]).filter((it) => !hiddenItems.keys.has(itemKey(id, it.position))).map(mapItem), req.log), // H182: tiny/card/viewer renditions, only behind MEDIA_IMAGE_VARIANTS_ENABLED and 3980's two flags; the original always stays
@@ -2428,8 +2402,8 @@ router.get("/memories/:id/tags", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  // The same ladder as the single read, from the same function. Two
-  // transcriptions of a privacy rule drift, and the drift is silent.
+  // Read the viewer grant before resolving any participant consent.
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
   const tagRows = (data ?? []) as any[];
   const participantIds = [...new Set(tagRows.map((t: any) => String(t.tagged_user_id ?? "")).filter(Boolean))];
   const participantCtx = await loadParticipantVisibility(sc, memory, user.id, participantIds);
@@ -2446,7 +2420,7 @@ router.get("/memories/:id/tags", async (req, res) => {
   }
   const participants = projectParticipants(participantCtx, tagRows, participantProfiles);
 
-  res.json({ tags: participants.participants, anonymousParticipants: participants.anonymousCount });
+  res.set("Cache-Control", "private, no-store").json({ tagDisplayGrant, tags: participants.participants, anonymousParticipants: participants.anonymousCount });
 });
 
 // ── PATCH /memories/:id/tags/:userId — approve or remove self-tag ────────────
@@ -2509,6 +2483,13 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
   if (!tag) { sendError(res, "not_found", "Tag not found"); return; }
 
   const newStatus = parsed.data.action === "approve" ? "approved" : "removed";
+  if (newStatus === "approved") {
+    const approval = await memoryTagApproval(sc, userId);
+    if (approval.error || typeof approval.data !== "boolean") {
+      sendError(res, "degraded_unavailable", "Could not check your tagging preference. Please try again."); return;
+    }
+    if (!approval.data) { sendError(res, "forbidden", "Your tagging setting prevents approval."); return; }
+  }
 
   const outcome = await dispatchMemoryCommand<{ status: string }>({
     sc,
@@ -2531,6 +2512,9 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
         .eq("tagged_user_id", userId)
         .select("memory_id");
       if (error) {
+        if (error.code === "42501" && error.message === "Memory tag approval disabled") {
+          return { ok: false, http: { code: "forbidden", message: "Your tagging setting prevents approval." } };
+        }
         req.log.error({ err: error, memoryId: id }, "memories: tag update failed");
         return { ok: false, http: { code: "db_error", message: error.message } };
       }
@@ -2784,6 +2768,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   // One live trip Memory per trip — a retry or second tap answers it, never a second row (answerExistingTripMemory, at the foot).
   if (await answerExistingTripMemory(req, res, sc, tripId, user.id)) return; const tripCanonGates = await readCanonicalGates(sc); // §4 (3803): a Memory of a whole trip is a TRIP, written wherever the column exists
 
+  const eligible = await eligibleMemoryTagRecipients(sc, user.id, crewIds, req.log);
   const tripInsertRow = {
     owner_id: user.id,
     title: (trip as any).title,
@@ -2812,7 +2797,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
     payload: {
       to_state: lifecycleStateOf("draft"),
       visibility: "trip_crew",
-      write: tripInsertRow, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}), // 3911: the crew, tagged in the kernel's transaction; a crew past the kernel's bound keeps the route's own insert below
+      write: tripInsertRow, ...(eligible.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: eligible } : {}),
       select: TRIP_MEMORY_SELECT,
     },
     legacy: async () => {
@@ -2833,30 +2818,9 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   const memory = created.body;
 
   const memoryId = (memory as any).id;
-  let taggedCount = 0;
-
-  // `!created.duplicate` for the same reason POST /memories skips it: a replayed
-  // command must not tag the crew a second time — the original command already
-  // did, and the receipt is what says so.
-  const crewKernelTagged = created.taggedUserIds ?? null; if (crewKernelTagged !== null) { taggedCount = crewKernelTagged.length; for (const uid of crewKernelTagged) notifyTagged(sc, memory, uid); } else if (crewIds.length > 0 && !created.duplicate) { // 3911: the count is what the kernel tagged; null keeps the pre-3911 insert below
-    const tagRows = crewIds.map((uid) => ({ memory_id: memoryId, tagged_user_id: uid, status: "pending" }));
-    // Same defect as the create route: `.then(undefined, cb)` is a REJECTION
-    // handler and supabase-js RESOLVES on a database error, so a failed insert
-    // was invisible — and here the route went on to answer
-    // `taggedCount: crewIds.length`, a number describing rows that did not
-    // exist. The count is now what actually landed.
-    const { error: tagErr } = await sc.from("memory_tags").insert(tagRows);
-    if (tagErr) {
-      req.log.error({ err: tagErr, memoryId, count: tagRows.length },
-        "create-from-trip: memory_tags insert failed — no crew member was tagged");
-      taggedCount = 0;
-    } else {
-      taggedCount = tagRows.length;
-      for (const uid of crewIds) {
-        notifyTagged(sc, memory, uid);
-      }
-    }
-  }
+  const invited = await createdMemoryTagRecipients(sc, memoryId, user.id, eligible, created, req.log);
+  const taggedCount = invited.length;
+  for (const uid of invited) void notifyTagged(sc, memory, uid);
 
   const tripCanon = await reconcileCanonicalFields(sc, { memoryId: String(memoryId), ownerId: user.id, gates: tripCanonGates, intended: { memoryType: memoryTypeForWrite(tripCanonGates.memoryType, TRIP_MEMORY_TYPE) } }); if (!tripCanon.ok) { req.log.error({ memoryId, detail: tripCanon.detail }, "create-from-trip: the TRIP type could not be confirmed — refusing rather than answering as if it held"); sendError(res, "degraded_unavailable", "Your trip Memory was saved, but its details could not be confirmed. Please try again."); return; } res.status(201).json({ memory: mapMemory(withCanonicalPayload(memory as object, tripCanon.payload), user.id), taggedCount }); // §4 (3803): the kernel path takes the DEFAULT; this writes TRIP
 });

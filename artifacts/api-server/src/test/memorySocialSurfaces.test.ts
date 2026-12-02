@@ -20,6 +20,7 @@
  * RED BEFORE GREEN: at 18518e982 the notification row has no `action_url`, and
  * `/me/saved-memories` is not a route (404).
  */
+import { memoryTagRpcFixture } from "./helpers/memoryTagRpcFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -130,7 +131,7 @@ function makeClient(state: FakeState, failTables = new Set<string>()) {
   }
   return {
     from,
-    rpc: async () => ({ data: null, error: { message: "no rpc in this fake" } }),
+    rpc: memoryTagRpcFixture(from),
     auth: {
       getUser: async (tok: string) => {
         const map: Record<string, string> = { "owner-tok": OWNER, "viewer-tok": VIEWER, "crew-tok": CREW };
