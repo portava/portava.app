@@ -76,23 +76,21 @@ jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
   NAV_BAR_FILLER_HEIGHT: 96,
 }));
 
-// expo-router
-// useFocusEffect is a jest.fn() so individual tests can inspect .mock.calls
-// to retrieve and re-invoke the registered callback, simulating a re-focus.
-// Existing behaviour is preserved: the callback is still called synchronously
-// on every (simulated) focus event.
+// Keep the current focus subscriptions so a refocus reaches all mounted screens and providers.
+const mockFocusCallbacks = new Set<() => void | (() => void)>();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
-  useFocusEffect: jest.fn().mockImplementation((cb: () => void) => { cb(); }),
+  useFocusEffect: jest.fn((callback: () => void | (() => void)) => {
+    require('react').useEffect(() => {
+      mockFocusCallbacks.add(callback);
+      const cleanup = callback();
+      return () => { mockFocusCallbacks.delete(callback); cleanup?.(); };
+    }, [callback]);
+  }),
 }));
 
-// ── Screen timing / snapshot cache — stub ─────────────────────────────────────
-// index.tsx gained useScreenTiming + useSnapshotCache. The real useScreenTiming
-// calls setEpoch() inside useFocusEffect, which this file's synchronous
-// useFocusEffect mock runs during render → "Too many re-renders". Stub both to
-// inert values (not under test here).
-// NOTE: intentional stub — not under test here.
+// NOTE: timing and cache behavior have independent tests. This suite exercises layout.
 jest.mock('../../../src/hooks/useScreenTiming', () => ({
   useScreenTiming: () => ({ markFirstContent: () => {}, epoch: 0 }),
 }));
@@ -377,9 +375,6 @@ describe('Pulse FlatList — layover pill and feed padding stay in sync on re-fo
 
     const expoRouter = require('expo-router');
     layover.getActiveLayoverSession.mockResolvedValue(null);
-    // Clear useFocusEffect call history between tests.
-    const { useFocusEffect } = require('expo-router');
-    (useFocusEffect as jest.Mock).mockClear();
   });
 
   it('paddingBottom jumps to layover-active value in the same update when a session starts on re-focus', async () => {
@@ -407,14 +402,8 @@ describe('Pulse FlatList — layover pill and feed padding stay in sync on re-fo
     // gets the new session.
     layover.getActiveLayoverSession.mockResolvedValue(REFOCUS_SESSION);
 
-    // Retrieve the focus callback registered by LayoverSessionProvider's
-    // useFocusEffect call during the first render, then invoke it directly to
-    // simulate the user returning to the Pulse tab.
-    const { useFocusEffect } = require('expo-router');
-    const calls = (useFocusEffect as jest.Mock).mock.calls;
-    expect(calls.length).toBeGreaterThan(0);
-    const focusCb = calls[calls.length - 1][0] as () => void;
-    focusCb();
+    expect(mockFocusCallbacks.size).toBeGreaterThan(0);
+    await act(async () => { for (const focus of [...mockFocusCallbacks]) focus(); });
 
     // Flush the newly-resolved promise from the re-focus fetch.
     await act(async () => { await Promise.resolve(); });
@@ -466,12 +455,6 @@ describe('Pulse FlatList — layover pill and feed padding stay in sync on re-fo
 // exactly one call is made per focus — not two — so a future refactor cannot
 // silently re-introduce the duplication.
 //
-// Implementation note: the module-level useFocusEffect stub calls cb() on
-// *every render*, so 3 re-renders → 3 calls even with a single caller. We
-// install a WeakSet-based mockImplementation that fires each
-// useCallback-memoised callback exactly once — matching real focus semantics
-// — so the assertion can be a clean toHaveBeenCalledTimes(1).
-
 describe('Pulse — getActiveLayoverSession call count on focus', () => {
   beforeEach(() => {
     const layover = require('../../../src/services/layover');
@@ -480,26 +463,7 @@ describe('Pulse — getActiveLayoverSession call count on focus', () => {
     layover.getActiveLayoverSession.mockResolvedValue(null);
   });
 
-  afterEach(() => {
-    // Restore the default synchronous-fire behaviour so other describe blocks
-    // in this file are unaffected.
-    const expoRouter = require('expo-router');
-    expoRouter.useFocusEffect.mockImplementation((cb: () => void) => { cb(); });
-  });
-
   it('getActiveLayoverSession is called exactly once per focus — not twice', async () => {
-    // Install a per-test useFocusEffect implementation that fires each
-    // useCallback-memoised callback exactly once, regardless of how many
-    // re-renders occur. With useCallback(fn, []) the same fn reference is
-    // returned on every re-render, so the WeakSet prevents duplicate fires.
-    // This mirrors real useFocusEffect behaviour and lets us assert a clean
-    // call count of exactly 1.
-    const expoRouter = require('expo-router');
-    const fired = new WeakSet<object>();
-    expoRouter.useFocusEffect.mockImplementation((cb: () => void) => {
-      if (!fired.has(cb)) { fired.add(cb); cb(); }
-    });
-
     const Pulse = require('../index.tsx').default;
     await render(<Pulse />);
     // Flush the resolved promise so the async fetch inside
