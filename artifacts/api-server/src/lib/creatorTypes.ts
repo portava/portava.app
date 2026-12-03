@@ -213,8 +213,8 @@ export const CREATOR_TYPE_FACTS: Readonly<Record<CreatorType, CreatorTypeFacts>>
     valueEvent: "itinerary_adoption",
     valueEventProducer: null,
     noProducerReason:
-      "Hosts save tour itineraries against their package ID. A listing preview, booking, or " +
-      "read of the booked route does not establish that the traveler adopted the itinerary.",
+      "Explicit traveler confirmations can increase a private total for a host-authored revision. " +
+      "These totals carry no booking or individual value-event ID for the earnings ledger.",
     defaultRuleVersion: "creator-rules/itinerary-creator/v1",
   },
   experience_host: {

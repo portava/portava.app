@@ -97,7 +97,7 @@ import {
   mapBuddyPublicProfile as mapProfile,
   stripBuddyPrivateFields,
 } from "../lib/buddyMapRead.js";
-
+import { confirmTravelerService, tourUseReceipt } from "../services/creators/ConfirmedTourUse.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
@@ -2931,9 +2931,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     ? await serviceClient.from("rent_buddy_bookings")
         .update({ status: finalStatus, completed_at: now, dispute_window_expires_at: disputeWindowExpiresAt, updated_at: now })
         .eq("id", bookingId).eq("status", "in_progress").select("id")
-    : await serviceClient.rpc("confirm_traveler_booking_service", {
-        p_booking: bookingId, p_traveler: auth.user.id, p_from_status: "in_progress",
-      });
+    : await confirmTravelerService(
+        serviceClient, bookingId, auth.user.id, "in_progress", req.body?.confirmedTourUse,
+      );
 
   if (completeErr?.code === "PGRST202") return res.status(503).json({ error: "confirmation_unavailable" });
   if (completeErr) {
@@ -3112,7 +3112,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
         .is("archived_at", null);
     }
   }
-  return res.json({ ok: true, status: finalStatus });
+  return res.json({ ok: true, status: finalStatus, ...tourUseReceipt(isBuddyCompleting ? undefined : req.body?.confirmedTourUse, completedRows) });
 });
 
 // ── Bookings — Telegraph thread ───────────────────────────────────────────────
@@ -7762,9 +7762,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/traveler-confirm", async (req, re
   }
 
   const now = new Date().toISOString();
-  const { data: confirmedRows, error: confirmErr } = await serviceClient.rpc("confirm_traveler_booking_service", {
-    p_booking: bookingId, p_traveler: auth.user.id, p_from_status: "completed_pending_traveler_confirmation",
-  });
+  const { data: confirmedRows, error: confirmErr } = await confirmTravelerService(
+    serviceClient, bookingId, auth.user.id, "completed_pending_traveler_confirmation", req.body?.confirmedTourUse,
+  );
   if (confirmErr?.code === "PGRST202") return res.status(503).json({ error: "confirmation_unavailable" });
   if (confirmErr) {
     req.log?.error?.({ err: confirmErr, bookingId }, "traveler-confirm: booking update failed");
@@ -7805,7 +7805,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/traveler-confirm", async (req, re
   }
 
   await invalidateCompassCache(getServiceClient(), auth.user.id, "booking_confirm");
-  return res.json({ ok: true });
+  return res.json({ ok: true, ...tourUseReceipt(req.body?.confirmedTourUse, confirmedRows) });
 });
 
 // ── Booking events (evidence log) ─────────────────────────────────────────────

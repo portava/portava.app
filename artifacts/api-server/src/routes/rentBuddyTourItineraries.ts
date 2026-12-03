@@ -9,6 +9,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { bookingHasTourAccess, itinerarySnapshot, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
+import { offeredTourRevision } from "../services/creators/ConfirmedTourUse.js";
 import { requireRentBuddyEnabled } from "./rentABuddy.js";
 
 const router = Router();
@@ -167,7 +168,9 @@ async function bookingContext(req: Request, res: Response) {
   if (!data || !pkg || !host || pkg.buddy_id !== data.buddy_id || !bookingHasTourAccess(data.status) ||
       (ctx.userId !== data.traveler_id && ctx.userId !== host.user_id) ||
       await isBlockedBetween(ctx.db, data.traveler_id, host.user_id)) { sendError(res, "not_found"); return null; }
-  return { db: ctx.db, packageId: pkg.id, ownerId: host.user_id, city: null };
+  const confirmingTraveler = ctx.userId === data.traveler_id && ctx.userId !== host.user_id &&
+    (data.status === "in_progress" || data.status === "completed_pending_traveler_confirmation") ? ctx.userId : null;
+  return { db: ctx.db, packageId: pkg.id, ownerId: host.user_id, city: null, confirmingTraveler };
 }
 
 function viewerTourRoutes(path: string, mode: "preview" | "booking") {
@@ -178,7 +181,9 @@ function viewerTourRoutes(path: string, mode: "preview" | "booking") {
     const tour = await readTour(ctx.db, ctx.packageId, res);
     if (!tour) return;
     if (mode === "preview") { res.json({ ...tourPreview(tour.stops), revision: tour.revision, city: ctx.city }); return; }
-    res.json({ revision: tour.revision, stops: tour.stops.map(({ photoId, ...stop }) => ({ ...stop, ...(photoId ? { hasPhoto: true } : {}) })) });
+    const useOption = "confirmingTraveler" in ctx && typeof ctx.confirmingTraveler === "string" && tour.stops.length
+      ? await offeredTourRevision(ctx.db, String(req.params.bookingId), ctx.confirmingTraveler, tour.revision) : undefined;
+    res.json({ revision: tour.revision, ...(useOption ? { useOption } : {}), stops: tour.stops.map(({ photoId, ...stop }) => ({ ...stop, ...(photoId ? { hasPhoto: true } : {}) })) });
   }));
   router.get(path + "/photos/:revision/:index", asyncHandler(async (req: Request, res: Response) => {
     const ctx = await scoped(req, res);

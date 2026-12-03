@@ -1,3 +1,5 @@
+import type { TourUseOption } from '../../../src/features/rent-a-buddy/itinerary/types';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 import { ListingTour } from '../../../src/features/rent-a-buddy/itinerary/ListingTour';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -389,6 +391,12 @@ export default function BookingDetail() {
   const [error, setError] = useState<string | null>(null);
   const [loadGate, setLoadGate] = useState<GateRefusal | null>(null);
   const { userId } = useSession();
+  const surfaceKey = usePrivateSurfaceKey();
+  const tourScope = JSON.stringify([surfaceKey, userId, id, booking?.id, booking?.status]);
+  const [offeredUse, setOfferedUse] = useState<{ scope: string; option: TourUseOption } | null>(null);
+  const onUseOption = useCallback((option?: TourUseOption) => {
+    setOfferedUse(option ? { scope: tourScope, option } : null);
+  }, [tourScope]);
   const [confirmBannerVisible, setConfirmBannerVisible] = useState(fromCheckout === '1');
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [safetyOpen, setSafetyOpen] = useState(false);
@@ -536,7 +544,7 @@ export default function BookingDetail() {
         </View>
 
         {/* Meetup plan: map placeholder + route steps */}
-        {booking.packageId && <ListingTour key={booking.status} id={booking.id} booked />}
+        {booking.packageId && <ListingTour key={tourScope} id={booking.id} booked onUseOption={onUseOption} />}
         <MeetupBlock city={booking.city} />
 
         {/* Cash balance reminder */}
@@ -624,6 +632,8 @@ export default function BookingDetail() {
 
         {/* Session lifecycle: start / complete / confirm / check-in / suggested changes (testing mode, lane tm-rab) */}
         <BookingLifecyclePanel
+          key={tourScope}
+          useOption={offeredUse?.scope === tourScope ? offeredUse.option : undefined}
           booking={booking}
           party={party}
           onChanged={load}

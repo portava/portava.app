@@ -12,6 +12,7 @@ export interface TourStop {
 }
 
 export type PreviewStop = Pick<TourStop, 'landmark' | 'kind' | 'teaser'> & { hasPhoto?: boolean };
+export interface TourUseOption { revision: number; revisionKey: string }
 export interface TourItinerary { revision: number; stops: TourStop[] }
 export interface TourPreview { revision: number; city?: string | null; totalStops: number; stops: PreviewStop[] }
 

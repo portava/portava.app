@@ -643,8 +643,12 @@ export async function startBooking(bookingId: string, payload?: {
   });
 }
 
-export async function completeBooking(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/complete`, { method: 'POST' });
+function tourUseBody(option: TourUseOption) {
+  return JSON.stringify({ confirmedTourUse: { used: true, revision: option.revision, revisionKey: option.revisionKey } });
+}
+
+export async function completeBooking(bookingId: string, option?: TourUseOption): Promise<ApiResult<{ ok: boolean; itineraryCounted?: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/complete`, { method: 'POST', ...(option ? { body: tourUseBody(option) } : {}) });
 }
 
 export async function optInStayConnected(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -1714,11 +1718,11 @@ export async function reportNoShow(
 }
 
 export async function travelerConfirmComplete(
-  bookingId: string,
-): Promise<ApiResult<{ ok: boolean }>> {
+  bookingId: string, option?: TourUseOption,
+): Promise<ApiResult<{ ok: boolean; itineraryCounted?: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/traveler-confirm`, {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: option ? tourUseBody(option) : JSON.stringify({}),
   });
 }
 
@@ -1873,7 +1877,7 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
 import { postLocalBinary } from "./media/postLocalBinary.ts";
 import { uploadMimeFor } from "../lib/media/normalizeUpload.core.ts";
 import type { PickedMedia } from "./media.ts";
-import type { TourItinerary, TourPreview, BookedTourStop, TourPhotoSource } from '../features/rent-a-buddy/itinerary/types.ts';
+import type { TourItinerary, TourPreview, BookedTourStop, TourPhotoSource, TourUseOption } from '../features/rent-a-buddy/itinerary/types.ts';
 
 export function getHostTour(packageId: string) {
   return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`);
@@ -1887,7 +1891,7 @@ export function getTourPreview(packageId: string) {
   return apiFetch<TourPreview>(`/api/rent-a-buddy/packages/${encodeURIComponent(packageId)}/itinerary-preview`);
 }
 export function getBookedTour(bookingId: string) {
-  return apiFetch<{ revision: number; stops: BookedTourStop[] }>(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/itinerary`);
+  return apiFetch<{ revision: number; stops: BookedTourStop[]; useOption?: TourUseOption }>(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/itinerary`);
 }
 
 export async function uploadTourPhoto(packageId: string, file: PickedMedia, signal: AbortSignal): Promise<ApiResult<{ photoId: string }>> {
