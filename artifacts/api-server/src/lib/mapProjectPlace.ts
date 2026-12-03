@@ -292,8 +292,8 @@ export interface ViewportPlaceRead {
  * Bounded at `max` (MAX_PLACE_ROWS by default) and ordered deterministically —
  * most recently maintained rows first, id as the tie-break — so paging across
  * polls is stable and a truncated viewport keeps returning the same sample
- * rather than a different thousand each time. One extra row is requested so
- * truncation can be REPORTED instead of inferred.
+ * rather than a different thousand each time. PostgREST may enforce a smaller
+ * page size than we request, so advance by the number it actually returns.
  */
 export async function loadViewportPlaceRows(
   sc: DbLike | null | undefined,
@@ -301,32 +301,49 @@ export async function loadViewportPlaceRows(
   opts: { max?: number } = {},
 ): Promise<ViewportPlaceRead | null> {
   if (!sc) return null;
-  const max = Math.max(1, Math.floor(opts.max ?? MAX_PLACE_ROWS));
+  const requested = opts.max ?? MAX_PLACE_ROWS;
+  const max = Number.isFinite(requested) ? Math.min(MAX_PLACE_ROWS, Math.max(1, Math.floor(requested))) : MAX_PLACE_ROWS;
+  const rows: PlaceRowLike[] = [];
+  const seen = new Set<string>();
+  let total: number | null = null;
 
-  const { data, error } = await sc
-    .from("places")
-    .select(PLACE_SELECT_COLUMNS)
-    .eq("status", "active")
-    .eq("moderation_status", "visible")
-    .is("merged_into_place_id", null)
-    .gte("latitude", bbox.south)
-    .lte("latitude", bbox.north)
-    .gte("longitude", bbox.west)
-    .lte("longitude", bbox.east)
-    .order("updated_at", { ascending: false })
-    .order("id", { ascending: true })
-    .limit(max + 1);
+  try {
+    do {
+      const { data, error, count } = await sc
+        .from("places")
+        .select(PLACE_SELECT_COLUMNS, { count: "exact" })
+        .eq("status", "active")
+        .eq("moderation_status", "visible")
+        .is("merged_into_place_id", null)
+        .gte("latitude", bbox.south)
+        .lte("latitude", bbox.north)
+        .gte("longitude", bbox.west)
+        .lte("longitude", bbox.east)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(rows.length, max - 1);
 
-  if (error || !Array.isArray(data)) {
-    logger.warn({ err: error ?? null }, "mapProjectPlace: viewport place read failed");
+      if (error) throw error;
+      if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 ||
+          (total !== null && count !== total)) {
+        throw new Error("Missing or inconsistent viewport count");
+      }
+      total = count as number;
+      const remaining = Math.min(total, max) - rows.length;
+      if (data.length > remaining || (remaining > 0 && data.length === 0)) {
+        throw new Error("Incomplete viewport page");
+      }
+      for (const row of data as PlaceRowLike[]) {
+        if (!row?.id || seen.has(row.id)) throw new Error("Invalid or repeated viewport row");
+        seen.add(row.id);
+        rows.push(row);
+      }
+    } while (rows.length < Math.min(total, max));
+    return { rows, truncated: total > max };
+  } catch (err) {
+    logger.warn({ err }, "mapProjectPlace: viewport place read failed");
     return null;
   }
-
-  const rows = data as PlaceRowLike[];
-  return {
-    rows: rows.length > max ? rows.slice(0, max) : rows,
-    truncated: rows.length > max,
-  };
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────

@@ -76,6 +76,49 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
     assert.deepEqual(result, ["disabled", "0", "expired", "written", "duplicate", "2", "1", "expired", "1"]);
   });
 
+  it("keeps expired requests hidden when the worker pauses and configuration is refreshed", () => {
+    const result = run(`${clock("created_at", false)}
+      ${fixture("backlog", `${cutoff} - interval '1 day'`)}
+      ${clock("served_at", true)}
+      UPDATE public.feature_flags SET enabled=false WHERE flag='${flag}';
+      DO $probe$
+      BEGIN
+        BEGIN
+          UPDATE public.feature_flags SET metadata = metadata - 'clock' WHERE flag='${flag}';
+          RAISE EXCEPTION 'clock removal unexpectedly succeeded';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+        BEGIN
+          ${clock("created_at", false)}
+          RAISE EXCEPTION 'clock reset unexpectedly succeeded';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+        BEGIN
+          UPDATE public.feature_flags SET flag='local_replaced_4062' WHERE flag='${flag}';
+          RAISE EXCEPTION 'flag rename unexpectedly succeeded';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+        BEGIN
+          DELETE FROM public.feature_flags WHERE flag='${flag}';
+          RAISE EXCEPTION 'flag removal unexpectedly succeeded';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+      END $probe$;
+      UPDATE public.feature_flags SET metadata=metadata || '{"scope_note":"local"}' WHERE flag='${flag}';
+      SET LOCAL ROLE service_role;
+      SELECT ${purge}->>'status';
+      SELECT count(*) FROM public.recommendations_visible ${ownRows};
+      SELECT ${rpc("lateRetry", cutoff)};
+      SELECT ${rpc("new", "statement_timestamp()")};
+      RESET ROLE;
+      ${clock("served_at", true)}
+      SET LOCAL ROLE service_role;
+      SELECT ${purge}->>'deleted';
+      SELECT count(*) FROM public.recommendations_visible ${ownRows};`);
+    assert.deepEqual(result, ["disabled", "0", "expired", "written", "1", "1"]);
+  });
+
+
   it("keeps legacy 3501 behavior and the signed-in, anonymous and empty collection paths available through the server", () => {
     for (const mode of ["created_at", "served_at"]) {
       const owner = randomUUID();

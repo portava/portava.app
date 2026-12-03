@@ -44,6 +44,8 @@ import {
 import {
   VIEWER,
   emptyState,
+  emptyCalls,
+  makeKitClient,
   installKit,
   kitGet,
   startKitServer,
@@ -144,7 +146,7 @@ describe("B03 — the rule, leg by leg", () => {
     const failing = (bad: string, mode: "resolve" | "reject") => ({
       from: (t: string) => {
         const b: any = {
-          select: () => b, in: () => b, lte: () => b, eq: () => b,
+          select: () => b, in: () => b, lte: () => b, eq: () => b, or: () => b, order: () => b, limit: () => b,
           maybeSingle: () => Promise.resolve({ data: null, error: null }),
           then: (f: any, r: any) => (t === bad
             ? (mode === "reject" ? Promise.reject(new Error("reset")) : Promise.resolve({ data: null, error: { message: "boom" } }))
@@ -282,6 +284,46 @@ describe("B03 — GET /discovery/search?type=buddies and the suggest Buddies gro
     assert.ok(r.ids.includes(OK), "an unset date is bookable — the owning domain's reading");
     // Without the ask the same buddy is served: the window, not the buddy, decided.
     assert.ok((await search("buddies")).ids.includes(BUSY));
+  });
+
+  it("checks overlapping and single-day blocks beyond a capped schedule page", async () => {
+    const days = ["2026-10-03", "2026-10-04"];
+    const kit = emptyState({
+      rows: {
+        rent_buddy_profiles: [mrow(OK), mrow(NIGHT), mrow(BUSY)],
+        rent_buddy_availability: [
+          { id: "a", buddy_id: "rbp-ok", date: days[0], is_available: true },
+          { id: "b", buddy_id: "rbp-night", date: days[0], is_available: false },
+          { id: "c", buddy_id: "rbp-busy", date: days[1], is_available: false },
+        ],
+        buddy_availability_exceptions: [
+          { id: "a", buddy_id: "rbp-ok", exception_date: "2026-09-01", end_date: null },
+          { id: "b", buddy_id: "rbp-ok", exception_date: "2026-09-02", end_date: "2026-10-02" },
+          { id: "c", buddy_id: "rbp-night", exception_date: "2026-09-30", end_date: days[0] },
+          { id: "d", buddy_id: "rbp-busy", exception_date: days[0], end_date: null },
+        ],
+      },
+    });
+    const client = makeKitClient(kit, emptyCalls());
+    const from = client.from.bind(client);
+    client.from = (table: string) => {
+      const query = from(table);
+      if (table === "rent_buddy_availability" || table === "buddy_availability_exceptions") {
+        const limit = query.limit.bind(query);
+        query.limit = () => limit(1);
+        query.limit();
+      }
+      return query;
+    };
+    const read = () => readBuddyEligibility(client, [OK, NIGHT, BUSY], { category: null, dates: days }, "off");
+    assert.deepEqual(await read(), { ok: true, ineligible: new Map([[BUSY, "unavailable_in_window"]]) });
+
+    let pages = 0;
+    kit.errorOn = ({ table }) => table === "buddy_availability_exceptions" && ++pages === 2
+      ? { code: "08006", message: "later schedule page unavailable" } : null;
+    const failed = await read();
+    assert.ok(!failed.ok);
+    assert.equal(failed.relation, "buddy_availability_exceptions");
   });
 
   it("R6 revocation, both ways, on the next request: a suspension withholds, a reinstatement restores", async () => {

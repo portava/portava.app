@@ -35,6 +35,9 @@
  * All 41 response payloads, all HTTP statuses and every database read in each case
  * matched the previous snapshot, including both block and visibility checks.
  *
+ * A single Buddy rollout decision removes a duplicate flag read and reorders concurrent
+ * reads in 14 traces. All 41 response payloads and HTTP statuses stayed identical.
+ *
  * Date is frozen (node:test mock timers, Date only) so recency and "upcoming"
  * terms cannot drift the golden between runs.
  *

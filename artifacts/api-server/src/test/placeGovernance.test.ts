@@ -17,9 +17,16 @@ test('cycles, missing ancestors and malformed current state never become visible
  const absent=await readCanonicalPlaceVisibility(client([row('a','absent')]),['a']);assert.ok(absent.ok);assert.equal(absent.visibleIds.size,0);
  assert.deepEqual(await readCanonicalPlaceVisibility(client([{...row('a'),moderation_status:undefined}]),['a']),{ok:false,reason:'unreadable'});
 });
-test('database errors and truncated successful reads refuse the whole result',async()=>{
+test('database errors and zero progress refuse the whole visibility result',async()=>{
  assert.deepEqual(await readCanonicalPlaceVisibility(client([row('a')],[],{errors:{places:{message:'offline'}}}),['a']),{ok:false,reason:'unreadable'});
- assert.deepEqual(await readCanonicalPlaceVisibility(client([row('a'),row('b')],[],{maxRows:1}),['a','b']),{ok:false,reason:'unreadable'});
+ assert.deepEqual(await readCanonicalPlaceVisibility(client([row('a'),row('b')],[],{maxRows:0}),['a','b']),{ok:false,reason:'unreadable'});
+});
+test('a capped visibility read finishes every requested ID and follows merge parents',async()=>{
+ const places=[row('a'),row('alias','target'),row('target',null,'withheld'),row('held',null,'withheld'),row('b')];
+ const result=await readCanonicalPlaceVisibility(client(places,[],{maxRows:1}),['a','alias','absent','held','b']);
+ assert.ok(result.ok);
+ assert.deepEqual([...result.existingIds].sort(),['a','alias','b','held']);
+ assert.deepEqual([...result.visibleIds].sort(),['a','b']);
 });
 test('canonical group follows multiple merge hops and includes only visible descendant references',async()=>{
  const places=[row('a','b'),row('b','c'),row('c'),row('held','c','withheld'),row('hidden-child','held')];

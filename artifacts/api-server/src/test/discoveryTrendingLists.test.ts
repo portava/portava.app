@@ -95,7 +95,7 @@ function SEED(): Record<string, Row[]> {
 }
 
 /** PostgREST-shaped fake; anything unmodelled throws. */
-function makeDb(seed: Record<string, Row[]>, faults: { erroring?: string[]; missing?: string[]; capped?: string[] } = {}) {
+function makeDb(seed: Record<string, Row[]>, faults: { erroring?: string[]; missing?: string[]; capped?: string[]; pageSize?: Record<string, number> } = {}) {
   const tables: Record<string, Row[]> = { ...seed };
   const reads: string[] = [];
   function from(table: string) {
@@ -112,6 +112,7 @@ function makeDb(seed: Record<string, Row[]>, faults: { erroring?: string[]; miss
       if (faults.capped?.includes(table)) out = out.slice(0, 1);
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limitN !== null) out = out.slice(0, limitN);
+      if (faults.pageSize?.[table] !== undefined) out = out.slice(0, faults.pageSize[table]);
       return { data: out.map((r) => (selected.length > 0 ? Object.fromEntries(selected.filter((c) => c in r).map((c) => [c, r[c]])) : { ...r })), count, error: null };
     };
     const b: any = {
@@ -472,11 +473,61 @@ describe("L-Z — protected zones, Local Pulse (gap 1)", () => {
 });
 
 describe("Q12 regression — incomplete zone clearance", () => {
+  it("ranks every page and checks later contributors before naming an area", async () => {
+    const s = SEED();
+    const chiado = "n:lisbon:chiado";
+    s.discovery_places = s.discovery_places!.map((place) => place.id === pid(13) ? dp(13) : place);
+    s.area_momentum!.push({ ...s.area_momentum![0], cell_key: chiado, cell_label: "Chiado", velocity: 30 });
+    s.place_momentum!.push(pm(91, "trending", 99, { cell_key: chiado }), pm(92, "trending", 100));
+    s.discovery_places!.push(dp(91), dp(92, { lat: 38.80, lng: -9.20 }));
+    s.protected_zones = [{ id: "z1", category: "shelter", action: "suppress", shape: "circle", center_lat: 38.80, center_lng: -9.20, radius_meters: 200, active: true }];
+    for (const action of ["places", "for-you", "areas"]) {
+      withDb(s);
+      const whole = await get(action, "lisbon");
+      assert.equal(whole.status, 200);
+      withDb(s, { pageSize: { area_momentum: 1, place_momentum: 2 } });
+      const paged = await get(action, "lisbon");
+      assert.equal(paged.status, 200);
+      assert.deepEqual(paged.body, whole.body);
+      if (action === "areas") assert.deepEqual(paged.body.areas.map((a: any) => a.area), ["Chiado"]);
+      else {
+        assert.equal(ids(paged.body)[0], `db/${pid(91)}`);
+        assert.ok(!ids(paged.body).includes(`db/${pid(92)}`));
+      }
+    }
+  });
+
+  it("binds place, area and contributor reads to the newest microsecond snapshot", async () => {
+    const s = SEED();
+    const older = RUN.replace(/\.\d{3}Z$/, ".123000Z");
+    const newer = older.replace("123000Z", "123456Z");
+    const area = s.area_momentum![0]!;
+    s.place_momentum = [
+      pm(1, "trending", 90, { computed_at: older, cell_key: "n:lisbon:older" }),
+      pm(2, "trending", 1, { computed_at: newer, cell_key: "n:lisbon:newer" }),
+    ];
+    s.area_momentum = [
+      { ...area, computed_at: older, cell_key: "n:lisbon:older", cell_label: "Older" },
+      { ...area, computed_at: newer, cell_key: "n:lisbon:newer", cell_label: "Newer" },
+    ];
+    withDb(s);
+    const places = await get("places", "lisbon");
+    assert.equal(places.status, 200);
+    assert.deepEqual(ids(places.body), [`db/${pid(2)}`]);
+    assert.equal(places.body.readingProvenance.computedAt, new Date(newer).toISOString());
+    const areas = await get("areas", "lisbon");
+    assert.equal(areas.status, 200);
+    assert.deepEqual(areas.body.areas.map((a: any) => a.area), ["Newer"]);
+  });
+
   it("fails closed when the contributor read is truncated", async () => {
     withDb(SEED(), { capped: ["place_momentum"] });
     const response = await get("areas", "lisbon");
     assert.equal(response.status, 503);
     assert.equal(response.body.reason, "eligibility_read_failed");
+    assert.equal((await get("places", "lisbon")).status, 503);
+    withDb(SEED(), { capped: ["area_momentum"] });
+    assert.equal((await get("areas", "lisbon")).status, 503);
   });
 
   it("withholds a cell when a contributing place has disappeared", async () => {

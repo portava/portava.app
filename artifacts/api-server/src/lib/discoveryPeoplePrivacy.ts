@@ -151,11 +151,11 @@ export async function readDiscoveryPeopleGate(
   sc: any,
   candidateIds: readonly string[],
   viewerId: string,
-  buddyAsk: BuddyAsk | null,
+  buddyAsk: (BuddyAsk & { launchGate: "on" | "off" }) | null,
 ): Promise<DiscoveryPeopleGate> {
   const [invisible, buddy] = await Promise.all([
     readDiscoveryInvisiblePeople(sc, candidateIds, viewerId),
-    buddyAsk ? readBuddyEligibility(sc, candidateIds, buddyAsk) : Promise.resolve(null),
+    buddyAsk ? readBuddyEligibility(sc, candidateIds, buddyAsk, buddyAsk.launchGate) : Promise.resolve(null),
   ]);
   if (!invisible.ok) return { ok: false, relation: invisible.relation, error: invisible.error };
   if (buddy && !buddy.ok) return { ok: false, relation: buddy.relation, error: buddy.error };

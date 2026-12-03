@@ -12,6 +12,16 @@ Stage 1 corrections were reproduced and tested locally. The ranking report now c
 
 Stage 2 has started. A public food badge reported two places when its list contained three. The bulk endpoint now includes public canonical places, checks current moderation on cached candidates and omits a count when the check fails. Regression cases cover a newly withheld map alias and a moderation outage. A cold badge request previously issued seven map lookups even when the directory was offline. The endpoint now checks directory availability first and spaces cold staging map lookups across categories. Signed-in and production acceptance for the linked requirements remain open.
 
+### December 3 release rehearsal
+
+A private production-mode build now runs with GoTrue, PostgREST and PostgreSQL 17 on one local database. It started with zero accounts and profiles. Three invited travelers redeemed their invitations and signed in. In one burst, all 36 search requests respected Invisible mode. Stopping PostgREST changed a previously successful people search to HTTP 503. Restarting it restored the same result to the same signed viewer. The endpoint continued to mark viewer-specific responses private.
+
+The Map viewport previously returned eight eligible rows and reported completion when ten were requested. A signed API run with an eight-row database limit reached 1,000 distinct pins over five pages and reported truncation for a 1,001-place viewport. Exactly 1,000 places reported a complete viewport. On the production-mode build, changing a cached place's moderation state removed it from the next Discovery read. Restoring it made the place visible again.
+
+Trending and Local Pulse now read all eligible snapshot pages within their existing limit and preserve PostgreSQL timestamp precision when matching the selected run. Buddy search uses one rollout decision per request and checks schedule blocks that span the requested date. A local PostgreSQL rehearsal also kept expired recommendation requests hidden during a cleanup pause, configuration refresh and retry.
+
+The acceptance ledger has 70 partial requirements. Their primary gates are release rollout for 25, runtime evidence for 25, privacy or legal review for eight, observation windows for four, code for four, external settings for two, owner approval for one and an owner scope exclusion for one. This rehearsal supplies local evidence. Each row keeps the environment and observation period specified in its acceptance criterion.
+
 ### December 2 evidence
 
 An invited traveler on the local API saw one synthetic venue in the mixed feed, category list and badge count. After moderation withheld it, the feed and list omitted the venue and the badge fell from one to zero. A Miami food request returned 50 real places. Regression checks also cover a dismissed map item, a withheld map alias and a failed block lookup. The registered server Discovery suites passed all 3,059 checks after the cache and upcoming-trip corrections below.

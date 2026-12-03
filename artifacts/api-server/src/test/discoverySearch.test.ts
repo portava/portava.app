@@ -499,10 +499,12 @@ describe("GET /api/discovery/search — buddy launch-eligibility gate", () => {
     assert.deepEqual(await buddyIds("travelers"), [BUDDY]);
   });
 
-  it("feature_flags UNREADABLE: the gate fails toward legacy (buddies unchanged)", async () => {
+  it("an unreadable rollout withholds buddies and reports the incomplete search", async () => {
     setup({ profiles: [buddyRow], rent_buddy_profiles: [eligibleMarketplaceRow(BUDDY)], feature_flags: [gateOn, unlaunched] }, ["feature_flags"]);
-    assert.deepEqual(await buddyIds("buddies"), [BUDDY],
-      "an unreadable GATE must not switch behaviour — that is the capability-flag polarity");
+    const response = await get("/discovery/search?q=buddy&type=buddies");
+    const body = await response.json() as any;
+    assert.deepEqual(body.results, []);
+    assert.equal(body.refusal?.coverage, "nothing");
   });
 
   // The route-level fake cannot fail one flag read while answering another, so

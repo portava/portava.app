@@ -57,7 +57,7 @@ import { fetchBlockedSet, submitterIsVisible } from "../blocks.js";
 // list inside a product surface is how two lists disagree.
 import { searchCountryRegistry, toCountryCode } from "../countryCodes.js";
 import { resolvePlaceIdBridge } from "../placeIdBridge.js";
-import { isFlagEnabled } from "../featureFlags.js";
+import { readFlagState } from "../capability/schemaCapability.js";
 // Trips' projection contract (census-discovery A10 / D3, Trips spec §25) and
 // Discovery's consumer of it. Gated by the CAPABILITY
 // discovery_trip_projection_enabled && trips-schema-ready, not by the flag
@@ -84,7 +84,7 @@ import {
 // here they sit with the other imports.
 import { withStoredFoldCentroids } from "../discoverySearchCanonical.js";
 import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js";
-import { buddyAskFrom } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
+import { buddyAskFrom, readBuddyRollout, DISCOVERY_BUDDY_LAUNCH_GATE_FLAG } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
 import {
   PLAN_ITEM_PRIVACY_COLUMNS,
   ownerOnlyAccess,
@@ -431,65 +431,26 @@ export async function fetchAgeRestrictedSet(sc: any): Promise<Set<string> | null
 
 // ── Buddy launch-eligibility gate (inert until seeded ON) ─────────────────────
 //
-// Global Input Intelligence §29 (row G71 of census-input-intelligence): a Buddy
-// suggestion must pass "service category, availability, launch/safety/payment
-// eligibility". `type=buddies` applied exactly one predicate —
-// `buddy_verified_at IS NOT NULL` — and never asked whether the Rent-a-Buddy
-// marketplace is LAUNCHED. `rent_buddy_enabled` is false in production, so a
-// verified buddy was searchable on a surface whose marketplace does not exist.
-//
-// The launch leg is closed here. It sits behind its OWN capability flag,
-// `discovery_buddy_launch_gate_enabled` (migration 2360, seeded FALSE), because
-// Discovery is live and this repository's rule is that nothing changes what a
-// user sees until someone deliberately flips a flag. Both reads are
-// isFlagEnabled — fail-closed — and the two closures point in the SAFE
-// direction each time:
-//   gate absent / false / unreadable   → legacy behaviour, buddies unchanged
-//   gate ON, rent_buddy_enabled false  → buddies withheld
-//   gate ON, rent_buddy_enabled UNREADABLE → buddies withheld (an eligibility
-//                                        gate that cannot be established is
-//                                        not passed)
-// The category and availability legs of G71 remain open — see
-// docs/architecture/census-discovery.md B03.
-//
-// Applied inside searchTravelers(isBuddy) so the input-assistance gateway
-// (lib/inputAssistance/gateway.ts → dispatchSearch) inherits the same rule.
+// An absent or disabled rollout retains the pre-launch Buddy directory. Once
+// enabled, the same decision governs marketplace launch and payment eligibility
+// for this search. A failed read leaves the Buddy source unavailable.
+export { DISCOVERY_BUDDY_LAUNCH_GATE_FLAG };
 
-/** Literal name so check-flag-polarity resolves the read. */
-export const DISCOVERY_BUDDY_LAUNCH_GATE_FLAG = "discovery_buddy_launch_gate_enabled";
-/** The marketplace's master switch, read by routes/rentABuddy.ts. */
-const RENT_BUDDY_LAUNCH_FLAG = "rent_buddy_enabled";
+/** @deprecated Launch decisions are now request-scoped. Kept for existing callers. */
+export function invalidateBuddyLaunchGateCache(): void {}
 
-// The GATE read is cached 30 s (mirrors discoveryServeLog / compass/flags.ts):
-// type=all fans out through buddies on every search, and an uncached read
-// would add a round-trip per search for a flag that changes once. The
-// marketplace flag is read only when the gate is on, and is NOT cached, so a
-// launch or un-launch is visible on the next request.
-const BUDDY_GATE_TTL_MS = 30_000;
-let _buddyGateCache: { value: boolean; at: number } | null = null;
-
-/** Invalidate the gate cache. Exported for tests. */
-export function invalidateBuddyLaunchGateCache(): void {
-  _buddyGateCache = null;
+async function buddySearchMode(sc: any): Promise<"on" | "off" | "withheld" | "unreadable"> {
+  const rollout = await readBuddyRollout(sc);
+  if (rollout === "unreadable") return "unreadable";
+  if (rollout !== "on") return "off";
+  const market = await readFlagState(sc, "rent_buddy_enabled");
+  if (market === "unreadable") return "unreadable";
+  return market === "on" ? "on" : "withheld";
 }
 
-async function buddyLaunchGateActive(sc: any): Promise<boolean> {
-  if (_buddyGateCache && Date.now() - _buddyGateCache.at < BUDDY_GATE_TTL_MS) {
-    return _buddyGateCache.value;
-  }
-  const value = await isFlagEnabled(sc, DISCOVERY_BUDDY_LAUNCH_GATE_FLAG);
-  _buddyGateCache = { value, at: Date.now() };
-  return value;
-}
-
-/**
- * True when buddy results must be WITHHELD: the gate is on and the marketplace
- * is not (or cannot be shown to be) launched. Exported for its unit test — the
- * route-level fake cannot fail one flag read while answering another.
- */
 export async function buddiesWithheldByLaunchGate(sc: any): Promise<boolean> {
-  if (!(await buddyLaunchGateActive(sc))) return false;
-  return !(await isFlagEnabled(sc, RENT_BUDDY_LAUNCH_FLAG));
+  const mode = await buddySearchMode(sc);
+  return mode === "withheld" || mode === "unreadable";
 }
 
 // ── Owner account-status guard ─────────────────────────────────────────────────
@@ -543,7 +504,11 @@ async function searchTravelers(
   if (blockedSet === null || ageRestrictedSet === null) return [];
   // Launch eligibility (G71) before any row is read: a buddy the marketplace
   // has not launched is not a candidate. Inert until the gate flag is on.
-  if (isBuddy && await buddiesWithheldByLaunchGate(sc)) return []; const scopeIds = relationshipPersonIds(ctx); if (scopeIds !== null && scopeIds.length === 0) return []; // G116/G98: a person scope is the VIEWER's own edges — none (or unreadable) is nobody, and nothing is read
+  const buddyMode = isBuddy ? await buddySearchMode(sc) : "off";
+  if (buddyMode === "unreadable") throw new DiscoverySearchReadError("feature_flags");
+  if (buddyMode === "withheld") return [];
+  const scopeIds = relationshipPersonIds(ctx);
+  if (scopeIds !== null && scopeIds.length === 0) return [];
   try {
     const columns = "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly";
     // Both ordinary and folded names are ranked in the database before the page boundary.
@@ -575,7 +540,7 @@ async function searchTravelers(
       .in("user_id", ids)
       .eq("allow_profile_discovery", false);
     if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
-    const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? buddyAskFrom(ctx) : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
+    const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? { ...buddyAskFrom(ctx), launchGate: buddyMode } : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
     const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
     const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
     if (visible.length === 0) return [];

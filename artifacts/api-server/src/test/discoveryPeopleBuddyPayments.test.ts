@@ -210,7 +210,7 @@ describe("B03 payment eligibility consumes the domain without hosted I/O", () =>
     assert.equal(calls.tables.filter((table) => table === "rent_buddy_payment_recipients").length, 1);
   });
 
-  it("disabled, absent or unreadable gate preserves legacy behavior without identity/payment/schema reads", async () => {
+  it("disabled or absent gates retain the directory and an unreadable gate withholds it before identity/payment reads", async () => {
     configure();
     for (const enabled of [false, undefined, "error"] as const) {
       const state = world();
@@ -220,7 +220,12 @@ describe("B03 payment eligibility consumes the domain without hosted I/O", () =>
         state.errorTables[table] = { code: "42P01", message: "missing relation" };
       }
       const { result, calls } = await read(state);
-      assert.deepEqual(result, { ok: true, ineligible: new Map() });
+      if (enabled === "error") {
+        assert.ok(!result.ok);
+        assert.equal(result.relation, "feature_flags");
+      } else {
+        assert.deepEqual(result, { ok: true, ineligible: new Map() });
+      }
       assert.ok(!calls.tables.includes("payment_parties"));
       assert.ok(!calls.tables.includes("identity_verifications"));
       assert.ok(!calls.selects.some(({ cols }) => cols.includes("country")));
@@ -319,6 +324,28 @@ describe("B03 payment eligibility consumes the domain without hosted I/O", () =>
       assert.ok(result.ok && result.ineligible.has(BUDDY), JSON.stringify(patch));
     }
     configure();
+  });
+
+  it("uses one rollout decision per Buddy request, including the payment check", async () => {
+    configure();
+    const { state } = install();
+    state.rows.rent_buddy_payment_recipients![0].payouts_enabled = false;
+    let flagReads = 0;
+    let rollout: boolean | "error" = true;
+    Object.defineProperty(state.flags, GATE, {
+      get() { flagReads++; return rollout; },
+    });
+    const search = () => kitGet(base, "/discovery/search?q=zork&type=buddies");
+    assert.deepEqual((await search()).body.results, []);
+    assert.equal(flagReads, 1);
+    rollout = "error";
+    const unavailable = (await search()).body;
+    assert.deepEqual(unavailable.results, []);
+    assert.equal(unavailable.refusal?.coverage, "nothing");
+    assert.equal(flagReads, 2);
+    rollout = false;
+    assert.ok((await search()).body.results.some((entry: any) => entry.id === BUDDY));
+    assert.equal(flagReads, 3);
   });
 
   it("search, all and suggest use the same gate, preserve travelers and report unreadable sources", async () => {

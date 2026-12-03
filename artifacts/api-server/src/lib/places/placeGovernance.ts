@@ -23,21 +23,29 @@ export async function readCanonicalPlaceVisibility(sc: any, ids: readonly string
       const next = new Set<string>();
       for (let offset = 0; offset < pending.length; offset += BATCH) {
         const batch = pending.slice(offset, offset + BATCH);
-        const result = await sc.from('places')
-          .select('id, moderation_status, merged_into_place_id', { count: 'exact' })
-          .in('id', batch).limit(batch.length + 1);
-        if (result?.error || !Array.isArray(result?.data) || !Number.isInteger(result?.count)
-          || result.count !== result.data.length || result.data.length > batch.length) return { ok: false, reason: 'unreadable' };
+        const remaining = new Set(batch);
         for (const id of batch) rows.set(id, null);
-        const seen = new Set<string>();
-        for (const row of result.data) {
-          if (!row || !batch.includes(row.id) || seen.has(row.id)
-            || !['visible', 'withheld'].includes(row.moderation_status)
-            || !(row.merged_into_place_id === null || (typeof row.merged_into_place_id === 'string' && row.merged_into_place_id.length > 0))) {
-            return { ok: false, reason: 'unreadable' };
+        let expected: number | null = null;
+        while (remaining.size) {
+          const { data, count, error } = await sc.from('places')
+            .select('id, moderation_status, merged_into_place_id', { count: 'exact' })
+            .in('id', [...remaining]).limit(remaining.size);
+          if (error || !Array.isArray(data) || !Number.isSafeInteger(count) ||
+              count > remaining.size || count < data.length || (count > 0 && !data.length) ||
+              (expected !== null && count !== expected)) return { ok: false, reason: 'unreadable' };
+          for (const row of data) {
+            if (!row || !remaining.delete(row.id)
+              || !['visible', 'withheld'].includes(row.moderation_status)
+              || !(row.merged_into_place_id === null || (typeof row.merged_into_place_id === 'string' && row.merged_into_place_id.length > 0))) {
+              return { ok: false, reason: 'unreadable' };
+            }
+            rows.set(row.id, row);
+            if (row.merged_into_place_id && !rows.has(row.merged_into_place_id)) next.add(row.merged_into_place_id);
           }
-          seen.add(row.id); rows.set(row.id, row);
-          if (row.merged_into_place_id && !rows.has(row.merged_into_place_id)) next.add(row.merged_into_place_id);
+          // A smaller PostgREST response cap can split a batch. Only a counted
+          // final page establishes that the remaining requested IDs are absent.
+          expected = count - data.length;
+          if (expected === 0) break;
         }
       }
       pending = [...next].filter(id => !rows.has(id));
