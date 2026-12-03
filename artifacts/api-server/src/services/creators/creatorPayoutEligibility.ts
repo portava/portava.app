@@ -6,7 +6,10 @@ type CheckState = "met" | "not_met" | "unknown";
 const check = (id: string, label: string, state: CheckState) => ({ id, label, state });
 const stateOf = (value: boolean | null): CheckState => value === null ? "unknown" : value ? "met" : "not_met";
 
+type Invitation = "active" | "expired" | "withdrawn" | "unknown";
 interface PilotFacts {
+  // Older databases predate the invitation register.
+  invitation?: Invitation;
   accountMature: boolean | null;
   goodStanding: boolean | null;
   verifiedMinor: boolean | null;
@@ -18,7 +21,9 @@ interface PilotFacts {
 function validFacts(value: unknown): value is PilotFacts {
   if (!value || typeof value !== "object") return false;
   const v = value as Partial<PilotFacts>;
-  return [v.accountMature, v.goodStanding, v.verifiedMinor].every(x => x === null || typeof x === "boolean")
+  return (v.invitation === undefined || v.invitation === "unknown" || v.invitation === "active"
+      || v.invitation === "expired" || v.invitation === "withdrawn")
+    && [v.accountMature, v.goodStanding, v.verifiedMinor].every(x => x === null || typeof x === "boolean")
     && typeof v.approvedTrail === "boolean" && typeof v.reviewHold === "boolean"
     && typeof v.acceptedContributions === "number" && Number.isInteger(v.acceptedContributions)
     && v.acceptedContributions >= 0 && v.acceptedContributions <= 3;
@@ -35,9 +40,10 @@ export async function readCreatorPayoutEligibility(sc: any, creatorId: string) {
   const contributions = f.approvedTrail || f.acceptedContributions >= 3;
   // A missing attempt, a self-reported birthday, a Buddy payout account, and a
   // test identity are not affirmative verification for a creator payment.
-  // The pilot has no invitation, country list, tax/payout or review clearance feed.
+  const invitation = f.invitation ?? "unknown";
+  const invitationEnded = invitation === "withdrawn" || invitation === "expired";
   const checklist = [
-    check("invitation", "Creator pilot invitation", "unknown"),
+    check("invitation", "Creator pilot invitation", invitation === "active" ? "met" : invitationEnded ? "not_met" : "unknown"),
     check("adult", "Age 18 or older", adult),
     check("account_age", "Account open for 30 days", stateOf(f.accountMature)),
     check("country", "Supported payout country", "unknown"),
@@ -53,10 +59,14 @@ export async function readCreatorPayoutEligibility(sc: any, creatorId: string) {
   if (f.accountMature === false) steps.push("Check again when your account has been open for 30 days.");
   if (adult !== "met" || identity.state !== "verified") steps.push("Review your identity verification to confirm your age and identity.");
   if (!contributions) steps.push("Submit a Trail for approval or contribute to Trails and Hidden Gems. An appeal can request review of older contributions.");
-  steps.push("Wait for a creator pilot invitation and confirmation of your payout country and payment checks.");
+  if (invitation === "unknown") steps.push("Wait for a creator pilot invitation.");
+  if (invitationEnded) steps.push("You can appeal if your creator pilot invitation status looks wrong.");
+  steps.push("Wait for confirmation of your payout country and payment checks.");
   return {
     status: held ? "on_hold" : "awaiting_confirmation", eligible: held ? false : null, payable: false as const,
     reason: f.reviewHold || f.goodStanding === false ? "Account review required."
+      : invitation === "expired" ? "Your creator pilot invitation has expired."
+      : invitation === "withdrawn" ? "Your creator pilot invitation was withdrawn."
       : held ? "An entry requirement has not been met." : "Pilot eligibility is awaiting confirmation.",
     checklist, nextSteps: steps,
     appeal: { pathname: "/appeals", targetType: "creator_payout_eligibility", targetId: creatorId },

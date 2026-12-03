@@ -98,8 +98,23 @@ describe("DC-23 — the creator's invite-only checklist", () => {
     assert.equal(a.reason, "Account review required.");
     assert.deepEqual([byId(a).adult, byId(a).identity, byId(a).reviews], ["unknown", "unknown", "not_met"]);
   });
+  it("confirms only the invitation and explains an ended invitation without enabling payment", async () => {
+    for (const invitation of ["active", "expired", "withdrawn"] as const) {
+      install(flagsOn, { ...mature, invitation });
+      const response = await request("alice");
+      assert.equal(response.status, 200);
+      const a = response.body.payoutEligibility;
+      assert.ok(a);
+      const expected = invitation === "active" ? "met" : "not_met";
+      assert.deepEqual([byId(a).invitation, a.payable], [expected, false]);
+      assert.deepEqual([byId(a).country, byId(a).reviews, byId(a).tax, byId(a).payout], Array(4).fill("unknown"));
+      assert.deepEqual([a.status, a.eligible], invitation === "active" ? ["awaiting_confirmation", null] : ["on_hold", false]);
+      assert.ok(!a.nextSteps.includes("Wait for a creator pilot invitation."));
+      if (invitation !== "active") assert.ok(a.reason.includes(invitation));
+    }
+  });
   it("refuses missing, malformed or unreadable facts without returning a verdict", async () => {
-    for (const [facts, errors] of [[null, []], [{}, []], [mature, ["identity_verifications"]], [mature, ["feature_flags"]]] as const) {
+    for (const [facts, errors] of [[null, []], [{}, []], [{ ...mature, invitation: "approved_for_payment" }, []], [{ ...mature, invitation: null }, []], [mature, ["identity_verifications"]], [mature, ["feature_flags"]]] as const) {
       install(flagsOn, facts, [...errors]);
       const r = await request("alice");
       assert.deepEqual([r.status, r.body.error], [503, "degraded_unavailable"]);

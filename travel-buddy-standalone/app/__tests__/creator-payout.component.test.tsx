@@ -62,3 +62,24 @@ it('sign-out removes an in-flight assessment', async () => {
   expect(view.getByText('Sign in to view your checklist.')).toBeTruthy();
   expect(view.queryByText('Appeal this assessment')).toBeNull();
 });
+
+it('clears a confirmed creator invitation while another signed-in account loads', async () => {
+  const checklist = (owner: string, state: string) => ({
+    payoutEligibility: {
+      ...answer(owner).payoutEligibility,
+      checklist: [{ id: 'invitation', label: 'Creator pilot invitation', state }],
+    },
+  });
+  let finish!: (value: unknown) => void;
+  mockFetch.mockResolvedValueOnce(response(200, checklist('owner', 'met')))
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const view = await render(<Screen />);
+  await waitFor(() => expect(view.getByText('Confirmed')).toBeTruthy());
+  mockOwner = 'neighbor';
+  await view.rerender(<Screen />);
+  expect(view.queryByText('Confirmed')).toBeNull();
+  await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+  await act(async () => { finish(response(200, checklist('neighbor', 'unknown'))); });
+  await waitFor(() => expect(view.getByText('Unconfirmed')).toBeTruthy());
+  expect(view.queryByText('Confirmed')).toBeNull();
+});

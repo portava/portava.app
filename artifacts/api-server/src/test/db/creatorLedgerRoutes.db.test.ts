@@ -314,6 +314,82 @@ describe("the creator-economy routes over a real database (census-discovery §52
     await readCounts("tok-b", 0);
   });
 
+  test("a private pilot invitation has exact validity boundaries and only affects its recipient's checklist", async () => {
+    const endpoint = "/creator-economy/me/payout-eligibility";
+    const read = async (token: string) => {
+      const response = await call("GET", endpoint + "?creatorId=" + creatorA, token);
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assert.equal(response.cacheControl, "private, no-store");
+      const answer = response.body.payoutEligibility;
+      assert.equal(answer.payable, false);
+      assert.equal(answer.checklist.find((v: any) => v.id === "tax").state, "unknown");
+      assert.equal(answer.checklist.find((v: any) => v.id === "payout").state, "unknown");
+      return answer.checklist.find((v: any) => v.id === "invitation").state;
+    };
+    const first = randomUUID(), next = randomUUID();
+    assert.equal(await read("tok-a"), "unknown");
+    const record = (id: string, stamp: string, replaces: string | null = null) => scalar(
+      `SELECT public.record_creator_pilot_invitation('${creatorA}','${id}',${stamp},NULL,${replaces ? lit(replaces) : "NULL"})`);
+    const withdraw = (id: string) => scalar(`SELECT public.withdraw_creator_pilot_invitation('${creatorA}','${id}')`);
+    const issued = lit(scalar("SELECT (clock_timestamp() - interval '2 hours')::text")!);
+    assert.equal(record(first, issued), "t");
+    assert.equal(record(first, issued), "t");
+    assert.equal(record(first, "now()"), "f");
+    assert.equal(record(next, "now()"), "f");
+    assert.equal(await read("tok-a"), "met");
+    assert.equal(await read("tok-b"), "unknown");
+    exec(`DO $clock$
+      DECLARE stamp timestamptz := statement_timestamp(); boundary record; observed text;
+      BEGIN
+        FOR boundary IN SELECT * FROM (VALUES
+          (stamp + interval '1 microsecond', NULL::timestamptz, 'unknown'),
+          (stamp, stamp + interval '1 microsecond', 'active'),
+          (stamp - interval '1 second', stamp, 'expired'),
+          (stamp - interval '1 second', stamp - interval '1 microsecond', 'expired')
+        ) b(issued, expires, expected) LOOP
+          UPDATE public.creator_pilot_invitations SET issued_at=boundary.issued, expires_at=boundary.expires
+            WHERE creator_id='${creatorA}';
+          SELECT public.creator_pilot_checklist_facts('${creatorA}')->>'invitation' INTO observed;
+          IF observed IS DISTINCT FROM boundary.expected THEN RAISE EXCEPTION 'expected %, saw %',boundary.expected,observed; END IF;
+        END LOOP;
+        -- A scheduled invitation withdrawn before its start was never available to the creator.
+        UPDATE public.creator_pilot_invitations SET issued_at=stamp - interval '1 day',
+          withdrawn_at=stamp - interval '2 days', expires_at=NULL WHERE creator_id='${creatorA}';
+        IF public.creator_pilot_checklist_facts('${creatorA}')->>'invitation' IS DISTINCT FROM 'unknown'
+          THEN RAISE EXCEPTION 'a cancelled future invitation was disclosed'; END IF;
+        UPDATE public.creator_pilot_invitations SET issued_at=stamp - interval '1 day',
+          withdrawn_at=NULL, expires_at=stamp WHERE creator_id='${creatorA}';
+      END $clock$;`);
+    assert.equal(await read("tok-a"), "not_met");
+    const stamp = lit(scalar("SELECT clock_timestamp()::text")!);
+    assert.equal(record(next, stamp, first), "t");
+    assert.equal(record(next, stamp, first), "t");
+    assert.equal(withdraw(first), "f");
+    assert.equal(await read("tok-a"), "met");
+    assert.equal(withdraw(next), "t");
+    const withdrawn = scalar(`SELECT withdrawn_at FROM public.creator_pilot_invitations WHERE creator_id='${creatorA}'`);
+    assert.equal(withdraw(next), "t");
+    assert.equal(scalar(`SELECT withdrawn_at FROM public.creator_pilot_invitations WHERE creator_id='${creatorA}'`), withdrawn);
+    assert.equal(record(next, stamp, first), "f");
+    assert.equal(await read("tok-a"), "not_met");
+    assert.equal(await read("tok-b"), "unknown");
+    const scheduled = randomUUID(), restored = randomUUID();
+    assert.equal(record(scheduled, "now() + interval '1 day'", next), "t");
+    assert.equal(await read("tok-a"), "unknown");
+    assert.equal(withdraw(scheduled), "t");
+    assert.equal(record(restored, "now()", scheduled), "t");
+    assert.equal(await read("tok-a"), "met");
+    assert.equal(withdraw(scheduled), "f");
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      for (const fn of ["record_creator_pilot_invitation(uuid,uuid,timestamptz,timestamptz,uuid)", "withdraw_creator_pilot_invitation(uuid,uuid)"]) {
+        assert.equal(scalar(`SELECT has_function_privilege('${role}', 'public.${fn}', 'EXECUTE')`), "f");
+      }
+      for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE"]) {
+        assert.equal(scalar(`SELECT has_table_privilege('${role}', 'public.creator_pilot_invitations', '${privilege}')`), "f");
+      }
+    }
+  });
+
   test("RT9. inconsistent or unreadable ledger pages never produce a partial account summary", async () => {
     const sc = creatorPsqlClient({ flags: { [FLAG]: true } });
     for (const pageSize of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1_000_001]) {
