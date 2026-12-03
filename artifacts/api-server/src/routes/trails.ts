@@ -33,7 +33,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { requireUser, sendError } from "../lib/http.js";
+import { privateNoStore, requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { trailCreationEnabled, listOwnTrails, maskUnseenTrailIds } from "../services/trails/trailReview.js";
 import { readTrailLiveIntel } from "../lib/trailLiveIntel.js";
@@ -162,7 +162,7 @@ function toPublicTrail(t: TrailRow) {
 
 const uuid = z.string().uuid();
 
-router.get("/v1/discovery/trails", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const limit = z.coerce.number().int().min(1).max(50).safeParse(req.query.limit);
@@ -214,7 +214,7 @@ router.post("/v1/discovery/trails", asyncHandler(async (req: Request, res: Respo
   res.status(201).json({ trail: toPublicTrail(r.trail) });
 }));
 
-router.get("/v1/discovery/trails/:id", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -264,7 +264,7 @@ export function toPublicProvenance(p: DerivedStoreProvenance | null) {
   };
 }
 
-router.get("/v1/discovery/trails/:id/modules", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/modules", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -313,7 +313,7 @@ router.get("/v1/discovery/trails/:id/modules", asyncHandler(async (req: Request,
   if (r.health) void recordTrailHealthSnapshot(sc, id.data, r.health); void settleTrailModulesServe(sc, id.data, r); // §86: flag-on only — the decided §7 moves and the page's own serves (3487)
 }));
 
-router.get("/v1/discovery/trails/:id/related", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/related", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -330,7 +330,7 @@ router.get("/v1/discovery/trails/:id/related", asyncHandler(async (req: Request,
   });
 }));
 
-router.get("/v1/discovery/trails/:id/trending", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/trending", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -500,7 +500,7 @@ router.post("/v1/discovery/trails/:id/reports", asyncHandler(async (req: Request
  * computation, so they cannot disagree (D-W10T-4). Only members this viewer
  * may be served, as every other read here.
  */
-router.get("/v1/discovery/trails/:id/places/:placeId/more", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/places/:placeId/more", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -519,7 +519,7 @@ router.get("/v1/discovery/trails/:id/places/:placeId/more", asyncHandler(async (
  * is a cursor to the members older than that, `?cursor=` returns one bounded page of them (key
  * `beyond_window`) with the cursor to the page after. A malformed cursor is 400.
  */
-router.get("/v1/discovery/trails/:id/more", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/more", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -557,7 +557,7 @@ router.post("/v1/discovery/trails/:id/relations", asyncHandler(async (req: Reque
  * Mounted under /v1/discovery/trail-suggestions so no `:id` route above can
  * shadow it. Unknown and not-yours are one answer (404).
  */
-router.get("/v1/discovery/trail-suggestions/pending", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trail-suggestions/pending", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const r = await listPendingSuggestions(getServiceClient(), auth.user.id);
@@ -590,7 +590,7 @@ import {
 // cited line. A failed read answers through the shared refusal map (503),
 // never `following: false`.
 import { readTrailFollow, TRAIL_PROPOSALS_PER_DAY } from "../services/trails/TrailService.js";
-router.get("/v1/discovery/trails/:id/follow", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/follow", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -605,7 +605,7 @@ router.get("/v1/discovery/trails/:id/follow", asyncHandler(async (req: Request, 
  * only list a pending or rejected Trail ever appears in, and the only place a
  * rejection's reason is read.
  */
-router.get("/v1/discovery/me/trails", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/me/trails", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const r = await listOwnTrails(getServiceClient(), auth.user.id);

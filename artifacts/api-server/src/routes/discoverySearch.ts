@@ -50,7 +50,7 @@
 
 import { Router } from "express";
 import { DiscoverySearchQueryParams } from "@workspace/api-zod";
-import { requireUser, sendError } from "../lib/http";
+import { privateNoStore, requireUser, sendError } from "../lib/http";
 import { getServiceClient } from "../lib/supabase";
 import { checkRateLimit } from "../lib/rateLimit";
 import { logger as rootLogger } from "../lib/logger";
@@ -105,7 +105,7 @@ const logger = rootLogger.child({ route: "discoverySearch" });
 
 // ── Route handler ─────────────────────────────────────────────────────────────
 
-router.get("/discovery/search", async (req, res) => {
+router.get("/discovery/search", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -253,7 +253,7 @@ router.get("/discovery/search", async (req, res) => {
     // grep of this file for rankCandidates / rankItemsForDiscovery /
     // drsRankItems / logImpression returns nothing at all.
     const exposure = req.query.purpose === "visibility_refresh" ? null : mintServeExposure(user.id);
-    if (!exposure) res.set("Cache-Control","private, no-store");
+
     const logSearchServe = (results: SearchResult[]) => {
       if (!exposure) return;
       logServeUnlessRefused(res, sc, {
@@ -406,7 +406,7 @@ export function orderSuggestGroups(
     .map((x) => x.g);
 }
 
-router.get("/discovery/suggest", async (req, res) => {
+router.get("/discovery/suggest", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -575,7 +575,7 @@ router.get("/discovery/suggest", async (req, res) => {
 // which answers a blocked relationship with the variant's restricted shape
 // rather than a 404 — the client must not be able to tell "blocked" from
 // "does not exist" by the status code.
-router.get("/discovery/people/:userId/passport", async (req, res) => {
+router.get("/discovery/people/:userId/passport", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;

@@ -10,7 +10,7 @@ import { watchTagDisplay, wakeTagDisplayWatchers } from '../lib/tagDisplayWatch.
 import { Router } from 'express';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
 import { z } from 'zod';
-import { requireUser, sendError } from '../lib/http.js';
+import { privateNoStore, requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet, resolveHandle } from '../lib/publicIdentity.js';
 import { isUuid } from '../lib/followDecisions.js';
@@ -203,7 +203,7 @@ router.post('/tags', async (req, res) => {
  *   surface  (optional) — 'post' | 'comment' | 'message'
  *   limit    (optional, max 20)
  */
-router.get('/tags/suggestions', async (req, res) => {
+router.get('/tags/suggestions', privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -652,7 +652,7 @@ router.post('/tags/:id/approve', async (req, res) => {
 
 export const PENDING_TAG_INBOX_LIMIT = 50;
 
-router.get('/me/tags/pending', async (req, res) => {
+router.get('/me/tags/pending', privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;

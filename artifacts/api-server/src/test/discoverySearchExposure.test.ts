@@ -29,7 +29,7 @@ import { mintServeExposure, servedRecommendationId } from "../lib/discoveryRecom
 import { stampSuggestGroupsServed } from "../lib/discoverySearchExposure.js";
 import { invalidateSearchProtectionFlagCache } from "../lib/discoverySearchProtection.js";
 import { invalidateDiscoveryTripProjectionFlagCache } from "../lib/discoveryTripProjectionConsumer.js";
-import { VIEWER, installKit, kitGet, settle, startKitServer, type KitCalls, type KitState } from "./discoverySearchTestKit.js";
+import { VIEWER, VIEWER_TOKEN, installKit, kitGet, settle, startKitServer, type KitCalls, type KitState } from "./discoverySearchTestKit.js";
 
 const ALICE = "b1000000-0000-4000-a000-000000000001";
 
@@ -246,4 +246,52 @@ it("returns the same mixed All rows and continuation with 20- and 50-position re
   const ordinary = await window([20,20,20]);
   assert.equal(ordinary.ids.length,60);
   assert.deepEqual(await window([50,10]),ordinary);
+});
+
+describe("viewer-specific Discovery HTTP cache controls", () => {
+  it("prevents storing each viewer response, including authentication refusals", async () => {
+    installKit(world());
+    const routers = await Promise.all([import("../routes/follows.js"), import("../routes/tags.js"),
+      import("../routes/inputAssistance.js"), import("../routes/trails.js")]);
+    const http = await startKitServer([discoverySearchRouter, ...routers.map(module => module.default)]);
+    const trail = "/v1/discovery/trails/" + ALICE;
+    const reads = [
+      "/discovery/search?q=zork", "/discovery/search?q=zork&purpose=visibility_refresh", "/discovery/suggest?q=zork",
+      "/discovery/people/" + ALICE + "/passport", "/users/search?q=zork", "/users/suggestions",
+      "/tags/suggestions?q=zork", "/me/tags/pending", "/v1/discovery/trails", trail, trail + "/modules",
+      trail + "/related", trail + "/trending", trail + "/more", trail + "/places/" + ALICE + "/more",
+      trail + "/follow", "/v1/discovery/me/trails", "/v1/discovery/trail-suggestions/pending",
+    ];
+    try {
+      for (const [method, paths] of [["GET", reads], ["POST", ["/users/suggestions/recheck", "/input-assistance/suggest"]]] as const) {
+        for (const path of paths) {
+          const response = await fetch(http.base + path, { method });
+          assert.equal(response.status, 401, path);
+          assert.equal(response.headers.get("cache-control"), "private, no-store", path);
+        }
+      }
+    } finally { http.server.close(); }
+  });
+
+  it("revalidates a signed people result after Invisible mode even with its previous ETag", async () => {
+    const { state } = installKit(world());
+    const request = (path: string, etag?: string) => fetch(base + path, { headers: {
+      Authorization: "Bearer " + VIEWER_TOKEN, ...(etag ? { "If-None-Match": etag } : {}),
+    } });
+    const ordinary = await request("/discovery/search?q=zork&type=travelers");
+    assert.equal(ordinary.status, 200);
+    assert.equal(ordinary.headers.get("cache-control"), "private, no-store");
+    const path = "/discovery/search?q=zork&type=travelers&purpose=visibility_refresh";
+    const first = await request(path);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get("cache-control"), "private, no-store");
+    assert.ok((await first.json()).results.some((row: { id: string }) => row.id === ALICE));
+    state.rows.location_preferences = [{ user_id: ALICE, location_mode: "off" }];
+    const previousETag = first.headers.get("etag");
+    assert.ok(previousETag);
+    const current = await request(path, previousETag);
+    assert.equal(current.status, 200);
+    assert.equal(current.headers.get("cache-control"), "private, no-store");
+    assert.ok(!(await current.json()).results.some((row: { id: string }) => row.id === ALICE));
+  });
 });

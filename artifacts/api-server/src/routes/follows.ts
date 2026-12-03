@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { getServiceClient } from "../lib/supabase.js";
 import { notifyFollowed, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
-import { requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
+import { privateNoStore, requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
 import { nameVisibilitySet, nameVisibleFor, presentedName, readNameVisibilitySet } from "../lib/publicIdentity";
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
 import { normalizedFriendshipPair } from "../lib/friendDecisions";
@@ -669,7 +669,7 @@ function rowToUser(r: any, allowedNames?: Set<string>, viewerId?: string | null)
  * table is available (graceful no-op if not). Private profiles appear in
  * results with minimal info (name, avatar, isPrivate=true); no follow action.
  */
-router.get("/users/search", async (req, res) => {
+router.get("/users/search", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -944,8 +944,8 @@ router.delete("/users/suggestions/seen", async (req, res) => {
  * Fallback: when the caller has no followers (new user), returns a sample of
  * recently-joined or popular profiles so the list is never empty.
  */
-router.get("/users/suggestions", serveTravelerSuggestions);
-router.post("/users/suggestions/recheck", serveTravelerSuggestions);
+router.get("/users/suggestions", privateNoStore, serveTravelerSuggestions);
+router.post("/users/suggestions/recheck", privateNoStore, serveTravelerSuggestions);
 
 async function serveTravelerSuggestions(req: Request, res: Response) {
   const auth = await requireUser(req, res);
