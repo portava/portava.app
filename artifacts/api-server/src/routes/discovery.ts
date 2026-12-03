@@ -792,8 +792,12 @@ function humanizeCategory(category: string | null | undefined): string {
   return s || "Place";
 }
 
-function mapDbCategory(rawCategory: string, rawPlaceType?: string): string {
-  return toCanonicalCategory(rawCategory, rawPlaceType);
+function communityPlaceCategory(row: {
+  primary_category?: string | null;
+  category?: string | null;
+  place_type?: string | null;
+}): string {
+  return row.primary_category ?? toCanonicalCategory(row.category, row.place_type);
 }
 
 // ── DB places query ────────────────────────────────────────────────────────────
@@ -995,7 +999,7 @@ async function queryDbPlaces(
   const cityBase = sanitizeCityFilter(destination.split(",")[0]?.trim() ?? destination);
 
   try {
-    const placeQuery = sc
+    let placeQuery = sc
       .from("discovery_places")
       // submitted_by is read for the block filter below and for nothing else. It
       // is deliberately NOT mapped onto DiscoveryPlace: toPublic is the identity
@@ -1015,71 +1019,65 @@ async function queryDbPlaces(
       // submissions pre-date the source column and must not be accidentally excluded).
       // SQL NOT IN silently drops NULLs, so we must name the NULL case explicitly.
       .or("source.is.null,source.not.in.(seed_script,demo,qa_fixture)")
-      .order("saved_count", { ascending: false }).order("id", { ascending: true });
-    // Fetch WIDER than the final cap: the category filter runs in TS below
-    // (it needs primary_category + secondary_categories + mapDbCategory), so a
-    // pre-filter limit of 60 could drop a tab's matches for cities near that
-    // size. Cap to 60 AFTER filtering (discovery_places is small, so 200 is cheap).
-    const { data, error } = await readDiscoveryPlaceWindow(placeQuery, 200);
+      .order("saved_count", { ascending: false })
+      .order("id", { ascending: true });
 
-    // This comment used to end "The refusal stands; it now says so" — and it said
-    // so only to the SERVER LOG. The direction it defends is still right: the
-    // discovery feed merges this half with OSM/Foursquare results, so an
-    // unreadable community table must not fail the whole request. But the caller
-    // was told nothing, and `[]` here is what made "the table is down"
-    // indistinguishable from "this city has no community places" at every serve
-    // point downstream.
-    //
-    // D11 keeps the non-fatal direction and removes the silence: `null` travels
-    // to the caller, which serves what it has and NAMES the half it could not
-    // read. The log line stays — an operator should still see it without having
-    // to read a response body.
-    if (error) {
+    // The legacy category mapper needs both category and place_type. Keep rows
+    // without a primary category so that mapper can decide them on each page.
+    if (category !== "for_you") {
+      placeQuery = placeQuery.or([
+        `primary_category.eq.${category}`,
+        `secondary_categories.cs.{${category}}`,
+        "primary_category.is.null",
+      ].join(","));
+    }
+
+    // Apply one time budget to both the directory and its standing lookups.
+    // An unreadable later page invalidates this source's earlier partial list.
+    const signal = discoveryDirectoryReadSignal();
+    const { data, error } = await readDiscoveryPlaceWindow(placeQuery, 60, signal, async page => {
+      const matching = page.filter(row => {
+        if (!submitterIsVisible(row.submitted_by, blockedIds)) return false;
+        if (DEMO_DISCOVERY_SOURCES.has(row.source)) return false;
+        if (category === "for_you" || communityPlaceCategory(row) === category) {
+          return true;
+        }
+        return Array.isArray(row.secondary_categories) && row.secondary_categories.includes(category);
+      });
+
+      // Only this page's matching authors can contribute a place. Check them
+      // together before counting the page toward the 60-place display limit.
+      const authors = matching.map(row => row.submitted_by);
+      const inactiveSubmitters = await inactiveSubmitterIds(sc, authors, signal);
+      if (inactiveSubmitters === null) {
+        logger.warn(
+          { code: "submitter_standing_unreadable", city: cityBase, category },
+          "discovery: community place authors could not be checked",
+        );
+        throw new Error("Discovery submitter standing unreadable");
+      }
+      return matching.filter(row =>
+        submitterInGoodStanding(row.submitted_by, inactiveSubmitters),
+      );
+    });
+
+    if (error || !data) {
       logger.warn(
         { err: error, code: "discovery_places_read_failed", city: cityBase, category },
-        "discovery: discovery_places read failed — this request serves external results only",
+        "discovery: community places unavailable for this request",
       );
       return null;
     }
-    if (!data) return []; const inactiveSubmitters = await inactiveSubmitterIds(sc, (data as any[]).map((r: any) => r.submitted_by)); if (inactiveSubmitters === null) { logger.warn({ code: "submitter_standing_unreadable", city: cityBase, category }, "discovery: submitter standing unreadable — this request serves external results only"); return null; }  // census-discovery §47: a submitter whose account is not `active` is not distributed (lib/mediaEligibility.ts step 3's rule). UNREADABLE standing is reported exactly as an unreadable table (D11 `null`), because `profiles` down is already an outage for every signed-in request (lib/http.ts) and a partial answer that SAYS so beats authored rows silently missing.
 
-    const dbPlaces = (data as any[])
-      .filter((row: any) => {
-        // Blocked submitters, both directions. Applied in TS rather than as a
-        // SQL predicate for the same reason the category filter below is: the
-        // set is per-viewer, and folding it into the query would make the
-        // statement (and its plan) viewer-specific for a table this small.
-        if (!submitterIsVisible(row.submitted_by, blockedIds) || !submitterInGoodStanding(row.submitted_by, inactiveSubmitters)) return false;
-        // In-memory safety net alongside the DB predicate: exclude demo/QA fixture
-        // rows even if the DB filter was not applied (e.g. a test override, a schema
-        // change, or a future query refactor).  null source passes — it is a legitimate
-        // legacy row, not a demo row.
-        if (DEMO_DISCOVERY_SOURCES.has(row.source as string)) return false;
-        if (category === "for_you") return true;
-        // Prefer primary_category (post-migration 0083); fall back to the
-        // canonical mapper so pre-migration rows still filter correctly.
-        const effectiveCategory: string = (row.primary_category as string | null)
-          ?? mapDbCategory((row.category ?? "") as string, (row.place_type ?? "") as string);
-        if (effectiveCategory === category) return true;
-        // Also include places where the requested category appears in secondary_categories,
-        // so multi-category venues (e.g. a beach bar: primary=beaches, secondary=[food])
-        // show up in all applicable tabs.
-        const secondary: string[] = Array.isArray(row.secondary_categories)
-          ? (row.secondary_categories as string[])
-          : [];
-        return secondary.includes(category);
-      })
-      .slice(0, 60) // cap AFTER the category filter (see the widened .limit above)
+    const dbPlaces = data
       .map((row: any): DiscoveryPlace => {
         const lat = row.lat != null ? parseFloat(String(row.lat)) : null;
         const lng = row.lng != null ? parseFloat(String(row.lng)) : null;
-        const effectiveCategory: string = (row.primary_category as string | null)
-          ?? mapDbCategory((row.category ?? "") as string, (row.place_type ?? "") as string);
         return {
           id: `db/${row.id as string}`,
           name: row.name as string,
           // Use canonical category so the frontend always gets a valid tab value
-          category: effectiveCategory,
+          category: communityPlaceCategory(row),
           type: (row.place_type ?? null) as string | null,
           description: (row.blurb ?? null) as string | null,
           distanceKm:
@@ -1116,9 +1114,11 @@ async function queryDbPlaces(
       const a = agg.get(p.id.slice(3));
       return a ? { ...p, worthItCount: a.worthItCount, avgRating: a.avgRating, reviewCount: a.reviewCount } : p;
     });
-  } catch {
-    // Same reasoning as the `error` branch above: a throw is a failed read, and
-    // a failed read is not an empty city.
+  } catch (error) {
+    logger.warn(
+      { err: error, code: "discovery_places_read_failed", city: cityBase, category },
+      "discovery: community place window could not be completed",
+    );
     return null;
   }
 }

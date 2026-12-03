@@ -38,6 +38,7 @@
  * unit-testable without standing up the route, and so the route's line numbers
  * move as little as possible — a census elsewhere in this repo cites them.
  */
+import { discoveryDirectoryReadSignal, readDiscoveryPlaceWindow } from "./discoveryPlaceWindow.js";
 import { readMuteExclusions } from "./exclusionSet.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
 /**
  * Order-independent digest of a viewer's block set, used to decide whether a
@@ -375,18 +376,22 @@ export async function withMutedAuthors(
 export async function inactiveSubmitterIds(
   sc: any,
   submittedBy: Iterable<unknown>,
+  signal = discoveryDirectoryReadSignal(),
 ): Promise<Set<string> | null> {
   const ids = [...new Set([...submittedBy].filter((v): v is string => typeof v === "string" && v !== ""))];
   if (ids.length === 0) return new Set();
   if (!sc) return null;
   try {
-    const { data, error } = await sc
-      .from("profiles")
-      .select("id")
-      .in("id", ids)
-      .not("account_status", "eq", "active");
-    if (error || !Array.isArray(data)) return null;
-    return new Set((data as Array<{ id?: unknown }>).map((r) => r?.id).filter((v): v is string => typeof v === "string"));
+    const inactive = new Set<string>();
+    for (let start = 0; start < ids.length; start += 100) {
+      const batch = ids.slice(start, start + 100);
+      const query = sc.from("profiles").select("id", { count: "exact" })
+        .in("id", batch).not("account_status", "eq", "active").order("id", { ascending: true });
+      const { data, error } = await readDiscoveryPlaceWindow(query, batch.length, signal);
+      if (error || !data || data.some(row => !batch.includes(row.id))) return null;
+      for (const row of data) inactive.add(row.id);
+    }
+    return inactive;
   } catch {
     return null;
   }

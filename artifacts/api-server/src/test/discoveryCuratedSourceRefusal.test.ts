@@ -1041,6 +1041,41 @@ describe("place directory windows", () => {
     assert.equal(new Set(directory.signals).size, 1, "All pages must share the original timeout");
   });
 
+  it("counts eligible rows across short pages and stops when the display window fills", async () => {
+    const directory = limitedDirectory(["a", "b", "c", "d", "e", "f", "g"], 2);
+    const { data } = await readDiscoveryPlaceWindow(directory, 2, undefined, async page =>
+      page.filter(row => ["c", "e", "g"].includes(row.id)));
+    assert.deepEqual(data?.map(row => row.id), ["c", "e"]);
+    assert.deepEqual(directory.offsets, [0, 2, 4]);
+    assert.equal(new Set(directory.signals).size, 1);
+  });
+
+  it("fails the entire filtered read on an unreadable page or a repeated excluded row", async () => {
+    const directory = limitedDirectory(["a", "b", "a", "d"], 2);
+    await assert.rejects(readDiscoveryPlaceWindow(directory, 2, undefined, async rows =>
+      rows.filter(row => row.id === "b")), /Unstable Discovery place order/);
+    const outage = { message: "later page unavailable" };
+    const result = await readDiscoveryPlaceWindow({
+      ...directory, range: async () => ({ data: null, error: outage, count: null }),
+    }, 2, undefined, async page => page.filter(row => row.id === "b"));
+    assert.deepEqual(result, { data: null, error: outage });
+  });
+
+  it("keeps legacy inferred categories and secondary categories on the food list", async () => {
+    const base = { city: "Miami", status: "active", lat: 25.77, lng: -80.19, source: null };
+    setClient({ rows: { discovery_places: [
+      { ...base, id: "legacy", name: "Coffee Shop", category: null, place_type: "cafe", primary_category: null },
+      { ...base, id: "secondary", name: "Beach Club", primary_category: "beaches", secondary_categories: ["food"] },
+      { ...base, id: "override", name: "Theater", category: "food", primary_category: "activities" },
+    ] } });
+    const result = await get(`/api/discovery?${MIAMI}&category=food`);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.refusal, undefined);
+    assert.deepEqual(result.body.places.map((p: DiscoveryPlace) => [p.id, p.category]).sort(), [
+      ["db/legacy", "food"], ["db/secondary", "beaches"],
+    ]);
+  });
+
   it("uses one request when the first page contains all matches, including an empty city", async () => {
     for (const ids of [[], ["a"], ["a", "b"]]) {
       const directory = limitedDirectory(ids, 2);

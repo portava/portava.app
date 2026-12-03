@@ -9,17 +9,21 @@ interface OrderedPlaceQuery<T> {
   range(from: number, to: number): PromiseLike<PlacePage<T>>;
 }
 
-/** Read the ordered prefix across gateway pages. Both callers include the primary key as their final sort. */
+/** Read the ordered prefix of qualifying rows, even when the gateway caps each page. */
 export async function readDiscoveryPlaceWindow<T extends { id: string }>(
   query: OrderedPlaceQuery<T>,
   limit: number,
   signal = discoveryDirectoryReadSignal(),
+  filterPage?: (page: T[]) => Promise<T[]>,
 ): Promise<{ data: T[] | null; error: unknown }> {
   const rows: T[] = [];
   const seen = new Set<string>();
   let expected: number | undefined;
+  let offset = 0;
   do {
-    const page = await withDirectoryReadSignal(rows.length === 0 ? query.limit(limit) : query.range(rows.length, limit - 1), signal);
+    const size = filterPage ? limit : limit - rows.length;
+    const request = offset === 0 ? query.limit(size) : query.range(offset, offset + size - 1);
+    const page = await withDirectoryReadSignal(request, signal);
     if (page.error) return { data: null, error: page.error };
     const { count, data } = page;
     if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 ||
@@ -27,16 +31,17 @@ export async function readDiscoveryPlaceWindow<T extends { id: string }>(
       throw new Error("Unreadable Discovery place count");
     }
     expected = count;
-    const target = Math.min(count, limit);
-    if (rows.length + data.length > target || (data.length === 0 && rows.length < target)) {
+    if (data.length > size || offset + data.length > count || (!data.length && offset < count)) {
       throw new Error("Incomplete Discovery place window");
     }
     for (const row of data) {
       if (typeof row?.id !== "string" || !row.id || seen.has(row.id)) throw new Error("Unstable Discovery place order");
       seen.add(row.id);
-      rows.push(row);
     }
-  } while (rows.length < Math.min(expected, limit));
+    offset += data.length;
+    const eligible = filterPage ? await filterPage(data) : data;
+    rows.push(...eligible.slice(0, limit - rows.length));
+  } while (rows.length < limit && offset < expected);
   return { data: rows, error: null };
 }
 

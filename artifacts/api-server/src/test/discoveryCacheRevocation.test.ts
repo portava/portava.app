@@ -329,6 +329,29 @@ describe("the rule, as pure functions", () => {
     assert.equal(await inactiveSubmitterIds(c, [S]), null);
   });
 
+  it("reads all inactive authors across gateway pages and withholds uncertain standing", async () => {
+    const authors = [A, S, T].sort();
+    const offsets: number[] = [];
+    let failNextPage = false;
+    const query = {
+      select: () => query, in: () => query, not: () => query, order: () => query,
+      limit: () => page(0), range: (offset: number) => page(offset),
+    };
+    function page(offset: number) {
+      offsets.push(offset);
+      const failed = failNextPage && offset > 0;
+      return Promise.resolve({
+        data: failed ? null : [{ id: authors[offset] }], count: authors.length,
+        error: failed ? { message: "profile read interrupted" } : null,
+      });
+    }
+    const sc = { from: () => query };
+    assert.deepEqual([...(await inactiveSubmitterIds(sc, authors))!], authors);
+    assert.deepEqual(offsets, [0, 1, 2]);
+    failNextPage = true;
+    assert.equal(await inactiveSubmitterIds(sc, authors), null);
+  });
+
   it("U8 submitterInGoodStanding and the embed form", () => {
     assert.equal(submitterInGoodStanding(null, null), true, "a venue fact has no author to be uncertain about");
     assert.equal(submitterInGoodStanding(S, null), false, "unknown standing withholds an authored row");
