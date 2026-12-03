@@ -390,6 +390,49 @@ describe("the creator-economy routes over a real database (census-discovery §52
     }
   });
 
+  test("independent reviews expire at the recorded instant and cannot follow a withdrawn or replaced invitation", async () => {
+    const person = seedUser("pilot-review");
+    users.push(person);
+    tokens["tok-review"] = person;
+    const invite = randomUUID(), fraud = randomUUID(), compliance = randomUUID();
+    const update = (kind: string, id: string, outcome: string, when: string, expiry = "NULL", replaces = "NULL") =>
+      scalar(`SELECT public.record_creator_pilot_review('${person}','${invite}',${lit(kind)},'${id}',${lit(outcome)},${when},${expiry},${replaces})`);
+    const result = async () => {
+      const response = await call("GET", "/creator-economy/me/payout-eligibility", "tok-review");
+      assert.equal(response.status, 200);
+      const answer = response.body.payoutEligibility;
+      assert.equal(answer.payable, false);
+      return answer.checklist.find((c: {id: string}) => c.id === "reviews").state;
+    };
+    const then = "statement_timestamp()-interval '1 hour'";
+    assert.equal(scalar(`SELECT record_creator_pilot_invitation('${person}','${invite}',statement_timestamp()-interval '1 day')`), "t");
+    assert.equal(await result(), "unknown");
+    assert.equal(update("fraud", fraud, "cleared", then), "t");
+    assert.equal(await result(), "unknown");
+    assert.equal(update("compliance", compliance, "cleared", then), "t");
+    assert.equal(await result(), "met");
+    exec(`DO $test$
+      DECLARE cutoff timestamptz := statement_timestamp(); delta interval; actual text;
+      BEGIN
+        FOREACH delta IN ARRAY ARRAY[interval '-1 microsecond', interval '0', interval '1 microsecond'] LOOP
+          UPDATE public.creator_pilot_reviews SET expires_at=cutoff+delta
+            WHERE creator_id='${person}' AND kind='fraud';
+          SELECT public.creator_pilot_checklist_facts('${person}')->>'pilotReviews' INTO actual;
+          IF actual IS DISTINCT FROM (CASE WHEN delta>interval '0' THEN 'cleared' ELSE 'unknown' END) THEN
+            RAISE EXCEPTION 'wrong decision at expiry: %', actual;
+          END IF;
+        END LOOP;
+      END $test$`);
+    const hold = randomUUID();
+    assert.equal(update("compliance", hold, "held", "now()", "NULL", lit(compliance)), "t");
+    assert.equal(await result(), "not_met");
+    assert.equal(update("compliance", randomUUID(), "cleared", "now()", "NULL", lit(compliance)), "f");
+    assert.equal(scalar(`SELECT withdraw_creator_pilot_invitation('${person}','${invite}')`), "t");
+    assert.equal(scalar(`SELECT count(*) FROM creator_pilot_reviews WHERE creator_id='${person}'`), "0");
+    assert.equal(await result(), "unknown");
+    assert.equal(update("fraud", randomUUID(), "cleared", "now()"), "f");
+  });
+
   test("account tombstoning and direct Auth deletion each erase creator invitations", () => {
     const tombstone = seedUser("p10retire"), authOnly = seedUser("p10auth");
     users.push(tombstone, authOnly);
@@ -397,13 +440,21 @@ describe("the creator-economy routes over a real database (census-discovery §52
     const count = (id: string) => scalar(`SELECT count(*) FROM public.creator_pilot_invitations WHERE creator_id='${id}'`);
     assert.equal(grant(tombstone), "t");
     assert.equal(grant(authOnly), "t");
+    const reviewCount = (id: string) => scalar(`SELECT count(*) FROM public.creator_pilot_reviews WHERE creator_id='${id}'`);
+    for (const id of [tombstone, authOnly]) {
+      assert.equal(scalar(`SELECT public.record_creator_pilot_review(creator_id,invitation_id,'fraud',gen_random_uuid(),'cleared',now())
+        FROM public.creator_pilot_invitations WHERE creator_id='${id}'`), "t");
+    }
     exec(`UPDATE public.profiles SET account_status='deleted' WHERE id='${tombstone}'`);
     assert.equal(count(tombstone), "0");
     assert.equal(count(authOnly), "1");
+    assert.equal(reviewCount(tombstone), "0");
+    assert.equal(reviewCount(authOnly), "1");
     assert.equal(grant(tombstone), "f");
     assert.equal(scalar(`SELECT count(*) FROM auth.users WHERE id='${tombstone}'`), "1");
     exec(`DELETE FROM auth.users WHERE id='${authOnly}'`);
     assert.equal(count(authOnly), "0");
+    assert.equal(reviewCount(authOnly), "0");
   });
 
   test("RT9. inconsistent or unreadable ledger pages never produce a partial account summary", async () => {

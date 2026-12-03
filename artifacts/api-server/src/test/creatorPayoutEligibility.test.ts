@@ -113,6 +113,32 @@ describe("DC-23 — the creator's invite-only checklist", () => {
       if (invitation !== "active") assert.ok(a.reason.includes(invitation));
     }
   });
+  it("requires current reviews for this invitation, gives existing holds precedence and discloses only the joint result", async () => {
+    for (const [invitation, pilotReviews, reviewHold, expected] of [
+      ["active", "cleared", false, "met"], ["active", "cleared", true, "not_met"],
+      ["active", "held", false, "not_met"], ["active", "unknown", false, "unknown"],
+      ["withdrawn", "cleared", false, "unknown"], ["expired", "cleared", false, "unknown"],
+    ] as const) {
+      install(flagsOn, {...mature, invitation, pilotReviews, reviewHold});
+      const result = await request("alice");
+      assert.equal(result.status, 200);
+      const a = result.body.payoutEligibility!;
+      assert.equal(byId(a).reviews, expected);
+      assert.deepEqual([byId(a).country, byId(a).tax, byId(a).payout], ["unknown", "unknown", "unknown"]);
+      assert.equal(a.payable, false);
+      if (expected === "not_met") {
+        assert.equal(a.reason, "Account review required.");
+        assert.ok(a.nextSteps.includes("Appeal this assessment if you believe the review hold is incorrect."));
+      } else if (expected === "unknown" && invitation === "active") {
+        assert.ok(a.nextSteps.includes("Wait for both creator pilot reviews to be confirmed."));
+      }
+      assert.doesNotMatch(JSON.stringify(a), /pilotReviews|decision_id|reviewHold/);
+    }
+    for (const pilotReviews of [null, true, "approved"]) {
+      install(flagsOn, {...mature, invitation: "active", pilotReviews});
+      assert.equal((await request("alice")).status, 503);
+    }
+  });
   it("refuses missing, malformed or unreadable facts without returning a verdict", async () => {
     for (const [facts, errors] of [[null, []], [{}, []], [{ ...mature, invitation: "approved_for_payment" }, []], [{ ...mature, invitation: null }, []], [mature, ["identity_verifications"]], [mature, ["feature_flags"]]] as const) {
       install(flagsOn, facts, [...errors]);

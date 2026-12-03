@@ -4317,6 +4317,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/migrations/4068_confirmed_tour_use.sql",
     "artifacts/api-server/src/test/rentBuddyMoneyAtomicity.test.ts",
     "artifacts/api-server/src/migrations/4069_audited_booking_payout.sql",
+    "artifacts/api-server/src/migrations/4070_creator_pilot_review_decisions.sql",
     "artifacts/api-server/src/routes/rentABuddySpec.ts",
     "travel-buddy-standalone/src/components/rentabuddy/BookingLifecyclePanel.tsx",
     "travel-buddy-standalone/src/components/rentabuddy/__tests__/BookingLifecyclePanel.component.test.tsx",
