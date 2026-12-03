@@ -805,8 +805,8 @@ function leadWithTripFit(rows: SearchResult[]): SearchResult[] {
  *   Discovery no longer states the visibility rule; it consumes
  *   `discoverable`. A read that fails AFTER the probe passed
  *   (TRIP_PROJECTION_UNAVAILABLE — a transient error, a revoked grant, a
- *   schema-cache lag) is `[]`, never a crash and never a leak; the capability
- *   decides the branch, so there is no silent fallback that would hide it.
+ *   schema-cache lag) withholds the results and reports a read failure. The
+ *   capability decides the branch, so the failed read cannot fall back to legacy.
  *   The owner's non-member privacy toggles then apply to a searcher; see
  *   lib/discoveryTripProjectionConsumer.ts for why that is accepted.
  *
@@ -836,8 +836,8 @@ async function searchTrips(
         limit: fetchLimit,
       });
       if (!r.ok) {
-        logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; trips search returns nothing");
-        return [];
+        // Match the direct reader's refusal without exposing any trip or retrying a less restrictive source.
+        throw new DiscoverySearchReadError("trips", r);
       }
       const { accepted, rejected } = acceptTripDiscoveryProjections(r.projections);
       if (rejected > 0) logger.warn({ rejected }, "trip discovery projections of an unreadable schema version dropped");
@@ -846,7 +846,7 @@ async function searchTrips(
       const pat = sqlPattern(q);
       let trQ: any = sc
         .from("trips")
-        .select("id, title, destination_city, destination_country, owner_id, cover_url, start_date, end_date, timezone, status, visibility, created_at")
+        .select("id, title, destination_city, destination_country, owner_id, cover_url, start_date, end_date, timezone, status, visibility, created_at", { count: "exact" })
         .or(`title.ilike.${pat},destination_city.ilike.${pat},destination_country.ilike.${pat}`)
         .eq("visibility", "public")
         .eq("show_in_discovery", true)
@@ -972,11 +972,11 @@ async function searchPlans(
     if (gate.source === "projection") {
       // Not filtered by discoverability in SQL: the by-id reader returns the
       // owner's own private trip too, and tripDiscoveryAdmits — Trips' rule,
-      // not restated here — decides per viewer. A failed read is `[]`.
+      // not restated here — decides per viewer. An unreadable parent withholds the plans and reports the outage.
       const r = await readTripDiscoveryProjections(sc, tripIds);
       if (!r.ok) {
-        logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; plans search returns nothing");
-        return [];
+        // An unreadable parent withholds every plan. A visible refusal distinguishes this from a healthy empty search.
+        throw new DiscoverySearchReadError("trips", r);
       }
       const { accepted, rejected } = acceptTripDiscoveryProjections(r.projections);
       if (rejected > 0) logger.warn({ rejected }, "trip discovery projections of an unreadable schema version dropped");

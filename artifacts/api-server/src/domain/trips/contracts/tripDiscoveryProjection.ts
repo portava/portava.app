@@ -228,12 +228,28 @@ export async function currentTripPage(query: any, offset: number, limit: number,
   const target = offset + limit;
   const size = Math.min(200, Math.max(1, target));
   const current: Record<string, any>[] = [];
-  for (let from = 0; current.length < target; from += size) {
+  const seen = new Set<string>();
+  let total: number | undefined;
+  let from = 0;
+  while (current.length < target) {
     const result = await query.range(from, from + size - 1);
     if (result.error) return { data: null, error: result.error };
-    if (!Array.isArray(result.data)) break;
-    current.push(...result.data.filter((row: any) => !tripHasEnded(row, now)));
-    if (result.data.length < size) break;
+    const { data, count } = result;
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 || (total !== undefined && total !== count)
+      || data.length > size || from + data.length > count || (data.length === 0 && from < count)) {
+      return { data: null, error: { message: "Incomplete trip search page" } };
+    }
+    total = count;
+    for (const row of data) {
+      if (!row || typeof row.id !== "string" || !row.id || seen.has(row.id)) {
+        return { data: null, error: { message: "Unstable trip search order" } };
+      }
+      seen.add(row.id);
+      if (!tripHasEnded(row, now)) current.push(row);
+    }
+    // PostgREST can cap a successful range. Advance by rows delivered, including expired trips.
+    from += data.length;
+    if (from === count) break;
   }
   return { data: current.slice(offset, target), error: null };
 }
@@ -249,7 +265,7 @@ export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySe
     const pat = tripDiscoveryIlikePattern(q.text);
     let query: any = sc
       .from("trips")
-      .select(TRIP_DISCOVERY_SOURCE_COLUMNS)
+      .select(TRIP_DISCOVERY_SOURCE_COLUMNS, { count: "exact" })
       .or(`title.ilike.${pat},destination_city.ilike.${pat},destination_country.ilike.${pat}`)
       .eq("visibility", "public")
       .eq("show_in_discovery", true)

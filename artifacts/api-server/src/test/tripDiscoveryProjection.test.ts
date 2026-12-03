@@ -59,7 +59,7 @@ function row(over: Record<string, any> = {}): Record<string, any> {
 
 // ── Fake client: records the query it was handed, answers what it is told ────
 interface Recorded { table: string; select?: string; calls: Array<[string, any[]]> }
-function fakeClient(answer: { data: any; error: any } | "throw", recorded: Recorded[] = []) {
+function fakeClient(answer: { data: any; error: any; count?: number } | "throw", recorded: Recorded[] = []) {
   return {
     recorded,
     from(table: string) {
@@ -162,7 +162,7 @@ describe("TripDiscoveryProjection — the discoverability rule, once", () => {
 
 describe("TripDiscoveryProjection — the readers issue the rule in SQL and fail closed", () => {
   it("searchTripDiscoveryProjections: the SQL predicate is the rule (public, show_in_discovery, status denylist of real labels), same ilike escaping as Discovery, ordered by start_date, paged", async () => {
-    const sc = fakeClient({ data: [row(), row({ id: T2, title: "Lisbon again", version: 0 })], error: null });
+    const sc = fakeClient({ data: [row(), row({ id: T2, title: "Lisbon again", version: 0 })], error: null, count: 2 });
     const r = await searchTripDiscoveryProjections(sc, { text: "lis%bon,(x)", startsAfter: "2026-09-01T00:00:00Z", startsBefore: "2026-12-01", offset: 0, limit: 10 }, new Date(AT));
     assert.equal(r.ok, true);
     if (!r.ok) return;
@@ -218,20 +218,39 @@ describe("TripDiscoveryProjection — the readers issue the rule in SQL and fail
     assert.equal(b2.ok, false);
   });
 
-  it("a non-array data payload is an empty projection set, and the search reader's rows are all discoverable by construction of the SQL", async () => {
+  it("a non-array page refuses the projection", async () => {
     const weird = fakeClient({ data: { not: "an array" }, error: null });
     const s = await searchTripDiscoveryProjections(weird, { text: "x", offset: 0, limit: 5 });
-    assert.equal(s.ok, true);
-    if (s.ok) assert.deepEqual(s.projections, []);
+    assert.equal(s.ok, false);
   });
 });
 
 
 it("paginates over open trips when the boundary page mixes destination dates", async () => {
   const {currentTripPage}=await import("../domain/trips/contracts/tripDiscoveryProjection.js");
-  const rows=["Asia/Tokyo","America/Los_Angeles","Asia/Tokyo","America/Los_Angeles"].map((timezone,id)=>({id,status:"active",end_date:"2026-11-01",timezone}));
-  const query = {or(){return this;},order(){return this;},async range(from:number,to:number){return {data:rows.slice(from,to+1),error:null};}};
+  const rows=["Asia/Tokyo","America/Los_Angeles","Asia/Tokyo","America/Los_Angeles"].map((timezone,id)=>({id:String(id),status:"active",end_date:"2026-11-01",timezone}));
+  const query = {or(){return this;},order(){return this;},async range(from:number,to:number){return {data:rows.slice(from,to+1),count:rows.length,error:null};}};
   const at = new Date("2026-11-02T03:00:00Z");
-  assert.deepEqual((await currentTripPage(query,0,1,at)).data?.map(row=>row.id),[1]);
-  assert.deepEqual((await currentTripPage(query,1,1,at)).data?.map(row=>row.id),[3]);
+  assert.deepEqual((await currentTripPage(query,0,1,at)).data?.map(row=>row.id),["1"]);
+  assert.deepEqual((await currentTripPage(query,1,1,at)).data?.map(row=>row.id),["3"]);
+});
+
+it("reads beyond a server-capped range and discards a partial result if the next page is unreadable", async () => {
+  const { currentTripPage } = await import("../domain/trips/contracts/tripDiscoveryProjection.js");
+  const rows = [T1, T2, T3].map(id => row({ id }));
+  let failSecondPage = false;
+  const offsets: number[] = [];
+  const query = {
+    or() { return this; }, order() { return this; },
+    async range(from: number) {
+      offsets.push(from);
+      if (failSecondPage && from === 1) return { data: null, count: null, error: { message: "read failed" } };
+      return { data: rows.slice(from, from + 1), count: rows.length, error: null };
+    },
+  };
+  const page = await currentTripPage(query, 1, 2, new Date(AT));
+  assert.deepEqual(page.data?.map(r => r.id), [T2, T3]);
+  assert.deepEqual(offsets, [0, 1, 2]);
+  failSecondPage = true;
+  assert.deepEqual(await currentTripPage(query, 0, 3, new Date(AT)), { data: null, error: { message: "read failed" } });
 });
