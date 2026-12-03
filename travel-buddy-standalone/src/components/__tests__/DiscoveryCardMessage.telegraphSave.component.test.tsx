@@ -15,6 +15,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { DiscoveryCardMessage } from '../DiscoveryCardMessage.tsx';
+import { useShareRevocation } from '../../features/telegraph/sharing/useShareRevocation.ts';
 import { toggleSave } from '../../services/discoveryBookmarks.ts';
 import { saveDiscoveryCardViaTelegraph } from '../../services/discoveryCardSave.ts';
 
@@ -33,13 +34,14 @@ jest.mock('../../services/discoveryCardSave.ts', () => ({
 // NOTE: intentionally exhaustive — revocation re-resolves through the share API
 // (Supabase/apiToken); a card with no threadId is never revocable anyway.
 jest.mock('../../features/telegraph/sharing/useShareRevocation.ts', () => ({
-  useShareRevocation: () => ({ state: 'unknown' }),
+  useShareRevocation: jest.fn(() => ({ state: 'unknown' })),
   revokedLabel: () => 'unavailable',
 }));
 
 // NOTE: intentionally exhaustive — shareApi imports the authed fetch chain.
 jest.mock('../../features/telegraph/sharing/shareApi.ts', () => ({
   legacySourceTypeToObjectType: () => null,
+  normalizeLegacySourceId: (value: string) => value?.replace(/^db\//, ''),
 }));
 
 // NOTE: intentionally exhaustive — the picker opens a trips modal with its own
@@ -56,6 +58,7 @@ const tg = saveDiscoveryCardViaTelegraph as jest.Mock;
 const toggle = toggleSave as jest.Mock;
 
 beforeEach(() => {
+  (useShareRevocation as jest.Mock).mockReturnValue({ state: 'unknown' });
   tg.mockReset();
   toggle.mockClear();
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -79,6 +82,19 @@ describe('C — the card Save', () => {
     await fireEvent.press(screen.getByTestId('discovery-card-save'));
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Saved', '"Rooftop" was added to your saved places.'));
     expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it('saves the displayed title and location for the resolved place on either path', async () => {
+    const current = { objectType: 'PLACE', objectId: 'current', title: 'Current garden', subtitle: 'Current city', imageUrl: null };
+    (useShareRevocation as jest.Mock).mockReturnValue({
+      state: 'available', resolved: { available: true, projection: current, actions: [] },
+    });
+    tg.mockResolvedValue({ kind: 'fallback' });
+    await render(<DiscoveryCardMessage body={BODY} mine={false} />);
+    await fireEvent.press(screen.getByTestId('discovery-card-save'));
+    await waitFor(() => expect(toggle).toHaveBeenCalledTimes(1));
+    expect(tg).toHaveBeenCalledWith(expect.objectContaining({sourceId: 'current', title: current.title, city: current.subtitle}));
+    expect(toggle).toHaveBeenCalledWith(expect.objectContaining({id: 'current', name: current.title, address: current.subtitle}));
   });
 
   it('C3 refused or failed: no second path around the server, and its reason is shown', async () => {

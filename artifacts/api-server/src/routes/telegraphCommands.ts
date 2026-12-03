@@ -16,7 +16,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { isFlagEnabled } from "../lib/featureFlags.js";
+import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { readFlagState } from "../lib/featureFlags.js";
 
 const cmdLogger = rootLogger.child({ route: "telegraphCommands" });
 import { resolveContext } from "../lib/privacyResolver.js";
@@ -25,6 +25,7 @@ import { getNearbyVenues, formatDistance, type NearbyVenue } from "../lib/venues
 import {
   compensateFor,
   registrationFor,
+  TELEGRAPH_DISCOVERY_ACTIONS_FLAG,
   type ActionContext,
 } from "../services/telegraph/actionRegistry.js";
 
@@ -452,7 +453,7 @@ router.post("/telegraph/commands/:commandId/confirm-action", async (req, res) =>
   // AUTHORIZE — re-derived now, never taken from the card (§30A.11).
   const authorization = await registration.authorize(ctx);
   if (!authorization.authorized) {
-    sendError(res, "not_member", authorization.reason);
+    sendError(res, authorization.errorCode ?? "not_member", authorization.reason);
     return;
   }
 
@@ -462,7 +463,7 @@ router.post("/telegraph/commands/:commandId/confirm-action", async (req, res) =>
 
   // EXECUTE — the one write Telegraph is entitled to. The canonical write
   // belongs to `registration.canonicalOwner` and is not performed here.
-  const execution = await registration.execute(ctx); if (execution.failed) { cmdLogger.warn({ commandId, actionId, failed: execution.failed }, "owning domain's canonical write failed; nothing confirmed"); sendError(res, "degraded_unavailable", "That could not be done right now, and nothing was changed. Please try again."); return; } // census-discovery §81
+  const execution = await registration.execute(ctx); if (execution.failed) { cmdLogger.warn({ commandId, actionId, failed: execution.failed }, "owning domain's canonical write failed; nothing confirmed"); sendError(res, "degraded_unavailable", "That action could not be confirmed. Please check the result before retrying."); return; } // census-discovery §81
   if (execution.degraded) {
     cmdLogger.warn({ commandId, degraded: execution.degraded }, "orchestration record did not land");
   }
@@ -480,13 +481,20 @@ router.post("/telegraph/commands/:commandId/confirm-action", async (req, res) =>
     const compensation = await compensateFor(registration, ctx, execution);
     cmdLogger.warn(
       { commandId, actionId, undone: compensation.undone },
-      "post-write recheck failed; orchestration record compensated",
+      "post-write recheck failed; attempted to undo the action",
     );
-    res.status(409).json({
-      error: "conflict",
-      message:
-        "Your authorization for this action changed while it was being confirmed, so nothing was kept. " +
-        recheck.reason,
+    if (!compensation.undone) {
+      res.status(503).json({
+        error: "degraded_unavailable", retryable: true, confirmed: false, compensated: false,
+        commandId, actionId, message: "The action could not be confirmed and its undo could not be verified. Check the result before retrying.",
+      });
+      return;
+    }
+    const unavailable = recheck.errorCode === "degraded_unavailable";
+    res.status(unavailable ? 503 : 409).json({
+      error: unavailable ? "degraded_unavailable" : "conflict",
+      ...(unavailable && { retryable: true }),
+      message: recheck.reason,
       commandId,
       actionId,
       confirmed: false,
@@ -496,6 +504,9 @@ router.post("/telegraph/commands/:commandId/confirm-action", async (req, res) =>
     return;
   }
 
+  void execution.afterConfirmation?.().catch((err) => {
+    cmdLogger.warn({ err, commandId, actionId }, "Could not record the confirmed action's secondary effect");
+  });
   res.json({
     ok: true,
     commandId,
@@ -604,7 +615,12 @@ router.post("/telegraph/commands/discovery-card", async (req, res) => {
   if (!auth) return;
   const { client, user } = auth;
 
-  if (!(await isFlagEnabled(client, "telegraph_discovery_actions_enabled"))) {
+  const setting = await readFlagState(client, TELEGRAPH_DISCOVERY_ACTIONS_FLAG);
+  if (setting === "unknown") {
+    sendError(res, "degraded_unavailable", "We could not check whether saving from a conversation is available. Please try again.");
+    return;
+  }
+  if (setting === "off") {
     sendError(res, "feature_disabled", "Saving places from a conversation is not enabled.");
     return;
   }
@@ -633,7 +649,7 @@ router.post("/telegraph/commands/discovery-card", async (req, res) => {
     client, userId: user.id, tripId: null, commandId, actionId: action.id,
     label: action.label, params: action.params, category: params.category ?? "discovery",
   });
-  if (!authorization.authorized) { sendError(res, "not_member", authorization.reason); return; }
+  if (!authorization.authorized) { sendError(res, authorization.errorCode ?? "not_member", authorization.reason); return; }
 
   const response: TelegraphCommandResponse = {
     commandId,

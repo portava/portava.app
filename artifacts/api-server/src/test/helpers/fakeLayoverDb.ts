@@ -96,6 +96,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
     let op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
     let payload: any = null;
     let onConflict: string[] | null = null;
+    let ignoreDuplicates = false;
 
     let selected = false;
     let embedAirport = false;
@@ -115,7 +116,8 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
         return builder;
       },
       insert(rows: Row | Row[]) { op = "insert"; payload = rows; return builder; },
-      upsert(rows: Row | Row[], o?: { onConflict?: string }) {
+      upsert(rows: Row | Row[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) {
+        ignoreDuplicates = o?.ignoreDuplicates === true;
         op = "upsert"; payload = rows;
         onConflict = o?.onConflict ? o.onConflict.split(",").map((s) => s.trim()) : ["id"];
         return builder;
@@ -188,6 +190,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
           for (const r of Array.isArray(payload) ? payload : [payload]) {
             const keyCols = onConflict!;
             const hit = store.find((s) => keyCols.every((k) => r[k] != null && s[k] === r[k]));
+            if (hit && ignoreDuplicates) continue;
             if (hit) { Object.assign(hit, r); out.push(hit); }
             else { const row = { id: newId(), created_at: new Date().toISOString(), ...r }; store.push(row); out.push(row); }
           }

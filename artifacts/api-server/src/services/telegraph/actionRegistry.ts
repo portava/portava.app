@@ -51,7 +51,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { discoveryCanonicalKey, governDiscoveryPlaces, readDiscoveryPlaceFacts } from "../../lib/discoveryPlaceGovernance.js";
 import { inactiveSubmitterIds, withMutedAuthors } from "../../lib/discoveryCacheEligibility.js";
-import { isAcceptedTripMember } from "../../lib/http.js"; import { isFlagEnabled } from "../../lib/featureFlags.js"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { saveDiscoveryPlace, unsaveDiscoveryPlace, DISCOVERY_OSM_PLACE_ID } from "../discovery/DiscoveryWishlistSave.js"; // census-discovery §81
+import { isAcceptedTripMember } from "../../lib/http.js"; import { readFlagState } from "../../lib/featureFlags.js"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { saveDiscoveryPlace, unsaveDiscoveryPlace, discoveryOsmPlaceId, type CreatedDiscoveryBookmark } from "../discovery/DiscoveryWishlistSave.js"; // census-discovery §81
 
 /** §30A.10's four hooks, verbatim and in the spec's order. */
 export const ACTION_HOOKS = ["authorize", "preview", "execute", "compensate"] as const;
@@ -75,6 +75,7 @@ export interface ActionContext {
 
 export interface ActionAuthorization {
   authorized: boolean;
+  errorCode?: "degraded_unavailable";
   /** Always present. A refusal a caller cannot read is a refusal nobody fixes. */
   reason: string;
 }
@@ -82,6 +83,8 @@ export interface ActionAuthorization {
 export interface ActionExecution {
   /** True when the orchestration record landed. */
   recorded: boolean;
+  createdBookmark?: CreatedDiscoveryBookmark;
+  afterConfirmation?: () => Promise<void>;
   /** The id that record is keyed by, so `compensate` can find exactly it. */
   recordId: string;
   /** Set when the record did NOT land, naming why. Never silent. */
@@ -347,13 +350,17 @@ export const DISCOVERY_SAVE_LIST = "global";
 
 /** Proposals, confirmations and post-write rechecks all use current Discovery visibility. */
 async function authorizeDiscoverySave(ctx: ActionContext): Promise<ActionAuthorization> {
-  if (!(await isFlagEnabled(ctx.client, TELEGRAPH_DISCOVERY_ACTIONS_FLAG))) {
+  const setting = await readFlagState(ctx.client, TELEGRAPH_DISCOVERY_ACTIONS_FLAG);
+  if (setting === "unknown") {
+    return { authorized: false, errorCode: "degraded_unavailable", reason: "We could not check whether saving from a conversation is available. Please try again." };
+  }
+  if (setting === "off") {
     return { authorized: false, reason: "Saving places from a conversation is not enabled." };
   }
   const unavailable = { authorized: false, reason: "This place is no longer available to save." };
-  const unreadable = { authorized: false, reason: "We could not check this place right now. Please try again shortly." };
+  const unreadable: ActionAuthorization = { authorized: false, errorCode: "degraded_unavailable", reason: "We could not check this place right now. Please try again shortly." };
   const placeId = ctx.params.placeId ?? "";
-  if (DISCOVERY_OSM_PLACE_ID.test(placeId.replace(/^osm\//, ""))) {
+  if (discoveryOsmPlaceId(placeId)) {
     const result = await governDiscoveryPlaces(ctx.client, [placeId], id => id);
     if (!result.readable) return unreadable;
     if (!result.rows.length) return unavailable;
@@ -391,20 +398,25 @@ function discoverySavePayload(ctx: ActionContext): Record<string, unknown> {
 
 async function executeDiscoverySave(ctx: ActionContext): Promise<ActionExecution> {
   const placeId = ctx.params.placeId ?? "";
-  const { trackOsmPlaceSave } = await import("../../routes/wishlist.js");
+  const osmId = discoveryOsmPlaceId(placeId);
   const saved = await saveDiscoveryPlace(
     ctx.client, ctx.userId,
     { placeId, placeData: discoverySavePayload(ctx), listId: DISCOVERY_SAVE_LIST },
-    { detectCreated: true, trackOsm: trackOsmPlaceSave },
+    { preserveExisting: true },
   );
   if (!saved.ok) {
     return { recorded: false, recordId: `wishlist:${DISCOVERY_SAVE_LIST}:${placeId}`, degraded: null, failed: saved.message };
   }
-  // The id says whether THIS action created the save, so compensate removes
-  // exactly its own write and never a save the person already had.
+  // Keep the inserted row and timestamp for rollback. Another save can replace
+  // it after the post-write check starts.
   return {
     recorded: true,
-    recordId: `wishlist:${DISCOVERY_SAVE_LIST}:${placeId}:${saved.created ? "created" : "existing"}`,
+    recordId: `wishlist:${DISCOVERY_SAVE_LIST}:${placeId}:${saved.createdBookmark ? "created" : "existing"}`,
+    createdBookmark: saved.createdBookmark,
+    afterConfirmation: osmId ? async () => {
+      const { trackOsmPlaceSave } = await import("../../routes/wishlist.js");
+      await trackOsmPlaceSave(ctx.userId, osmId, discoverySavePayload(ctx));
+    } : undefined,
     degraded: null,
     failed: null,
   };
@@ -413,10 +425,10 @@ async function executeDiscoverySave(ctx: ActionContext): Promise<ActionExecution
 async function runUndoDiscoverySave(ctx: ActionContext, execution: ActionExecution): Promise<ActionCompensation> {
   {
     if (!execution.recorded) return { undone: true, what: "nothing was saved, so nothing was undone" };
-    if (!execution.recordId.endsWith(":created")) {
+    if (!execution.createdBookmark) {
       return { undone: true, what: "the place was already saved before this action, so the save was kept" };
     }
-    const r = await unsaveDiscoveryPlace(ctx.client, ctx.userId, ctx.params.placeId ?? "", DISCOVERY_SAVE_LIST);
+    const r = await unsaveDiscoveryPlace(ctx.client, ctx.userId, ctx.params.placeId ?? "", DISCOVERY_SAVE_LIST, execution.createdBookmark);
     if (!r.ok) return { undone: false, what: `could not remove the save this action made: ${r.message}` };
     return { undone: true, what: "removed the save this action made" };
   }
