@@ -446,3 +446,32 @@ describe("4032 Trail audit access and replay receipts", { skip: !HAVE_DB }, () =
     assert.equal((await call("GET",url(subject),staff)).status,403);
   });
 });
+
+describe("Trail rank events for large member lists", { skip: !HAVE_DB }, () => {
+  test("service-only reads keep the most recent 5,000 qualifying events across all supplied IDs", () => {
+    const actor = user("rank-window"), a = randomUUID(), b = randomUUID(), pulse = randomUUID();
+    const signature = "public.trail_rank_event_window(text[],timestamptz,text)";
+    const checked = exec(`
+      BEGIN;
+      SELECT has_function_privilege('service_role','${signature}','execute')
+        AND NOT has_function_privilege('authenticated','${signature}','execute')
+        AND NOT has_function_privilege('anon','${signature}','execute');
+      INSERT INTO public.rank_events(user_id,item_id,surface,outcome,served_at)
+        SELECT '${actor}', CASE WHEN g % 2 = 0 THEN '${a}' ELSE '${b}' END,
+          'discovery','save',now() - interval '1 hour' FROM generate_series(1,5002) g;
+      INSERT INTO public.rank_events(id,user_id,item_id,surface,outcome,served_at) VALUES
+        ('${pulse}','${actor}','${b}','pulse','save',now()),
+        (gen_random_uuid(),'${actor}','${a}','discovery','analytics',now()),
+        (gen_random_uuid(),'${actor}','${b}','discovery','save',now() - interval '31 days');
+      SET LOCAL ROLE service_role;
+      SELECT count(*) = 5000 AND bool_and(outcome = 'save') AND max(served_at) = now() - interval '1 hour'
+        AND min(id::text) = (SELECT id::text FROM public.rank_events WHERE item_id IN ('${a}','${b}')
+          AND served_at = now() - interval '1 hour' ORDER BY id DESC OFFSET 4999 LIMIT 1)
+        FROM public.trail_rank_event_window(ARRAY['${a}','${b}'],now() - interval '30 days','discovery');
+      SELECT count(*) = 5000 AND count(*) FILTER (WHERE id = '${pulse}') = 1
+        FROM public.trail_rank_event_window(ARRAY['${a}','${b}'],now() - interval '30 days',NULL);
+      ROLLBACK;
+    `);
+    assert.deepEqual(checked, ["t", "t", "t"]);
+  });
+});

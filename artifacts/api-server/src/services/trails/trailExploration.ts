@@ -212,13 +212,19 @@ export async function readTrailOwnExposures(sc: any, trailId: string, nowMs: num
 export async function readStateChangedAt(sc: any, rowIds: readonly string[]): Promise<Map<string, number | null> | null> {
   if (rowIds.length === 0) return new Map();
   try {
-    const { data, error } = await sc.from("content_trails").select("id, content_state_changed_at").in("id", [...rowIds]);
-    if (error || !Array.isArray(data)) return null;
+    const ids = [...new Set(rowIds)];
     const out = new Map<string, number | null>();
-    for (const r of data as any[]) {
-      const at = typeof r.content_state_changed_at === "string" ? Date.parse(r.content_state_changed_at) : NaN;
-      if (r.content_state_changed_at === null) out.set(String(r.id), null);
-      else if (Number.isFinite(at)) out.set(String(r.id), at);
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      const batch = ids.slice(offset, offset + 100);
+      const { data, error } = await readBoundedTrailRows((from, to) => sc.from("content_trails")
+        .select("id, content_state_changed_at", { count: "exact" }).in("id", batch)
+        .order("id", { ascending: true }).range(from, to), { limit: batch.length });
+      if (error || !data) return null;
+      for (const r of data) {
+        const at = typeof r.content_state_changed_at === "string" ? Date.parse(r.content_state_changed_at) : NaN;
+        if (r.content_state_changed_at === null) out.set(r.id, null);
+        else if (Number.isFinite(at)) out.set(r.id, at);
+      }
     }
     return out;
   } catch {

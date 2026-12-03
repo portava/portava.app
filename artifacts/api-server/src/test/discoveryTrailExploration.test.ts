@@ -759,6 +759,32 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
     });
   });
 
+  describe("Trail member and ranking windows at a smaller gateway limit", () => {
+    it("reads only the application window and rejects repeated rows, including on its last page", async () => {
+      const rows = Array.from({ length: 7 }, (_, n) => ({ id: String(n) }));
+      const ranges: number[][] = [];
+      const read = (repeat: boolean) => readBoundedTrailRows(async (from, to) => {
+        ranges.push([from, to]);
+        const data = rows.slice(from, Math.min(from + 2, to + 1));
+        if (repeat && from === 4) data[0] = rows[0]!;
+        return { data, error: null, count: rows.length };
+      }, { limit: 5 });
+      assert.deepEqual((await read(false)).data, rows.slice(0, 5));
+      assert.deepEqual(ranges, [[0, 4], [2, 4], [4, 4]]);
+      assert.equal((await read(true)).error?.code, "TRAIL_READ_INCOMPLETE");
+    });
+
+    it("reads every rediscovery date before deciding which members graduated", async () => {
+      const members = Array.from({ length: 6 }, (_, i) => place(i + 1, {
+        content_state: "rediscovered", created_at: rel(20 * D), content_state_changed_at: rel(10 * D),
+      }));
+      const db = makeRulesDb({ content_trails: members });
+      cappedReads(db, { cap: 2 });
+      const stamps = await readStateChangedAt(db, members.map(row => row.id));
+      assert.deepEqual(members.map(row => stamps?.get(row.id)), members.map(row => Date.parse(row.content_state_changed_at)));
+    });
+  });
+
   describe("Trail complete-read budgets and consistency", () => {
     it("a count that disappears on a later page cannot certify completion", async () => {
       const result = await readBoundedTrailRows(async (from) => ({ data: [{ id: from }], error: null, count: from === 0 ? 2 : null }));

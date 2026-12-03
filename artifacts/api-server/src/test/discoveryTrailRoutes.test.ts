@@ -663,8 +663,8 @@ describe("DC-02 — §4's label cap refuses at the API boundary", () => {
 describe("DC-21 — trending by Trail, and `11` §4's 'never return internal raw scores'", () => {
   it("serves an order and a boolean, never a momentum number", async () => {
     const seed = SEED();
-    seed.rank_events = Array.from({ length: 6 }, () => ({
-      item_id: PLACE_A, outcome: "save", served_at: iso(3_600_000), outcome_at: iso(3_600_000),
+    seed.rank_events = Array.from({ length: 6 }, (_, index) => ({
+      id: `trend-event-${index}`, item_id: PLACE_A, outcome: "save", served_at: iso(3_600_000), outcome_at: iso(3_600_000),
     }));
     withDb(seed);
     const r = await call("GET", `/v1/discovery/trails/${T_DARK}/trending`, USER);

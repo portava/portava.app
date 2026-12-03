@@ -264,10 +264,10 @@ async function readTrail(
 }
 
 async function readMembers(sc: any, trailId: string): Promise<{ refusal: TrailRefusal; members: MemberRow[] }> {
-  const { data, error } = await sc.from("content_trails").select(MEMBER_COLUMNS)
+  const { data, error } = await readBoundedTrailRows((from, to) => sc.from("content_trails").select(MEMBER_COLUMNS, { count: "exact" })
     .eq("trail_id", trailId)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }) // §86.14: a total order, so the member window has an exact edge a cursor can continue from
-    .limit(TRAIL_MEMBER_WINDOW);
+    .order("created_at", { ascending: false }).order("id", { ascending: false })
+    .range(from, to), { limit: TRAIL_MEMBER_WINDOW });
   if (error) return { refusal: refusalFor(error, "readMembers"), members: [] };
   return { refusal: null, members: (data ?? []) as MemberRow[] };
 }
@@ -643,32 +643,25 @@ async function readMemberEvents(
     typeof m?.source_id === "string" && m.source_id.length > 0 ? servedIdsForMember(m.source_type, m.source_id) : []))];
   if (ids.length === 0) return { rows: [], truncated: false };
   const since = new Date(nowMs - MOMENTUM_BASELINE_WINDOW_MS).toISOString();
-  const rows: MomentumRow[] = [];
-  let fetched = 0;
-  try {
-    for (let offset = 0; offset < MAX_TRAIL_EVENT_ROWS; offset += MOMENTUM_PAGE_SIZE) {
-      let q = sc.from("rank_events").select("item_id, outcome, served_at, outcome_at");
-      if (surface) q = q.eq("surface", surface);
-      const { data, error } = await q
-        .neq("outcome", "analytics")
-        .in("item_id", ids)
-        .gte("served_at", since)
-        .order("served_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(offset, Math.min(offset + MOMENTUM_PAGE_SIZE, MAX_TRAIL_EVENT_ROWS) - 1);
-      if (error || !Array.isArray(data)) return undefined;
-      fetched += data.length;
-      for (const r of data as any[]) {
-        if (typeof r?.item_id !== "string" || r.item_id.length === 0) continue;
-        rows.push({ item_id: memberIdForServedId(r.item_id), outcome: r.outcome, served_at: r.served_at, outcome_at: r.outcome_at ?? null });
-      }
-      if (data.length < MOMENTUM_PAGE_SIZE) return { rows, truncated: false };
-      if (fetched >= MAX_TRAIL_EVENT_ROWS) break;
+  const { data, error } = await readBoundedTrailRows((from, to) => {
+    // A full Trail can have 1,000 served IDs. Send large filters in the RPC body.
+    let query;
+    if (ids.length > 100) {
+      query = sc.rpc("trail_rank_event_window", { p_item_ids: ids, p_since: since, p_surface: surface }, { count: "exact" });
+    } else {
+      query = sc.from("rank_events").select("id, item_id, outcome, served_at, outcome_at", { count: "exact" })
+        .neq("outcome", "analytics").in("item_id", ids).gte("served_at", since);
+      if (surface) query = query.eq("surface", surface);
     }
-    return { rows, truncated: true };
-  } catch {
-    return undefined;
+    return query.order("served_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+  }, { limit: MAX_TRAIL_EVENT_ROWS, pageSize: MOMENTUM_PAGE_SIZE });
+  if (error || !data) return undefined;
+  const rows: MomentumRow[] = [];
+  for (const r of data) {
+    if (typeof r.item_id !== "string" || !r.item_id.length) continue;
+    rows.push({ item_id: memberIdForServedId(r.item_id), outcome: r.outcome, served_at: r.served_at, outcome_at: r.outcome_at ?? null });
   }
+  return { rows, truncated: data.length === MAX_TRAIL_EVENT_ROWS };
 }
 
 export interface TrailExposureCount { impressions: number; positives: number }
@@ -2188,13 +2181,14 @@ async function olderMembersPage(
 ): Promise<{ refusal: TrailRefusal; list: HeldList | null; next: string | null }> {
   const t = await readTrail(sc, trailId, { ownerPreviewFor: viewerId });
   if (t.refusal || !t.trail) return { refusal: t.refusal ?? "unknown_trail", list: null, next: null };
-  const tie = await sc.from("content_trails").select(MEMBER_COLUMNS)
+  const tie = await readBoundedTrailRows((from, to) => sc.from("content_trails").select(MEMBER_COLUMNS, { count: "exact" })
     .eq("trail_id", trailId).eq("created_at", cursor.c).lt("id", cursor.i)
-    .order("id", { ascending: false }).limit(TRAIL_MORE_PAGE_SIZE);
+    .order("id", { ascending: false }).range(from, to), { limit: TRAIL_MORE_PAGE_SIZE });
   if (tie.error) return { refusal: refusalFor(tie.error, "olderMembersPage.tie"), list: null, next: null };
-  const older = await sc.from("content_trails").select(MEMBER_COLUMNS)
+  const remaining = TRAIL_MORE_PAGE_SIZE - (tie.data?.length ?? 0);
+  const older = remaining ? await readBoundedTrailRows((from, to) => sc.from("content_trails").select(MEMBER_COLUMNS, { count: "exact" })
     .eq("trail_id", trailId).lt("created_at", cursor.c)
-    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(TRAIL_MORE_PAGE_SIZE);
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to), { limit: remaining }) : { data: [], error: null };
   if (older.error) return { refusal: refusalFor(older.error, "olderMembersPage.older"), list: null, next: null };
   const rows = [...((tie.data ?? []) as MemberRow[]), ...((older.data ?? []) as MemberRow[])].slice(0, TRAIL_MORE_PAGE_SIZE);
   const edge = rows.length >= TRAIL_MORE_PAGE_SIZE ? rows[rows.length - 1] : undefined;
