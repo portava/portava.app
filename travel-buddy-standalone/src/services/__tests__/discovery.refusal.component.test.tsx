@@ -589,3 +589,41 @@ describe('cached place visibility after a moderation outage', () => {
     expect(cached()?.places).toHaveLength(1);
   });
 });
+
+describe('background Discovery category counts', () => {
+  it('leaves room for a foreground list and cancels old filter requests before queuing the rest', async () => {
+    const controller = new AbortController();
+    const started: string[] = [];
+    const requests: AbortSignal[] = [];
+    let reachedBatch!: () => void;
+    const batchStarted = new Promise<void>(resolve => { reachedBatch = resolve; });
+    global.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.searchParams.get('countOnly') !== '1') {
+        return { ok: true, json: async () => ({ places: [], total: 0 }) } as Response;
+      }
+      started.push(url.searchParams.get('category')!);
+      const signal = init?.signal;
+      if (!signal) throw new Error('missing cancellation signal');
+      requests.push(signal);
+      if (started.length === 3) reachedBatch();
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+      });
+    };
+    const pending = getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, controller.signal);
+    try {
+      await batchStarted;
+      expect(started).toHaveLength(3);
+      const foreground = await getDiscoveryPlaces('Miami', 'food', { radiusKm: 10, openNow: false, minRating: null });
+      expect(foreground.ok).toBe(true);
+    } finally {
+      controller.abort();
+    }
+    expect(await pending).toEqual({});
+    expect(requests.every(signal => signal.aborted)).toBe(true);
+    expect(started).toHaveLength(3);
+    expect(await getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, controller.signal)).toEqual({});
+    expect(started).toHaveLength(3);
+  });
+});

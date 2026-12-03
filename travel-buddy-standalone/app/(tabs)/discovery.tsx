@@ -595,15 +595,15 @@ function DiscoveryHubScreen() {
     setCategoryCounts({});
     if (!countsSettled || !debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
-    let cancelled = false;
+    const controller = new AbortController();
     const filters = effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters;
     getDiscoveryCategoryCounts(debouncedDestination, filters, contextMode, ageFilter, debouncedAgeRange.min,
-      debouncedAgeRange.max, debouncedDestLat, debouncedDestLng).then((counts) => {
-      if (!cancelled) { setCategoryCounts(counts); setCountsLoading(false); }
+      debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, controller.signal).then((counts) => {
+      if (!controller.signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); }
     }).catch(() => {
-      if (!cancelled) setCountsLoading(false);
+      if (!controller.signal.aborted) setCountsLoading(false);
     });
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [countsSettled, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, effectiveIntentMode,
     contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max]);
 

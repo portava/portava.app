@@ -766,6 +766,7 @@ export async function getDiscoveryPlaces(
    */
   requestPurpose: boolean | 'category_count' = false,
   cursor?: string,
+  signal?: AbortSignal,
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
@@ -793,12 +794,13 @@ export async function getDiscoveryPlaces(
   const visibilityAtRequest = placeVisibilityRevision;
   const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
   try {
-    const res = await fetch(`${base}/api/discovery?${params}`, lease.init);
+    const res = await fetch(`${base}/api/discovery?${params}`, signal ? { ...lease.init, signal } : lease.init);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
     if (!isLeaseViewerCurrent(lease)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    if (signal?.aborted) return { ok: false, error: 'Category count cancelled' };
     if (placeModerationWithheldList(data)) {
       // Older servers labeled a wholly withheld list partial when OSM answered.
       if (isCurrentDiscoveryScope(lease.scope) && visibilityAtRequest === placeVisibilityRevision) {
@@ -863,12 +865,21 @@ export async function getDiscoveryCategoryCounts(
   customMaxAge?: number | null,
   lat?: number | null,
   lng?: number | null,
+  signal?: AbortSignal,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
-  const results = await Promise.allSettled(
-    COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, null, null, 'category_count'),
-    ),
-  );
+  const results: PromiseSettledResult<Awaited<ReturnType<typeof getDiscoveryPlaces>>>[] = [];
+  // Leave connections available for the list, authentication and other foreground reads.
+  const batchSize = 3;
+  for (let start = 0; start < COUNTABLE_CATEGORIES.length; start += batchSize) {
+    if (signal?.aborted) return {};
+    const categories = COUNTABLE_CATEGORIES.slice(start, start + batchSize);
+    const batch = await Promise.allSettled(categories.map(cat =>
+      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge,
+        lat, lng, null, null, 'category_count', undefined, signal),
+    ));
+    results.push(...batch);
+  }
+  if (signal?.aborted) return {};
   const counts: Partial<Record<DiscoveryCategory, number>> = {};
   results.forEach((result, i) => {
     if (result.status !== 'fulfilled' || !result.value.ok) return;
