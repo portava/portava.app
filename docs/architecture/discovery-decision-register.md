@@ -393,7 +393,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
   - `artifacts/api-server/src/compass/CompassFeedBuilder.ts:938#export async function compassEligibleForDiscovery(`
   - `artifacts/api-server/src/routes/discovery.ts:2096#const forYouM = await forYouCandidatesForServe(`
   - `artifacts/api-server/src/routes/discovery.ts:2267#if (callerUserId) { const places = forYouM.places;`
-  - `artifacts/api-server/src/routes/discovery.ts:1821#const forYouA = await forYouCandidatesForServe(`
+  - `artifacts/api-server/src/routes/discovery.ts:1826#const forYouA = await forYouCandidatesForServe(`
   - migration 3455
   - Tests: `artifacts/api-server/src/test/discoveryOnePipeline.test.ts` P1–P4 and Z0.
 

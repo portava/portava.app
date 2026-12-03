@@ -361,7 +361,7 @@ describe("where the rule is wired (source guards)", () => {
     const call = route.slice(at, route.indexOf("});", at));
     assert.match(call, /eligibleDbIds:\s*eligibleDbIdSet\(dbPlaces\)/,
       "the route no longer hands cacheBEntryUsable the current eligible set — row revocation is silently off");
-    assert.match(route, /const cFiltered = applyFilters\(cCacheHit\.places && withCurrentRows\(cCacheHit\.places, dbPlaces\)\)/,
+    assert.match(route, /const popularity = await readOsmPopularity\(getServiceClient\(\), withCurrentRows\(cCacheHit\.places, dbPlaces\)\);[^}]*const cFiltered = applyFilters\(popularity\.places\)/,
       "the cache-B hit no longer replays the CURRENT row content");
     assert.match(route, /const cBlockKey = authorizedContextKey\(viewerBlockedIds, dbFailedSources\)/,
       "the cache-B key no longer records unread sources — a page ranked during an outage would be replayed after it");

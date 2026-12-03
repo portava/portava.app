@@ -64,6 +64,7 @@ import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import discoveryRouter, {
+  readOsmPopularity,
   _setTestDbPlacesOverride, _injectTestCacheEntry, _clearTestCacheEntry,
   _clearTestCompassCache, type DiscoveryPlace,
 } from "../routes/discovery.js";
@@ -1064,5 +1065,49 @@ describe("place directory windows", () => {
         ...directory, range: async () => ({ ...page, error: null }),
       }, 60), /Discovery place/);
     }
+  });
+});
+
+describe("cached map popularity", () => {
+  const cafe = { id: 'node/314', savedCount: 9 };
+  const other = { id: 'osm/way/42', savedCount: 4 };
+  const directory = { id: 'db/example', savedCount: 12 };
+  const inputs = [cafe, other, { id: 'relation/10', savedCount: 5 }, directory];
+  const rows = [
+    { id: 'a', osm_id: 'node/314', saved_count: 0 },
+    { id: 'b', osm_id: 'way/42', saved_count: 7 },
+  ];
+  function source(failContinuation: boolean) {
+    const query = {
+      select: () => query,
+      in: (column: string, ids: string[]) => {
+        assert.equal(column, 'osm_id');
+        assert.deepEqual(ids, ['node/314', 'way/42', 'relation/10']);
+        return query;
+      },
+      order: () => query,
+      limit: async () => ({ data: rows.slice(0, 1), count: 2, error: null }),
+      range: async (offset: number) => {
+        assert.equal(offset, 1);
+        return { data: rows.slice(1), count: 2, error: failContinuation ? Error('read failed') : null };
+      },
+    };
+    return { from: () => query } as unknown as NonNullable<Parameters<typeof readOsmPopularity>[0]>;
+  }
+  it("reads both pages, resolves aliases, and removes a historical count when its row has gone", async () => {
+    const current = await readOsmPopularity(source(false), inputs);
+    assert.equal(current.readable, true);
+    assert.deepEqual(current.places.map(p => p.savedCount), [0, 7, undefined, 12]);
+    assert.equal(current.places[3], directory);
+    assert.equal(cafe.savedCount, 9);
+  });
+  it("withholds stale and partial aggregates, and recovers on the next read", async () => {
+    for (const client of [null, source(true)]) {
+      const current = await readOsmPopularity(client, inputs);
+      assert.equal(current.readable, false);
+      assert.deepEqual(current.places.map(p => Object.hasOwn(p, 'savedCount')), [false, false, false, true]);
+    }
+    const next = await readOsmPopularity(source(false), inputs);
+    assert.equal(next.places[1]?.savedCount, 7);
   });
 });

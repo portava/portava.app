@@ -849,7 +849,7 @@ export function _testCacheKeys(): string[] {
 }
 
 /** Test hook: expose enrichOsmSavedCounts for unit testing without going through the route. */
-export const _testEnrichOsmSavedCounts = enrichOsmSavedCounts;
+export const _testEnrichOsmSavedCounts = async (places: DiscoveryPlace[]) => (await enrichOsmSavedCounts(places)).places;
 
 /** Test hooks: READ / CLEAR cache B. The blockKey is exposed because the thing
  * worth asserting is WHICH block set a stored page was ranked under, not merely
@@ -1289,85 +1289,85 @@ async function loadCuratedAndCanonicalPlaces(
 
 // ── OSM saved-count enrichment ────────────────────────────────────────────────
 //
-// OSM places returned by Overpass have no saved_count because they live only
-// in the in-memory cache, not in discovery_places.  When a user saves an OSM
-// place via POST /api/wishlist the wishlist handler upserts a row in
-// discovery_places (source="osm", osm_id=<type>/<id>).  This function does a
-// single batch lookup to attach those real save counts to the Overpass results
-// before they are stored in the cache.  Failures are swallowed — a missing
-// savedCount just means the popular sort falls back to rating as the tie-breaker.
+import { discoveryOsmPlaceId } from '../services/discovery/DiscoveryWishlistSave.js';
 
-async function enrichOsmSavedCounts(places: DiscoveryPlace[]): Promise<DiscoveryPlace[]> {
-  if (places.length === 0) return places;
-  const sc = getServiceClient();
-  if (!sc) return places;
+/** Map geometry can be cached across servers. Popularity comes from the current bookmark aggregate. */
+export async function readOsmPopularity<T extends { id: string; savedCount?: number }>(
+  sc: ReturnType<typeof getServiceClient>, places: T[],
+): Promise<{ places: T[]; readable: boolean; byOsmId: Map<string, { id: string; count: number }> }> {
+  const byOsmId = new Map<string, { id: string; count: number }>();
+  const keys = [...new Set(places.map(place => discoveryOsmPlaceId(place.id)).filter((id): id is string => id !== null))];
+  if (!keys.length) return { places, readable: true, byOsmId };
 
+  let readable = false;
   try {
-    const osmIds = places.map((p) => p.id);
-    // Fetch id (UUID) alongside saved_count so we can look up vote aggregates.
-    // Drop the saved_count > 0 filter — a place with 0 saves may still have votes.
-    const { data } = await sc
-      .from("discovery_places")
-      .select("id, osm_id, saved_count")
-      .in("osm_id", osmIds);
-
-    if (!data || data.length === 0) return places;
-
-    const rows = data as Array<{ id: string; osm_id: string; saved_count: number }>;
-
-    const countMap = new Map(rows.map((r) => [r.osm_id, r.saved_count]));
-    // Map osm_id → discovery_places UUID so we can query place_votes / reviews
-    const uuidMap = new Map(rows.map((r) => [r.osm_id, r.id]));
-
-    // Batch-fetch vote + review aggregates keyed by the DB UUID
-    const uuids = rows.map((r) => r.id);
-    const agg = await batchFetchVoteAndRatingAggregates(sc, uuids, "place");
-
-    return places.map((p) => {
-      const count = countMap.get(p.id);
-      const uuid = uuidMap.get(p.id);
-      const voteAgg = uuid ? agg.get(uuid) : undefined;
-      return {
-        ...p,
-        ...(count != null ? { savedCount: count } : {}),
-        ...(voteAgg
-          ? { worthItCount: voteAgg.worthItCount, avgRating: voteAgg.avgRating, reviewCount: voteAgg.reviewCount }
-          : {}),
-      };
-    });
+    if (!sc || keys.length > 4096) throw new Error('Unavailable map popularity');
+    const signal = discoveryDirectoryReadSignal();
+    for (let start = 0; start < keys.length; start += 100) {
+      const batch = keys.slice(start, start + 100);
+      const query = sc.from('discovery_places').select('id,osm_id,saved_count', { count: 'exact' })
+        .in('osm_id', batch).order('id', { ascending: true });
+      const { data, error } = await readDiscoveryPlaceWindow(query, batch.length, signal);
+      if (error || !data) throw new Error('Unreadable map popularity');
+      for (const row of data) {
+        if (!batch.includes(row.osm_id) || byOsmId.has(row.osm_id) || !Number.isSafeInteger(row.saved_count) || row.saved_count < 0) {
+          throw new Error('Invalid map popularity');
+        }
+        byOsmId.set(row.osm_id, { id: row.id, count: row.saved_count });
+      }
+    }
+    readable = true;
   } catch {
-    return places;
+    // Mixing verified counts with unknown ones would bias the popular sort.
+    byOsmId.clear();
+  }
+  const currentPlaces = places.map(place => {
+    const key = discoveryOsmPlaceId(place.id);
+    if (!key) return place;
+    const count = byOsmId.get(key)?.count;
+    if (count === place.savedCount) return place;
+    const current = { ...place };
+    if (count === undefined) delete current.savedCount;
+    else current.savedCount = count;
+    return current;
+  });
+  return { readable, byOsmId, places: currentPlaces };
+}
+
+// Provider results carry geometry and tags. Bookmarks, reviews and votes are
+// stored against the database identity for that map element.
+
+async function enrichOsmSavedCounts(places: DiscoveryPlace[]): Promise<{ places: DiscoveryPlace[]; readable: boolean }> {
+  if (places.length === 0) return { places, readable: true };
+  const sc = getServiceClient();
+  const popularity = await readOsmPopularity(sc, places);
+  if (!sc || popularity.byOsmId.size === 0) return popularity;
+
+  const ids = Array.from(popularity.byOsmId.values(), row => row.id);
+  const aggregates = await batchFetchVoteAndRatingAggregates(sc, ids, "place");
+  return {
+    readable: popularity.readable,
+    places: popularity.places.map(place => {
+      const id = popularity.byOsmId.get(discoveryOsmPlaceId(place.id) ?? "")?.id;
+      const votes = id && aggregates.get(id);
+      if (!votes) return place;
+      return { ...place, worthItCount: votes.worthItCount, avgRating: votes.avgRating, reviewCount: votes.reviewCount };
+    }),
+  };
+}
+
+/** A whole-directory failure already names the table that supplies map counts. */
+function noteMapPopularityFailure(readable: boolean, failedSources: string[]): void {
+  if (!readable && !failedSources.includes(DISCOVERY_CURATED_SOURCE) && !failedSources.includes(DISCOVERY_OSM_SAVES_SOURCE)) {
+    failedSources.push(DISCOVERY_OSM_SAVES_SOURCE);
   }
 }
 
-// ── Vote + review aggregate batch enrichment ──────────────────────────────────
-//
-// Batch-fetches worth-it vote counts and published-review aggregates for a
-// list of entity IDs.  entityType is 'place' for community/DB discovery places
-// and 'gem' for hidden gems.  Both lookups run in parallel; any failure is
-// swallowed so tiles degrade gracefully (no counts rather than an error).
-
-// census-discovery §94 (routed hunk R-X3-2, from §95): batchFetchVoteAndRatingAggregates is imported from lib/discoveryPlaceAggregates.ts
-// (foot of this file), the one implementation generated rows use too. The blank lines keep every cited line below.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+function feedReadFailureCode(failedSources: string[], viewerUnresolved: boolean): string {
+  if (failedSources.every(source => source === DISCOVERY_OSM_SAVES_SOURCE)) return "osm_saved_counts_unavailable";
+  if (failedSources.some(source => source !== "event_posts")) return "feed_places_read_failed";
+  return viewerUnresolved ? "feed_viewer_unresolved" : "feed_event_posts_read_failed";
+}
 
 
 
@@ -1810,7 +1810,12 @@ router.get("/discovery", async (req, res) => {
   async function serveCachedPlaces(osmPlaces: DiscoveryPlace[], cacheLevel: string, cachedAt: number | null, cachedCenter?: DestinationPoint): Promise<void> {
     const distRef = userCoords ?? clientCoords ?? cachedCenter ?? null;
     // destination! — narrowed by the guard above; TypeScript can't see it through the closure.
-    const { places: dbPlaces, failedSources: dbFailedSources } = await loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds);
+    const [{ places: dbPlaces, failedSources: dbFailedSources }, popularity] = await Promise.all([
+      loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds),
+      readOsmPopularity(getServiceClient(), osmPlaces),
+    ]);
+    osmPlaces = popularity.places;
+    noteMapPopularityFailure(popularity.readable, dbFailedSources);
     const osmWithDist = sortBy === "nearest" && distRef
       ? osmPlaces.map((p) =>
           p.lat != null && p.lng != null
@@ -1822,16 +1827,11 @@ router.get("/discovery", async (req, res) => {
     const filtered = applyFilters(merged);
 
     // ── PDE mode (ruling D5=B — "rank every request") ──────────────────────────
-    // This is the beam that makes `pde` mode actually change what a cache-A serve
-    // returns. Cache A stores the user-INDEPENDENT candidate set (raw Overpass +
-    // curated), never a per-user order; today serve points 1/2/3 hand that raw
-    // order straight to the user, so `pde` mode was a labelled no-op. When the
-    // mode resolves to pde AND the authenticated caller is in the D6 cohort, we
-    // rank those same cached candidates for this viewer, per request, and serve
-    // that order instead. `served: true` because this IS the serve path — its
-    // result is what the user receives and it writes real impressions (serve
-    // point 6's pattern). Fail-safe: anonymous callers, out-of-cohort users, or a
-    // ranking error fall back to the legacy cached order, unchanged.
+    // Cache A stores shared map candidates. An admitted viewer gets a fresh
+    // ranking of those candidates on each request, including cache hits.
+    // Record the impressions for the order that reached the viewer.
+    // The existing cached order remains available if ranking fails or the
+    // viewer is outside the cohort.
     let servedFiltered = filtered;
     let pdeScoredById: Map<string, ScoredCandidate<RankCandidate>> | null = null; let pdeServedStages: PdeStages | null = null;  // census-discovery §63 (DV-52 b): the SERVED call's stages, for the graph reading its rows record
     const cacheARanked = await cacheARankedEnabled(getServiceClient(), callerUserId); const pdeCohort = (callerUserId && engineMode.mode === "pde")  // census-discovery §79 (DV-03): 3456 ranks EVERY signed-in cache-A hit, in every mode, as the cold fetch already is. Off ⇒ false, and the admission below is the cohort decision itself.
@@ -2035,7 +2035,7 @@ router.get("/discovery", async (req, res) => {
           // Refresh the same destination area the cached OSM query actually covered.
           const freshOsm = await queryOverpassDeduped(coords.lat, coords.lng, radiusM, category);
 
-          const enriched  = freshOsm.length > 0 ? await enrichOsmSavedCounts(freshOsm) : freshOsm;
+          const { places: enriched } = await enrichOsmSavedCounts(freshOsm);
           if (enriched.length > 0) {
             setCacheA(key, { places: enriched, cachedAt: Date.now(), center: coords });
             void writePlacesToDb(key, destination!, category, radiusKm, enriched, coords);
@@ -2064,12 +2064,12 @@ router.get("/discovery", async (req, res) => {
     // merging and caching.  A single batch SELECT by osm_id attaches savedCount
     // to any place saved by at least one user so the popular sort can order OSM
     // results by real traveler demand instead of relying solely on the OSM rating
-    // field.  Enrichment runs before the cache write so subsequent cache-hit
-    // requests get the counts without an extra round trip (counts are at most
-    // 2 hours stale, which is acceptable for a popularity signal).
-    const enrichedOsm = osmPlaces.length > 0
-      ? await enrichOsmSavedCounts(osmPlaces)
-      : osmPlaces;
+    // field. Each cache hit reads current bookmark totals before ranking.
+    // The same map candidates can outlive a save on another server or a
+    // traveler clearing a whole list.
+    const { places: enrichedOsm, readable: popularityReadable } = await enrichOsmSavedCounts(osmPlaces);
+    noteMapPopularityFailure(popularityReadable, dbFailedSources);
+
 
     // When sortBy=nearest, recompute OSM place distances from the user's position
     // (OSM query ran from destination centre; cached entry will too on next request).
@@ -2107,11 +2107,9 @@ router.get("/discovery", async (req, res) => {
             const skipCache = sortBy === "nearest";
             const cBlockKey = authorizedContextKey(viewerBlockedIds, dbFailedSources);  // census-discovery §47: the author-exclusion fingerprint PLUS any source this request could not read, so a page ranked during an outage is never replayed after it.
             const cStored   = skipCache ? undefined : _compassCandidateCache.get(cCacheKey);
-            // A page ranked under a DIFFERENT block set, or by a DIFFERENT
-            // model/feature version, is not this request's to reuse; either
-            // mismatch is a miss, so it falls through and re-ranks. The whole
-            // rule — absence, freshness, authorization, version — is one pure
-            // function so its precedence is testable (lib/discoveryCacheEligibility).
+            // Cache B can replay an order only for the same authorized context,
+            // model and feature version. A miss falls through to a fresh rank.
+            // lib/discoveryCacheEligibility also checks freshness and revoked rows.
             const cAcceptance = cacheBEntryUsable(cStored && sameDestinationPoint(coords, cStored.center) ? cStored : null, {
               nowMs: Date.now(),
               blockKey: cBlockKey,
@@ -2120,7 +2118,9 @@ router.get("/discovery", async (req, res) => {
             });
             const cCacheHit = cAcceptance.usable ? cStored : undefined;
             if (cCacheHit) {
-              const cFiltered = applyFilters(cCacheHit.places && withCurrentRows(cCacheHit.places, dbPlaces));  // census-discovery §47: the stored ORDER, the CURRENT row content — a moderated image or blurb is not replayed from the stored copy
+              const popularity = await readOsmPopularity(getServiceClient(), withCurrentRows(cCacheHit.places, dbPlaces));
+              noteMapPopularityFailure(popularity.readable, dbFailedSources);
+              const cFiltered = applyFilters(popularity.places);  // census-discovery §47: the stored ORDER, the CURRENT row content — a moderated image or blurb is not replayed from the stored copy
               const cSafe = await withDiscoveryLiveSafety(getServiceClient(), cFiltered); const liveFailB = await liveReadFailuresOf(cSafe, cFiltered); const dismB = await dismissGatedPlaces(callerUserId, cSafe.places, dbFailedSources);  // "Not interested" — serve path 2 of 4. census-discovery §57 (A07): Sensing :129 on an order Compass owns — the demotion only, no live influence.
               const gateB = await layoverGatedPlaces(callerUserId, dismB.places, "GET /discovery"); if (!gateB.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateB.refusal); return; } const cSlice = gateB.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
               req.log.info({ destination, cacheLevel: "compass_candidate_hit" }, "discovery: compass candidate cache hit");
@@ -2485,7 +2485,7 @@ router.get("/discovery/counts", async (req, res) => {
         if (overpassReadFailed(osmPlaces)) {
           throw new Error(`Map unavailable for ${cat}`);
         }
-        const enriched = !warm && osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
+        const enriched = warm ? osmPlaces : (await enrichOsmSavedCounts(osmPlaces)).places;
         if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now(), center: coords });
         const candidates = mergeAndDedup(enriched, directory.places);
         const governed = await governDiscoveryPlaces(getServiceClient(), candidates, place => place.id, discoveryDirectoryReadSignal());
@@ -2658,10 +2658,10 @@ router.get("/discovery/feed", async (req, res) => {
                 loadCuratedAndCanonicalPlaces(destination ?? "", cat, coords!.lat, coords!.lng, placeBlockedIds),
               ])
             : [[], { places: [], failedSources: [] }];
-          const osmPlaces = await enrichOsmSavedCounts(rawOsmPlaces);
+          const { places: osmPlaces, readable: popularityReadable } = await enrichOsmSavedCounts(rawOsmPlaces);
           const dbPlaces = directory.places;
           return {
-            cat, osmPlaces, dbPlaces, dbReadFailed: directory.failedSources.length > 0,
+            cat, osmPlaces, dbPlaces, popularityReadable, dbReadFailed: directory.failedSources.length > 0,
             osmReadFailed: overpassReadFailed(rawOsmPlaces), merged: mergeAndDedup(osmPlaces, dbPlaces),
           };
         }),
@@ -2691,15 +2691,15 @@ router.get("/discovery/feed", async (req, res) => {
     let totalOsm = 0;
     let totalDb  = 0;
     const failedCats: string[] = [];
-    for (const { cat, osmPlaces, dbPlaces, dbReadFailed, osmReadFailed, merged } of categoryResults) { if (osmReadFailed && !failedCats.includes(DISCOVERY_OVERPASS_SOURCE)) failedCats.push(DISCOVERY_OVERPASS_SOURCE);  // §94.10 (DV-83)
+    for (const { cat, osmPlaces, dbPlaces, popularityReadable, dbReadFailed, osmReadFailed, merged } of categoryResults) { if (osmReadFailed && !failedCats.includes(DISCOVERY_OVERPASS_SOURCE)) failedCats.push(DISCOVERY_OVERPASS_SOURCE);  // §94.10 (DV-83)
       totalOsm += osmPlaces.length;
       totalDb  += dbPlaces.length;
       if (dbReadFailed) failedCats.push(cat);
+      else if (!popularityReadable && !failedCats.includes(DISCOVERY_OSM_SAVES_SOURCE)) failedCats.push(DISCOVERY_OSM_SAVES_SOURCE);
       for (const p of merged) {
         if (!seen.has(p.id)) { seen.add(p.id); allPlaces.push(p); }
       }
     }
-
 
     // Apply the same current visibility rules as the category list before pagination.
     // A moderation change may be newer than the map data or the stored place row.
@@ -2749,7 +2749,7 @@ router.get("/discovery/feed", async (req, res) => {
       const coverage = feedAnnotated.length === 0 && eventPosts.length === 0 ? "nothing" : "partial";
       sendDiscoveryRefusal(
         res, feedEnvelope,
-        discoveryRefusal(failedCats.some((c) => c !== "event_posts") ? "transient_db" : viewerUnresolved ? "upstream_unavailable" : "transient_db", failedCats.some((c) => c !== "event_posts") ? "feed_places_read_failed" : viewerUnresolved ? "feed_viewer_unresolved" : "feed_event_posts_read_failed", "GET /discovery/feed", coverage, failedCats),  // §94 (D-W11X2-1): an event-post-only failure has its own code, so an alert on the places code is not raised by the posts
+        discoveryRefusal(failedCats.some((c) => c !== "event_posts") ? "transient_db" : viewerUnresolved ? "upstream_unavailable" : "transient_db", feedReadFailureCode(failedCats, viewerUnresolved), "GET /discovery/feed", coverage, failedCats),  // §94 (D-W11X2-1): an event-post-only failure has its own code, so an alert on the places code is not raised by the posts
       );
     } else {
       res.json(feedEnvelope);
@@ -3824,6 +3824,7 @@ const DISCOVERY_CANONICAL_SOURCE = "places";
  * log and the wire agree about what broke.
  */
 const DISCOVERY_DISMISSED_SOURCE = "rank_events";
+const DISCOVERY_OSM_SAVES_SOURCE = "osm_saved_counts";
 
 /**
  * The refusal `code` for a given set of failed retrievals.
@@ -3844,15 +3845,14 @@ function discoveryPlaceSourcesCode(failedSources: readonly string[]): string { c
   const canonical = failedSources.includes(DISCOVERY_CANONICAL_SOURCE);
   if (curated && canonical) return "discovery_place_sources_read_failed";
   if (canonical) return "canonical_places_read_failed";
-  // The dismissal list failing ALONE. Previously unreachable — this function is
-  // only called with a non-empty `failedSources`, and the only two members were
-  // the two retrievals — so nothing that works today changes. Without this
-  // branch a dismissal-only failure would fall through to
-  // `discovery_places_read_failed` and tell a client the curated retrieval
-  // broke, which is a false statement about a healthy read.
+  // When directory retrieval succeeded, identify the particular read that
+  // failed. A traveler's dismissal set and an OSM popularity aggregate can
+  // be temporarily unavailable while all map and directory places remain
+  // available.
   if (!curated && failedSources.includes(DISCOVERY_DISMISSED_SOURCE)) {
     return "dismissed_set_read_failed";
   }
+  if (!curated && failedSources.includes(DISCOVERY_OSM_SAVES_SOURCE)) return "osm_saved_counts_unavailable";
   return "discovery_places_read_failed";
 }
 

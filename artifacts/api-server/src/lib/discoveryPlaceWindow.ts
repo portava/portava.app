@@ -13,8 +13,8 @@ interface OrderedPlaceQuery<T> {
 export async function readDiscoveryPlaceWindow<T extends { id: string }>(
   query: OrderedPlaceQuery<T>,
   limit: number,
+  signal = discoveryDirectoryReadSignal(),
 ): Promise<{ data: T[] | null; error: unknown }> {
-  const signal = discoveryDirectoryReadSignal();
   const rows: T[] = [];
   const seen = new Set<string>();
   let expected: number | undefined;

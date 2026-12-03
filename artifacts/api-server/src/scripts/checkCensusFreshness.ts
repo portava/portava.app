@@ -3802,6 +3802,8 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/lib/creatorTypeAttribution.ts",
     "artifacts/api-server/src/migrations/4063_creator_type_coverage_snapshot.sql",
     "artifacts/api-server/src/test/db/discoveryOsmBookmark.db.test.ts",
+    "artifacts/api-server/src/lib/discoveryPlaceWindow.ts",
+    "artifacts/api-server/src/test/discoveryOsmEnrichment.test.ts",
     "artifacts/api-server/src/migrations/4065_sync_discovery_osm_bookmark.sql",
     "artifacts/api-server/src/migrations/4064_creator_pilot_invitations.sql",
     // census-discovery §109 (lane C wave 2, 2026-10-05): the Discovery trust gate, the Trail allowance in SQL, and the gem reveal that applies census-trips §81. §122 (wave 5, 2026-10-06): D-66's migration 3977, its review module and the app's own-Trails list.
