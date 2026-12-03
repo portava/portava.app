@@ -275,6 +275,7 @@
     "test:official-media-native": "node scripts/run-memory-native-tests.mjs official-media src/test/officialPostMedia.native.test.ts",
     "test:place-governance-native": "node scripts/run-memory-native-tests.mjs place src/test/placeGovernance.native.test.ts",
     "test:maps-privacy-native": "node scripts/run-memory-native-tests.mjs maps src/test/mapPrivateControls.native.test.ts",
+    "report:creator-type-coverage": "node --import tsx/esm src/scripts/reportCreatorTypeCoverage.ts",
     "test:key-packages-native": "node scripts/run-memory-native-tests.mjs key-packages src/test/keyPackages.postgres.test.ts"
   },
   "dependencies": {

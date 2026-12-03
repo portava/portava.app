@@ -778,21 +778,29 @@ export interface CreatorTypeCoverage {
   specName: string;
   /** The object contributions are attributed against, or null if none exists. */
   subjectTable: string | null;
-  /** The shipping code that records the value event, or null. */
+  /** The producer of individually attributable value events for this ledger, when present. */
   valueEventProducer: string | null;
   ruleVersionInForce: string | null;
   attributionsRecorded: number;
   /** Of those, how many name a real value event rather than being a seam. */
   attributionsWithValueEvent: number;
   earningEntriesRecorded: number;
+  /** Aggregate of explicit traveler confirmations, reported only for itinerary creators. */
+  confirmedItineraryUses?: z.infer<typeof itineraryUseStats>;
 }
 
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const itineraryUseStats = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("available"), count }).strict(),
+  z.object({ status: z.literal("disabled") }).strict(),
+  z.object({ status: z.literal("unavailable") }).strict(),
+]);
 const coverageStats = z.object({
   ruleVersionInForce: z.string().min(1).nullable(),
   attributionsRecorded: count,
   attributionsWithValueEvent: count,
   earningEntriesRecorded: count,
+  confirmedItineraryUses: itineraryUseStats.optional(),
 }).refine(row => row.attributionsWithValueEvent <= row.attributionsRecorded);
 
 /**
@@ -819,7 +827,16 @@ export async function readCreatorTypeCoverage(
     const stats = coverageStats.safeParse(data[type]);
     if (!stats.success) return fail("degraded_unavailable", "Invalid creator coverage");
     const { specName, subjectTable, valueEventProducer } = creatorTypeFacts(type);
-    rows.push({ creatorType: type, specName, subjectTable, valueEventProducer, ...stats.data });
+    const { confirmedItineraryUses, ...ledger } = stats.data;
+    if (type !== "itinerary_creator" && confirmedItineraryUses !== undefined) {
+      return fail("degraded_unavailable", "Itinerary confirmations on an unrelated creator type");
+    }
+    const row: CreatorTypeCoverage = { creatorType: type, specName, subjectTable, valueEventProducer, ...ledger };
+    if (type === "itinerary_creator") {
+      // A previous snapshot function returns the ledger counts only.
+      row.confirmedItineraryUses = confirmedItineraryUses ?? { status: "unavailable" };
+    }
+    rows.push(row);
   }
   return { ok: true, value: rows };
 }

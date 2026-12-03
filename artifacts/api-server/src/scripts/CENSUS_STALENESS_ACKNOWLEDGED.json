@@ -120,6 +120,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261203CreatorCoverage": "DV-56 stays partial. Four voluntary confirmations through signed booking completion reached the read-only service report without creating an individual attribution or earning. Erasing both authors removed their aggregates. Other types still need qualified events, and hosted verification remains outstanding.",
       "review20261203VenueCrowdWarnings": "A07. Venue details and timeline read the current qualified crowd state on cold and cached responses. The preview and full page expose a time-limited warning. The signed local rehearsal does not supply production Sensing evidence.",
       "review20261203RepeatVisits": "Signed private checks covered mixed airside and landside repeat visits, complete itinerary reads under a three-row cap and the existing twelve-stop limit. The release observation is still open.",
       "review20261203Prearrival": "The private release rehearsal verified the shared decision across signed surfaces, and the route-time regression covered future airport exit and later revalidation. The public release and live route provider remain unverified.",
@@ -140,6 +141,8 @@
       "review20261203CreatorInvitations": "DC-23 now reads the independently provisioned creator invitation for the signed-in account. Three invited sessions tested a compiled API across the schema change, including effective time, expiry, withdrawal, conflicting replacements and account erasure. The reversible hold preserved the invitation. Anonymisation and direct Auth deletion each erased it. Supported country, review clearances, tax verification, creator-specific payout verification and hosted beta evidence remain open. The checklist grants no disbursement.",
       "review20261203DiscoveryEvidence": "Reviewed the selected-request clock and unavailable shadow dimensions, blocked-submitter filtering, tag creation and mention visibility, signed payment projections, and submitted-search refreshes. Local tests exercised the served timestamp, withdrawal and denial of hidden tags, refused payment operations, and bounded rechecks across pages. The private database reproduced exact creator ledger and rule totals under a one-row response limit. The itinerary relation identifies a host-authored package route. Its adoption, hosted settlement, and production observations remain open in the census. Private evidence and these source changes do not authorize release.",
       "files": [
+        "artifacts/api-server/src/migrations/4072_creator_coverage_confirmed_itinerary_uses.sql",
+        "artifacts/api-server/src/scripts/reportCreatorTypeCoverage.ts",
         "artifacts/api-server/src/lib/discoveryPlaceGovernance.ts",
         "artifacts/api-server/src/test/layoverApiProductionSchema.test.ts",
         "artifacts/api-server/src/services/airport/LayoverEnvelope.ts",
@@ -1724,6 +1727,7 @@
     },
     {
       "census": "census-compass.md",
+      "review20261203SharedCrowdEvidence": "CX-01. The shared source still defines unsafe_density. The Compass census and live-envelope suites exercised the qualifying warning, its precedence and ordinary safe claims. The private tests did not activate the production live-constraints flag; the existing gated verdict stands.",
       "review20261203VenueCrowdWarnings": "Compass retains its existing live constraint thresholds. Discovery and venue details share its warning selection and the decision suites still verify the demotion and SKIP.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
@@ -1731,6 +1735,7 @@
       "review20261017w3": "2026-10-17 wave 3: these files are the CT-02 work the census RE-MEASURED in its \"Row moves \u2014 2026-10-17 fixes (wave 3)\" section \u2014 Compass now reads every trip table through Trips-owned typed projections (directory-scan tests find zero raw reads in compass/ and routes/compass*.ts); CT-02 W->C. Scope widened 2026-10-17 (wave-3 verification): the five Trips-owned projections and tripCompassConsumerProjections.test.ts that CT-02 cites are now watched and named here.",
       "review20261016": "2026-10-16 bounded review, census-compass section 60; NO ROW MOVES. Reviewed the changed CompassCacheEngine.ts and the displaced tripDecisions.ts affected-object citation. In-process generation/withholding, serialized mutations and original L2 expiry close the tested local read/write/revocation races; 30 focused fake-backed cache tests passed independently. This is not a distributed epoch, restart or late-computation provenance guarantee, and does not enumerate losing public Memory viewers, change graph cadence or wire new invalidation callers. All twelve existing W rows and provider/schema/flag/live-evidence/owner gates remain. The Trips citation still points to the same mapping, not new acceptance of that separate implementation. Historical reason and census head are preserved; only this named cache path is newly acknowledged.",
       "files": [
+        "artifacts/api-server/src/lib/liveEnvelopeTruth.ts",
         "artifacts/api-server/src/compass/CompassLiveConstraints.ts",
         "artifacts/api-server/src/compass/CompassCacheEngine.ts",
         "artifacts/api-server/src/compass/CompassAbuseDefenseEngine.ts",

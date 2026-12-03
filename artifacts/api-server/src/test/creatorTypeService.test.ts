@@ -583,6 +583,26 @@ describe("the coverage read reports what is true, not what is claimed", () => {
     assert.equal(ic.subjectTable, "public.rent_buddy_package_itineraries");
     assert.equal(ic.valueEventProducer, null);
     assert.equal(ic.attributionsWithValueEvent, 0);
+    assert.deepEqual(ic.confirmedItineraryUses, { status: "unavailable" }, "older snapshot has no aggregate");
+    for (const evidence of [{ status: "disabled" }, { status: "unavailable" },
+      { status: "available", count: 0 }, { status: "available", count: 7 }]) {
+      const updated = { ...coverageSnapshot, itinerary_creator: { ...coverageSnapshot.itinerary_creator, confirmedItineraryUses: evidence } };
+      const report = await readCreatorTypeCoverage(fakeClient({ coverageSnapshot: updated }).client);
+      assert.ok(report.ok);
+      assert.deepEqual(report.value.find(r => r.creatorType === "itinerary_creator")?.confirmedItineraryUses, evidence);
+      assert.equal(report.value.find(r => r.creatorType === "itinerary_creator")?.attributionsWithValueEvent, 0);
+      assert.ok(report.value.filter(r => r.creatorType !== "itinerary_creator").every(r => !("confirmedItineraryUses" in r)));
+    }
+    for (const [type, evidence] of [
+      ["itinerary_creator", { status: "available", count: -1 }],
+      ["itinerary_creator", { status: "disabled", count: 4 }],
+      ["itinerary_creator", { status: "available", count: Number.MAX_SAFE_INTEGER + 1 }],
+      ["travel_partner", { status: "available", count: 1 }],
+    ] as const) {
+      const bad = { ...coverageSnapshot, [type]: { ...coverageSnapshot[type], confirmedItineraryUses: evidence } };
+      const report = await readCreatorTypeCoverage(fakeClient({ coverageSnapshot: bad }).client);
+      assert.ok(!report.ok && report.reason === "degraded_unavailable");
+    }
     for (const invalid of [null, {}, { ...coverageSnapshot, travel_partner: { ...coverageSnapshot.travel_partner, attributionsWithValueEvent: 3 } }]) {
       const result = await readCreatorTypeCoverage(fakeClient({ coverageSnapshot: invalid }).client);
       assert.ok(!result.ok && result.reason === "degraded_unavailable");

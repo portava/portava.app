@@ -202,6 +202,11 @@ describe("the creator-economy routes over a real database (census-discovery §52
       assert.equal(row.earningEntriesRecorded, Number(scalar(`SELECT count(*) FROM public.creator_earning_entries WHERE creator_type=${type}`)));
       assert.equal(row.ruleVersionInForce, scalar(`SELECT rule_version FROM public.creator_rule_versions WHERE creator_type=${type} AND effective_from <= now() ORDER BY effective_from DESC LIMIT 1`));
     }
+    const itinerary = report.value.find(row => row.creatorType === "itinerary_creator")!;
+    const enabled = scalar("SELECT enabled FROM public.feature_flags WHERE flag='discovery_confirmed_tour_use'");
+    assert.deepEqual(itinerary.confirmedItineraryUses, enabled === "t"
+      ? { status: "available", count: Number(scalar("SELECT coalesce(sum(confirmed_uses),0) FROM authz.tour_revision_use_totals")) }
+      : { status: enabled === "f" ? "disabled" : "unavailable" });
     for (const role of ["anon", "authenticated"]) {
       assert.equal(scalar(`SELECT has_function_privilege('${role}', 'public.creator_type_coverage_snapshot()', 'EXECUTE')`), "f");
     }

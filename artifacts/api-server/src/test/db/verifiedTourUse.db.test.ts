@@ -25,12 +25,14 @@ it("counts the revision selected by the booked traveler once, separately from se
     -- A real editor save and a later traveler confirmation are separate statements.
     DO $test$ DECLARE
       ${fixtures}
-      revision_key uuid; saved_at timestamptz; selected record;
+      revision_key uuid; saved_at timestamptz; selected record; prior_uses numeric;
     BEGIN
       UPDATE public.feature_flags SET enabled=false WHERE flag='discovery_confirmed_tour_use';
       ASSERT public.offer_booked_tour_use(accepted,traveler,1) IS NULL;
+      ASSERT public.creator_type_coverage_snapshot() #> '{itinerary_creator,confirmedItineraryUses}' = '{"status":"disabled"}'::jsonb;
       UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_confirmed_tour_use';
       SET LOCAL ROLE service_role;
+      SELECT coalesce(sum(confirmed_uses),0) INTO prior_uses FROM authz.tour_revision_use_totals;
       ASSERT public.offer_booked_tour_use(accepted,host,1) IS NULL;
       SELECT public.offer_booked_tour_use(accepted,traveler,1) INTO revision_key;
       ASSERT revision_key IS NOT NULL;
@@ -46,11 +48,15 @@ it("counts the revision selected by the booked traveler once, separately from se
       ASSERT selected.id=stale AND NOT selected.itinerary_counted;
       ASSERT (SELECT count(*)=3 FROM public.traveler_confirmed_booking_services WHERE booking_id=ANY(ARRAY[accepted,stale,ordinary]));
       ASSERT (SELECT count(*)=1 AND sum(confirmed_uses)=1 FROM authz.tour_revision_use_totals WHERE package_id=pkg AND author_id=host);
+      ASSERT public.creator_type_coverage_snapshot() #> '{itinerary_creator,confirmedItineraryUses}'
+        = jsonb_build_object('status','available','count',prior_uses+1);
       ASSERT NOT has_table_privilege('authenticated','authz.tour_revision_use_totals','SELECT');
       ASSERT NOT has_function_privilege('anon','public.confirm_booking_with_tour_use(uuid,uuid,text,integer,uuid)','EXECUTE');
       RESET ROLE;
       UPDATE public.profiles SET account_status='deleted' WHERE id=host;
       ASSERT NOT EXISTS(SELECT FROM authz.tour_revision_use_totals WHERE package_id=pkg);
+      ASSERT public.creator_type_coverage_snapshot() #> '{itinerary_creator,confirmedItineraryUses}'
+        = jsonb_build_object('status','available','count',prior_uses);
     END
     $test$;
     ROLLBACK;`);
