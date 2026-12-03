@@ -298,3 +298,38 @@ test("traveler confirmation preserves the source booking when recording the serv
     ROLLBACK;`);
   assert.deepEqual(checks, ["0", "0", "in_progress", "0", "1", "0", "1", "completed", "t", "f", "f"]);
 });
+
+test("individual payout changes require an administrator and a committed audit event", { skip: !HAVE_DB }, () => {
+  const [traveler, admin, buddy, booking, payout] = Array.from({ length: 5 }, () => randomUUID());
+  const transition = "public.transition_audited_booking_payout";
+  const checks = exec(`BEGIN;
+    INSERT INTO auth.users(id) VALUES ('${traveler}'),('${admin}');
+    INSERT INTO public.profiles(id,handle,name) VALUES ('${traveler}','pt_${RUN}','Traveler'),('${admin}','pa_${RUN}','Admin') ON CONFLICT(id) DO NOTHING;
+    UPDATE public.profiles SET role='admin' WHERE id='${admin}';
+    INSERT INTO public.rent_buddy_profiles(id,user_id,city) VALUES ('${buddy}','${admin}','Test');
+    INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,status)
+      VALUES ('${booking}','${buddy}','${traveler}',current_date,1,'Test','local_tour','completed');
+    INSERT INTO public.rent_buddy_payouts(id,booking_id,buddy_id) VALUES ('${payout}','${booking}','${buddy}');
+    ALTER TABLE public.rent_buddy_admin_actions ADD CONSTRAINT qa_payout_audit_unavailable
+      CHECK (target_id <> '${payout}') NOT VALID;
+    SET LOCAL ROLE service_role;
+    SELECT ${transition}('${payout}','${traveler}','hold',null)->>'outcome';
+    DO $$ BEGIN
+      PERFORM ${transition}('${payout}','${admin}','hold','review');
+      RAISE EXCEPTION 'Expected audit failure';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END $$;
+    SELECT status FROM public.rent_buddy_payouts WHERE id='${payout}';
+    RESET ROLE;
+    ALTER TABLE public.rent_buddy_admin_actions DROP CONSTRAINT qa_payout_audit_unavailable;
+    SET LOCAL ROLE service_role;
+    SELECT ${transition}('${payout}','${admin}','hold','review')->>'outcome';
+    SELECT ${transition}('${payout}','${admin}','hold','duplicate')->>'outcome';
+    SELECT ${transition}('${payout}','${admin}','release','cleared')->>'outcome';
+    SELECT status FROM public.rent_buddy_payouts WHERE id='${payout}';
+    SELECT count(*) FROM public.rent_buddy_admin_actions WHERE target_id='${payout}' AND admin_id='${admin}';
+    SELECT has_function_privilege('anon','${transition}(uuid,uuid,text,text)','EXECUTE');
+    SELECT has_function_privilege('authenticated','${transition}(uuid,uuid,text,text)','EXECUTE');
+    ROLLBACK;`);
+  assert.deepEqual(checks, ["forbidden", "pending", "applied", "conflict", "applied", "released", "2", "f", "f"]);
+});

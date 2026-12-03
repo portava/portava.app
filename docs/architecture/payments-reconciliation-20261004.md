@@ -153,7 +153,7 @@ vocabulary admits three of `09` §3's eight states and can never produce `payabl
 | `routes/adminCreatorLedger.ts` | 5: audit read, hold, release, recompute, `artifacts/api-server/src/routes/adminCreatorLedger.ts:104#asyncHandler(async` | `artifacts/api-server/src/routes/adminCreatorLedger.ts:88#requireAdmin(req,` + the flag re-checked in every service function |
 | `routes/rentABuddy.ts` pay | `pay-deposit` / `pay-full`, both **503**, no side effects (`artifacts/api-server/src/routes/rentABuddy.ts:2313#async`) | none needed — constant responses |
 | `routes/rentABuddy.ts` refund | `refund-eligibility`, **501** (`artifacts/api-server/src/routes/rentABuddy.ts:4079#async`) | none |
-| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2446#asyncHandler(async`), release (`:2495#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
+| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2399#asyncHandler(async`), release (`:2404#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
 | `routes/verification.ts` | session create, status, webhook | rate-limited, signature-enforced, key-mode-gated |
 
 **Three independent locks hold the creator ledger closed**, all currently shut:
@@ -453,10 +453,7 @@ Covered in D5. One 501 route, no execution route, zero refund calls to anything.
 
 ### 3.6 Nothing inserts a payout row — still true
 
-No `INSERT INTO rent_buddy_payouts`, no `.insert(` on the table, no SQL function writing it,
-anywhere in `src/` or `baseline/`. The route layer says so in its own words. The three runtime
-references are one SELECT (to choose 404 vs 409) and the two UPDATEs. There is also **no read
-route**: a buddy cannot list their payouts, despite a SELECT policy existing for them.
+The application has no producer for individual booking payout rows. Migration 4069 locks an existing row, rechecks the administrator’s role and records a hold or release together with its audit entry. A failed audit insert rolls the change back. The monthly payout planner uses a separate table.
 
 ### 3.7 `payment_status` — still no reader and no writer
 
@@ -470,8 +467,8 @@ Recorded because §11's body is left unedited and a reader would otherwise inher
 about §1 and §11's framing, not new defects:
 
 1. **Payout hold/release are no longer unguarded transitions.** Both are now compare-and-swap with
-   the predicate in the same statement as the write
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:2403#PAYOUT_NOT_HOLDABLE_FROM`), answering
+   a row lock held through the state change and audit insert
+   (`artifacts/api-server/src/migrations/4069_audited_booking_payout.sql:16#SELECT * INTO payout`), answering
    404/409 on zero rows and writing the audit row only when a transition happened. The predicates
    are a denylist rather than an allowlist because `status` is still free text.
 2. **The tip path is no longer three non-transactional writes with an overwriting upsert.** It is

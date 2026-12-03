@@ -25,7 +25,7 @@
 > **Three §1 claims have also gone stale, all in the safe direction.** §1.3.3's three disagreeing
 > fee constants are gone (one resolver, no numeric fallback). §1.4's *"unguarded transitions"* is
 > fixed — payout hold and release are compare-and-swap
-> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2403#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
+> (`artifacts/api-server/src/migrations/4069_audited_booking_payout.sql:16#SELECT * INTO payout`). The tip path
 > is one accumulating transaction, not three best-effort writes.
 >
 > **What §11 still gets right, and why.** Portava moves no money. No payment processor is installed

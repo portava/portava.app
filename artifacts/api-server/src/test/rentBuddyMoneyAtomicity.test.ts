@@ -539,6 +539,7 @@ const PAYOUT_TOKENS: Record<string, string> = {
 interface PayoutState {
   payouts: Record<string, any>;
   adminActions: any[];
+  auditUnavailable?: boolean;
 }
 let payoutState: PayoutState = { payouts: {}, adminActions: [] };
 
@@ -573,42 +574,17 @@ function post(path: string, body?: unknown, token = ADMIN_TOKEN): Promise<{ stat
 function makePayoutClient() {
   function table(t: string) {
     const eqs: Array<[string, any]> = [];
-    const neqs: Array<[string, any]> = [];
-    let op: "select" | "update" | "insert" = "select";
-    let payload: any = null;
     let single = false;
 
     const b: any = {
-      select() { op = op === "select" ? "select" : op; return b; },
-      update(p: any) { op = "update"; payload = p; return b; },
-      insert(p: any) { op = "insert"; payload = p; return b; },
+      select() { return b; },
       eq(col: string, val: any) { eqs.push([col, val]); return b; },
-      neq(col: string, val: any) { neqs.push([col, val]); return b; },
       maybeSingle() { single = true; return b; },
       single() { single = true; return b; },
       then(resolve: any, reject: any) { return Promise.resolve(b._resolve()).then(resolve, reject); },
 
       async _resolve() {
         const idOf = (col: string) => eqs.find(([c]) => c === col)?.[1];
-
-        if (op === "insert") {
-          if (t === "rent_buddy_admin_actions") payoutState.adminActions.push({ ...payload });
-          return { data: null, error: null };
-        }
-
-        if (op === "update" && t === "rent_buddy_payouts") {
-          // Stand in for the network round trip so two in-flight requests
-          // really overlap. The MATCH-AND-MUTATE below is synchronous, exactly
-          // as a single UPDATE … WHERE is in the database — that is the
-          // property the compare-and-swap depends on.
-          await tick();
-          const row = payoutState.payouts[idOf("id")];
-          if (!row) return { data: [], error: null };
-          for (const [col, val] of eqs) if (col !== "id" && row[col] !== val) return { data: [], error: null };
-          for (const [col, val] of neqs) if (row[col] === val) return { data: [], error: null };
-          Object.assign(row, payload);
-          return { data: [{ ...row }], error: null };
-        }
 
         if (t === "profiles") {
           const id = idOf("id");
@@ -632,6 +608,24 @@ function makePayoutClient() {
 
   return {
     from: (t: string) => table(t),
+    async rpc(name: string, args: { p_payout: string; p_actor: string; p_action: string; p_notes: string | null }) {
+      assert.equal(name, "transition_audited_booking_payout");
+      await tick();
+      const row = payoutState.payouts[args.p_payout];
+      if (!row) return { data: { outcome: "missing" }, error: null };
+      if (args.p_actor !== ADMIN_ID && args.p_actor !== ADMIN2_ID) return { data: { outcome: "forbidden" }, error: null };
+      const hold = args.p_action === "hold";
+      if (hold ? ["on_hold", "released"].includes(row.status) : row.status !== "on_hold") {
+        return { data: { outcome: "conflict", currentStatus: row.status }, error: null };
+      }
+      if (payoutState.auditUnavailable) return { data: null, error: { code: "23514" } };
+      const now = new Date().toISOString();
+      Object.assign(row, hold ? { status: "on_hold", held_by: args.p_actor, held_at: now, hold_reason: args.p_notes }
+        : { status: "released", released_by: args.p_actor, released_at: now });
+      payoutState.adminActions.push({ target_type: "payout", target_id: row.id, admin_id: args.p_actor,
+        action: hold ? "payout_held" : "payout_released", notes: args.p_notes });
+      return { data: { outcome: "applied", payout: { ...row } }, error: null };
+    },
     auth: {
       getUser: async (token: string) => {
         const id = PAYOUT_TOKENS[token];
@@ -683,6 +677,14 @@ describe("M3 — payout hold/release are compare-and-swap", () => {
     assert.equal(payoutState.payouts[PAYOUT_ID].status, "on_hold");
     assert.equal(payoutState.payouts[PAYOUT_ID].held_by, ADMIN_ID);
     assert.equal(payoutState.adminActions.length, 1);
+  });
+
+  it("preserves the payout when the audit cannot be written", async () => {
+    payoutState.auditUnavailable = true;
+    const response = await post(HOLD, { reason: "review" });
+    assert.equal(response.status, 503);
+    assert.equal(payoutState.payouts[PAYOUT_ID].status, "pending");
+    assert.equal(payoutState.adminActions.length, 0);
   });
 
   it("refuses to re-hold an already-held payout with 409, and does not touch held_by", async () => {
