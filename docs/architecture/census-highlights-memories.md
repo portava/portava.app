@@ -9553,7 +9553,7 @@ rebuilds `place_best_of` and `place_top_contributors`. It never rebuilds `place_
 `routes/placeLiving.ts` for `assembleLivingPage`
 (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:546#const living = await mod.assembleLivingPage`).
 That module exports no such function; its assembler is module-private
-(`artifacts/api-server/src/routes/placeLiving.ts:117#async function assembleLivingPayload(`). So `living` is always
+(`artifacts/api-server/src/routes/placeLiving.ts:103#async function assembleLivingPayload(`). So `living` is always
 undefined and the write never happens. The route rebuilds the living cache itself when a page is viewed. The old
 sweep keyed on `place_living_cache.cached_at`, so a place it refreshed stayed "stale" until someone opened the
 page, and it was re-queued every hour. An oldest-first walk on that key would start on the same already-refreshed

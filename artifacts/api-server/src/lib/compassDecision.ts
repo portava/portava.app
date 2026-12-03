@@ -72,9 +72,9 @@
  * PURE. No I/O, no clock of its own (`nowMs` is injected), no identity.
  */
 import type { TruthMetadata } from "./experienceTruth.js";
-import { envelopeIsObservational, truthOfEnvelope, truthOfEnvelopes } from "./liveEnvelopeTruth.js";
+import { crowdWarningReading, envelopeIsObservational, truthOfEnvelope, truthOfEnvelopes } from "./liveEnvelopeTruth.js";
 import type { LiveClaimEnvelope } from "./liveClaimRead.js";
-import { crowdLevelOf, isEmergingInfluenceEligible, isLiveConstraintEligible, UNSAFE_CROWD_LEVEL } from "../compass/CompassLiveConstraints.js";
+import { crowdLevelOf, isEmergingInfluenceEligible, isLiveConstraintEligible } from "../compass/CompassLiveConstraints.js";
 import { compassPolicyContract, type CompassPolicy } from "./compassPolicy.js";
 
 /** §10's seven decisions, verbatim. */
@@ -483,6 +483,5 @@ export function summariseDecision(
 
 /** A place can have independent crowd readings in several zones, ordered by confidence. */
 function governingCrowdReading(qualified: readonly LiveClaimEnvelope[]): LiveClaimEnvelope | undefined {
-  const crowds = qualified.filter((reading) => CROWD_LEVEL_TYPES.has(reading.claimType));
-  return crowds.find((reading) => crowdLevelOf(reading.value) === UNSAFE_CROWD_LEVEL) ?? crowds[0];
+  return crowdWarningReading(qualified) ?? firstReading(qualified, CROWD_LEVEL_TYPES);
 }

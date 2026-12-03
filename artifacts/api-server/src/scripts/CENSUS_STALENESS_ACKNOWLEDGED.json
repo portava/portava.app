@@ -120,6 +120,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261203VenueCrowdWarnings": "A07. Venue details and timeline read the current qualified crowd state on cold and cached responses. The preview and full page expose a time-limited warning. The signed local rehearsal does not supply production Sensing evidence.",
       "review20261203RepeatVisits": "Signed private checks covered mixed airside and landside repeat visits, complete itinerary reads under a three-row cap and the existing twelve-stop limit. The release observation is still open.",
       "review20261203Prearrival": "The private release rehearsal verified the shared decision across signed surfaces, and the route-time regression covered future airport exit and later revalidation. The public release and live route provider remain unverified.",
       "since": "1fe72289b",
@@ -1723,12 +1724,14 @@
     },
     {
       "census": "census-compass.md",
+      "review20261203VenueCrowdWarnings": "Compass retains its existing live constraint thresholds. Discovery and venue details share its warning selection and the decision suites still verify the demotion and SKIP.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 8 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "review20261017w3": "2026-10-17 wave 3: these files are the CT-02 work the census RE-MEASURED in its \"Row moves \u2014 2026-10-17 fixes (wave 3)\" section \u2014 Compass now reads every trip table through Trips-owned typed projections (directory-scan tests find zero raw reads in compass/ and routes/compass*.ts); CT-02 W->C. Scope widened 2026-10-17 (wave-3 verification): the five Trips-owned projections and tripCompassConsumerProjections.test.ts that CT-02 cites are now watched and named here.",
       "review20261016": "2026-10-16 bounded review, census-compass section 60; NO ROW MOVES. Reviewed the changed CompassCacheEngine.ts and the displaced tripDecisions.ts affected-object citation. In-process generation/withholding, serialized mutations and original L2 expiry close the tested local read/write/revocation races; 30 focused fake-backed cache tests passed independently. This is not a distributed epoch, restart or late-computation provenance guarantee, and does not enumerate losing public Memory viewers, change graph cadence or wire new invalidation callers. All twelve existing W rows and provider/schema/flag/live-evidence/owner gates remain. The Trips citation still points to the same mapping, not new acceptance of that separate implementation. Historical reason and census head are preserved; only this named cache path is newly acknowledged.",
       "files": [
+        "artifacts/api-server/src/compass/CompassLiveConstraints.ts",
         "artifacts/api-server/src/compass/CompassCacheEngine.ts",
         "artifacts/api-server/src/compass/CompassAbuseDefenseEngine.ts",
         "artifacts/api-server/src/compass/CompassAutopilotEngine.ts",

@@ -24,6 +24,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestOpenAI } from "../lib/openai.js";
+import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
 import placeLivingRouter from "../routes/placeLiving.js";
 
 // ── Test identities ───────────────────────────────────────────────────────────
@@ -62,6 +63,8 @@ function makeFakeSc(opts: {
   // Extra feature_flags rows (e.g. the intel Live-label flags + kill switch) so a
   // test can drive liveLabelsServable at cache-serve time.
   extraFlags?:      Array<{ flag: string; enabled: boolean }>;
+  liveSnapshots?: any[];
+  liveScopes?: any[];
 }) {
   // Use `in` check so an explicit `place: null` means "no place" (not "use default")
   const place          = "place" in opts ? opts.place : FAKE_PLACE;
@@ -81,6 +84,8 @@ function makeFakeSc(opts: {
       ...(opts.extraFlags ?? []),
     ],
     places:                     place ? [{moderation_status:"visible",merged_into_place_id:null,governance_version:0,...place}] : [],
+    intel_state_snapshots: opts.liveSnapshots ?? [],
+    intel_live_promoted_scopes: opts.liveScopes ?? [],
     external_place_references:  [],
     posts:                      posts,
     place_coverage_buckets:     buckets,
@@ -119,6 +124,7 @@ function makeFakeSc(opts: {
         result = result.filter((r) => vals.includes(r[col]));
         return chain;
       },
+      gt(col: string, val: any) { result = result.filter((r) => r[col] > val); return chain; },
       gte(col: string, val: any) {
         result = result.filter((r) => r[col] >= val);
         return chain;
@@ -381,6 +387,20 @@ describe("GET /places/:id/living", () => {
     assert.equal(result.status,200);assert.equal(result.headers['x-cache']?.toLowerCase(),'miss');assert.equal(result.body.secret,undefined);assert.equal(result.body.governanceVersion,1);server.close();
   });
 
+  it("rebuilds a cached detail belonging to a different canonical place", async () => {
+    const sc = makeFakeSc({ livingCache: { place_id: PLACE_ID, cached_at: hoursAgo(0.01), sparse: true,
+      payload: { _placeModeAware: true, governanceVersion: 0, placeId: USER_ID, crowdLevel: "busy" } } });
+    const local = http.createServer(makeApp(sc));
+    await new Promise<void>((r) => local.listen(0, "127.0.0.1", r));
+    try {
+      const response = await request(local, "GET", `/places/${PLACE_ID}/living`);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers["x-cache"], "MISS");
+      assert.equal(response.body.placeId, PLACE_ID);
+      assert.equal(response.body.crowdLevel, null);
+    } finally { local.close(); }
+  });
+
   it("cache hit: returns cached payload without reassembly", async () => {
     const cachedPayload = {
       placeId:    PLACE_ID,
@@ -559,6 +579,7 @@ describe("GET /places/:id/living — cached Live label honours the serve-time ki
   }
 
   async function get(sc: any) {
+    _clearPromotedScopeCache();
     const app = makeApp(sc);
     server = http.createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -567,14 +588,33 @@ describe("GET /places/:id/living — cached Live label honours the serve-time ki
     return res;
   }
 
-  it("serves the cached Live label when Live IS servable (kill switch clear, flags on)", async () => {
+  it("drops a cached crowd label when the current source has no eligible reading", async () => {
     const res = await get(makeFakeSc({ livingCache: cacheWithLiveLabel(), extraFlags: LIVE_FLAGS_ON }));
     assert.equal(res.status, 200);
     assert.equal(res.headers["x-cache"]?.toLowerCase(), "hit");
-    // Not over-stripped: the label survives when Live is still servable.
-    assert.equal(res.body.crowdLevel, "busy");
-    assert.equal(res.body.liveClaims.length, 1);
-    assert.equal(res.body.timeline.crowdLevel, "busy");
+    assert.equal(res.body.crowdLevel, null);
+    assert.deepEqual(res.body.liveClaims, []);
+    assert.equal(res.body.timeline.crowdLevel, null);
+    assert.equal(res.body.crowdWarningUntil, null);
+  });
+
+  it("replaces a warm busy label with the qualified warning from a second zone", async () => {
+    const until = hoursAgo(-0.5);
+    const snapshot = { subject_id: PLACE_ID, claim_type: "crowd.level", observed_at: hoursAgo(0.01),
+      expires_at: until, privacy_eligible: true, source_class: "firsthand_unverified", source_count: 30 };
+    const scopes = ["hall", "court"].map((z) => ({ scope_key: z + "|crowd.level" }));
+    const res = await get(makeFakeSc({
+      livingCache: cacheWithLiveLabel(), extraFlags: LIVE_FLAGS_ON, liveScopes: scopes, liveSnapshots: [
+        { ...snapshot, id: "s1", zone_id: "hall", confidence: 0.99, value: { level: "busy" } },
+        { ...snapshot, id: "s2", zone_id: "court", confidence: 0.90, value: { level: "unsafe_density" } },
+      ],
+    }));
+    assert.equal(res.headers["x-cache"]?.toLowerCase(), "hit");
+    assert.equal(res.body.crowdWarningUntil, until);
+    assert.equal(res.body.timeline.crowdWarningUntil, until);
+    assert.equal(res.body.crowdLevel, null);
+    assert.equal(res.body.timeline.crowdLevel, null);
+    assert.deepEqual(res.body.liveClaims, []);
   });
 
   it("strips the cached Live label when the kill switch is engaged", async () => {

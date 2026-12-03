@@ -32,6 +32,9 @@ const SHEET_IMAGE_HEIGHT = 180;
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
+import { parseDiscoveryCandidate, whyNowPresentation } from '../../features/discovery/candidateProjection.ts';
+import { PlaceCrowdWarning } from '../place/living/PlaceCrowdWarning.tsx';
+
 interface PlaceDetailSheetProps {
   /**
    * The rank_events surface the shown place's impression was written under,
@@ -196,6 +199,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   });
 
   if (!place) return null;
+  const candidate = parseDiscoveryCandidate(place.candidate);
+  const warningUntil = candidate?.whyNow?.includes('crowd_unsafe_density') ? whyNowPresentation(candidate).expiresAtMs : null;
 
   const accent = categoryColor(place.category);
   const fallbackDesc = getPlaceCategoryFallback(place.category);
@@ -326,6 +331,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             </Text>
           </View>
         ) : null}
+
+        <PlaceCrowdWarning validUntil={warningUntil} />
 
         {/* Header row: name + type + save + close */}
         <View style={styles.header}>

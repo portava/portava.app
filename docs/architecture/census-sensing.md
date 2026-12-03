@@ -1159,7 +1159,7 @@ before its commit; the mutations are listed in §2.3.
   (`lib/compassDecision.ts:393#safety_outranks_opportunity`); already at the
   candidate is STAY; without a READING the engine cannot say GO — a reading
   is a claim Compass's own rule Live-qualifies
-  (`compass/CompassLiveConstraints.ts:268#isLiveConstraintEligible(`) AND the
+  (`compass/CompassLiveConstraints.ts:265#isLiveConstraintEligible(`) AND the
   Wall's §5.1 derivation classes as an observation
   (`lib/compassDecision.ts:253#isReading(`), so a sponsored "busy" is
   `inferred` and a materially conflicting one `conflicting` and neither backs
@@ -1227,7 +1227,7 @@ before its commit; the mutations are listed in §2.3.
   arrival = now + ETA against the EARLIEST horizon of the claims that
   qualified — min(`validUntil`, `observedAt` + the family's TTL), the rule
   Compass's arrival forecast already uses
-  (`compass/CompassLiveConstraints.ts:505#forecastArrival(`) — reachable when
+  (`compass/CompassLiveConstraints.ts:498#forecastArrival(`) — reachable when
   arrival precedes it, with the margin in minutes either way; arrival after
   the horizon is WAIT with `window_may_decay_before_arrival` and the sentence
   says by how much (`lib/compassDecision.ts:414#window_may_decay_before_arrival`);
@@ -2723,7 +2723,7 @@ not the only resolver in the tree, and the row is about the tree.
 | id | was | now | why |
 | --- | --- | --- | --- |
 | S68 Rank using live ExperienceState, forecast, travel time, friction, compatibility, freshness, safety and Opportunity value | N | **C** | All eight inputs are axes of one pure engine (`lib/discoveryLiveRank.ts:371#gradeLiveRow`) over the one gated live read, reusing Compass's own `summariseLiveState` / `experienceValue` rather than restating them; wired into the REAL `GET /discovery` at both serve points and before the page slice (`routes/discovery.ts:1863#withDiscoveryLiveRank`, `:2282#withDiscoveryLiveRank`) behind 2850's FALSE flag; influence bounded in positions, absence never scored, "could not look" distinguishable from "saw nothing". Mutations B7-M1 to B7-M10 and B7-R1 to B7-R5 each red. |
-| S66 Safety constraints outrank opportunity/vibe; a dangerous place is never simultaneously promoted as "best move now" | W | **W** | **Built on three more surfaces and still W, deliberately.** The gap the row named is closed in CODE: Discovery's ranker reads safety state now — a Live-qualified `unsafe_density` demotes behind every other row before any score is compared (`lib/discoveryLiveRank.ts:462`), asserted over all eight modes and from first position — and on the layover surface the same reading removes the card (`lib/layoverLiveIntersection.ts:179`). It does not move because of **this census's own stricter rule for prohibitions** (see *"The rule for prohibitions"*): a "must never" is C when an artifact makes the violation unrepresentable or refuses it, and on a DEFAULT deployment nothing refuses it. Discovery's demotion is behind 2850, seeded FALSE; the layover drop is behind 2851, seeded FALSE; Compass's exclusion is behind an env constant whose own comment reads *"Default OFF"* (`src/compass/CompassLiveConstraints.ts:79#liveConstraintsEnabled`). Only the Map's unconditional priority sort (`lib/mapObjects.ts:335#safety`) holds everywhere, and §1's promotion-stripping addition to it is itself behind 2350. Four surfaces can refuse; one does. B7-M1 and B7-L3 red. |
+| S66 Safety constraints outrank opportunity/vibe; a dangerous place is never simultaneously promoted as "best move now" | W | **W** | **Built on three more surfaces and still W, deliberately.** The gap the row named is closed in CODE: Discovery's ranker reads safety state now — a Live-qualified `unsafe_density` demotes behind every other row before any score is compared (`lib/discoveryLiveRank.ts:462`), asserted over all eight modes and from first position — and on the layover surface the same reading removes the card (`lib/layoverLiveIntersection.ts:179`). It does not move because of **this census's own stricter rule for prohibitions** (see *"The rule for prohibitions"*): a "must never" is C when an artifact makes the violation unrepresentable or refuses it, and on a DEFAULT deployment nothing refuses it. Discovery's demotion is behind 2850, seeded FALSE; the layover drop is behind 2851, seeded FALSE; Compass's exclusion is behind an env constant whose own comment reads *"Default OFF"* (`src/compass/CompassLiveConstraints.ts:80#liveConstraintsEnabled`). Only the Map's unconditional priority sort (`lib/mapObjects.ts:335#safety`) holds everywhere, and §1's promotion-stripping addition to it is itself behind 2350. Four surfaces can refuse; one does. B7-M1 and B7-L3 red. |
 | S70 Server-built DiscoveryCandidate with why-now, why-for-user, confidence, freshness and truth class | W | **C** | The one field the row is named for has a producer: `whyNow` carries grounded reasons in the claims' own vocabulary (`lib/discoveryCandidate.ts:431#whyNowOf`) and is null — never `[]` — when no grade was computed or no reading was found (`:325#whyNowOf`); route-tested with the candidate projection on, both arms. The other four fields were already carried. B7-R5 red. |
 | S72 Intent modes — Right Now, Tonight, Explore, Quiet, Social, High Energy, Nearby, Trip — on the same shared intelligence | W | **C** | The spec's eight, verbatim and in order (`lib/discoveryLiveRank.ts:103#DISCOVERY_INTENT_MODES`), each a weight vector over the SAME axes of the SAME engine (`:154#INTENT_MODE_PROFILES`) — the suite asserts no mode has an axis of its own — and the crowd preference they declare is Compass's `experienceValue`, so "the same shared intelligence" is literal. Reachable as `GET /discovery?intentMode=…`; an unknown string is not honoured as a mode (B7-R4 red). |
 | S85 Layover Temporal Freedom Engine intersects feasibility with live Experience value, forecast, friction and safe-return | W | **C** | The row's finding was `grep -rn liveClaimRead services/airport/` → nothing. It reads it now, and intersects rather than competing: a live queue becomes minutes the EXISTING `LayoverSafetyEngine` rates against the certified deadline (`services/airport/LayoverRecommendationService.ts:496`, `lib/layoverLiveIntersection.ts:195`), a live `unsafe_density` or refused walk-in removes the card, a decaying window demotes and never drops, and a card with no reading is untouched. Driven through the real `generateRecommendations` (90 → 180 minutes under a 90-minute queue). B7-L1 to B7-L4 red. |
@@ -3128,7 +3128,7 @@ spec-literal §19 name for 'what is true at this experience right now?'"*. It
 served `band`, `sourceCountBucket`, `observedAt` and `validUntil` — the intel
 vocabulary — and **no truth class at all, and no §5.1 coverage**. The claim
 objects it serves are `LiveClaimEnvelope`s, which carry neither
-(`` `artifacts/api-server/src/lib/liveClaimRead.ts:113#export interface LiveClaimEnvelope {` ``);
+(`` `artifacts/api-server/src/lib/liveClaimRead.ts:114#export interface LiveClaimEnvelope {` ``);
 every consumer that needs the §5.1 block derives it through one shared module,
 `` `artifacts/api-server/src/lib/liveEnvelopeTruth.ts:16#export function truthOfEnvelope` ``,
 which seven other production modules already use — `compassDecision`,
@@ -5066,7 +5066,7 @@ context is vacuous"*:
   S83's, and inside CI's 26030.
 
 **What C does not mean here.** The read is gated:
-`` `artifacts/api-server/src/lib/liveClaimRead.ts:312#if (!(await isFlagEnabled(sc, "intel_live_label_crowd"))) return false;` ``
+`` `artifacts/api-server/src/lib/liveClaimRead.ts:313#if (!(await isFlagEnabled(sc, "intel_live_label_crowd"))) return false;` ``
 and three sibling flags. Where they are off — every deployment — the context
 says *no current evidence* and the checker refuses every state claim, which is
 the safe direction and is what the tests pin. The row's claim is about the
@@ -6136,7 +6136,7 @@ handing every caller `[]`. Discovery's rank read asks; these did not, so a snaps
   bridge answered 409 `no_opportunity`: now `artifacts/api-server/src/lib/contextKernelRead.ts:79#readable: opts.readable && !liveClaimReadFailed(envelopes)`,
   which refuses `live_intelligence_unavailable`;
 - the §19 live-state read model — `unknown` after a failed read was indistinguishable from silence:
-  the resolver now carries the mark (`artifacts/api-server/src/lib/liveClaimRead.ts:624#return { state: "unknown", claims: carryLiveClaimReadFailure(live, [])`),
+  the resolver now carries the mark (`artifacts/api-server/src/lib/liveClaimRead.ts:614#return { state: "unknown", claims: carryLiveClaimReadFailure(live, [])`),
   the route serves `live_read_failed` (`artifacts/api-server/src/routes/intelReadModels.ts:206#claims, live_read_failed:`),
   and a failed read no longer shares a real `unknown` answer's ETag;
 - the Compass decision (census-compass §29.3) and the Wall moments (census-wall §18) — same mark.

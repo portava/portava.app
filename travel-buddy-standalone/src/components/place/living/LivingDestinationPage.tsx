@@ -32,6 +32,8 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
+import { PlaceCrowdWarning } from './PlaceCrowdWarning.tsx';
+import { isSpecialistOnlyCrowd } from '../../../lib/intel/contracts.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -351,7 +353,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
   }
 
   // Crowd chip — suppressed when the rich Live-intel chips render crowd below.
-  if (living.crowdLevel && !(liveLabelEnabled && richHasCrowd)) {
+  if (living.crowdLevel && !isSpecialistOnlyCrowd(living.crowdLevel) && !(liveLabelEnabled && richHasCrowd)) {
     const crowdColor = CROWD_COLORS[living.crowdLevel.toLowerCase()] ?? color.mute;
     chips.push(
       <View key="crowd" style={[strip.chip, { borderColor: crowdColor + '44' }]}>
@@ -1325,6 +1327,7 @@ interface PlaceLiveStatusBarProps {
 }
 
 function PlaceLiveStatusBar({ crowdLevel, weatherBrief }: PlaceLiveStatusBarProps) {
+  if (crowdLevel && isSpecialistOnlyCrowd(crowdLevel)) crowdLevel = null;
   if (!crowdLevel && !weatherBrief) return null;
   const crowdColor = crowdLevel ? (CROWD_COLORS[crowdLevel.toLowerCase()] ?? color.mute) : color.mute;
 
@@ -1719,6 +1722,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         <PlaceHeroCarousel living={living} place={place} />
 
         {/* ── Info strip ── */}
+        <PlaceCrowdWarning validUntil={living.crowdWarningUntil} unavailable={living.liveConditionsUnavailable} />
         <PlaceInfoStrip living={living} placeName={place.name} category={place.category} /><PlaceLivePanel placeId={place.id} neighborhood={place.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
 
         {/* ── Directions ── */}
