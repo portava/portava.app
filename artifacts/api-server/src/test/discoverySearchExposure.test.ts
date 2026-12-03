@@ -22,6 +22,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
+import { DiscoverySearchResponse } from "@workspace/api-zod";
 import discoverySearchRouter, { invalidateBuddyLaunchGateCache } from "../routes/discoverySearch.js";
 import { DISCOVERY_SERVE_LOG_FLAG, invalidateServeLogFlagCache } from "../lib/discoveryServeLog.js";
 import { _resetRecommendationIdSchemaLatch, RECOMMENDATION_ID_SHAPE } from "../lib/rankEventsProvenance.js";
@@ -285,13 +286,15 @@ describe("viewer-specific Discovery HTTP cache controls", () => {
     const first = await request(path);
     assert.equal(first.status, 200);
     assert.equal(first.headers.get("cache-control"), "private, no-store");
-    assert.ok((await first.json()).results.some((row: { id: string }) => row.id === ALICE));
+    const beforeWithdrawal = DiscoverySearchResponse.parse(await first.json());
+    assert.ok(beforeWithdrawal.results.some(row => row.id === ALICE));
     state.rows.location_preferences = [{ user_id: ALICE, location_mode: "off" }];
     const previousETag = first.headers.get("etag");
     assert.ok(previousETag);
     const current = await request(path, previousETag);
     assert.equal(current.status, 200);
     assert.equal(current.headers.get("cache-control"), "private, no-store");
-    assert.ok(!(await current.json()).results.some((row: { id: string }) => row.id === ALICE));
+    const afterWithdrawal = DiscoverySearchResponse.parse(await current.json());
+    assert.ok(!afterWithdrawal.results.some(row => row.id === ALICE));
   });
 });
