@@ -117,12 +117,13 @@ const CONSUMERS: Record<string, Consumer> = {
   'src/components/discovery/DiscoveryCategoryTab.tsx': {
     uses: ['getCachedDiscoveryPlaces', 'getDiscoveryPlaces'],
     branches: [
-      "if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {",
+      "if (res.data.refusal?.coverage === 'nothing' && (nextPage === 1 || placeModerationWithheldList(res.data))) {",
       "if (res.data.refusal?.coverage === 'nothing') {\n      setMoreRefused(true);",
     ],
     proofs: [
       { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.refusal.component.test.tsx', mentions: 'does NOT tell the user to adjust their filters' },
       { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.loadMoreRefusal.component.test.tsx', mentions: 'a refused page 2 is not the last page' },
+      { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.loadMoreRefusal.component.test.tsx', mentions: 'clears page one when current moderation could not verify the entire list' },
     ],
     partial: 'rows kept under a "may be incomplete" line; no rows is the partial-empty state with a retry, never "No places found"',
     partialBranches: ['ListHeaderComponent={partial ?', ') : places.length === 0 && partial ? ('],
