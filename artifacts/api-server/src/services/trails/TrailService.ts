@@ -198,11 +198,11 @@ export async function listTrails(
 ): Promise<TrailListResult> {
   if (!sc) return { refusal: "no_service_client", trails: [] };
   const limit = Math.min(50, Math.max(1, params?.limit ?? 20));
-  let q = sc.from("trails").select(TRAIL_COLUMNS)
+  let q = sc.from("trails").select(TRAIL_COLUMNS, { count: "exact" })
     .neq("lifecycle_status", "archived")
     .eq("review_state", "approved") // D-66: a pending or rejected Trail is listed to nobody (its creator reads it at GET /v1/discovery/me/trails)
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .order("id", { ascending: true });
   const destination = typeof params?.destination === "string" ? params.destination.trim().toLowerCase() : "", destKey = destination ? trailDestinationKey(destination) : "";
   if (destination) q = destKey ? q.eq("destination_key", destKey) : q.eq("destination", destination); // §77 (DV-20): 3441's stored trail_normalised_destination(destination), the key creation compares; no key (東京) → the spelling
   const term = typeof params?.query === "string" ? params.query.trim() : "", termSlug = term ? canonicalTrailSlug(term) : null;
@@ -210,7 +210,7 @@ export async function listTrails(
   // theme — and §77: the TERM goes through the same canonicalTrailSlug, so "Đà Nẵng" searches `da-nang`, never `---n-ng`.
   if (term) { if (!termSlug) return { refusal: null, trails: [] }; q = q.ilike("slug", `%${termSlug}%`); } // no slug-able character: no Trail slug contains it
 
-  const { data, error } = await q;
+  const { data, error } = await readBoundedTrailRows((from, to) => q.range(from, to), { limit });
   if (error) return { refusal: destKey && ["42703", "PGRST204"].includes(String(error?.code)) ? "trails_unavailable" : refusalFor(error, "listTrails"), trails: [] }; // §77: no destination_key (3441 absent) is 503, never a string compare
   return { refusal: null, trails: (data ?? []) as TrailRow[] };
 }
