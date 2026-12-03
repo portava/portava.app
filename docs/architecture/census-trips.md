@@ -3768,7 +3768,7 @@ never FEASIBLE).
   `overridden: false` typed as the literal (`:132#TemporalConflict`)
   because no override path exists. `detectPlanOverlaps`
   (`:371#detectPlanOverlaps`) is §7.2 on the plan itself.
-- `domain/trips/projections/TripFreedomProjection.ts:148#buildTripFreedomProjection` —
+- `domain/trips/projections/TripFreedomProjection.ts:149#buildTripFreedomProjection` —
   the reads (trips, commitments, places, members — each REFUSED when it fails;
   a window over "no commitments" is the whole trip), the hop travel terms from
   the feasibility engine (`:151#checkFeasibility`, the same provider
@@ -3829,7 +3829,7 @@ definition `:31#TRIP_OPERATIONAL_PROJECTIONS`, gate
 `lib/capability/registry.ts:230#[TRIP_OPERATIONAL_PROJECTIONS.flag]: TRIP_OPERATIONAL_PROJECTIONS,`), seeded
 FALSE by `2778_trip_operational_projections_flag.sql`. The gate is a pure
 helper in the ratchet's sense, so the builders that call it first
-(`domain/trips/projections/TripFreedomProjection.ts:162#tripOperationalProjectionsGate`)
+(`domain/trips/projections/TripFreedomProjection.ts:163#tripOperationalProjectionsGate`)
 are gate boundaries and their schema belongs to this flag, OFF everywhere;
 the ratchet now reports it LATENT, which is what it is. Off, the routes answer
 `feature_disabled` and Compass says "not enabled"; an UNVERIFIABLE probe is
@@ -4006,7 +4006,7 @@ nothing to get.
   §11.2's order, actions from conflicts, the live §22.4 refusal, the crew
   summary's nulls, the gate, both routes, Compass, and
   `:170#AT_RISK` for §40.4's derived state);
-  `src/test/tripFreedomWindows.test.ts:189#feature_disabled`
+  `src/test/tripFreedomWindows.test.ts:207#feature_disabled`
   for the flag off.
 
 **What is NOT built.** Nothing produces opportunities or pulse signals; the
@@ -4161,7 +4161,7 @@ to explain and no route.
   (`:43#TRIP_ENGINE_VERSIONS`), `recordTripDecision`
   (`:81#recordTripDecision`) and `explainTripDecision`
   (`:114#explainTripDecision`) — sentences from the record. Every
-  §40.3–§40.5 build records one (`domain/trips/projections/TripFreedomProjection.ts:300#recordTripDecision`,
+  §40.3–§40.5 build records one (`domain/trips/projections/TripFreedomProjection.ts:306#recordTripDecision`,
   `TripHealthProjection.ts:207#recordTripDecision`,
   `TripTodayProjection.ts:491#recordTripDecision`) naming ids,
   versions and counts — never a coordinate or a name — and carries its
@@ -4384,7 +4384,7 @@ order: 217 files, 35 database tests, 0 skipped.
   `MARK_COMMITMENT_AT_RISK` → `trip.commitment_at_risk` (`:196#commitment_at_risk`),
   `OPEN_FREE_WINDOW` → `trip.free_window_created` (`:221#free_window_created`).
   `domain/trips/events/tripDerivedEvents.ts:49#recordDerivedEvents` issues them from
-  `TripFreedomProjection` (`domain/trips/projections/TripFreedomProjection.ts:297#recordDerivedEvents`)
+  `TripFreedomProjection` (`domain/trips/projections/TripFreedomProjection.ts:303#recordDerivedEvents`)
   with the fact's identity as the idempotency key
   (`domain/trips/events/tripDerivedEvents.ts:42#freeWindowKey`), so a re-read is a duplicate
   at the receipt and the aggregate does not churn — tested on the real kernel
@@ -5630,7 +5630,7 @@ under a mutation before its commit.
   now reports, per placed commitment, when the traveller is estimated to
   arrive — the previous commitment's departure plus the hop's travel term
   and this commitment's prep, a lower bound like every travel term here,
-  null when the hop could not be estimated (`domain/trips/projections/TripFreedomProjection.ts:271#arrivalEstimates.push(`);
+  null when the hop could not be estimated (`domain/trips/projections/TripFreedomProjection.ts:277#arrivalEstimates.push(`);
   Today takes that as `estimatedArrivalAt` and a lodging's required arrival
   as its desk deadline (`domain/trips/projections/TripTodayProjection.ts:452#checkInDeadlineAt:`).
   `test/tripTodayProjection.test.ts:104#late_check_in`: a hotel whose desk
@@ -6687,10 +6687,10 @@ rows stay W with the reason narrowed to the gate alone.
   wraps a provider so the assumption rides on every estimate — the inner's
   `minutes` and percentiles UNCHANGED, a routed inner passed through with
   nothing assumed. The freedom projection layers it per trip in the trip's
-  zone (`domain/trips/projections/TripFreedomProjection.ts:174#const provider = withDepartureAssumptions(BOUND_PROVIDER,`)
+  zone (`domain/trips/projections/TripFreedomProjection.ts:175#const provider = withDepartureAssumptions(BOUND_PROVIDER,`)
   and each arrival estimate now carries `expectedArrivalAt`,
   `expectedTravelMinutes` and the assumption beside the bound
-  (`domain/trips/projections/TripFreedomProjection.ts:275#expectedArrivalAt: expectedTravel === null ? null`);
+  (`domain/trips/projections/TripFreedomProjection.ts:281#expectedArrivalAt: expectedTravel === null ? null`);
   the windows and conflicts still read the bound alone
   (`domain/trips/invariants/TripFeasibilityEngine.ts:200#const travelMinutes = travelMinutesAt(est, FEASIBILITY_PERCENTILE);`),
   which the test pins by asserting the between-window's reserved minutes
@@ -9852,7 +9852,7 @@ interface, set daily quotas and a hard budget, and fall back gracefully when the
 
 **What was built.** The three seams bind one provider:
 `artifacts/api-server/src/routes/tripFeasibility.ts:114#const PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`,
-`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:45#const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`,
+`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:46#const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`,
 `artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:44#const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`.
 It is `artifacts/api-server/src/domain/trips/contracts/GatedRoutedTravelTimeProvider.ts:56#export function createGatedRoutedTravelTimeProvider(`:
 a cached routed answer, else one unit from the spend gate, else the straight-line bound naming why
@@ -10054,7 +10054,7 @@ component suite (6). Fixture-only changes elsewhere: `location_is_private: false
   reading and the offline bundle's static `routed` flag would all have been false the moment routing was
   on. Each is now said from the hops returned
   (`artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:110#export function routeChainDisclosure(`,
-  `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:118#export function freedomReadingFor(`).
+  `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:119#export function freedomReadingFor(`).
 
 ### §82.2 One member cannot drain the day
 
@@ -11572,7 +11572,7 @@ The C bar applied is the lead's 2026-10-17 ruling: a table row is C only when a 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
 | TR2 Trips owns canonical journey state | W | **W** | *"2760/2761 are in portava-ci and in no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`). The product now populates stages, legs and commitments (TR78, TR79, TR81, wave 5). **Still W:** the active phase rides `trip_operational_projections_enabled`, because Today refuses on the closed gate (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:230#if (!gate.enabled) return refusalForGate(gate);`). The Plan object is W (TR16). The participant's `permissions_version` moves only under the kernel flag (TR19). |
-| TR4 Trips owns execution | W | **W** | *"2782 and 2785, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:407#2785_trip_disruptions_and_derived_events`). **Still W:** no product surface issues ADD_TRANSPORT_SEGMENT or START_PLAN (fact 2). Free windows, Now/Next and the route chain ride the operational flag (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:163#if (!gate.enabled) return refusalForGate(gate);`, `artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:138#if (!gate.enabled) return refusalForGate(gate);`). The one product path that declares a disruption skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:631#declared.skipped = "trip_kernel_enabled is false"`). |
+| TR4 Trips owns execution | W | **W** | *"2782 and 2785, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:407#2785_trip_disruptions_and_derived_events`). **Still W:** no product surface issues ADD_TRANSPORT_SEGMENT or START_PLAN (fact 2). Free windows, Now/Next and the route chain ride the operational flag (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:164#if (!gate.enabled) return refusalForGate(gate);`, `artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:138#if (!gate.enabled) return refusalForGate(gate);`). The one product path that declares a disruption skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:631#declared.skipped = "trip_kernel_enabled is false"`). |
 | TR6 Trips owns history | W | **W** | *"No database has 2781"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:391#2781_trip_decisions_ledger`). **Still W:** `trip_decisions` is written and read only while the operational flag is on (`artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts:135#if (!gate.enabled) return { persisted: false, reason: gate.reason };`, `artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts:156#if (!gate.enabled) return null;`), so on every deployment the ledger is the per-process ring (§101). Durable outcomes are recorded only through the closeout door, which refuses while `trip_kernel_enabled` is off (`artifacts/api-server/src/routes/tripPostTrip.ts:84#if (!(await isTripKernelEnabled(ctx.sc))) {`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:156#gate off: not persisted, reason flag_off, and the ring still explains it`. |
 | TR13 `TripStage` | W | **W** | *"no database outside portava-ci has it"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:323#2764_trip_kernel_stage_family`), and the product issues ADD_STAGE (TR78). **Still W: a stage the product makes has no boundaries and never changes state.** The composer's ADD_STAGE carries a type, a city, a time zone and a position, and nothing else (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:89#payload: { stage_type: input.stageType, city_id: input.cityId, timezone, sequence: input.sequence }`). No client issues UPDATE_STAGE, START_STAGE or COMPLETE_STAGE, although the kernel accepts the boundaries (`artifacts/api-server/src/migrations/2764_trip_kernel_stage_family.sql:158#(trip_id, stage_type, place_id, city_id, timezone, starts_at, ends_at, state, sequence)`) and the door issues the lifecycle (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`). |
 | TR14 `TripLeg` | W | **W** | §68.2's *"2761 … in portava-ci and in no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:327#2765_trip_kernel_leg_and_commitment_families`), and the product issues ADD_LEG (TR79). **Still W, on the vocabulary:** 2761's `leg_type` is a list of transport modes (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:75#CHECK (leg_type IN ('flight','train','bus','ferry','car','walk','other'))`). It is not §2.1's list of transition kinds: stay, transit, layover, road trip, day trip, event, cruise stop. Closing that takes a vocabulary decision and a migration. The product's ADD_LEG also carries no times (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:98#payload: { leg_type: input.legType, from_stage_id: input.fromStageId, to_stage_id: input.toStageId }`). |
@@ -11585,7 +11585,7 @@ The C bar applied is the lead's 2026-10-17 ruling: a table row is C only when a 
 | TR46 plan state machine, nine states | W | **W** | *"no database has 2779"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:383#2779_trip_kernel_plan_lifecycle_and_temporal_guard`). **Still W.** The door issues START_PLAN and SKIP_PLAN with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`), but no product surface issues either. MOVE, CONFIRM, CANCEL and COMPLETE reach the kernel only under `trip_kernel_enabled` (`artifacts/api-server/src/server/trips/commandRoute.ts:109#"ADD_PLAN", "UPDATE_PLAN", "MOVE_PLAN", "CONFIRM_PLAN", "CANCEL_PLAN",`, `artifacts/api-server/src/routes/trips.ts:54#return (await isTripKernelEnabled(sc)) ? sc : null;`). So on every deployment no plan reaches in_progress, skipped or moved. |
 | TR50 command vocabulary | W | **W** | *"no database has 2780"* is false (as TR24). **Still W.** Five of the eleven, ADD_PLAN, MOVE_PLAN, CONFIRM_PLAN, CANCEL_PLAN and COMPLETE_ACTIVITY, are behind the cutover and run only under `trip_kernel_enabled` (`artifacts/api-server/src/server/trips/commandRoute.ts:110#"COMPLETE_ACTIVITY", "REMOVE_PLAN", "REORDER_PLAN", "LINK_PLAN_ROUTE_STOP",`). JOIN_PLAN, LEAVE_PLAN and CREATE_SUBGROUP are issuable, but no product surface issues them. CREATE_PROPOSAL reaches the kernel from the product only under the flag (TR154). Only SET_PRESENCE and ACCEPT_PROPOSAL are issued by the product. |
 | TR55 …validates dependent commitments | W | **W** | §41.3's *"no database has 2760–2785"* is false (as TR46). **Still W.** The §7.2 guard runs inside MOVE_PLAN and UPDATE_PLAN (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:33#5. §7.2 at the write: MOVE_PLAN / UPDATE_PLAN that changes starts_at or`), and both are behind the cutover (TR46). It also tests only commitments that carry a required arrival (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:144#AND c.required_arrival_at IS NOT NULL`), and no product surface writes one (TR15). |
-| TR61 §4.2 event trip.commitment_at_risk | W | **W** | TR66's *"All four: no database has 2779/2785"* is false (as TR4). **Still W.** MARK_COMMITMENT_AT_RISK comes only from the derived-events path, which issues nothing while `trip_kernel_enabled` is off (`artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:56#if (!(await isFlagEnabled(sc, TRIP_KERNEL_FLAG))) {`). That path is called from the freedom projection, which refuses while the operational flag is off (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:163#if (!gate.enabled) return refusalForGate(gate);`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:121#trip_kernel_enabled off: nothing is issued and the report says why`. |
+| TR61 §4.2 event trip.commitment_at_risk | W | **W** | TR66's *"All four: no database has 2779/2785"* is false (as TR4). **Still W.** MARK_COMMITMENT_AT_RISK comes only from the derived-events path, which issues nothing while `trip_kernel_enabled` is off (`artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:56#if (!(await isFlagEnabled(sc, TRIP_KERNEL_FLAG))) {`). That path is called from the freedom projection, which refuses while the operational flag is off (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:164#if (!gate.enabled) return refusalForGate(gate);`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:121#trip_kernel_enabled off: nothing is issued and the report says why`. |
 | TR62 §4.2 event trip.free_window_created | W | **W** | As TR61, for OPEN_FREE_WINDOW: issued from the same call (`artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:49#export async function recordDerivedEvents(`; the projection's call was removed on 2026-10-24, see the correction at the end of this file), behind both flags. |
 | TR65 §4.2 event trip.stage_started | W | **W** | TR66's *"All four"* is false (as TR46). **Still W: this one's only gap is the product.** START_STAGE is issuable with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`) and was executed on production's kernel (`docs/TRIPS-PRODUCTION-ACTIVATION.md:85#lifecycle`). No product surface issues it, so the event never occurs. |
 | TR66 §4.2 event trip.trip_disrupted | W | **W** | *"no database has 2779/2785"* is false (as TR4). **Still W.** The door would issue DECLARE_DISRUPTION, but no client sends it there. The product reaches it only through the rescue route. That route reads the trip's state behind the operational flag (`artifacts/api-server/src/domain/trips/services/TripImpactState.ts:22#if (!gate.enabled) return refusalForGate(gate) as ImpactStateResult;`) and then skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:631#declared.skipped = "trip_kernel_enabled is false"`). Test: `artifacts/api-server/src/test/tripReplanRoutes.test.ts:143#the disruption is declared through the kernel when enabled, skipped by name when not`. |
@@ -11772,7 +11772,7 @@ Fable pass 2 ACCEPTED TR13, TR15, TR65, TR83, TR88, TR124, TR125, TR127, TR149 a
 
 **What changed.**
 - Neither projection issues anything from a build. The facts (windows, conflicts, at-risk commitments, the portfolio change) are still computed and served, and each report says by name that nothing was recorded:
-  - `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:297#derivedEventsNotIssuedFromARead()`
+  - `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:303#derivedEventsNotIssuedFromARead()`
   - `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:427#recorded.skipped = READ_PATH_NOT_ISSUED;`
   - `artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:100#export const READ_PATH_NOT_ISSUED`
 - The issuers are kept and unit-tested (`recordDerivedEvents`; `recordOpportunityChange`, moved out of the build). Nothing in the tree calls either today.
@@ -11786,7 +11786,7 @@ Fable pass 2 ACCEPTED TR13, TR15, TR65, TR83, TR88, TR124, TR125, TR127, TR149 a
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR61 §4.2 event trip.commitment_at_risk | W | W | **Restated: no producer.** Its only producer was the freedom projection's build, which no longer issues it, because a read must not move `trips.version` (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:297#derivedEventsNotIssuedFromARead()`). MARK_COMMITMENT_AT_RISK itself is unchanged and proven on the real kernel (2785). A producer needs either a derived-event path that does not move the editable version (a kernel change: a migration), or an engine that runs outside a read and whose version moves the lead accepts. **BLOCKED — LEAD DECISION** on which. |
+| TR61 §4.2 event trip.commitment_at_risk | W | W | **Restated: no producer.** Its only producer was the freedom projection's build, which no longer issues it, because a read must not move `trips.version` (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:303#derivedEventsNotIssuedFromARead()`). MARK_COMMITMENT_AT_RISK itself is unchanged and proven on the real kernel (2785). A producer needs either a derived-event path that does not move the editable version (a kernel change: a migration), or an engine that runs outside a read and whose version moves the lead accepts. **BLOCKED — LEAD DECISION** on which. |
 | TR62 §4.2 event trip.free_window_created | W | W | **Restated: no producer**, as TR61, for OPEN_FREE_WINDOW. The windows are still computed and served on every read; they are not recorded as events. **BLOCKED — LEAD DECISION**, the same one. |
 
 - NOT-GRADED: artifacts/api-server/src/lib/chatSync.ts — census-telegraph's trip-chat sync, cited for the owner-role and accepted-crew fix the same branch carries; no census-trips row rests on it.
