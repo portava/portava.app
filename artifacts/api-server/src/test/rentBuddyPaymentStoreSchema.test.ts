@@ -241,13 +241,15 @@ it("withholds dispatch on a pre-4061 PostgREST schema even if the error carries 
   if (!claim.ok) assert.equal(claim.detail, "payout dispatch requires migration 4061");
 });
 
-describe("complete reads of reserved payments and refunds", () => {
+describe("complete reads of booking attempts, payout candidates, reservations and refunds", () => {
   it("follows the actual PostgREST cap and refuses an incomplete or changing count", async () => {
     for (const kind of ["complete", "missing_count", "changed_count", "stalled", "overlap"] as const) {
       const offsets: number[] = [];
+      let expectedOrder: string;
       const pg = {
         from() { return this; }, select(_cols: string, options: {count: string}) { assert.equal(options.count, "exact"); return this; },
-        eq() { return this; }, order(col: string) { assert.equal(col, "id"); return this; },
+        eq() { return this; }, is() { return this; }, in() { return this; },
+        order(col: string) { assert.equal(col, expectedOrder); return this; },
         async range(start: number) {
           offsets.push(start);
           const data = start === 0 ? [{id: "a"}, {id: "b"}] : kind === "stalled" ? [] : [{id: kind === "overlap" ? "b" : "c"}];
@@ -255,7 +257,11 @@ describe("complete reads of reserved payments and refunds", () => {
         },
       };
       const store = supabaseBookingPaymentStore(pg);
-      for (const read of [store.listReservedPayoutPayments, store.listRefundsForPayment]) {
+      for (const [read, order] of [
+        [store.listReservedPayoutPayments, "id"], [store.listRefundsForPayment, "id"],
+        [store.listPaymentsForBooking, "attempt_no"], [store.listUnpaidSucceededPayments, "id"],
+      ] as const) {
+        expectedOrder = order;
         offsets.length = 0;
         const result = await read("fixture");
         assert.equal(result.ok, kind === "complete");

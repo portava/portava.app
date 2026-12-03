@@ -214,7 +214,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     send(res, await refreshRecipient(ctx.deps, ctx.userId));
   }));
 
-  router.post("/admin/rent-a-buddy/payouts/plan", asyncHandler(async (req, res) => {
+  router.post(["/rent-a-buddy/admin/payouts/plan", "/admin/rent-a-buddy/payouts/plan"], asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
     const period = typeof req.body?.period === "string" ? req.body.period : "";

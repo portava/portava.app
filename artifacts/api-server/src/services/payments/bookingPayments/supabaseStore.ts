@@ -321,15 +321,6 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       return readFail("read threw");
     }
   };
-  const many = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<readonly T[]>> => {
-    try {
-      const { data, error } = await q;
-      if (error || !Array.isArray(data)) return readFail("read failed");
-      return readOk((data as Record<string, unknown>[]).map(map));
-    } catch {
-      return readFail("read threw");
-    }
-  };
   /** A write that must touch exactly the rows it names: zero rows is a failure (or a CAS conflict). */
   const touched = async (q: PromiseLike<{ data: unknown; error: unknown }>, zeroIsConflict = false): Promise<Write> => {
     try {
@@ -342,8 +333,8 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     }
   };
 
-  // A capped response cannot establish the membership or refund total of a payout.
-  const allById = async <T>(
+  // Read the complete filtered set before deciding what was paid, refunded, or reserved.
+  const readAllPages = async <T>(
     page: (start: number, end: number) => PromiseLike<{ data: unknown; count: number | null; error: unknown }>,
     map: (row: Record<string, unknown>) => T,
   ): Promise<Read<readonly T[]>> => {
@@ -354,18 +345,18 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       for (;;) {
         const { data, count, error } = await page(rows.length, rows.length + 199);
         if (error || !Array.isArray(data) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 ||
-            (total !== undefined && count !== total)) return readFail("payout evidence could not be read completely");
+            (total !== undefined && count !== total)) return readFail("payment evidence could not be read completely");
         total = count;
         for (const row of data) {
-          if (!row || typeof row.id !== "string" || seen.has(row.id)) return readFail("payout evidence changed during read");
+          if (!row || typeof row.id !== "string" || seen.has(row.id)) return readFail("payment evidence changed during read");
           seen.add(row.id);
           rows.push(map(row));
         }
         if (rows.length === count) return readOk(rows);
-        if (data.length === 0 || rows.length > count) return readFail("payout evidence changed during read");
+        if (data.length === 0 || rows.length > count) return readFail("payment evidence changed during read");
       }
     } catch {
-      return readFail("payout evidence read failed");
+      return readFail("payment evidence read failed");
     }
   };
 
@@ -481,7 +472,9 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       .eq("party_id", rec.partyId).eq("provider", rec.provider).eq("recipient_ref", rec.recipientRef)
       .select(RECIPIENT_COLUMNS).maybeSingle()), toRecipient),
 
-    listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
+    listPaymentsForBooking: (bookingId) => readAllPages((start, end) => sc.from("rent_buddy_booking_payments")
+      .select(PAYMENT_COLUMNS, { count: "exact" }).eq("booking_id", bookingId)
+      .order("attempt_no", { ascending: true }).range(start, end), toPayment),
     findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
@@ -492,18 +485,19 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       q = held.intentState === null ? q.is("intent_state", null) : q.eq("intent_state", held.intentState);
       return touched(q.select("id"), true); // zero rows = another write landed first (F1)
     },
-    listReservedPayoutPayments: (payoutId) => allById((start, end) => sc.from("rent_buddy_booking_payments")
+    listReservedPayoutPayments: (payoutId) => readAllPages((start, end) => sc.from("rent_buddy_booking_payments")
       .select(PAYMENT_COLUMNS, { count: "exact" }).eq("payout_id", payoutId).order("id").range(start, end), toPayment),
-    listUnpaidSucceededPayments: (partyId) => {
-      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
+    listUnpaidSucceededPayments: (partyId) => readAllPages((start, end) => {
+      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS, { count: "exact" })
+        .is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
-      return many(q, toPayment);
-    },
+      return q.order("id").range(start, end);
+    }, toPayment),
 
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
     updateRefund: (id, patch) => touched(sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id).select("id")),
-    listRefundsForPayment: (paymentId) => allById((start, end) => sc.from("rent_buddy_payment_refunds")
+    listRefundsForPayment: (paymentId) => readAllPages((start, end) => sc.from("rent_buddy_payment_refunds")
       .select(REFUND_COLUMNS, { count: "exact" }).eq("booking_payment_id", paymentId).order("id").range(start, end), toRefund),
 
     async claimPayoutDispatch(id, expectedUpdatedAt) {

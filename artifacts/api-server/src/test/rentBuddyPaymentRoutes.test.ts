@@ -13,6 +13,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
+import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { createRentABuddyPaymentsRouter, createPaymentWebhookHandler, paymentWebhookRawParser, productionPaymentDeps } from "../routes/rentABuddyPayments.js";
@@ -86,6 +87,7 @@ before(async () => {
   // As app.ts: the webhook BEFORE the JSON parser, so the raw bytes reach the signature check.
   app.post("/api/payments/webhooks/:endpoint", paymentWebhookRawParser, createPaymentWebhookHandler(() => deps));
   app.use(express.json());
+  app.use(specAliasRewrite);
   app.use("/api", createRentABuddyPaymentsRouter(() => deps));
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", () => resolve());
