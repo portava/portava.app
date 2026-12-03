@@ -29,7 +29,7 @@ import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
  *
  * The route’s privacy rules are documented in routes/discoverySearch.ts.
  */
-import { foldPeopleName, peopleNameCandidates, peopleMatchEvidence } from "../peopleNameSearch.js";
+import { foldPeopleName, peopleNameCandidatePages, peopleMatchEvidence } from "../peopleNameSearch.js";
 import { logger as rootLogger } from "../logger";
 import { resolveMediaForPosts } from "../postMediaResolve.js";
 import { isPostPublished } from "../postVisibility.js";
@@ -512,137 +512,137 @@ async function searchTravelers(
   try {
     const columns = "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly";
     // Both ordinary and folded names are ranked in the database before the page boundary.
-    const { data, error } = await peopleNameCandidates(sc, q, userId, columns, ranked => {
+    const { data: pages, error } = await peopleNameCandidatePages(sc, q, userId, columns, offset, fetchLimit, ranked => {
       let query = ranked.neq("id", userId).in("account_status", ["active"]);
       if (isBuddy) query = query.not("buddy_verified_at", "is", null);
       if (scopeIds !== null) query = query.in("id", [...scopeIds]);
-      return query.range(offset, offset + fetchLimit - 1);
+      return query;
     });
-    // supabase-js RESOLVES on a read failure, so `error` here is an outage and
-    // `return []` makes it byte-identical to a query that matched nothing —
-    // `11` §9's masquerade, through the back door of a destructure. `!data`
-    // without an error is a shape anomaly, not a failed read, and keeps the
-    // empty answer it always had.
+    // Each name page fits the gateway's row limit. Apply the same eligibility
+    // and privacy checks to each page before adding it to the ranking pool.
+    // A later page failure must withhold the incomplete result just as a
+    // failed first read would.
     if (error) throw new DiscoverySearchReadError("profiles", error);
-    if (!data) return [];
 
-    const rows = (data as any[]).filter(
-      (p: any) => !blockedSet.has(p.id as string) && !ageRestrictedSet.has(p.id as string),
-    );
-    if (rows.length === 0) return [];
+    const found: SearchResult[] = [];
+    for (const data of pages ?? []) {
+      const rows = (data as any[]).filter(
+        (p: any) => !blockedSet.has(p.id as string) && !ageRestrictedSet.has(p.id as string),
+      );
+      if (rows.length === 0) continue;
 
-    const ids = rows.map((p: any) => p.id as string);
+      const ids = rows.map((p: any) => p.id as string);
 
-    // Fail-closed: if discovery-opt-out query fails, return nothing
-    const { data: noDisc, error: noDiscErr } = await sc
-      .from("profile_privacy_settings")
-      .select("user_id")
-      .in("user_id", ids)
-      .eq("allow_profile_discovery", false);
-    if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
-    const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? { ...buddyAskFrom(ctx), launchGate: buddyMode } : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
-    const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
-    const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
-    if (visible.length === 0) return [];
+      // Fail-closed: if discovery-opt-out query fails, return nothing
+      const { data: noDisc, error: noDiscErr } = await sc
+        .from("profile_privacy_settings")
+        .select("user_id")
+        .in("user_id", ids)
+        .eq("allow_profile_discovery", false);
+      if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
+      const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? { ...buddyAskFrom(ctx), launchGate: buddyMode } : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
+      const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
+      const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
+      if (visible.length === 0) continue;
 
-    // Universal display-name rule: batch-resolve which subjects opted in to
-    // showing their real name. Hidden names must not be searchable/matchable —
-    // if the query matched only the (hidden) name, drop the row so searching
-    // someone's name cannot reveal it belongs to them.
-    const allowedNames = await nameVisibilitySet(sc, visible.map((p: any) => p.id as string));
-    const qLower = foldPeopleName(q);
-    const nameSafe = visible.filter((p: any) => {
-      if (p.id === userId) return true;                 // viewer never redacted
-      if (allowedNames.has(p.id as string)) return true;
-      const h = ((p.handle as string | null) ?? "").toLowerCase();
-      const un = ((p.username as string | null) ?? "").toLowerCase();
-      return foldPeopleName(h).includes(qLower) || foldPeopleName(un).includes(qLower);
-    });
-    if (nameSafe.length === 0) return [];
+      // Universal display-name rule: batch-resolve which subjects opted in to
+      // showing their real name. Hidden names must not be searchable/matchable —
+      // if the query matched only the (hidden) name, drop the row so searching
+      // someone's name cannot reveal it belongs to them.
+      const allowedNames = await nameVisibilitySet(sc, visible.map((p: any) => p.id as string));
+      const qLower = foldPeopleName(q);
+      const nameSafe = visible.filter((p: any) => {
+        if (p.id === userId) return true;                 // viewer never redacted
+        if (allowedNames.has(p.id as string)) return true;
+        const h = ((p.handle as string | null) ?? "").toLowerCase();
+        const un = ((p.username as string | null) ?? "").toLowerCase();
+        return foldPeopleName(h).includes(qLower) || foldPeopleName(un).includes(qLower);
+      });
+      if (nameSafe.length === 0) continue;
 
-    const visibleIds = nameSafe.map((p: any) => p.id as string);
-    const [{ data: followEdges }, { data: pendingRequests }, { data: friendsAsA }, { data: friendsAsB }] = await Promise.all([
-      sc.from("user_follows")
-        .select("following_id")
-        .eq("follower_id", userId)
-        .in("following_id", visibleIds),
-      sc.from("friend_requests")
-        .select("recipient_id")
-        .eq("requester_id", userId)
-        .eq("status", "pending")
-        .in("recipient_id", visibleIds),
-      // user_friendships stores the normalized (min, max) pair (see
-      // normalizedFriendshipPair in lib/friendDecisions.ts) — which side of
-      // the row `userId` lands on depends on UUID comparison, not who sent
-      // the request, so both directions must be queried.
-      sc.from("user_friendships").select("user_b").eq("user_a", userId).in("user_b", visibleIds),
-      sc.from("user_friendships").select("user_a").eq("user_b", userId).in("user_a", visibleIds),
-    ]);
-    const followingSet = new Set<string>((followEdges ?? []).map((e: any) => e.following_id as string));
-    const pendingSet = new Set<string>((pendingRequests ?? []).map((e: any) => e.recipient_id as string));
-    const friendSet = new Set<string>([
-      ...(friendsAsA ?? []).map((e: any) => e.user_b as string),
-      ...(friendsAsB ?? []).map((e: any) => e.user_a as string),
-    ]);
+      const visibleIds = nameSafe.map((p: any) => p.id as string);
+      const [{ data: followEdges }, { data: pendingRequests }, { data: friendsAsA }, { data: friendsAsB }] = await Promise.all([
+        sc.from("user_follows")
+          .select("following_id")
+          .eq("follower_id", userId)
+          .in("following_id", visibleIds),
+        sc.from("friend_requests")
+          .select("recipient_id")
+          .eq("requester_id", userId)
+          .eq("status", "pending")
+          .in("recipient_id", visibleIds),
+        // user_friendships stores the normalized (min, max) pair (see
+        // normalizedFriendshipPair in lib/friendDecisions.ts) — which side of
+        // the row `userId` lands on depends on UUID comparison, not who sent
+        // the request, so both directions must be queried.
+        sc.from("user_friendships").select("user_b").eq("user_a", userId).in("user_b", visibleIds),
+        sc.from("user_friendships").select("user_a").eq("user_b", userId).in("user_a", visibleIds),
+      ]);
+      const followingSet = new Set<string>((followEdges ?? []).map((e: any) => e.following_id as string));
+      const pendingSet = new Set<string>((pendingRequests ?? []).map((e: any) => e.recipient_id as string));
+      const friendSet = new Set<string>([
+        ...(friendsAsA ?? []).map((e: any) => e.user_b as string),
+        ...(friendsAsB ?? []).map((e: any) => e.user_a as string),
+      ]);
 
-    // §35 / census-passport P169 — identity comes from the Passport batch
-    // projection, not from this file. The name rule, the private-preview rule,
-    // the picture opt-out and the badge are ONE implementation shared with the
-    // Compass traveler list; what stays here is the part that is genuinely
-    // Discovery's (the @handle fallback, the location preview, the follow /
-    // request action state). `nameVisibilitySet` is read inside the projection,
-    // so this costs no extra round trip — the same one read for the whole page.
-    const identity = await buildListIdentityProjections(sc, nameSafe as any[], {
-      viewerId: userId,
-      following: followingSet,
-      friends: friendSet,
-      // Already resolved above for C09's hidden-name match rule; handing it over
-      // keeps this search at ONE `profile_privacy_settings` read, not two.
-      allowedRealNames: allowedNames,
-    });
+      // §35 / census-passport P169 — identity comes from the Passport batch
+      // projection, not from this file. The name rule, the private-preview rule,
+      // the picture opt-out and the badge are ONE implementation shared with the
+      // Compass traveler list; what stays here is the part that is genuinely
+      // Discovery's (the @handle fallback, the location preview, the follow /
+      // request action state). `nameVisibilitySet` is read inside the projection,
+      // so this costs no extra round trip — the same one read for the whole page.
+      const identity = await buildListIdentityProjections(sc, nameSafe as any[], {
+        viewerId: userId,
+        following: followingSet,
+        friends: friendSet,
+        // Already resolved above for C09's hidden-name match rule; handing it over
+        // keeps this search at ONE `profile_privacy_settings` read, not two.
+        allowedRealNames: allowedNames,
+      });
 
-    const type: Exclude<SearchType, "all"> = isBuddy ? "buddies" : "travelers";
-    const mapped: SearchResult[] = nameSafe.map((p: any): SearchResult => {
-      const ident = identity.get(p.id as string);
-      // A row the projection does not know is a row whose profile vanished
-      // between the two reads. Fall back to the most restrictive answer rather
-      // than to the raw columns: no name, no avatar, locked.
-      const presented = ident?.presentedName ?? null;
-      const fallbackLabel = presented ?? (p.handle as string) ?? "?";
-      const isFollowing = followingSet.has(p.id as string);
-      const isPrivate = ident ? ident.lockedPreview : true;
-      return {
-        id: p.id, ...peopleMatchEvidence(q, p.match_rank),
-        type,
-        title: presented ?? (p.handle as string) ?? "",
-        subtitle: p.handle ? `@${p.handle as string}` : null,
-        avatarUrl: ident?.avatarUrl ?? null,
-        imageUrl: null,
-        fallbackInitials: initials(fallbackLabel),
-        locationPreview: isPrivate
-          ? null
-          : [(p.home_city as string | null), (p.home_country as string | null)].filter(Boolean).join(", ") || null,
-        matchedReason: null,
-        actionState: isPrivate
-          ? { isFollowing, isRequestSent: pendingSet.has(p.id as string) }
-          : { isFollowing },
-        privacyState: { isPrivate },
-        accessState: { canAccess: !isPrivate },
-        destinationRoute: p.handle
-          ? `/passport/${p.handle as string}`
-          : `/passport/${p.id as string}`,
-        metadata: null,
-        createdAt: null,
-        startsAt: null,
-        verified: ident?.verified ?? false,
-        isOfficial: (p.is_official as boolean) ?? false,
-      };
-    });
+      const type: Exclude<SearchType, "all"> = isBuddy ? "buddies" : "travelers";
+      const mapped: SearchResult[] = nameSafe.map((p: any): SearchResult => {
+        const ident = identity.get(p.id as string);
+        // A row the projection does not know is a row whose profile vanished
+        // between the two reads. Fall back to the most restrictive answer rather
+        // than to the raw columns: no name, no avatar, locked.
+        const presented = ident?.presentedName ?? null;
+        const fallbackLabel = presented ?? (p.handle as string) ?? "?";
+        const isFollowing = followingSet.has(p.id as string);
+        const isPrivate = ident ? ident.lockedPreview : true;
+        return {
+          id: p.id, ...peopleMatchEvidence(q, p.match_rank),
+          type,
+          title: presented ?? (p.handle as string) ?? "",
+          subtitle: p.handle ? `@${p.handle as string}` : null,
+          avatarUrl: ident?.avatarUrl ?? null,
+          imageUrl: null,
+          fallbackInitials: initials(fallbackLabel),
+          locationPreview: isPrivate
+            ? null
+            : [(p.home_city as string | null), (p.home_country as string | null)].filter(Boolean).join(", ") || null,
+          matchedReason: null,
+          actionState: isPrivate
+            ? { isFollowing, isRequestSent: pendingSet.has(p.id as string) }
+            : { isFollowing },
+          privacyState: { isPrivate },
+          accessState: { canAccess: !isPrivate },
+          destinationRoute: p.handle
+            ? `/passport/${p.handle as string}`
+            : `/passport/${p.id as string}`,
+          metadata: null,
+          createdAt: null,
+          startsAt: null,
+          verified: ident?.verified ?? false,
+          isOfficial: (p.is_official as boolean) ?? false,
+        };
+      });
 
-    return mapped;
+      found.push(...mapped);
+    }
+    return found;
   } catch (err) {
-    // Everything this function already swallowed, it keeps swallowing. Only
-    // the named read error re-enters the route's catch arm and refuses.
     if (err instanceof DiscoverySearchReadError) throw err;
     return [];
   }

@@ -32,6 +32,7 @@ export const VIEWER_TOKEN = "tok-viewer";
 export interface KitError { code?: string; message: string }
 
 export interface KitState {
+  rowCap?: number;
   /** Rows per table. Mutated in place by a test to model a change between requests. */
   rows: Record<string, any[]>;
   /** Tables whose every read resolves with this error. */
@@ -95,11 +96,11 @@ const UNMODELLED = ["csv", "geojson", "explain", "rollback", "returns", "abortSi
 
 /** Build the fake. `state` is read at CALL time, so a test may mutate it between requests. */
 export function makeKitClient(state: KitState, calls: KitCalls) {
-  function builder(table: string, candidates?: any[]) {
+  function builder(table: string, candidates?: any[], rpcCount = false) {
     calls.tables.push(candidates ? "rpc:discovery_people_name_matches" : table);
     const filters: Array<(r: any) => boolean> = [];
     const named = new Set<string>();
-    let exactCount = false;
+    let exactCount = rpcCount;
     let rangeFrom = 0;
     let rangeTo = Infinity;
     let limitN = Infinity;
@@ -130,7 +131,7 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
 
     const b: any = {
       select(cols?: string, options?: { count?: "exact" }) {
-        exactCount = options?.count === "exact";
+        exactCount = rpcCount || options?.count === "exact";
         if (mode === "write") return b; // RETURNING after a write
         calls.selects.push({ table, cols: typeof cols === "string" ? cols : "*" });
         if (typeof cols === "string" && cols.trim() !== "*") {
@@ -224,7 +225,7 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           const f = failure("then");
           if (f) return f;
           if (mode === "write") return { data: null, error: null };
-          const end = rangeTo < Infinity ? rangeTo + 1 : limitN < Infinity ? rangeFrom + limitN : undefined;
+          const end = Math.min(rangeTo + 1, rangeFrom + limitN, rangeFrom + (state.rowCap ?? Infinity));
           const matching = rowsNow();
           return { data: project(matching.slice(rangeFrom, end)), error: null, count: exactCount ? matching.length : null };
         };
@@ -263,9 +264,9 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           : { data: { user: null }, error: { message: "bad token" } },
     },
     from: (table: string, candidates?: any[]) => (table === "feature_flags" ? flagBuilder() : builder(table, candidates)),
-    rpc(fn: string, args?: { p_query?: string }): any {
+    rpc(fn: string, args?: { p_query?: string }, options?: { count?: string }): any {
       if (fn === "discovery_people_name_matches") {
-        return this.from("profiles", fixturePeopleRows(state.rows.profiles ?? [], state.rows.profile_privacy_settings ?? [], args?.p_query ?? ""));
+        return builder("profiles", fixturePeopleRows(state.rows.profiles ?? [], state.rows.profile_privacy_settings ?? [], args?.p_query ?? ""), options?.count === "exact");
       }
       return Promise.resolve({ data: null, error: null });
     },

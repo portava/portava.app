@@ -286,6 +286,25 @@ describe("B03 — GET /discovery/search?type=buddies and the suggest Buddies gro
     assert.ok((await search("buddies")).ids.includes(BUSY));
   });
 
+  it("keeps all eligible hosts across capped name and marketplace reads", async () => {
+    const rows = world();
+    install({ ...rows, rowCap: 2 });
+    const r = await search("buddies");
+    assert.deepEqual(buddiesOnly(r.ids).sort(), [OK, NIGHT, BUSY].sort());
+  });
+
+  it("reports a source failure when a later page of Buddy matches cannot be read", async () => {
+    let nameReads = 0;
+    install({ ...world(), rowCap: 2, errorOn: ({ table, named, terminal }) => {
+      if (table === "profiles" && terminal === "then" && named.has("match_rank") && ++nameReads === 2) return { code: "08006", message: "second name page unavailable" };
+      return null;
+    } });
+    const r = await search("buddies");
+    assert.equal(nameReads, 2);
+    assert.deepEqual(r.ids, []);
+    assert.equal(r.body.refusal?.coverage, "nothing");
+  });
+
   it("checks overlapping and single-day blocks beyond a capped schedule page", async () => {
     const days = ["2026-10-03", "2026-10-04"];
     const kit = emptyState({
