@@ -268,12 +268,15 @@ export async function renewPendingSlot(
   sc: SupabaseClient,
   mediaId: string,
   nowMs: number = Date.now(),
-): Promise<{ ok: true } | { ok: false; message: string }> {
-  const { error } = await sc
+): Promise<{ ok: true } | { ok: false; code: "conflict" | "upstream_error"; message: string }> {
+  const { count, error } = await sc
     .from("post_media")
-    .update({ updated_at: new Date(nowMs).toISOString() })
+    .update({ updated_at: new Date(nowMs).toISOString() }, { count: "exact" })
     .eq("id", mediaId)
     .eq("processing_status", "pending");
-  if (error) return { ok: false, message: String(error.message ?? "post_media renewal failed") };
+  if (error || count == null) {
+    return { ok: false, code: "upstream_error", message: String(error?.message ?? "Missing renewal count") };
+  }
+  if (count === 0) return { ok: false, code: "conflict", message: "The upload is no longer pending." };
   return { ok: true };
 }

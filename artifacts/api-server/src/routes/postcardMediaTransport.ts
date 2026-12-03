@@ -226,7 +226,13 @@ router.post(
       return;
     }
     const summary = summarizeParts(listed.parts, totalBytes, RESUMABLE_CHUNK_BYTES);
-    const renewed = summary.missing.length > 0 ? await renewPendingSlot(ctx.sc, slot.id) : { ok: true as const }; const minted = renewed.ok ? await mintPartUploadUrls(bucket, slot.storage_path, summary.missing) : { ok: false as const, failure: { kind: "infra" as const, message: `slot renewal failed: ${renewed.message}` } }; // census-discovery §81 (DV-77): the sweep must see every live authority before it exists
+    const renewed = summary.missing.length > 0 ? await renewPendingSlot(ctx.sc, slot.id) : { ok: true as const };
+    if (!renewed.ok) {
+      if (renewed.code === "upstream_error") req.log?.error?.({ mediaId: slot.id, err: renewed.message }, "upload session: renewal failed");
+      sendError(res, renewed.code, renewed.code === "conflict" ? renewed.message : "We couldn't prepare the upload. Please try again.");
+      return;
+    }
+    const minted = await mintPartUploadUrls(bucket, slot.storage_path, summary.missing);
     if (!minted.ok) {
       req.log?.error?.({ mediaId: slot.id, err: minted.failure.message }, "upload session: signing failed");
       sendError(res, "upstream_error", "We couldn't prepare the upload. Please try again.");

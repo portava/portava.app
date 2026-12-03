@@ -4258,7 +4258,7 @@ and memories at `travel-buddy-standalone/src/services/memories.ts:316#attachPost
 **§37 — resumable, retried, queued transport (ships OFF).** On the server, the
 slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:212#"/postcards/:id/media/:mediaId/upload-session"`
 lists which 4 MiB parts already landed and signs only the missing ones.
-`artifacts/api-server/src/routes/postcardMediaTransport.ts:253#"/postcards/:id/media/:mediaId/upload-session/assemble"`
+`artifacts/api-server/src/routes/postcardMediaTransport.ts:259#"/postcards/:id/media/:mediaId/upload-session/assemble"`
 concatenates the parts into the slot's own object
 (`artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`).
 Before it does, it re-checks every part's downloaded size against the listing,
@@ -17893,7 +17893,7 @@ written to production or `portava-ci`, and no flag was changed. `head_commit` is
   - Mutants: removing both gates turns C1 and C2 red; removing only `restored` (the flags-only gate of a0951915) turns C2 red (mounts: expected 0, received 1).
   - It bears on MD286, MD419 and MD427, which all asked that the tab not open into the paging feed.
 - **Ownership isolation, pinned where a gap was (server tests).**
-  - `artifacts/api-server/src/test/mediaVideoTransport.test.ts:552#it("ISOLATION (census-media, 2026-10-24): a stranger c`
+  - `artifacts/api-server/src/test/mediaVideoTransport.test.ts:573#it("ISOLATION (census-media, 2026-10-24): a stranger c`
     covers a stranger trying to assemble, abandon or delete another user's upload. All three are refused 403, no
     object of the owner's is touched, and the row remains.
   - Two mutants are killed: the slot ownership check removed (3 cases red), and the media delete's owner check made

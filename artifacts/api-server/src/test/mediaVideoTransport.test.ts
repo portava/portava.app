@@ -200,6 +200,8 @@ interface State {
   updates: Array<{ table: string; patch: any }>;
   objects: Map<string, Buffer>;
   signedUploads: string[];
+  onPartList?: () => void;
+  renewalUnavailable?: boolean;
 }
 
 let state: State;
@@ -235,9 +237,11 @@ function makeClient() {
     };
     const run = () => {
       if (patch) {
-        for (const r of rows()) Object.assign(r, patch);
+        if (state.renewalUnavailable && patch.updated_at) return { data: null, count: null, error: { message: "database unavailable" } };
+        const updated = rows();
+        for (const r of updated) Object.assign(r, patch);
         state.updates.push({ table, patch });
-        return { data: null, error: null };
+        return { data: null, count: updated.length, error: null };
       }
       if (del) {
         const keep = (r: any) => !filters.every((f) => f(r));
@@ -269,6 +273,7 @@ function makeClient() {
         const key = (p: string) => `${bucket}/${p}`;
         return {
           async list(folder: string) {
+            state.onPartList?.();
             const prefix = key(folder) + "/";
             const data = [...state.objects.entries()]
               .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
@@ -487,6 +492,22 @@ describe("MD281 on the wire — a resumable part upload into the postcard slot",
     assert.deepEqual(resumed.body.receivedParts, [0]);
     assert.deepEqual(resumed.body.missingParts.map((p: any) => p.index), [1, 2], "part 0 is not re-sent");
     assert.equal(resumed.body.receivedBytes, RESUMABLE_CHUNK_BYTES);
+  });
+
+  it("an unavailable renewal returns a retryable error without issuing part URLs", async () => {
+    state.renewalUnavailable = true;
+    const result = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.equal(result.status, 502);
+    assert.equal(result.body.missingParts, undefined);
+    assert.deepEqual(state.signedUploads, []);
+  });
+
+  it("finishing a slot during resume returns a conflict and issues no part URLs", async () => {
+    state.onPartList = () => { state.postMedia[0].processing_status = "ready"; };
+    const result = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.equal(result.status, 409);
+    assert.equal(result.body.missingParts, undefined);
+    assert.deepEqual(state.signedUploads, []);
   });
 
   it("assemble concatenates the parts into the slot's own object, byte-exact, and clears the parts", async () => {

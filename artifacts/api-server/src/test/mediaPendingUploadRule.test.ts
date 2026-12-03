@@ -68,7 +68,7 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
     const run = () => {
       const hit = rows.filter((r) => preds.every((p) => p(r)));
       if (op.kind === "delete") { for (const r of hit) rows.splice(rows.indexOf(r), 1); return { data: null, error: null }; }
-      if (op.kind === "update") { for (const r of hit) Object.assign(r, op.patch); return { data: null, error: null }; }
+      if (op.kind === "update") { for (const r of hit) Object.assign(r, op.patch); return { data: null, count: hit.length, error: null }; }
       return single ? { data: hit[0] ?? null, error: null } : { data: hit, error: null };
     };
     const b: Record<string, unknown> = {
@@ -180,17 +180,9 @@ describe("R7 — renewal", () => {
     assert.equal(w.rows[0]!.updated_at, new Date(NOW).toISOString());
     w.rows[0]!.processing_status = "ready";
     w.rows[0]!.updated_at = "2026-01-01T00:00:00.000Z";
-    assert.ok((await renewPendingSlot(w.sc, MEDIA, NOW)).ok);
+    assert.equal((await renewPendingSlot(w.sc, MEDIA, NOW)).ok, false);
     assert.equal(w.rows[0]!.updated_at, "2026-01-01T00:00:00.000Z");
-  });
-});
-
-describe("R8 — the resumable session renews the slot BEFORE it mints part URLs", () => {
-  it("renewal precedes minting, and a failed renewal mints nothing", () => {
-    const src = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "routes", "postcardMediaTransport.ts"), "utf8");
-    const renew = src.indexOf("await renewPendingSlot(ctx.sc, slot.id)");
-    const mint = src.indexOf("await mintPartUploadUrls(bucket, slot.storage_path, summary.missing)");
-    assert.ok(renew > 0 && mint > renew, "the session must renew the slot before minting");
-    assert.match(src.slice(renew, mint), /const minted = renewed\.ok \?/, "a failed renewal must not reach the minting");
+    w.rows.length = 0;
+    assert.equal((await renewPendingSlot(w.sc, MEDIA, NOW)).ok, false);
   });
 });
