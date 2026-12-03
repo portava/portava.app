@@ -723,7 +723,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     //     `crew_joined` audit as evidence, so that verdict rests on this file's
     //     vocabulary and must age with it. §26.1 also notes `check:enum-literals`
     //     cannot see this class, which is the whole reason it needs watching.
-    "artifacts/api-server/src/services/layover/",
+    "artifacts/api-server/src/services/layover/", "artifacts/api-server/src/test/layoverPlaceDwell.test.ts",
     "artifacts/api-server/src/migrations/2984_layover_crews.sql",
     "artifacts/api-server/src/migrations/2985_layover_events_crew_vocabulary.sql",
     "artifacts/api-server/src/migrations/2971_layover_discovery_mode_flag.sql",
@@ -4895,6 +4895,9 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.cachedPartial.component.test.tsx",
     // census-discovery §127 (wave W, lane w-trust-modlink): DV-83 C rests on the shared Overpass rule discovery.ts now delegates to (#689).
     "artifacts/api-server/src/lib/overpassAnswer.ts",
+    "artifacts/api-server/src/services/airport/LayoverEnvelope.ts",
+    "artifacts/api-server/src/services/airport/LayoverRoutedFeasibility.ts",
+    "artifacts/api-server/src/services/layover/layoverCanonicalValidity.ts",
   ],
   // ── ADDED 2026-09-15: census-passport joins the CHECKABLE set ──────────────
   //

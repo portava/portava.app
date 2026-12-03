@@ -292,11 +292,11 @@ export async function discoveryLayoverGate(
   }
 
   const timing = await layoverRoutesFor(snapshot, () => statedLayoverTimings(sc, snapshot.sessionId, candidates, {
-    // The snapshot's OWN centre and the record's OWN instant. A second clock
-    // here would time the journey from a different moment than the window it
-    // is measured against.
+    // Use the certified landside window for both travel forecasts. Before arrival
+    // this starts at the earliest airport exit. A reused decision also takes
+    // its latest successful validation into account.
     centre: snapshot.envelope ? snapshot.envelope.centre : null,
-    departAt: new Date(snapshot.certifiedRecord.inputs.nowMs),
+    departAt: new Date(certifiedLandsideStart(snapshot.certifiedRecord)),
     provider: opts.provider ?? LAYOVER_DEFERRED_LEG_PROVIDER,
   })); // R5: every leg this read asks for is charged to the layover session and the person; routing waits for the universe's pre-filter (L260)
   if (!timing.ok) {
@@ -394,3 +394,5 @@ export function serveUnderLayoverGate<T extends { id: string }>(
 // Layover 165 (L260): the timing read defers routing to the pre-filtered universe. Imported at the TAIL so no cited
 // line above moves; ESM hoists it.
 import { LAYOVER_DEFERRED_LEG_PROVIDER } from "../services/airport/LayoverTravelTime.js";
+
+import { certifiedLandsideStart } from "../services/layover/layoverCanonicalValidity.js";
