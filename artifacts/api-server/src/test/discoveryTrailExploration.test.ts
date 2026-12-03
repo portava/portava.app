@@ -19,7 +19,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getTrail, getTrailModules, loadViewerTrailModifier, relatedTrails, settleTrailModulesServe } from "../services/trails/TrailService.js";
+import { getTrail, getTrailModules, loadViewerTrailModifier, readTrailMembershipVisibility, relatedTrails, settleTrailModulesServe } from "../services/trails/TrailService.js";
 import {
   decideContentTransition, rotateExplorationSlots, exposureVerdict, JUST_ARRIVED_HORIZON_MS, TRAIL_SUSTAIN_MS,
   TRAIL_EVERGREEN_MIN_AGE_MS, TRAIL_RETEST_INTERVAL_MS, TRAIL_EXPLORATION_FLAG, TRAIL_HEALTH_ORDER_FLAG,
@@ -772,6 +772,31 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       assert.deepEqual((await read(false)).data, rows.slice(0, 5));
       assert.deepEqual(ranges, [[0, 4], [2, 4], [4, 4]]);
       assert.equal((await read(true)).error?.code, "TRAIL_READ_INCOMPLETE");
+    });
+
+    it("rechecks every requested Trail member and withholds a partial visibility response", async () => {
+      const sequence = [1, 2, 3, 4, 5];
+      const db = makeRulesDb({
+        trails: [trailRow],
+        content_trails: sequence.map(n => place(n)),
+        places: sequence.map(n => ({ id: PL(n), status: "active", moderation_status: "visible", merged_into_place_id: null })),
+      });
+      let failLater = false;
+      cappedReads(db, { cap: 2, result: query => {
+        if (failLater && query.table === "content_trails" && query.offset === 2) {
+          return { data: null, error: { code: "57014", message: "later membership page unavailable" } };
+        }
+        return undefined;
+      } });
+      const read = () => readTrailMembershipVisibility(db, T, U(9), [...sequence.map(M), M(6)]);
+      const complete = await read();
+      assert.equal(complete.refusal, null);
+      assert.deepEqual(complete.members.map(row => row.id).sort(), sequence.map(M));
+      failLater = true;
+      const partial = await read();
+      assert.equal(partial.refusal, "trails_unavailable");
+      assert.deepEqual(partial.members, []);
+      assert.deepEqual(db.writes, []);
     });
 
     it("reads every rediscovery date before deciding which members graduated", async () => {

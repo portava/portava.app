@@ -2515,7 +2515,8 @@ export async function readTrailMembershipVisibility(sc: any, trailId: string, vi
     return { refusal: t.refusal ?? "unknown_trail" as const, trail: null, members: [] };
   }
   if (!ids.length) return { refusal: null, trail: t.trail, members: [] };
-  const read = await sc.from("content_trails").select(MEMBER_COLUMNS).eq("trail_id", trailId).in("id", ids);
+  const read = await readBoundedTrailRows((from, to) => sc.from("content_trails").select(MEMBER_COLUMNS, { count: "exact" })
+    .eq("trail_id", trailId).in("id", ids).order("id", { ascending: true }).range(from, to), { limit: ids.length });
   if (read.error || !Array.isArray(read.data)) return { refusal: "trails_unavailable" as const, trail: null, members: [] };
   const sourceBound = (read.data as MemberRow[]).filter(row => ["post", "place", "event", "route"].includes(row.source_type));
   const unread = new Set<string>();
