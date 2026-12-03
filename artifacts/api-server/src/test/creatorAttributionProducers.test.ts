@@ -514,3 +514,30 @@ test("a captured completed booking awaits affirmative service evidence and is re
   await pass(state);
   assert.equal(state.attributions.size, 2);
 });
+
+test("booking history for one profile cannot hide a second booking's existing attribution", async () => {
+  const state = database(3);
+  state.serverCap = 3;
+  const [first, held, fresh] = state.bookings;
+  const history = { subject_id: first!.id, creator_type: "travel_partner" };
+  state.attributions.set(first!.id, history);
+  state.attributions.set("revision-1", { ...history });
+  state.attributions.set("revision-2", { ...history });
+  state.attributions.set(held!.id, {
+    subject_id: held!.id, creator_type: "travel_partner", fraud_hold: true, beneficiary_user_id: null,
+  });
+  state.paymentAttempts.set(held!.id, []);
+  const result = await pass(state);
+  assert.deepEqual([result.alreadyAttributed, result.awaitingCapture, result.attributed], [2, 0, 1]);
+  assert.deepEqual(state.calls.filter(call => call.operation === "insert").map(call => call.payload?.subject_id), [fresh!.id]);
+  assert.equal((await pass(state)).alreadyAttributed, 3);
+});
+
+test("an existing attribution outside the requested bookings stops the scan before its checkpoint", async () => {
+  const state = database(1);
+  state.cursor!.cycle_upper_id = bookingId(1);
+  state.replies.set("creator_attributions", [{ subject_id: bookingId(2) }]);
+  const result = await attributeCompletedTravelPartnerBookings(client(state));
+  assert.equal(!result.ok && result.reason, "db_error");
+  assert.equal(state.calls.some(call => call.operation !== "select"), false);
+});

@@ -4299,6 +4299,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/services/creators/CreatorLedgerOperations.ts",
     "artifacts/api-server/src/services/creators/CreatorLedgerReader.ts",
     "artifacts/api-server/src/services/creators/CreatorAttributionProducers.ts",
+    "artifacts/api-server/src/test/creatorAttributionProducers.test.ts",
     "artifacts/api-server/src/services/creators/PayoutProvider.ts",
     "artifacts/api-server/src/services/ledger/CanonicalShareReader.ts",
     "artifacts/api-server/src/routes/creatorEconomy.ts",

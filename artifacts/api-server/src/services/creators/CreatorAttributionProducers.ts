@@ -192,19 +192,21 @@ export async function attributeCompletedTravelPartnerBookings(
     }
     tally.scanned += page.length;
 
-    const ids = page.map((b) => String(b.id));
-    const { data: done, error: doneErr } = await sc
-      .from("creator_attributions")
-      .select("subject_id")
-      .eq("creator_type", "travel_partner")
-      .in("subject_id", ids);
-    if (doneErr) return classifyDbError(doneErr);
-    if (!Array.isArray(done) || done.some((row) => !row || typeof row.subject_id !== "string" || !UUID.test(row.subject_id))) {
-      return fail("db_error", "creator attribution lookup returned an incomplete or malformed response");
+    // A booking can have multiple ledger revisions. Remove matching subjects
+    // between reads so one booking's history cannot fill the response cap.
+    const unchecked = new Set(page.map(booking => booking.id));
+    while (unchecked.size > 0) {
+      const { data: done, error } = await sc.from("creator_attributions")
+        .select("subject_id").eq("creator_type", "travel_partner")
+        .in("subject_id", [...unchecked]).limit(unchecked.size);
+      if (error) return classifyDbError(error);
+      if (!Array.isArray(done) || done.some(row => !row || typeof row.subject_id !== "string" || !unchecked.has(row.subject_id.toLowerCase()))) {
+        return fail("db_error", "creator attribution lookup returned an unexpected booking");
+      }
+      if (done.length === 0) break;
+      for (const row of done) unchecked.delete(row.subject_id.toLowerCase());
     }
-    const attributed = new Set(done.map((row) => row.subject_id.toLowerCase()));
-
-    const uncredited = page.filter((booking) => !attributed.has(booking.id));
+    const uncredited = page.filter(booking => unchecked.has(booking.id));
     tally.alreadyAttributed += page.length - uncredited.length;
     const captures = await capturedBookings(sc, uncredited.map((booking) => booking.id));
     if (!captures.ok) return captures;
