@@ -264,3 +264,37 @@ test("verified commission is a booking-time choice with no public proof writes o
     ROLLBACK;`);
   assert.deepEqual(result, ["f","t","t","0","f","f","f","f"]);
 });
+
+test("traveler confirmation preserves the source booking when recording the service fails", { skip: !HAVE_DB }, () => {
+  const [traveler, host, buddy, booking] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const confirm = "public.confirm_traveler_booking_service";
+  const checks = exec(`BEGIN;
+    INSERT INTO auth.users(id) VALUES ('${traveler}'),('${host}');
+    INSERT INTO public.profiles(id,handle,name) VALUES ('${traveler}','t_${RUN}','Traveler'),('${host}','h_${RUN}','Host') ON CONFLICT(id) DO NOTHING;
+    INSERT INTO public.rent_buddy_profiles(id,user_id,city) VALUES ('${buddy}','${host}','Test');
+    INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,status)
+      VALUES ('${booking}','${buddy}','${traveler}',current_date,1,'Test','local_tour','in_progress');
+    ALTER TABLE public.buddy_booking_events ADD CONSTRAINT qa_refuse_one_confirmation CHECK (booking_id <> '${booking}'::uuid) NOT VALID;
+    SET LOCAL ROLE service_role;
+    SELECT count(*) FROM ${confirm}('${booking}','${host}','in_progress');
+    SELECT count(*) FROM ${confirm}('${booking}','${traveler}','disputed');
+    DO $$ BEGIN
+      PERFORM * FROM ${confirm}('${booking}','${traveler}','in_progress');
+      RAISE EXCEPTION 'Expected confirmation to roll back';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END $$;
+    SELECT status FROM public.rent_buddy_bookings WHERE id='${booking}';
+    SELECT count(*) FROM public.buddy_booking_events WHERE booking_id='${booking}';
+    RESET ROLE;
+    ALTER TABLE public.buddy_booking_events DROP CONSTRAINT qa_refuse_one_confirmation;
+    SET LOCAL ROLE service_role;
+    SELECT count(*) FROM ${confirm}('${booking}','${traveler}','in_progress');
+    SELECT count(*) FROM ${confirm}('${booking}','${traveler}','in_progress');
+    SELECT count(*) FROM public.traveler_confirmed_booking_services WHERE booking_id='${booking}';
+    SELECT event FROM public.buddy_booking_events WHERE booking_id='${booking}';
+    SELECT completed_at IS NOT NULL FROM public.rent_buddy_bookings WHERE id='${booking}';
+    SELECT has_function_privilege('anon','${confirm}(uuid,uuid,text)','EXECUTE');
+    SELECT has_function_privilege('authenticated','${confirm}(uuid,uuid,text)','EXECUTE');
+    ROLLBACK;`);
+  assert.deepEqual(checks, ["0", "0", "in_progress", "0", "1", "0", "1", "completed", "t", "f", "f"]);
+});

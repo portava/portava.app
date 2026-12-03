@@ -2924,36 +2924,18 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
   const finalStatus = isBuddyCompleting ? "completed_pending_traveler_confirmation" : "completed";
 
   const now = new Date(nowMs).toISOString();
-  // ── COMPARE-AND-SET, so completed_count counts completions ─────────────────
-  //
-  // Same defect and same fix as /cancel above, on the counter that matters most:
-  // completed_count is the number on the public buddy profile, a term in the
-  // search ranker, and the threshold for the buddy_veteran stamp. The write had
-  // no status predicate, no `.select()` and no error check, so two concurrent
-  // /complete calls that both read `in_progress` both applied — +2 on
-  // completed_count, two `buddy_marked_complete` rows in the evidence log, and a
-  // stamp evaluation run twice — for one session. A failed write was invisible
-  // for the same reason: supabase-js resolves, so the handler awarded the
-  // counter, the Trust events and the stamps for a completion the database
-  // never recorded, and answered 200.
-  //
-  // `.eq("status", "in_progress")` rides in the same statement as the write, so
-  // exactly one of two racing requests can win it, and the loser gets a 409
-  // instead of a second increment. The duplicate `buddy_marked_complete` matters
-  // beyond the count: rentABuddySpec's dispute resolution reads that event to
-  // decide whether to compensate completed_count, and compensates by exactly -1.
-  const { data: completedRows, error: completeErr } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({
-      status: finalStatus,
-      completed_at: now,
-      ...(disputeWindowExpiresAt ? { dispute_window_expires_at: disputeWindowExpiresAt } : {}),
-      updated_at: now,
-    })
-    .eq("id", bookingId)
-    .eq("status", "in_progress")
-    .select("id");
+  // A host starts the dispute window. A traveler confirms receipt of the service.
+  // Both transitions require the original status. Only the traveler’s transition
+  // writes qualifying service evidence, in the same database transaction.
+  const { data: completedRows, error: completeErr } = isBuddyCompleting
+    ? await serviceClient.from("rent_buddy_bookings")
+        .update({ status: finalStatus, completed_at: now, dispute_window_expires_at: disputeWindowExpiresAt, updated_at: now })
+        .eq("id", bookingId).eq("status", "in_progress").select("id")
+    : await serviceClient.rpc("confirm_traveler_booking_service", {
+        p_booking: bookingId, p_traveler: auth.user.id, p_from_status: "in_progress",
+      });
 
+  if (completeErr?.code === "PGRST202") return res.status(503).json({ error: "confirmation_unavailable" });
   if (completeErr) {
     req.log?.error?.({ err: completeErr, bookingId }, "complete: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be completed." });
@@ -2965,12 +2947,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     });
   }
 
-  recordBookingEvent(serviceClient, req.log, {
-    booking_id: bookingId, actor_user_id: auth.user.id,
-    event: isBuddyCompleting ? "buddy_marked_complete" : "completed",
-    from_status: "in_progress", to_status: finalStatus,
-    metadata: isBuddyCompleting ? { disputeWindowH, disputeWindowExpiresAt } : {},
-  });
+  if (isBuddyCompleting) {
+    recordBookingEvent(serviceClient, req.log, {
+      booking_id: bookingId, actor_user_id: auth.user.id, event: "buddy_marked_complete",
+      from_status: "in_progress", to_status: finalStatus, metadata: { disputeWindowH, disputeWindowExpiresAt },
+    });
+  }
 
   // Fetch buddy user_id and current canonical counter for badge threshold checks.
   const { data: profRow } = await serviceClient
@@ -7780,24 +7762,10 @@ router.post("/rent-a-buddy/bookings/:bookingId/traveler-confirm", async (req, re
   }
 
   const now = new Date().toISOString();
-  // Compare-and-set. Same rule as /cancel and /complete: the required source
-  // status rides in the SAME statement as the write, and `.select("id")` makes
-  // it RETURNING so a zero-row match is visible. Checking the status in JS and
-  // then writing unconditionally lets a concurrent transition be stomped —
-  // and, because supabase-js RESOLVES on a DB error, let a failed write answer
-  // 200.
-  // This one matters most of the six: without the predicate a traveller who had
-  // opened a dispute (or whose no-show report had escalated) in the moment
-  // between the read and the write would write `completed` straight over
-  // `disputed`, taking the outcome away from the admin resolution route. That
-  // is exactly the abuse /safety/end-early's status guard was added to close.
-  const { data: confirmedRows, error: confirmErr } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ status: "completed", updated_at: now })
-    .eq("id", bookingId)
-    .eq("status", "completed_pending_traveler_confirmation")
-    .select("id");
-
+  const { data: confirmedRows, error: confirmErr } = await serviceClient.rpc("confirm_traveler_booking_service", {
+    p_booking: bookingId, p_traveler: auth.user.id, p_from_status: "completed_pending_traveler_confirmation",
+  });
+  if (confirmErr?.code === "PGRST202") return res.status(503).json({ error: "confirmation_unavailable" });
   if (confirmErr) {
     req.log?.error?.({ err: confirmErr, bookingId }, "traveler-confirm: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be confirmed." });
@@ -7808,11 +7776,6 @@ router.post("/rent-a-buddy/bookings/:bookingId/traveler-confirm", async (req, re
       message: "The booking changed state before this confirmation was applied. Refresh and try again.",
     });
   }
-
-  recordBookingEvent(serviceClient, req.log, {
-    booking_id: bookingId, actor_user_id: auth.user.id, event: "traveler_confirmed",
-    from_status: "completed_pending_traveler_confirmation", to_status: "completed", metadata: {},
-  });
 
   void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_completed",
     "Confirmed — booking complete! Thank you for using Rent a Buddy.");
