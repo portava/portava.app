@@ -1,4 +1,4 @@
-import { discoveryDirectoryReadSignal, withDirectoryReadSignal } from './discoveryPlaceWindow.js';
+import { withDirectoryReadSignal } from './discoveryPlaceWindow.js';
 import { readCanonicalPlaceVisibility } from './places/placeGovernance.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -20,11 +20,10 @@ const osmKey = (value: string): string | null => {
 /** Fresh aliases as well as direct canonical IDs: a curated UUID or an OSM
  * provider key must not revive a held place. Never use the Memory bridge's
  * structural cache for a moderation decision. */
-export async function governDiscoveryPlaces<T>(sc: any, rows: readonly T[], idOf: (row: T) => string): Promise<{ rows: T[]; readable: boolean }> {
+export async function governDiscoveryPlaces<T>(sc: any, rows: readonly T[], idOf: (row: T) => string, signal?: AbortSignal): Promise<{ rows: T[]; readable: boolean }> {
   const keys = [...new Set(rows.map(row => discoveryCanonicalKey(idOf(row))).filter((key): key is string => key !== null))];
   const osmKeys = [...new Set(rows.map(row => osmKey(idOf(row))).filter((key): key is string => key !== null))];
   if (!keys.length && !osmKeys.length) return { rows: [...rows], readable: true };
-  const signal = discoveryDirectoryReadSignal();
   const linked = new Map<string, Set<string>>();
   const communityIds = new Map<string, Set<string>>();
   const providerKeysById = new Map<string, string>();

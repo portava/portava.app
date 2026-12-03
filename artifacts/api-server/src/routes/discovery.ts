@@ -1161,7 +1161,7 @@ function sanitizeCityFilter(city: string): string {
 }
 
 import { canonicalDisplayType, readSpecificPlaceTypes } from "../lib/discoveryPlaceType.js";
-import { readDiscoveryPlaceWindow } from "../lib/discoveryPlaceWindow.js";
+import { discoveryDirectoryReadSignal, readDiscoveryPlaceWindow } from "../lib/discoveryPlaceWindow.js";
 async function queryCanonicalPlaces(
   destination: string,
   category: string,
@@ -2488,7 +2488,7 @@ router.get("/discovery/counts", async (req, res) => {
         const enriched = !warm && osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
         if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now(), center: coords });
         const candidates = mergeAndDedup(enriched, directory.places);
-        const governed = await governDiscoveryPlaces(getServiceClient(), candidates, place => place.id);
+        const governed = await governDiscoveryPlaces(getServiceClient(), candidates, place => place.id, discoveryDirectoryReadSignal());
         // Unreadable moderation means an unknown total, including on a warm cache.
         if (!governed.readable) {
           throw new Error(`Place moderation unavailable for ${cat}`);
@@ -4065,7 +4065,7 @@ async function dismissGatedPlaces<T extends { id: string }>(
   places: T[],
   failedSources: readonly string[],
 ): Promise<{ places: T[]; failedSources: string[] }> {
-  const governed = await governDiscoveryPlaces(getServiceClient(), places, row => row.id);
+  const governed = await governDiscoveryPlaces(getServiceClient(), places, row => row.id, discoveryDirectoryReadSignal());
   places = governed.rows;
   if (!governed.readable) failedSources = [...failedSources, 'canonical_place_governance'];
   // Nothing to remove from an empty page, and no reason to spend a read on it.
