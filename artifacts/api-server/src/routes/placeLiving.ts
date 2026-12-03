@@ -594,7 +594,7 @@ router.get("/places/:id/living/timeline", asyncHandler(async (req, res) => {
   // Inject current crowdLevel + weather brief in response.
   // Was a hardcoded null waiting on a worker that never existed; now reads the
   // same projection as the other surface, so there is one source, not two.
-  const { crowdLevel, crowdWarningUntil, liveConditionsUnavailable } = await readPlaceLiveConditions(sc, survivorId, { claimTypes: ["crowd.level"] });
+  const conditions = await readPlaceLiveConditions(sc, survivorId);
   const weatherBrief = await safe(async () => {
     const wx = await getWeatherContext(
       (group.place as any).city ?? (group.place as any).name,
@@ -611,7 +611,7 @@ router.get("/places/:id/living/timeline", asyncHandler(async (req, res) => {
     slice,
     posts:       freshPosts,
     total:       freshPosts.length,
-    crowdLevel, crowdWarningUntil, liveConditionsUnavailable,
+    ...conditions,
     weatherBrief,
   });
 }));

@@ -689,6 +689,9 @@ describe("GET /places/:id/living/timeline", () => {
     const res = await request(server, "GET", `/places/${PLACE_ID}/living/timeline?slice=today`);
     assert.equal(res.status, 200);
     assert.equal(res.body.slice, "today");
+    assert.deepEqual(res.body.liveClaims, []);
+    assert.equal(res.body.crowdWarningUntil, null);
+    assert.equal(res.body.liveConditionsUnavailable, false);
     // Only the recent post should be returned (old is > 24 h)
     assert.ok(res.body.posts.some((p: any) => p.id === "recent"));
     assert.ok(!res.body.posts.some((p: any) => p.id === "old"));

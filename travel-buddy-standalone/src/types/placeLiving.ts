@@ -174,6 +174,7 @@ export interface PlaceTimelineResponse {
   crowdLevel: string | null;
   crowdWarningUntil?: string | null;
   liveConditionsUnavailable?: boolean;
+  liveClaims?: LiveClaimDTO[];
   weatherBrief: string | null;
 }
 
