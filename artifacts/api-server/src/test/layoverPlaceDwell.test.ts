@@ -302,3 +302,56 @@ it("prices a future layover from the certified airport exit and a current one fr
     assert.equal(envelope.windowStartsAt, new Date(start).toISOString());
   }
 });
+
+it("requires a single place card to fit every planned visit, independent of row order", async () => {
+  const airside = {session_id: SESSION, place_id: PLACE, inside_airport: true, travel_min: 0, duration_min: 20};
+  const outside = {...airside, inside_airport: false, travel_min: 12, duration_min: 700};
+  for (const stops of [[airside, outside], [outside, airside]]) {
+    const read = await timings(tracked(world({flag: false, stops})).db);
+    const visit = read.get(PLACE);
+    assert.ok(visit);
+    assert.equal(visit.insideAirport, false);
+    assert.equal(visit.travelTimeMin, 12);
+    assert.equal(visit.activityTimeMin, 700);
+  }
+  const partial = {...outside, travel_min: 0, duration_min: 0};
+  const unknown = (await timings(tracked(world({flag: true, stops: [partial, outside]})).db)).get(PLACE);
+  assert.equal(unknown?.travelTimeMin, null);
+  assert.equal(unknown?.activityTimeMin, null);
+  const inside = (await timings(tracked(world({flag: false, stops: [airside, airside]})).db)).get(PLACE);
+  assert.equal(inside?.insideAirport, true);
+  assert.equal(inside?.travelTimeMin, 0);
+});
+
+it("reads repeated visits across capped pages and refuses the timing when a continuation is unavailable", async () => {
+  const stops = [
+    {id: "a", session_id: SESSION, place_id: PLACE, inside_airport: true, travel_min: 0, duration_min: 20},
+    {id: "b", session_id: SESSION, place_id: OTHER, inside_airport: true, travel_min: 0, duration_min: 10},
+    {id: "c", session_id: SESSION, place_id: PLACE, inside_airport: false, travel_min: 12, duration_min: 35},
+  ];
+  for (const losePage of [false, true]) {
+    const fake = makeLayoverDb(world({flag: false, stops}));
+    const from = fake.from.bind(fake);
+    let reads = 0;
+    fake.from = (table: string) => {
+      const query = from(table);
+      if (table !== "layover_plan_stops") return query;
+      const then = query.then.bind(query);
+      type TestPage = {data: Record<string, unknown>[] | null; count: number | null; error: unknown};
+      query.then = (resolve: (page: TestPage) => unknown, reject: (reason: unknown) => unknown) => then((page: TestPage) => {
+        reads++;
+        return resolve(losePage && reads === 3
+          ? {data: null, count: null, error: {message: "continuation unavailable"}}
+          : {...page, data: page.data?.slice(0, 1) ?? null});
+      }, reject);
+      return query;
+    };
+    const read = await statedLayoverTimings(fake as unknown as SupabaseClient, SESSION, [{id: PLACE, ...HERE}], {
+      centre: CENTRE, departAt: new Date(NOW), provider: UNROUTED,
+    });
+    assert.ok(reads >= 3);
+    assert.equal(read.ok, !losePage);
+    if (read.ok) assert.equal(read.byId.get(PLACE)?.insideAirport, false);
+    else assert.equal(read.reason, "layover_plan_stops_unreadable");
+  }
+});

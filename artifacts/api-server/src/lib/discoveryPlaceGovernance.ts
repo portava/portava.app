@@ -1,4 +1,4 @@
-import { withDirectoryReadSignal } from './discoveryPlaceWindow.js';
+import { readCompletePlaceRows } from './discoveryPlaceWindow.js';
 import { readCanonicalPlaceVisibility } from './places/placeGovernance.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -140,36 +140,3 @@ export async function readPlaceInteractionVisibility(sc: any, id: string): Promi
 /** Aliases and current place facts require every match. A truncated first read is
  * retried from the beginning in unique-key order. Each continuation must account
  * for exactly the remaining matches before any of the rows can be used. */
-async function readCompletePlaceRows(
-  query: () => any, key: 'id' | 'provider_place_id', maximum: number, signal?: AbortSignal,
-): Promise<Record<string, any>[]> {
-  const first = await withDirectoryReadSignal(query().limit(maximum + 1), signal);
-  const total = first?.count;
-  if (first?.error || !Array.isArray(first?.data) || !Number.isSafeInteger(total)
-    || total < 0 || total > maximum || first.data.length > total) {
-    throw new Error('Unreadable Discovery place records');
-  }
-  if (first.data.length === total) return first.data;
-  if (!first.data.length) throw new Error('Incomplete Discovery place records');
-
-  const rows: Record<string, any>[] = [];
-  const seen = new Set<string>();
-  let after: string | undefined;
-  while (rows.length < total) {
-    let next = query().order(key, { ascending: true });
-    if (after !== undefined) next = next.gt(key, after);
-    const page = await withDirectoryReadSignal(next.limit(total - rows.length), signal);
-    if (page?.error || !Array.isArray(page?.data) || !page.data.length
-      || page.count !== total - rows.length || page.data.length > page.count) {
-      throw new Error('Incomplete Discovery place records');
-    }
-    for (const row of page.data) {
-      const value = row?.[key];
-      if (typeof value !== 'string' || !value || seen.has(value)) throw new Error('Duplicate or missing place record key');
-      seen.add(value);
-      after = value;
-      rows.push(row);
-    }
-  }
-  return rows;
-}

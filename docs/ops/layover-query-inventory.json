@@ -373,7 +373,7 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 1906,
+      "line": 1907,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -10957,25 +10957,7 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 1906,
-      "via": null,
-      "kind": "filter",
-      "method": "order",
-      "table": "layover_plan_stops",
-      "name": "created_at"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 1906,
-      "via": null,
-      "kind": "filter",
-      "method": "order",
-      "table": "layover_plan_stops",
-      "name": "stop_order"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 1906,
+      "line": 1907,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -19437,7 +19419,7 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 1906,
+      "line": 1907,
       "via": null,
       "table": "layover_plan_stops",
       "variants": [

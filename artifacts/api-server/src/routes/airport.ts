@@ -1903,17 +1903,17 @@ type StopsRead =
   | { ok: false; message: string };
 
 async function loadStops(sc: any, sessionId: string): Promise<StopsRead> {
-  const { data, error } = await sc
-    .from("layover_plan_stops")
-    .select("*")
-    .eq("session_id", sessionId)
-    .order("stop_order", { ascending: true })
-    .order("created_at", { ascending: true });
-  if (error) {
-    logger.warn({ err: error, sessionId }, "layover plan stops unreadable — refusing rather than serving an empty plan that 'fits'");
-    return { ok: false, message: String(error.message ?? "layover_plan_stops unreadable") };
+  try {
+    const rows = await readCompletePlaceRows(() => sc.from("layover_plan_stops")
+      .select("*", { count: "exact" }).eq("session_id", sessionId), "id");
+    // Keep the itinerary order after fetching all gateway pages by primary key.
+    rows.sort((a, b) => a.stop_order - b.stop_order || String(a.created_at).localeCompare(String(b.created_at))
+      || String(a.id).localeCompare(String(b.id)));
+    return { ok: true, stops: rows.map(stopRowToJson) };
+  } catch (error) {
+    logger.warn({ err: error, sessionId }, "layover plan stops unreadable");
+    return { ok: false, message: error instanceof Error ? error.message : "layover_plan_stops unreadable" };
   }
-  return { ok: true, stops: (data ?? []).map(stopRowToJson) };
 }
 
 /**
@@ -6005,3 +6005,5 @@ async function foreignTripRefusal(sc: any, tripId: string | null | undefined, us
     logger.warn({ err, tripId, userId }, "layover session trip link: trip membership unreadable — refusing, not linking"); return { code: "degraded_unavailable", message: "Your trip could not be checked just now. Please try again." };
   }
 }
+
+import { readCompletePlaceRows } from "../lib/discoveryPlaceWindow.js";

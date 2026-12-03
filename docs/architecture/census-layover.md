@@ -11440,7 +11440,7 @@ line-cited file is line-neutral, so every cited line in `LayoverSafetyEngine.ts`
   `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1148#const usableMinutes  = Math.max(0, Math.round((windowEndMs - windowStartMs) / 60000));`).
   The earliest exit is arrival plus `estimateExitDelay`
   (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1103#const exitDelayMin`).
-- The two agree once the traveller can be landside, and before that the clock's figure counts hours spent in the air. A December 3 regression covers the forecast departure as well. Discovery, the candidate bands and the routed Map envelope use the later of the certified exit and latest validated instant. The private pre-arrival session had 395 usable minutes and 530 minutes until its deadline.
+- The two agree once the traveller can be landside, and before that the clock's figure counts hours spent in the air. A December 3 regression covers the forecast departure as well. Discovery, the candidate bands and the routed Map envelope use the later of the certified exit and latest validated instant. The private pre-arrival session had 395 usable minutes and 530 minutes until its deadline. On a three-row gateway the old Map response omitted two of five itinerary stops. After correcting the reader, all five were returned, and a subsequent twelve-stop plan was served in its saved order.
   Re-measured by this lane's suite, run against `main`'s production files:
   - **The record contradicted itself.** A session landing in 3 h (8 h connection, immigration, checked bags)
     certifies 218 usable minutes. Its OWN landside probe, a stated 238-minute out-and-back, was rated `safe`

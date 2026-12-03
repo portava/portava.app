@@ -120,6 +120,7 @@
     },
     {
       "census": "census-discovery.md",
+      "review20261203RepeatVisits": "Signed private checks covered mixed airside and landside repeat visits, complete itinerary reads under a three-row cap and the existing twelve-stop limit. The release observation is still open.",
       "review20261203Prearrival": "The private release rehearsal verified the shared decision across signed surfaces, and the route-time regression covered future airport exit and later revalidation. The public release and live route provider remain unverified.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
@@ -136,6 +137,8 @@
       "review20261203CreatorInvitations": "DC-23 now reads the independently provisioned creator invitation for the signed-in account. Three invited sessions tested a compiled API across the schema change, including effective time, expiry, withdrawal, conflicting replacements and account erasure. The reversible hold preserved the invitation. Anonymisation and direct Auth deletion each erased it. Supported country, review clearances, tax verification, creator-specific payout verification and hosted beta evidence remain open. The checklist grants no disbursement.",
       "review20261203DiscoveryEvidence": "Reviewed the selected-request clock and unavailable shadow dimensions, blocked-submitter filtering, tag creation and mention visibility, signed payment projections, and submitted-search refreshes. Local tests exercised the served timestamp, withdrawal and denial of hidden tags, refused payment operations, and bounded rechecks across pages. The private database reproduced exact creator ledger and rule totals under a one-row response limit. The itinerary relation identifies a host-authored package route. Its adoption, hosted settlement, and production observations remain open in the census. Private evidence and these source changes do not authorize release.",
       "files": [
+        "artifacts/api-server/src/lib/discoveryPlaceGovernance.ts",
+        "artifacts/api-server/src/test/layoverApiProductionSchema.test.ts",
         "artifacts/api-server/src/services/airport/LayoverEnvelope.ts",
         "artifacts/api-server/src/services/airport/LayoverRoutedFeasibility.ts",
         "artifacts/api-server/src/services/layover/layoverCanonicalValidity.ts",
@@ -4940,6 +4943,7 @@
     },
     {
       "census": "census-layover.md",
+      "review20261203RepeatVisits": "Signed private checks covered mixed airside and landside repeat visits, complete itinerary reads under a three-row cap and the existing twelve-stop limit. The release observation is still open.",
       "review20261203Prearrival": "The private release rehearsal verified the shared decision across signed surfaces, and the route-time regression covered future airport exit and later revalidation. The public release and live route provider remain unverified.",
       "since": "4f89330b9",
       "acknowledgedAt": "2026-10-19",
@@ -4948,6 +4952,9 @@
       "review20261016": "2026-10-16 bounded citation/claim review, census-layover section78; NO ROW MOVES. Exact changed production files reviewed: artifacts/api-server/src/routes/adminLayoverMetrics.ts and artifacts/api-server/src/services/layover/LayoverDecisionStore.ts, both already named here. Exact-count/list/selected-column validation makes capped windows report truncation and unreadable windows refuse; the final route guard refuses null/primitive/array generation metadata instead of clean legacy. Six shifted citations still identify the same route/filter/stamp/stored-reader/replay/ranking operations. Parent reports independent follow-up60 new/admin tests and100 Trips/Layover integrated tests, not independently executed in this metadata pass. Partial windows remain partial; separate reads are not one snapshot and count-query cost/real PostgREST/hosted persistence and activation remain unproved here. No grade/head/historical reason change. The earlier build fingerprint is superseded; parent owns its rebuilt artifact evidence.",
       "review20261019timingRoute": "2026-10-19 bounded continuation: sourced stage/joint-journey evidence, activity commitment and linked flight terminal context have explicit migrated and falsifying tests; current-position preview, selected-plan geometry and durable route fanout are undergoing final integration. All original165 LayoverW rows and Trips grades remain unchanged. No production activation, paid feed, airport data population, offline map permission or native-device proof is inferred. Requirement-level status and open dependencies are recorded in the Layover165 tracker; this acknowledgement covers the named implementation/test delta only.",
       "files": [
+        "artifacts/api-server/src/lib/discoveryPlaceGovernance.ts",
+        "artifacts/api-server/src/lib/discoveryPlaceWindow.ts",
+        "artifacts/api-server/src/test/layoverApiProductionSchema.test.ts",
         "artifacts/api-server/src/test/layoverPlaceDwell.test.ts",
         "artifacts/api-server/src/index.ts",
         "artifacts/api-server/src/lib/discoveryLayoverMode.ts",
