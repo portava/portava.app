@@ -96,14 +96,14 @@ router.get("/creator-economy/me/earnings", privateNoStore, asyncHandler(async (r
 export default router;
 
 // Owner decision 18. Check the feature before reading private pilot facts.
-import { readFlagState } from "../lib/featureFlags.js";
+import { readCreatorLedgerFlag } from "../services/creators/CreatorAttributionService.js";
 import { readCreatorPayoutEligibility } from "../services/creators/creatorPayoutEligibility.js";
 
 router.get("/creator-economy/me/payout-eligibility", privateNoStore, asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const sc = getServiceClient() ?? auth.client;
-  const flag = await readFlagState(sc, "creator_attribution_enabled");
+  const flag = await readCreatorLedgerFlag(sc);
   if (flag === "off") { sendCreatorRefusal(res, "disabled"); return; }
   if (flag === "on") {
     const answer = await readCreatorPayoutEligibility(sc, auth.user.id).catch(() => null);

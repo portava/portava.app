@@ -45,7 +45,7 @@ import {
   type StatusedCanonicalRow,
 } from "../../lib/creatorLedgerStatus.js";
 import {
-  creatorLedgerEnabled,
+  readCreatorLedgerFlag,
   classifyDbError,
   fail,
   type CreatorServiceResult,
@@ -116,7 +116,9 @@ export async function readMyCreatorLedger(
   creatorId: string,
   opts: { pageSize?: number } = {},
 ): Promise<CreatorServiceResult<CreatorLedgerView>> {
-  if (!(await creatorLedgerEnabled(sc))) return fail("disabled");
+  const gate = await readCreatorLedgerFlag(sc);
+  if (gate === "off") return fail("disabled");
+  if (gate === "unknown") return fail("degraded_unavailable");
   if (typeof creatorId !== "string" || creatorId.length === 0) return fail("not_found", "no creator");
   const page = opts.pageSize ?? READ_PAGE_SIZE;
   if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) return fail("degraded_unavailable", "invalid creator ledger page size");

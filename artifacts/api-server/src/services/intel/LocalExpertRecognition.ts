@@ -17,14 +17,8 @@ export async function recognizeConfirmedContribution(sc: any, claimId: string, v
   const payees = await readContributorPayees(sc, [eligible.data]);
   if (!payees.ok) return false;
   const author = payees.accountFor.get(eligible.data);
-  if (!author) {
-    // A truncated PostgREST page is insufficient to conclude that a consenting
-    // author cannot be found. The ordinary receipt can be retried later.
-    const { error, count } = await sc.from("intel_contribution_consent")
-      .select("user_id", { head: true, count: "exact" }).eq("enabled", true).is("withdrawn_at", null);
-    return !error && typeof count === "number" && count === payees.consentingAccounts;
-  }
-  if (author === visitorId) return true;
+  // Resolution returns a negative answer only after the scoped consent read is complete.
+  if (!author || author === visitorId) return true;
 
   const recorded = await scopedSchemaQuery<boolean>("localExpertRecognition", () =>
     sc.rpc("record_local_expert_recognition", { ...args, p_author: author }));

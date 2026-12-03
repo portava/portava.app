@@ -117,3 +117,16 @@ describe("DC-23 — the creator's invite-only checklist", () => {
     assert.equal((await request("alice")).body.payoutEligibility?.payable, false);
   });
 });
+
+it("keeps all four creator reads private and distinguishes an unavailable switch from a disabled pilot", async () => {
+  for (const error of [true, false]) {
+    install({}, mature, error ? ["feature_flags"] : []);
+    for (const resource of ["impact", "attributions", "earnings", "payout-eligibility"]) {
+      const r = await request("alice", "/api/creator-economy/me/" + resource);
+      assert.deepEqual([r.status, r.body.error],
+        error ? [503, "degraded_unavailable"] : [404, "feature_disabled"], resource);
+      assert.match(r.cache ?? "", /no-store/);
+      assert.equal(db.rpcCalls.length, 0);
+    }
+  }
+});

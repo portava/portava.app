@@ -56,7 +56,7 @@
  *                            `lib/creatorLedgerRows.ts` (the row mapping),
  *                            `services/creators/CreatorLedgerReader.ts`.
  */
-import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import {
   CREATOR_TYPES,
   creatorTypeFacts,
@@ -829,4 +829,9 @@ export async function readCreatorTypeCoverage(
       };
     }),
   };
+}
+
+/** The creator's private reads distinguish an unavailable setting from a disabled pilot. */
+export function readCreatorLedgerFlag(sc: any) {
+  return readFlagState(sc, CREATOR_ATTRIBUTION_FLAG);
 }
