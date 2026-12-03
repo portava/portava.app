@@ -1470,6 +1470,9 @@ describe("F11: a second refund is refused before it reaches the provider while a
     const r2 = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" });
     assert.equal(r2.httpStatus, 409, JSON.stringify(r2.body));
     assert.equal(r2.body["error"], "refund_in_progress");
+    assert.equal(r2.body["reconciliationPending"], true);
+    assert.deepEqual(r2.body["providerRefunded"], { amountMinor: 4400, currency: "USD" });
+    assert.deepEqual(r2.body["ledgerRefunded"], { amountMinor: 0, currency: "USD" });
     assert.equal(refundCalls, 1, "the second refund never reached the provider");
     assert.equal([...w.store.refunds.values()].filter((x) => x.bookingPaymentId === paymentId).length, 1);
   });
@@ -1486,6 +1489,8 @@ describe("F11: a second refund is refused before it reaches the provider while a
     const r2 = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 500, requestKey: "k-second" });
     assert.equal(r2.httpStatus, 409, JSON.stringify(r2.body));
     assert.equal(r2.body["error"], "refund_in_progress");
+    assert.equal(r2.body["reconciliationPending"], undefined);
+    assert.equal(r2.body["providerRefunded"], undefined);
     assert.equal(refundCalls, 0, "the second refund never reached the provider");
     const retry = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1000, requestKey: "k-first" });
     assert.equal(retry.httpStatus, 202, `the FIRST request, retried under its own key, goes through: ${JSON.stringify(retry.body)}`);
@@ -1507,6 +1512,32 @@ describe("F11: a second refund is refused before it reaches the provider while a
     const r2 = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" });
     assert.equal(r2.httpStatus, 409, JSON.stringify(r2.body));
     assert.equal(r2.body["error"], "nothing_to_refund");
+    assert.equal(r2.body["message"], "Everything paid for this booking has already been refunded.");
+  });
+
+  it("reports two named successful refunds separately from a partially reconciled booking", async () => {
+    await paidBooking(w);
+    const support = (amountMinor: number, requestKey: string) => requestBookingRefund(w.deps, {
+      bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey,
+    });
+    assert.equal((await support(2201, "first")).httpStatus, 202);
+    await deliverAll(w);
+    assert.equal((await support(2199, "remaining")).httpStatus, 202);
+    const status = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "service_unavailable" });
+    const result = await status();
+    assert.equal(result.httpStatus, 409);
+    assert.equal(result.body["reconciliationPending"], true);
+    assert.deepEqual(result.body["providerRefunded"], { amountMinor: 4400, currency: "USD" });
+    assert.deepEqual(result.body["ledgerRefunded"], { amountMinor: 2201, currency: "USD" });
+
+    const [first, second] = [...w.store.refunds.values()];
+    assert.ok(first?.refundRef && second?.refundRef);
+    for (const patch of [{ refundRef: null }, { refundRef: first.refundRef }, { currency: "EUR" }, { provider: "other" }]) {
+      w.store.refunds.set(second.id, { ...second, ...patch });
+      const ambiguous = await status();
+      assert.equal(ambiguous.httpStatus, 409);
+      assert.equal(ambiguous.body["providerRefunded"], undefined);
+    }
   });
 });
 

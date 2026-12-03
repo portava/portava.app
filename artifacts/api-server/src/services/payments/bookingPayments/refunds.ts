@@ -124,7 +124,12 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   const open = ps.value.find((p) => (p.state === "awaiting_payment" || p.state === "processing") && p.intentRef);
 
   if (!captured) {
-    if (!open || !open.intentRef) return refusal(409, "nothing_to_refund", "No payment was taken for this booking.");
+    if (!open || !open.intentRef) {
+      const refunded = ps.value.some((p) => p.state === "refunded" && p.amountCapturedMinor > 0 && p.amountRefundedMinor === p.amountCapturedMinor);
+      return refusal(409, "nothing_to_refund", refunded
+        ? "Everything paid for this booking has already been refunded."
+        : "No payment was taken for this booking.");
+    }
     // Not captured: cancel the intent. Nothing moved, so nothing is refunded.
     const r = await deps.provider.cancelPaymentIntent({
       idempotencyKey: `${open.idempotencyKey}:cancel`,
@@ -175,6 +180,19 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   const byRows = others.reduce((sum, x) => sum + (x.amountMinor ?? capturedMinor), 0);
   const remaining = capturedMinor - Math.max(captured.amountRefundedMinor, byRows);
   if (!existing && remaining <= 0) {
+    // Only identify a completed provider refund when distinct, named receipts cover this charge.
+    const namedReceipts = others.every((r) => r.state === "succeeded" && r.provider === captured.provider
+      && r.currency === captured.amount.currency && r.refundRef?.trim()
+      && r.amountMinor !== null && Number.isSafeInteger(r.amountMinor) && r.amountMinor > 0);
+    if (byRows === capturedMinor && namedReceipts && new Set(others.map((r) => r.refundRef)).size === others.length
+      && captured.amountRefundedMinor >= 0 && captured.amountRefundedMinor < capturedMinor) {
+      const currency = captured.amount.currency;
+      return refusal(409, "refund_in_progress", "The payment provider confirmed a full refund. Rumazi is reconciling the booking record.", {
+        providerRefunded: { amountMinor: byRows, currency },
+        ledgerRefunded: { amountMinor: captured.amountRefundedMinor, currency },
+        reconciliationPending: true,
+      });
+    }
     return refusal(409, "refund_in_progress", "A refund for this booking is already being processed. Nothing else was refunded.");
   }
   if (!existing && decision.amount !== "full" && decision.amount > remaining) {
