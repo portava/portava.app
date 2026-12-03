@@ -372,7 +372,7 @@ export async function readBuddyEligibility(
   const blockedDates = new Map<string, Set<string>>();
   const askedDates = ask.dates;
   if (askedDates?.length) {
-    const buddyIds = [...rowByUser.values()].map((r) => r.id).filter(Boolean);
+    const buddyIds = ids.map((userId) => rowByUser.get(userId)?.id).filter((id): id is string => Boolean(id));
     if (buddyIds.length > 0) {
       const days = [...new Set(askedDates)].sort();
       const firstDay = days[0]!;

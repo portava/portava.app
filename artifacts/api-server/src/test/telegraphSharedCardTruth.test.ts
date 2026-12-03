@@ -19,9 +19,9 @@
  *      meetup are unavailable; a `for_you` pick, a Compass `place:` pick and a
  *      meeting-point card are withheld; an unreadable source table is
  *      unavailable/`unknown` — never the snapshot.
- *   4. Batching. Fifty cards over forty places, ten posts and their authors
- *      cost ONE `places` read, ONE `posts` read, ONE `profiles` read and TWO
- *      `blocks` reads — not one per card.
+ *   4. Batching. Forty places, ten posts and ten repeated shares cost four
+ *      `places` reads including current moderation, one `posts` read, one
+ *      `profiles` read and at most two `blocks` reads.
  *   5. The coalescer's own semantics: shapes it batches and shapes it replays,
  *      an error reaching every waiter, `.maybeSingle()` over two rows answering
  *      an error, and added key columns stripped from what callers receive.
@@ -74,6 +74,7 @@ const SNAP = "SNAPSHOT";
 
 interface FakeOpts {
   failTables?: string[];
+  rowCap?: number;
 }
 
 function baseDb(): Record<string, any[]> {
@@ -130,12 +131,13 @@ function makeClient(opts: FakeOpts = {}) {
       reads[table] = (reads[table] ?? 0) + 1;
       if (opts.failTables?.includes(table)) return { data: null, error: { message: `${table} unreadable` } };
       let rows = (db[table] ?? []).filter((r) => preds.every((p) => p(r)));
-      if (lim !== null) rows = rows.slice(0, lim);
+      const count = rows.length;
+      rows = rows.slice(0, Math.min(lim ?? count, opts.rowCap ?? count));
       if (single) {
         if (rows.length > 1) return { data: null, error: { message: "multiple rows" } };
         return { data: rows[0] ?? null, error: null };
       }
-      return { data: rows, error: null, count: rows.length };
+      return { data: rows, error: null, count };
     };
     const b: any = {
       select() { return b; },
@@ -415,7 +417,7 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
 // ── 4. batching ──────────────────────────────────────────────────────────────
 
 describe("T448 — the re-resolution is ONE batch, not one read per card", () => {
-  it("fifty cards use four place batches including current moderation, not one query per card", async () => {
+  it("fifty distinct sources plus ten repeated cards use four place batches including current moderation", async () => {
     const { client, reads, db } = makeClient();
     const rows: any[] = [];
     const placeIds = db.places.slice(2).map((p) => p.id); // the forty
@@ -426,7 +428,10 @@ describe("T448 — the re-resolution is ONE batch, not one read per card", () =>
     const stats: CoalescingStats = { issued: 0, coalesced: 0 };
     const out = await applySharedCardTruth(client, VIEWER, rows, { stats });
     assert.equal(out.truth.size, rows.length);
-    for (const r of out.rows) assert.ok(!String(r.body).includes(SNAP));
+    for (const r of out.rows) {
+      assert.equal(out.truth.get(r.id)?.state, "live");
+      assert.ok(!String(r.body).includes(SNAP));
+    }
     assert.equal(reads.places, 4, `places read ${reads.places}×`);
     assert.equal(reads.posts, 1, `posts read ${reads.posts}×`);
     assert.equal(reads.post_media, 1, `post attachments read ${reads.post_media}×`);
@@ -452,6 +457,47 @@ describe("coalescingClient — batches what it understands, replays the rest", (
     assert.equal(coalescableShape([["select", ["a"]], ["eq", ["name", "x"]], ["maybeSingle", []]]), null, "single eq on a non-key column is replayed");
     assert.equal(coalescableShape([["select", ["a"]], ["eq", ["b", 1]], ["is", ["c", null]], ["maybeSingle", []]]), null);
     assert.equal(coalescableShape([["select", ["a"]], ["eq", ["b", 1]], ["eq", ["c", 2]], ["limit", [5]]]), null);
+  });
+
+  it("partitions capped exact-count reads for overlapping callers and proves missing keys", async () => {
+    const { client, db, reads } = makeClient({ rowCap: 2 });
+    const c = coalescingClient(client);
+    const [a, b, cId, d] = db.places.slice(2, 6).map(p => p.id);
+    const checked = (ids: string[], limit = ids.length) =>
+      c.from("places").select("name", { count: "exact" }).in("id", ids).limit(limit);
+    const [first, second, missing] = await Promise.all([
+      checked([a, cId, "missing"]), checked([b, cId, d], 4), checked(["missing"]),
+    ]);
+    assert.equal(reads.places, 2, "four unique matches under a two-row gateway cap");
+    assert.deepEqual(first, { data: [{ name: "Place 0" }, { name: "Place 2" }], count: 2, error: null });
+    assert.deepEqual(second, { data: [{ name: "Place 1" }, { name: "Place 2" }, { name: "Place 3" }], count: 3, error: null });
+    assert.deepEqual(missing, { data: [], count: 0, error: null });
+    // A deliberately smaller limit can truncate a caller's own response.
+    // Leave it on the unmodified client to retain those semantics.
+    const limited = await checked([a, b], 1);
+    assert.equal(limited.data.length, 1);
+    assert.equal(limited.count, 2);
+  });
+
+  it("withholds every waiter's partial answer when a counted continuation is inconsistent", async () => {
+    for (const last of [
+      { data: [], count: 0, error: null }, // a row vanished between pages
+      { data: [], count: 1, error: null }, // count promises a row, but no progress
+      { data: [{ id: "a" }], count: 1, error: null }, // row repeated
+      { data: [{ id: "b" }], count: null, error: null },
+      { data: null, count: null, error: { message: "read failed" } },
+    ]) {
+      const pages = [{ data: [{ id: "a" }], count: 2, error: null }, last];
+      const real = { from: () => ({ select: () => ({ in: () => ({ limit: () => pages.shift() }) }) }) };
+      const wrapped = coalescingClient(real) as any;
+      const answers = await Promise.all(["a", "b"].map(id =>
+        wrapped.from("places").select("id", { count: "exact" }).in("id", [id]).limit(1)));
+      assert.equal(pages.length, 0);
+      for (const answer of answers) {
+        assert.ok(answer.error);
+        assert.deepEqual([answer.data, answer.count], [null, null]);
+      }
+    }
   });
 
   it("an error from the batch reaches EVERY waiter, so each loader takes its own fail-closed branch", async () => {

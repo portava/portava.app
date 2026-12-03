@@ -25,7 +25,9 @@ import { SHARED_AUTHOR_SELECT } from '../sharedPostSource.js';
  *   2. `.select(cols).eq(a, x).eq(b, y)` ending `.maybeSingle()` or `.limit(1)`
  *      — coalesced per (table, cols, a, b) into ONE `.in(a, xs).in(b, ys)`
  *      query and answered per pair.
- *   3. anything else — REPLAYED on the real client exactly as written.
+ *   3. Exact-count reads over a bounded set of primary keys — coalesced and
+ *      counted per caller after every matching row has been accounted for.
+ *   4. Anything else — replayed on the real client exactly as written.
  *
  * Semantics are kept, including the failure ones: a batch that errors answers
  * EVERY caller in it with that error (so each loader takes its own
@@ -97,7 +99,8 @@ export function coalescableShape(
       && rest[0][0] === 'in' && rest[0][1].length === 2 && rest[0][1][0] === 'id' && Array.isArray(rest[0][1][1])) {
     const ids = rest[0][1][1];
     if (ids.length > 0 && ids.length <= ID_CHUNK && ids.every(id => typeof id === 'string')
-        && new Set(ids).size === ids.length && rest[1][0] === 'limit' && rest[1][1].length === 1 && rest[1][1][0] === ids.length + 1) {
+        && new Set(ids).size === ids.length && rest[1][0] === 'limit' && rest[1][1].length === 1
+        && (rest[1][1][0] === ids.length || rest[1][1][0] === ids.length + 1)) {
       return { kind: 'checked_ids', cols: first[1][0], ids };
     }
   }
@@ -281,16 +284,29 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
     let error: unknown = null;
     try {
       for (let i = 0; i < ids.length; i += ID_CHUNK) {
-        const part = ids.slice(i, i + ID_CHUNK);
-        stats.issued += 1;
-        const result = await realFrom(g.table).select(withColumns(g.cols, ['id']), { count: 'exact' }).in('id', part).limit(part.length + 1);
-        if (result.error || !Array.isArray(result.data) || !Number.isInteger(result.count)
-            || result.count !== result.data.length || result.data.length > part.length
-            || result.data.some((r: any) => !r || !part.includes(r.id))
-            || new Set(result.data.map((r: any) => r.id)).size !== result.data.length) {
-          throw result.error ?? new Error('Incomplete canonical batch');
+        const remaining = new Set(ids.slice(i, i + ID_CHUNK));
+        let expected: number | null = null;
+        // Page by the outstanding keys. A server row cap may split this union
+        // even when every caller's own query would fit; a missing key is only
+        // established once the exact count has been exhausted.
+        while (remaining.size) {
+          stats.issued += 1;
+          const { data, count, error } = await realFrom(g.table)
+            .select(withColumns(g.cols, ['id']), { count: 'exact' })
+            .in('id', [...remaining]).limit(remaining.size);
+          if (error) throw error;
+          if (!Array.isArray(data) || !Number.isSafeInteger(count) || count > remaining.size
+              || count < data.length || (count > 0 && data.length === 0)
+              || (expected !== null && count !== expected)) {
+            throw new Error('Incomplete canonical batch');
+          }
+          for (const row of data) {
+            if (!row || !remaining.delete(row.id)) throw new Error('Unexpected canonical row');
+            rows.push(row);
+          }
+          expected = count - data.length;
+          if (expected === 0) break;
         }
-        rows.push(...result.data);
       }
     } catch (err) { error = err ?? new Error('Canonical batch unreadable'); }
     for (const r of g.reqs) {
