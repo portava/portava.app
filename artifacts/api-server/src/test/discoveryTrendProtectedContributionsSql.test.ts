@@ -63,8 +63,8 @@ async function fixture(database: any): Promise<void> {
   `);
 }
 
-test("executed SQL excludes protected and unlocatable contributions before all trend aggregates", { skip: !process.env.DISCOVERY_PGLITE_MODULE }, async (context) => {
-  const { PGlite } = await import(process.env.DISCOVERY_PGLITE_MODULE!);
+test("executed SQL excludes protected and unlocatable contributions before all trend aggregates", async (context) => {
+  const { PGlite } = await import(process.env.DISCOVERY_PGLITE_MODULE || "@electric-sql/pglite");
   const database = new PGlite();
   try {
     await fixture(database);

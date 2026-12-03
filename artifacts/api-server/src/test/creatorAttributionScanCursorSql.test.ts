@@ -21,8 +21,8 @@ test("3989 only adds private cursor state, not flags, attribution rules, retenti
   assert.ok(sql.indexOf(checks[0]!.text) < sql.indexOf("COMMIT;"), "postconditions run before commit");
 });
 
-test("3989 executes with private grants, compare-and-set and durable circular scan state", { skip: !process.env.DISCOVERY_PGLITE_MODULE }, async (context) => {
-  const { PGlite } = await import(process.env.DISCOVERY_PGLITE_MODULE!);
+test("3989 executes with private grants, compare-and-set and durable circular scan state", async (context) => {
+  const { PGlite } = await import(process.env.DISCOVERY_PGLITE_MODULE || "@electric-sql/pglite");
   const directory = await mkdtemp(join(tmpdir(), "creator-cursor-3989-"));
   let database = new PGlite(directory);
   const migration = await readFile(migrationUrl, "utf8");
