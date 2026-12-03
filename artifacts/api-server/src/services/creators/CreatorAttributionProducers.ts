@@ -45,8 +45,8 @@
  * observation reward follows its own rule. A confirmation in either direction
  * earns the same credit, and duplicate agreements share one receipt.
  * The Intel reward ledger records its beneficiary and opaque receipt.
- * The creator conversions read uses creator_attributions, which still needs
- * a privacy-preserving link to this confirmed event for DV-56.
+ * The creator’s private impact and attribution reads count intact noncash
+ * awards on that ledger. The caller sees only the confirmed contribution count.
  * The Travel Partner pass below only handles completed, captured bookings.
  *
  * FAIL-CLOSED on `creator_attribution_enabled` (2922, seeded FALSE): with it off
