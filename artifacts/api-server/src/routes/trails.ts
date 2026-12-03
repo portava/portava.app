@@ -323,11 +323,7 @@ router.get("/v1/discovery/trails/:id/related", privateNoStore, asyncHandler(asyn
   if (r.refusal) return sendTrailRefusal(res, r.refusal);
   // DV-24 "navigable": both directions are returned and labelled, so a client
   // can walk from a parent to a sub-Trail AND back without a second vocabulary.
-  res.json({
-    related: r.edges.map((e) => ({
-      trail: toPublicTrail(e.trail), edgeType: e.edgeType, direction: e.direction,
-    })),
-  });
+  res.json({ related: r.edges.map(toRelatedTrail) });
 }));
 
 router.get("/v1/discovery/trails/:id/trending", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
@@ -625,7 +621,15 @@ router.post("/v1/discovery/trails/:id/membership-visibility", asyncHandler(async
   if (r.refusal || !r.trail) return sendTrailRefusal(res, r.refusal ?? "unknown_trail");
   const related = request.data.includeRelated && r.trail.review_state === "approved" ? await relatedTrails(sc, trail.data) : null;
   if (related?.refusal) return sendTrailRefusal(res, related.refusal);
-  res.json({ viewerId: auth.user.id, trail: toPublicTrail(r.trail), members: r.members, relatedIds: related?.edges.map(edge => edge.trail.id) ?? [] });
+  res.json({
+    viewerId: auth.user.id, trail: toPublicTrail(r.trail), members: r.members,
+    relatedIds: related?.edges.map(edge => edge.trail.id) ?? [],
+    ...(request.data.includeRelated ? { related: related?.edges.map(toRelatedTrail) ?? [] } : {}),
+  });
 }));
+
+function toRelatedTrail(edge: Awaited<ReturnType<typeof relatedTrails>>["edges"][number]) {
+  return { trail: toPublicTrail(edge.trail), edgeType: edge.edgeType, direction: edge.direction };
+}
 
 export default router;

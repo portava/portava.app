@@ -901,7 +901,8 @@ export async function relatedTrails(sc: any, trailId: string): Promise<RelatedTr
   // sub-Trail whose pointer names its parent and which navigation could not
   // reach in either direction. The pointer is read here too, in both
   // directions, and a pair the edge table already carries is not listed twice.
-  const kids = await sc.from("trails").select("id").eq("parent_trail_id", trailId);
+  const kids = await readBoundedTrailRows((from, to) => sc.from("trails").select("id", { count: "exact" })
+    .eq("parent_trail_id", trailId).order("id", { ascending: true }).range(from, to));
   if (kids.error) return { refusal: refusalFor(kids.error, "relatedTrails.children"), edges: [] };
   const listed = new Set<string>();
   const rows = [
@@ -919,8 +920,8 @@ export async function relatedTrails(sc: any, trailId: string): Promise<RelatedTr
   const ids = [...new Set(rows.map((r) => r.other))];
   if (ids.length === 0) return { refusal: null, edges: [] };
 
-  const { data, error } = await sc.from("trails").select(TRAIL_COLUMNS).in("id", ids);
-  if (error) return { refusal: refusalFor(error, "relatedTrails.trails"), edges: [] };
+  const data = await readTrailRowsById(ids, batch => sc.from("trails").select(TRAIL_COLUMNS, { count: "exact" }).in("id", batch));
+  if (!data) return { refusal: "trails_unavailable", edges: [] };
   // An ARCHIVED neighbour is not navigable to: GET …/:id answers 404 for it
   // (readTrail), so listing it would hand the client a link that is dead on
   // arrival. Dropped here for the same reason readTrail hides it.
@@ -2285,6 +2286,14 @@ async function readRelatedTrailEdges(
         result = await read();
       }
       if (result.error) return { refusal: direction === "in" ? "db_error" : refusalFor(result.error, "relatedTrails.edges"), edges: [] };
+      // Review decisions must come from one snapshot per direction. A short gateway response
+      // can be retried in one bounded SQL aggregate without stitching together review pages.
+      if (!legacy && Array.isArray(result.data) && result.data.length > 0 && Number.isSafeInteger(result.count)
+          && result.data.length < result.count && result.count <= TRAIL_READ_PAGE_SIZE) {
+        const snapshot = await sc.rpc("trail_edge_review_snapshot", { p_trail: trailId, p_outgoing: direction === "out" });
+        if (snapshot.error) return { refusal: "db_error", edges: [] };
+        result = { data: snapshot.data?.edges, count: snapshot.data?.count, error: null };
+      }
       if (!Array.isArray(result.data) || !Number.isSafeInteger(result.count) || result.count < 0
           || result.count > TRAIL_READ_PAGE_SIZE || result.data.length !== result.count) return { refusal: "db_error", edges: [] };
       for (const edge of result.data) {

@@ -566,7 +566,24 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       })),
     });
 
-    it("refuses a server-capped candidate response rather than composing review pages", async () => {
+    it("uses one complete modern review snapshot when the gateway shortens the ordinary read", async () => {
+      const fixtures = seed();
+      const requests: string[] = [];
+      const db = makeRulesDb(fixtures, { rpc: {
+        trail_edge_review_snapshot: args => {
+          requests.push(args.p_outgoing ? "out" : "in");
+          const edges = fixtures.trail_edges.filter(row => args.p_outgoing ? row.from_trail_id === TRAIL : row.to_trail_id === TRAIL);
+          return { data: { count: edges.length, edges }, error: null };
+        },
+      } });
+      cappedReads(db, { cap: 2 });
+      const answer = await relatedTrails(db, TRAIL);
+      assert.equal(answer.refusal, null);
+      assert.deepEqual(answer.edges.map(edge => edge.trail.id), ["accepted"]);
+      assert.deepEqual(requests, ["out"]);
+    });
+
+    it("refuses a server-capped candidate response when the snapshot is unavailable", async () => {
       const db = makeRulesDb(seed());
       const reads = cappedReads(db, { cap: 2, reverseUnorderedReviews: true });
       const result = await relatedTrails(db, TRAIL);

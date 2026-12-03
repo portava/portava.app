@@ -176,6 +176,19 @@ it('accepts a Trail membership check only for the current viewer, Trail and requ
   try {
     respond = () => json(receipt);
     assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'ok');
+    const neighbor = { ...receipt.trail, id: 't2' };
+    const outgoing = { trail: neighbor, edgeType: 'related', direction: 'out' };
+    const membership = { ...receipt, relatedIds: ['t2'], related: [outgoing] };
+    respond = () => json(membership);
+    assert.deepEqual(await api.recheckTrailMembership('t1', ['m1'], true), { state: 'ok', data: membership });
+    for (const body of [
+      { ...membership, relatedIds: [] }, { ...membership, related: [] },
+      { ...membership, related: [{ ...outgoing, direction: 'elsewhere' }] },
+      { ...membership, related: [{ ...outgoing, trail: { ...neighbor, review: { state: 'pending', reason: null } } }] },
+    ]) {
+      respond = () => json(body);
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], true)).state, 'unavailable');
+    }
     for (const placeName of [null, 'Willow Harbor']) {
       respond = () => json({ ...receipt, members: [{ ...member, sourceType: 'place', placeName }] });
       assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'ok');

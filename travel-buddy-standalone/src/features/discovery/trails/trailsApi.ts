@@ -231,7 +231,7 @@ export async function proposeTrail(input: {
 
 import { currentDiscoveryScope, viewerKeyForUser, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 
-export interface TrailMembershipVisibility { trail: Trail; members: (TrailModuleItem & { placeName?: string | null })[]; relatedIds: string[] }
+export interface TrailMembershipVisibility { trail: Trail; members: (TrailModuleItem & { placeName?: string | null })[]; relatedIds: string[]; related?: RelatedTrail[] }
 
 export async function recheckTrailMembership(id: string, ids: string[], includeRelated: boolean): Promise<ApiRead<TrailMembershipVisibility>> {
   const scope = currentDiscoveryScope();
@@ -249,6 +249,18 @@ export async function recheckTrailMembership(id: string, ids: string[], includeR
       })
       || !Array.isArray(data.relatedIds) || !data.relatedIds.every(isStr)) {
     return { state: 'unavailable', detail: 'Trail visibility could not be checked.' };
+  }
+  if (data.related !== undefined) {
+    if (!Array.isArray(data.related) || !data.related.every(edge => isTrail(edge?.trail)
+        && edge.trail.review?.state === 'approved' && isStr(edge.edgeType)
+        && (edge.direction === 'in' || edge.direction === 'out'))) {
+      return { state: 'unavailable', detail: 'Trail relationships could not be checked.' };
+    }
+    const linkedIds = new Set(data.related.map(edge => edge.trail.id));
+    const allowedIds = new Set(data.relatedIds);
+    if (linkedIds.size !== allowedIds.size || data.related.some(edge => !allowedIds.has(edge.trail.id))) {
+      return { state: 'unavailable', detail: 'Trail relationships could not be checked.' };
+    }
   }
   return { state: 'ok', data };
 }

@@ -475,3 +475,34 @@ describe("Trail rank events for large member lists", { skip: !HAVE_DB }, () => {
     assert.deepEqual(checked, ["t", "t", "t"]);
   });
 });
+
+describe("Trail relationship review snapshots", { skip: !HAVE_DB }, () => {
+  test("covers one direction and all review states in one statement, with an overflow row at 501", () => {
+    const source = trail(), incoming = trail();
+    const signature = "public.trail_edge_review_snapshot(uuid,boolean)";
+    const checked = exec(`
+      BEGIN;
+      SELECT has_function_privilege('service_role','${signature}','execute')
+        AND NOT has_function_privilege('authenticated','${signature}','execute')
+        AND NOT has_function_privilege('anon','${signature}','execute');
+      WITH new_trails AS (
+        INSERT INTO public.trails(id, slug, title, lifecycle_status)
+        SELECT gen_random_uuid(), '${source}-' || n, 'River path ' || n, 'active' FROM generate_series(1, 502) n
+        RETURNING id, title
+      )
+      INSERT INTO public.trail_edges(from_trail_id,to_trail_id,edge_type,review_state)
+        SELECT '${source}', id, 'related', CASE WHEN title = 'River path 1' THEN 'pending'
+          WHEN title = 'River path 2' THEN 'rejected' ELSE 'accepted' END FROM new_trails;
+      INSERT INTO public.trail_edges(from_trail_id,to_trail_id,edge_type,review_state)
+        VALUES ('${incoming}', '${source}', 'seasonal_variant', 'pending');
+      SELECT (v->>'count')::int = 501 AND jsonb_array_length(v->'edges')=501
+        FROM public.trail_edge_review_snapshot('${source}',true) v;
+      SELECT (v->>'count')::int = 1 AND v->'edges'->0->>'review_state'='pending'
+        AND v->'edges'->0->>'from_trail_id'='${incoming}' FROM public.trail_edge_review_snapshot('${source}',false) v;
+      UPDATE public.trail_edges SET review_state='rejected' WHERE from_trail_id='${incoming}';
+      SELECT v->'edges'->0->>'review_state'='rejected' FROM public.trail_edge_review_snapshot('${source}',false) v;
+      SELECT (v->>'count')::int=0 AND v->'edges'='[]'::jsonb FROM public.trail_edge_review_snapshot('${incoming}',false) v;
+      ROLLBACK;`);
+    assert.deepEqual(checked, ["t", "t", "t", "t", "t"]);
+  });
+});

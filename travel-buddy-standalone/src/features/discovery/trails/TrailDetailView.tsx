@@ -75,7 +75,7 @@ function TrailDetailContent({
   useDiscoveryTrailOpen(trailId, detail?.state === 'ok', visible ?? false);
   const candidates = useMemo(() => [...(modules?.state === 'ok' ? modules.data.flatMap(m => m.items) : []), ...moreItems], [modules, moreItems]);
   const permission = useTrailMembershipVisibility(trailId, viewerId, visible ?? true, detail?.state === 'ok',
-    candidates, related?.state === 'ok' && related.data.length > 0, recheck);
+    candidates, related?.state === 'ok', recheck);
 
   const run = useCallback(async () => {
     const request = ++generation.current;
@@ -118,7 +118,7 @@ function TrailDetailContent({
     ...module, items: module.items.filter(permission.permits),
   })) : [];
   const allowedMore = moreItems.filter(permission.permits);
-  const allowedRelated = related?.state === 'ok' ? related.data.filter(edge => permission.permitsRelated(edge.trail.id)) : [];
+  const allowedRelated = permission.relatedLinks ?? (related?.state === 'ok' ? related.data.filter(edge => permission.permitsRelated(edge.trail.id)) : []);
   const openMember = async (item: TrailModuleItem, href: string) => {
     if (await permission.verifyPress(item)) onNavigate(href);
   };
@@ -277,7 +277,7 @@ function TrailDetailContent({
         <View style={ds.card} testID="trail-related">
           <Text style={ds.heading}>Related Trails</Text>
           {allowedRelated.map((r, i) => (
-            <Pressable key={`${r.trail.id}:${r.edgeType}`} style={[ds.row, i > 0 && ds.rowDivider]} onPress={async () => { if (await permission.verifyPress(null, r.trail.id)) onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`); }} accessibilityRole="button" testID={`trail-related-${r.trail.id}`}>
+            <Pressable key={`${r.trail.id}:${r.edgeType}:${r.direction}`} style={[ds.row, i > 0 && ds.rowDivider]} onPress={async () => { if (await permission.verifyPress(null, r)) onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`); }} accessibilityRole="button" testID={`trail-related-${r.trail.id}`}>
               <RouteIcon size={16} color={color.deep} />
               <Text style={[ds.title, { flex: 1 }]}>{r.trail.title}</Text>
             </Pressable>

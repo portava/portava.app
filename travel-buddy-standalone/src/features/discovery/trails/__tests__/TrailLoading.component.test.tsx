@@ -192,3 +192,26 @@ it('uses names returned by the current visibility check and keeps generic place 
   await waitFor(() => expect(screen.getByText('Legacy harbor')).toBeTruthy());
   expect(d.loadPlaceName.mock.calls).toEqual([['legacy']]);
 });
+
+it('opens the first newly approved relationship and rechecks its direction before navigating', async () => {
+  const d = deps();
+  const target = { ...trail('b'), title: 'Willow Harbor', review: { state: 'approved', reason: null } };
+  let edges: { trail: typeof target; edgeType: string; direction: string }[] = [];
+  const check = async () => ok({ trail: trail('a'), members: [], relatedIds: edges.map(edge => edge.trail.id), related: edges });
+  const props = { ...d, trailId: 'a', recheck: check };
+  const view = await render(<TrailDetailView {...props} visible />);
+  await screen.findByText('Trail a');
+  expect(screen.queryByTestId('trail-related-b')).toBeNull();
+  edges = [{ trail: target, edgeType: 'related', direction: 'out' }];
+  await view.rerender(<TrailDetailView {...props} visible={false} />);
+  await view.rerender(<TrailDetailView {...props} visible />);
+  await screen.findByText('Willow Harbor');
+  const stale = screen.getByTestId('trail-related-b');
+  edges = [{ trail: { ...target, title: 'Willow Beach' }, edgeType: 'related', direction: 'in' }];
+  await fireEvent.press(stale);
+  await screen.findByText('Willow Beach');
+  expect(d.onNavigate).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('trail-related-b'));
+  await waitFor(() => expect(d.onNavigate).toHaveBeenCalledWith('/trails/b'));
+  await view.unmount();
+});
