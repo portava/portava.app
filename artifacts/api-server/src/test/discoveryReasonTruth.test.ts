@@ -174,3 +174,14 @@ describe("§76 A03 — a nearby_now reason claims no proximity to the viewer tha
     }
   });
 });
+
+describe("interest explanations", () => {
+  it("can explain a preference without claiming the traveler saved a place", () => {
+    for (const signal of ["interestTag", "interest_match", "categoryAffinity", "history", "memory_preference"]) {
+      assert.deepEqual(explainReasons([signal]), [
+        { code: "saved_similar", text: "Matches your interests." },
+      ], signal);
+    }
+    assert.deepEqual(explainReasons([]), []);
+  });
+});
