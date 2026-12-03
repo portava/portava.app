@@ -15,7 +15,8 @@
     "PRIVACY_LEGAL_REVIEW": 8,
     "PRODUCTION_ROLLOUT": 25,
     "CODE": 4,
-    "OWNER_APPROVAL": 2
+    "OWNER_APPROVAL": 1,
+    "OWNER_POLICY_EXCLUSION": 1
   },
   "rows": [
     {
@@ -987,8 +988,8 @@
     {
       "id": "DC-12",
       "verdict": "W",
-      "line": 15709,
-      "blocker": "OWNER_APPROVAL"
+      "line": 18208,
+      "blocker": "OWNER_POLICY_EXCLUSION"
     },
     {
       "id": "DC-13",

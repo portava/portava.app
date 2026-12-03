@@ -838,8 +838,10 @@
       "flag": "discovery_circle_candidates_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
-      "reason": "OFF: not grounded for beta — seeded false and no census C evidence is recorded for turning it on (ungrounded flags stay off).",
-      "evidence": []
+      "reason": "OFF: owner decision D-OWNER1004-4 (16a) excludes circle members’ published Memories from Discovery candidate generation.",
+      "evidence": [
+        "census-discovery:DC-12"
+      ]
     },
     {
       "flag": "discovery_cold_start_enabled",

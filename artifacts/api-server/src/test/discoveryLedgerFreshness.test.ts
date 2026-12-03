@@ -38,6 +38,9 @@ describe("Discovery compliance ledger freshness", () => {
       assert.equal(mainProtection.blocker, "NONE");
       assert.equal(ledger.rows.find((row: { id: string }) => row.id === "DV-41").blocker, "PRIVACY_LEGAL_REVIEW");
       assert.equal(ledger.rows.find((row: { id: string }) => row.id === "C32").blocker, "OBSERVATION_WINDOW");
+      const sources = ledger.rows.find((row: { id: string }) => row.id === "DC-12");
+      assert.equal(sources.verdict, "W");
+      assert.equal(sources.blocker, "OWNER_POLICY_EXCLUSION");
       assert.equal(run(output, ["--check"]).status, 0);
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
