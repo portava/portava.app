@@ -125,6 +125,7 @@
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
       "review20261015": "The bounded correction pass at 324ed0dd2b61371afc6f20a5a843f89406b57cc8 is recorded in census-discovery sections 128\u2013129 and docs/verification/discovery-completion-20261015.md. buildDiscoveryLedger.ts and compliance-ledger.json now copy the canonical 188 requirements and primary operational blockers rather than the stale 187-row snapshot; they do not independently promote verdicts. discoveryLocalMomentum.test.ts supplies the explicit empty protected-zone policy for existing positive fixtures, preserving their measured-empty premise after the producer became fail-closed. No activation, collection, legal-retention or observation gate is waived. DC-26 moves W to C on separately reviewed 41-file CI-ledger and workflow evidence. DV-75 subsequently moves W to C after explicit owner approval and separate API verification of main-only ruleset 25205817 requiring all three verdict checks with no bypass actors. The ledger freshness test records that accepted row as C/NONE. No source repair alone moves another row.",
+      "review20261203DiscoveryCrowdWarnings": "A07. Signed local checks reproduced a qualified warning hidden by another zone and one beyond a gateway page cap. The corrected list demoted the venue and withheld live claims when a later page failed. Production Sensing evidence is outstanding.",
       "review20261203CreatorPilotReviews": "DC-23. Two private review records for the current invitation determine the combined checklist status. The signed native and appeal checks preserved the active hold and disabled payout state. Real reviews and provider and release evidence remain outstanding.",
       "review20261203LegacyPayoutAudit": "DV-61. Individual booking payout hold and release use a single database transaction with the administrator audit entry. Monthly dispatch and provider settlement are independent.",
       "review20261203ConfirmedTourUse": "DV-56. In a signed private rehearsal, two deliberate traveler confirmations counted the same host revision twice. The counter holds no traveler or booking IDs, rejects stale choices, never enters the earnings ledger and disappears when its author is erased. Public rollout remains outstanding.",
@@ -4437,10 +4438,12 @@
     },
     {
       "census": "census-wall.md",
+      "review20261203LiveReaderFixture": "The Wall live-strip fixture now returns the exact row count requested by the shared live reader. Its live-strip and failure-path tests passed. The affected file contains only tests.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-09-26",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 4 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "files": [
+        "artifacts/api-server/src/test/wallLiveForYou.test.ts",
         "artifacts/api-server/src/lib/deletionDispositions.ts",
         "artifacts/api-server/src/lib/inputAssistance/gateway.ts",
         "artifacts/api-server/src/lib/wallProjection.ts",

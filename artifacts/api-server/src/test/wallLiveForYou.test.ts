@@ -82,7 +82,7 @@ function liveClient(cfg: {
           } else if (table === "intel_state_snapshots") {
             data = cfg.snapshotsBySubject[String(filters["subject_id"])] ?? [];
           }
-          return Promise.resolve({ data, error: null }).then(onF, onR);
+          return Promise.resolve({ data, count: data.length, error: null }).then(onF, onR);
         },
       };
       return b;

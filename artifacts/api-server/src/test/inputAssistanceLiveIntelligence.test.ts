@@ -94,7 +94,7 @@ function makeLiveClient(opts: LiveClientOpts) {
             res(
               opts.promotedError
                 ? { data: null, error: { message: "boom" } }
-                : { data: promoted.map((k) => ({ scope_key: k })), error: null },
+                : { data: promoted.map((k) => ({ scope_key: k })), count: promoted.length, error: null },
             ),
         });
       }
@@ -136,7 +136,7 @@ function makeLiveClient(opts: LiveClientOpts) {
               for (const [k, vs] of ins) if (!vs.includes(r[k])) return false;
               return true;
             });
-            return res({ data: rows, error: null });
+            return res({ data: rows, count: rows.length, error: null });
           },
         });
       }

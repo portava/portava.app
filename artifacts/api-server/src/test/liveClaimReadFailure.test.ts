@@ -34,6 +34,7 @@ import {
   readLiveClaims, readLiveClaimEnvelopes, liveClaimReadFailed, _clearPromotedScopeCache,
 } from "../lib/liveClaimRead.js";
 import { withDiscoveryLiveRank, invalidateLiveRankFlagCache } from "../lib/discoveryLiveRankRead.js";
+import { makeOracle } from "./helpers/postgrestOracle.js";
 
 const NOW = new Date("2026-09-28T12:00:00.000Z");
 const SUBJECT = "11111111-1111-4111-8111-111111111111";
@@ -77,8 +78,8 @@ function client(w: World) {
           select: () => q,
           then: (res: any) => res(
             w.scopes === "error" ? { data: null, error: { message: "allowlist unreadable" } }
-            : w.scopes === "empty" ? { data: [], error: null }
-            : { data: [{ scope_key: "z1|crowd.level", expires_at: null, withdrawn_at: null }], error: null },
+            : w.scopes === "empty" ? { data: [], count: 0, error: null }
+            : { data: [{ scope_key: "z1|crowd.level", expires_at: null, withdrawn_at: null }], count: 1, error: null },
           ),
         };
         return q;
@@ -90,8 +91,8 @@ function client(w: World) {
             if (w.snapshots === "throw") return rej(new Error("socket hang up"));
             return res(
               w.snapshots === "error" ? { data: null, error: { message: "claim read failed" } }
-              : w.snapshots === "empty" ? { data: [], error: null }
-              : { data: [snapshotRow()], error: null },
+              : w.snapshots === "empty" ? { data: [], count: 0, error: null }
+              : { data: [snapshotRow()], count: 1, error: null },
             );
           },
         };
@@ -172,5 +173,30 @@ describe("Discovery's live read fails CLOSED on an errored claim read (§79's ru
     const outcome = await withDiscoveryLiveRank(client({ snapshots: "empty" }), [row], { nowMs: NOW.getTime(), gatesOpen: async () => true });
     assert.equal(outcome.applied, true);
     assert.equal(outcome.byId.get("db/1")?.evidence, "none");
+  });
+});
+
+describe("live warnings beyond the gateway row limit", () => {
+  it("reads every promoted scope and every eligible snapshot before ranking the place", async () => {
+    const zones = ["east", "north", "south", "west"];
+    const { client: db, log } = makeOracle({ maxRows: 2, tables: {
+      feature_flags: ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal",
+        "intel_limited_live", "discovery_live_rank_enabled", "disable_intel_live_labels"].map((flag) => ({
+        flag, enabled: flag !== "disable_intel_live_labels",
+      })),
+      intel_live_promoted_scopes: zones.map((zone) => ({ scope_key: zone + "|crowd.level" })),
+      intel_state_snapshots: zones.map((zone, i) => ({
+        ...snapshotRow(), id: `snap-${i}`, subject_id: SUBJECT, zone_id: zone,
+        value: { level: zone === "west" ? "unsafe_density" : "busy" },
+      })),
+    } });
+    const outcome = await withDiscoveryLiveRank(db, [{ id: "venue", canonicalPlaceId: SUBJECT }], { nowMs: NOW.getTime() });
+    const grade = outcome.byId.get("venue");
+    assert.equal(grade?.safety.demoted, true);
+    assert.equal(grade?.claimRefs.length, zones.length);
+    assert.deepEqual(grade?.whyNow, ["crowd_unsafe_density"]);
+    for (const [table, key] of [["intel_state_snapshots", "id"], ["intel_live_promoted_scopes", "scope_key"]] as const) {
+      assert.ok(log.some(({ url }) => new URL(url).pathname.endsWith("/" + table) && new URL(url).searchParams.has(key)));
+    }
   });
 });

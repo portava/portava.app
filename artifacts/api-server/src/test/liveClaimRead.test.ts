@@ -14,6 +14,7 @@ import {
   _clearPromotedScopeCache,
   type LiveClaim,
 } from "../lib/liveClaimRead.js";
+import { countedRows } from "./helpers/selectProjection.js";
 
 const NOW = new Date("2026-08-22T12:00:00.000Z");
 const FUTURE = new Date(NOW.getTime() + 30 * 60_000).toISOString();
@@ -45,7 +46,7 @@ function client(opts: {
         return Object.assign(pq, {
           then: (res: any) => res(opts.promotedError
             ? { data: null, error: { message: "boom" } }
-            : { data: promoted.map((k) => ({ scope_key: k })), error: null }),
+            : countedRows(promoted.map((k) => ({ scope_key: k })))),
         });
       }
       if (table === "feature_flags") {
@@ -75,7 +76,7 @@ function client(opts: {
         return Object.assign(q, {
           then: (res: any) => res(opts.error
             ? { data: null, error: { message: "boom" } }
-            : { data: opts.rows ?? [], error: null }),
+            : countedRows(opts.rows ?? [])),
         });
       }
       throw new Error(`unexpected table ${table}`);

@@ -448,4 +448,21 @@ describe("§57 — Sensing :129 / :135 on GET /discovery, flags ON in-process on
       assert.equal(one.ids[one.ids.length - 1], cached[2]!.id);
     });
   });
+
+  it("keeps a qualified warning from a second zone ahead of a stronger busy reading", async () => {
+    const cached = [place(1, { isOpenNow: true }), place(2)];
+    const subject = cached[0]!.canonicalPlaceId!;
+    const state = world([LIVE_RANK_ON, PROJECTION_ON, PDE_MODE], [
+      snapshot(subject, { zone_id: "hall", value: { level: "busy" }, confidence: 0.99 }),
+      unsafe(subject, { zone_id: "court", confidence: 0.90 }),
+    ]);
+    state.intel_live_promoted_scopes = [{ scope_key: "hall|crowd.level" }, { scope_key: "court|crowd.level" }];
+    const body = await get(state, cached, "&intentMode=social");
+    assert.equal(body.meta.liveRank?.demoted, 1);
+    assert.equal(body.places.at(-1)?.id, cached[0]!.id);
+    const candidate = body.places.at(-1)?.candidate;
+    assert.ok(candidate);
+    assert.deepEqual(candidate.whyNow, ["crowd_unsafe_density"]);
+    assert.ok(candidate.reasons.every((reason) => reason.code !== "nearby_now"));
+  });
 });

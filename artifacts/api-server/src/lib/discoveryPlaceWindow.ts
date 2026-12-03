@@ -56,13 +56,13 @@ export function withDirectoryReadSignal<T>(request: T, signal?: AbortSignal): T 
 
 /** Read all matching rows, verifying a stable count and key across gateway pages. */
 export async function readCompletePlaceRows(
-  query: () => any, key: 'id' | 'provider_place_id', maximum?: number, signal?: AbortSignal,
+  query: () => any, key: 'id' | 'provider_place_id' | 'scope_key', maximum?: number, signal?: AbortSignal,
 ): Promise<Record<string, any>[]> {
   const first = await withDirectoryReadSignal(maximum === undefined ? query() : query().limit(maximum + 1), signal);
   const total = first?.count;
   if (first?.error || !Array.isArray(first?.data) || !Number.isSafeInteger(total)
     || total < 0 || (maximum !== undefined && total > maximum) || first.data.length > total) {
-    throw new Error('Unreadable Discovery place records');
+    throw new Error('Unreadable Discovery place records', { cause: first?.error });
   }
   if (first.data.length === total) return first.data;
   if (!first.data.length) throw new Error('Incomplete Discovery place records');
@@ -76,7 +76,7 @@ export async function readCompletePlaceRows(
     const page = await withDirectoryReadSignal(next.limit(total - rows.length), signal);
     if (page?.error || !Array.isArray(page?.data) || !page.data.length
       || page.count !== total - rows.length || page.data.length > page.count) {
-      throw new Error('Incomplete Discovery place records');
+      throw new Error('Incomplete Discovery place records', { cause: page?.error });
     }
     for (const row of page.data) {
       const value = row?.[key];
