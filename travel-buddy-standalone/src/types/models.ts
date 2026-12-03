@@ -518,7 +518,7 @@ export interface PostcardMediaItem {
   width: number | null;
   height: number | null;
   sort_order: number;
-  processing_status: 'pending' | 'ready' | 'failed';
+  processing_status: 'pending' | 'ready' | 'failed' | 'cleanup_pending';
   /**
    * Optional passport-stamp overlay metadata (raw jsonb from the server).
    * Typed as unknown on purpose — render surfaces must validate through

@@ -201,6 +201,7 @@ interface State {
   objects: Map<string, Buffer>;
   signedUploads: string[];
   onPartList?: () => void;
+  onDownload?: () => void;
   renewalUnavailable?: boolean;
 }
 
@@ -258,7 +259,13 @@ function makeClient() {
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },
       neq(c: string, v: any) { filters.push((r) => r[c] !== v); return b; },
       in(c: string, vs: any[]) { filters.push((r) => vs.includes(r[c])); return b; },
-      or() { return b; }, is() { return b; }, not() { return b; }, lt() { return b; }, gte() { return b; },
+      or(expression: string) {
+        if (expression.startsWith("completion_attempt_id.is.null,updated_at.lt.")) {
+          const cutoff = expression.split("updated_at.lt.")[1]!;
+          filters.push((r) => r.completion_attempt_id == null || (typeof r.updated_at === "string" && r.updated_at < cutoff));
+        }
+        return b;
+      }, is(c: string, v: any) { filters.push((r) => (r[c] ?? null) === v); return b; }, not() { return b; }, lt() { return b; }, gte() { return b; },
       order() { return b; }, limit() { return b; },
       maybeSingle() { return Promise.resolve({ data: rows()[0] ?? null, error: null }); },
       single() { return Promise.resolve({ data: rows()[0] ?? null, error: null }); },
@@ -289,6 +296,7 @@ function makeClient() {
             return { data: { signedUrl: `https://storage.test/object/sign/${bucket}/${path}?token=t` }, error: null };
           },
           async download(path: string) {
+            state.onDownload?.();
             const buf = state.objects.get(key(path));
             if (!buf) return { data: null, error: { message: "Object not found" } };
             return { data: { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) }, error: null };
@@ -411,6 +419,20 @@ describe("MD275 on the wire — a poster for every postcard video, served as its
       .toBuffer();
   }
 
+  it("a superseded completion leaves the original bytes and its replacement's claim untouched", async () => {
+    const raw = await jpegWithExif();
+    const path = SLOT_PATH.replace(/\.mp4$/, ".jpg");
+    Object.assign(state.postMedia[0], { media_type: "image", mime_type: "image/jpeg", storage_path: path });
+    state.objects.set("post-media/" + path, raw);
+    const replacement = "c9978ca2-6300-4792-a35f-b0f750120d54";
+    state.onDownload = () => { state.postMedia[0].completion_attempt_id = replacement; };
+    const result = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/complete`, { mimeType: "image/jpeg", fileSizeBytes: raw.length });
+    assert.equal(result.status, 409);
+    assert.deepEqual(state.objects.get("post-media/" + path), raw);
+    assert.equal(state.objects.has("post-media/" + path + ".feed.jpg"), false);
+    assert.equal(state.postMedia[0].completion_attempt_id, replacement);
+  });
+
   it("stores the frame at the DERIVED path, re-encoded with no EXIF, and /complete links it", async () => {
     const up = await req("POST", `/api/postcards/${POST}/media/${MEDIA}/poster`, await jpegWithExif(), "image/jpeg");
     assert.equal(up.status, 201, JSON.stringify(up.body));
@@ -492,6 +514,15 @@ describe("MD281 on the wire — a resumable part upload into the postcard slot",
     assert.deepEqual(resumed.body.receivedParts, [0]);
     assert.deepEqual(resumed.body.missingParts.map((p: any) => p.index), [1, 2], "part 0 is not re-sent");
     assert.equal(resumed.body.receivedBytes, RESUMABLE_CHUNK_BYTES);
+  });
+
+  it("a completion in progress keeps new part links and assembly closed", async () => {
+    state.postMedia[0].completion_attempt_id = "92e6801f-6eb6-4e7b-bcab-ef2342f03949";
+    const root = `/api/postcards/${POST}/media/${MEDIA}/upload-session`;
+    assert.equal((await json("POST", root, {})).status, 409);
+    assert.equal((await json("POST", root + "/assemble", {})).status, 409);
+    assert.deepEqual(state.signedUploads, []);
+    assert.equal(state.objects.size, 0);
   });
 
   it("an unavailable renewal returns a retryable error without issuing part URLs", async () => {

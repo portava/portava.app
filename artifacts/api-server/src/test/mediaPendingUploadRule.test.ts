@@ -67,7 +67,7 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
     let single = false;
     const run = () => {
       const hit = rows.filter((r) => preds.every((p) => p(r)));
-      if (op.kind === "delete") { for (const r of hit) rows.splice(rows.indexOf(r), 1); return { data: null, error: null }; }
+      if (op.kind === "delete") { for (const r of hit) rows.splice(rows.indexOf(r), 1); return { data: null, error: null, count: hit.length }; }
       if (op.kind === "update") { for (const r of hit) Object.assign(r, op.patch); return { data: null, count: hit.length, error: null }; }
       return single ? { data: hit[0] ?? null, error: null } : { data: hit, error: null };
     };
@@ -75,6 +75,13 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
       select: () => b,
       delete: () => { op = { kind: "delete" }; return b; },
       update: (patch: Row) => { op = { kind: "update", patch }; return b; },
+      or: (filter: string) => {
+        const cutoff = filter.split("updated_at.lt.")[1]!;
+        preds.push((r) => r.completion_attempt_id == null || String(r.updated_at) < cutoff);
+        return b;
+      },
+      in: (c: string, vs: unknown[]) => { preds.push((r) => vs.includes(r[c])); return b; },
+      is: (c: string, v: unknown) => { preds.push((r) => (r[c] ?? null) === v); return b; },
       eq: (c: string, v: unknown) => { preds.push((r) => r[c] === v); return b; },
       lt: (c: string, v: string) => { preds.push((r) => String(r[c]) < v); return b; },
       order: () => b,
@@ -174,6 +181,15 @@ describe("R6 — the constants are derived, not chosen", () => {
 });
 
 describe("R7 — renewal", () => {
+  it("preserves a live completion and can resume a stalled one after its lease expires", async () => {
+    const w = world({ reservedMinAgo: 600, renewedMinAgo: 10 });
+    w.rows[0]!.completion_attempt_id = "19e5dc49-e65b-435b-ae0d-28000000cafe";
+    assert.equal((await renewPendingSlot(w.sc, MEDIA, NOW)).ok, false);
+    assert.ok(w.rows[0]!.completion_attempt_id);
+    assert.equal((await renewPendingSlot(w.sc, MEDIA, NOW + PENDING_UPLOAD_ORPHAN_CUTOFF_MS)).ok, true);
+    assert.equal(w.rows[0]!.completion_attempt_id, null);
+  });
+
   it("stamps a pending row, and never a ready one", async () => {
     const w = world({ reservedMinAgo: 600 });
     assert.ok((await renewPendingSlot(w.sc, MEDIA, NOW)).ok);

@@ -117,14 +117,15 @@ function client() {
         const rows = (Array.isArray(payload) ? payload : [payload]).map((p: Row) => ({
           id: p.id ?? `pm-${Math.random().toString(36).slice(2, 10)}`,
           created_at: p.created_at ?? new Date(fakeNowMs).toISOString(),
+          updated_at: p.updated_at ?? new Date(fakeNowMs).toISOString(),
           ...p,
         }));
         store.push(...rows);
         return { data: selected ? (mode === "list" ? rows : rows[0]) : null, error: null };
       }
       const hit = store.filter((r) => preds.every((p) => p(r)));
-      if (op === "update") { for (const r of hit) Object.assign(r, payload); return { data: null, error: null }; }
-      if (op === "delete") { tables[table] = store.filter((r) => !hit.includes(r)); return { data: null, error: null }; }
+      if (op === "update") { for (const r of hit) Object.assign(r, payload); return { data: null, count: hit.length, error: null }; }
+      if (op === "delete") { tables[table] = store.filter((r) => !hit.includes(r)); return { data: null, count: hit.length, error: null }; }
       let out = hit.map((r) => ({ ...r }));  // a snapshot: what this read returned, whatever happens after it
       if (order) { const { col, asc } = order; out = [...out].sort((a, c) => (a[col] < c[col] ? -1 : a[col] > c[col] ? 1 : 0) * (asc ? 1 : -1)); }
       if (limitN !== null) out = out.slice(0, limitN);
@@ -363,7 +364,7 @@ describe("§56 DV-77 — partial failure, retry, and the rows a blind sweep woul
     removeFailsFor = new Set([`post-media/${path}`]);
     const first = await sweepAbandonedPendingUploads(sc, { nowMs: late });
     assert.ok(first.ok && first.errors === 1 && first.swept === 0);
-    assert.ok(rowOf(mediaId), "the row was deleted while its bytes were still there — the bytes are now unfindable");
+    assert.equal(rowOf(mediaId)?.processing_status, "cleanup_pending", "retain the claim and storage path until retry");
     removeFailsFor = new Set();
     const second = await sweepAbandonedPendingUploads(sc, { nowMs: late });
     assert.ok(second.ok && second.swept === 1);
@@ -394,6 +395,26 @@ describe("§56 DV-77 — partial failure, retry, and the rows a blind sweep woul
     const out = await sweepAbandonedPendingUploads(sc, { nowMs: fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS });
     assert.ok(out.ok && out.errors === 1 && out.swept === 0);
     assert.ok(rowOf(mediaId));
+  });
+
+  it("a failed database claim leaves the pending row and all its objects available for retry", async () => {
+    const { mediaId, path } = await abandonedUpload();
+    failures["post_media:update"] = { message: "claim unavailable" };
+    const result = await sweepAbandonedPendingUploads(sc, { nowMs: fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS });
+    assert.ok(result.ok && result.errors === 1 && result.swept === 0);
+    assert.equal(rowOf(mediaId)?.processing_status, "pending");
+    assert.equal(objectsUnder(path).length, 4);
+  });
+
+  it("a renewal after the candidate read keeps the row and its objects", async () => {
+    const { mediaId, path } = await abandonedUpload();
+    const now = fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS;
+    postMediaSelects = 0;
+    onPostMediaSelect = (n) => { if (n === 1) rowOf(mediaId)!.updated_at = new Date(now).toISOString(); };
+    const result = await sweepAbandonedPendingUploads(sc, { nowMs: now });
+    assert.ok(result.ok && result.swept === 0 && result.stillSending === 1);
+    assert.equal(objectsUnder(path).length, 4);
+    assert.equal(rowOf(mediaId)?.processing_status, "pending");
   });
 
   it("a row that COMPLETED between the batch read and the removal keeps its file", async () => {

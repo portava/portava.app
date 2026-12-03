@@ -100,10 +100,10 @@ function reset() {
   media = [
     { id: IMG_ID, user_id: OWNER_ID, post_id: POST_ID, media_type: 'image',
       storage_bucket: 'post-media', storage_path: `${OWNER_ID}/${POST_ID}/${IMG_ID}.jpg`,
-      processing_status: 'uploading' },
+      processing_status: 'pending' },
     { id: VID_ID, user_id: OWNER_ID, post_id: POST_ID, media_type: 'video',
       storage_bucket: 'post-media', storage_path: `${OWNER_ID}/${POST_ID}/${VID_ID}.mp4`,
-      processing_status: 'uploading' },
+      processing_status: 'pending' },
   ];
   postcards = [];
   signFails = false; downloadFails = false; uploadFails = false;
@@ -152,7 +152,7 @@ function fakeClient() {
             else if (table === 'post_media') { const m = media.find((x) => x.id === r.id); if (m) Object.assign(m, upd); }
             else if (table === 'passport_postcards') { const pc = postcards.find((x) => x.id === r.id); if (pc) Object.assign(pc, upd); }
           }
-          return cb({ data: filtered.map((r) => ({ ...r, ...upd })), error: null });
+          return cb({ data: filtered.map((r) => ({ ...r, ...upd })), error: null, count: filtered.length });
         }
         if (countMode) return cb({ count: filtered.length, error: null });
         return cb({ data: [...filtered], error: null });

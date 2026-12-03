@@ -476,13 +476,13 @@ describe("POST /api/postcards/:id/media/:mediaId/complete — null-dim guard rej
         const b: any = {
           select() { return b; },
           update(payload: any) {
-            updateAttempted = true;
+            if (payload.processing_status === "ready") updateAttempted = true;
             b._updatePayload = payload;
             return b;
           },
           insert() { return b; },
           eq() { return b; },
-          neq() { return b; },
+          or() { return b; }, neq() { return b; },
           is() { return b; }, not() { return b; },
           order() { return b; }, limit() { return b; },
           maybeSingle() {
@@ -508,7 +508,7 @@ describe("POST /api/postcards/:id/media/:mediaId/complete — null-dim guard rej
           },
           then(onF: any, onR: any) {
             // For queries that resolve without .maybeSingle / .single
-            return Promise.resolve({ data: [], error: null }).then(onF, onR);
+            return Promise.resolve({ data: [], count: b._updatePayload ? 1 : null, error: null }).then(onF, onR);
           },
         };
         return b;

@@ -22,7 +22,7 @@ export interface PostcardMediaItem {
   width: number | null;
   height: number | null;
   sort_order: number;
-  processing_status: 'pending' | 'ready' | 'failed';
+  processing_status: 'pending' | 'ready' | 'failed' | 'cleanup_pending';
 }
 
 export interface CreatePostcardParams {

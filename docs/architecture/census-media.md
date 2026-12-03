@@ -1184,7 +1184,7 @@ MD269 read **C** on `media_assets.moderation_status`, `routes/adminMedia.ts`,
    promotes to distributable unconditionally. The row is created pending at
    `artifacts/api-server/src/routes/postcards.ts:481#moderation_status: 'pending',` and the
    completion handler sets
-   `artifacts/api-server/src/routes/postcards.ts:952#moderation_status:      'approved',`
+   `artifacts/api-server/src/routes/postcards.ts:1000#moderation_status:      'approved',`
    with no classifier, no queue and no hold of any kind between them. Nothing decides; the
    state machine's promotion step is a literal.
 2. **`post_media_moderation_ledger` has no reader and no writer.** It appears in
@@ -3869,7 +3869,7 @@ submitted at the gem submission and observation routes `artifacts/api-server/src
 media is AT the gem's place `artifacts/api-server/src/lib/mediaAnalytics.ts:316#export function recordGemContributionSignal(`; Contribution accepted, credited to the
 SUBMITTER `artifacts/api-server/src/lib/mediaAnalytics.ts:344#export function recordGemAcceptedSignal(`, at `artifacts/api-server/src/routes/hiddenGems.ts:1572#recordGemAcceptedSignal(sc`; Invite sent, only for a media item that is
 an approved contribution to that very Moment `artifacts/api-server/src/lib/mediaAnalytics.ts:370#export function recordMediaInviteIfAttributable(`, at `artifacts/api-server/src/routes/sharedMoments.ts:135#recordMediaInviteIfAttributable(`;
-Postcard created `artifacts/api-server/src/lib/mediaAnalytics.ts:396#export function recordPostcardCreatedSignal(`, at the Postcard write `artifacts/api-server/src/routes/postcards.ts:1104#recordPostcardCreatedSignal(sc, { userId: user.id, postId });`; Experience
+Postcard created `artifacts/api-server/src/lib/mediaAnalytics.ts:396#export function recordPostcardCreatedSignal(`, at the Postcard write `artifacts/api-server/src/routes/postcards.ts:1160#recordPostcardCreatedSignal(sc, { userId: user.id, postId });`; Experience
 completed for a route saved from media `artifacts/api-server/src/lib/mediaAnalytics.ts:404#export function recordExperienceCompletionIfAttributable(`, at `artifacts/api-server/src/routes/routePlan.ts:571#recordExperienceCompletionIfAttributable(`. Arrival
 "where safely measurable" is a check-in the traveller made themselves — a route
 stop marked arrived `artifacts/api-server/src/routes/routePlan.ts:649#recordMediaArrivalIfAttributable(` or a GPS-verified, non-suspicious gem visit
@@ -4203,7 +4203,7 @@ originally filled by the helper below; the current §52 upload writes it in the 
 (`artifacts/api-server/src/routes/posts.ts:299#durationMs: videoProbe?.durationMs == null ? null : Math.round(videoProbe.durationMs),`,
 `artifacts/api-server/src/lib/mediaVideoPoster.ts:175#export async function recordMeasuredDuration(` is the historical helper, no longer called by this upload path).
 The postcard `/complete` stores duration and display dimensions measured from the uploaded bytes
-(`artifacts/api-server/src/routes/postcards.ts:926#resolveStoredDuration(probedVideo)`,
+(`artifacts/api-server/src/routes/postcards.ts:974#resolveStoredDuration(probedVideo)`,
 policy at `artifacts/api-server/src/lib/videoProbe.ts:108#export function resolveStoredDuration`).
 If the container supplies no duration, the duration stays unknown.
 
@@ -4217,9 +4217,9 @@ There are two routes, one per upload transport:
 - For a reserved postcard slot, the route is
   `artifacts/api-server/src/routes/postcardMediaTransport.ts:176#"/postcards/:id/media/:mediaId/poster"`.
   `/complete` admits no thumbnail path except that slot's own poster
-  (`artifacts/api-server/src/routes/postcards.ts:923#admissiblePosterPath(storagePath, p.thumbnailPath)`)
+  (`artifacts/api-server/src/routes/postcards.ts:971#admissiblePosterPath(storagePath, p.thumbnailPath)`)
   and writes it into the column the Watch feed reads
-  (`artifacts/api-server/src/routes/postcards.ts:961#thumbnail_storage_path: poster.path`).
+  (`artifacts/api-server/src/routes/postcards.ts:1009#thumbnail_storage_path: poster.path`).
   Before this, `/complete` stored whatever `thumbnailPath` a client sent.
 - For a general upload, the route is
   `artifacts/api-server/src/routes/mediaVideoPoster.ts:46#"/media/upload/poster"`.
@@ -4256,9 +4256,9 @@ and memories at `travel-buddy-standalone/src/services/memories.ts:316#attachPost
 (`travel-buddy-standalone/src/components/PostcardComposer.tsx:359#await uploadVideoPoster(postId, mediaId, upload.uri)`).
 
 **§37 — resumable, retried, queued transport (ships OFF).** On the server, the
-slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:212#"/postcards/:id/media/:mediaId/upload-session"`
+slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:213#"/postcards/:id/media/:mediaId/upload-session"`
 lists which 4 MiB parts already landed and signs only the missing ones.
-`artifacts/api-server/src/routes/postcardMediaTransport.ts:259#"/postcards/:id/media/:mediaId/upload-session/assemble"`
+`artifacts/api-server/src/routes/postcardMediaTransport.ts:255#"/postcards/:id/media/:mediaId/upload-session/assemble"`
 concatenates the parts into the slot's own object
 (`artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`).
 Before it does, it re-checks every part's downloaded size against the listing,
@@ -4793,7 +4793,7 @@ shell, which is seeded off.
   - the feed-size derivative, in `feed_storage_path` / `feed_url` (0208);
   - the thumbnail, in `thumbnail_storage_path` / `thumbnail_url`.
 - The server writes them only under the uploader's own folder:
-  - `artifacts/api-server/src/routes/postcards.ts:776#const candidatePath =` (`<storage_path>.feed.jpg`)
+  - `artifacts/api-server/src/routes/postcards.ts:822#const candidatePath =` (`<storage_path>.feed.jpg`)
   - `artifacts/api-server/src/routes/posts.ts:251#thumbnailPath =` (`<uid>/<ms>.thumb.jpg`)
   - `artifacts/api-server/src/routes/posts.ts:268#feedPath =` (`<uid>/<ms>.feed.jpg`)
 - Branch 3a of the byte gate matched `post_media.storage_path` exactly, and no later branch names a variant. A non-owner's request for one therefore ended in §4's deny.
@@ -8321,7 +8321,7 @@ It is called for four entity types, not three:
   which is private unless its owner picks otherwise
   (`artifacts/api-server/src/services/passport/PassportMemoryService.ts:111#visibility: input.visibility ?? "private",`);
 - a hidden gem (`artifacts/api-server/src/services/hiddenGems/HiddenGemService.ts:194#entityType: "hidden_gem",`);
-- a postcard (`artifacts/api-server/src/routes/postcards.ts:1098#entityType: 'postcard',`);
+- a postcard (`artifacts/api-server/src/routes/postcards.ts:1154#entityType: 'postcard',`);
 - a post, through `recordPostMediaAttachments`
   (`artifacts/api-server/src/lib/mediaAssets.ts:1090#entityType: "post",`).
 
@@ -8611,7 +8611,7 @@ All were run from `artifacts/api-server` on the final tree.
    many objects" reading. It is not graded here.
 2. (**Fixed in census-wall §17.**) **Quick Media reads a postcard link as if it named a post** (census-wall
    W72's loader). The link's id is a `passport_postcards` id
-   (`artifacts/api-server/src/routes/postcards.ts:1099#entityId: (pcIns.data as any).id as string,`),
+   (`artifacts/api-server/src/routes/postcards.ts:1155#entityId: (pcIns.data as any).id as string,`),
    and the loader looks it up in `posts`
    (`artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1306#if (!postIdByAsset.has(aid) && att.entity_id) postIdByAsset.set(aid, String(att.entity_id));`).
    The post is never found, so the asset is dropped. It fails closed, so
@@ -9469,7 +9469,7 @@ part that needs no choice:
 | Writer | What it writes | Stated source |
 | --- | --- | --- |
 | upload route (`recordMediaAssetDetailed` after §52; formerly the `recordMediaAsset` wrapper) | the uploaded file; same original canonical write, now returns its version | undeclared — `artifacts/api-server/src/routes/posts.ts:284#ownerUserId: user.id, sourceType: MEDIA_SOURCE_UNDECLARED,` |
-| postcard auto-create | the post's first ready file | undeclared — `artifacts/api-server/src/routes/postcards.ts:1100#isCover: true, sourceType: MEDIA_SOURCE_UNDECLARED,` |
+| postcard auto-create | the post's first ready file | undeclared — `artifacts/api-server/src/routes/postcards.ts:1156#isCover: true, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | memory create | the memory's photo | undeclared — `artifacts/api-server/src/services/passport/PassportMemoryService.ts:142#isCover: true, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | post attachments | each file of a new post | undeclared — `artifacts/api-server/src/lib/mediaAssets.ts:1093#isCover: i === 0, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | gem submit | the gem's photo | `community`, unchanged — `artifacts/api-server/src/services/hiddenGems/HiddenGemService.ts:197#sourceType: "community",` |
@@ -9843,7 +9843,7 @@ seeded FALSE and no database was touched.**
 | ID | Was | Now | Evidence and what remains |
 | --- | --- | --- | --- |
 | MD63 | N | **N** | IMPLEMENTATION, done up to the vendor. The EVIDENCE EXTRACTION stage now has an output type and exactly one constructor, `artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:187#export function deriveVisualEvidenceCandidates(`. It keeps a signal only for a media id the caller asked about, only in a closed vocabulary, and only with a confidence in [0, 1]. It stamps `verified: false` and `eligibleAsObservation: false` as literals, so no provider can promote an inference (`artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:173#verified: false;`). Its production caller is §38's "looks social" filter (MD289 below). The provider is the refusing default (`artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:122#export const REFUSING_VISION_PROVIDER`), and the table of implemented adapters is empty (`artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:130#export const IMPLEMENTED_VISION_PROVIDERS`). It stays N because no configuration of this tree reads a pixel for meaning: the seam is where an extractor goes, not an extractor. ACTIVATION: `media_vision_provider_enabled` (3355). EXTERNAL: a vision provider that returns a per-image scene or crowd estimate with a confidence, chosen and cleared by the owner (sending photographs to a model is a cost and data-protection decision); for video, a video-capable model or the stored poster frame. BLOCKER: no vision vendor chosen, so `MEDIA_VISION_PROVIDER` names nothing. |
-| MD269 | W | **W** | IMPLEMENTATION, mostly done. The §36 stage now has a decider, `artifacts/api-server/src/lib/media/vendors/mediaModerationClassifier.ts:165#export async function decidePreDistribution(`. With the stage on, every answer that is not a valid classifier verdict HOLDS the file: no classifier, an unsupported kind, a refusal, a throw, a timeout, or a malformed answer. The decider is wired at three points. **Postcard `/complete`:** `artifacts/api-server/src/routes/postcards.ts:952#await preDistributionPostMediaStatus(` — with the stage off it writes `approved` exactly as before, and a hold is `flagged`, never `pending`, because a READY `pending` row passes the post_media readers. **The canonical row of a `/media/upload`:** through MediaModerationService, from `artifacts/api-server/src/routes/posts.ts:300#await runMediaVendorIngest(sc,` into `artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:124#export async function runMediaVendorIngest(`. There the row is HELD before the classifier is asked (`artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:147#HOLD FIRST, then decide.`), so it is not distributable while a classifier decides. One residual window is left: lib/mediaAssets writes the row as `processing`, and the hold lands one round trip later. Closing it means the canonical writer choosing the initial state, a change for activation. **A general video's poster:** see MD283. With 3356 ON and no classifier, this IS the staffed hold the row offers as its operator alternative. New postcard files complete `flagged` and new canonical rows go `limited`, and the existing `POST /admin/media/:id/moderate` approve releases them. It stays W because two paths still distribute undecided. (a) A general (Pulse) post's legacy read path gates on `posts.post_status`, which an upload-time stage cannot reach. A hold there has to be composed with the delayed-publish states (`pending_location_exit`, `pending_delay`), and that needs an owner rule, not a guess. (b) `artifacts/api-server/src/routes/postcards.ts:196#.filter((r: any) => r.processing_status === 'ready')` counts a held file in `media_count` and can make it the passport cover URL (§37.6 item 1). ACTIVATION: 3356, the owner's decision that every new upload waits for a person until a classifier exists. EXTERNAL: a classifier vendor, or staffed review capacity. BLOCKER: (a) and (b), plus no classifier and no decision to staff a hold. |
+| MD269 | W | **W** | IMPLEMENTATION, mostly done. The §36 stage now has a decider, `artifacts/api-server/src/lib/media/vendors/mediaModerationClassifier.ts:165#export async function decidePreDistribution(`. With the stage on, every answer that is not a valid classifier verdict HOLDS the file: no classifier, an unsupported kind, a refusal, a throw, a timeout, or a malformed answer. The decider is wired at three points. **Postcard `/complete`:** `artifacts/api-server/src/routes/postcards.ts:1000#await preDistributionPostMediaStatus(` — with the stage off it writes `approved` exactly as before, and a hold is `flagged`, never `pending`, because a READY `pending` row passes the post_media readers. **The canonical row of a `/media/upload`:** through MediaModerationService, from `artifacts/api-server/src/routes/posts.ts:300#await runMediaVendorIngest(sc,` into `artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:124#export async function runMediaVendorIngest(`. There the row is HELD before the classifier is asked (`artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:147#HOLD FIRST, then decide.`), so it is not distributable while a classifier decides. One residual window is left: lib/mediaAssets writes the row as `processing`, and the hold lands one round trip later. Closing it means the canonical writer choosing the initial state, a change for activation. **A general video's poster:** see MD283. With 3356 ON and no classifier, this IS the staffed hold the row offers as its operator alternative. New postcard files complete `flagged` and new canonical rows go `limited`, and the existing `POST /admin/media/:id/moderate` approve releases them. It stays W because two paths still distribute undecided. (a) A general (Pulse) post's legacy read path gates on `posts.post_status`, which an upload-time stage cannot reach. A hold there has to be composed with the delayed-publish states (`pending_location_exit`, `pending_delay`), and that needs an owner rule, not a guess. (b) `artifacts/api-server/src/routes/postcards.ts:196#.filter((r: any) => r.processing_status === 'ready')` counts a held file in `media_count` and can make it the passport cover URL (§37.6 item 1). ACTIVATION: 3356, the owner's decision that every new upload waits for a person until a classifier exists. EXTERNAL: a classifier vendor, or staffed review capacity. BLOCKER: (a) and (b), plus no classifier and no decision to staff a hold. |
 | MD277 | N | **N** | IMPLEMENTATION, done up to the vendor. The transcoder seam's refusing default is `artifacts/api-server/src/lib/media/vendors/mediaTranscoder.ts:84#export const REFUSING_TRANSCODER`. Each new video is submitted at ingestion (`artifacts/api-server/src/lib/media/vendors/mediaTranscoder.ts:142#export async function submitForTranscode(`). What "a ladder" must be before anything is served as adaptive is stated as code, `artifacts/api-server/src/lib/media/vendors/mediaTranscoder.ts:111#export function validateRenditionLadder(`: an https `.m3u8` or `.mpd` matching the claimed protocol, and at least two distinct rungs. NOT built, on purpose: the playback API and the player's source switch. How a private clip's manifest and segments are authorised is the vendor's model (signed per-viewer URLs, signed cookies, or segments proxied through mediaAccess), and a consumer built before its producer is the writerless-read pattern this repo's own ratchets forbid. The player half needs no ABR code: AVPlayer and ExoPlayer choose rungs from a master playlist. ACTIVATION: 3357. EXTERNAL: a transcoder (a hosted service, or an ffmpeg worker tier) whose playback authorisation keeps private video private; then a device run showing a rung switch under a throttled network. BLOCKER: no transcoder chosen or funded. |
 | MD280 | N | **N** | IMPLEMENTATION, done up to the source. The ASR seam's refusing default is `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:168#export const REFUSING_CAPTION_SOURCE`. Its validated call is `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:189#export async function captionTrackFor(`. Every track must pass `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:92#export function parseWebVtt(` WHOLE, whether an ASR vendor produced it or a person typed it, and it is refused if it runs past the measured duration. A kept track is stored at a path derived from the video (`artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:149#export function captionTrackPathFor(`), with `upsert: false`. NOT built, on purpose: serving (lib/mediaAccess deciding `<path>.captions.vtt` as its video, the way posters are decided) and the player's cue renderer. Both are consumers of a track that no configuration can produce yet. §15.9 stands. ACTIVATION: 3358. EXTERNAL: an ASR vendor with a data-processing agreement covering users' speech, OR an owner decision for an authored-WebVTT flow. BLOCKER: the caption source is undecided. |
 | MD282 | N | **N** | IMPLEMENTATION, done up to the native module. The JS seam is `travel-buddy-standalone/src/services/media/videoCompression.ts:122#export async function compressVideoForUpload`. It looks for ONE module by name through `requireOptionalNativeModule` (`travel-buddy-standalone/src/services/media/videoCompression.ts:88#requireOptionalNativeModule(name)`), which returns null, not an error, when the binary lacks it. Absent, or switched off, the video passes through as the SAME object. It uses a copy only if the module returns a smaller file with its size and display dimensions. It is wired at all four client upload paths: the postcard composer (`travel-buddy-standalone/src/components/PostcardComposer.tsx:401#compressVideoForUpload(picked)`), `uploadMedia` (`travel-buddy-standalone/src/services/media.ts:201#const uploadUri = recording ? media.uri : await videoUriForUpload(`), stories (`travel-buddy-standalone/src/services/stories.ts:104#videoUriForUpload(localUri`) and memories (`travel-buddy-standalone/src/services/memories.ts:303#videoUriForUpload(localUri`). The native contract the module must implement is written in the file's header. It stays N because no build that exists re-encodes a byte. ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/videoCompression.ts:51#const DEFAULT_ENABLED = false;`), flipped in the same build that adds the module, after a device run. EXTERNAL: a native encoder module implementing that contract (§37.4), a native build (§37.3), and a device run showing a smaller clip that uploads, keeps its orientation and duration, and plays. BLOCKER: no native module in the client package.json (an infra or owner decision), and no build access. |
@@ -10115,7 +10115,7 @@ A file counts only if it is ready AND distributable
 (`artifacts/api-server/src/routes/postcards.ts:197#.filter((r: any) => countsTowardPostcard(r))`),
 and distributable means outside the one deny-set every post_media reader
 applies: flagged, limited, rejected, removed, owner_deleted
-(`artifacts/api-server/src/routes/postcards.ts:1581#export function countsTowardPostcard(`).
+(`artifacts/api-server/src/routes/postcards.ts:1570#export function countsTowardPostcard(`).
 
 The same rule decides `media_count`, `has_video`, `primary_media_type` and
 `firstReadyUrl`, the URL copied into `passport_postcards.media_url`. So a held
@@ -10135,9 +10135,9 @@ stops counting, from the next time that postcard's counts are refreshed.
 #### 37.8.2 `/complete` takes a video's size from its container when the client sends none (§37.6 item 2)
 
 The route inspects the stored container
-(`artifacts/api-server/src/routes/postcards.ts:898#probedVideo = probeVideoContainer(videoBuf);`).
+(`artifacts/api-server/src/routes/postcards.ts:945#probedVideo = probeVideoContainer(videoBuf);`).
 The final guard requires dimensions from the uploaded asset
-(`artifacts/api-server/src/routes/postcards.ts:979#if (baseUpdate.width === null || baseUpdate.height === null) {`),
+(`artifacts/api-server/src/routes/postcards.ts:1027#if (baseUpdate.width === null || baseUpdate.height === null) {`),
 under the December 2 owner ruling.
 
 Tests (`artifacts/api-server/src/test/mediaVideoTransport.test.ts`, "§37.8 on the wire…"):
@@ -10390,10 +10390,10 @@ touched. **No verdict moves** (§37.9.6).
 | Path | What it writes | Before §37.9 | Now |
 | --- | --- | --- | --- |
 | the upload slot (`artifacts/api-server/src/routes/postcards.ts:481#moderation_status: 'pending',`) | `pending` | a pending file is not ready, so it never counts | unchanged |
-| `/complete` (`artifacts/api-server/src/routes/postcards.ts:952#preDistributionPostMediaStatus(sc,`) | the §36 value: `approved`, or held | recount, then the lazy passport postcard | unchanged: the same step, now a named function (§37.9.2) |
+| `/complete` (`artifacts/api-server/src/routes/postcards.ts:1000#preDistributionPostMediaStatus(sc,`) | the §36 value: `approved`, or held | recount, then the lazy passport postcard | unchanged: the same step, now a named function (§37.9.2) |
 | `POST /admin/media/:id/moderate`, approve / reject / flag on `post_media` (`artifacts/api-server/src/routes/adminMedia.ts:852#.update({ moderation_status: newStatus })`) | `approved`, `rejected`, `flagged` | **nothing re-derived** | the step re-runs when the file's countability changed |
 | the same route, `delete` on `post_media` (`artifacts/api-server/src/routes/adminMedia.ts:838#.delete().eq("id", id)`) | removes the row | **nothing re-derived** | the same |
-| the owner's `DELETE /postcards/:id/media/:mediaId` (`artifacts/api-server/src/routes/postcards.ts:1047#const counts = await refreshMediaCounts(sc, postId);`) | removes the row | recount | unchanged (§37.9.5 item 1) |
+| the owner's `DELETE /postcards/:id/media/:mediaId` (`artifacts/api-server/src/routes/postcards.ts:1103#const counts = await refreshMediaCounts(sc, postId);`) | removes the row | recount | unchanged (§37.9.5 item 1) |
 | MediaModerationService (`artifacts/api-server/src/services/media/MediaModerationService.ts:197#moderation_status: to,`) and the §36 vendor stages | `media_assets`, the canonical store | — | not a post_media writer; the count does not read it |
 
 No other writer of `post_media.moderation_status` exists in the api-server tree
@@ -10404,24 +10404,24 @@ scripts only insert).
 
 **The `/complete` handler was split in place.** Its 200 response is now sent on
 the line where the step used to begin
-(`artifacts/api-server/src/routes/postcards.ts:1045#const counts = await syncPostcardAfterMediaChange(sc, postId, user, req);`).
+(`artifacts/api-server/src/routes/postcards.ts:1100#const counts = await syncPostcardAfterMediaChange(sc, postId, user, req);`).
 The step itself, the recount followed by the lazy passport postcard, is now
-`artifacts/api-server/src/routes/postcards.ts:1046#export async function syncPostcardAfterMediaChange(`.
+`artifacts/api-server/src/routes/postcards.ts:1102#export async function syncPostcardAfterMediaChange(`.
 Every line census-media cites inside the step kept its number and its text:
 the insert, the canonical cover and the created signal. The response's content
 is unchanged.
 
 **The admin route re-runs that step**, through
-`artifacts/api-server/src/routes/postcards.ts:1658#export async function syncPostcardAfterModeration(`:
+`artifacts/api-server/src/routes/postcards.ts:1647#export async function syncPostcardAfterModeration(`:
 - It asks whether the file counted before and whether it counts after, using
-  `artifacts/api-server/src/routes/postcards.ts:1605#export function isCountedPostcardFile(`.
+  `artifacts/api-server/src/routes/postcards.ts:1594#export function isCountedPostcardFile(`.
   That function is the two filters `refreshMediaCounts` applies (ready, and
   `countsTowardPostcard`), composed; no rule is restated.
 - **The answer changed, or the prior state could not be read:** it runs
   `syncPostcardAfterMediaChange` for the file's uploader. That is the recount,
   plus the passport postcard the upload path would have made.
 - **The answer did not change:** nothing is written
-  (`artifacts/api-server/src/routes/postcards.ts:1674#if (wasCounted !== null && wasCounted === isCounted) return { state: 'unchanged' };`).
+  (`artifacts/api-server/src/routes/postcards.ts:1663#if (wasCounted !== null && wasCounted === isCounted) return { state: 'unchanged' };`).
   So approving an approved file, or flagging one still processing, never
   rewrites a post's counts.
 - **Release:** a held file that is approved is counted, and the postcard gains
@@ -10430,7 +10430,7 @@ is unchanged.
   stops counting.
 
 **A passport cover that no longer counts is moved**
-(`artifacts/api-server/src/routes/postcards.ts:1619#async function repointPassportCover(`).
+(`artifacts/api-server/src/routes/postcards.ts:1608#async function repointPassportCover(`).
 The cover moves to the first file that still counts when it is one of the
 post's files that no longer counts
 (`artifacts/api-server/src/routes/postcards.ts:216#uncountedUrls:`), or the file
@@ -10471,7 +10471,7 @@ instead of at the post's next upload.
 `artifacts/api-server/src/test/mediaAssetSourceDeclared.test.ts:215#syncPostcardAfterMediaChange`
 is census-media §35's MD37 inventory. It keys each undeclared writer by
 `file · enclosing function · callee`. The postcard cover's
-`artifacts/api-server/src/routes/postcards.ts:1095#void recordEntityMedia(sc, {`
+`artifacts/api-server/src/routes/postcards.ts:1151#void recordEntityMedia(sc, {`
 is the same call on the same line, with the same sentinel. Its enclosing function
 now has a name, so the key reads
 `routes/postcards.ts · syncPostcardAfterMediaChange · recordEntityMedia` where
@@ -10536,7 +10536,7 @@ The tree's diff hash was the same before and after the run.
 
 1. **The owner's delete recounts but never moves the cover.** When the owner
    deletes the file that is the passport cover
-   (`artifacts/api-server/src/routes/postcards.ts:1047#const counts = await refreshMediaCounts(sc, postId);`),
+   (`artifacts/api-server/src/routes/postcards.ts:1103#const counts = await refreshMediaCounts(sc, postId);`),
    `passport_postcards.media_url` keeps pointing at a removed object. This
    predates §37.9. The admin paths now move the cover; the owner path was not
    in this follow-up's scope.
@@ -10610,19 +10610,19 @@ is enabled, and no database is touched. **No verdict moves** (§37.10.7).
 This was live whatever 3356 says: an owner deleting their postcard's cover file
 left `passport_postcards.media_url` on a removed object.
 - The route's read now names the file's URL
-  (`artifacts/api-server/src/routes/postcards.ts:1144#processing_status, public_url') // census-media §37.10 item 1`).
+  (`artifacts/api-server/src/routes/postcards.ts:1200#processing_status, public_url') // census-media §37.10 item 1`).
 - After its unchanged recount, the route hands that URL to the one cover rule
-  (`artifacts/api-server/src/routes/postcards.ts:1108#await repointPassportCover(sc, postId, counts, req,`).
+  (`artifacts/api-server/src/routes/postcards.ts:1164#await repointPassportCover(sc, postId, counts, req,`).
 - The cover moves to the first file that still counts. With none left, it is
   cleared (§37.10.3).
 - A recount whose read failed writes nothing, and that now includes the cover
-  (`artifacts/api-server/src/routes/postcards.ts:1627#if (counts.unread) return 'failed';`).
+  (`artifacts/api-server/src/routes/postcards.ts:1616#if (counts.unread) return 'failed';`).
 
 #### 37.10.2 Item 2 — the canonical cover attachment: NOT built, because moving it needs an owner decision
 
 **How it is written.** Exactly once, when the passport postcard is lazily
 created: `recordEntityMedia(…, entityType: 'postcard', isCover: true)`
-(`artifacts/api-server/src/routes/postcards.ts:1095#void recordEntityMedia(sc, {`).
+(`artifacts/api-server/src/routes/postcards.ts:1151#void recordEntityMedia(sc, {`).
 - It is fire-and-forget and fail-soft.
 - It is gated by `media_canonical_enabled`, seeded FALSE
   (`artifacts/api-server/src/migrations/0191_media_assets.sql:101#('media_canonical_enabled', FALSE,`).
@@ -10683,18 +10683,18 @@ Postcards tab renders that URL as its last fallback
 - A cover that is one of the post's files that no longer counts, or the file
   just removed, moves to the first file that counts.
 - With no file left that counts, the cover is cleared to null
-  (`artifacts/api-server/src/routes/postcards.ts:1637#return next === null ? 'cleared' : cover ? 'repointed' : 'filled';`).
+  (`artifacts/api-server/src/routes/postcards.ts:1626#return next === null ? 'cleared' : cover ? 'repointed' : 'filled';`).
 - A null cover is filled once a file counts again
-  (`artifacts/api-server/src/routes/postcards.ts:1632#if (cover && !(counts.uncountedUrls.includes(cover) || alsoGone.includes(cover))) return 'kept';`).
+  (`artifacts/api-server/src/routes/postcards.ts:1621#if (cover && !(counts.uncountedUrls.includes(cover) || alsoGone.includes(cover))) return 'kept';`).
 - A cover it cannot prove stale is still left alone.
 
 **`/complete` runs the rule too.** It now belongs to the shared step
-(`artifacts/api-server/src/routes/postcards.ts:1108#const cover = await repointPassportCover(sc, postId, counts, req, alsoGone);`),
+(`artifacts/api-server/src/routes/postcards.ts:1164#const cover = await repointPassportCover(sc, postId, counts, req, alsoGone);`),
 so an owner's new upload fills a cleared cover. This is the one change to
 `/complete`'s writes. Its response is unchanged.
 
 **The outcome.** `no_countable_file` is replaced by `cleared` and `filled`
-(`artifacts/api-server/src/routes/postcards.ts:1609#export type PassportCoverOutcome =`).
+(`artifacts/api-server/src/routes/postcards.ts:1598#export type PassportCoverOutcome =`).
 §37.9's REJECT case changed its expectation to match, and names the change.
 
 **The schema.** `artifacts/api-server/src/migrations/3359_passport_postcard_cover_nullable.sql`
@@ -10742,7 +10742,7 @@ read. The row is then read again and the write retried
 can land between the two. So after the step, the file's status is read again.
 If it is no longer the status this decision wrote, the step re-runs from the
 rows as they are, at most twice
-(`artifacts/api-server/src/routes/postcards.ts:1683#for (let rerun = 0; input.recheckMediaId`).
+(`artifacts/api-server/src/routes/postcards.ts:1672#for (let rerun = 0; input.recheckMediaId`).
 
 **The admin delete decides from the row it deleted.** The delete's RETURNING
 gives that row
@@ -10764,7 +10764,7 @@ the passport postcard the upload path would have made.
 
 **What the code does now.**
 - The moderation step reads the author from the post when it has no uploader
-  id (`artifacts/api-server/src/routes/postcards.ts:1727#select('author_id')`),
+  id (`artifacts/api-server/src/routes/postcards.ts:1716#select('author_id')`),
   and runs the whole step.
 - Only when no author can be read either does it recount and move the cover
   without making a passport postcard, and it logs that.
@@ -13302,7 +13302,7 @@ was not fixed here.
 4. **Passport postcards copy the venue.**
    - The auto-created postcard copies `location_name` whatever the post's mode
      (`artifacts/api-server/src/routes/posts.ts:659#location_name: locationName ?? null,`,
-     `artifacts/api-server/src/routes/postcards.ts:1074#location_name:      postData.location_name ?? null,`).
+     `artifacts/api-server/src/routes/postcards.ts:1130#location_name:      postData.location_name ?? null,`).
    - The passport serves the copy
      (`artifacts/api-server/src/routes/passport.ts:75#locationName: r.location_name ?? null,`).
    - **Why not fixed:** it is a second object, with its own visibility, two
@@ -15234,7 +15234,7 @@ kept everywhere, as mapPublicPost keeps them.
 **4. Passport postcards (§42.6, item 4).**
 - Served: the postcard's `location_name`, a copy of the post's venue made at
   create (`artifacts/api-server/src/routes/posts.ts:659#location_name: locationName ?? null,`,
-  `artifacts/api-server/src/routes/postcards.ts:1074#location_name:      postData.location_name ?? null,`),
+  `artifacts/api-server/src/routes/postcards.ts:1130#location_name:      postData.location_name ?? null,`),
   on the public postcard wall
   (`artifacts/api-server/src/routes/passport.ts:75#locationName: r.location_name ?? null,`).
 - **Decided at read time, not at create.**
@@ -17893,7 +17893,7 @@ written to production or `portava-ci`, and no flag was changed. `head_commit` is
   - Mutants: removing both gates turns C1 and C2 red; removing only `restored` (the flags-only gate of a0951915) turns C2 red (mounts: expected 0, received 1).
   - It bears on MD286, MD419 and MD427, which all asked that the tab not open into the paging feed.
 - **Ownership isolation, pinned where a gap was (server tests).**
-  - `artifacts/api-server/src/test/mediaVideoTransport.test.ts:573#it("ISOLATION (census-media, 2026-10-24): a stranger c`
+  - `artifacts/api-server/src/test/mediaVideoTransport.test.ts:604#it("ISOLATION (census-media, 2026-10-24): a stranger c`
     covers a stranger trying to assemble, abandon or delete another user's upload. All three are refused 403, no
     object of the owner's is touched, and the row remains.
   - Two mutants are killed: the slot ownership check removed (3 cases red), and the media delete's owner check made

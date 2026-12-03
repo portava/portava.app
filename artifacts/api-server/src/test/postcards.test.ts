@@ -236,7 +236,7 @@ function buildFakeClient(tokenToId: Record<string, string>) {
         }
 
         if (updateData !== null) {
-          if (table === 'post_media' && failNextMediaUpdate) {
+          if (table === 'post_media' && failNextMediaUpdate && 'stamp_overlay' in updateData) {
             const error = failNextMediaUpdate;
             failNextMediaUpdate = null; // one-shot: the retry succeeds
             return cb({ data: null, error });
@@ -252,7 +252,7 @@ function buildFakeClient(tokenToId: Record<string, string>) {
               if (pc) Object.assign(pc, updateData);
             }
           }
-          return cb({ data: filtered.map((r) => ({ ...r, ...updateData })), error: null });
+          return cb({ data: filtered.map((r) => ({ ...r, ...updateData })), error: null, count: filtered.length });
         }
 
         if (countMode) return cb({ count: filtered.length, error: null });

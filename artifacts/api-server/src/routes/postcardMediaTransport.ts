@@ -26,7 +26,7 @@
  *     and the assembled bytes' kind.
  */
 
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -196,6 +196,7 @@ router.post(
       sendError(res, "invalid_payload", "The poster image could not be read.");
       return;
     }
+    if (!(await renewForStorageWrite(ctx.sc, slot.id, req, res))) return;
     const thumbnailPath = posterPathFor(slot.storage_path);
     const { error } = await bucket.upload(thumbnailPath, poster.buffer, { contentType: poster.mime, upsert: true });
     if (error) {
@@ -226,12 +227,7 @@ router.post(
       return;
     }
     const summary = summarizeParts(listed.parts, totalBytes, RESUMABLE_CHUNK_BYTES);
-    const renewed = summary.missing.length > 0 ? await renewPendingSlot(ctx.sc, slot.id) : { ok: true as const };
-    if (!renewed.ok) {
-      if (renewed.code === "upstream_error") req.log?.error?.({ mediaId: slot.id, err: renewed.message }, "upload session: renewal failed");
-      sendError(res, renewed.code, renewed.code === "conflict" ? renewed.message : "We couldn't prepare the upload. Please try again.");
-      return;
-    }
+    if (summary.missing.length && !(await renewForStorageWrite(ctx.sc, slot.id, req, res))) return;
     const minted = await mintPartUploadUrls(bucket, slot.storage_path, summary.missing);
     if (!minted.ok) {
       req.log?.error?.({ mediaId: slot.id, err: minted.failure.message }, "upload session: signing failed");
@@ -266,6 +262,7 @@ router.post(
       sendError(res, "conflict", "This upload was reserved without a usable size.");
       return;
     }
+    if (!(await renewForStorageWrite(ctx.sc, slot.id, req, res))) return;
     const assembled = await assembleParts(bucket, slot.storage_path, totalBytes, slot.media_type, RESUMABLE_CHUNK_BYTES);
     if (!assembled.ok) {
       const f = assembled.failure;
@@ -322,6 +319,14 @@ router.delete(
 function listedPartPaths(storagePath: string, totalBytes: number): string[] {
   const count = Math.ceil(totalBytes / RESUMABLE_CHUNK_BYTES);
   return Array.from({ length: count }, (_, i) => partPathFor(storagePath, i));
+}
+
+async function renewForStorageWrite(sc: NonNullable<ReturnType<typeof getServiceClient>>, mediaId: string, req: Request, res: Response) {
+  const renewal = await renewPendingSlot(sc, mediaId);
+  if (renewal.ok) return true;
+  if (renewal.code === "upstream_error") req.log?.error?.({ mediaId, err: renewal.message }, "upload session: renewal failed");
+  sendError(res, renewal.code, renewal.code === "conflict" ? renewal.message : "We couldn't prepare the upload. Please try again.");
+  return false;
 }
 
 export default router;
