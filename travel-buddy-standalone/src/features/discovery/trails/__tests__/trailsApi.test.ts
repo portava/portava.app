@@ -176,6 +176,15 @@ it('accepts a Trail membership check only for the current viewer, Trail and requ
   try {
     respond = () => json(receipt);
     assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'ok');
+    for (const placeName of [null, 'Willow Harbor']) {
+      respond = () => json({ ...receipt, members: [{ ...member, sourceType: 'place', placeName }] });
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'ok');
+    }
+    for (const row of [{ ...member, placeName: 'Wrong kind' }, { ...member, sourceType: 'place', placeName: 3 }]) {
+      respond = () => json({ ...receipt, members: [row] });
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'unavailable');
+    }
+
     assert.equal(calls[0]?.init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), { ids: ['m1'], includeRelated: false });
     for (const body of [{ ...receipt, viewerId: 'previous' }, { ...receipt, trail: T }, { ...receipt, members: [{ ...member, id: 'unrequested' }] }]) {

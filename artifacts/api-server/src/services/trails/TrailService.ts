@@ -334,7 +334,7 @@ export interface ServableMember extends MemberRow {
  * no table and attach refuses it. `unread` (attach) names each read that failed.
  */
 export async function servableMembers(
-  sc: any, members: readonly MemberRow[], viewerId: string | null, nowMs: number = Date.now(), unread?: Set<string>,
+  sc: any, members: readonly MemberRow[], viewerId: string | null, nowMs: number = Date.now(), unread?: Set<string>, placeNames?: Map<string, string>,
 ): Promise<ServableMember[]> {
   const idsOf = (type: string) => [...new Set(members.filter((m) => m.source_type === type).map((m) => m.source_id))];
   const readRows = async (table: string, read: (ids: string[]) => PromiseLike<{ data: any; error: any }>, ids: string[]): Promise<Map<string, any> | null> => {
@@ -353,6 +353,9 @@ export async function servableMembers(
     readRows("route_plans", (ids) => sc.from("route_plans").select("id, owner_user_id, status").in("id", ids), idsOf("route")),
     readDiscoveryPlaceFacts(sc, idsOf('place')).then(rows => {
       if (rows === null) { unread?.add('places'); return null; }
+      if (placeNames) {
+        for (const row of rows) if (typeof row.name === "string" && row.name.trim()) placeNames.set(String(row.id), row.name);
+      }
       return new Map(rows.map(row => [String(row.id), row]));
     }),
   ]);
@@ -2497,6 +2500,7 @@ async function trailMomentumWithheld(sc: any): Promise<TrendProducerPrivacyBlock
   return unfilteredTrendBlockReason(sc);
 }
 
+import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { publicTrailPostAuthors } from "./trailPostAudience.js";
 
 // An open Trail checks only previously requested membership IDs. This read does
@@ -2513,7 +2517,12 @@ export async function readTrailMembershipVisibility(sc: any, trailId: string, vi
   if (read.error || !Array.isArray(read.data)) return { refusal: "trails_unavailable" as const, trail: null, members: [] };
   const sourceBound = (read.data as MemberRow[]).filter(row => ["post", "place", "event", "route"].includes(row.source_type));
   const unread = new Set<string>();
-  const allowed = await servableMembers(sc, sourceBound, viewerId, Date.now(), unread);
+  const placeNames = new Map<string, string>();
+  const allowed = await servableMembers(sc, sourceBound, viewerId, Date.now(), unread, placeNames);
   if (unread.size) return { refusal: "trails_unavailable" as const, trail: null, members: [] };
-  return { refusal: null, trail: t.trail, members: allowed.map(row => ({ id: row.id, sourceType: row.source_type, sourceId: row.source_id })) };
+  const namesEnabled = allowed.some(row => row.source_type === "place") && await isFlagEnabled(sc, "external_places_enabled");
+  return { refusal: null, trail: t.trail, members: allowed.map(row => ({
+    id: row.id, sourceType: row.source_type, sourceId: row.source_id,
+    ...(row.source_type === "place" ? { placeName: namesEnabled ? placeNames.get(row.source_id) ?? null : null } : {}),
+  })) };
 }

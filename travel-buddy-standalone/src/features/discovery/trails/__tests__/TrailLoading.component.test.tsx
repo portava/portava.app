@@ -177,3 +177,18 @@ it('rejects repointed membership IDs and an old account’s pending navigation',
   await view.unmount();
   setDiscoveryViewerFromSession(null);
 });
+
+it('uses names returned by the current visibility check and keeps generic place labels when names are off', async () => {
+  const d = deps();
+  const items = ['named', 'off', 'legacy'].map(id => ({ id, sourceType: 'place', sourceId: id }));
+  d.loadModules.mockResolvedValue(ok([{ key: 'local_picks', items }]));
+  const read = async () => ok({ trail: trail('a'), members: [
+    { ...items[0]!, placeName: 'Willow Harbor' }, { ...items[1]!, placeName: null }, items[2]!,
+  ], relatedIds: [] });
+  d.loadPlaceName.mockResolvedValue(ok({ name: 'Legacy harbor', category: null }));
+  await render(<TrailDetailView {...d} trailId="a" recheck={read} />);
+  await waitFor(() => expect(screen.getByText('Willow Harbor')).toBeTruthy());
+  expect(screen.getByText('Place')).toBeTruthy();
+  await waitFor(() => expect(screen.getByText('Legacy harbor')).toBeTruthy());
+  expect(d.loadPlaceName.mock.calls).toEqual([['legacy']]);
+});

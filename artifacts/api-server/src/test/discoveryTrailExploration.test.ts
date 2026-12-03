@@ -779,7 +779,7 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       const db = makeRulesDb({
         trails: [trailRow],
         content_trails: sequence.map(n => place(n)),
-        places: sequence.map(n => ({ id: PL(n), status: "active", moderation_status: "visible", merged_into_place_id: null })),
+        places: sequence.map(n => ({ id: PL(n), name: `River walk ${n}`, status: "active", moderation_status: "visible", merged_into_place_id: null })),
       });
       let failLater = false;
       cappedReads(db, { cap: 2, result: query => {
@@ -792,6 +792,11 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       const complete = await read();
       assert.equal(complete.refusal, null);
       assert.deepEqual(complete.members.map(row => row.id).sort(), sequence.map(M));
+      assert.ok(complete.members.every(row => row.placeName === null));
+      db.tables.feature_flags = flagsOn("external_places_enabled");
+      db.tables.places![2]!.moderation_status = "withheld";
+      const named = await read();
+      assert.deepEqual(named.members.map(row => row.placeName).sort(), ["River walk 1", "River walk 2", "River walk 4", "River walk 5"]);
       failLater = true;
       const partial = await read();
       assert.equal(partial.refusal, "trails_unavailable");

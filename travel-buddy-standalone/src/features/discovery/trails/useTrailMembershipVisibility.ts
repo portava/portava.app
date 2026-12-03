@@ -17,7 +17,7 @@ export function useTrailMembershipVisibility(trailId: string, viewerId: string |
   const sequence = useRef(0);
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<{ generation: number; epoch: number; items: TrailModuleItem[]; relatedRequested: boolean;
-    trail: Trail | null; allowed: Set<string>; related: Set<string> } | null>(null);
+    trail: Trail | null; allowed: Map<string, string | null | undefined>; related: Set<string> } | null>(null);
   const current = useCallback((generation: number) =>
     activity.isCurrent(generation) && (viewerId === undefined || scope.viewer === viewerKeyForUser(viewerId)) && isCurrentDiscoveryScope(scope), [activity.isCurrent, scope, viewerId]);
 
@@ -28,7 +28,7 @@ export function useTrailMembershipVisibility(trailId: string, viewerId: string |
     const fresh = () => turn === sequence.current && current(generation);
     const check = async () => {
       const ids = [...new Set(items.map(item => item.id))];
-      const allowed = new Set<string>(), related = new Set<string>();
+      const allowed = new Map<string, string | null | undefined>(), related = new Set<string>();
       let trail: Trail | null = null;
       for (let start = 0; start < Math.max(1, ids.length); start += 100) {
         if (!fresh()) return;
@@ -36,13 +36,13 @@ export function useTrailMembershipVisibility(trailId: string, viewerId: string |
         if (!fresh()) return;
         if (response.state !== 'ok') throw new Error('visibility unavailable');
         trail = response.data.trail;
-        for (const item of response.data.members) allowed.add(key(item));
+        for (const item of response.data.members) allowed.set(key(item), item.placeName);
         for (const id of response.data.relatedIds) related.add(id);
       }
       if (fresh()) setAnswer({ generation, epoch, items, relatedRequested: hasRelated, trail, allowed, related });
     };
     void check().catch(() => {
-      if (fresh()) setAnswer({ generation, epoch, items, relatedRequested: hasRelated, trail: null, allowed: new Set(), related: new Set() });
+      if (fresh()) setAnswer({ generation, epoch, items, relatedRequested: hasRelated, trail: null, allowed: new Map(), related: new Set() });
     });
     return () => { sequence.current++; };
   }, [activity.generation, visible, ready, current, items, hasRelated, read, trailId, attempt, epoch]);
@@ -66,6 +66,7 @@ export function useTrailMembershipVisibility(trailId: string, viewerId: string |
     draftVisible: visible && activity.available && current(activity.generation) && !(proof && !proof.trail),
     allowFreshDetail: visible && activity.available && current(activity.generation) && activity.generation === 0 && !proof,
     permits: (item: TrailModuleItem) => proof?.allowed.has(key(item)) === true,
+    placeName: (item: TrailModuleItem) => proof?.allowed.get(key(item)),
     permitsRelated: (id: string) => proof?.related.has(id) === true,
     verifyPress, retry: () => setAttempt(n => n + 1),
   };

@@ -254,7 +254,7 @@ function TrailDetailContent({
           <View key={m.key} style={ds.card} testID={`trail-module-${m.key}`}>
             <Text style={ds.heading}>{moduleLabel(m.key)}</Text>
             {m.items.map((item, i) => (
-              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={openMember} loadPlaceName={loadPlaceName} />
+              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={openMember} name={permission.placeName(item)} loadPlaceName={loadPlaceName} />
             ))}
           </View>
         ))
@@ -262,7 +262,7 @@ function TrailDetailContent({
 
       {allowedMore.length > 0 ? <View style={ds.card} testID="trail-more-content">
         <Text style={ds.heading}>More from this Trail</Text>
-        {allowedMore.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={openMember} loadPlaceName={loadPlaceName} />)}
+        {allowedMore.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={openMember} name={permission.placeName(item)} loadPlaceName={loadPlaceName} />)}
       </View> : null}
       {moreError ? <Text style={ds.warn} testID="trail-more-error">{moreError}</Text> : null}
       {modules?.state === 'ok' && moreCursor !== null ? <Pressable style={ds.ghost} accessibilityRole="button" disabled={moreBusy}
@@ -290,12 +290,15 @@ function TrailDetailContent({
   );
 }
 
-function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
-  item: TrailModuleItem; first: boolean; onNavigate: (item: TrailModuleItem, href: string) => Promise<void>; loadPlaceName: typeof fetchPlaceName;
+function TrailItemRow({ item, first, onNavigate, name, loadPlaceName }: {
+  item: TrailModuleItem; first: boolean; name?: string | null; onNavigate: (item: TrailModuleItem, href: string) => Promise<void>; loadPlaceName: typeof fetchPlaceName;
 }) {
   const href = hrefForItem(item);
   const Icon = item.sourceType === 'place' ? MapPin : item.sourceType === 'event' ? Calendar : item.sourceType === 'route' ? RouteIcon : FileText;
-  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <Text style={ds.title}>{SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
+  // Older servers omit the name. A current visibility response can supply it in the same authorized read.
+  const label = item.sourceType === 'place' && name === undefined
+    ? <PlaceLabel id={item.sourceId} load={loadPlaceName} />
+    : <Text style={name === null ? ds.detail : ds.title}>{name ?? SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
   return (
     <Pressable
       style={[ds.row, !first && ds.rowDivider]} onPress={href ? () => { void onNavigate(item, href); } : undefined} disabled={!href}
