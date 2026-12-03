@@ -97,6 +97,28 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       UPDATE public.rent_buddy_booking_payments SET intent_state='succeeded' WHERE id=receipt;
       UPDATE public.rent_buddy_bookings SET status='completed' WHERE id=booking;
       ASSERT (SELECT verified_at=sealed FROM public.discovery_booking_referral_attributions WHERE booking_id=booking);
+      INSERT INTO public.creator_attributions(creator_type,subject_kind,subject_id,value_event,value_event_id,
+        attribution_basis,beneficiary_user_id,rule_version,idempotency_key)
+      VALUES ('travel_partner','booking',booking,'verified_booking',booking,'recorded_value_event',host,
+              'creator-rules/travel-partner/v1','test-host-' || booking::text);
+      SET LOCAL ROLE service_role;
+      ASSERT EXISTS(SELECT FROM public.verified_booking_referral_trace t WHERE t.booking_id=booking AND t.host_id=host
+        AND t.referral_recipient_id=winner AND t.recommendation_id=winning_code), 'service reads the verified referral';
+      RESET ROLE;
+      ASSERT NOT has_table_privilege('authenticated','public.verified_booking_referral_trace','SELECT');
+      ASSERT NOT has_table_privilege('anon','authz.current_verified_booking_referrals','SELECT');
+      ASSERT NOT has_function_privilege('authenticated','authz.verified_referral_host_attributions(uuid)','EXECUTE');
+      -- The private projection may read the referral ledger, never the booking for a caller.
+      REVOKE SELECT ON public.rent_buddy_bookings FROM service_role;
+      SET LOCAL ROLE service_role;
+      BEGIN
+        PERFORM FROM public.verified_booking_referral_trace t WHERE t.booking_id=booking;
+        RAISE EXCEPTION 'private referral trace bypassed the caller booking grant';
+      EXCEPTION WHEN insufficient_privilege THEN
+        ASSERT SQLERRM LIKE '%rent_buddy_bookings%', 'expected the booking-read refusal';
+      END;
+      RESET ROLE;
+      GRANT SELECT ON public.rent_buddy_bookings TO service_role;
       UPDATE public.discovery_booking_referral_approvals SET expires_at=created+interval '1 day' WHERE recipient_id=winner;
       UPDATE public.discovery_booking_referral_links SET issued_at=created-interval '8 days' WHERE id=winning_link;
       UPDATE public.discovery_booking_referral_taps SET tapped_at=created-interval '168 hours' WHERE link_id=winning_link;
@@ -136,7 +158,7 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       PERFORM public.record_booking_referral_tap(traveler,winning_link,profile,NULL,'expired-link');
       ASSERT NOT EXISTS(SELECT FROM public.discovery_booking_referral_taps WHERE click_id='expired-link');
       SET LOCAL ROLE service_role;
-      PERFORM FROM public.verified_booking_referral_trace;
+      ASSERT NOT EXISTS(SELECT FROM public.verified_booking_referral_trace t WHERE t.booking_id=booking), 'physical retention cannot reopen an expired referral';
       RESET ROLE;
       UPDATE public.feature_flags SET enabled=false WHERE flag='discovery_booking_referral_pilot';
       FOR party IN SELECT unnest(ARRAY[host,traveler,first_recipient,winner,outsider]) LOOP
