@@ -35,6 +35,7 @@ import {
 } from "../../lib/creatorShareCanonical.js";
 import {
   attributedConversions,
+  confirmedFactualContributions,
   impactSummary,
   summarizeCreatorEarnings,
   type AttributedConversion,
@@ -61,24 +62,49 @@ async function readAllFor<T>(
   pageSize: number,
 ): Promise<CreatorServiceResult<T[]>> {
   const out: T[] = [];
-  for (let from = 0; ; from += pageSize) {
+  let total: number | null = null;
+  let previousKey: string | null = null;
+  for (;;) {
+    const from = out.length;
     // Ordered by a UNIQUE key, or a row can be skipped or read twice across a
     // page boundary. On the view that key is (source_entry_id, unit_kind): an
     // intel_reward_ledger row projects twice under one source_entry_id.
     let q = query(sc);
     for (const o of orderBy) q = q.order(o, { ascending: true });
-    const { data, error } = await q.range(from, from + pageSize - 1);
+    const { data, error, count } = await q.range(from, from + pageSize - 1);
     if (error) return classifyDbError(error);
-    const page: T[] = Array.isArray(data) ? data : [];
-    out.push(...page);
-    if (page.length < pageSize) return { ok: true, value: out };
-    if (out.length > 1_000_000) return fail("db_error", `${relation}: paging exceeded 1,000,000 rows for one creator`);
+    if (!Array.isArray(data) || data.length > pageSize) return fail("degraded_unavailable", `${relation}: invalid page`);
+    if (count != null) {
+      if (!Number.isSafeInteger(count) || count < 0 || (total !== null && count !== total)) {
+        return fail("degraded_unavailable", `${relation}: inconsistent row count`);
+      }
+      total = count;
+    }
+    // All ordering columns here are UUIDs or fixed ASCII ledger/unit names.
+    // PostgreSQL text cannot contain NUL, so the separator preserves tuple order.
+    for (const row of data) {
+      const parts = orderBy.map((column) => row?.[column]);
+      if (parts.some((part) => typeof part !== "string" || part.length === 0)) {
+        return fail("degraded_unavailable", `${relation}: missing ordering key`);
+      }
+      const key = parts.join("\0");
+      if (previousKey !== null && key <= previousKey) return fail("degraded_unavailable", `${relation}: page order changed`);
+      previousKey = key;
+    }
+    out.push(...data);
+    if ((total ?? out.length) > 1_000_000) return fail("db_error", `${relation}: paging exceeded 1,000,000 rows for one creator`);
+    if (total !== null && (out.length > total || (!data.length && out.length !== total))) {
+      return fail("degraded_unavailable", `${relation}: incomplete read`);
+    }
+    // PostgREST can cap a page below the requested size. Without an exact
+    // count, only an explicit empty page proves exhaustion.
+    if (!data.length || out.length === total) return { ok: true, value: out };
   }
 }
 
 export interface CreatorLedgerView {
   creatorId: string;
-  impact: ImpactSummary;
+  impact: ImpactSummary & { confirmedFactualContributions: number };
   conversions: AttributedConversion[];
   earnings: EarningsSummary;
   entries: StatusedCanonicalRow[];
@@ -93,11 +119,12 @@ export async function readMyCreatorLedger(
   if (!(await creatorLedgerEnabled(sc))) return fail("disabled");
   if (typeof creatorId !== "string" || creatorId.length === 0) return fail("not_found", "no creator");
   const page = opts.pageSize ?? READ_PAGE_SIZE;
+  if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) return fail("degraded_unavailable", "invalid creator ledger page size");
 
-  const attrs = await readAllFor<AttributionRow>(sc, "creator_attributions", (c) => c.from("creator_attributions").select("*").eq("beneficiary_user_id", creatorId), ["id"], page);
+  const attrs = await readAllFor<AttributionRow>(sc, "creator_attributions", (c) => c.from("creator_attributions").select("*", { count: "exact" }).eq("beneficiary_user_id", creatorId), ["id"], page);
   if (!attrs.ok) return attrs;
 
-  const view = await readAllFor<CreatorShareLedgerViewRow>(sc, CREATOR_SHARE_LEDGER, (c) => c.from("creator_share_ledger").select("*").eq("creator_id", creatorId), ["source_ledger", "source_entry_id", "unit_kind"], page);
+  const view = await readAllFor<CreatorShareLedgerViewRow>(sc, CREATOR_SHARE_LEDGER, (c) => c.from("creator_share_ledger").select("*", { count: "exact" }).eq("creator_id", creatorId), ["source_ledger", "source_entry_id", "unit_kind"], page);
   if (!view.ok) return view;
   let rows: CanonicalShareRow[];
   try {
@@ -108,7 +135,7 @@ export async function readMyCreatorLedger(
 
   // The completeness check: every one of this creator's creator_earning_entries
   // legs must reach the view. A view that predates 3385 projects none of them.
-  const direct = await readAllFor<{ id: string }>(sc, "creator_earning_entries", (c) => c.from("creator_earning_entries").select("*").eq("beneficiary_user_id", creatorId), ["id"], page);
+  const direct = await readAllFor<{ id: string }>(sc, "creator_earning_entries", (c) => c.from("creator_earning_entries").select("*", { count: "exact" }).eq("beneficiary_user_id", creatorId), ["id"], page);
   if (!direct.ok) return direct;
   const projected = new Set(rows.filter((r) => r.sourceLedger === "creator_earning_entries").map((r) => r.sourceEntryId));
   const missing = direct.value.filter((d) => !projected.has(String(d.id)));
@@ -125,7 +152,7 @@ export async function readMyCreatorLedger(
     ok: true,
     value: {
       creatorId,
-      impact: impactSummary(attrs.value),
+      impact: { ...impactSummary(attrs.value), confirmedFactualContributions: confirmedFactualContributions(entries) },
       conversions: attributedConversions(attrs.value),
       earnings: summary,
       entries,

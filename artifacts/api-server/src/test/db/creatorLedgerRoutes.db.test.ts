@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { HAVE_DB, creatorLedgerPurgeSql, exec, rows, scalar, seedUser } from "./localDb.js";
 import { creatorPsqlClient, lit } from "./creatorLedgerPsqlClient.js";
 import { _setTestClient } from "../../lib/http.js";
+import { readMyCreatorLedger } from "../../services/creators/CreatorLedgerReader.js";
 import creatorEconomyRouter from "../../routes/creatorEconomy.js";
 import adminCreatorLedgerRouter from "../../routes/adminCreatorLedger.js";
 import appealsRouter from "../../routes/appeals.js";
@@ -41,7 +42,7 @@ let server: http.Server | null = null;
 let base = "";
 let flagOn = true;
 
-function call(method: string, path: string, token: string | null, body?: unknown): Promise<{ status: number; body: any }> {
+function call(method: string, path: string, token: string | null, body?: unknown): Promise<{ status: number; body: any; cacheControl?: string }> {
   return new Promise((resolve, reject) => {
     const url = new URL(path, base);
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -51,7 +52,7 @@ function call(method: string, path: string, token: string | null, body?: unknown
     }, (res) => {
       let raw = "";
       res.on("data", (c) => (raw += c));
-      res.on("end", () => { let b: any; try { b = JSON.parse(raw); } catch { b = raw; } resolve({ status: res.statusCode ?? 0, body: b }); });
+      res.on("end", () => { let b: any; try { b = JSON.parse(raw); } catch { b = raw; } resolve({ status: res.statusCode ?? 0, body: b, cacheControl: res.headers["cache-control"] }); });
     });
     r.on("error", reject);
     if (payload) r.write(payload);
@@ -127,6 +128,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
     for (const p of ["/creator-economy/me/earnings", "/creator-economy/me/attributions", "/creator-economy/me/impact", "/creator-economy/me/payout-eligibility"]) {
       const r = await call("GET", p, "tok-a");
       assert.equal(r.status, 404, p);
+      assert.equal(r.cacheControl, "private, no-store", p);
       assert.equal(r.body.error, "feature_disabled", p);
     }
     flagOn = true; install();
@@ -252,6 +254,73 @@ describe("the creator-economy routes over a real database (census-discovery §52
     } finally {
       _setTestServiceClient(null);
       exec(`DELETE FROM public.appeals WHERE appellant_id='${creatorA}' AND target_type::text='creator_payout_eligibility'; DELETE FROM public.trails WHERE slug='pilot-' || '${creatorA}'`);
+    }
+  });
+
+  test("RT8. confirmed Local Expert contributions count only intact own awards across ledger pages", async () => {
+    const creator = seedUser("p10rtExpert");
+    users.push(creator);
+    tokens["tok-expert"] = creator;
+    install();
+    // Force the compensating entry onto a later canonical page than its award.
+    const early = '00000000-' + randomUUID().slice(9);
+    const late = 'ffffffff-' + randomUUID().slice(9);
+    const readCounts = async (token: string, count: number) => {
+      const path = `?creatorId=${creator}`;
+      const impact = await call("GET", "/creator-economy/me/impact" + path, token);
+      const attrs = await call("GET", "/creator-economy/me/attributions" + path, token);
+      assert.equal(impact.status, 200);
+      assert.equal(attrs.status, 200);
+      assert.equal(impact.cacheControl, "private, no-store");
+      assert.equal(attrs.cacheControl, "private, no-store");
+      assert.equal(impact.body.impact.confirmedFactualContributions, count);
+      assert.equal(attrs.body.confirmedFactualContributions, count);
+      if (token === "tok-expert") {
+        assert.deepEqual(impact.body, { impact: { outcomes: [], seams: 0, confirmedFactualContributions: count } });
+        assert.deepEqual(attrs.body, { attributions: [], confirmedFactualContributions: count });
+      }
+    };
+    exec(`INSERT INTO public.intel_reward_ledger (id, actor_id, source, ledger_version, earned_units, qiu, commercial_use_permission) VALUES
+      ('${early}', '${creator}', 'local_expert', 'local-expert/v1', 1, 0, true),
+      (gen_random_uuid(), '${creator}', 'local_expert', 'local-expert/v1', 1, 0, true),
+      (gen_random_uuid(), '${creator}', 'local_expert', 'legacy/v0', 1, 0, true),
+      (gen_random_uuid(), '${creator}', 'local_expert', 'local-expert/v1', 1, 2, true),
+      (gen_random_uuid(), '${creator}', 'local_expert', 'local-expert/v1', 2, 0, true);
+      INSERT INTO public.intel_reward_ledger (actor_id, source, ledger_version, earned_units, qiu)
+      SELECT '${creator}', 'other', 'local-expert/v1', 1, 0 FROM generate_series(1, 250);`);
+    await readCounts("tok-expert", 2);
+    await readCounts("tok-b", 0);
+    exec(`INSERT INTO public.intel_reward_ledger (id, actor_id, source, ledger_version, earned_units, reverses_entry_id, commercial_use_permission)
+      VALUES ('${late}', '${creator}', 'reversal:correction', 'local-expert/v1', -1, '${early}', true);`);
+    await readCounts("tok-expert", 1);
+    assert.equal(scalar(`SELECT count(*) FROM public.creator_attributions WHERE beneficiary_user_id = '${creator}'`), "0");
+    exec(`DELETE FROM public.profiles WHERE id = '${creator}'`);
+    assert.equal(scalar(`SELECT count(*) FROM public.intel_reward_ledger WHERE actor_id = '${creator}'`), "0");
+    await readCounts("tok-b", 0);
+  });
+
+  test("RT9. inconsistent or unreadable ledger pages never produce a partial account summary", async () => {
+    const sc = creatorPsqlClient({ flags: { [FLAG]: true } });
+    for (const pageSize of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1_000_001]) {
+      const result = await readMyCreatorLedger(sc, creatorA, { pageSize });
+      assert.ok(!result.ok && result.reason === "degraded_unavailable");
+    }
+    // An intervening insert or deletion can shift offsets even with an unchanged
+    // total. Return duplicate, out-of-order or inconsistent second pages.
+    for (const [secondId, total] of [["b", 2], ["a", 2], [null, 2], ["c", 3]] as const) {
+      const client = { ...sc, from(table: string) {
+        if (table !== "creator_attributions") return sc.from(table);
+        const query = {
+          select() { return query; }, eq() { return query; }, order() { return query; },
+          range(offset: number) {
+            const id = offset === 0 ? "b" : secondId;
+            return { data: id ? [{ id }] : [], error: null, count: offset === 0 ? 2 : total };
+          },
+        };
+        return query;
+      } };
+      const result = await readMyCreatorLedger(client, creatorA, { pageSize: 1 });
+      assert.ok(!result.ok && result.reason === "degraded_unavailable");
     }
   });
 

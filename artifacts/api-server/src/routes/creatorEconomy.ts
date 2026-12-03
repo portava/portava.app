@@ -28,7 +28,7 @@
  */
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError } from "../lib/http.js";
+import { privateNoStore, requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { readMyCreatorLedger } from "../services/creators/CreatorLedgerReader.js";
 import type { CreatorServiceRefusal } from "../services/creators/CreatorAttributionService.js";
@@ -61,19 +61,19 @@ async function ledgerFor(req: any, res: any) {
   return r.value;
 }
 
-router.get("/creator-economy/me/impact", asyncHandler(async (req, res) => {
+router.get("/creator-economy/me/impact", privateNoStore, asyncHandler(async (req, res) => {
   const v = await ledgerFor(req, res);
   if (!v) return;
   res.json({ impact: v.impact });
 }));
 
-router.get("/creator-economy/me/attributions", asyncHandler(async (req, res) => {
+router.get("/creator-economy/me/attributions", privateNoStore, asyncHandler(async (req, res) => {
   const v = await ledgerFor(req, res);
   if (!v) return;
-  res.json({ attributions: v.conversions });
+  res.json({ attributions: v.conversions, confirmedFactualContributions: v.impact.confirmedFactualContributions });
 }));
 
-router.get("/creator-economy/me/earnings", asyncHandler(async (req, res) => {
+router.get("/creator-economy/me/earnings", privateNoStore, asyncHandler(async (req, res) => {
   const v = await ledgerFor(req, res);
   if (!v) return;
   res.json({
@@ -99,8 +99,7 @@ export default router;
 import { readFlagState } from "../lib/featureFlags.js";
 import { readCreatorPayoutEligibility } from "../services/creators/creatorPayoutEligibility.js";
 
-router.get("/creator-economy/me/payout-eligibility", asyncHandler(async (req, res) => {
-  res.set("Cache-Control", "private, no-store");
+router.get("/creator-economy/me/payout-eligibility", privateNoStore, asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const sc = getServiceClient() ?? auth.client;
@@ -117,10 +116,9 @@ import { scopedSchemaQuery } from "../lib/capability/scopedSchemaQuery.js";
 
 // All signed travelers can inspect the current and next edition, without
 // recipient, approver, or publisher identities or pending approvals.
-router.get("/creator-economy/booking-rates", asyncHandler(async (req, res) => {
+router.get("/creator-economy/booking-rates", privateNoStore, asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
-  res.set("Cache-Control", "private, no-store");
   const sc = getServiceClient() ?? auth.client;
   const { data, error } = await scopedSchemaQuery<{ rates: unknown[]; launchBaseline: { kind: string } }>("creatorBookingRates", () => sc.rpc("published_creator_booking_rates"));
   if (error) return sendError(res, "degraded_unavailable", "Booking rates are unavailable.");
