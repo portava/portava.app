@@ -1403,3 +1403,29 @@ describe("GET /discovery/search?type=saved — a viewer's own shelf", () => {
 });
 
 import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";
+
+describe("Discovery geocoder response validation", () => {
+  for (const [label, body] of Object.entries({
+    error_object: { error: "temporarily unavailable" }, missing_feature: [null],
+    incomplete_latitude: [{ lat: "25.7 degrees", lon: "-80.2", display_name: "Town" }],
+    out_of_range: [{ lat: "-91", lon: "0", display_name: "Town" }],
+    missing_longitude: [{ lat: "0", lon: "", display_name: "Town" }],
+  })) {
+    it(`retries a malformed ${label} answer when the traveler searches again`, async () => {
+      setClient();
+      const destination = `Geocode-retry-${label}`;
+      const path = `/api/discovery?destination=${destination}&category=food`;
+      nominatimHandler = () => ({ status: 200, body });
+      const first = await get(path);
+      assertRefusal(first.body, { class: "upstream_unavailable", code: "nominatim_invalid_response", route: "GET /discovery" }, label);
+      assertNoGeocodePersisted(label);
+      assertNoExposure(label);
+      nominatimHandler = () => ({ status: 200, body: [] });
+      const recovered = await get(path);
+      assert.equal(recovered.body.refusal, undefined);
+      assert.equal(nominatimCalls.length, 2);
+      await get(path);
+      assert.equal(nominatimCalls.length, 2);
+    });
+  }
+});

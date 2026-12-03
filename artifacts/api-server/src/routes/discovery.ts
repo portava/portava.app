@@ -107,10 +107,10 @@ import {
   CACHE_B_TTL_MS,
 } from "../lib/discoveryCacheEligibility.js";
 import { logger } from "../lib/logger.js";
+import { parseNominatimSearch } from '../lib/discoveryGeocode.js';
 import { readDiscoveryProvider } from '../lib/discoveryProviderDeadline.js';
 import { photonGeocode, photonPlaces, preferStagingPhoton, usesStagingMapProvider } from '../lib/discoveryPhoton.js';
 const router = Router();
-
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const OVERPASS_URL  = "https://overpass-api.de/api/interpreter";
 const CACHE_TTL_MS     = 2 * 60 * 60 * 1_000; // 2 hours
@@ -365,15 +365,15 @@ export function patchOsmSavedCount(osmId: string, newCount: number): void {
 
 async function geocode(location: string): Promise<{ lat: number; lng: number; display: string } | null> {
   const url = `${NOMINATIM_URL}?q=${encodeURIComponent(location)}&format=json&limit=1`;
-  const data = await upstreamCall('nominatim', () => readDiscoveryProvider(url, {
+  return upstreamCall('nominatim', () => readDiscoveryProvider(url, {
     headers: { 'User-Agent': 'TravelBuddy/1.0 (travel-buddy-app; discovery)' },
   }, async response => {
-    if (!response.ok) throw new UpstreamUnavailableError('nominatim', `nominatim_http_${response.status}`);
-    return await response.json() as Array<{ lat: string; lon: string; display_name: string }>;
+    if (!response.ok) {
+      throw new UpstreamUnavailableError('nominatim', `nominatim_http_${response.status}`);
+    }
+    // Only a successful empty search can be remembered as an unknown destination.
+    return parseNominatimSearch(await response.json());
   }));
-  const r = data?.[0];
-  if (!r) return null; // THE ONLY null: Nominatim answered and knows no such place — a fact, and cacheable. See GEOCODE OUTAGES at the foot of this file.
-  return { lat: parseFloat(r.lat), lng: parseFloat(r.lon), display: r.display_name };
 }
 
 /**

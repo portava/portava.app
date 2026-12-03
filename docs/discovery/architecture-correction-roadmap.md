@@ -107,7 +107,7 @@ Engineering and QA can do this on the free test database. Reproduce the error, f
 
 ## 2. Restore and exercise ordinary Discovery (12 requirements)
 
-The hosted beta moderation database is the first dependency for browsing. Engineering can rehearse each case on a disposable database now. Once beta is available, test through an invited account, including a hidden listing and a database outage. Save the response and the corresponding mobile result.
+The hosted beta moderation database is the first dependency for browsing. Engineering can rehearse each case on a disposable database now. Once beta is available, test through an invited account, including a hidden listing and a database outage. Save the response and the corresponding mobile result. On December 3, a signed traveler in the private release retrieved three Miami venues in 1.1 seconds when either cache stalled for nine seconds and in 2.1 seconds when both stalled. After an invalid geocoder reply, tapping “Try again” on the mobile Food tab restored all three cards and the traveler selected Zuma. A separate hosted check found 50 candidates and showed zero while all three moderation sources were unavailable.
 
 | Requirement | Area | Primary gate | Action and acceptance evidence |
 | --- | --- | --- | --- |
