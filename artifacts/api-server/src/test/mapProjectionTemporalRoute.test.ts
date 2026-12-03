@@ -79,11 +79,13 @@ function specOf(state: FakeState, table: string): TableSpec {
 function buildQuery(spec: TableSpec) {
   let rows = [...(spec.rows ?? [])];
   const err = spec.error ?? null;
-  const result = () => (err ? { data: null, error: err } : { data: rows, error: null });
+  let exactCount = false;
+  let limit = Infinity;
+  const result = () => (err ? { data: null, error: err } : { data: rows.slice(0, limit), error: null, count: exactCount ? rows.length : null });
   const q: any = {
-    select() { return q; },
+    select(_cols: string, options?: { count?: string }) { exactCount = options?.count === "exact"; return q; },
     order() { return q; },
-    limit(n: number) { rows = rows.slice(0, n); return q; },
+    limit(n: number) { limit = n; return q; },
     range() { return q; },
     eq(col: string, val: any) { rows = rows.filter((r) => r[col] === val); return q; },
     neq(col: string, val: any) { rows = rows.filter((r) => r[col] !== val); return q; },

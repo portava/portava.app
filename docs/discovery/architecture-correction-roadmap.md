@@ -111,7 +111,7 @@ The hosted beta moderation database is the first dependency for browsing. Engine
 
 | Requirement | Area | Primary gate | Action and acceptance evidence |
 | --- | --- | --- | --- |
-| [B04](../architecture/census-discovery.md#L13431) | Protected places | Runtime | Exercise search, suggestions and input assistance for a protected place. Verify suppression or location coarsening before cards or coordinates reach a client. |
+| [B04](../architecture/census-discovery.md#L13431) | Protected places | Runtime | Exercise search, suggestions and input assistance for a protected place. Verify suppression or location coarsening before cards or coordinates reach a client. With a two-row local PostgREST limit, both readers accepted two active zones and refused an incomplete read of three. |
 | [A25](../architecture/census-discovery.md#L15266) | Map recommendations | Runtime | Compare an eligible map pin and a suppressed candidate with the Discovery response for the same viewer and destination. |
 | [DC-22](../architecture/census-discovery.md#L14718) | Recommendation responses | Runtime | Follow a real recommendation through the next cursor. Verify stable identities, reasons and model provenance, alongside an empty last page. |
 | [A03](../architecture/census-discovery.md#L15265) | Place explanations | Runtime | Inspect served cards for the five candidate fields. Trace the why-now explanation, freshness and confidence to the facts that fired. |

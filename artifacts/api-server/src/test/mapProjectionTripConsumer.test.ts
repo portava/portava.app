@@ -100,6 +100,7 @@ function specOf(state: FakeState, table: string): TableSpec {
 function buildQuery(table: string, spec: TableSpec, seen: string[]) {
   let rows = [...(spec.rows ?? [])];
   let selected: string[] = [];
+  let exactCount = false;
 
   const failure = (): { data: null; error: any } | null => {
     if (spec.absent) {
@@ -126,7 +127,8 @@ function buildQuery(table: string, spec: TableSpec, seen: string[]) {
   };
 
   const q: any = {
-    select(list?: string) {
+    select(list?: string, options?: { count?: string }) {
+      exactCount = options?.count === "exact";
       selected = String(list ?? "")
         .split(",")
         .map((s) => s.trim())
@@ -153,7 +155,7 @@ function buildQuery(table: string, spec: TableSpec, seen: string[]) {
     },
     then(resolve: (v: any) => void, reject?: (e: any) => void) {
       const f = failure() ?? (spec.listError ? { data: null, error: spec.listError } : null);
-      return Promise.resolve(f ?? { data: rows, error: null }).then(resolve, reject);
+      return Promise.resolve(f ?? { data: rows, error: null, count: exactCount ? rows.length : null }).then(resolve, reject);
     },
   };
   return q;
