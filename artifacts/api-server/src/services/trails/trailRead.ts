@@ -51,3 +51,20 @@ export async function readBoundedTrailRows(
   }
   return incomplete;
 }
+
+/** Read matching IDs in URL-sized batches, preserving completeness under a smaller gateway row cap. */
+export async function readTrailRowsById(
+  ids: readonly string[],
+  select: (batch: string[]) => { order(column: string, options: { ascending: boolean }): { range(from: number, to: number): PromiseLike<TrailReadPage> } },
+): Promise<any[] | null> {
+  const unique = [...new Set(ids)];
+  const rows: any[] = [];
+  for (let offset = 0; offset < unique.length; offset += 100) {
+    const batch = unique.slice(offset, offset + 100);
+    const { data, error } = await readBoundedTrailRows((from, to) =>
+      select(batch).order("id", { ascending: true }).range(from, to), { limit: batch.length });
+    if (error || !data || data.some(row => !batch.includes(row.id))) return null;
+    rows.push(...data);
+  }
+  return rows;
+}

@@ -70,7 +70,7 @@ import { logger as rootLogger } from "../../lib/logger.js"; import { isAbsentTab
 import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js";
 import { isPostPublished } from "../../lib/postVisibility.js";
 import { NON_ACTIVE_ACCOUNT_STATUSES } from "../../lib/mediaEligibility.js";
-import { readBoundedTrailRows, TRAIL_READ_PAGE_SIZE } from "./trailRead.js";
+import { readBoundedTrailRows, readTrailRowsById, TRAIL_READ_PAGE_SIZE } from "./trailRead.js";
 
 const logger = rootLogger.child({ mod: "trailService" });
 
@@ -1866,27 +1866,20 @@ export interface MemberGeography {
 export const TRAIL_VENUE_MATCH_KM = 1.5;
 
 /**
- * One read per source table, fail-soft: coordinates come from a PLACE (a place
+ * Read each source in bounded batches. Coordinates come from a PLACE (a place
  * member's own row; a post's canonical place; an event's own venue), never from
  * a post author's GPS. A route has no single location and gets no cell.
  */
-export async function readMemberGeography(sc: any, members: readonly MemberRow[]): Promise<MemberGeography> {
+export async function readMemberGeography(sc: any, members: readonly Pick<MemberRow, "source_type" | "source_id">[]): Promise<MemberGeography> {
   const ids = (type: string) => [...new Set(members.filter((m) => m.source_type === type).map((m) => m.source_id))];
-  const read = async (q: () => PromiseLike<{ data: any; error: any }>, n: number): Promise<any[] | null> => {
-    if (n === 0) return [];
-    try {
-      const { data, error } = await q();
-      return error || !Array.isArray(data) ? null : data;
-    } catch { return null; }
-  };
   const postIds = ids("post"), placeIds = ids("place"), eventIds = ids("event");
-  const posts = await read(() => sc.from("posts").select("id, canonical_place_id").in("id", postIds), postIds.length);
+  const posts = await readTrailRowsById(postIds, batch => sc.from("posts").select("id, canonical_place_id", { count: "exact" }).in("id", batch));
   const canonicalOfPost = new Map<string, string>((posts ?? []).filter((p) => typeof p?.canonical_place_id === "string").map((p) => [String(p.id), String(p.canonical_place_id)]));
   const canonicalIds = [...new Set([...placeIds, ...canonicalOfPost.values()])];
   const [rawCommunity, rawCanonical, events] = await Promise.all([
-    read(() => sc.from("discovery_places").select("id, name, lat, lng").in("id", placeIds), placeIds.length),
-    read(() => sc.from("places").select("id, name, latitude, longitude").in("id", canonicalIds), canonicalIds.length),
-    read(() => sc.from("events").select("id, location_lat, location_lng").in("id", eventIds), eventIds.length),
+    readTrailRowsById(placeIds, batch => sc.from("discovery_places").select("id, name, lat, lng", { count: "exact" }).in("id", batch)),
+    readTrailRowsById(canonicalIds, batch => sc.from("places").select("id, name, latitude, longitude", { count: "exact" }).in("id", batch)),
+    readTrailRowsById(eventIds, batch => sc.from("events").select("id, location_lat, location_lng", { count: "exact" }).in("id", batch)),
   ]);
   const governed = await governDiscoveryPlaces(sc, [...(rawCommunity ?? []), ...(rawCanonical ?? [])], row => String(row.id));
   if (!governed.readable) return { cellBySource: null, venueOf: new Map() };

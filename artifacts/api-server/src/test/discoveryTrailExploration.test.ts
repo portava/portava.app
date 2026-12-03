@@ -19,7 +19,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getTrail, getTrailModules, loadViewerTrailModifier, readTrailMembershipVisibility, relatedTrails, settleTrailModulesServe } from "../services/trails/TrailService.js";
+import { getTrail, getTrailModules, loadViewerTrailModifier, readMemberGeography, readTrailMembershipVisibility, relatedTrails, settleTrailModulesServe } from "../services/trails/TrailService.js";
 import {
   decideContentTransition, rotateExplorationSlots, exposureVerdict, JUST_ARRIVED_HORIZON_MS, TRAIL_SUSTAIN_MS,
   TRAIL_EVERGREEN_MIN_AGE_MS, TRAIL_RETEST_INTERVAL_MS, TRAIL_EXPLORATION_FLAG, TRAIL_HEALTH_ORDER_FLAG,
@@ -797,6 +797,23 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       assert.equal(partial.refusal, "trails_unavailable");
       assert.deepEqual(partial.members, []);
       assert.deepEqual(db.writes, []);
+    });
+
+    it("uses all eligible place coordinates and discards partial geography after a failed page", async () => {
+      const sequence = [1, 2, 3, 4, 5];
+      const members = sequence.map(n => ({ source_type: "place", source_id: PL(n) }));
+      const db = makeRulesDb({ places: sequence.map(n => ({
+        id: PL(n), name: `River walk ${n}`, latitude: 27 + n / 100, longitude: -80,
+        moderation_status: "visible", merged_into_place_id: null,
+      })) });
+      let failLater = false;
+      cappedReads(db, { cap: 2, result: query => failLater && query.table === "places"
+        && query.columns.includes("latitude") && query.offset === 2
+        ? { data: null, error: { code: "57014", message: "coordinates unavailable" } } : undefined });
+      const all = await readMemberGeography(db, members);
+      assert.deepEqual(Object.keys(all.cellBySource ?? {}).sort(), sequence.map(PL));
+      failLater = true;
+      assert.equal((await readMemberGeography(db, members)).cellBySource, null);
     });
 
     it("reads every rediscovery date before deciding which members graduated", async () => {
