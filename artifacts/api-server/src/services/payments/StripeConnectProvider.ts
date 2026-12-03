@@ -428,14 +428,25 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
     const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge.balance_transaction"]], account: h.recipientRef });
     if (!r.ok) return r.refusal;
+    if (r.body.object !== "payment_intent" || r.body.id !== h.intentRef || r.body.livemode !== false) return malformed("identified test payment intent");
+    const metadata = r.body.metadata;
+    if (isObj(metadata) && !Object.values(META).some(key => Object.hasOwn(metadata, key))) {
+      return paymentFailed(id, "not_found", "the connected account payment intent carries no platform metadata");
+    }
     const charge = isObj(r.body["latest_charge"]) ? r.body["latest_charge"] : null;
     let fee: FeeFacts = { collectedMinor: 0, refundedMinor: 0 };
     const feeId = charge ? str(charge["application_fee"]) : null;
     if (feeId) {
       // Application fees live on the PLATFORM's account: no Stripe-Account header.
       const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`);
-      if (!f.ok) return f.refusal;
-      fee = { collectedMinor: int(f.body["amount"]) ?? 0, refundedMinor: int(f.body["amount_refunded"]) ?? 0 };
+      if (!f.ok) {
+        if (f.refusal.reason === "not_found") return paymentUnavailable(id, "provider_unreachable", "Stripe has not returned the charge's application fee", true);
+        return f.refusal;
+      }
+      const collectedMinor = int(f.body.amount);
+      const refundedMinor = int(f.body.amount_refunded);
+      if (f.body.object !== "application_fee" || f.body.id !== feeId || collectedMinor === null || refundedMinor === null || refundedMinor > collectedMinor) return malformed("application fee");
+      fee = { collectedMinor, refundedMinor };
     }
     const snap = intentSnapshot(r.body, h.recipientRef, fee, updatedAt);
     return snap ? paymentOk(id, snap) : malformed("payment intent");
@@ -904,32 +915,29 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
           ? { confirmsCapture: true as const } : {}),
       });
 
-      // Intents and charges: the event's object lacks the refunded and fee counters, so the intent is RE-READ
-      // (providerRegistry.ts checklist item 7), stamped with the event's own time.
-      const intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") && type !== "charge.refund.updated" ? str(object["payment_intent"]) : null;
-      if (intentRef) {
-        if (!accountRef) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
+      // Connected-account capture and refund deliveries share an authoritative intent read.
+      // A failed read leaves the delivery unacknowledged so the processor can retry.
+      const refundEvent = type.startsWith("refund.") || type === "charge.refund.updated";
+      const chargeEvent = type.startsWith("charge.") && !type.startsWith("charge.dispute.");
+      if (type.startsWith("payment_intent.") || chargeEvent || refundEvent) {
+        const intentRef = str(type.startsWith("payment_intent.") ? object.id : object.payment_intent);
+        if (!accountRef || !intentRef) return done({ kind: "ignored" });
         const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
-        if (read.status === "ok") {
-          if (read.value.amountCapturedMinor > 0 && !read.value.settlement) {
-            return paymentUnavailable(id, "provider_unreachable", "Stripe has not reported a reconciled same-currency charge settlement yet", true);
-          }
-          return done({ kind: "payment_intent", intent: read.value });
+        if (read.status === "unavailable" || (read.status === "failed" && read.reason !== "not_found")) return read;
+        if (read.status !== "ok" && read.status !== "failed") return malformed("payment intent");
+        const intent = read.status === "ok" ? read.value : null;
+        if (refundEvent) {
+          // A signed refund identifies its own amount even when its parent is no longer found.
+          const fullyRefunded = intent !== null && intent.amountCapturedMinor > 0 && intent.amountRefundedMinor >= intent.amountCapturedMinor;
+          // The intent carries the cumulative fee refund. One refund carries only its own amount.
+          const snap = refundSnapshot(object, accountRef, { feeRefundedMinor: 0, fullyRefunded }, occurredAt);
+          return done(snap ? { kind: "refund", refund: snap } : { kind: "ignored" });
         }
-        if (read.status === "failed" && (read.reason === "not_found" || read.reason === "provider_error")) return done({ kind: "ignored" });
-        return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent could not be re-read", true);
-      }
-      if (type.startsWith("refund.") || type === "charge.refund.updated") {
-        if (!accountRef) return done({ kind: "ignored" });
-        const piRef = str(object["payment_intent"]);
-        let fully = false;
-        if (piRef) {
-          const read = await readIntentFull({ intentRef: piRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
-          if (read.status === "ok") fully = read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor;
+        if (!intent) return done({ kind: "ignored" });
+        if (intent.amountCapturedMinor > 0 && !intent.settlement) {
+          return paymentUnavailable(id, "provider_unreachable", "Stripe has not reported a reconciled same-currency charge settlement yet", true);
         }
-        // The fee a single refund returned is not on the refund object; the MONEY is booked from the intent's counters.
-        const snap = refundSnapshot(object, accountRef, { feeRefundedMinor: 0, fullyRefunded: fully }, occurredAt);
-        return done(snap ? { kind: "refund", refund: snap } : { kind: "ignored" });
+        return done({ kind: "payment_intent", intent });
       }
       if (type === "account.updated" || type === "capability.updated" || type === "account.application.deauthorized") {
         if (delivery.endpoint !== "connect" || !accountRef) return done({ kind: "ignored" });

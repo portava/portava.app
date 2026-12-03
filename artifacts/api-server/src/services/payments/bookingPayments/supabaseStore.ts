@@ -522,9 +522,10 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
           provider, provider_event_id: eventId, endpoint: meta.endpoint, event_type: meta.type, occurred_at: meta.occurredAt,
         });
         if (insErr && !isUnique(insErr)) return readFail("event insert failed");
-        const { data, error } = await sc.from("payment_webhook_events").select("processed_at").eq("provider", provider).eq("provider_event_id", eventId).maybeSingle();
+        const { data, error } = await sc.from("payment_webhook_events").select("processed_at,outcome").eq("provider", provider).eq("provider_event_id", eventId).maybeSingle();
         if (error || !data) return readFail("event read failed");
-        return readOk({ alreadyProcessed: (data as Record<string, unknown>)["processed_at"] != null });
+        const row = data as Record<string, unknown>;
+        return readOk({ alreadyProcessed: row.processed_at != null, previouslyIgnored: row.outcome === "ignored" });
       } catch {
         return readFail("event record threw");
       }

@@ -247,6 +247,7 @@ export type WebhookEventOutcome = "applied" | "duplicate" | "stale" | "ignored";
 export interface WebhookEventReceipt {
   /** True when this event id was already PROCESSED (not merely received). */
   readonly alreadyProcessed: boolean;
+  readonly previouslyIgnored: boolean;
 }
 
 export interface BookingPaymentStore {

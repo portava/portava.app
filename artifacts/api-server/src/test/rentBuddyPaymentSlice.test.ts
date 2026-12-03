@@ -306,6 +306,29 @@ describe("checkout -> confirm -> signed webhook -> ledger -> booking state", () 
     assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "pending");
   });
 
+  it("recovers a previously ignored signed capture and posts it once", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    await confirmBookingPayment(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "fake_pm", returnUrl: null });
+    const event = w.fake.control.webhooks.pending().find(e => e.providerEventType === "payment_intent.succeeded");
+    assert.ok(event);
+    const id = event.providerEventId;
+    await w.store.recordWebhookEvent(w.deps.provider.id, id, { endpoint: event.endpoint, type: event.providerEventType, occurredAt: w.clock.now.toISOString() });
+    await w.store.markWebhookEventProcessed(w.deps.provider.id, id, "ignored");
+    const delivery = w.fake.control.webhooks.redeliver(id);
+    w.ledger.setAvailable(false);
+    assert.equal((await processPaymentWebhook(w.deps, delivery)).httpStatus, 503);
+    assert.equal(w.ledger.postings.size, 0);
+    w.ledger.setAvailable(true);
+    assert.equal((await processPaymentWebhook(w.deps, delivery)).body.outcome, "applied");
+    const counted = w.ledger.postings.size;
+    assert.ok(counted > 0);
+    assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "captured");
+    assert.equal((await processPaymentWebhook(w.deps, delivery)).body.outcome, "duplicate");
+    assert.equal(w.ledger.postings.size, counted);
+  });
+
   it("LEDGER DOWN: the webhook answers 503, books nothing, marks nothing processed; a redelivery after recovery applies it", async () => {
     seedBooking(w);
     await onboardBuddy(w);

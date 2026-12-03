@@ -142,6 +142,53 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.deepEqual(sim.violations, []);
   });
 
+  it("keeps signed capture and refund deliveries retryable when Stripe cannot confirm their accounting", async () => {
+    const env = TEST_ENV();
+    const { sim, provider } = world(env);
+    const account = await onboard(provider, sim, "delivery-recovery");
+    sim.control.verifyAccount(account);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "recovery-charge", recipientRef: account })), "create");
+    const intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "recovery-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    okValue(await provider.refundPayment({ idempotencyKey: "recovery-refund", intent, amountMinor: "full", reason: "duplicate", refundPlatformFee: true, reverseTransfer: false }), "refund");
+    const deliveries = sim.control.deliveries();
+    const withRead = (transport: StripeTransport) => createStripeConnectProvider({ env, nowMs: () => T0, transport });
+    for (const type of ["payment_intent.succeeded", "refund.created", "charge.refunded"]) {
+      const delivery = deliveries.find(item => JSON.parse(item.rawBody).type === type);
+      assert.ok(delivery);
+      for (const status of [401, 403, 503]) {
+        sim.control.failNext(status);
+        const failed = await provider.verifyAndParseWebhook(delivery);
+        assert.ok(failed.status === "failed" || failed.status === "unavailable", type + " after HTTP " + status);
+      }
+      const missingFee = withRead(req => req.path.startsWith("/v1/application_fees/")
+        ? Promise.resolve({ status: 404, body: {} }) : sim.transport(req));
+      assert.equal((await missingFee.verifyAndParseWebhook(delivery)).status, "unavailable");
+      const incompleteFee = withRead(async req => {
+        const response = await sim.transport(req);
+        return req.path.startsWith("/v1/application_fees/")
+          ? { ...response, body: { ...response.body as object, amount_refunded: null } } : response;
+      });
+      assert.equal((await incompleteFee.verifyAndParseWebhook(delivery)).status, "failed");
+      const unrelated = withRead(async req => {
+        const response = await sim.transport(req);
+        return req.path.startsWith("/v1/payment_intents/")
+          ? { ...response, body: { ...response.body as object, metadata: { other_application: "yes" } } } : response;
+      });
+      const foreign = okValue(await unrelated.verifyAndParseWebhook(delivery), "foreign intent").body;
+      assert.equal(foreign.kind, type === "refund.created" ? "refund" : "ignored");
+      const recovered = okValue(await provider.verifyAndParseWebhook(delivery), "recovered").body;
+      if (type === "refund.created") {
+        assert.equal(recovered.kind, "refund");
+        if (recovered.kind === "refund") assert.equal(recovered.refund.fullyRefunded, true);
+      } else {
+        assert.equal(recovered.kind, "payment_intent");
+        if (recovered.kind === "payment_intent") assert.equal(recovered.intent.amountRefundedMinor, pi.amount.amountMinor);
+      }
+    }
+  });
+
+
   it("requests redelivery when a captured charge has no balance transaction yet", async () => {
     const env = TEST_ENV();
     const { sim, provider } = world(env);

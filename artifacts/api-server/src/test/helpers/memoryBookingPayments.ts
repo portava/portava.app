@@ -185,7 +185,7 @@ export function createMemoryStore(): MemoryStore {
       const k = `${provider}:${id}`;
       const e = events.get(k);
       if (!e) events.set(k, { processed: null });
-      return { alreadyProcessed: e?.processed != null };
+      return { alreadyProcessed: e?.processed != null, previouslyIgnored: e?.processed === "ignored" };
     }),
     markWebhookEventProcessed: (provider, id, outcome) => w("markWebhookEventProcessed", () => {
       events.set(`${provider}:${id}`, { processed: outcome });

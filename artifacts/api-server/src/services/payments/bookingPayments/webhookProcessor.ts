@@ -418,7 +418,10 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
     if (typeof commission === "string") return RETRY(commission);
     // A prior server may have acknowledged a legitimate provider object without
     // the new proof. Only a verified redelivery can complete it.
-    if (receipt.value.alreadyProcessed) {
+    // Older workers could acknowledge a capture or cumulative refund during a processor outage.
+    // Its verified intent can now pass through the normal idempotent booking and ledger writes.
+    const retryIgnoredIntent = receipt.value.previouslyIgnored && event.body.kind === "payment_intent";
+    if (receipt.value.alreadyProcessed && !retryIgnoredIntent) {
       if (commission && !(await deps.store.recordCommissionProof(commission)).ok) return RETRY("booking commission proof could not reconcile");
       return outcome(200, { received: true, outcome: "duplicate" });
     }
@@ -436,6 +439,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);
     if (commission && commission.kind !== "dispute" && !(await deps.store.recordCommissionProof(commission)).ok) return RETRY("booking commission proof could not reconcile");
+    if (retryIgnoredIntent && result === "ignored") return outcome(200, { received: true, outcome: "duplicate" });
     const done = await deps.store.markWebhookEventProcessed(event.provider, event.providerEventId, result);
     if (!done.ok) return RETRY("event mark failed");
     return outcome(200, { received: true, outcome: result });
