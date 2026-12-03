@@ -995,13 +995,13 @@ async function queryDbPlaces(
   const cityBase = sanitizeCityFilter(destination.split(",")[0]?.trim() ?? destination);
 
   try {
-    const { data, error } = await sc
+    const placeQuery = sc
       .from("discovery_places")
       // submitted_by is read for the block filter below and for nothing else. It
       // is deliberately NOT mapped onto DiscoveryPlace: toPublic is the identity
       // function, so any field placed on that object is serialised straight to
       // the client, and a submitter's user id is not the client's business.
-      .select("id, city, name, place_type, category, primary_category, secondary_categories, neighborhood, blurb, image_url, header_image_source, image_source_type, image_accuracy_status, rating, saved_count, lat, lng, tag, verified, created_at, source, submitted_by")
+      .select("id, city, name, place_type, category, primary_category, secondary_categories, neighborhood, blurb, image_url, header_image_source, image_source_type, image_accuracy_status, rating, saved_count, lat, lng, tag, verified, created_at, source, submitted_by", { count: "exact" })
       .or(`city.ilike.${cityBase},city.ilike.${cityBase}%`)
       .eq("status", "active")
       // Exclude seeded demo/QA fixtures — they never carry real OSM enrichment
@@ -1015,12 +1015,12 @@ async function queryDbPlaces(
       // submissions pre-date the source column and must not be accidentally excluded).
       // SQL NOT IN silently drops NULLs, so we must name the NULL case explicitly.
       .or("source.is.null,source.not.in.(seed_script,demo,qa_fixture)")
-      .order("saved_count", { ascending: false })
-      // Fetch WIDER than the final cap: the category filter runs in TS below
-      // (it needs primary_category + secondary_categories + mapDbCategory), so a
-      // pre-filter limit of 60 could drop a tab's matches for cities near that
-      // size. Cap to 60 AFTER filtering (discovery_places is small, so 200 is cheap).
-      .limit(200);
+      .order("saved_count", { ascending: false }).order("id", { ascending: true });
+    // Fetch WIDER than the final cap: the category filter runs in TS below
+    // (it needs primary_category + secondary_categories + mapDbCategory), so a
+    // pre-filter limit of 60 could drop a tab's matches for cities near that
+    // size. Cap to 60 AFTER filtering (discovery_places is small, so 200 is cheap).
+    const { data, error } = await readDiscoveryPlaceWindow(placeQuery, 200);
 
     // This comment used to end "The refusal stands; it now says so" — and it said
     // so only to the SERVER LOG. The direction it defends is still right: the
@@ -1161,7 +1161,7 @@ function sanitizeCityFilter(city: string): string {
 }
 
 import { canonicalDisplayType, readSpecificPlaceTypes } from "../lib/discoveryPlaceType.js";
-
+import { readDiscoveryPlaceWindow } from "../lib/discoveryPlaceWindow.js";
 async function queryCanonicalPlaces(
   destination: string,
   category: string,
@@ -1183,13 +1183,13 @@ async function queryCanonicalPlaces(
   try {
     let q = sc
       .from("places")
-      .select("id, name, city, primary_category, latitude, longitude, neighborhood, address, image_source_type, image_accuracy_status")
+      .select("id, name, city, primary_category, latitude, longitude, neighborhood, address, image_source_type, image_accuracy_status", { count: "exact" })
       .or(`city.ilike.${cityBase},city.ilike.${cityBase}%`)
       .eq("status", "active")
       .is("merged_into_place_id", null);
     if (wantPrimary) q = q.in("primary_category", wantPrimary);
     // Deterministic order so pagination/results are stable across requests.
-    const { data, error } = await q.order("normalized_name", { ascending: true }).limit(400);
+    const { data, error } = await readDiscoveryPlaceWindow(q.order("normalized_name", { ascending: true }).order("id", { ascending: true }), 60);
 
     // Same call as queryDbPlaces above, on the canonical `places` table, and now
     // with the same RETURN TYPE for the same reason: `null` = "the registry could

@@ -131,7 +131,7 @@ function makeFakeClient(opts: { rows: typeof ALL_ROWS; blocks: any[]; blocksErro
         then(onF: any, onR: any) { return resolve().then(onF, onR); },
       };
 
-      async function resolve(): Promise<{ data: any; error: any }> {
+      async function resolve(): Promise<{ data: any; error: any; count?: number }> {
         if (table === "blocks") {
           if (opts.blocksError) return { data: null, error: { message: "blocks unavailable" } };
           return { data: opts.blocks, error: null };
@@ -139,9 +139,9 @@ function makeFakeClient(opts: { rows: typeof ALL_ROWS; blocks: any[]; blocksErro
         if (table === "discovery_places") {
           let rows: any[] = [...opts.rows];
           for (const { col, val } of eqFilters) rows = rows.filter((r) => r[col] === val);
-          return { data: rows, error: null };
+          return { data: rows, error: null, count: rows.length };
         }
-        return { data: [], error: null };
+        return { data: [], error: null, count: 0 };
       }
 
       return obj;

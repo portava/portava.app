@@ -109,7 +109,7 @@ function fakeClient(state: { blocks: Array<{ blocker_id: string; blocked_id: str
       maybeSingle: async () => ({ data: null, error: null }),
       single: async () => ({ data: null, error: null }),
       insert: () => q, upsert: () => q, update: () => q, delete: () => q,
-      then: (r: any) => Promise.resolve({ data: [], error: null }).then(r),
+      then: (r: any) => Promise.resolve({ data: [], error: null, count: 0 }).then(r),
     };
     return q;
   }

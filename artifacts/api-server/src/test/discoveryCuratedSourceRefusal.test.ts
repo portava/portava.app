@@ -67,6 +67,7 @@ import discoveryRouter, {
   _setTestDbPlacesOverride, _injectTestCacheEntry, _clearTestCacheEntry,
   _clearTestCompassCache, type DiscoveryPlace,
 } from "../routes/discovery.js";
+import { readDiscoveryPlaceWindow } from "../lib/discoveryPlaceWindow.js";
 import { DISCOVERY_REFUSAL_CLASSES } from "../lib/discoveryRefusal.js";
 import { invalidateServeLogFlagCache } from "../lib/discoveryServeLog.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
@@ -1016,3 +1017,52 @@ function cursorOffsetToken(token: string | null): string | null {
   if (match[2]) assert.ok(Number(match[2]) <= Date.now());
   return cursorFor(Number(match[1]));
 }
+
+describe("place directory windows", () => {
+  function limitedDirectory(ids: string[], pageSize: number) {
+    const offsets: number[] = [];
+    const read = async (start: number, end: number) => {
+      offsets.push(start);
+      return {
+        data: ids.slice(start, Math.min(end + 1, start + pageSize)).map(id => ({ id })),
+        count: ids.length,
+        error: null,
+      };
+    };
+    return { offsets, limit: (size: number) => read(0, size - 1), range: read };
+  }
+
+  it("reads through a short gateway page and stops at the source's requested bound", async () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const directory = limitedDirectory(ids, 2);
+    const { data } = await readDiscoveryPlaceWindow(directory, 5);
+    assert.deepEqual(data?.map(row => row.id), ids.slice(0, 5));
+    assert.deepEqual(directory.offsets, [0, 2, 4]);
+  });
+
+  it("uses one request when the first page contains all matches, including an empty city", async () => {
+    for (const ids of [[], ["a"], ["a", "b"]]) {
+      const directory = limitedDirectory(ids, 2);
+      const { data } = await readDiscoveryPlaceWindow(directory, 60);
+      assert.deepEqual(data?.map(row => row.id), ids);
+      assert.deepEqual(directory.offsets, [0]);
+    }
+  });
+
+  it("discards the partial source on a later read failure, changed count, gap or duplicate", async () => {
+    const directory = limitedDirectory(["a", "b", "c"], 2);
+    const outage = { message: "directory unavailable" };
+    const failed = await readDiscoveryPlaceWindow({
+      ...directory, range: async () => ({ data: null, error: outage, count: null }),
+    }, 60);
+    assert.deepEqual(failed, { data: null, error: outage });
+    for (const page of [
+      { data: [], count: 3 }, { data: [{ id: "b" }], count: 3 },
+      { data: [{ id: "c" }], count: 4 }, { data: [{ id: "c" }], count: null },
+    ]) {
+      await assert.rejects(readDiscoveryPlaceWindow({
+        ...directory, range: async () => ({ ...page, error: null }),
+      }, 60), /Discovery place/);
+    }
+  });
+});

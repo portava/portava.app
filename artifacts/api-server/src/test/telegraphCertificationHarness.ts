@@ -419,7 +419,10 @@ export function makeFakeClient(
       ilike(col: string, pattern: string) { filters.push(likePredicate(col, pattern, true)); return proxy; },
       lt(col: string, val: any) { filters.push((r) => Date.parse(r?.[col]) < Date.parse(val)); return proxy; },
       lte(col: string, val: any) { filters.push((r) => Date.parse(r?.[col]) <= Date.parse(val)); return proxy; },
-      gt(col: string, val: any) { filters.push((r) => Date.parse(r?.[col]) > Date.parse(val)); return proxy; },
+      gt(col: string, val: any) {
+        filters.push((r) => r?.[col] != null && compareValues(r[col], val) > 0);
+        return proxy;
+      },
       gte(col: string, val: any) {
         observed.gte.push({ table, col, val });
         filters.push((r) => Date.parse(r?.[col]) >= Date.parse(val));
