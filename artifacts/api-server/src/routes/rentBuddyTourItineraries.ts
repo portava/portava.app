@@ -8,7 +8,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
-import { bookingHasTourAccess, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
+import { bookingHasTourAccess, itinerarySnapshot, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
 import { requireRentBuddyEnabled } from "./rentABuddy.js";
 
 const router = Router();
@@ -60,7 +60,7 @@ async function packageContext(req: Request, res: Response, owner: boolean) {
 async function readTour(db: NonNullable<ReturnType<typeof getServiceClient>>, packageId: string, res: Response) {
   const { data, error } = await db.from(table).select("revision,stops").eq("package_id", packageId).maybeSingle();
   if (error) { sendError(res, "db_error", DB_FAILURE); return null; }
-  const parsed = itineraryUpdate.safeParse(data ?? { revision: 0, stops: [] });
+  const parsed = itinerarySnapshot.safeParse(data ?? { revision: 0, stops: [] });
   if (!parsed.success) { sendError(res, "db_error", DB_FAILURE); return null; }
   return parsed.data;
 }
@@ -78,11 +78,24 @@ router.put(editor, asyncHandler(async (req: Request, res: Response) => {
   const parsed = itineraryUpdate.safeParse(req.body);
   if (!parsed.success) return sendError(res, "invalid_payload", parsed.error.issues[0].message);
   const { revision, stops } = parsed.data;
-  const next = { revision: revision + 1, stops };
-  const query = revision === 0
-    ? ctx.db.from(table).insert({ package_id: ctx.packageId, ...next })
-    : ctx.db.from(table).update(next).eq("package_id", ctx.packageId).eq("revision", revision);
-  const { data, error } = await query.select("revision,stops").maybeSingle();
+  const save = (recordAuthor: boolean) => {
+    const nextRevision = revision + 1;
+    const next = {
+      revision: nextRevision, stops,
+      ...(recordAuthor ? { author_user_id: ctx.ownerId, author_revision: nextRevision } : {}),
+    };
+    const query = revision === 0
+      ? ctx.db.from(table).insert({ package_id: ctx.packageId, ...next })
+      : ctx.db.from(table).update(next).eq("package_id", ctx.packageId).eq("revision", revision);
+    return query.select("revision,stops").maybeSingle();
+  };
+  let { data, error } = await save(true);
+  // A missing field in the REST schema cache rejects the request before any write.
+  // Keep editing available during rollout. A legacy write supplies no authorship proof.
+  if (error?.code === "PGRST204" && /'(?:author_user_id|author_revision)' column of 'rent_buddy_package_itineraries'/.test(error.message)) {
+    ({ data, error } = await save(false));
+  }
+  if (error?.code === "P0002") return sendError(res, "not_found");
   if (error?.code === "23505" || (!error && !data)) return sendError(res, "conflict", "The itinerary changed. Reopen it before saving.");
   if (error?.code === "23514") return sendError(res, "invalid_payload", "One of the landmark photos is unavailable. Choose it again.");
   if (error) return sendError(res, "db_error", "Could not save this itinerary.");

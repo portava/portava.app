@@ -112,3 +112,46 @@ it("creates an absent private JPEG bucket and verifies concurrent creation or an
   assert.equal(await ensurePrivatePhotoBucket(storage), false);
   assert.equal(posts, 2);
 });
+
+
+it("identifies only the host who saved the current itinerary revision, and clears proof on erasure or legacy edits", async () => {
+  const db = await PGlite.create();
+  const [author, successor, host, nextHost, pkg] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()] as const;
+  const loadProof = async () => (await db.query("SELECT revision, author_user_id, author_revision FROM rent_buddy_package_itineraries")).rows[0];
+  try {
+    await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+      CREATE TABLE profiles(id uuid PRIMARY KEY, account_status text);
+      CREATE TABLE rent_buddy_profiles(id uuid PRIMARY KEY, user_id uuid REFERENCES profiles(id), status text NOT NULL);
+      CREATE TABLE rent_buddy_packages(id uuid PRIMARY KEY, buddy_id uuid REFERENCES rent_buddy_profiles(id));`);
+    const migration = (name: string) => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8");
+    await db.exec(migration("4023_rent_buddy_package_itineraries"));
+    await db.query("INSERT INTO profiles VALUES ($1,'active'), ($2,'active')", [author, successor]);
+    await db.query("INSERT INTO rent_buddy_profiles VALUES ($1,$2,'active'), ($3,$4,'active')", [host, author, nextHost, successor]);
+    await db.query("INSERT INTO rent_buddy_packages VALUES ($1,$2)", [pkg, host]);
+    await db.query("INSERT INTO rent_buddy_package_itineraries(package_id,stops) VALUES ($1,'[]')", [pkg]);
+    await db.exec(migration("4066_rent_buddy_itinerary_revision_authorship"));
+    const unproven = (revision: number) => ({ revision, author_user_id: null, author_revision: null });
+    assert.deepEqual(await loadProof(), unproven(1));
+    const sign = (user: string) => db.query(`UPDATE rent_buddy_package_itineraries
+      SET revision=revision+1, author_revision=revision+1, author_user_id=$1 WHERE package_id=$2`, [user, pkg]);
+    await sign(author);
+    assert.deepEqual(await loadProof(), { revision: 2, author_user_id: author, author_revision: 2 });
+    await db.query("UPDATE rent_buddy_packages SET buddy_id=$1 WHERE id=$2", [nextHost, pkg]);
+    await assert.rejects(sign(author), /no longer its host/);
+    assert.deepEqual(await loadProof(), { revision: 2, author_user_id: author, author_revision: 2 });
+    await sign(successor);
+    assert.deepEqual(await loadProof(), { revision: 3, author_user_id: successor, author_revision: 3 });
+    await db.exec("UPDATE rent_buddy_package_itineraries SET stops='[{}]'");
+    assert.deepEqual(await loadProof(), unproven(3));
+    await sign(successor);
+    await db.exec("UPDATE rent_buddy_package_itineraries SET revision=revision+1");
+    assert.deepEqual(await loadProof(), unproven(5));
+    await sign(successor);
+    await db.query("UPDATE profiles SET account_status='deleted' WHERE id=$1", [successor]);
+    assert.deepEqual(await loadProof(), unproven(6));
+    await assert.rejects(sign(successor), /no longer its host/);
+    const privileges = await db.query(`SELECT has_table_privilege(role, 'rent_buddy_package_itineraries','SELECT') AS sees_proof
+      FROM (VALUES('anon'),('authenticated')) roles(role)`);
+    assert.deepEqual(privileges.rows, [{ sees_proof: false }, { sees_proof: false }]);
+  } finally { await db.close(); }
+});

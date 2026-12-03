@@ -11,10 +11,15 @@ const stop = z.object({
   photoId: z.string().uuid().optional(),
 }).strict();
 
-export const itineraryUpdate = z.object({
-  revision: z.number().int().min(0).max(2147483646),
+const maxStoredRevision = 2_147_483_647;
+const revision = z.number().int().nonnegative();
+
+export const itinerarySnapshot = z.object({
+  revision: revision.max(maxStoredRevision),
   stops: z.array(stop).max(20).refine(stops => stops.filter(s => s.preview).length <= 3, "Choose up to three preview landmarks."),
 }).strict();
+
+export const itineraryUpdate = itinerarySnapshot.extend({ revision: revision.max(maxStoredRevision - 1) });
 
 export function tourPreview(stops: z.infer<typeof stop>[]) {
   return {

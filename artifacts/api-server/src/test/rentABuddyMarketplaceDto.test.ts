@@ -358,7 +358,7 @@ describe("GET /api/rent-a-buddy/sections — buddy DTO", () => {
 
 import tourRouter from "../routes/rentBuddyTourItineraries.js";
 import { runTourPhotoCleanupTick } from "../lib/rentBuddyLandmarkPhotos.js";
-import { bookingHasTourAccess, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
+import { bookingHasTourAccess, itinerarySnapshot, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
 
 describe("bookable landmark tours", () => {
   const market = { landmark: "Market", kind: "market" as const, teaser: "A tasting stop", details: "Private stall number", minutes: 15, preview: true };
@@ -491,6 +491,13 @@ describe("bookable landmark tours", () => {
     assert.equal(valid([{ ...market, landmark: " " }]), false);
     assert.equal(valid([{ ...market, minutes: 1.5 }]), false);
     assert.equal(itineraryUpdate.safeParse({ revision: -1, stops: [] }).success, false);
+  });
+  it("can read the last stored revision and stops edits before integer overflow", () => {
+    const last = { revision: 2_147_483_647, stops: [garden] };
+    assert.ok(itineraryUpdate.safeParse({ ...last, revision: last.revision - 1 }).success);
+    assert.ok(itinerarySnapshot.safeParse(last).success);
+    assert.equal(itineraryUpdate.safeParse(last).success, false);
+    assert.equal(itinerarySnapshot.safeParse({ ...last, revision: last.revision + 1 }).success, false);
   });
   it("releases guest notes for accepted bookings and closes access for unpaid requests and cancellations", () => {
     for (const status of ["scheduled", "confirmed", "in_progress", "completed"]) assert.equal(bookingHasTourAccess(status), true);
