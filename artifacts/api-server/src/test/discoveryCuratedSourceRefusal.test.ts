@@ -259,8 +259,8 @@ function assertServePath(body: any, expected: string): void {
   );
 }
 
-/** The residual assertion: a named, partial refusal that says WHICH source failed. */
-function assertCuratedPartial(body: any, what: string, governanceUnread = false): void {
+/** Check the named sources and whether the remaining rows could be verified. */
+function assertCuratedRefusal(body: any, what: string, governanceUnread = false): void {
   assert.ok(
     body && typeof body === "object" && body.refusal,
     `${what}: no \`refusal\` on the body — a half-failed read is still ` +
@@ -275,9 +275,8 @@ function assertCuratedPartial(body: any, what: string, governanceUnread = false)
   assert.equal(r.code, CURATED_REFUSAL.code, `${what}: wrong refusal code`);
   assert.equal(r.route, CURATED_REFUSAL.route, `${what}: wrong route on the refusal`);
   assert.equal(
-    r.coverage, CURATED_REFUSAL.coverage,
-    `${what}: coverage must be "partial" — the OSM and canonical reads answered, ` +
-    `so their emptiness is trustworthy and their rows really were served`,
+    r.coverage, governanceUnread && body.total === 0 ? "nothing" : CURATED_REFUSAL.coverage,
+    `${what}: coverage must distinguish an answering source from a moderation failure that withheld every result`,
   );
   assert.deepEqual(
     [...(r.failedSources ?? [])], ['discovery_places', ...(governanceUnread ? ['canonical_place_governance'] : [])],
@@ -382,7 +381,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
     assert.equal(r.status, 200, "additive shape: the status stays 200");
     assertServePath(r.body, "cache_a");
     assert.equal(r.body.places.length, 0, 'An OSM key may alias a withheld community place; an unreadable mapping cannot authorize the cached result.');
-    assertCuratedPartial(r.body, "cache-A serve with an unreadable discovery_places", true);
+    assertCuratedRefusal(r.body, "cache-A serve with an unreadable discovery_places", true);
   });
 
   // ── Serve path 2 of 4 — the Compass cache-B hit ───────────────────────────
@@ -422,13 +421,13 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
       !duringIds.includes("db/p1") && !duringIds.includes("db/p2"),
       `the healthy page's curated rows were replayed over a read that failed: ${JSON.stringify(duringIds)}`,
     );
-    assertCuratedPartial(during.body, "the first request of a curated outage");
+    assertCuratedRefusal(during.body, "the first request of a curated outage");
 
     const r = await get(`/api/discovery?${MIAMI}&category=for_you`, true);
     assert.equal(r.status, 200);
     assertServePath(r.body, "compass_hit");
     assert.ok(r.body.places.length > 0, "precondition: the replayed page carries real rows");
-    assertCuratedPartial(r.body, "Compass cache-B hit with an unreadable discovery_places");
+    assertCuratedRefusal(r.body, "Compass cache-B hit with an unreadable discovery_places");
   });
 
   // ── Serve path 3 of 4 — the Compass fresh rank ────────────────────────────
@@ -440,7 +439,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
     const r = await get(`/api/discovery?${MIAMI}&category=for_you`, true);
     assert.equal(r.status, 200);
     assertServePath(r.body, "compass_fresh");
-    assertCuratedPartial(r.body, "Compass fresh rank with an unreadable discovery_places");
+    assertCuratedRefusal(r.body, "Compass fresh rank with an unreadable discovery_places");
   });
 
   // ── Serve path 4 of 4 — the cold fetch ────────────────────────────────────
@@ -449,7 +448,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
     const r = await get(`/api/discovery?${MIAMI}&category=food`);
     assert.equal(r.status, 200);
     assertServePath(r.body, "cold");
-    assertCuratedPartial(r.body, "cold fetch with an unreadable discovery_places");
+    assertCuratedRefusal(r.body, "cold fetch with an unreadable discovery_places");
   });
 
   // ── CONTROL 1 — empty is not refused ──────────────────────────────────────
@@ -541,20 +540,16 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
 
   // ── CONTROL 3 — the other half of the ruling ──────────────────────────────
   //
-  // "…or corrupt exposure accounting". A PARTIAL refusal must NOT suppress the
-  // serve log: those items really were served and really are exposure, and
-  // dropping them under-counts the denominator — the same corruption in the
-  // other direction. This is what pins the coverage at "partial" rather than
-  // "nothing", which would mark the response refused in the WeakSet while its
-  // items went out on the wire.
-  it("CONTROL: a partial refusal never counts cached items withheld by unreadable current visibility", async () => {
+  // Both per-item exposure and the recommendation serve log depend on verified rows.
+  it("CONTROL: unreadable current visibility withholds the cached items and their serve log", async () => {
     setClient({ errorTables: ["discovery_places"] });
     _injectTestCacheEntry(CACHE_A_FOOD, [osmPlace("node/4242")]);
     const r = await get(`/api/discovery?${MIAMI}&category=food`, true);
     assertServePath(r.body, "cache_a");
-    assertCuratedPartial(r.body, "cache-A partial and its exposure", true);
+    assertCuratedRefusal(r.body, "cache-A moderation outage and its exposure", true);
     assert.deepEqual(r.body.places, []);
     await new Promise((done) => setTimeout(done, 80));
+    assert.equal(inserts.filter(i => i.table === "recommendations").length, 0, "a refused list is not a zero-item serve");
     const rank = inserts.filter((i) => i.table === "rank_events");
     assert.equal(
       rank.length, 0,
@@ -672,7 +667,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
 
     assert.equal(r.status, 200, "additive shape: the status stays 200");
     assertServePath(r.body, "cache_a");
-    assertCuratedPartial(r.body, "cache-A partial while paging", true);
+    assertCuratedRefusal(r.body, "cache-A partial while paging", true);
     assert.equal(r.body.total, 0);
     assert.equal(r.body.cursor, null);
     assert.deepEqual(
@@ -1021,15 +1016,17 @@ function cursorOffsetToken(token: string | null): string | null {
 describe("place directory windows", () => {
   function limitedDirectory(ids: string[], pageSize: number) {
     const offsets: number[] = [];
-    const read = async (start: number, end: number) => {
+    const signals: AbortSignal[] = [];
+    const read = (start: number, end: number) => {
       offsets.push(start);
-      return {
+      const page = Promise.resolve({
         data: ids.slice(start, Math.min(end + 1, start + pageSize)).map(id => ({ id })),
         count: ids.length,
         error: null,
-      };
+      });
+      return Object.assign(page, { abortSignal(signal: AbortSignal) { signals.push(signal); return page; } });
     };
-    return { offsets, limit: (size: number) => read(0, size - 1), range: read };
+    return { offsets, signals, limit: (size: number) => read(0, size - 1), range: read };
   }
 
   it("reads through a short gateway page and stops at the source's requested bound", async () => {
@@ -1038,6 +1035,9 @@ describe("place directory windows", () => {
     const { data } = await readDiscoveryPlaceWindow(directory, 5);
     assert.deepEqual(data?.map(row => row.id), ids.slice(0, 5));
     assert.deepEqual(directory.offsets, [0, 2, 4]);
+    assert.equal(directory.signals.length, 3);
+    assert.ok(directory.signals[0] instanceof AbortSignal);
+    assert.equal(new Set(directory.signals).size, 1, "All pages must share the original timeout");
   });
 
   it("uses one request when the first page contains all matches, including an empty city", async () => {

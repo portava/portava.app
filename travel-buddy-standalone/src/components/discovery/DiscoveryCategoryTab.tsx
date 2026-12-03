@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { Search } from 'lucide-react-native';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
-import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
+import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { placeModerationWithheldList, listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import PlaceCard from './PlaceCard.tsx';
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
@@ -506,10 +506,10 @@ export function DiscoveryCategoryTab({
     // makes the two answers two answers again — and that state already carries
     // the Try again button, which is the only action that can actually help.
     //
-    // `partial` is deliberately NOT routed here: some of what came back is real
-    // and is rendered. And this is page-1 only — a refused "load more" must not
-    // replace a page of genuine results already on screen with a failure card.
-    if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {
+    // A full moderation outage invalidates earlier pages too. For other failed
+    // continuations the existing results still apply and the footer retries
+    // the page that failed. Partial responses can still carry verified rows.
+    if (res.data.refusal?.coverage === 'nothing' && (nextPage === 1 || placeModerationWithheldList(res.data))) {
       setError("We couldn't load places just now — this is on our side, not your filters.");
       setPlaces([]);
       setTotal(0); setPartial(false); setLiveUnchecked(false);

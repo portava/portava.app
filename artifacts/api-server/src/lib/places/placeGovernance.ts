@@ -1,3 +1,5 @@
+import { withDirectoryReadSignal } from '../discoveryPlaceWindow.js';
+
 /** Current moderation visibility at a public serve boundary, including cached
  * projections. A place's real-world business status is deliberately separate.
  * No allow cache: withholding must affect the next request on every replica. */
@@ -10,7 +12,7 @@ const BATCH = 100;
 const MAX_NODES = 4096;
 const MAX_DEPTH = 32;
 
-export async function readCanonicalPlaceVisibility(sc: any, ids: readonly string[]): Promise<CanonicalPlaceVisibility> {
+export async function readCanonicalPlaceVisibility(sc: any, ids: readonly string[], signal?: AbortSignal): Promise<CanonicalPlaceVisibility> {
   const requested = [...new Set(ids)];
   if (!requested.length) return { ok: true, visibleIds: new Set(), existingIds: new Set() };
   if (requested.length > MAX_NODES) return { ok: false, reason: 'too_many_places' };
@@ -27,9 +29,9 @@ export async function readCanonicalPlaceVisibility(sc: any, ids: readonly string
         for (const id of batch) rows.set(id, null);
         let expected: number | null = null;
         while (remaining.size) {
-          const { data, count, error } = await sc.from('places')
+          const { data, count, error } = await withDirectoryReadSignal(sc.from('places')
             .select('id, moderation_status, merged_into_place_id', { count: 'exact' })
-            .in('id', [...remaining]).limit(remaining.size);
+            .in('id', [...remaining]).limit(remaining.size), signal);
           if (error || !Array.isArray(data) || !Number.isSafeInteger(count) ||
               count > remaining.size || count < data.length || (count > 0 && !data.length) ||
               (expected !== null && count !== expected)) return { ok: false, reason: 'unreadable' };

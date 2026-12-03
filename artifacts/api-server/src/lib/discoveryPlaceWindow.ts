@@ -14,11 +14,12 @@ export async function readDiscoveryPlaceWindow<T extends { id: string }>(
   query: OrderedPlaceQuery<T>,
   limit: number,
 ): Promise<{ data: T[] | null; error: unknown }> {
+  const signal = discoveryDirectoryReadSignal();
   const rows: T[] = [];
   const seen = new Set<string>();
   let expected: number | undefined;
   do {
-    const page = await (rows.length === 0 ? query.limit(limit) : query.range(rows.length, limit - 1));
+    const page = await withDirectoryReadSignal(rows.length === 0 ? query.limit(limit) : query.range(rows.length, limit - 1), signal);
     if (page.error) return { data: null, error: page.error };
     const { count, data } = page;
     if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 ||
@@ -37,4 +38,18 @@ export async function readDiscoveryPlaceWindow<T extends { id: string }>(
     }
   } while (rows.length < Math.min(expected, limit));
   return { data: rows, error: null };
+}
+
+/** One budget across all pages of a directory read, including SDK retry delays. */
+export function discoveryDirectoryReadSignal(): AbortSignal {
+  return AbortSignal.timeout(4_000);
+}
+
+export function withDirectoryReadSignal<T>(request: T, signal?: AbortSignal): T {
+  if (!signal) return request;
+  signal.throwIfAborted();
+  if (request && typeof request === 'object' && 'abortSignal' in request && typeof request.abortSignal === 'function') {
+    return request.abortSignal(signal);
+  }
+  return request;
 }

@@ -3957,13 +3957,13 @@ function sendDiscoveryPlacesEnvelope<T extends { total: number }>(
     res.json(body);
     return;
   }
-  sendDiscoveryRefusal(
-    res,
-    body,
-    discoveryRefusal(
-      onlyOverpassFailed(failedSources) ? "upstream_unavailable" : "transient_db", discoveryPlaceSourcesCode(failedSources), "GET /discovery", everyRetrievalFailed(failedSources) && envelope.total === 0 ? "nothing" : "partial", failedSources,  // §94.10: with Overpass reportable, every retrieval CAN now fail; only then, with nothing served, is the answer "nothing"
-    ),
+  const allWithheld = envelope.total === 0 &&
+    (everyRetrievalFailed(failedSources) || failedSources.includes("canonical_place_governance"));
+  const refusal = discoveryRefusal(
+    onlyOverpassFailed(failedSources) ? "upstream_unavailable" : "transient_db",
+    discoveryPlaceSourcesCode(failedSources), "GET /discovery", allWithheld ? "nothing" : "partial", failedSources,
   );
+  sendDiscoveryRefusal(res, body, refusal);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { discoveryDirectoryReadSignal, withDirectoryReadSignal } from './discoveryPlaceWindow.js';
 import { readCanonicalPlaceVisibility } from './places/placeGovernance.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -23,6 +24,7 @@ export async function governDiscoveryPlaces<T>(sc: any, rows: readonly T[], idOf
   const keys = [...new Set(rows.map(row => discoveryCanonicalKey(idOf(row))).filter((key): key is string => key !== null))];
   const osmKeys = [...new Set(rows.map(row => osmKey(idOf(row))).filter((key): key is string => key !== null))];
   if (!keys.length && !osmKeys.length) return { rows: [...rows], readable: true };
+  const signal = discoveryDirectoryReadSignal();
   const linked = new Map<string, Set<string>>();
   const communityIds = new Map<string, Set<string>>();
   const providerKeysById = new Map<string, string>();
@@ -36,7 +38,7 @@ export async function governDiscoveryPlaces<T>(sc: any, rows: readonly T[], idOf
     if (keys.length + osmKeys.length > 4096) throw new Error('Too many place aliases');
     for (let offset = 0; offset < keys.length; offset += 100) {
       const batch = keys.slice(offset, offset + 100);
-      const aliases = await readCompletePlaceRows(() => sc.from('discovery_places').select('id,canonical_location_id,osm_id', { count: 'exact' }).in('id', batch), 'id', batch.length);
+      const aliases = await readCompletePlaceRows(() => sc.from('discovery_places').select('id,canonical_location_id,osm_id', { count: 'exact' }).in('id', batch), 'id', batch.length, signal);
       for (const row of aliases) {
         if (!batch.includes(row.id)) throw new Error('Unexpected canonical place alias');
         add(row.id, row.canonical_location_id);
@@ -52,8 +54,8 @@ export async function governDiscoveryPlaces<T>(sc: any, rows: readonly T[], idOf
     for (let offset = 0; offset < osmKeys.length; offset += 100) {
       const batch = osmKeys.slice(offset, offset + 100);
       const [community, provider] = await Promise.all([
-        readCompletePlaceRows(() => sc.from('discovery_places').select('id,osm_id,canonical_location_id', { count: 'exact' }).in('osm_id', batch), 'id', 4096),
-        readCompletePlaceRows(() => sc.from('external_place_references').select('provider_place_id,place_id', { count: 'exact' }).eq('provider', 'osm').in('provider_place_id', batch), 'provider_place_id', batch.length),
+        readCompletePlaceRows(() => sc.from('discovery_places').select('id,osm_id,canonical_location_id', { count: 'exact' }).in('osm_id', batch), 'id', 4096, signal),
+        readCompletePlaceRows(() => sc.from('external_place_references').select('provider_place_id,place_id', { count: 'exact' }).eq('provider', 'osm').in('provider_place_id', batch), 'provider_place_id', batch.length, signal),
       ]);
       for (const row of community) {
         if (!batch.includes(row.osm_id)) throw new Error('Unexpected OSM alias');
@@ -78,7 +80,7 @@ export async function governDiscoveryPlaces<T>(sc: any, rows: readonly T[], idOf
   } catch {
     return { readable: false, rows: rows.filter(row => !discoveryCanonicalKey(idOf(row)) && !osmKey(idOf(row))) };
   }
-  const state = await readCanonicalPlaceVisibility(sc, [...new Set([...keys, ...[...linked.values()].flatMap(ids => [...ids])])]);
+  const state = await readCanonicalPlaceVisibility(sc, [...new Set([...keys, ...[...linked.values()].flatMap(ids => [...ids])])], signal);
   return {
     readable: state.ok,
     rows: rows.filter(row => {
@@ -140,9 +142,9 @@ export async function readPlaceInteractionVisibility(sc: any, id: string): Promi
  * retried from the beginning in unique-key order. Each continuation must account
  * for exactly the remaining matches before any of the rows can be used. */
 async function readCompletePlaceRows(
-  query: () => any, key: 'id' | 'provider_place_id', maximum: number,
+  query: () => any, key: 'id' | 'provider_place_id', maximum: number, signal?: AbortSignal,
 ): Promise<Record<string, any>[]> {
-  const first = await query().limit(maximum + 1);
+  const first = await withDirectoryReadSignal(query().limit(maximum + 1), signal);
   const total = first?.count;
   if (first?.error || !Array.isArray(first?.data) || !Number.isSafeInteger(total)
     || total < 0 || total > maximum || first.data.length > total) {
@@ -157,7 +159,7 @@ async function readCompletePlaceRows(
   while (rows.length < total) {
     let next = query().order(key, { ascending: true });
     if (after !== undefined) next = next.gt(key, after);
-    const page = await next.limit(total - rows.length);
+    const page = await withDirectoryReadSignal(next.limit(total - rows.length), signal);
     if (page?.error || !Array.isArray(page?.data) || !page.data.length
       || page.count !== total - rows.length || page.data.length > page.count) {
       throw new Error('Incomplete Discovery place records');

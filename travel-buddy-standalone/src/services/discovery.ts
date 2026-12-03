@@ -2,6 +2,7 @@
  *  when signed out; sent WITH the viewer's token when signed in, and device-cached per viewer (VIEWER SCOPE, foot of file). */
 // The token helper is required LAZILY in freshToken below: a static apiToken → lib/supabase → react-native edge would stop
 // this module loading (and type-checking) under Node, where the route→client leg drives it (census-discovery §60, DC-33).
+import { placeModerationWithheldList } from './discoveryCoverageNotice.ts';
 import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
@@ -678,6 +679,7 @@ export type DiscoveryAgeFilter =
 // and is readable only in that scope (VIEWER SCOPE, foot of file). Serves previously-fetched data instantly
 // when the user returns to the Explore tab, then lets the caller decide whether to refresh in the background.
 const _CLIENT_CACHE = new Map<string, { data: DiscoveryResult; at: number; scope: DiscoveryScope }>();
+let placeVisibilityRevision = 0;
 const CLIENT_CACHE_TTL = 4 * 60 * 1_000; // 4 minutes
 
 type DiscoveryPageOptions = Partial<Pick<DiscoveryFilters, 'openNow' | 'minRating' | 'sortBy'>> & {
@@ -788,15 +790,27 @@ export async function getDiscoveryPlaces(
     ...(requestPurpose === 'category_count' ? { countOnly: '1' } : {}),
   });
   if (cursor) params.set('cursor', cursor);
+  const visibilityAtRequest = placeVisibilityRevision;
   const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
   try {
     const res = await fetch(`${base}/api/discovery?${params}`, lease.init);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
-    const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
     if (!isLeaseViewerCurrent(lease)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    if (placeModerationWithheldList(data)) {
+      // Older servers labeled a wholly withheld list partial when OSM answered.
+      if (isCurrentDiscoveryScope(lease.scope) && visibilityAtRequest === placeVisibilityRevision) {
+        placeVisibilityRevision++;
+        _CLIENT_CACHE.clear();
+      }
+      return { ok: true, data: { ...data, refusal: { ...data.refusal, coverage: 'nothing' } } };
+    }
+    if (visibilityAtRequest !== placeVisibilityRevision) {
+      return { ok: false, error: 'Place availability changed. Please try again.' };
+    }
+    const refusal = data.refusal;
     // Populate client cache so the next mount of the same tab is instant — UNLESS the server
     // refused (this 4-minute SWR store paints straight onto the screen, so a refused body would
     // replay the outage from the DEVICE after it ended, with no network call left to notice the
