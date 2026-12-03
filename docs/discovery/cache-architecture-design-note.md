@@ -15,7 +15,7 @@
 
 A request consults Cache A first. On a hit it returns from Cache A (serve points 1/2/3) and never reaches Cache B. Cache B is consulted only on a Cache A miss, and only for a signed-in `for_you` request while `COMPASS_V1_RULE_BASED_ENABLED` is on. That flag is TRUE on production (integrator read, 2026-09-27).
 
-The shipping client calls `GET /discovery` with no bearer token (`travel-buddy-standalone/src/services/discovery.ts:797#const res = await fetch(`). So on production today every request is anonymous and Cache B is never reached from that client.
+The mobile category screen opens a request with the current session and signs it when a traveler is signed in. Guest requests remain anonymous. The December 3 private release rehearsal exercised both the first signed request and a retry from the Food tab. See the request setup at `travel-buddy-standalone/src/services/discovery.ts:795#const lease = openDiscoveryLease` and the HTTP call at `travel-buddy-standalone/src/services/discovery.ts:797#const res = await fetch(`.
 
 ## 1. Candidate cache key (Cache A)
 
@@ -27,12 +27,12 @@ The shipping client calls `GET /discovery` with no bearer token (`travel-buddy-s
 | Contents | **OSM rows only**: the Overpass result enriched with aggregate saved/vote counts, with distances measured from the request's `lat/lng` (the destination centre). It holds no community (`discovery_places`) row and no canonical `places` row; both are re-read on every request. It holds nothing a viewer contributed: no device position (`userLat/userLng`), mutes, dismissals, recommendation ids or projection fields. Written at `artifacts/api-server/src/routes/discovery.ts:2089#setCacheA(key, { places: enrichedOsm, cachedAt` (L1) and `artifacts/api-server/src/routes/discovery.ts:2091#void writePlacesToDb(key, destination!, category, radiusKm, enrichedOsm` (L2), by the stale revalidation, and by `GET /discovery/counts`. |
 | Proof | `src/test/discoveryServePathIsolation.test.ts` covers this. I6: a signed-in fetch with a device position, mutes and a dismissal persists the same L2 row an anonymous fetch persists. I7: B, served from the entry A's fetch wrote, sees what A's rules removed from A. I8: the entry is OSM-only, so a community row that becomes ineligible cannot ride the cached half. |
 
-**Stated gap, not fixed here.** The key omits the Overpass centre. The first request's `lat/lng` therefore fixes the entry for two hours, and L2 persists that centre as `geocode_lat/lng`, which nothing reads back. The client contract is that `lat/lng` is the destination's coordinates and never the device's; all three client call sites honour it in comments and code. A caller that broke the contract would pin its own centre into a shared entry. Two designs close the gap:
+**Destination centre.** The cache key groups searches by city label, category and radius. The list resolves the destination before using a hit. Entries written by the running service carry the centre used for the map search, and the list compares both coordinates before serving them.
 
-- bind a rounded centre (about 1 km) into the key; or
-- refuse to write L1/L2 from a request whose centre is not the geocoded destination centre.
+- In memory, the list checks the centre on the stored entry. The bulk count route checks its centre independently.
+- In Postgres, both coordinates must be present and match. A missing or different centre triggers a fresh lookup. A signed Compass cache hit also requires matching coordinates.
 
-Both change legacy cache behaviour, so neither was taken under the "legacy byte-identical" rule.
+The two Springfields in the regression tests share a label. The checks cover fresh, stale and centreless database rows, a memory hit and an unavailable geocoder. See `artifacts/api-server/src/test/discoveryOverpassFailedSource.test.ts`.
 
 ## 2. Ranking cache key (Cache B)
 
@@ -88,4 +88,4 @@ Where the shipping default **does not personalize**: in `legacy` mode a Cache A 
 - A `tripId` or other trip context added to `GET /discovery` without entering `authorizedContextKey`.
 - A community or canonical row written into Cache A. `discoveryServePathIsolation` I8 would go red.
 - A second writer of Cache B that bypasses `cacheBEntryUsable`, or a hit path that drops `eligibleDbIds`. `discoveryCacheRevocation` G1 would go red.
-- A client that sends a device position as `lat/lng` (§1's stated gap).
+- A client that sends its device position in destination `lat/lng` would search around the wrong point. The client sends traveler position separately as `userLat/userLng`.
