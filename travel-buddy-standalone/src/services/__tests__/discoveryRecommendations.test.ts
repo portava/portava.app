@@ -101,3 +101,30 @@ describe('getOutputKindRecommendations (§94)', () => {
     assert.equal(outputKindItemId('trails', { id: 't9', title: null, destination: null }), 't9');
   });
 });
+
+it('discards a recommendation if the signed account changes during token or response acquisition', async () => {
+  const { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } = await import('../discoveryViewerScope.ts');
+  const token = 'test.' + Buffer.from(JSON.stringify({ sub: 'first' })).toString('base64url') + '.test';
+  try {
+    setDiscoveryViewerFromSession('second');
+    _setOutputKindsTokenSourceForTests(async () => token);
+    assert.deepEqual(await getOutputKindRecommendations('shared_moments'), { ok: false, reason: 'viewer_changed' });
+    assert.equal(calls.length, 0);
+
+    setDiscoveryViewerFromSession('first');
+    _setOutputKindsTokenSourceForTests(async () => { setDiscoveryViewerFromSession('second'); return token; });
+    assert.deepEqual(await getOutputKindRecommendations('shared_moments'), { ok: false, reason: 'viewer_changed' });
+    assert.equal(calls.length, 0);
+
+    setDiscoveryViewerFromSession('first');
+    _setOutputKindsTokenSourceForTests(async () => token);
+    let fetched = false;
+    globalThis.fetch = async () => {
+      fetched = true;
+      setDiscoveryViewerFromSession('second');
+      return Response.json({ kind: 'shared_moments', rankedBy: 'pde', items: [{ id: 'first', title: 'First moment' }] });
+    };
+    assert.deepEqual(await getOutputKindRecommendations('shared_moments'), { ok: false, reason: 'viewer_changed' });
+    assert.ok(fetched);
+  } finally { _resetDiscoveryViewerScopeForTests(); }
+});

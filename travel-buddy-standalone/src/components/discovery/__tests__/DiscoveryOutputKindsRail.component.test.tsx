@@ -21,6 +21,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Share } from 'react-native';
 import * as linking from 'expo-linking';
 import * as service from '../../../services/rentABuddy.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { DiscoveryOutputKindsRail } from '../DiscoveryOutputKindsRail.tsx';
 
 jest.mock('expo-linking', () => ({ ...jest.requireActual('expo-linking'), createURL: jest.fn() }));
@@ -38,7 +39,7 @@ jest.mock('../../../services/discoveryRecommendations', () => ({
   getOutputKindRecommendations: (...args: unknown[]) => mockGet(...(args as [])),
 }));
 
-beforeEach(() => { jest.clearAllMocks(); mockFlags = {}; });
+beforeEach(() => { jest.clearAllMocks(); mockFlags = {}; setDiscoveryViewerFromSession('viewer'); });
 
 const trails = [{ id: 't2', title: 'Rooftops of Miami', destination: 'miami' }, { id: 't1', title: 'Beach mornings', destination: 'miami' }];
 
@@ -180,4 +181,30 @@ describe('pilot tour sharing', () => {
     } finally { jest.useRealTimers(); }
   });
 
+});
+
+it('clears accepted Shared Moments on an account switch and discards responses from the previous account', async () => {
+  mockFlags = { discovery_output_kinds_enabled: true };
+  const page = (title: string) => ({ ok: true, kind: 'shared_moments', rankedBy: 'pde', items: [{ id: title, title, city: null }] });
+  let releaseRefresh!: (result: ReturnType<typeof page>) => void;
+  let releaseSecond!: (result: ReturnType<typeof page>) => void;
+  mockGet.mockResolvedValueOnce(page('First moment'))
+    .mockImplementationOnce(() => new Promise(resolve => { releaseRefresh = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { releaseSecond = resolve; }));
+  const rail = (refreshKey: number) => <DiscoveryOutputKindsRail kind="shared_moments" destination={null} enabled refreshKey={refreshKey} />;
+  const view = await render(rail(0));
+  await view.findByText('First moment');
+  await view.rerender(rail(1));
+  await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+  await act(async () => setDiscoveryViewerFromSession('second'));
+  expect(view.queryByText('First moment')).toBeNull();
+  await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+  await act(async () => releaseRefresh(page('Late first moment')));
+  expect(view.queryByText('Late first moment')).toBeNull();
+  await act(async () => releaseSecond(page('Second moment')));
+  await view.findByText('Second moment');
+  await act(async () => setDiscoveryViewerFromSession(null));
+  expect(view.queryByText('Second moment')).toBeNull();
+  expect(mockGet).toHaveBeenCalledTimes(3);
+  await view.unmount();
 });

@@ -25,6 +25,8 @@
  * codes, not the Discovery refusal envelope.
  */
 
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+
 export type OutputKind = 'trails' | 'shared_moments' | 'emerging_discoveries';
 
 /** A served Trail (api-server services/trails TrailRow), as the rail reads it. */
@@ -38,7 +40,7 @@ export type OutputKindItem = OutputKindTrail | OutputKindMoment | OutputKindEmer
 
 export type OutputKindResult =
   | { ok: true; kind: OutputKind; rankedBy: string; items: OutputKindItem[] }
-  | { ok: false; reason: 'signed_out' | 'disabled' | 'invalid' | 'unavailable' | 'network' | 'not_configured' };
+  | { ok: false; reason: 'signed_out' | 'disabled' | 'invalid' | 'unavailable' | 'network' | 'not_configured' | 'viewer_changed' };
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -71,8 +73,12 @@ export async function getOutputKindRecommendations(
 ): Promise<OutputKindResult> {
   const base = apiBase();
   if (!base) return { ok: false, reason: 'not_configured' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
   if (!token) return { ok: false, reason: 'signed_out' };
+  if (!isCurrentDiscoveryScope(scope) || (scope.viewer !== undefined && viewerKeyForToken(token) !== scope.viewer)) {
+    return { ok: false, reason: 'viewer_changed' };
+  }
   const params = new URLSearchParams();
   if (opts.destination) params.set('destination', opts.destination);
   const qs = params.toString();
@@ -94,6 +100,7 @@ export async function getOutputKindRecommendations(
   } catch {
     return { ok: false, reason: 'unavailable' };
   }
+  if (!isCurrentDiscoveryScope(scope)) return { ok: false, reason: 'viewer_changed' };
   if (!body || !Array.isArray(body.items)) return { ok: false, reason: 'unavailable' };
   return {
     ok: true,

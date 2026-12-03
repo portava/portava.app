@@ -21,10 +21,11 @@
  * READ-ONLY CARDS. The client has no Trail or emerging-place screen to open, so
  * a card names the item and does not navigate (register D-W11X2-6).
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
 import { BookingReferralShare } from './BookingReferralShare.tsx';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import {
   getOutputKindRecommendations, outputKindItemLabel, outputKindItemId,
@@ -54,29 +55,33 @@ interface Props {
   enabled: boolean; /** census-discovery §98: bumped by the tab's pull-to-refresh. */ refreshKey?: number;
 }
 
+const readViewerEpoch = () => currentDiscoveryScope().epoch;
+
 export function DiscoveryOutputKindsRail({ kind, destination, enabled, refreshKey = 0 }: Props) {  // census-discovery §98: refreshKey is the tab's pull-to-refresh, so "try again" can be done
   const flagOn = useFeatureFlags().isEnabled(DISCOVERY_OUTPUT_KINDS_FLAG);
   const active = enabled && flagOn && (kind !== 'emerging_discoveries' || !!destination);
+  const epoch = useSyncExternalStore(onDiscoveryScopeChange, readViewerEpoch, readViewerEpoch);
+  const viewer = currentDiscoveryScope().viewer;
+  if (!active || !viewer || viewer === ANONYMOUS_VIEWER) return null;
+  return <OutputKindResults key={JSON.stringify([epoch, kind, destination])} kind={kind} destination={destination} refreshKey={refreshKey} />;
+}
+
+function OutputKindResults({ kind, destination, refreshKey }: Pick<Props, 'kind' | 'destination' | 'refreshKey'>) {
   const [items, setItems] = useState<OutputKindItem[]>([]);
   const [failed, setFailed] = useState(false);
-  const loadIdRef = useRef(0);
 
   useEffect(() => {
-    if (!active) { setItems([]); setFailed(false); return; }
-    const myId = ++loadIdRef.current;
     let cancelled = false;
     getOutputKindRecommendations(kind, { destination })
       .then((r) => {
-        if (cancelled || loadIdRef.current !== myId) return;
+        if (cancelled) return;
         if (r.ok) { setItems(r.items); setFailed(false); return; }
         setItems([]);
         setFailed(r.reason === 'unavailable');
       })
-      .catch(() => { if (!cancelled && loadIdRef.current === myId) { setItems([]); setFailed(false); } });
+      .catch(() => { if (!cancelled) { setItems([]); setFailed(false); } });
     return () => { cancelled = true; };
-  }, [active, kind, destination, refreshKey]);
-
-  if (!active) return null;
+  }, [kind, destination, refreshKey]);
 
   if (failed) {
     return (
