@@ -177,6 +177,12 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       },
       or(expr: string) {
         calls.ors.push({ table, expr });
+        const overlap = /^and\(end_date\.is\.null,exception_date\.gte\.(\d{4}-\d{2}-\d{2})\),end_date\.gte\.\1$/.exec(expr);
+        if (table === "buddy_availability_exceptions" && overlap) {
+          const day = overlap[1]!;
+          filters.push(row => (row.end_date ?? row.exception_date) >= day);
+          return b;
+        }
         const parts = expr.split(",").map((p) => {
           const m = p.trim().match(/^([\w]+)\.(ilike|eq|is|gt|gte)\.(.*)$/);
           if (!m) throw new Error(`kit: unmodelled .or() clause "${p}"`);

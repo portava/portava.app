@@ -37,6 +37,9 @@ import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEng
 import { checkRentBuddyAccess, invalidateSuggestedCityCache } from "./rentABuddyRollout.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
 import { notifyBookingParty } from "../lib/bookingNotify.js";
+import { exceptionOverlappingFrom, readBuddySchedulePages, upcomingBuddyBlocks } from "../lib/rentBuddyAvailability.js";
+import { isValidLocalDate } from "../lib/places/placeDays.js";
+import { readDiscoveryPlaceWindow } from "../lib/discoveryPlaceWindow.js";
 import { loadTravelerIdentity, readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
@@ -646,20 +649,19 @@ export async function findBlockingAvailabilityException(
   serviceClient: any,
   buddyProfileId: string,
   isoDate: string,
-): Promise<{ id: string; exception_type: string } | null> {
-  const { data: availExceptions } = await serviceClient
-    .from("buddy_availability_exceptions")
-    .select("id, exception_type, exception_date, end_date")
-    .eq("buddy_id", buddyProfileId)
-    .lte("exception_date", isoDate)
-    .or(`end_date.is.null,end_date.gte.${isoDate}`);
-
-  return (
-    (availExceptions ?? []).find((ex: any) => {
-      if (ex.end_date == null) return ex.exception_date === isoDate;
-      return ex.end_date >= isoDate;
-    }) ?? null
-  );
+): Promise<{ id: string; exception_type: string; explicitClosure?: boolean } | null> {
+  const [exception, closure] = await Promise.all([
+    serviceClient.from("buddy_availability_exceptions").select("id, exception_type")
+      .eq("buddy_id", buddyProfileId).lte("exception_date", isoDate)
+      .or(exceptionOverlappingFrom(isoDate)).limit(1).maybeSingle(),
+    serviceClient.from("rent_buddy_availability").select("id, is_available")
+      .eq("buddy_id", buddyProfileId).eq("date", isoDate).maybeSingle(),
+  ]);
+  if (exception.error || closure.error) {
+    throw new Error("Buddy schedule unavailable", { cause: exception.error ?? closure.error });
+  }
+  if (exception.data) return exception.data;
+  return closure.data?.is_available === false ? { id: closure.data.id, exception_type: "blocked", explicitClosure: true } : null;
 }
 
 /** Standard 409 payload when a date falls inside a buddy's blocked range. */
@@ -1135,7 +1137,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
 
 router.get("/buddies", async (req, res) => {
   const serviceClient = sc();
-  if (!serviceClient) return res.json({ buddies: [], total: 0, page: 1, perPage: 20 });
+  if (!serviceClient) return sendError(res, "degraded_unavailable", "Buddy listings are temporarily unavailable.");
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const {
@@ -1159,20 +1161,13 @@ router.get("/buddies", async (req, res) => {
   const page = Math.max(1, parseInt(rawPage ?? "1", 10) || 1);
   const perPage = Math.min(100, Math.max(1, parseInt(rawPerPage ?? "20", 10) || 20));
 
-  // If availableDate is supplied, pre-fetch buddy IDs available on that date
-  let buddyIdsFilter: string[] | null = null;
-  if (availableDate && /^\d{4}-\d{2}-\d{2}$/.test(availableDate)) {
-    const { data: avRows } = await serviceClient
-      .from("rent_buddy_availability")
-      .select("buddy_id")
-      .eq("date", availableDate)
-      .eq("is_available", true);
-    const ids: string[] = (avRows ?? []).map((r: any) => r.buddy_id as string);
-    if (ids.length === 0) {
-      return res.json({ buddies: [], total: 0, page, perPage, totalPages: 0 });
-    }
-    buddyIdsFilter = ids;
+  if (availableDate !== undefined && !isValidLocalDate(availableDate)) {
+    return sendError(res, "invalid_payload", "availableDate must be a calendar date (YYYY-MM-DD).");
   }
+  // Empty embeds filter profiles before ranking and counting. An unset day is bookable.
+  const scheduleRelations = availableDate
+    ? ",closed_days:rent_buddy_availability(),vacations:buddy_availability_exceptions()"
+    : "";
 
   // Weighted best-match ranking.
   //
@@ -1208,7 +1203,7 @@ router.get("/buddies", async (req, res) => {
     // Availability-match signal: proactively scheduled availability boosts relevance.
     // When an explicit date filter pre-selected these candidates, all share the bonus (+10).
     // When a real-time "available now" filter was requested, available_now drives the signal.
-    const availPts    = buddyIdsFilter !== null ? 10 : ((p.available_now as boolean) ? 5 : 0);
+    const availPts    = availableDate ? 10 : ((p.available_now as boolean) ? 5 : 0);
     return featPts + verPts + catPts + langPts + ratingScore + newBuddy + cancelPen + noShowPen + favPts + responsePts + availPts;
   };
 
@@ -1228,7 +1223,11 @@ router.get("/buddies", async (req, res) => {
     if (featured === "true")     qb = qb.eq("featured", true);
     // Use verification_status enum (migration 0109) — avoids legacy boolean divergence.
     if (verified === "true")     qb = qb.eq("verification_status", "verified");
-    if (buddyIdsFilter !== null) qb = qb.in("id", buddyIdsFilter);
+    if (availableDate) {
+      qb = qb.eq("closed_days.date", availableDate).eq("closed_days.is_available", false).is("closed_days", null)
+        .lte("vacations.exception_date", availableDate)
+        .or(exceptionOverlappingFrom(availableDate), { referencedTable: "vacations" }).is("vacations", null);
+    }
     // Free-text search across display_name, tagline, bio, city.
     if (q) {
       const safe = q.replace(/[%_,.'"\s]+/g, " ").trim().slice(0, 120);
@@ -1246,7 +1245,7 @@ router.get("/buddies", async (req, res) => {
   const { count: totalCount, error: countError } = await applyBuddyFilters(
     serviceClient
       .from("rent_buddy_profiles")
-      .select("id", { count: "exact", head: true })
+      .select("id" + scheduleRelations, { count: "exact", head: true })
       .eq("status", "active")
       .eq("admin_status", "active"),
   );
@@ -1256,18 +1255,19 @@ router.get("/buddies", async (req, res) => {
   // realistic datasets (< 2000 buddies per city), keeping totalPages consistent.
   // Hard cap of 2000 prevents excessive memory use on large global result sets.
   const fetchLimit = Math.min(Math.max(totalCount ?? 0, perPage), 2000);
-  const { data, error } = await applyBuddyFilters(
+  const candidateQuery = applyBuddyFilters(
     serviceClient
       .from("rent_buddy_profiles")
-      .select(BUDDY_PUBLIC_COLUMNS)
+      .select(BUDDY_PUBLIC_COLUMNS + scheduleRelations, { count: "exact" })
       .eq("status", "active")
       .eq("admin_status", "active")
       .order("featured", { ascending: false })
       .order("average_rating", { ascending: false })
       .order("review_count", { ascending: false })
-      .limit(fetchLimit),
+      .order("id", { ascending: true }),
   );
-  if (error) return sendError(res, "db_error", error.message);
+  const { data, error } = await readDiscoveryPlaceWindow<Record<string, any> & { id: string }>(candidateQuery, fetchLimit);
+  if (error) return sendError(res, "db_error", "Buddy listings unavailable.");
 
   // Apply weighted scoring across the full fetched pool, THEN paginate.
   const scored = (data ?? [] as Record<string, unknown>[]).sort(
@@ -1449,20 +1449,22 @@ router.get("/rent-a-buddy/by-user/:userId", async (req, res) => {
 
 router.get("/rent-a-buddy/buddies/:buddyId/availability", async (req, res) => {
   const serviceClient = sc();
-  if (!serviceClient) return res.json({ availability: [] });
+  if (!serviceClient) return sendError(res, "degraded_unavailable", "Buddy availability is temporarily unavailable.");
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const { buddyId } = req.params;
   const month = (req.query.month as string) ?? "";
-  let query = serviceClient.from("rent_buddy_availability").select("*").eq("buddy_id", buddyId);
-  if (month) query = query.like("date", `${month}%`);
-
-  const { data } = await query.order("date");
-  return res.json({
-    availability: (data ?? []).map((av: any) => ({
-      id: av.id, date: av.date, timeSlots: av.time_slots ?? [], isAvailable: av.is_available,
-    })),
-  });
+  if (month && !isValidLocalDate(`${month}-01`)) return sendError(res, "invalid_payload", "month must be YYYY-MM.");
+  const rows: Array<{ id: string; date: string; timeSlots: string[]; isAvailable: boolean }> = [];
+  const error = await readBuddySchedulePages(() => {
+    const query = serviceClient.from("rent_buddy_availability").select("id,date,time_slots,is_available", { count: "exact" }).eq("buddy_id", buddyId);
+    if (!month) return query;
+    const [year, monthNumber] = month.split("-").map(Number);
+    const lastDay = new Date(Date.UTC(year!, monthNumber!, 0)).getUTCDate();
+    return query.gte("date", `${month}-01`).lte("date", `${month}-${lastDay}`);
+  }, av => rows.push({ id: av.id, date: av.date, timeSlots: av.time_slots ?? [], isAvailable: av.is_available }));
+  if (error) return sendError(res, "degraded_unavailable", "Buddy availability is temporarily unavailable.");
+  return res.json({ availability: rows.sort((a, b) => a.date.localeCompare(b.date)) });
 });
 
 // ── Blocked dates (public) ────────────────────────────────────────────────────
@@ -1472,30 +1474,14 @@ router.get("/rent-a-buddy/buddies/:buddyId/availability", async (req, res) => {
 // Only exposes date-range + type — no reasons or private details.
 router.get("/rent-a-buddy/buddies/:buddyId/blocked-dates", async (req, res) => {
   const serviceClient = sc();
-  if (!serviceClient) return res.json({ blocked: [] });
+  if (!serviceClient) return sendError(res, "degraded_unavailable", "Buddy availability is temporarily unavailable.");
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const { buddyId } = req.params;
   const today = new Date().toISOString().slice(0, 10);
 
-  // Upcoming exceptions: single-day rows on/after today, or ranges that end on/after today.
-  const { data, error } = await serviceClient
-    .from("buddy_availability_exceptions")
-    .select("id, exception_type, exception_date, end_date")
-    .eq("buddy_id", buddyId)
-    .or(`and(end_date.is.null,exception_date.gte.${today}),end_date.gte.${today}`)
-    .order("exception_date");
-
-  if (error) return sendError(res, "db_error", error.message);
-
-  return res.json({
-    blocked: (data ?? []).map((ex: any) => ({
-      id: ex.id,
-      type: ex.exception_type,
-      startDate: ex.exception_date,
-      endDate: ex.end_date ?? ex.exception_date,
-    })),
-  });
+  const blocked = await upcomingBuddyBlocks(serviceClient, buddyId, today);
+  return res.json({ blocked });
 });
 
 /**
@@ -2184,6 +2170,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   );
 
   // Availability exception / vacation-mode block — check before insert
+  if (!isValidLocalDate(bookingDate)) return sendError(res, "invalid_payload", "bookingDate must be a calendar date (YYYY-MM-DD).");
   const blockingException = await findBlockingAvailabilityException(serviceClient, buddyId, bookingDate);
   if (blockingException) {
     return sendBuddyUnavailable(res, blockingException.exception_type);
@@ -2751,7 +2738,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
 
   // A proposed date must not land on the buddy's blocked/vacation dates
   if (proposedDate !== undefined) {
-    if (typeof proposedDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(proposedDate)) {
+    if (!isValidLocalDate(proposedDate)) {
       return res.status(400).json({ error: "invalid_payload", message: "proposedDate must be an ISO date (YYYY-MM-DD)." });
     }
     const blocking = await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, proposedDate);
@@ -7899,7 +7886,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
   if ((booking as any).category === 'layover') { const checked = await revalidateLayoverBuddyBooking(serviceClient, booking, { field: changeField, value: proposedValue }); if (!checked.ok) return res.status(checked.status).json({ error: checked.reason }); }
   if (changeField === "date") {
     const proposedDate = (proposedValue as any)?.date;
-    if (typeof proposedDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(proposedDate)) {
+    if (!isValidLocalDate(proposedDate)) {
       return res.status(400).json({ error: "invalid_payload", message: "proposedValue.date must be an ISO date (YYYY-MM-DD)." });
     }
     const blocking = await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, proposedDate);
@@ -8153,18 +8140,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
   })) return;
 
   // Enforce buddy availability on the requested date
-  const { data: avRow } = await serviceClient
-    .from("rent_buddy_availability")
-    .select("is_available")
-    .eq("buddy_id", buddyProfileId)
-    .eq("date", bookingDate)
-    .maybeSingle();
-  if (avRow && !(avRow as any).is_available) {
-    return res.status(409).json({ error: "buddy_not_available", message: "This Buddy is not available on the requested date." });
-  }
-
-  // Blocked/vacation date ranges also make the buddy unavailable
+  if (!isValidLocalDate(bookingDate)) return sendError(res, "invalid_payload", "bookingDate must be a calendar date (YYYY-MM-DD).");
   const rebookBlocking = await findBlockingAvailabilityException(serviceClient, buddyProfileId, bookingDate);
+  if (rebookBlocking?.explicitClosure) return res.status(409).json({ error: "buddy_not_available", message: "This Buddy is not available on the requested date." });
   if (rebookBlocking) return sendBuddyUnavailable(res, rebookBlocking.exception_type);
 
   // Compute price with current buddy rates.

@@ -15,7 +15,7 @@ import {
 } from '../../../src/components/primitives';
 import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
-import { toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
+import { toISODate, fromISODate, dateInRanges } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
@@ -114,7 +114,7 @@ function SuggestSheet({
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [message, setMessage] = useState('');
-  const [blockedDates, setBlockedDates] = useState<string[]>([]);
+  const [blockedRanges, setBlockedRanges] = useState<rentABuddy.BuddyBlockedRange[]>([]);
   const insets = useSafeAreaInsets();
 
   // Grey out the buddy's own blocked/vacation dates so a suggested
@@ -123,18 +123,7 @@ function SuggestSheet({
     let alive = true;
     rentABuddy.getBuddyBlockedDates(booking.buddyId).then((res) => {
       if (!alive || !res.ok) return;
-      const out: string[] = [];
-      for (const r of res.data.blocked ?? []) {
-        const start = fromISODate(r.startDate);
-        const end = fromISODate(r.endDate) ?? start;
-        if (!start || !end) continue;
-        const d = new Date(start);
-        for (let i = 0; i <= 366 && d <= end; i++) {
-          out.push(toISODate(d));
-          d.setDate(d.getDate() + 1);
-        }
-      }
-      setBlockedDates(out);
+      setBlockedRanges(res.data.blocked ?? []);
     });
     return () => { alive = false; };
   }, [booking.buddyId]);
@@ -145,7 +134,7 @@ function SuggestSheet({
   })();
 
   function canSend() {
-    return date.trim().length > 0;
+    return date.trim().length > 0 && !dateInRanges(date, blockedRanges);
   }
 
   return (
@@ -172,7 +161,7 @@ function SuggestSheet({
             value={date || null}
             minDate={toISODate(new Date())}
             title="Proposed date"
-            disabledDates={blockedDates}
+            disabledRanges={blockedRanges}
             disabledDatesNote="Crossed-out dates are blocked in your availability."
             onConfirm={(v) => { setDate(v ?? ''); setDatePickerOpen(false); }}
             onCancel={() => setDatePickerOpen(false)}

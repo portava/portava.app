@@ -25,7 +25,7 @@ import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalen
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
 import { DurationPicker, type DurationOption } from '../../src/components/selectors/DurationPicker';
 import {
-  fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
+  fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, dateInRanges,
 } from '../../src/lib/dateTime/formatters';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
@@ -215,22 +215,6 @@ export default function RentABuddyCheckout() {
     return () => { alive = false; };
   }, [buddyId]);
 
-  // Expand blocked ranges into individual ISO dates (capped at 366 days per range).
-  const blockedDates = React.useMemo(() => {
-    const out: string[] = [];
-    for (const r of blockedRanges) {
-      const start = fromISODate(r.startDate);
-      const end = fromISODate(r.endDate) ?? start;
-      if (!start || !end) continue;
-      const d = new Date(start);
-      for (let i = 0; i <= 366 && d <= end; i++) {
-        out.push(toISODate(d));
-        d.setDate(d.getDate() + 1);
-      }
-    }
-    return out;
-  }, [blockedRanges]);
-
   const hourlyRate = buddy?.hourlyRateUsd ?? 0;
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
   const submitBooking = async (acceptSafety = false) => {
@@ -283,7 +267,7 @@ export default function RentABuddyCheckout() {
   const handleBook = async () => {
     if (!buddy || !policyAccepted || submitting || unavailableReason || ineligibleReason) return;
     if (!date.trim()) { Alert.alert('Missing date', 'Please select a booking date.'); return; } if (params.layoverSessionId && !time) { Alert.alert('Missing start time', 'Choose a start time in the airport’s local time.'); return; }
-    if (blockedDates.includes(date)) {
+    if (dateInRanges(date, blockedRanges)) {
       Alert.alert('Date unavailable', 'This Buddy is not available on that date. Please pick another date.');
       return;
     }
@@ -612,7 +596,7 @@ export default function RentABuddyCheckout() {
         mode="single"
         value={date || null}
         allowPast={false}
-        disabledDates={blockedDates}
+        disabledRanges={blockedRanges}
         disabledDatesNote="Crossed-out dates are unavailable — this Buddy is away or fully blocked."
         onConfirm={(v) => { setDate(v ?? ''); setShowDatePicker(false); }}
         onCancel={() => setShowDatePicker(false)}

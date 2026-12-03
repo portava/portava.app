@@ -84,6 +84,7 @@
  * fan-out → `partial` naming `buddies`). A buddy whose standing could not be
  * read is never served on the strength of a missing row.
  */
+import { exceptionOverlappingFrom, readBuddySchedulePages } from "./rentBuddyAvailability.js";
 import { getCategoryRiskLevel } from "./rentaBuddyScanner.js";
 import { readFlagState } from "./capability/schemaCapability.js";
 import { checkBookingKycGate } from "./rentBuddyKycGate.js";
@@ -312,27 +313,6 @@ async function settle(p: PromiseLike<Resolved>): Promise<Resolved> {
   }
 }
 
-/** Deliver every matching row in bounded pages ordered by its immutable primary key. */
-async function readSchedulePages(makeQuery: () => any, visit: (row: any) => void): Promise<unknown> {
-  let afterId: string | null = null;
-  for (;;) {
-    let query = makeQuery().order("id", { ascending: true }).limit(128);
-    if (afterId !== null) query = query.gt("id", afterId);
-    const result = await settle(query);
-    if (result.error) return result.error;
-    if (!Array.isArray(result.data)) return new Error("Buddy schedule rows unavailable");
-    const rows = result.data;
-    for (const row of rows) visit(row);
-    if (rows.length === result.count) return null;
-    if (rows.length === 0) return result.count ? new Error("Buddy schedule page missing") : null;
-    const nextId = rows.at(-1)?.id;
-    if (typeof nextId !== "string" || (afterId !== null && nextId <= afterId)) {
-      return new Error("Buddy schedule page did not advance");
-    }
-    afterId = nextId;
-  }
-}
-
 /**
  * Read the marketplace facts for `userIds` (profile ids that passed
  * `buddy_verified_at`) and decide each one. Every `.from()` and select list is
@@ -383,14 +363,14 @@ export async function readBuddyEligibility(
         blockedDates.set(buddyId, dates);
       };
       const [availabilityError, exceptionError] = await Promise.all([
-        readSchedulePages(() => sc.from("rent_buddy_availability")
+        readBuddySchedulePages(() => sc.from("rent_buddy_availability")
           .select("id, buddy_id, date", { count: "exact" })
           .in("buddy_id", buddyIds).in("date", days).eq("is_available", false),
           row => block(row.buddy_id, row.date)),
-        readSchedulePages(() => sc.from("buddy_availability_exceptions")
+        readBuddySchedulePages(() => sc.from("buddy_availability_exceptions")
           .select("id, buddy_id, exception_date, end_date", { count: "exact" })
           .in("buddy_id", buddyIds).lte("exception_date", lastDay)
-          .or(`exception_date.gte.${firstDay},end_date.gte.${firstDay}`),
+          .or(exceptionOverlappingFrom(firstDay)),
           row => {
             const end = row.end_date ?? row.exception_date;
             for (const day of days) {

@@ -399,9 +399,9 @@ describe("B03 — the owning domain still says what the mirror assumes", () => {
 
   it("D2 the booking path still treats only an explicit false row or an exception range as unavailable", () => {
     const rab = src("routes/rentABuddy.ts");
-    assert.ok(rab.includes("if (avRow && !(avRow as any).is_available) {"), "the availability refusal changed shape");
-    assert.ok(rab.includes("if (ex.end_date == null) return ex.exception_date === isoDate;") &&
-      rab.includes("return ex.end_date >= isoDate;"), "findBlockingAvailabilityException's coverage rule changed");
+    assert.ok(rab.includes("closure.data?.is_available === false"), "the availability refusal changed shape");
+    assert.ok(rab.includes(".or(exceptionOverlappingFrom(isoDate))") && src("lib/discoveryPeopleBuddy.ts").includes(".or(exceptionOverlappingFrom(firstDay))"),
+      "booking and Discovery must use the same schedule overlap rule");
   });
 
   it("D3 the marketplace's own buddy search still requires status AND admin_status active on BOTH of its reads (count and page)", () => {

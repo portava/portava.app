@@ -778,7 +778,7 @@ their genuinely new clause; two are additions.
 |---|---|---|---|
 | TRV2-03 | Anomalies create only policy-eligible safety candidates, not automatic canonical danger; no suspension or reputation penalty from a crowd spike | **C** | The pipeline ends in a review queue, not an assertion. `routes/adminSafetyCandidates.ts:2-25#Safety candidates — Sensing §16`: each candidate "is FILED as a `moderation_reports` row — subject_type `place`, category `safety_concern`, no reporter", and the header states what it does not do — *"It asserts nothing: no snapshot is written, no notice is projected."* `lib/safetyCandidateStore.ts:7-14#— the platform's existing review — and` records that the queue is the platform's existing review and that the service client writes it. Gated fail-closed on `intel_safety_candidates_enabled` (migration 2803, seeded FALSE) and by `requireAdmin`. No person-trust write exists on that path: `recordTrustEvent` is not imported by either file. Cross-listed with census-sensing, whose lane owns the producer. |
 | TRV2-05 | No raw IDs, document numbers, selfies or dates of birth enter Portava **logs** | **C** | Every log statement on the verification path binds only the error object and, at most, a user id: `routes/verification.ts:229#req.log.error({ err }, "verification: provider unavailable");`, `routes/verification.ts:245#req.log.error({ err }, "verification: createSession failed");`, `routes/verification.ts:283#req.log.error({ err: activeErr }, "verification: active-session lookup failed after 23505` , `routes/verification.ts:298#req.log.error({ err: insertError }, "verification: insert failed");`, `routes/verification.ts:419#req.log.error({ err: rowErr }, "verification status: fetch failed");` and `routes/verification.ts:442#req.log.error({ err: profileErr, userId: user.id }, "verification status: profile level fetch failed");`, plus the 503 refusal added this pass at `routes/verification.ts:357#res.sendStatus(503);`. The raw webhook body is never logged — `webhookHandler` passes it to the adapter and discards it (`routes/verification.ts:317#const rawBody = Buffer.isBuffer(req.body)`). No `result`, `patch` or document field is ever a log argument. **One caveat recorded:** `routes/verification.ts:299#sendError(res, "db_error", insertError.message);` returns `insertError.message` to the caller, and a Postgres error can echo a rejected VALUE; for this table that is a status or a level string, never document data — but it is the one place a future column could leak through. |
-| TRV2-08 | Restrictions are applied at the actual consuming actions — Compass, Discovery, social and booking paths | **NB** | `getRestrictionState` has exactly five non-Trust callers, and none of them is any of the four: `services/interactionPermissions.ts:365#const restrictionState = await getRestrictionState(sc, viewerId);` (messaging), `lib/calls/callGatewayAdapter.ts:265#const state = await getRestrictionState(sc, userId);` (calls), `routes/trips.ts` (hosting), `routes/tripCrewLocation.ts` (crew live-share), and `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, which is a PROJECTION for display, not a gate. `src/compass/` and `routes/discovery*.ts` contain no call at all. The booking path enforces a different mechanism entirely — `rent_buddy_city_restrictions` and `rent_buddy_user_limits` (`routes/rentABuddy.ts:1588#let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);` and `routes/rentABuddy.ts:625-631#export async function getUserLimits(client: any, userId: string): Promise<any`) — which is city/category and rate policy, not trust restriction. A user restricted by an admin can still be recommended, discovered and booked. Owner decision **D-RESTRICTION-REACH**. |
+| TRV2-08 | Restrictions are applied at the actual consuming actions — Compass, Discovery, social and booking paths | **NB** | `getRestrictionState` has exactly five non-Trust callers, and none of them is any of the four: `services/interactionPermissions.ts:365#const restrictionState = await getRestrictionState(sc, viewerId);` (messaging), `lib/calls/callGatewayAdapter.ts:265#const state = await getRestrictionState(sc, userId);` (calls), `routes/trips.ts` (hosting), `routes/tripCrewLocation.ts` (crew live-share), and `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, which is a PROJECTION for display, not a gate. `src/compass/` and `routes/discovery*.ts` contain no call at all. The booking path enforces a different mechanism entirely — `rent_buddy_city_restrictions` and `rent_buddy_user_limits` (`routes/rentABuddy.ts:1574#let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);` and `routes/rentABuddy.ts:628-634#export async function getUserLimits(client: any, userId: string): Promise<any`) — which is city/category and rate policy, not trust restriction. A user restricted by an admin can still be recommended, discovered and booked. Owner decision **D-RESTRICTION-REACH**. |
 | TRV2-09 | Concurrency does not lose active restrictions | **C** | **Corrected in §22 — there IS now one read-then-write on this table, and it still cannot lose an active restriction.** `TrustRestrictionService` applies with a bare `insert` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:109-119#const { data, error } = await db`) and lifts with a single statement scoped to unlifted rows — `.update({lifted_at, lifted_by}).eq("user_id").eq("restriction_type").is("lifted_at", null)` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:154-159#const { error } = await db`) — so two concurrent lifts are idempotent and a lift cannot clear a row it did not match. Enforcement reads the timestamps directly rather than a cached flag (`artifacts/api-server/src/lib/stateMachines/registry.ts:931#"lifted_by => expired. Enforcement reads the timestamps directly (getRestrictionState, " +`), so no stale copy can outlive a write. **The expiry sweep is now SELECT-then-UPDATE** (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:427#.from("trust_restrictions")` reads the due ids, `artifacts/api-server/src/services/trust/TrustRestrictionService.ts:428#.update({ lifted_at: nowIso })` lifts them by id), which is literally a read followed by a write and is therefore argued rather than waved away. It cannot lose one, for a reason that is a property of the table and not of the timing: **`expires_at` is written exactly once, by the `insert` at `:111`, and by nothing else anywhere in non-test source** — the four writes to `trust_restrictions` outside `src/test/` are that insert and three `update`s that set `lifted_at`(`/lifted_by`) only — so a row that was due when the ids were read is still due when the lift runs, and no row can become active again in the window. The lift re-asserts `lifted_at IS NULL` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:434#.is("lifted_at", null)`), so a concurrent admin lift keeps its own `lifted_by` and instant. The sweep also caps at 500 rows a pass and returns `truncated`; that errs toward LEAVING a lapsed row listed, never toward clearing a live one, which is the direction this requirement cares about. **Named rather than hidden:** a lift issued concurrently with an apply of the same type can clear the row the apply just inserted. That is last-writer-wins between two admins acting on the same subject at the same instant, which is the intended admin semantics, not a lost update — and `trust_restrictions` has held 0 rows for the life of production (read 2026-09-13). |
 | TRV2-10 | Derived effects of revocation, appeal and account deletion follow **the defined** reversal/retention policy | **CV** | **Correctness is not determinable, because the policy does not exist.** `Portava_Trust_Architecture_Upgrade_v2.md` says so itself: *"Also request unresolved public labels/brand decisions, provider choice and credentials, and retention/reversal policy. The verified-foundation plan's retention values apply to the stated verification records, not automatically to all Trust evidence."* The mechanisms exist and disagree about what should happen: `TrustCapService.liftCapsBySourceEvents:110-128` reverses caps when a moderation finding is reversed (C14), `routes/admin.ts:1656#verification_level: "none",` now clears the verification level (TV-4c), `services/accountDeletion/AccountDeletionService.ts:1010-1015#const verOk = await step(steps, "delete_identity_verifications", async () => {` deletes verification rows — and **nothing defines whether a revoked verification should also reverse the `identity_verified` trust award**, whether an upheld appeal reverses the charge it answers, or how long derived evidence survives a subject's erasure. Grading this `C` would promote whatever the code does today into approved specification, which the v2 document forbids by name. **Exact decision needed: D-REVERSAL (§12.7).** |
 | TRV2-11 | No historical stamp, inferred visit or passive contribution becomes a new award absent an explicitly approved backfill policy; test fixtures stay isolated | **C** | No backfill writes trust: the six `src/scripts/backfill*.ts` files contain no reference to `trust_events` or `recordTrustEvent`. No award was manufactured by this pass — the only trust-affecting change is TV-1f, which **removes** awards (it adds a dedup key), and it was measured by counting inserts, not by writing rows. Fixtures are isolated: every test above runs against an injected double (`test/helpers/failClosedSupabase.ts`, `_setTestServiceClient`) against `SUPABASE_URL=http://127.0.0.1:9`, and production carries 5 trust events with the newest dated 2026-08-16 — unchanged by this pass (read-only, 2026-09-13). Migration 2870 was staged and applied to nothing. |
@@ -1934,11 +1934,11 @@ age-restricted event and its waitlist, be served adult media, and appear in age-
 discovery. **`TV-5b` stays `NB`.**
 
 **A sibling booking route bypasses the gate that was fixed.**
-`artifacts/api-server/src/routes/rentABuddySpec.ts:397#router.post(` inserts a
+`artifacts/api-server/src/routes/rentABuddySpec.ts:403#router.post(` inserts a
 `rent_buddy_bookings` row and never calls `enforceBookingCreationGates`, so it never reaches the
 new refusal; every age check it has sits inside its `if (launchCtrl)` branch. Verification proved
 a booking is seated for a verified minor when no launch control matches. The file states the
-invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1742#no`.
+invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1728#no`.
 **Exposure is latent, not live:** the bypass branch requires `rent_buddy_launch_controls` to be
 empty and production holds 13 rows — and `identity_verifications` holds 0 rows with no configured
 provider, so the rule has never fired against real data at all.
@@ -2256,7 +2256,7 @@ A THIRD class of refusal, beside the two `rentABuddyBookingErrors.ts` already ha
   `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:165#export function classifyBookingRefusal(`.
   Its ORDER is the behaviour — actionable must beat both of the others — and while it lived in a
   screen nothing could see that.
-- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:337#router.push(actionableRefusal.action.route`,
+- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:321#router.push(actionableRefusal.action.route`,
   a "Verify my ID" button inside the banner, which does **not** disable Booking, because a person
   who verifies and comes back must be able to press Confirm without rebuilding the form.
 - The two application doors:
@@ -3062,7 +3062,7 @@ can show it as its own state (the gate's name, and what unblocks it) instead of
 an empty list or a generic error:
 
 - the master switch's 403 carries `gate`:
-  `artifacts/api-server/src/routes/rentABuddy.ts:315#gate: "rent_buddy_enabled"`;
+  `artifacts/api-server/src/routes/rentABuddy.ts:318#gate: "rent_buddy_enabled"`;
 - the booking kill switches answered the same `feature_disabled` as the master
   switch; each refusal now names the engaged switch through
   `artifacts/api-server/src/lib/featureFlags.ts:179#export async function engagedRabBookingKillSwitch(`,
@@ -3090,7 +3090,7 @@ line-neutrally (kill-switch refusal body names the switch; offer withdraw is
 compare-and-set on `pending`); the per-file argument is in this census's entry in
 `CENSUS_STALENESS_ACKNOWLEDGED.json`. The lines this census cites in them — the
 marketplace trust-score read behind A16, A17 and TV-U1, and
-`rentABuddySpec.ts:397#router.post(` — did not move.
+`rentABuddySpec.ts:403#router.post(` — did not move.
 
 **Controlled evidence only.** Route tests on a fake client
 (`artifacts/api-server/src/test/rentBuddyTestingModeWiring.test.ts`, RED 22/29 →
@@ -3959,9 +3959,9 @@ owner's 2026-10-04 answers are cited by their ids in `docs/ops/owner-decisions-2
    (`fail_closed`) is a 503 "try again", never a restriction message
    (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:129#if (travelerRestrictions.degradedReason === "fail_closed"`).
    It is called from the shared gate stack
-   (`artifacts/api-server/src/routes/rentABuddy.ts:1821#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
+   (`artifacts/api-server/src/routes/rentABuddy.ts:1807#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
    and from the spec request path
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:508#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
+   (`artifacts/api-server/src/routes/rentABuddySpec.ts:514#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
    **Which restriction type covers booking is this lane's reading** of OD-TRUST-5's "limit each
    restriction to the actions … needed" (a booked meetup is hosted by the buddy and is a private plan
    for the traveller); it is recorded as a reading, not as an owner ruling.
@@ -4255,7 +4255,7 @@ ban take no report id).
 - **Served on four of TV-2c's five surfaces:** the profile header (`GET /users/:username/passport`,
   `artifacts/api-server/src/routes/passport.ts:430#...(await readVerifiedBadgeField(sc, targetId))`), reviews
   (trip, place and host; `artifacts/api-server/src/routes/reviews.ts:334#const badges = await readVerifiedBadges(sc, reviewerIds);`),
-  Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1116#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
+  Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1118#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
   and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:3947#const badges = await readVerifiedBadges(sc, userIds);`).
 - **The `VerifiedBadge` component (TV-0e)** draws teal (ID) or gold (ID + selfie) ONLY from `identityBadge`
   (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:63#export function VerifiedBadge(`); a tap shows
@@ -4506,7 +4506,7 @@ exist. Two checkout defects nevertheless remain at this baseline:
   action also survived a later age refusal, outage, feature closure or successful booking. Submission
   now clears that stale action, and an age refusal disables and guards further submissions with the
   same age-relevant request context, including the safety-tutorial submission path (see §42.4)
-  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:237#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
+  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:221#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
 
 An actionable verification refusal still preserves the form and permits a new explicit request after
 visiting verification. Opening verification does not send a booking or claim success. Only a successful
@@ -4546,7 +4546,7 @@ separating those server contracts and their client treatment is outside this bou
 
 Independent review found that §42.1's initial disabling logic also blocked a subsequent city booking
 after a nightlife age refusal. The server can apply different minimum ages to those categories
-(`artifacts/api-server/src/routes/rentABuddy.ts:1882#const minAge = category === "nightlife"`).
+(`artifacts/api-server/src/routes/rentABuddy.ts:1868#const minAge = category === "nightlife"`).
 
 Checkout now records the buddy, service city/country and category associated with an age refusal
 (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:189#const ageRequestContext = JSON.stringify`).

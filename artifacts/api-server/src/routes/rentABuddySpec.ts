@@ -7,6 +7,8 @@ import { getServiceClient } from "../lib/supabase.js";
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
 // rather than re-implemented so this router cannot drift from the meaning of
 // `rent_buddy_enabled`. See its doc comment for why admin routes are exempt.
+import { exceptionOverlappingFrom, readBuddySchedulePages } from "../lib/rentBuddyAvailability.js";
+import { isValidLocalDate } from "../lib/places/placeDays.js";
 import { findBlockingAvailabilityException, sendBuddyUnavailable, getUserLimits, deriveServiceCountry, resolveLaunchControlFromRows, requireRentBuddyEnabled, recordBookingEvent, NO_SHOW_REPORTABLE_STATUSES, enforceCityRestrictions, refuseKnownMinorTraveler } from "./rentABuddy.js";
 import { adjustBuddyCounter } from "../services/rentBuddy/ReliabilityCounters.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
@@ -60,20 +62,22 @@ router.get("/rent-a-buddy/buddies/:buddyId/availability-exceptions", asyncHandle
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc();
-  if (!serviceClient) return res.json({ exceptions: [] });
+  if (!serviceClient) return sendError(res, "degraded_unavailable", "Buddy availability is temporarily unavailable.");
 
   const { from, to } = req.query as Record<string, string | undefined>;
-  let query = serviceClient
-    .from("buddy_availability_exceptions")
-    .select("id, buddy_id, exception_date, end_date, exception_type, start_time, end_time, created_at, updated_at")
-    .eq("buddy_id", req.params.buddyId)
-    .order("exception_date");
-  if (from) query = query.gte("exception_date", from);
-  if (to)   query = query.lte("exception_date", to);
-
-  const { data, error } = await query;
-  if (error) return sendError(res, "db_error", error.message);
-  return res.json({ exceptions: data ?? [] });
+  if ((from !== undefined && !isValidLocalDate(from)) || (to !== undefined && !isValidLocalDate(to)) || (from && to && from > to)) {
+    return sendError(res, "invalid_payload", "Provide a valid calendar date range.");
+  }
+  const exceptions: Record<string, any>[] = [];
+  const error = await readBuddySchedulePages(() => {
+    let query = serviceClient.from("buddy_availability_exceptions")
+      .select("id, buddy_id, exception_date, end_date, exception_type, start_time, end_time, created_at, updated_at", { count: "exact" }).eq("buddy_id", req.params.buddyId);
+    if (from) query = query.or(exceptionOverlappingFrom(from));
+    if (to) query = query.lte("exception_date", to);
+    return query;
+  }, row => exceptions.push(row));
+  if (error) return sendError(res, "degraded_unavailable", "Buddy availability is temporarily unavailable.");
+  return res.json({ exceptions: exceptions.sort((a, b) => a.exception_date.localeCompare(b.exception_date)) });
 }));
 
 router.get("/me/buddy-services", asyncHandler(async (req, res) => {
@@ -263,17 +267,19 @@ router.get("/me/buddy-availability-exceptions", asyncHandler(async (req, res) =>
   if (!bp) return res.status(403).json({ error: "not_a_buddy" });
 
   const { from, to } = req.query as Record<string, string | undefined>;
-  let query = serviceClient
-    .from("buddy_availability_exceptions")
-    .select("*")
-    .eq("buddy_id", (bp as any).id)
-    .order("exception_date");
-  if (from) query = query.gte("exception_date", from);
-  if (to)   query = query.lte("exception_date", to);
-
-  const { data, error } = await query;
-  if (error) return sendError(res, "db_error", error.message);
-  return res.json({ exceptions: data ?? [] });
+  if ((from !== undefined && !isValidLocalDate(from)) || (to !== undefined && !isValidLocalDate(to)) || (from && to && from > to)) {
+    return sendError(res, "invalid_payload", "Provide a valid calendar date range.");
+  }
+  const exceptions: Record<string, any>[] = [];
+  const error = await readBuddySchedulePages(() => {
+    let query = serviceClient.from("buddy_availability_exceptions")
+      .select("*", { count: "exact" }).eq("buddy_id", (bp as any).id);
+    if (from) query = query.or(exceptionOverlappingFrom(from));
+    if (to) query = query.lte("exception_date", to);
+    return query;
+  }, row => exceptions.push(row));
+  if (error) return sendError(res, "degraded_unavailable", "Buddy availability is temporarily unavailable.");
+  return res.json({ exceptions: exceptions.sort((a, b) => a.exception_date.localeCompare(b.exception_date)) });
 }));
 
 router.post("/me/buddy-availability-exceptions", asyncHandler(async (req, res) => {
@@ -668,6 +674,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   }
 
   // Blocked/vacation date enforcement
+  if (!isValidLocalDate(bookingDate)) return sendError(res, "invalid_payload", "bookingDate must be a calendar date (YYYY-MM-DD).");
   const blocking = await findBlockingAvailabilityException(serviceClient, buddyId, bookingDate);
   if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
 

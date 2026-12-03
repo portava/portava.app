@@ -90,7 +90,14 @@ function makeClient() {
       in(col: string, val: any) { this._filters.push(["in", col, val]); return this; },
       ilike(col: string, val: any) { this._filters.push(["ilike", col, val]); return this; },
       is(col: string, val: any) { this._filters.push(["is", col, val]); return this; },
-      or() { return this; },
+      or(expr: string) {
+        if (this._table === "buddy_availability_exceptions") {
+          const day = /end_date\.gte\.(\d{4}-\d{2}-\d{2})$/.exec(expr)?.[1];
+          if (!day) throw new Error("Unrecognized exception date filter");
+          this._filters.push(["overlap", "end_date", day]);
+        }
+        return this;
+      },
       order() { return this; },
       limit() { return this; },
       maybeSingle() { this._maybeSingle = true; return this; },
@@ -162,6 +169,7 @@ function makeClient() {
         if (t === "buddy_availability_exceptions") {
           let rows = [...state.availabilityExceptions];
           for (const [op, col, val] of this._filters) {
+            if (op === "overlap") rows = rows.filter((r: any) => (r.end_date ?? r.exception_date) >= val);
             if (op === "eq")  rows = rows.filter((r: any) => r[col] === val);
             if (op === "lte") rows = rows.filter((r: any) => r[col] <= val);
             if (op === "gte") rows = rows.filter((r: any) => r[col] >= val);
