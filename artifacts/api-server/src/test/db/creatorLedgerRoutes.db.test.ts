@@ -390,6 +390,22 @@ describe("the creator-economy routes over a real database (census-discovery §52
     }
   });
 
+  test("account tombstoning and direct Auth deletion each erase creator invitations", () => {
+    const tombstone = seedUser("p10retire"), authOnly = seedUser("p10auth");
+    users.push(tombstone, authOnly);
+    const grant = (id: string) => scalar(`SELECT public.record_creator_pilot_invitation('${id}',gen_random_uuid(),now())`);
+    const count = (id: string) => scalar(`SELECT count(*) FROM public.creator_pilot_invitations WHERE creator_id='${id}'`);
+    assert.equal(grant(tombstone), "t");
+    assert.equal(grant(authOnly), "t");
+    exec(`UPDATE public.profiles SET account_status='deleted' WHERE id='${tombstone}'`);
+    assert.equal(count(tombstone), "0");
+    assert.equal(count(authOnly), "1");
+    assert.equal(grant(tombstone), "f");
+    assert.equal(scalar(`SELECT count(*) FROM auth.users WHERE id='${tombstone}'`), "1");
+    exec(`DELETE FROM auth.users WHERE id='${authOnly}'`);
+    assert.equal(count(authOnly), "0");
+  });
+
   test("RT9. inconsistent or unreadable ledger pages never produce a partial account summary", async () => {
     const sc = creatorPsqlClient({ flags: { [FLAG]: true } });
     for (const pageSize of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1_000_001]) {

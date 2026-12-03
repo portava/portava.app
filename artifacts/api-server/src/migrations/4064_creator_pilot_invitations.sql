@@ -6,12 +6,29 @@ CREATE TABLE public.creator_pilot_invitations (
   invitation_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   issued_at timestamptz NOT NULL DEFAULT statement_timestamp() CHECK (isfinite(issued_at)),
   expires_at timestamptz CHECK (isfinite(expires_at) AND expires_at > issued_at),
-  withdrawn_at timestamptz CHECK (isfinite(withdrawn_at))
+  withdrawn_at timestamptz CHECK (isfinite(withdrawn_at)),
+  FOREIGN KEY (creator_id) REFERENCES auth.users(id) ON DELETE CASCADE
 );
 ALTER TABLE public.creator_pilot_invitations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.creator_pilot_invitations FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON TABLE public.creator_pilot_invitations IS
   'Current creator pilot invitation only. For reissue or withdrawal, match the creator_id and the invitation_id being superseded. A change to a prior invitation must not affect its replacement.';
+
+-- AccountDeletionService anonymises the profile before removing the Auth user.
+-- Migration 2136 cascades that removal to the profile. Erase the invitation as
+-- soon as anonymisation commits, even when the later Auth operation needs a retry.
+CREATE FUNCTION public.erase_tombstoned_creator_invitation()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $erase$
+BEGIN
+  DELETE FROM public.creator_pilot_invitations WHERE creator_id=NEW.id;
+  RETURN NULL;
+END
+$erase$;
+REVOKE ALL ON FUNCTION public.erase_tombstoned_creator_invitation() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER erase_creator_invitation_on_tombstone
+  AFTER UPDATE OF account_status ON public.profiles FOR EACH ROW
+  WHEN (NEW.account_status='deleted' AND OLD.account_status IS DISTINCT FROM NEW.account_status)
+  EXECUTE FUNCTION public.erase_tombstoned_creator_invitation();
 
 -- The operator supplies a stable decision ID and time for retries. Replacing an
 -- invitation requires the ID being retired, even when a delayed request arrives.
@@ -25,6 +42,9 @@ BEGIN
     OR p_invitation = p_replaces THEN
     RAISE EXCEPTION 'Invalid creator invitation decision' USING ERRCODE='22023';
   END IF;
+  -- Serialize with profile anonymisation so issuance cannot restore erased evidence.
+  PERFORM FROM public.profiles WHERE id=p_creator AND account_status IS DISTINCT FROM 'deleted' FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
   IF p_replaces IS NULL THEN
     INSERT INTO public.creator_pilot_invitations(creator_id, invitation_id, issued_at, expires_at)
       VALUES(p_creator, p_invitation, p_issued_at, p_expires_at) ON CONFLICT (creator_id) DO NOTHING;
