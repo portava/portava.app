@@ -13,7 +13,7 @@
  *   GET  /rent-a-buddy/me/payouts/account                     buddy: onboarding state (codes only)
  *   POST /admin/rent-a-buddy/payouts/plan                     admin: plan a month's payouts
  *   POST /admin/rent-a-buddy/payouts/execute                  admin: request planned payouts
- *   POST /admin/rent-a-buddy/payouts/:payoutId/hold|release   admin: hold / release a planned payout
+ *   POST /admin/rent-a-buddy/monthly-payouts/:payoutId/hold|release   admin: hold / release a planned payout
  *   POST /api/payments/webhooks/:endpoint                     provider → us; RAW body, mounted in app.ts
  *                                                             before the JSON parser
  *
@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireIdempotencyKey, requireUser, sendError } from "../lib/http.js";
 import { createHash } from "node:crypto";
+import { UUID_RE } from "../lib/deviceSessionGate.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { buddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
@@ -78,8 +79,6 @@ const intOrUndefined = (v: unknown): number | undefined | null => {
   const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : NaN;
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 };
-
-const UUIDISH = /^[0-9a-f-]{8,64}$/i;
 
 /**
  * Money routes take an `Idempotency-Key` header, bound to the CALLER's payment
@@ -221,21 +220,33 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     send(res, await planMonthlyPayouts(makeDeps(admin.sc), payoutPolicyFromEnv(), period));
   }));
 
-  router.post("/admin/rent-a-buddy/payouts/execute", asyncHandler(async (req, res) => {
+  router.post(["/rent-a-buddy/admin/payouts/execute", "/admin/rent-a-buddy/payouts/execute"], asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    const ids = Array.isArray(req.body?.payoutIds) ? req.body.payoutIds.filter((x: unknown) => typeof x === "string" && UUIDISH.test(x)) : [];
-    if (ids.length === 0 || ids.length > 500) return sendError(res, "invalid_payload", "payoutIds must be 1..500 ids");
+    const ids: unknown = req.body?.payoutIds;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 ||
+        !ids.every((id): id is string => typeof id === "string" && UUID_RE.test(id)) ||
+        new Set(ids.map(id => id.toLowerCase())).size !== ids.length) {
+      return sendError(res, "invalid_payload", "Provide 1 to 500 distinct payout IDs.");
+    }
     send(res, await executePlannedPayouts(makeDeps(admin.sc), ids));
   }));
 
   for (const action of ["hold", "release"] as const) {
-    router.post(`/admin/rent-a-buddy/payouts/:payoutId/${action}`, asyncHandler(async (req, res) => {
+    // The older per-booking payout routes already own /rent-a-buddy/admin/payouts/:id.
+    // Keep a distinct monthly resource after the app's global compatibility rewrite.
+    router.post([
+      `/rent-a-buddy/admin/monthly-payouts/:payoutId/${action}`,
+      `/admin/rent-a-buddy/monthly-payouts/:payoutId/${action}`,
+      `/admin/rent-a-buddy/payouts/:payoutId/${action}`,
+    ], asyncHandler(async (req, res) => {
       const admin = await requireAdmin(req, res);
       if (!admin) return;
+      const payoutId = String(req.params.payoutId);
+      if (!UUID_RE.test(payoutId)) return sendError(res, "invalid_payload", "Provide a valid payout ID.");
       const reason = typeof req.body?.reason === "string" ? req.body.reason : null;
       // The acting admin comes from the verified token (requireAdmin), never from the body.
-      send(res, await holdOrReleasePayout(makeDeps(admin.sc), { payoutId: String(req.params.payoutId), action, reason, actorUserId: admin.userId }));
+      send(res, await holdOrReleasePayout(makeDeps(admin.sc), { payoutId, action, reason, actorUserId: admin.userId }));
     }));
   }
 

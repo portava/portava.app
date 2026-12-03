@@ -210,6 +210,28 @@ describe("HTTP refusals", () => {
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
   });
 
+  it("reaches the monthly controls through the app aliases and validates the whole execution batch", async () => {
+    const id = "ac000000-0000-4000-8000-000000000001";
+    const execute = "/api/admin/rent-a-buddy/payouts/execute";
+    const monthly = `/api/admin/rent-a-buddy/monthly-payouts/${id}`;
+    for (const [route, body] of [[execute, { payoutIds: [id] }], [monthly + "/hold", { reason: "Admin review" }],
+      [monthly + "/release", { reason: "Review complete" }]] as const) {
+      assert.equal((await call("POST", route, null, body)).status, 401);
+      assert.equal((await call("POST", route, "t-traveler", body)).status, 403);
+    }
+    for (const payoutIds of [[], [id, "bad-id"], [id, "deadbeef"], [id, id.toUpperCase()], Array(501).fill(id)]) {
+      assert.equal((await call("POST", execute, "t-admin", { payoutIds })).status, 400);
+    }
+    const eligible = await call("POST", execute, "t-admin", { payoutIds: [id] });
+    assert.equal(eligible.status, 200);
+    assert.deepEqual(eligible.body.results, [{ payoutId: id, result: "not_found" }]);
+    const invalid = await call("POST", "/api/admin/rent-a-buddy/monthly-payouts/bad-id/hold", "t-admin", { reason: "Admin review" });
+    assert.equal(invalid.status, 400);
+    const missing = await call("POST", monthly + "/hold", "t-admin", { reason: "Admin review" });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.error, "not_found");
+  });
+
   it("malformed amounts and unknown triggers are 400; an unknown webhook endpoint is 404", async () => {
     assert.equal((await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", { tipMinor: -5 })).status, 400);
     assert.equal((await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-traveler", { trigger: "because" })).status, 400);

@@ -620,7 +620,7 @@ OD-INPUT-4, OD-TRUST-2/3/5, OD-TRIP-1) and the hash-verified `docs/specs/discove
 | `09` §2/§6/§10 ledger first, reversals, signed webhooks | money is posted to the ledger BEFORE state changes; the event is marked processed LAST | `artifacts/api-server/src/services/payments/bookingPayments/webhookProcessor.ts:187#const failure = await postAll(deps, [...planPaymentPostings(` |
 
 **The production ledger binding is PR #598's `payment_post_transaction`** (wave 2, through
-`services/payments/bookingPayments/ledgerAdapter.ts`; `artifacts/api-server/src/routes/rentABuddyPayments.ts:56#ledger: paymentLedgerAdapter(sc),`).
+`services/payments/bookingPayments/ledgerAdapter.ts`; `artifacts/api-server/src/routes/rentABuddyPayments.ts:57#ledger: paymentLedgerAdapter(sc),`).
 Until 3821-3823 are applied it answers `ledger_unavailable`, so every webhook that must
 book money answers 503 and the provider retries, and this tree never acknowledges unbooked money. Every
 end-to-end proof is therefore against the deterministic fake provider with an in-memory store and ledger
