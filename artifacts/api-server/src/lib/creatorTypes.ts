@@ -33,11 +33,8 @@
  * defect this file is written to prevent:
  *
  *   subjectTable        the OBJECT a contribution is attributed AGAINST.
- *                       Five of six have one. `itinerary_creator` does not:
- *                       there is no published-itinerary object in this tree.
- *                       `trips` are private plans, not adoptable artifacts, and
- *                       `content_trails.source_type` admits the string
- *                       `'itinerary'` (2910) while no itineraries table exists.
+ *                       Host-authored tour itineraries use their package ID.
+ *                       Private trip plans are outside this creator type.
  *
  *   valueEventProducer  the SHIPPING code that records the §3 Traveler Impact
  *                       outcome this type earns from. Only TWO of six have one.
@@ -212,16 +209,12 @@ export const CREATOR_TYPE_FACTS: Readonly<Record<CreatorType, CreatorTypeFacts>>
     specLine: 26,
     specDefinition: "Builds plans that travelers actually use.",
     subjectKind: "itinerary",
-    subjectTable: null,
+    subjectTable: "public.rent_buddy_package_itineraries",
     valueEvent: "itinerary_adoption",
     valueEventProducer: null,
     noProducerReason:
-      "There is no published-itinerary OBJECT in this tree, so this type has neither a subject nor " +
-      "a producer. public.trips are private plans reached through trip_members, not artifacts a " +
-      "stranger adopts, and no table records an adoption. The one place the word appears as a " +
-      "first-class label is content_trails.source_type IN (...,'itinerary',...) (2910) — a string " +
-      "in a CHECK with no relation behind it. The seam below therefore carries a subject_id that " +
-      "nothing can yet reference; it is recorded as OPEN rather than counted as coverage.",
+      "Hosts save tour itineraries against their package ID. A listing preview, booking, or " +
+      "read of the booked route does not establish that the traveler adopted the itinerary.",
     defaultRuleVersion: "creator-rules/itinerary-creator/v1",
   },
   experience_host: {

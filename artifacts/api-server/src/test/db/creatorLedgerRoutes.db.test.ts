@@ -30,6 +30,7 @@ import appealsRouter from "../../routes/appeals.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
 import {
   bookCreatorEarningUnderRule,
+  readCreatorTypeCoverage,
   recordCreatorAttributionUnderRule,
 } from "../../services/creators/CreatorAttributionService.js";
 
@@ -190,6 +191,20 @@ describe("the creator-economy routes over a real database (census-discovery §52
     const cee = r.body.earnings.find((b: any) => b.sourceLedger === "creator_earning_entries");
     assert.equal(cee.provisional, 0, "the reversed revenue share is no longer provisional");
     assert.equal(cee.reversedNet, 0, "the reversal pair nets to zero");
+  });
+  test("creator coverage matches complete ledger counts at the same cut of the fixture", async () => {
+    const report = await readCreatorTypeCoverage(creatorPsqlClient({ flags: { [FLAG]: true } }));
+    assert.ok(report.ok, JSON.stringify(report));
+    for (const row of report.value) {
+      const type = lit(row.creatorType);
+      assert.equal(row.attributionsRecorded, Number(scalar(`SELECT count(*) FROM public.creator_attributions WHERE creator_type=${type}`)));
+      assert.equal(row.attributionsWithValueEvent, Number(scalar(`SELECT count(*) FROM public.creator_attributions WHERE creator_type=${type} AND attribution_basis='recorded_value_event'`)));
+      assert.equal(row.earningEntriesRecorded, Number(scalar(`SELECT count(*) FROM public.creator_earning_entries WHERE creator_type=${type}`)));
+      assert.equal(row.ruleVersionInForce, scalar(`SELECT rule_version FROM public.creator_rule_versions WHERE creator_type=${type} AND effective_from <= now() ORDER BY effective_from DESC LIMIT 1`));
+    }
+    for (const role of ["anon", "authenticated"]) {
+      assert.equal(scalar(`SELECT has_function_privilege('${role}', 'public.creator_type_coverage_snapshot()', 'EXECUTE')`), "f");
+    }
   });
   test("RT7. pilot checklist uses only the signed-in creator's evidence across the four reads", async () => {
     exec(`UPDATE auth.users SET created_at=now()-interval '31 days' WHERE id='${creatorA}';

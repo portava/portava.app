@@ -56,6 +56,7 @@
  *                            `lib/creatorLedgerRows.ts` (the row mapping),
  *                            `services/creators/CreatorLedgerReader.ts`.
  */
+import { z } from "zod";
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import {
   CREATOR_TYPES,
@@ -238,16 +239,21 @@ export async function resolveActiveRuleVersion(
   if (!(await isFlagEnabled(sc, CREATOR_ATTRIBUTION_FLAG))) return fail("disabled");
   if (!isCreatorType(creatorType)) return fail("unknown_creator_type", String(creatorType));
 
+  return readActiveRuleAt(sc, creatorType, new Date().toISOString());
+}
+
+async function readActiveRuleAt(sc: any, creatorType: CreatorType, at: string): Promise<CreatorServiceResult<ActiveRuleVersion>> {
   const { data, error } = await sc
     .from("creator_rule_versions")
     .select("creator_type, rule_version, params, effective_from")
     .eq("creator_type", creatorType)
-    .lte("effective_from", new Date().toISOString())
+    .lte("effective_from", at)
     .order("effective_from", { ascending: false })
     .limit(1);
   if (error) return classifyDbError(error);
 
-  const row = Array.isArray(data) ? data[0] : null;
+  if (!Array.isArray(data)) return fail("degraded_unavailable", "Invalid creator rule response");
+  const row = data[0];
   if (!row) {
     return fail(
       "no_active_rule_version",
@@ -266,29 +272,21 @@ export async function resolveActiveRuleVersion(
 }
 
 /**
- * Every type's version in force, in `07` §2's order. The read that answers
- * "are rules versioned for all six?" without six round trips — and it reports
- * the MISSING ones rather than omitting them, so a partial answer cannot be
- * mistaken for a complete one.
+ * Every type's version in force, in `07` §2's order.
+ * Each indexed lookup uses the same cutoff and returns at most one row, even
+ * when one type's history exceeds the server's response limit.
  */
 export async function resolveAllActiveRuleVersions(
   sc: any,
 ): Promise<CreatorServiceResult<Record<CreatorType, string | null>>> {
   if (!(await isFlagEnabled(sc, CREATOR_ATTRIBUTION_FLAG))) return fail("disabled");
 
-  const { data, error } = await sc
-    .from("creator_rule_versions")
-    .select("creator_type, rule_version, effective_from")
-    .lte("effective_from", new Date().toISOString())
-    .order("effective_from", { ascending: false });
-  if (error) return classifyDbError(error);
-
-  const out = Object.fromEntries(CREATOR_TYPES.map((t) => [t, null])) as Record<CreatorType, string | null>;
-  for (const row of (data ?? []) as any[]) {
-    const t = row?.creator_type;
-    // Rows arrive newest-first, so the FIRST one seen per type is the one in
-    // force. Later ones are that type's history and must not overwrite it.
-    if (isCreatorType(t) && out[t] === null) out[t] = String(row.rule_version);
+  const at = new Date().toISOString();
+  const results = await Promise.all(CREATOR_TYPES.map(async type => ({ type, result: await readActiveRuleAt(sc, type, at) })));
+  const out = {} as Record<CreatorType, string | null>;
+  for (const { type, result } of results) {
+    if (!result.ok && result.reason !== "no_active_rule_version") return result;
+    out[type] = result.ok ? result.value.ruleVersion : null;
   }
   return { ok: true, value: out };
 }
@@ -789,6 +787,14 @@ export interface CreatorTypeCoverage {
   earningEntriesRecorded: number;
 }
 
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const coverageStats = z.object({
+  ruleVersionInForce: z.string().min(1).nullable(),
+  attributionsRecorded: count,
+  attributionsWithValueEvent: count,
+  earningEntriesRecorded: count,
+}).refine(row => row.attributionsWithValueEvent <= row.attributionsRecorded);
+
 /**
  * What is actually true per type, read from the database rather than asserted.
  *
@@ -800,35 +806,22 @@ export interface CreatorTypeCoverage {
 export async function readCreatorTypeCoverage(
   sc: any,
 ): Promise<CreatorServiceResult<CreatorTypeCoverage[]>> {
-  if (!(await isFlagEnabled(sc, CREATOR_ATTRIBUTION_FLAG))) return fail("disabled");
+  const flag = await readCreatorLedgerFlag(sc);
+  if (flag !== "on") return fail(flag === "off" ? "disabled" : "degraded_unavailable");
 
-  const versions = await resolveAllActiveRuleVersions(sc);
-  if (!versions.ok) return versions;
-
-  const { data: attrs, error: attrErr } = await sc
-    .from("creator_attributions").select("creator_type, attribution_basis");
-  if (attrErr) return classifyDbError(attrErr);
-  const { data: entries, error: entryErr } = await sc
-    .from("creator_earning_entries").select("creator_type");
-  if (entryErr) return classifyDbError(entryErr);
-
-  return {
-    ok: true,
-    value: CREATOR_TYPES.map((t) => {
-      const facts = creatorTypeFacts(t);
-      const mine = ((attrs ?? []) as any[]).filter((r) => r?.creator_type === t);
-      return {
-        creatorType: t,
-        specName: facts.specName,
-        subjectTable: facts.subjectTable,
-        valueEventProducer: facts.valueEventProducer,
-        ruleVersionInForce: versions.value[t],
-        attributionsRecorded: mine.length,
-        attributionsWithValueEvent: mine.filter((r) => r?.attribution_basis === "recorded_value_event").length,
-        earningEntriesRecorded: ((entries ?? []) as any[]).filter((r) => r?.creator_type === t).length,
-      };
-    }),
-  };
+  const { data, error } = await sc.rpc("creator_type_coverage_snapshot");
+  if (error) return classifyDbError(error);
+  if (!data || typeof data !== "object" || Object.keys(data).length !== CREATOR_TYPES.length) {
+    return fail("degraded_unavailable", "Incomplete creator coverage");
+  }
+  const rows: CreatorTypeCoverage[] = [];
+  for (const type of CREATOR_TYPES) {
+    const stats = coverageStats.safeParse(data[type]);
+    if (!stats.success) return fail("degraded_unavailable", "Invalid creator coverage");
+    const { specName, subjectTable, valueEventProducer } = creatorTypeFacts(type);
+    rows.push({ creatorType: type, specName, subjectTable, valueEventProducer, ...stats.data });
+  }
+  return { ok: true, value: rows };
 }
 
 /** The creator's private reads distinguish an unavailable setting from a disabled pilot. */

@@ -374,7 +374,7 @@ refuses with `disabled` and writes nothing.**
 **VERIFIED: enabling it changes nothing observable today.** A grep across
 `src/routes/`, `src/lib/` and `src/server/` finds **no caller** of
 `CreatorAttributionService` — only a doc comment reference in
-`artifacts/api-server/src/lib/creatorTypeAttribution.ts:43#CreatorAttributionService`.
+`artifacts/api-server/src/lib/creatorTypeAttribution.ts:42#CreatorAttributionService`.
 There is no route and no scheduler that reaches it, which is exactly what 2922's
 own header claims
 (`artifacts/api-server/src/migrations/2922_creator_attribution_flag.sql:36#WHY`).
