@@ -333,10 +333,11 @@ function assertLegacyPlanTripsRead(rec: Recorded, tripIds: string[]) {
   assert.equal(rec.table, "trips");
   assert.equal(rec.select, LEGACY_PLAN_TRIPS_COLUMNS);
   assert.deepEqual(rec.calls, [
-    ["select", [LEGACY_PLAN_TRIPS_COLUMNS]],
+    ["select", [LEGACY_PLAN_TRIPS_COLUMNS, { count: "exact" }]],
     ["in", ["id", tripIds]],
     ["not", ["status", "in", EXCLUDED_STATUS_LITERAL]],
-  ], "the legacy plans parent-trip read, byte for byte");
+    ["order", ["id"]], ["range", [0, tripIds.length - 1]],
+  ], "the legacy plans parent-trip read");
 }
 
 /** What a searcher is owed for the fixtures, either path: only ALICE's discoverable trips. */
@@ -502,7 +503,7 @@ describe("capability READY (flag ON + trips.version present) — the projection 
     const reads = tripsReads();
     assert.equal(reads.length, 1);
     assert.equal(reads[0]!.select, TRIP_DISCOVERY_SOURCE_COLUMNS);
-    assert.deepEqual(reads[0]!.calls.map(([m]) => m), ["select", "in"], "by id only; admission is not restated in SQL");
+    assert.deepEqual(reads[0]!.calls.map(([m]) => m), ["select", "in", "order", "range"], "by id only; admission is not restated in SQL");
     assert.deepEqual(reads[0]!.calls[1]![1], ["id", [T_PUB, T_PUB2, T_PRIV, T_DRAFT, T_BLOCKED, T_OPTOUT, T_SUSP, T_AGE]]);
   });
 

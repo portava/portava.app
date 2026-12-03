@@ -38,6 +38,9 @@
  * A single Buddy rollout decision removes a duplicate flag read and reorders concurrent
  * reads in 14 traces. All 41 response payloads and HTTP statuses stayed identical.
  *
+ * December 3 counted trip, plan and active-owner reads reorder ten concurrent traces.
+ * All 41 response payloads, statuses and per-case read multisets were compared and matched.
+ *
  * Date is frozen (node:test mock timers, Date only) so recency and "upcoming"
  * terms cannot drift the golden between runs.
  *

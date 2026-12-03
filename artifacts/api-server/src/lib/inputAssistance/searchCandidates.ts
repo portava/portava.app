@@ -1,4 +1,5 @@
-import { currentTripPage } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
+import { readWholeColumn } from "../feedReads.js";
+import { currentTripPage, readTripSearchWindow } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
 import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
 /**
  * Search candidate generation — the platform layer's per-type searchers.
@@ -454,24 +455,23 @@ export async function buddiesWithheldByLaunchGate(sc: any): Promise<boolean> {
 }
 
 // ── Owner account-status guard ─────────────────────────────────────────────────
-//
-// Fetches the set of IDs (from a candidate owner/host list) that have an
-// active account. Used to exclude content from suspended/banned/deleted owners.
-// Fails closed (returns empty set) on DB errors to prevent leaking owner-gated content.
+// Candidates are visible only if their owner's account is active. The profile
+// lookup can also be paged by PostgREST. Withhold affected results on a read failure.
 
 async function fetchActiveOwnerSet(sc: any, ownerIds: string[]): Promise<Set<string>> {
   if (ownerIds.length === 0) return new Set();
   try {
-    const { data, error } = await sc
-      .from("profiles")
-      .select("id")
-      .in("id", ownerIds)
-      .in("account_status", ["active"]);
-    // Fail-closed: unknown owner status → treat all as inactive (exclude content)
-    if (error) return new Set();
-    return new Set<string>((data ?? []).map((p: any) => p.id as string));
-  } catch {
-    return new Set();  // fail-closed: prefer exclusion over leaking suspended-owner content
+    const owners = await readWholeColumn(
+      sc,
+      "profiles",
+      "id",
+      query => query.in("id", ownerIds)
+        .in("account_status", ["active"]),
+    );
+    if (!owners.ok) throw owners.error;
+    return new Set(owners.value);
+  } catch (cause) {
+    throw new DiscoverySearchReadError("profiles", cause);
   }
 }
 
@@ -934,25 +934,9 @@ async function searchPlans(
   ctx?: SearchQueryContext,
 ): Promise<SearchResult[]> {
   if (blockedSet === null || ageRestrictedSet === null) return [];
-  try {
-    const pat = sqlPattern(q); // census-discovery §81 (A10): the plan items come from Trips' projection when its flag is on
-    const { data, error } = (await discoveryTripViewerProjectionsOn(sc)) ? await planItemRowsFromProjection(sc, { pattern: pat, offset, limit: fetchLimit }) : await sc
-      .from("trip_plan_items")
-      .select("id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`) // a literal, so check:write-path-columns can resolve it (it follows no import); the satisfies fails typecheck if the privacy columns change
-      .ilike("title", pat)
-      .is("removed_at", null)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + fetchLimit - 1);
-
-    // supabase-js RESOLVES on a read failure, so `error` here is an outage and
-    // `return []` makes it byte-identical to a query that matched nothing —
-    // `11` §9's masquerade, through the back door of a destructure. `!data`
-    // without an error is a shape anomaly, not a failed read, and keeps the
-    // empty answer it always had.
-    if (error) throw new DiscoverySearchReadError("trip_plan_items", error);
-    if (!data) return [];
-
-    const items = (data as any[]).filter(
+  let parentGate: Awaited<ReturnType<typeof discoveryTripProjectionGate>> | undefined;
+  const visiblePage = async (data: Record<string, any>[]) => {
+    const items = data.filter(
       (p: any) => !blockedSet.has(p.creator_id as string) && !ageRestrictedSet.has(p.creator_id as string),
     );
     if (items.length === 0) return [];
@@ -966,8 +950,11 @@ async function searchPlans(
     // that follow.
     let parents: DiscoveryPlanParentTrip[];
 
-    const gate = await discoveryTripProjectionGate(sc);
-    recordDiscoveryTripSource("plans", gate);
+    if (!parentGate) {
+      parentGate = await discoveryTripProjectionGate(sc);
+      recordDiscoveryTripSource("plans", parentGate);
+    }
+    const gate = parentGate;
 
     if (gate.source === "projection") {
       // Not filtered by discoverability in SQL: the by-id reader returns the
@@ -992,16 +979,16 @@ async function searchPlans(
         admitted: tripDiscoveryAdmits(p, userId),
       }));
     } else {
-      const { data: trips, error: tripsErr } = await sc
-        .from("trips")
-        .select("id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone")
+      const parentQuery = sc.from("trips")
+        .select("id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone", { count: "exact" })
         .in("id", tripIds)
         // Same dead literals as searchTrips above ("deleted" / "banned" are not
         // `trip_status` labels). The error USED to be dropped here, and this is
         // the branch production takes (§6 D3: 2420 unapplied, 2550 seeded FALSE),
         // so a `trips` outage emptied `parents`, dropped every plan as "no
         // allowed parent trip", and answered 200 {results: []} — D11's masquerade.
-        .not("status", "in", '("draft","completed","cancelled","archived")');
+        .not("status", "in", '("draft","completed","cancelled","archived")').order("id");
+      const { data: trips, error: tripsErr } = await readTripSearchWindow(parentQuery, 0, tripIds.length);
       if (tripsErr) throw new DiscoverySearchReadError("trips", tripsErr);
       parents = ((trips ?? []) as any[]).filter(t => !tripHasEnded(t)).map((t: any): DiscoveryPlanParentTrip => ({
         id: t.id as string,
@@ -1049,9 +1036,21 @@ async function searchPlans(
     for (const tripId of new Set<string>(onAdmittedTrip.map((p: any) => p.trip_id as string))) {
       accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId));
     }
-    const suggestible = onAdmittedTrip.filter(
+    return onAdmittedTrip.filter(
       (p: any) => ((shown) => shown !== undefined && shown.location_withheld !== true)(withholdPrivatePlanItems([p], accessByTrip.get(p.trip_id as string) ?? ownerOnlyAccess(userId, "unread"))[0]), // §96: a plan its scope keeps from the viewer is no row at all
     );
+  };
+
+  try {
+    const pat = sqlPattern(q);
+    const pages = await discoveryTripViewerProjectionsOn(sc) ? planItemRowsFromProjection(sc, pat) : sc
+      .from("trip_plan_items")
+      .select("id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`, { count: "exact" })
+      .ilike("title", pat)
+      .is("removed_at", null)
+      .order("created_at", { ascending: false }).order("id");
+    const { data: suggestible, error } = await readTripSearchWindow(pages, offset, fetchLimit, visiblePage);
+    if (error || !suggestible) throw new DiscoverySearchReadError("trip_plan_items", error);
 
     return suggestible
       .map((p: any): SearchResult => ({
@@ -1072,9 +1071,10 @@ async function searchPlans(
         createdAt: (p.created_at as string | null) ?? null,
         startsAt: null,
       }));
-  // Everything this arm swallowed before, it still swallows. The ONE thing it
-  // must not swallow is the read failure it was itself hiding, re-raised so the
-  } catch (err) { if (err instanceof DiscoverySearchReadError) throw err; return []; }
+  } catch (err) {
+    if (err instanceof DiscoverySearchReadError) throw err;
+    throw new DiscoverySearchReadError("trip_plan_items", err);
+  }
 }
 
 /**
@@ -2305,9 +2305,9 @@ async function dispatchOne(
   //   so that exact-handle/exact-title matches aren't excluded by DB ordering before
   //   ranking runs.  rankCombined then applies match-tier (primary) + city boost
   //   (tiebreak) in one pass, and we slice to the caller's requested page.
-  // Trip fit and same-city people can move earlier rows. Use the same candidate pool on every page.
+  // A plan title, trip fit or same-city match can move a later row to the front. Keep its pool stable across cursors.
   const maxPool = 100;
-  const fixedPool = (type === "events" && ctx?.tripId) || ((type === "travelers" || type === "buddies") && ctx?.userCity);
+  const fixedPool = type === "plans" || (type === "events" && ctx?.tripId) || ((type === "travelers" || type === "buddies") && ctx?.userCity);
   const pool = fixedPool ? maxPool : Math.min(offset + fetchLimit * 3, maxPool);
   switch (type) {
     case "travelers": {

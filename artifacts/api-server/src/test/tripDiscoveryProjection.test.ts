@@ -187,7 +187,7 @@ describe("TripDiscoveryProjection — the readers issue the rule in SQL and fail
   });
 
   it("readTripDiscoveryProjections: by id, de-duplicated, NOT filtered by discoverability (the consumer applies tripDiscoveryAdmits per viewer); empty input never touches the database", async () => {
-    const sc = fakeClient({ data: [row({ id: T1 }), row({ id: T3, visibility: "private", show_in_discovery: false, status: "draft" })], error: null });
+    const sc = fakeClient({ data: [row({ id: T1 }), row({ id: T3, visibility: "private", show_in_discovery: false, status: "draft" })], error: null, count: 2 });
     const r = await readTripDiscoveryProjections(sc, [T1, T3, T1, "", T3], new Date(AT));
     assert.equal(r.ok, true);
     if (!r.ok) return;
