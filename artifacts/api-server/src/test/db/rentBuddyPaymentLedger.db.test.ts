@@ -87,6 +87,34 @@ describe("Rent-a-Buddy payment postings on the real ledger (3821-3823 via ledger
     }));
   });
 
+  test("4061 bounds a reserved payout retry, preserves original terms and admits one version", () => {
+    const id = randomUUID();
+    const oldId = randomUUID();
+    const cols = "id,recipient_party_id,provider,recipient_ref,period,currency,amount_minor,state,idempotency_key,created_at,updated_at,first_dispatch_attempted_at";
+    const old = "now()-interval '3 days'";
+    // The old row has the conservative marker populated by the upgrade. The new
+    // row is deliberately just as old but has never been submitted.
+    try {
+      exec(`INSERT INTO public.rent_buddy_monthly_payouts(${cols}) VALUES
+        ('${id}','${party}','${PROCESSOR}','t_recipient','2026-08','USD',500,'planned','${id}',${old},${old},NULL),
+        ('${oldId}','${party}','${PROCESSOR}','t_recipient','2026-08','USD',500,'planned','${oldId}',${old},${old},${old});`);
+      const version = scalar(`SELECT updated_at FROM public.rent_buddy_monthly_payouts WHERE id='${id}'`);
+      const claim = (row: string, stamp: string | null) => scalar(`SELECT public.claim_rent_buddy_payout_dispatch('${row}','${stamp}')`);
+      assert.equal(claim(oldId, scalar(`SELECT updated_at FROM public.rent_buddy_monthly_payouts WHERE id='${oldId}'`)), "dispatch_window_expired");
+      assert.equal(claim(id, version), "first");
+      assert.equal(claim(id, version), "changed_concurrently");
+      const marker = scalar(`SELECT first_dispatch_attempted_at FROM public.rent_buddy_monthly_payouts WHERE id='${id}'`);
+      assert.equal(claim(id, scalar(`SELECT updated_at FROM public.rent_buddy_monthly_payouts WHERE id='${id}'`)), "retry");
+      assert.equal(scalar(`SELECT first_dispatch_attempted_at FROM public.rent_buddy_monthly_payouts WHERE id='${id}'`), marker);
+      assert.throws(() => exec(`UPDATE public.rent_buddy_monthly_payouts SET first_dispatch_attempted_at=NULL WHERE id='${id}'`), /immutable/);
+      assert.throws(() => exec(`UPDATE public.rent_buddy_monthly_payouts SET amount_minor=600 WHERE id='${id}'`), /immutable/);
+      assert.equal(scalar("SELECT has_function_privilege('authenticated','public.claim_rent_buddy_payout_dispatch(uuid,timestamptz)','execute')"), "f");
+      assert.equal(scalar("SELECT has_function_privilege('service_role','public.claim_rent_buddy_payout_dispatch(uuid,timestamptz)','execute')"), "t");
+    } finally {
+      exec(`DELETE FROM public.rent_buddy_monthly_payouts WHERE id IN ('${id}','${oldId}')`);
+    }
+  });
+
   test("P1 capture posts, balances, and credits the buddy service - commission + tip", async () => {
     const [p] = planPaymentPostings(payment(), zero, captured, new Date().toISOString());
     const r = await port.post(p!);

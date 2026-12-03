@@ -412,6 +412,7 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
     refundPayment: (r) => provider.refundPayment(r),
     reverseOrHoldPayout: (r) => provider.reverseOrHoldPayout(r),
     getPaymentIntent: (h) => provider.getPaymentIntent(h),
+    getIntentDisputeClearance: (r) => provider.getIntentDisputeClearance(r),
     validateRecipient: (ref) => provider.validateRecipient(ref),
     getPayoutStatus: (h) => provider.getPayoutStatus(h),
     verifyAndParseWebhook: (d) => provider.verifyAndParseWebhook(d),

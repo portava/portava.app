@@ -528,3 +528,174 @@ it("a signed charge.refund.updated retains its individual refund ID even when it
   assert.equal(event.body.refund.amount.amountMinor,2701);
   assert.equal(event.confirmsCapture,undefined);
 });
+
+describe("connected-account dispute clearance", () => {
+  const intent = { intentRef: "pi_owned", recipientRef: "acct_owned", chargeModel: "direct" } as const;
+  const payment = { object: "payment_intent", id: intent.intentRef, livemode: false };
+  const row = (id: string, status: string) => ({ object: "dispute", id, status, payment_intent: intent.intentRef, livemode: false });
+  const page = (data: unknown[], has_more = false) => ({ object: "list", data, has_more });
+
+  function listing(pages: unknown[], intentBody: unknown = payment, env = TEST_ENV()) {
+    const calls: Parameters<StripeTransport>[0][] = [];
+    const provider = createStripeConnectProvider({ env, transport: async (req) => {
+      calls.push(req);
+      const body = req.path === "/v1/disputes" ? pages[calls.length - 2] : intentBody;
+      if (body instanceof Error) throw body;
+      return typeof body === "number" ? { status: body, body: { error: { message: "private evidence" } } }
+        : { status: 200, body };
+    } });
+    return { calls, read: (requiredWonDisputeRef?: string) => provider.getIntentDisputeClearance({ intent, requiredWonDisputeRef }) };
+  }
+
+  it("verifies the exact test intent and reads every page on its account before granting clearance", async () => {
+    const { calls, read } = listing([page([row("dp_1", "warning_closed"), row("dp_2", "prevented")], true), page([row("dp_3", "won")])]);
+    assert.equal(okValue(await read("dp_3"), "specific closed dispute"), "clear");
+    assert.ok(calls[0]?.signal instanceof AbortSignal);
+    assert.ok(calls.every((r) => r.signal === calls[0]!.signal), "the intent and every page share one deadline");
+    assert.deepEqual(calls.map(r => [r.method, r.path, r.headers["Stripe-Account"], r.query]), [
+      ["GET", "/v1/payment_intents/pi_owned", "acct_owned", []],
+      ["GET", "/v1/disputes", "acct_owned", [["payment_intent", "pi_owned"], ["limit", "100"]]],
+      ["GET", "/v1/disputes", "acct_owned", [["payment_intent", "pi_owned"], ["limit", "100"], ["starting_after", "dp_2"]]],
+    ]);
+  });
+
+  it("distinguishes empty history, named closed inquiries, and chargebacks or inquiries that still hold the intent", async () => {
+    assert.equal(okValue(await listing([page([])]).read(), "no disputes"), "clear");
+    assert.equal(okValue(await listing([page([])]).read("dp_absent"), "missing win"), "held");
+    assert.equal(okValue(await listing([page([row("dp_a", "won")])]).read("dp_absent"), "different win"), "held");
+    assert.equal(okValue(await listing([page([row("dp_a", "warning_closed")])]).read("dp_a"), "closed inquiry"), "clear");
+    assert.equal(okValue(await listing([page([row("dp_a", "prevented")])]).read("dp_a"), "no matching win"), "held");
+    for (const status of ["needs_response", "under_review", "appeal_needs_response", "appeal_under_review", "lost",
+      "warning_needs_response", "warning_under_review"]) {
+      const { read } = listing([page([row("dp_win", "warning_closed")], true), page([row("dp_other", status)])]);
+      assert.equal(okValue(await read("dp_win"), status), "held");
+    }
+  });
+
+  it("cannot clear an unsupported charge, missing or mismatched intent, malformed history or incomplete pagination", async () => {
+    for (const intentBody of [404, { ...payment, id: "pi_other" }, { ...payment, object: "charge" },
+      { ...payment, livemode: true }, { ...payment, livemode: undefined }]) {
+      const { read, calls } = listing([page([])], intentBody);
+      assert.notEqual((await read()).status, "ok");
+      assert.equal(calls.length, 1);
+    }
+    for (const pages of [
+      [page([{ ...row("dp_1", "won"), livemode: true }])],
+      [page([{ ...row("dp_1", "won"), livemode: undefined }])],
+      [page([{ ...row("dp_1", "won"), payment_intent: "pi_other" }])],
+      [page([{ ...row("dp_1", "won"), object: "charge" }])],
+      [page([row("", "won")])], [page([row("dp_1", "unrecognized")])], [page([], true)],
+      [{ object: "list", data: [] }], [{ object: "list", has_more: false, data: {} }], [{ object: "charge", data: [], has_more: false }],
+      [page([row("dp_repeat", "won")], true), page([row("dp_repeat", "won")])],
+      [page([row("dp_1", "won")], true), page([])],
+      [page(Array.from({ length: 101 }, (_, i) => row(`dp_${i}`, "won")))],
+      Array.from({ length: 10 }, (_, i) => page([row(`dp_${i}`, "won")], true)),
+      [page([row("dp_1", "won")], true), 429], [503], [new Error("private evidence")],
+    ]) {
+      const result = await listing(pages).read();
+      assert.notEqual(result.status, "ok");
+      assert.doesNotMatch(JSON.stringify(result), /private evidence/);
+    }
+    const refused = listing([page([])], payment, TEST_ENV({ STRIPE_SECRET_KEY: "sk_live_example", PAYMENTS_ALLOW_LIVE: "true" }));
+    assert.notEqual((await refused.read()).status, "ok");
+    assert.equal(refused.calls.length, 0);
+    const provider = createStripeConnectProvider({ env: TEST_ENV(), transport: async () => { assert.fail("no request may be sent"); } });
+    assert.equal((await provider.getIntentDisputeClearance({ intent: { ...intent, chargeModel: "platform" } })).status, "failed");
+    assert.equal((await provider.getIntentDisputeClearance({ intent, requiredWonDisputeRef: "" })).status, "failed");
+  });
+
+  it("delivers a signed connected test loss as a nonmonetary hold when its money cannot be verified", async () => {
+    const { provider, sim } = world();
+    const event = (details: object) => ({ id: "evt_test", type: "charge.dispute.closed", created: T0 / 1000,
+      livemode: false, account: intent.recipientRef, data: { object: { ...row("dp_loss", "lost"), ...details } } });
+    for (const details of [{}, { amount: -1, currency: "usd" }, { amount: 0, currency: "usd" }, { amount: 12.5, currency: "usd" },
+      { amount: 500, currency: "not a currency" }, { amount: 500 }]) {
+      const signed = sim.control.sign(JSON.stringify(event(details)), "connect");
+      const answer = okValue(await provider.verifyAndParseWebhook(signed), "identified loss");
+      assert.equal(answer.body.kind, "dispute");
+      if (answer.body.kind === "dispute") {
+        assert.equal(answer.body.dispute.amount, null);
+        assert.deepEqual([answer.body.dispute.state, answer.body.dispute.intentRef, answer.body.dispute.recipientRef], ["lost", intent.intentRef, intent.recipientRef]);
+      }
+    }
+    for (const bad of [{ ...event({}), account: undefined }, event({ livemode: true }), { ...event({}), livemode: undefined }]) {
+      const answer = await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify(bad), "connect"));
+      assert.notEqual(answer.status, "ok");
+    }
+    const wrongEndpoint = await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify(event({})), "platform"));
+    assert.notEqual(wrongEndpoint.status, "ok");
+  });
+});
+
+describe("Stripe payout acknowledgments", () => {
+  const request = { kind: "payout", recipientRef: "acct_owned", idempotencyKey: "monthly-test", amount: { amountMinor: 100, currency: "USD" },
+    reference: { kind: "rab_monthly_payout", id: "reserved" } } as const;
+  const payout = { object: "payout", id: "po_owned", amount: 100, currency: "usd", status: "pending", automatic: false,
+    metadata: { portava_ref_kind: request.reference.kind, portava_ref_id: request.reference.id }, livemode: false };
+  function adapter(body: unknown) {
+    const calls: Parameters<StripeTransport>[0][] = [];
+    const provider = createStripeConnectProvider({ env: TEST_ENV(), transport: async (r) => {
+      calls.push(r);
+      return { status: 200, body };
+    } });
+    return { provider, calls };
+  }
+
+  it("binds a returned manual payout to the requested amount, currency and reference before accepting its ID", async () => {
+    const { provider, calls } = adapter(payout);
+    const acknowledged = okValue(await provider.requestPayout(request), "exact payout");
+    assert.equal(acknowledged.payoutRef, payout.id);
+    assert.equal(acknowledged.recipientRef, request.recipientRef);
+    assert.equal(calls[0]?.headers["Stripe-Account"], request.recipientRef);
+    assert.equal(calls[0]?.headers["Idempotency-Key"], request.idempotencyKey);
+    for (const change of [{ amount: 101 }, { currency: "eur" }, { metadata: {} },
+      { metadata: { ...payout.metadata, portava_ref_id: "another" } },
+      { metadata: { ...payout.metadata, portava_ref_kind: "other" } }, { livemode: true },
+      { livemode: undefined }, { object: "charge" }, { automatic: true }, { automatic: undefined }]) {
+      const result = await adapter({ ...payout, ...change }).provider.requestPayout(request);
+      assert.equal(result.status, "failed");
+      if (result.status === "failed") assert.equal(result.retriable, true, "a suspicious acknowledgement cannot release a reservation");
+    }
+  });
+
+  it("recovers a lost POST response using its original key and rejects the same payout under another account", async () => {
+    const env = TEST_ENV();
+    const sim = createStripeSimulator({ env, nowMs: () => T0 });
+    let interrupt = true;
+    const provider = createStripeConnectProvider({ env, nowMs: () => T0, transport: async (req) => {
+      const response = await sim.transport(req);
+      if (interrupt && req.method === "POST" && req.path === "/v1/payouts") {
+        interrupt = false;
+        throw new Error("connection lost after the test provider accepted the payout");
+      }
+      return response;
+    } });
+    const owner = await onboard(provider, sim, "replay-owner");
+    const other = await onboard(provider, sim, "replay-other");
+    sim.control.verifyAccount(owner);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "replay-charge", recipientRef: owner })), "charge");
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "replay-confirm", intent: intentHandle(pi), paymentMethodRef: "pm_test", returnUrl: null }), "capture");
+    sim.control.deliveries();
+    const owned = { ...request, recipientRef: owner };
+    assert.equal((await provider.requestPayout(owned)).status, "unavailable");
+    const acknowledged = okValue(await provider.requestPayout(owned), "same-key recovery");
+    const events = sim.control.deliveries();
+    assert.equal(events.length, 1);
+    assert.equal(JSON.parse(events[0]!.rawBody).data.object.id, acknowledged.payoutRef);
+    const handle = payoutHandle(acknowledged);
+    assert.equal(okValue(await provider.getPayoutStatus(handle), "verified reference").payoutRef, handle.payoutRef);
+    const mismatch = await provider.getPayoutStatus({ ...handle, recipientRef: other });
+    assert.equal(mismatch.status, "failed");
+    if (mismatch.status === "failed") assert.equal(mismatch.reason, "not_found");
+  });
+
+  it("checks the account-scoped payout identifier and test mode on recovery reads", async () => {
+    const handle = { kind: "payout", recipientRef: request.recipientRef, payoutRef: payout.id } as const;
+    const { provider, calls } = adapter(payout);
+    assert.equal(okValue(await provider.getPayoutStatus(handle), "known payout").payoutRef, payout.id);
+    assert.deepEqual([calls[0]?.method, calls[0]?.headers["Stripe-Account"], calls[0]?.path], ["GET", request.recipientRef, "/v1/payouts/po_owned"]);
+    for (const change of [{ id: "po_other" }, { livemode: true }, { livemode: undefined }, { object: "refund" }]) {
+      assert.equal((await adapter({ ...payout, ...change }).provider.getPayoutStatus(handle)).status, "failed");
+    }
+  });
+});

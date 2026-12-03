@@ -675,7 +675,7 @@ describe("PR7 — market and tax policy is enforced by the registry, on every op
       const e = env({ ...READY, PAYMENTS_ENABLED_MARKETS: markets });
       const answers = new Map(await callEveryOperation(getPaymentProvider(e, [s.registration]), { createPaymentIntent: await attestedCharge(e) }));
       const blocked = ["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "createRecipient", "createRecipientOnboardingLink", "requestPayout"] as const;
-      const open = ["cancelPaymentIntent", "refundPayment", "reverseOrHoldPayout", "getPaymentIntent", "validateRecipient", "getPayoutStatus", "verifyAndParseWebhook"] as const;
+      const open = ["cancelPaymentIntent", "refundPayment", "reverseOrHoldPayout", "getPaymentIntent", "getIntentDisputeClearance", "validateRecipient", "getPayoutStatus", "verifyAndParseWebhook"] as const;
       assert.equal(blocked.length + open.length, PAYMENT_PROVIDER_OPERATIONS.length);
       for (const op of blocked) {
         assert.deepEqual(tag(answers.get(op)!), ["unavailable", "market_not_enabled"], `${String(markets)}: ${op}`);

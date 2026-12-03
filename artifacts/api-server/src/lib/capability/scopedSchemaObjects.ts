@@ -21,6 +21,7 @@ export const scopedSchemaObjects = {
   creatorBookingRates: ["manage_creator_booking_rate()", "published_creator_booking_rates()", "rent_buddy_bookings.booking_rate_terms"],
   bookingCommission: ["rent_buddy_bookings.hold_booking_commission","record_verified_booking_commission()"],
   bookingAllocation: ["rent_buddy_bookings.ledger_allocation_version"],
+  payoutDispatch: ["claim_rent_buddy_payout_dispatch()"],
   paymentRecipient: ["rent_buddy_payment_recipients.transfers_active", "rent_buddy_payment_recipients.card_payments_active"],
 } as const;
 export type ScopedSchema = keyof typeof scopedSchemaObjects;

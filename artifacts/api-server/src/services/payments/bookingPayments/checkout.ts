@@ -54,7 +54,7 @@ const UNAVAILABLE = () => refusal(503, "payments_unavailable", "Payments are not
 const READ_FAILED = () => refusal(503, "degraded_unavailable", "We couldn't load this booking's payment details. Please try again. No charge was made.");
 
 /** The intent's provider state, as the slice's own lifecycle. */
-export function stateFromIntent(s: PaymentIntentSnapshot): BookingPaymentState {
+export function stateFromIntent(s: Pick<PaymentIntentSnapshot, "state" | "amountRefundedMinor" | "amountCapturedMinor">): BookingPaymentState {
   switch (s.state) {
     case "requires_payment_method":
     case "requires_confirmation":

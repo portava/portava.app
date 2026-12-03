@@ -342,6 +342,33 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     }
   };
 
+  // A capped response cannot establish the membership or refund total of a payout.
+  const allById = async <T>(
+    page: (start: number, end: number) => PromiseLike<{ data: unknown; count: number | null; error: unknown }>,
+    map: (row: Record<string, unknown>) => T,
+  ): Promise<Read<readonly T[]>> => {
+    const rows: T[] = [];
+    const seen = new Set<string>();
+    let total: number | undefined;
+    try {
+      for (;;) {
+        const { data, count, error } = await page(rows.length, rows.length + 199);
+        if (error || !Array.isArray(data) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 ||
+            (total !== undefined && count !== total)) return readFail("payout evidence could not be read completely");
+        total = count;
+        for (const row of data) {
+          if (!row || typeof row.id !== "string" || seen.has(row.id)) return readFail("payout evidence changed during read");
+          seen.add(row.id);
+          rows.push(map(row));
+        }
+        if (rows.length === count) return readOk(rows);
+        if (data.length === 0 || rows.length > count) return readFail("payout evidence changed during read");
+      }
+    } catch {
+      return readFail("payout evidence read failed");
+    }
+  };
+
   return {
     async holdsBookingCommission(id) {
       const { data, error } = await scopedSchemaQuery<{hold_booking_commission: boolean}>("bookingCommission", () =>
@@ -465,6 +492,8 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       q = held.intentState === null ? q.is("intent_state", null) : q.eq("intent_state", held.intentState);
       return touched(q.select("id"), true); // zero rows = another write landed first (F1)
     },
+    listReservedPayoutPayments: (payoutId) => allById((start, end) => sc.from("rent_buddy_booking_payments")
+      .select(PAYMENT_COLUMNS, { count: "exact" }).eq("payout_id", payoutId).order("id").range(start, end), toPayment),
     listUnpaidSucceededPayments: (partyId) => {
       let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
@@ -474,8 +503,18 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
     updateRefund: (id, patch) => touched(sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id).select("id")),
-    listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
+    listRefundsForPayment: (paymentId) => allById((start, end) => sc.from("rent_buddy_payment_refunds")
+      .select(REFUND_COLUMNS, { count: "exact" }).eq("booking_payment_id", paymentId).order("id").range(start, end), toRefund),
 
+    async claimPayoutDispatch(id, expectedUpdatedAt) {
+      const { data, error } = await scopedSchemaQuery<string>("payoutDispatch", () =>
+        sc.rpc("claim_rent_buddy_payout_dispatch", { p_payout: id, p_expected_updated_at: expectedUpdatedAt }));
+      if (error?.unavailableSchema === "payoutDispatch") return readFail("payout dispatch requires migration 4061");
+      if (error || (data !== "first" && data !== "retry" && data !== "changed_concurrently" && data !== "dispatch_window_expired")) {
+        return readFail("payout dispatch could not be authorized");
+      }
+      return readOk(data);
+    },
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),
     findPayoutByRef: (_provider, ref) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("payout_ref", ref).maybeSingle(), toPayout),

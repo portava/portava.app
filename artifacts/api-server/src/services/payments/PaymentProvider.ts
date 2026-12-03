@@ -648,6 +648,13 @@ export interface IntentHandle {
   readonly recipientRef: string | null;
 }
 
+export interface IntentDisputeClearanceRequest {
+  readonly intent: IntentHandle;
+  /** When recovering a signed win, require the same dispute to be closed in the provider's current history. */
+  readonly requiredWonDisputeRef?: string;
+}
+export type IntentDisputeClearance = "clear" | "held";
+
 export function intentHandle(s: Pick<PaymentIntentSnapshot, "intentRef" | "chargeModel" | "recipientRef">): IntentHandle {
   return { intentRef: s.intentRef, chargeModel: s.chargeModel, recipientRef: s.recipientRef };
 }
@@ -915,7 +922,8 @@ export interface DisputeSnapshot {
   readonly intentRef: string;
   readonly recipientRef: string | null;
   readonly state: DisputeState;
-  readonly amount: Money;
+  /** A signed loss with unverifiable money still puts the payment on hold. */
+  readonly amount: Money | null;
   /** The provider's reason CODE. */
   readonly reasonCode: string;
   readonly livemode: boolean;
@@ -998,6 +1006,8 @@ export interface PaymentProvider {
   cancelPaymentIntent(req: CancelPaymentIntentRequest): Promise<PaymentResult<PaymentIntentSnapshot>>;
   /** Read an intent's current state — the fallback when a webhook lags or its order is in doubt. */
   getPaymentIntent(intent: IntentHandle): Promise<PaymentResult<PaymentIntentSnapshot>>;
+  /** Read-only release gate for a direct charge. Only an affirmative clear may release funds. */
+  getIntentDisputeClearance(request: IntentDisputeClearanceRequest): Promise<PaymentResult<IntentDisputeClearance>>;
 
   /** Full (`amountMinor: "full"`) or partial refund of a captured intent. */
   refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>>;
@@ -1026,13 +1036,14 @@ export interface PaymentProvider {
   verifyAndParseWebhook(delivery: WebhookDelivery): Promise<PaymentResult<PaymentWebhookEvent>>;
 }
 
-/** The thirteen operations that may reach a provider. `capabilities` and `marketSupport` never do. */
+/** The operations that may reach a provider. `capabilities` and `marketSupport` never do. */
 export const PAYMENT_PROVIDER_OPERATIONS = [
   "createPaymentIntent",
   "confirmPaymentIntent",
   "capturePaymentIntent",
   "cancelPaymentIntent",
   "getPaymentIntent",
+  "getIntentDisputeClearance",
   "refundPayment",
   "createRecipient",
   "createRecipientOnboardingLink",
@@ -1067,6 +1078,14 @@ const REFUND_REASONS: readonly RefundReason[] = ["provider_cancelled", "service_
 const REFUND_STATES: readonly RefundState[] = ["pending", "succeeded", "failed", "canceled"];
 const ONBOARDING_STATES: readonly RecipientOnboardingState[] = ["not_started", "in_progress", "pending_verification", "verified", "restricted", "rejected"];
 const DISPUTE_STATES: readonly DisputeState[] = ["needs_response", "under_review", "won", "lost"];
+
+export function validateIntentDisputeClearance(provider: string, req: IntentDisputeClearanceRequest): PaymentRefusal | null {
+  if (!isObject(req) || !isIntentHandle(req.intent) || req.intent.chargeModel !== "direct" || !nonEmpty(req.intent.recipientRef) ||
+      (req.requiredWonDisputeRef !== undefined && !nonEmpty(req.requiredWonDisputeRef))) {
+    return paymentFailed(provider, "invalid_request", "dispute clearance requires a direct payment intent and its recipient");
+  }
+  return null;
+}
 
 function isIntentHandle(v: unknown): v is IntentHandle {
   return isObject(v) && nonEmpty(v["intentRef"]) && CHARGE_MODELS.includes(v["chargeModel"] as ChargeModel) && (v["recipientRef"] === null || nonEmpty(v["recipientRef"]));
@@ -1474,7 +1493,8 @@ export function isPayoutSnapshot(v: unknown): v is PayoutSnapshot {
 
 export function isDisputeSnapshot(v: unknown): v is DisputeSnapshot {
   return (
-    isObject(v) && nonEmpty(v["disputeRef"]) && nonEmpty(v["intentRef"]) && DISPUTE_STATES.includes(v["state"] as DisputeState) && isMoney(v["amount"]) &&
+    isObject(v) && nonEmpty(v["disputeRef"]) && nonEmpty(v["intentRef"]) && DISPUTE_STATES.includes(v["state"] as DisputeState) &&
+    (isMoney(v["amount"]) || (v["state"] === "lost" && v["amount"] === null)) &&
     typeof v["livemode"] === "boolean" && isIsoInstant(v["updatedAt"])
   );
 }
@@ -1535,6 +1555,7 @@ const VALUE_SHAPE: Record<PaymentProviderOperation, (v: unknown) => boolean> = {
   capturePaymentIntent: isPaymentIntentSnapshot,
   cancelPaymentIntent: isPaymentIntentSnapshot,
   getPaymentIntent: isPaymentIntentSnapshot,
+  getIntentDisputeClearance: (value) => value === "clear" || value === "held",
   refundPayment: isRefundSnapshot,
   createRecipient: isRecipientSnapshot,
   createRecipientOnboardingLink: isOnboardingLink,
@@ -1591,6 +1612,7 @@ export function refusingPaymentProvider(id: string, reason: UnavailableReason, d
     capturePaymentIntent: () => refuse<PaymentIntentSnapshot>(),
     cancelPaymentIntent: () => refuse<PaymentIntentSnapshot>(),
     getPaymentIntent: () => refuse<PaymentIntentSnapshot>(),
+    getIntentDisputeClearance: () => refuse<IntentDisputeClearance>(),
     refundPayment: () => refuse<RefundSnapshot>(),
     createRecipient: () => refuse<RecipientSnapshot>(),
     createRecipientOnboardingLink: () => refuse<RecipientOnboardingLink>(),
@@ -1751,6 +1773,7 @@ export function guardPaymentProvider(inner: PaymentProvider, precheck: () => Pay
     capturePaymentIntent: capture,
     cancelPaymentIntent: run<CancelPaymentIntentRequest, PaymentIntentSnapshot>("cancelPaymentIntent", (r) => validateCancelPaymentIntent(id, r)),
     getPaymentIntent: run<IntentHandle, PaymentIntentSnapshot>("getPaymentIntent", (h) => (isIntentHandle(h) ? null : paymentFailed(id, "invalid_request", "intent must name the intent, its charge model and its recipient"))),
+    getIntentDisputeClearance: run<IntentDisputeClearanceRequest, IntentDisputeClearance>("getIntentDisputeClearance", (r) => validateIntentDisputeClearance(id, r)),
     refundPayment: refund,
     createRecipient: run<CreateRecipientRequest, RecipientSnapshot>("createRecipient", (r) => validateCreateRecipient(id, r)),
     createRecipientOnboardingLink: run<RecipientOnboardingLinkRequest, RecipientOnboardingLink>("createRecipientOnboardingLink", (r) => validateRecipientOnboardingLink(id, r)),

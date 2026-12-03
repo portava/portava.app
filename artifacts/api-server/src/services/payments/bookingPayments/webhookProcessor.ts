@@ -125,7 +125,8 @@ async function applyIntent(deps: PaymentSliceDeps, snap: PaymentIntentSnapshot, 
 
 /** The booking's payment_status from the payment row as it stands; CAS_MISS when the row moved underneath. */
 async function projectBooking(deps: PaymentSliceDeps, payment: BookingPaymentRecord): Promise<string | null | typeof CAS_MISS> {
-  const bs = bookingStatusFor(payment.state);
+  const fullyRefunded = payment.amountCapturedMinor > 0 && payment.amountRefundedMinor >= payment.amountCapturedMinor;
+  const bs = payment.state === "disputed" && fullyRefunded ? "refunded" : bookingStatusFor(payment.state);
   if (!bs) return null;
   const b = await deps.store.setBookingPaymentStatus(payment.bookingId, bs);
   if (!b.ok) return "booking payment_status write failed";
@@ -211,7 +212,7 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
     updatedAt,
   });
   if (!w.ok) return w.conflict ? CAS_MISS : "payment write failed";
-  const projected = await projectBooking(deps, { ...payment, state, updatedAt });
+  const projected = await projectBooking(deps, { ...payment, state, amountCapturedMinor: next.capturedMinor, amountRefundedMinor: next.refundedMinor, updatedAt });
   if (projected === CAS_MISS) return CAS_MISS; // the stale-path re-run re-projects from the newer row; this delivery's money is already booked and idempotent
   if (projected !== null) return projected;
   return "applied";
@@ -297,21 +298,65 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   return "applied";
 }
 
-async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, event: PaymentWebhookEvent): Promise<WebhookEventOutcome | string> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
-  const payment: BookingPaymentRecord | null = found.value;
+  const payment = found.value;
   if (!payment) return "ignored";
+  if (event.provider !== payment.provider || event.endpoint !== "connect" || event.accountRef !== payment.recipientRef ||
+      snap.recipientRef !== payment.recipientRef || event.livemode || snap.livemode) return "dispute payment binding differs";
+
+  const money = snap.amount;
+  const verifiedLossAmount = money && money.currency === payment.amount.currency && Number.isSafeInteger(money.amountMinor)
+    && money.amountMinor > 0 && money.amountMinor <= payment.amountCapturedMinor && money.amountMinor <= payment.amount.amountMinor
+    ? money.amountMinor : null;
+  const unverifiedLoss = snap.state === "lost" && verifiedLossAmount === null;
+  const holdReason = "dispute_amount_unverified";
+  let state: BookingPaymentRecord["state"] = payment.state === "reversed" ? "reversed" : "disputed";
+  let retry: string | null = null;
   if (snap.state === "lost") {
-    const f = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, snap.amount.amountMinor, occurredAt)]);
-    if (f) return f;
+    if (verifiedLossAmount === null) {
+      retry = "dispute amount cannot be booked against the captured payment";
+    } else {
+      const failure = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, verifiedLossAmount, event.occurredAt)]);
+      if (failure) return failure;
+      state = "reversed";
+    }
+  } else if (state !== "reversed" && payment.failureReason !== holdReason) {
+    if (snap.state === "won" && payment.amountCapturedMinor <= 0) {
+      retry = "dispute payment capture unavailable";
+    } else if (snap.state === "won" || payment.state !== "disputed") {
+      // A win for one dispute cannot clear a different unresolved dispute. A late
+      // opening may preserve an already-payable state only if its own win is confirmed.
+      const clearance = await deps.provider.getIntentDisputeClearance({
+        intent: { intentRef: snap.intentRef, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef },
+        requiredWonDisputeRef: snap.disputeRef,
+      }).catch(() => null);
+      if (clearance?.status !== "ok") {
+        retry = "current dispute history unavailable";
+      } else if (clearance.value === "clear") {
+        state = snap.state === "won" ? stateFromIntent({
+          state: "succeeded", amountCapturedMinor: payment.amountCapturedMinor, amountRefundedMinor: payment.amountRefundedMinor,
+        }) : payment.state;
+      } else if (snap.state === "won") {
+        retry = "current dispute history does not confirm clearance";
+      }
+    }
   }
-  const state =
-    snap.state === "lost" ? "reversed"
-    : snap.state === "won" ? (payment.amountRefundedMinor > 0 ? "partially_refunded" : "succeeded")
-    : "disputed";
-  const w = await deps.store.updatePayment(payment.id, { state, updatedAt: deps.now().toISOString() });
-  return w.ok ? "applied" : "payment write failed";
+
+  // Save the hold before asking for a retry. Another dispute's win cannot
+  // release an unverified loss, including one recorded before the opening.
+  const failureReason = unverifiedLoss ? holdReason : payment.failureReason;
+  let updatedAt = payment.updatedAt;
+  if (state !== payment.state || failureReason !== payment.failureReason) {
+    const now = deps.now().getTime();
+    updatedAt = new Date(Math.max(now, Date.parse(payment.updatedAt) + 1)).toISOString();
+    const saved = await deps.store.updatePaymentIfUnchanged(payment.id, payment, { state, failureReason, updatedAt });
+    if (!saved.ok) return saved.conflict ? "dispute payment changed concurrently" : "dispute payment write failed";
+  }
+  const projection = await projectBooking(deps, { ...payment, state, updatedAt });
+  if (projection === CAS_MISS) return "dispute payment changed during booking projection";
+  return projection ?? retry ?? "applied";
 }
 
 /** Only signature-verified provider events can establish a booked commission.
@@ -334,7 +379,7 @@ async function prepareVerifiedCommission(deps: PaymentSliceDeps, event: PaymentW
   if (!held.ok) return "commission terms unreadable";
   if (!held.value) return null;
   if (event.livemode || fact.livemode || event.endpoint !== "connect" || event.accountRef !== payment.recipientRef
-      || fact.recipientRef !== payment.recipientRef || payment.provider !== event.provider || (!dispute && fact.amount.currency !== payment.amount.currency)) {
+      || fact.recipientRef !== payment.recipientRef || payment.provider !== event.provider || (!dispute && fact.amount?.currency !== payment.amount.currency)) {
     return "commission provider facts differ";
   }
   if (refund) {
@@ -348,7 +393,7 @@ async function prepareVerifiedCommission(deps: PaymentSliceDeps, event: PaymentW
   return {
     provider: event.provider, event: event.providerEventId, kind: dispute ? "dispute" : intent ? "capture" : "refund",
     payment: payment.id, intent: fact.intentRef, reference: dispute?.disputeRef ?? refund?.refundRef ?? fact.intentRef, recipient: payment.recipientRef,
-    currency: payment.amount.currency, amount: dispute ? 0 : intent?.amountCapturedMinor ?? fact.amount.amountMinor, fee: intent?.platformFeeCollectedMinor ?? null,
+    currency: payment.amount.currency, amount: intent?.amountCapturedMinor ?? refund?.amount.amountMinor ?? 0, fee: intent?.platformFeeCollectedMinor ?? null,
   };
 }
 
@@ -386,7 +431,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
       case "recipient":
       case "recipient_disconnected": result = await applyRecipient(deps, event.body); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
-      case "dispute": result = await applyDispute(deps, event.body.dispute, event.occurredAt); break;
+      case "dispute": result = await applyDispute(deps, event.body.dispute, event); break;
       default: result = "ignored";
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);

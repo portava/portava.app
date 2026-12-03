@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import {
   BOOKING_COLUMNS, PAYMENT_COLUMNS, PAYOUT_COLUMNS, RECIPIENT_COLUMNS, REFUND_COLUMNS,
   T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS,
-  earliestStartInstant, paymentRow, payoutRow, refundRow,
+  earliestStartInstant, paymentRow, payoutRow, refundRow, supabaseBookingPaymentStore,
 } from "../services/payments/bookingPayments/supabaseStore.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -227,6 +227,41 @@ describe("booking-rate admission evidence across rollout", () => {
       const refused = await load([response]);
       assert.equal(refused.result.ok, false);
       assert.equal(refused.queries.length, 1);
+    }
+  });
+});
+
+it("withholds dispatch on a pre-4061 PostgREST schema even if the error carries stale data", async () => {
+  const store = supabaseBookingPaymentStore({ rpc(name: string) {
+    assert.equal(name, "claim_rent_buddy_payout_dispatch");
+    return Promise.resolve({ data: "first", error: { code: "PGRST202", message: "Could not find the function public.claim_rent_buddy_payout_dispatch in the schema cache" } });
+  } });
+  const claim = await store.claimPayoutDispatch("fixture-payout", "2026-12-01T00:00:00Z", new Date());
+  assert.equal(claim.ok, false);
+  if (!claim.ok) assert.equal(claim.detail, "payout dispatch requires migration 4061");
+});
+
+describe("complete reads of reserved payments and refunds", () => {
+  it("follows the actual PostgREST cap and refuses an incomplete or changing count", async () => {
+    for (const kind of ["complete", "missing_count", "changed_count", "stalled", "overlap"] as const) {
+      const offsets: number[] = [];
+      const pg = {
+        from() { return this; }, select(_cols: string, options: {count: string}) { assert.equal(options.count, "exact"); return this; },
+        eq() { return this; }, order(col: string) { assert.equal(col, "id"); return this; },
+        async range(start: number) {
+          offsets.push(start);
+          const data = start === 0 ? [{id: "a"}, {id: "b"}] : kind === "stalled" ? [] : [{id: kind === "overlap" ? "b" : "c"}];
+          return {data, count: kind === "missing_count" ? null : kind === "changed_count" && start > 0 ? 4 : 3, error: null};
+        },
+      };
+      const store = supabaseBookingPaymentStore(pg);
+      for (const read of [store.listReservedPayoutPayments, store.listRefundsForPayment]) {
+        offsets.length = 0;
+        const result = await read("fixture");
+        assert.equal(result.ok, kind === "complete");
+        if (result.ok) assert.deepEqual(result.value.map(row => row.id), ["a", "b", "c"]);
+        assert.deepEqual(offsets, kind === "missing_count" ? [0] : [0, 2]);
+      }
     }
   });
 });

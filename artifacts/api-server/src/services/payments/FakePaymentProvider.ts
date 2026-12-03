@@ -91,6 +91,9 @@ import {
   type DisputeSnapshot,
   type DisputeState,
   type IntentHandle,
+  type IntentDisputeClearance,
+  type IntentDisputeClearanceRequest,
+  validateIntentDisputeClearance,
   type MarketQuery,
   type MarketSupport,
   type Money,
@@ -838,6 +841,20 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       if (refused) return refused;
       const r = findIntent(handle);
       return isRefusal(r) ? r : paymentOk(id, intentSnapshot(r));
+    },
+
+    async getIntentDisputeClearance(req: IntentDisputeClearanceRequest): Promise<PaymentResult<IntentDisputeClearance>> {
+      const refused = gate("getIntentDisputeClearance") ?? validateIntentDisputeClearance(id, req);
+      if (refused) return refused;
+      const intent = findIntent(req.intent);
+      if (isRefusal(intent)) return intent;
+      let sawRequiredWin = req.requiredWonDisputeRef === undefined;
+      for (const dispute of disputes.values()) {
+        if (dispute.intentRef !== intent.intentRef || dispute.recipientRef !== intent.recipientRef) continue;
+        if (dispute.state !== "won") return paymentOk(id, "held");
+        if (dispute.disputeRef === req.requiredWonDisputeRef) sawRequiredWin = true;
+      }
+      return paymentOk(id, sawRequiredWin ? "clear" : "held");
     },
 
     async refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>> {

@@ -77,6 +77,10 @@ import {
   type DisputeSnapshot,
   type DisputeState,
   type IntentHandle,
+  type IntentDisputeClearanceRequest,
+  type IntentDisputeClearance,
+  isCurrencyCode,
+  validateIntentDisputeClearance,
   type MarketQuery,
   type MarketSupport,
   type PaymentIntentSnapshot,
@@ -184,6 +188,7 @@ export interface StripeRequest {
   /** Form-encoded body pairs (POST), in order. */
   readonly form: ReadonlyArray<readonly [string, string]>;
   readonly json?: Record<string, unknown>;
+  readonly signal?: AbortSignal;
   /** `Authorization`, `Idempotency-Key`, `Stripe-Account`, `Content-Type`. */
   readonly headers: Readonly<Record<string, string>>;
 }
@@ -202,7 +207,7 @@ export const fetchStripeTransport: StripeTransport = async (req) => {
     method: req.method,
     headers: req.headers,
     body: req.json ? JSON.stringify(req.json) : req.method === "POST" ? new URLSearchParams(req.form.map(([k, v]): [string, string] => [k, v])).toString() : undefined,
-    signal: AbortSignal.timeout(20_000),
+    signal: req.signal ?? AbortSignal.timeout(20_000),
   });
   const text = await res.text();
   let body: unknown = null;
@@ -305,7 +310,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const send = async (
     method: "GET" | "POST",
     path: string,
-    params: { json?: Obj; form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
+    params: { signal?: AbortSignal; json?: Obj; form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
   ): Promise<Call> => {
     const key = secretKey();
     if (typeof key !== "string") return { ok: false, refusal: key, status: 0, error: null };
@@ -319,7 +324,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     if (params.account) headers["Stripe-Account"] = params.account;
     let res: StripeResponse;
     try {
-      res = await transport({ method, path, query: params.query ?? [], form: params.form ?? [], json: params.json, headers });
+      res = await transport({ method, path, query: params.query ?? [], form: params.form ?? [], json: params.json, headers, ...(params.signal ? { signal: params.signal } : {}) });
     } catch {
       return { ok: false, refusal: paymentUnavailable(id, "provider_unreachable", "Stripe could not be reached", true), status: 0, error: null };
     }
@@ -532,6 +537,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const DISPUTE_STATE: Record<string, DisputeState> = {
     warning_needs_response: "needs_response", needs_response: "needs_response",
     warning_under_review: "under_review", under_review: "under_review",
+    appeal_needs_response: "needs_response", appeal_under_review: "under_review",
     won: "won", warning_closed: "won", lost: "lost",
   };
 
@@ -540,11 +546,15 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     const intentRef = str(d["payment_intent"]);
     const amount = int(d["amount"]);
     const currency = str(d["currency"]);
-    const state = DISPUTE_STATE[String(d["status"])];
-    if (!disputeRef || !intentRef || amount === null || !currency || !state) return null;
+    const status = str(d["status"]);
+    const state = status && Object.hasOwn(DISPUTE_STATE, status) ? DISPUTE_STATE[status] : null;
+    if (!disputeRef || !intentRef || !state) return null;
+    const money = amount !== null && amount > 0 && currency && isCurrencyCode(currency.toUpperCase())
+      ? { amountMinor: amount, currency: currency.toUpperCase() } : null;
+    if (!money && state !== "lost") return null;
     return {
       disputeRef, intentRef, recipientRef, state,
-      amount: { amountMinor: amount, currency: currency.toUpperCase() },
+      amount: money,
       reasonCode: safeCode(d["reason"]) ?? "unknown",
       livemode: d["livemode"] === true,
       updatedAt,
@@ -663,6 +673,55 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     },
 
     getPaymentIntent: (h: IntentHandle) => readIntentFull(h),
+
+    async getIntentDisputeClearance(req: IntentDisputeClearanceRequest): Promise<PaymentResult<IntentDisputeClearance>> {
+      const invalid = validateIntentDisputeClearance(id, req);
+      if (invalid) return invalid;
+      const { intentRef, recipientRef } = req.intent;
+      // An empty list cannot distinguish the wrong account or intent from a
+      // payment with no disputes. Verify the object under the same account.
+      const signal = AbortSignal.timeout(20_000);
+      const intent = await send("GET", `/v1/payment_intents/${encodeURIComponent(intentRef)}`, { account: recipientRef, signal });
+      if (!intent.ok) return intent.refusal;
+      if (intent.body.object !== "payment_intent" || intent.body.id !== intentRef || intent.body.livemode !== false) {
+        return malformed("connected test payment intent");
+      }
+
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      let sawRequiredWin = req.requiredWonDisputeRef === undefined;
+      // Bound remote work per release attempt. An incomplete read can never produce clearance.
+      for (let page = 0; page < 10; page++) {
+        const query: Array<[string, string]> = [["payment_intent", intentRef], ["limit", "100"]];
+        if (cursor) query.push(["starting_after", cursor]);
+        if (signal.aborted) return paymentUnavailable(id, "provider_unreachable", "the dispute check timed out", true);
+        const result = await send("GET", "/v1/disputes", { account: recipientRef, query, signal });
+        if (!result.ok) return result.refusal;
+        const { object, data, has_more: hasMore } = result.body;
+        if (object !== "list" || !Array.isArray(data) || data.length > 100 || typeof hasMore !== "boolean" ||
+            ((hasMore || cursor !== undefined) && data.length === 0)) return malformed("dispute list");
+        for (const row of data) {
+          if (!isObj(row) || row.object !== "dispute" || row.payment_intent !== intentRef || row.livemode !== false ||
+              typeof row.id !== "string" || !row.id.trim() || seen.has(row.id)) return malformed("dispute list entry");
+          seen.add(row.id);
+          cursor = row.id;
+          switch (row.status) {
+            case "won":
+            case "warning_closed":
+              if (row.id === req.requiredWonDisputeRef) sawRequiredWin = true;
+              break;
+            case "prevented": break;
+            case "lost": case "needs_response": case "under_review":
+            case "warning_needs_response": case "warning_under_review":
+            case "appeal_needs_response": case "appeal_under_review":
+              return paymentOk(id, "held");
+            default: return malformed("dispute status");
+          }
+        }
+        if (!hasMore) return paymentOk(id, sawRequiredWin ? "clear" : "held");
+      }
+      return malformed("complete dispute list");
+    },
 
     async refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>> {
       const before = await readIntentFull(req.intent);
@@ -787,7 +846,10 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         return r.refusal;
       }
       const snap = payoutSnapshot(r.body, req.recipientRef, nowIso());
-      return snap ? paymentOk(id, snap) : malformed("payout");
+      if (!snap || r.body.object !== "payout" || r.body.livemode !== false || r.body.automatic !== false ||
+          snap.amount.currency !== req.amount.currency || snap.amount.amountMinor !== req.amount.amountMinor ||
+          snap.reference?.kind !== req.reference.kind || snap.reference.id !== req.reference.id) return malformed("requested test payout");
+      return paymentOk(id, snap);
     },
 
     async getPayoutStatus(h: PayoutHandle): Promise<PaymentResult<PayoutSnapshot>> {
@@ -795,7 +857,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const r = await send("GET", `/v1/payouts/${encodeURIComponent(h.payoutRef)}`, { account: h.recipientRef });
       if (!r.ok) return r.refusal;
       const snap = payoutSnapshot(r.body, h.recipientRef, nowIso());
-      return snap ? paymentOk(id, snap) : malformed("payout");
+      return snap && r.body.object === "payout" && r.body.livemode === false && snap.payoutRef === h.payoutRef
+        ? paymentOk(id, snap) : malformed("identified test payout");
     },
 
     async reverseOrHoldPayout(req: ReverseOrHoldPayoutRequest): Promise<PaymentResult<PayoutSnapshot>> {
@@ -897,6 +960,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         return done(snap ? { kind: "payout", payout: snap } : { kind: "ignored" });
       }
       if (type.startsWith("charge.dispute.")) {
+        if (delivery.endpoint !== "connect" || !accountRef || event["livemode"] !== false ||
+            object["livemode"] !== false || object["object"] !== "dispute") return malformed("connected test dispute");
         const snap = disputeSnapshot(object, accountRef, occurredAt);
         return done(snap ? { kind: "dispute", dispute: snap } : { kind: "ignored" });
       }

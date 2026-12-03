@@ -286,6 +286,7 @@ export interface BookingPaymentStore {
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
+  listReservedPayoutPayments(payoutId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
 
   insertRefund(rec: RefundRecord): Promise<Write>;
@@ -293,6 +294,7 @@ export interface BookingPaymentStore {
   updateRefund(id: string, patch: Partial<RefundRecord>): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
+  claimPayoutDispatch(id: string, expectedUpdatedAt: string, now: Date): Promise<Read<"first" | "retry" | "changed_concurrently" | "dispatch_window_expired">>;
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;
