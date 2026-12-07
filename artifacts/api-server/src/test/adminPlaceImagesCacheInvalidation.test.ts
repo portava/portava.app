@@ -547,6 +547,8 @@ describe("reject → discovery: rejected image no longer appears after L1 evicti
   const RADIUS       = 10;
   // Cache key format: `${dest.toLowerCase().trim()}:${cat}:${radius}`
   const CACHE_KEY    = `${DEST.toLowerCase()}:${CATEGORY}:${RADIUS}`;
+  // The moderation case supplies its own center so the synthetic city never requires a live geocoder.
+  const DISCOVERY_PATH = `/discovery?destination=${encodeURIComponent(DEST)}&category=${CATEGORY}&radiusKm=${RADIUS}&lat=25.77&lng=-80.19`;
   const REJECTED_URL = "https://cdn.example.com/rejected-visual-e2e.jpg";
 
   /** Minimal valid DiscoveryPlace for the test place. */
@@ -651,7 +653,7 @@ describe("reject → discovery: rejected image no longer appears after L1 evicti
 
     const { status: s1, body: b1 } = await reqE2e(
       "GET",
-      `/discovery?destination=${encodeURIComponent(DEST)}&category=${CATEGORY}&radiusKm=${RADIUS}`,
+      DISCOVERY_PATH,
       undefined,
       /* noAuth */ true,
     );
@@ -694,7 +696,7 @@ describe("reject → discovery: rejected image no longer appears after L1 evicti
     // ── Step 5: call discovery — rejected URL must be absent ─────────────────
     const { status: s2, body: b2 } = await reqE2e(
       "GET",
-      `/discovery?destination=${encodeURIComponent(DEST)}&category=${CATEGORY}&radiusKm=${RADIUS}`,
+      DISCOVERY_PATH,
       undefined,
       /* noAuth */ true,
     );

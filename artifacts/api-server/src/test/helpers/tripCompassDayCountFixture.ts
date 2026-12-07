@@ -93,12 +93,18 @@ export function clientFor(store = fixture(), override?: Override) {
         }
         return 0;
       });
+      const total = rows.length;
       const limit = url.searchParams.get("limit");
       if (limit !== null) rows = rows.slice(0, Number(limit));
       const columns = url.searchParams.get("select")?.split(",");
       const selected = !columns || columns.includes("*") ? rows
         : rows.map((row) => Object.fromEntries(columns.map((column) => [column, row[column]])));
-      return json(new Headers(init?.headers).get("Accept")?.includes("vnd.pgrst.object") ? selected[0] ?? null : selected);
+      const headers = new Headers(init?.headers);
+      const response = json(headers.get("Accept")?.includes("vnd.pgrst.object") ? selected[0] ?? null : selected);
+      if (headers.get("Prefer")?.includes("count=exact")) {
+        response.headers.set("Content-Range", selected.length ? `0-${selected.length - 1}/${total}` : `*/${total}`);
+      }
+      return response;
     } },
   });
   return { client, requests };

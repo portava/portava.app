@@ -146,7 +146,7 @@ const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
   "src/lib/memoryCommandBus.ts": 1,
   "src/lib/moderationReportSnapshots.ts": 2, "src/lib/personalDataExport.ts": 1, // the "Download your data" export reads each table its registry names; personalDataExport.test.ts X9 checks every table and column against the production baseline
   "src/lib/postCounters.ts": 2,
-  "src/lib/rentBuddyLaunchControls.ts": 1,
+  "src/lib/rentBuddyLaunchControls.ts": 1, "src/services/media/PendingUploadSweep.ts": 1, "src/lib/liveClaimRead.ts": 2, // PendingUploadSweep.ts:313 is the or() from availableCompletionAttempt(now): completion_attempt_id is null or updated_at is older than a computed cutoff (4071), with only the timestamp varying. liveClaimRead.ts (PR #827): :364 and :663 page intel_state_snapshots and intel_live_promoted_scopes with column lists the module passes in, SNAPSHOT_COLUMNS / PROMOTED_SCOPE_COLUMNS and their pre-2279 / pre-2430 fallbacks.
   "src/lib/schemaDriftCheck.ts": 2,
   "src/lib/sensingAnonStore.ts": 1,
   "src/lib/sensingDifferencingGate.ts": 1,
@@ -163,7 +163,7 @@ const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
   "src/routes/meetups.ts": 2,
   "src/routes/messaging.ts": 2,
   "src/routes/rankEvents.ts": 2,
-  "src/routes/rentABuddy.ts": 3,
+  "src/routes/rentABuddy.ts": 4, "src/routes/rentABuddySpec.ts": 2, "src/lib/rentBuddyAvailability.ts": 1, "src/lib/discoveryPeopleBuddy.ts": 1, // 3 -> 4 and the three new files (PR #827): each new site is the or() from rentBuddyAvailability.exceptionOverlappingFrom(day), which always names end_date and exception_date on rent_buddy_availability_exceptions and varies only the validated date; rentABuddy.ts:7511 also pages earnings with a caller-fixed column list.
   "src/routes/telegraphChat.ts": 1,
   "src/routes/tripDecisions.ts": 2,
   "src/routes/tripReservations.ts": 1,

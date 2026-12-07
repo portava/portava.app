@@ -1,3 +1,4 @@
+import { memoryTagRpcFixture } from "./helpers/memoryTagRpcFixture.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -81,8 +82,8 @@ function baseState(): FakeState {
       { trip_id: TRIP_ID, user_id: FRIEND_ID,  role: "member" },
     ],
     profiles: [
-      { id: USER_ID,    name: "Alice", handle: "alice",   avatar_url: null },
-      { id: FRIEND_ID, name: "Bob",   handle: "bob",     avatar_url: null },
+      { id: USER_ID,    name: "Alice", handle: "alice",   tag_permission: "anyone", avatar_url: null },
+      { id: FRIEND_ID, name: "Bob",   handle: "bob",     tag_permission: "anyone", avatar_url: null },
     ],
     blocks:        [],
     feature_flags: [{ flag: "memories_enabled", enabled: true }],
@@ -216,6 +217,7 @@ function makeClient(state: FakeState) {
 
   return {
     from,
+    rpc: memoryTagRpcFixture(from),
     auth: {
       getUser: async (token: string) => {
         const map: Record<string, { id: string }> = {
@@ -1078,6 +1080,7 @@ describe("§10 person visibility ladder — GET /api/memories/:id", () => {
 describe("§10 person visibility ladder — GET /api/memories/:id/tags", () => {
   it("applies the same ladder as the single read, not a second copy of the old rule", async () => {
     const state = baseState();
+    state.profiles.push({ id: STRANGER_ID, tag_permission: "anyone" });
     state.memory_tags.push(
       { memory_id: MEM_ID, tagged_user_id: FRIEND_ID, status: "pending", created_at: "2026-01-01T00:00:00Z" },
       { memory_id: MEM_ID, tagged_user_id: STRANGER_ID, status: "approved", created_at: "2026-01-02T00:00:00Z" },

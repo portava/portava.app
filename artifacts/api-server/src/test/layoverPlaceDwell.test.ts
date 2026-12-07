@@ -42,6 +42,10 @@ import {
 import { certifiedLayoverSnapshot, certifiedActionUniverse } from "../services/airport/LayoverSnapshot.js";
 import type { TravelTimeProvider } from "../domain/trips/contracts/TravelTimeProvider.js";
 
+import { routedSafeEnvelope } from "../services/airport/LayoverEnvelope.js";
+import { discoveryLayoverGate } from "../lib/discoveryLayoverMode.js";
+import { markCanonicalValidation } from "../services/layover/layoverCanonicalValidity.js";
+
 const NOW = Date.parse("2026-09-13T02:00:00.000Z");
 const USER = "user-1";
 const SESSION = "session-1";
@@ -254,4 +258,100 @@ describe("W8 — an OSM element has no subject and is never looked up", () => {
     assert.equal(r.state, "read");
     assert.deepEqual(seen, [PLACE]);
   });
+});
+
+it("prices a future layover from the certified airport exit and a current one from the last validated instant", async () => {
+  for (const afterExit of [false, true]) {
+    const tables = world({flag: true});
+    tables.feature_flags.push({flag: "layover_discovery_mode_enabled", enabled: true});
+    tables.layover_sessions[0].arrival_time = new Date(NOW + 90 * 60_000).toISOString();
+    const {db} = tracked(tables);
+    const read = await certifiedLayoverSnapshot(db, USER, {nowMs: NOW});
+    assert.ok(read.ok);
+    if (!read.ok) return;
+    const record = read.snapshot.certifiedRecord;
+    const exit = record.envelope.earliestOutTime.getTime();
+    assert.ok(exit >= NOW + 90 * 60_000);
+    const start = afterExit ? exit + 30 * 60_000 : exit;
+    if (afterExit) markCanonicalValidation(record, start);
+    const forecasts: number[] = [];
+    const provider: TravelTimeProvider = {
+      ...ROUTED,
+      async estimate(query) {
+        const instant = query.departAt.getTime();
+        forecasts.push(instant);
+        const base = await ROUTED.estimate(query);
+        assert.equal(base.kind, "estimate");
+        if (base.kind !== "estimate") return base;
+        const minutes = instant < start ? 10 : 350;
+        return {...base, estimate: {...base.estimate, minutes, p50Minutes: minutes, p75Minutes: minutes, p90Minutes: minutes}};
+      },
+    };
+    const gate = await discoveryLayoverGate(db, USER, [{id: PLACE, ...HERE}], "GET /discovery", {snapshotRead: read, provider});
+    assert.ok(gate.ok && gate.active);
+    assert.deepEqual(forecasts, [start, start + (350 + 45) * 60_000]);
+    assert.equal(gate.admittedIds?.has(PLACE), false);
+
+    forecasts.length = 0;
+    await certifiedActionUniverse(read.snapshot, [{
+      id: PLACE, ...HERE, insideAirport: false, travelTimeMin: 18, activityTimeMin: 45,
+    }], provider);
+    assert.equal(forecasts[0], start);
+    assert.ok(forecasts.every(at => at >= start));
+    const envelope = routedSafeEnvelope({centre: CENTRE, record, outerBound: read.snapshot.envelope, dwellFloorMinutes: 45, points: []});
+    assert.equal(envelope.windowStartsAt, new Date(start).toISOString());
+  }
+});
+
+it("requires a single place card to fit every planned visit, independent of row order", async () => {
+  const airside = {session_id: SESSION, place_id: PLACE, inside_airport: true, travel_min: 0, duration_min: 20};
+  const outside = {...airside, inside_airport: false, travel_min: 12, duration_min: 700};
+  for (const stops of [[airside, outside], [outside, airside]]) {
+    const read = await timings(tracked(world({flag: false, stops})).db);
+    const visit = read.get(PLACE);
+    assert.ok(visit);
+    assert.equal(visit.insideAirport, false);
+    assert.equal(visit.travelTimeMin, 12);
+    assert.equal(visit.activityTimeMin, 700);
+  }
+  const partial = {...outside, travel_min: 0, duration_min: 0};
+  const unknown = (await timings(tracked(world({flag: true, stops: [partial, outside]})).db)).get(PLACE);
+  assert.equal(unknown?.travelTimeMin, null);
+  assert.equal(unknown?.activityTimeMin, null);
+  const inside = (await timings(tracked(world({flag: false, stops: [airside, airside]})).db)).get(PLACE);
+  assert.equal(inside?.insideAirport, true);
+  assert.equal(inside?.travelTimeMin, 0);
+});
+
+it("reads repeated visits across capped pages and refuses the timing when a continuation is unavailable", async () => {
+  const stops = [
+    {id: "a", session_id: SESSION, place_id: PLACE, inside_airport: true, travel_min: 0, duration_min: 20},
+    {id: "b", session_id: SESSION, place_id: OTHER, inside_airport: true, travel_min: 0, duration_min: 10},
+    {id: "c", session_id: SESSION, place_id: PLACE, inside_airport: false, travel_min: 12, duration_min: 35},
+  ];
+  for (const losePage of [false, true]) {
+    const fake = makeLayoverDb(world({flag: false, stops}));
+    const from = fake.from.bind(fake);
+    let reads = 0;
+    fake.from = (table: string) => {
+      const query = from(table);
+      if (table !== "layover_plan_stops") return query;
+      const then = query.then.bind(query);
+      type TestPage = {data: Record<string, unknown>[] | null; count: number | null; error: unknown};
+      query.then = (resolve: (page: TestPage) => unknown, reject: (reason: unknown) => unknown) => then((page: TestPage) => {
+        reads++;
+        return resolve(losePage && reads === 3
+          ? {data: null, count: null, error: {message: "continuation unavailable"}}
+          : {...page, data: page.data?.slice(0, 1) ?? null});
+      }, reject);
+      return query;
+    };
+    const read = await statedLayoverTimings(fake as unknown as SupabaseClient, SESSION, [{id: PLACE, ...HERE}], {
+      centre: CENTRE, departAt: new Date(NOW), provider: UNROUTED,
+    });
+    assert.ok(reads >= 3);
+    assert.equal(read.ok, !losePage);
+    if (read.ok) assert.equal(read.byId.get(PLACE)?.insideAirport, false);
+    else assert.equal(read.reason, "layover_plan_stops_unreadable");
+  }
 });

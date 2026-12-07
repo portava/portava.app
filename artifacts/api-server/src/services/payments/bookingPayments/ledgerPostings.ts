@@ -29,9 +29,10 @@
  * Keys name THINGS — a payment row id, a refund ref, a payout id — never a
  * profile id (#598 refuses a profile id in any ledger text column).
  */
+import { createHash } from "node:crypto";
 import type { BookingPaymentRecord, MonthlyPayoutRecord } from "./model.js";
 
-export type LedgerAccount = "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld";
+export type LedgerAccount = "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld" | "hold_reserve";
 export type LedgerReason = "principal" | "tip" | "platform_fee" | "processor_fee" | "tax" | "refund" | "chargeback" | "payout" | "payout_return";
 export type LedgerPostingKind = "capture" | "refund" | "fee" | "chargeback" | "payout" | "payout_return";
 
@@ -139,28 +140,42 @@ const base = (p: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "i
  * `user_payable` (principal and tip, kept apart), the platform's revenue (the
  * commission) and the tax the platform must remit.
  */
-export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCounters, next: CaptureCounters, occurredAt: string): LedgerPosting[] {
+export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCounters, next: CaptureCounters, occurredAt: string, allocationEvent?: string, holdCommission = false): LedgerPosting[] {
   const out: LedgerPosting[] = [];
   const party = payment.recipientPartyId;
   const total = payment.amount.amountMinor;
   const feeTotal = payment.platformFee.commissionMinor + payment.platformFee.taxMinor;
 
+  // v2 allocates from cumulative endpoints, so a split collection/refund
+  // finishes on the same minor units as a single provider report. Prorated
+  // platform revenue rounds down. The input event is the verified provider ID.
+  const cumulative = allocationEvent !== undefined;
+  const totalFeeRevenue = payment.platformFee.commissionMinor + payment.platformFee.payerFeeMinor;
+  const feeBasis = totalFeeRevenue + payment.platformFee.taxMinor;
+  const cumulativeFeeRevenue = (amount: number) => share(amount, totalFeeRevenue, feeBasis);
+  const cumulativeTip = (amount: number) => share(amount, payment.components.tipMinor, total);
+  const transitionKey = (kind: LedgerPostingKind, oldAmount: number, oldFee: number, amount: number, fee: number) => {
+    const receipt = createHash("sha256").update(allocationEvent!).digest("hex");
+    return `rabpay:${payment.id}:v2:${kind}:${oldAmount}:${oldFee}:${amount}:${fee}:${receipt}`;
+  };
+
   const dCap = next.capturedMinor - prev.capturedMinor;
   const dFee = next.feeCollectedMinor - prev.feeCollectedMinor;
   if (dCap !== 0 || dFee !== 0) {
-    const taxPart = share(dFee, payment.platformFee.taxMinor, feeTotal);
-    const revenue = dFee - taxPart;
-    const tipShare = share(dCap, payment.components.tipMinor, total);
+    const revenue = cumulative ? cumulativeFeeRevenue(next.feeCollectedMinor) - cumulativeFeeRevenue(prev.feeCollectedMinor)
+      : dFee - share(dFee, payment.platformFee.taxMinor, feeTotal);
+    const taxPart = dFee - revenue;
+    const tipShare = cumulative ? cumulativeTip(next.capturedMinor) - cumulativeTip(prev.capturedMinor) : share(dCap, payment.components.tipMinor, total);
     const principal = dCap - dFee - tipShare;
     out.push({
-      key: `rabpay:${payment.id}:captured:${next.capturedMinor}:fee:${next.feeCollectedMinor}`,
+      key: cumulative ? transitionKey("capture", prev.capturedMinor, prev.feeCollectedMinor, next.capturedMinor, next.feeCollectedMinor) : `rabpay:${payment.id}:captured:${next.capturedMinor}:fee:${next.feeCollectedMinor}`,
       kind: "capture",
       ...base(payment, occurredAt),
       entries: compact([
         entry("processor_clearing", null, dCap, "principal"),
         entry("user_payable", party, -principal, "principal"),
         entry("user_payable", party, -tipShare, "tip"),
-        entry("platform_revenue", null, -revenue, "platform_fee"),
+        entry(holdCommission ? "hold_reserve" : "platform_revenue", null, -revenue, "platform_fee"),
         entry("tax_withheld", null, -taxPart, "tax"),
       ]),
     });
@@ -169,16 +184,19 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const dRef = next.refundedMinor - prev.refundedMinor;
   const dFeeRef = next.feeRefundedMinor - prev.feeRefundedMinor;
   if (dRef !== 0 || dFeeRef !== 0) {
-    const taxPart = share(dFeeRef, payment.platformFee.taxMinor, feeTotal);
-    const revenue = dFeeRef - taxPart;
+    const revenue = cumulative ? cumulativeFeeRevenue(next.feeRefundedMinor) - cumulativeFeeRevenue(prev.feeRefundedMinor)
+      : dFeeRef - share(dFeeRef, payment.platformFee.taxMinor, feeTotal);
+    const taxPart = dFeeRef - revenue;
+    const tipRefund = cumulative ? cumulativeTip(next.refundedMinor) - cumulativeTip(prev.refundedMinor) : 0;
     out.push({
-      key: `rabpay:${payment.id}:refunded:${next.refundedMinor}:feeref:${next.feeRefundedMinor}`,
+      key: cumulative ? transitionKey("refund", prev.refundedMinor, prev.feeRefundedMinor, next.refundedMinor, next.feeRefundedMinor) : `rabpay:${payment.id}:refunded:${next.refundedMinor}:feeref:${next.feeRefundedMinor}`,
       kind: "refund",
       ...base(payment, occurredAt),
       entries: compact([
         entry("processor_clearing", null, -dRef, "refund"),
-        entry("user_payable", party, dRef - dFeeRef, "refund"),
-        entry("platform_revenue", null, revenue, "refund"),
+        entry("user_payable", party, dRef - dFeeRef - tipRefund, "refund"),
+        entry("user_payable", party, tipRefund, "tip"),
+        entry(holdCommission ? "hold_reserve" : "platform_revenue", null, revenue, "refund"),
         entry("tax_withheld", null, taxPart, "refund"),
       ]),
     });

@@ -415,4 +415,14 @@ describe("DC-22 leg 2 — cursor pagination, alongside page", () => {
       "serve paths; adding a key here breaks a contract another census put down on purpose",
     );
   });
+
+  it("restarts at the first page for malformed and unsafe offset cursors", async () => {
+    const first = ids(await serve(url, "&page=1"));
+    assert.equal(first.length, PAGE_SIZE);
+    assert.deepEqual(ids(await serve(url, "&cursor=NQ%3D%3D")), ids(await serve(url, "&cursor=NQ")));
+    const partiallyNumeric = Buffer.from("5invalid").toString("base64url");
+    for (const cursor of ["!", partiallyNumeric, cursorFor(-5), cursorFor(5) + "!", cursorFor(Number.MAX_SAFE_INTEGER + 1)]) {
+      assert.deepEqual(ids(await serve(url, `&cursor=${encodeURIComponent(cursor)}`)), first, cursor);
+    }
+  });
 });

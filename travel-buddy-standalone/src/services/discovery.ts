@@ -2,6 +2,7 @@
  *  when signed out; sent WITH the viewer's token when signed in, and device-cached per viewer (VIEWER SCOPE, foot of file). */
 // The token helper is required LAZILY in freshToken below: a static apiToken → lib/supabase → react-native edge would stop
 // this module loading (and type-checking) under Node, where the route→client leg drives it (census-discovery §60, DC-33).
+import { placeModerationWithheldList } from './discoveryCoverageNotice.ts';
 import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
@@ -273,12 +274,12 @@ export function isDiscoveryIntentMode(v: unknown): v is DiscoveryIntentMode {
 }
 
 export interface DiscoveryResult {
+  cursor?: string | null;
   places: DiscoveryPlace[];
   total: number;
   destination: string;
   cached: boolean;
-  /**
-   * Present when the server refused. `places: []` beside a `coverage: "nothing"`
+  /** Present when the server refused. `places: []` beside a `coverage: "nothing"`
    * refusal is NOT a result — see the Refusals block at the top of this file.
    */
   refusal?: DiscoveryRefusal; /** census-discovery §79/§91 (A07): `liveSafety` is present only when a Live read this page owed FAILED, so its "open around now" claims were withheld. */ meta?: { liveSafety?: { readable: false; claimsWithheld: number } };
@@ -674,17 +675,33 @@ export type DiscoveryAgeFilter =
   | 'custom';
 
 // ── Client-side stale-while-revalidate cache for discovery results ─────────────
-// Keyed by destination:category:radiusKm:page (plus :intent=<mode> only when one is chosen); each entry carries the VIEWER + epoch it was written in
+// Entries distinguish the request filters and destination centre and carry the VIEWER + epoch they were written in
 // and is readable only in that scope (VIEWER SCOPE, foot of file). Serves previously-fetched data instantly
 // when the user returns to the Explore tab, then lets the caller decide whether to refresh in the background.
 const _CLIENT_CACHE = new Map<string, { data: DiscoveryResult; at: number; scope: DiscoveryScope }>();
+let placeVisibilityRevision = 0;
 const CLIENT_CACHE_TTL = 4 * 60 * 1_000; // 4 minutes
 
-function _discoveryCacheKey(dest: string, cat: string, radiusKm: number, page: number, intentMode?: DiscoveryIntentMode | null): string {
-  const key = `${dest.toLowerCase().trim()}:${cat}:${radiusKm}:${page}`;
-  // A mode's page is a different order of the same query, so it gets its own
-  // entry; the no-mode key stays exactly what it was before modes existed.
-  return isDiscoveryIntentMode(intentMode) ? `${key}:intent=${intentMode}` : key;
+type DiscoveryPageOptions = Partial<Pick<DiscoveryFilters, 'openNow' | 'minRating' | 'sortBy'>> & {
+  contextMode?: DiscoveryContextMode | null;
+  ageFilter?: DiscoveryAgeFilter | null;
+  customMinAge?: number | null;
+  customMaxAge?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  userLat?: number | null;
+  userLng?: number | null;
+};
+
+function discoveryPageKey(dest: string, category: string, radius: number, page: number,
+  mode?: DiscoveryIntentMode | null, options: DiscoveryPageOptions = {}): string | null {
+  // Live distance ordering depends on the user's position. Avoid retaining that position in a key.
+  if (options.userLat != null || options.userLng != null) return null;
+  const customAge = options.ageFilter === 'custom';
+  return JSON.stringify([dest.trim().toLowerCase(), category, radius, page, isDiscoveryIntentMode(mode) ? mode : null,
+    options.openNow ?? false, options.minRating ?? null, options.sortBy ?? null, options.contextMode ?? null,
+    options.ageFilter ?? 'any', customAge ? options.customMinAge ?? null : null, customAge ? options.customMaxAge ?? null : null,
+    options.lat ?? null, options.lng ?? null]);
 }
 
 /** Test seam: drop every client-cached result. Carries no production caller. */
@@ -703,8 +720,10 @@ export function getCachedDiscoveryPlaces(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
+  options?: DiscoveryPageOptions,
 ): DiscoveryResult | null {
-  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode))?.data ?? null;
+  const key = discoveryPageKey(destination, category, radiusKm, page, intentMode, options);
+  return key === null ? null : _liveCacheEntry(key)?.data ?? null;
 }
 
 /**
@@ -716,8 +735,10 @@ export function isDiscoveryCacheFresh(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
+  options?: DiscoveryPageOptions,
 ): boolean {
-  const e = _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode));
+  const key = discoveryPageKey(destination, category, radiusKm, page, intentMode, options);
+  const e = key === null ? undefined : _liveCacheEntry(key);
   return !!e && Date.now() - e.at < CLIENT_CACHE_TTL;
 }
 
@@ -740,15 +761,15 @@ export async function getDiscoveryPlaces(
    * When true and page === 1, fires a fire-and-forget Compass search signal so
    * category_weights reflect the user's explicit browsing intent.
    *
-   * Must be false (default) for background/count callers such as
-   * getDiscoveryCategoryCounts — those enumerate all categories and would
-   * corrupt personalization weights with non-intent traffic.
+   * Ordinary page fetches send no search signal. Category counts skip the
+   * page cache and impressions for categories the viewer did not open.
    */
-  emitSignal = false,
+  requestPurpose: boolean | 'category_count' = false,
+  cursor?: string,
+  signal?: AbortSignal,
 ): Promise<{ ok: true; data: DiscoveryResult } | { ok: false; error: string }> {
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
-
   const params = new URLSearchParams({
     destination,
     category,
@@ -767,23 +788,44 @@ export async function getDiscoveryPlaces(
     ...(userLng != null ? { userLng: String(userLng) } : {}),
     // Last, and only when chosen: with no selection the URL is the one sent before modes existed.
     ...(isDiscoveryIntentMode(filters.intentMode) ? { intentMode: filters.intentMode } : {}),
+    ...(requestPurpose === 'category_count' ? { countOnly: '1' } : {}),
   });
+  if (cursor) params.set('cursor', cursor);
+  const visibilityAtRequest = placeVisibilityRevision;
   const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
   try {
-    const res = await fetch(`${base}/api/discovery?${params}`, lease.init);
+    const res = await fetch(`${base}/api/discovery?${params}`, signal ? { ...lease.init, signal } : lease.init);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
-    const refusal = data.refusal;
     // A page fetched AS one viewer is never handed to another: the account switched mid-flight.
     if (!isLeaseViewerCurrent(lease)) return { ok: false, error: VIEWER_CHANGED_ERROR };
+    if (signal?.aborted) return { ok: false, error: 'Category count cancelled' };
+    if (placeModerationWithheldList(data)) {
+      // Older servers labeled a wholly withheld list partial when OSM answered.
+      if (isCurrentDiscoveryScope(lease.scope) && visibilityAtRequest === placeVisibilityRevision) {
+        placeVisibilityRevision++;
+        _CLIENT_CACHE.clear();
+      }
+      return { ok: true, data: { ...data, refusal: { ...data.refusal, coverage: 'nothing' } } };
+    }
+    if (visibilityAtRequest !== placeVisibilityRevision) {
+      return { ok: false, error: 'Place availability changed. Please try again.' };
+    }
+    const refusal = data.refusal;
     // Populate client cache so the next mount of the same tab is instant — UNLESS the server
     // refused (this 4-minute SWR store paints straight onto the screen, so a refused body would
     // replay the outage from the DEVICE after it ended, with no network call left to notice the
     // recovery; a `coverage: "partial"` body IS cached, its items are real) or the scope moved
     // while this was in flight (a block or dismissal the page may predate).
-    if (!refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
-      _CLIENT_CACHE.set(_discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode), { data, at: Date.now(), scope: lease.scope });
+    if (!cursor && requestPurpose !== 'category_count' && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
+      const key = discoveryPageKey(destination, category, filters.radiusKm, page, filters.intentMode,
+        { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng });
+      if (key !== null) {
+        _CLIENT_CACHE.delete(key);
+        _CLIENT_CACHE.set(key, { data, at: Date.now(), scope: lease.scope });
+        if (_CLIENT_CACHE.size > 128) _CLIENT_CACHE.delete(_CLIENT_CACHE.keys().next().value!);
+      }
     }
     // Signal search intent to Compass so category_weights reflect browsing.
     // Only fires when the caller opts in (emitSignal=true) AND this is page 1
@@ -791,7 +833,7 @@ export async function getDiscoveryPlaces(
     // getDiscoveryCategoryCounts must NOT pass emitSignal=true — they enumerate
     // all categories and would corrupt personalization weights with non-intent traffic.
     // 'for_you' is a personalised feed, not a category intent — never signal.
-    if (emitSignal && page === 1 && category !== 'for_you') {
+    if (requestPurpose === true && page === 1 && category !== 'for_you') {
       postSearchSignal(destination, { city: destination, category });
     }
     return { ok: true, data };
@@ -821,12 +863,23 @@ export async function getDiscoveryCategoryCounts(
   ageFilter?: DiscoveryAgeFilter | null,
   customMinAge?: number | null,
   customMaxAge?: number | null,
+  lat?: number | null,
+  lng?: number | null,
+  signal?: AbortSignal,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
-  const results = await Promise.allSettled(
-    COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge),
-    ),
-  );
+  const results: PromiseSettledResult<Awaited<ReturnType<typeof getDiscoveryPlaces>>>[] = [];
+  // Leave connections available for the list, authentication and other foreground reads.
+  const batchSize = 3;
+  for (let start = 0; start < COUNTABLE_CATEGORIES.length; start += batchSize) {
+    if (signal?.aborted) return {};
+    const categories = COUNTABLE_CATEGORIES.slice(start, start + batchSize);
+    const batch = await Promise.allSettled(categories.map(cat =>
+      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge,
+        lat, lng, null, null, 'category_count', undefined, signal),
+    ));
+    results.push(...batch);
+  }
+  if (signal?.aborted) return {};
   const counts: Partial<Record<DiscoveryCategory, number>> = {};
   results.forEach((result, i) => {
     if (result.status !== 'fulfilled' || !result.value.ok) return;
@@ -1059,6 +1112,7 @@ export function postSearchSignal(
 // ── Unified search ────────────────────────────────────────────────────────────
 
 export interface UnifiedSearchResult {
+  recommendationId?: string;
   id: string;
   type: string;
   title: string;
@@ -1112,6 +1166,11 @@ export async function searchUnified(
     lng?: number;
     tz?: string;
     city?: string;
+    tripId?: string;
+    /** Repeat the visibility read without emitting user intent or a new exposure. */
+    background?: boolean;
+    /** Positions to recheck in the stable, mixed All result list. */
+    refreshLimit?: number;
     /** Intent params forwarded from parseSearchIntent() — sent as URL query params */
     intentParams?: Record<string, string>;
   },
@@ -1119,13 +1178,21 @@ export async function searchUnified(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const accountScope = currentDiscoveryScope();
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not signed in' };
-
+  if (!isCurrentDiscoveryScope(accountScope) || (opts?.background && viewerKeyForToken(token) !== accountScope.viewer)) {
+    return { ok: false, error: VIEWER_CHANGED_ERROR };
+  }
   const params = new URLSearchParams({ q: query, type });
+  if (opts?.background) {
+    params.set('purpose', 'visibility_refresh');
+    if (opts.refreshLimit !== undefined) params.set('limit', String(opts.refreshLimit));
+  }
   if (cursor)        params.set('cursor', cursor);
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));
+  if (opts?.tripId) params.set('tripId', opts.tripId);
   if (opts?.tz)          params.set('tz',   opts.tz);
   if (opts?.city)        params.set('city', opts.city);
   if (opts?.intentParams) {
@@ -1133,16 +1200,17 @@ export async function searchUnified(
       if (v) params.set(k, v);
     }
   }
-
   try {
     const res = await fetch(`${base}/api/discovery/search?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
+      ...(opts?.background ? { cache: 'no-store' as const } : {}),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
       return { ok: false, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = withParsedRefusal<UnifiedSearchResponse>(await res.json());
+    if (!isCurrentDiscoveryScope(accountScope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     // Signal search intent to Compass for For You feed personalisation.
     //
     // STILL SENT ON A REFUSAL, deliberately. This signal records that the USER
@@ -1154,7 +1222,7 @@ export async function searchUnified(
     // (rank_events → content_distribution_stats.eligible_impressions), which
     // this endpoint does not touch. A genuinely empty search signals too, so
     // "produced nothing" was never the criterion here.
-    postSearchSignal(query, { city: opts?.city ?? null });
+    if (!opts?.background) postSearchSignal(query, { city: opts?.city ?? null });
     return { ok: true, data };
   } catch {
     return { ok: false, error: 'Network error — check your connection' };
@@ -1256,8 +1324,9 @@ export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]
 export async function saveSearchHistory(query: string, searchType = 'all'): Promise<string | null> {
   const base = apiBase();
   if (!base) return null;
+  const account = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return null;
+  if (!token || !isCurrentDiscoveryScope(account) || viewerKeyForToken(token) !== account.viewer) return null;
   try {
     const res = await fetch(`${base}/api/me/search-history`, {
       method: 'POST',

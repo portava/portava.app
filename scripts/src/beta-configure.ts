@@ -27,7 +27,7 @@
  *      OFF, then reads every row again and repeats this check. One missing flag the chain
  *      seeds refuses the whole step with nothing written.
  *      --dry-run prints the rows b2 would create and plans on top of them.
- *   c. auth — GET /config/auth before any write, then PATCH, GET and compare
+ *   c. auth — GET /config/auth before any write, PATCH if needed, then GET and compare
  *      (exit 1 on any difference, before any flag is written).
  *   d. flags — create the planned pre-baseline rows and verify their presence,
  *      then one transaction sets every row and audits each flip.
@@ -155,19 +155,19 @@ export async function runBetaConfigure(deps: ConfigureDeps): Promise<0 | 1 | 2> 
     // ── c. auth ──────────────────────────────────────────────────────────────
     log("── c · auth config");
     const currentAuth = await api.getAuthConfig();
+    const now = authConfigProblems(currentAuth);
     if (dryRun) {
-      const now = authConfigProblems(currentAuth);
       log(now.length ? `  would change: ${now.join("; ")}` : "  already as required");
       const grant = profilesGrantProblems(await api.query(PROFILES_CLIENT_GRANT_SQL));
       log(grant.length ? `::warning::step f would FAIL — profiles boundary (3740 + 3742): ${grant.join("; ")}` : "  profiles boundary: as 3740 and 3742 leave it");
       log("\nbeta-configure DRY RUN — nothing written.");
       return 0;
     }
-    await api.patchAuthConfig(BETA_AUTH_CONFIG);
+    if (now.length > 0) await api.patchAuthConfig(BETA_AUTH_CONFIG);
     const authProblems = authConfigProblems(await api.getAuthConfig());
     if (authProblems.length > 0) {
       return fail(
-        `the auth config read-back differs from what was written (no flag has been written yet):\n  ${authProblems.join("\n  ")}`,
+        `the auth config read-back differs from the required settings (no flag has been written yet):\n  ${authProblems.join("\n  ")}`,
       );
     }
     log(`  disable_signup=true, site_url=${BETA_AUTH_CONFIG.site_url}, uri_allow_list=${BETA_AUTH_CONFIG.uri_allow_list} — read back and equal`);

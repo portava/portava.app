@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import {
   View, Text, TextInput, FlatList, ActivityIndicator,
   Pressable, StyleSheet, LayoutAnimation,
@@ -14,15 +14,35 @@ import { ErrorState } from '../src/components/ui/ErrorState';
 import { searchUsers, getSuggestedTravelers, clearSuggestionsSeen, followUser, unfollowUser, type TravelerSearchResult } from '../src/services/follows';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
+import { usePeopleSearchActivity } from '../src/hooks/usePeopleSearchActivity';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../src/services/discoveryViewerScope';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
 
 export default function DiscoverScreen() {
+  const owner = useSyncExternalStore(onDiscoveryScopeChange, () => {
+    const scope = currentDiscoveryScope();
+    return `${scope.viewer}:${scope.epoch}`;
+  });
+  return <FindTravelers key={owner} />;
+}
+
+function FindTravelers() {
+  const activity = usePeopleSearchActivity(true);
+  const activityRef = useRef(activity);
+  activityRef.current = activity;
   const navBarScrollHandler = useNavBarScrollHandler();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<TravelerSearchResult[]>([]);
+  const [storedResults, setResults] = useState<TravelerSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
-  const [suggestions, setSuggestions] = useState<TravelerSearchResult[]>([]);
+  const [storedSuggestions, setSuggestions] = useState<TravelerSearchResult[]>([]);
+  const [resultGeneration, setResultGeneration] = useState(-1);
+  const [suggestionGeneration, setSuggestionGeneration] = useState(-1);
+  const results = activity.available && resultGeneration === activity.generation ? storedResults : [];
+  const suggestions = activity.available && suggestionGeneration === activity.generation ? storedSuggestions : [];
+  const priorSuggestions = useRef(storedSuggestions);
+  priorSuggestions.current = storedSuggestions;
+  const suggestionSeq = useRef(0);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [refreshingSuggestions, setRefreshingSuggestions] = useState(false);
   // Track whether suggestions were ever non-empty so we can distinguish
@@ -46,10 +66,15 @@ export default function DiscoverScreen() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<TextInput>(null);
 
-  const loadSuggestions = useCallback(async () => {
+  const loadSuggestions = useCallback(async (recheck = false) => {
+    const view = activityRef.current;
+    if (!view.available) return;
+    const seq = ++suggestionSeq.current;
+    const ids = recheck ? priorSuggestions.current.map(row => row.id) : undefined;
     setLoadingSuggestions(true);
     setSuggestionsFailed(false);
-    const res = await getSuggestedTravelers(10);
+    const res = ids ? await getSuggestedTravelers(10, ids) : await getSuggestedTravelers(10);
+    if (seq !== suggestionSeq.current || !view.isCurrent(view.generation)) return;
     if (!res.ok || !res.data) {
       // Not "you've seen everyone": the read failed, and the screen says so.
       setSuggestionsFailed(true);
@@ -57,15 +82,22 @@ export default function DiscoverScreen() {
       return;
     }
     const data = res.data;
-    setSuggestions(data);
+    const byId = new Map(data.map(row => [row.id, row]));
+    setSuggestions(previous => ids ? previous.flatMap(row => byId.get(row.id) ?? []) : data);
+    setSuggestionGeneration(view.generation);
     if (data.length > 0) setHasHadSuggestions(true);
     setLoadingSuggestions(false);
   }, []);
 
-  // Load follow-back suggestions once on mount
+  const findingSuggestions = !query.trim();
   useEffect(() => {
-    loadSuggestions();
-  }, [loadSuggestions]);
+    if (findingSuggestions && activity.available) void loadSuggestions(priorSuggestions.current.length > 0);
+    else {
+      setLoadingSuggestions(false);
+      if (findingSuggestions) setSuggestionsFailed(true);
+    }
+    return () => { suggestionSeq.current++; };
+  }, [findingSuggestions, activity.available, activity.generation, loadSuggestions]);
 
   const handleRefreshSuggestions = useCallback(async () => {
     if (refreshingSuggestions || loadingSuggestions) return;
@@ -76,6 +108,8 @@ export default function DiscoverScreen() {
   }, [refreshingSuggestions, loadingSuggestions, loadSuggestions]);
 
   const runSearch = useCallback(async (q: string) => {
+    const view = activityRef.current;
+    if (!view.available) return;
     const seq = ++searchSeqRef.current;
     setSearchFailed(false);
     if (!q.trim()) {
@@ -88,7 +122,7 @@ export default function DiscoverScreen() {
     const res = await searchUsers(q.trim());
     // Only the latest request writes: a slower answer for an earlier query can
     // neither replace the later one's rows nor end its loading.
-    if (seq !== searchSeqRef.current) return;
+    if (seq !== searchSeqRef.current || !view.isCurrent(view.generation)) return;
     setLoading(false);
     setSearched(true);
     if (!res.ok || !res.data) {
@@ -97,6 +131,7 @@ export default function DiscoverScreen() {
       setSearchFailed(true);
       return;
     }
+    setResultGeneration(view.generation);
     setResults(res.data);
   }, []);
 
@@ -112,13 +147,18 @@ export default function DiscoverScreen() {
       return;
     }
     setLoading(true);
+    if (!activity.available) {
+      setLoading(false);
+      setSearchFailed(true);
+      return;
+    }
     debounceRef.current = setTimeout(() => {
       runSearch(query);
     }, 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query, runSearch]);
+  }, [query, activity.available, activity.generation, runSearch]);
 
   function handleClear() {
     setQuery('');

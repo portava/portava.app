@@ -70,8 +70,8 @@ function tables(): Record<string, any[]> {
     memory_tags: [{ memory_id: MEM, tagged_user_id: CREW, status: "approved", created_at: "2026-01-02T10:00:00.000Z" }],
     memory_likes: [], memory_saves: [],
     profiles: [
-      { id: OWNER, account_status: "active", name: "Owner", handle: "owner", avatar_url: null, expo_push_token: null },
-      { id: CREW, account_status: "active", name: "Crew", handle: "crew", avatar_url: null, expo_push_token: null },
+      { id: OWNER, account_status: "active", name: "Owner", handle: "owner", tag_permission: "anyone", avatar_url: null, expo_push_token: null },
+      { id: CREW, account_status: "active", name: "Crew", handle: "crew", tag_permission: "anyone", avatar_url: null, expo_push_token: null },
     ],
     trips: [], trip_members: [],
     blocks: [], user_follows: [], circle_memberships: [],

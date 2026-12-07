@@ -470,9 +470,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [actionMsg, setActionMsg] = useState<Message | null>(null);
+  const [actionId, setActionMsg] = useState<string | null>(null); const actionMsg = messages.find(m => m.id === actionId) ?? null;
   const [actionMsgMine, setActionMsgMine] = useState(false);
-  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [replyId, setReplyingTo] = useState<string | null>(null); const replyingTo = messages.find(m => m.id === replyId) ?? null;
   // Per-thread translation settings (AsyncStorage-persisted)
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [defaultShowOriginal, setDefaultShowOriginal] = useState(false);
@@ -848,7 +848,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                 mine={mine}
                 onLongPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  setActionMsg(m);
+                  setActionMsg(m.id);
                   setActionMsgMine(mine);
                 }}
                 receiptState={mine ? readState.statusFor(m) : null}
@@ -1041,7 +1041,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         mine={actionMsgMine}
         onClose={() => setActionMsg(null)}
         onDeleteForMe={handleDeleteForMe}
-        onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
+        onReply={(msg) => { setReplyingTo(msg.id); setActionMsg(null); }}
         onSave={(msg) => {
           const tid = thread?.id;
           setActionMsg(null);

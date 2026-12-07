@@ -5,15 +5,10 @@
  * payments in test mode until payment, identity, and tax readiness are
  * established").
  *
- * ── THIS ADAPTER HAS NEVER SPOKEN TO STRIPE ──────────────────────────────────
- * Every behaviour below is proven against a STUBBED transport
- * (test/helpers/stripeSimulator.ts) that asserts the method, path, form fields,
- * Idempotency-Key and Stripe-Account header of each request and answers in the
- * documented shapes. No request has been sent to api.stripe.com. It is
- * registered `certified: false` (providerRegistry.ts), so no route can reach
- * it; certification needs a TEST secret key, the two webhook signing secrets
- * (platform endpoint, Connect endpoint) and a connected test account, and a
- * sandbox transcript produced with `{ certificationRun: true }`.
+ * ── SANDBOX CERTIFICATION IS PENDING ──────────────────────────────────
+ * Sandbox direct charges, refunds, net payouts and their signed events have
+ * been exercised against Stripe. The registry still requires a
+ * complete certification run before enabling this adapter on hosted routes.
  *
  * ── WHAT IS SENT, AND WHERE IT WAS VERIFIED (provider docs, fetched 2026-10-05)
  *   direct charge     POST /v1/payment_intents with `Stripe-Account: <acct>` and
@@ -43,15 +38,15 @@
  * the setting). Nothing else depends on it.
  *
  * ── NOT MODELLED IN THIS VERSION (said, not hidden) ──────────────────────────
- *   * `settlement` is always null: the balance transaction (Stripe's fee, the
- *     rate) is not read yet, so no provider-fee posting is made from Stripe.
+ *   * Only same-currency direct-charge settlements are supported. A capture
+ *     awaits Stripe's balance transaction before its net can enter a payout.
  *   * destination charges, transfers, payout HOLD (Stripe has none: Portava
  *     holds a payout by not requesting it — bookingPayments/payouts.ts),
  *     currency conversion. Each is reported false in `capabilities()`.
- *   * the Stripe API version is not pinned (`Stripe-Version`); pin it at
+ *   * the v1 Stripe API version is not pinned (`Stripe-Version`); pin it at
  *     certification.
  *
- * No npm dependency: `fetch` and form encoding only.
+ * No npm dependency: `fetch` with form or JSON encoding.
  */
 import {
   PAYMENT_CONNECT_WEBHOOK_SECRET_ENV,
@@ -82,6 +77,10 @@ import {
   type DisputeSnapshot,
   type DisputeState,
   type IntentHandle,
+  type IntentDisputeClearanceRequest,
+  type IntentDisputeClearance,
+  isCurrencyCode,
+  validateIntentDisputeClearance,
   type MarketQuery,
   type MarketSupport,
   type PaymentIntentSnapshot,
@@ -106,6 +105,7 @@ import {
   type RefundSnapshot,
   type RefundState,
   type RequestPayoutRequest,
+  type SettlementDetails,
   type ReverseOrHoldPayoutRequest,
   type WebhookDelivery,
 } from "./PaymentProvider.js";
@@ -187,6 +187,8 @@ export interface StripeRequest {
   readonly query: ReadonlyArray<readonly [string, string]>;
   /** Form-encoded body pairs (POST), in order. */
   readonly form: ReadonlyArray<readonly [string, string]>;
+  readonly json?: Record<string, unknown>;
+  readonly signal?: AbortSignal;
   /** `Authorization`, `Idempotency-Key`, `Stripe-Account`, `Content-Type`. */
   readonly headers: Readonly<Record<string, string>>;
 }
@@ -204,8 +206,8 @@ export const fetchStripeTransport: StripeTransport = async (req) => {
   const res = await fetch(`${STRIPE_API_ORIGIN}${req.path}${qs}`, {
     method: req.method,
     headers: req.headers,
-    body: req.method === "POST" ? new URLSearchParams(req.form.map(([k, v]): [string, string] => [k, v])).toString() : undefined,
-    signal: AbortSignal.timeout(20_000),
+    body: req.json ? JSON.stringify(req.json) : req.method === "POST" ? new URLSearchParams(req.form.map(([k, v]): [string, string] => [k, v])).toString() : undefined,
+    signal: req.signal ?? AbortSignal.timeout(20_000),
   });
   const text = await res.text();
   let body: unknown = null;
@@ -308,17 +310,21 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const send = async (
     method: "GET" | "POST",
     path: string,
-    params: { form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
+    params: { signal?: AbortSignal; json?: Obj; form?: Array<[string, string]>; query?: Array<[string, string]>; account?: string | null; idempotencyKey?: string | null } = {},
   ): Promise<Call> => {
     const key = secretKey();
     if (typeof key !== "string") return { ok: false, refusal: key, status: 0, error: null };
     const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
     if (method === "POST") headers["Content-Type"] = "application/x-www-form-urlencoded";
+    if (params.json) {
+      headers["Content-Type"] = "application/json";
+      headers["Stripe-Version"] = "2026-11-18.endive";
+    }
     if (params.idempotencyKey) headers["Idempotency-Key"] = params.idempotencyKey;
     if (params.account) headers["Stripe-Account"] = params.account;
     let res: StripeResponse;
     try {
-      res = await transport({ method, path, query: params.query ?? [], form: params.form ?? [], headers });
+      res = await transport({ method, path, query: params.query ?? [], form: params.form ?? [], json: params.json, headers, ...(params.signal ? { signal: params.signal } : {}) });
     } catch {
       return { ok: false, refusal: paymentUnavailable(id, "provider_unreachable", "Stripe could not be reached", true), status: 0, error: null };
     }
@@ -359,6 +365,30 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
   interface FeeFacts { readonly collectedMinor: number; readonly refundedMinor: number }
 
+  function chargeSettlement(charge: Obj | null, currency: string, captured: number, applicationFee: number): SettlementDetails | null {
+    const tx = charge?.balance_transaction;
+    if (!isObj(tx) || tx.currency !== currency || tx.amount !== captured || !Array.isArray(tx.fee_details)) return null;
+    const totalFee = int(tx.fee);
+    const net = int(tx.net);
+    if (totalFee === null || net === null || net + totalFee !== captured) return null;
+    let listedFee = 0;
+    let listedApplicationFee = 0;
+    for (const item of tx.fee_details) {
+      if (!isObj(item) || item.currency !== currency || typeof item.type !== "string") return null;
+      const amount = int(item.amount);
+      if (amount === null) return null;
+      listedFee += amount;
+      if (item.type === "application_fee") listedApplicationFee += amount;
+    }
+    if (listedFee !== totalFee || listedApplicationFee !== applicationFee) return null;
+    const unit = currency.toUpperCase();
+    return {
+      settled: { amountMinor: net, currency: unit }, conversion: null,
+      providerFee: { amount: { amountMinor: totalFee - applicationFee, currency: unit }, paidBy: "recipient" },
+      platformFeeSettled: null,
+    };
+  }
+
   const intentSnapshot = (pi: Obj, recipientRef: string, fee: FeeFacts | null, updatedAt: string): PaymentIntentSnapshot | null => {
     const intentRef = str(pi["id"]);
     const state = pi["status"] as PaymentIntentState;
@@ -384,7 +414,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       amountRefundedMinor: charge ? int(charge["amount_refunded"]) ?? 0 : 0,
       platformFeeCollectedMinor: fee ? fee.collectedMinor : 0,
       platformFeeRefundedMinor: fee ? fee.refundedMinor : 0,
-      settlement: null,
+      settlement: fee ? chargeSettlement(charge, currency, int(pi["amount_received"]) ?? 0, fee.collectedMinor) : null,
       clientSecret: awaitingPayer ? str(pi["client_secret"]) : null,
       livemode: pi["livemode"] === true,
       updatedAt,
@@ -396,16 +426,27 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   /** The intent with its charge expanded and the platform's application fee read: the only way to know the refunded and fee counters. */
   const readIntentFull = async (h: IntentHandle, updatedAt = nowIso()): Promise<PaymentResult<PaymentIntentSnapshot>> => {
     if (h.chargeModel !== "direct" || !h.recipientRef) return paymentUnavailable(id, "charge_model_not_supported", "this adapter implements direct charges only");
-    const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge"]], account: h.recipientRef });
+    const r = await send("GET", `/v1/payment_intents/${encodeURIComponent(h.intentRef)}`, { query: [["expand[]", "latest_charge.balance_transaction"]], account: h.recipientRef });
     if (!r.ok) return r.refusal;
+    if (r.body.object !== "payment_intent" || r.body.id !== h.intentRef || r.body.livemode !== false) return malformed("identified test payment intent");
+    const metadata = r.body.metadata;
+    if (isObj(metadata) && !Object.values(META).some(key => Object.hasOwn(metadata, key))) {
+      return paymentFailed(id, "not_found", "the connected account payment intent carries no platform metadata");
+    }
     const charge = isObj(r.body["latest_charge"]) ? r.body["latest_charge"] : null;
     let fee: FeeFacts = { collectedMinor: 0, refundedMinor: 0 };
     const feeId = charge ? str(charge["application_fee"]) : null;
     if (feeId) {
       // Application fees live on the PLATFORM's account: no Stripe-Account header.
       const f = await send("GET", `/v1/application_fees/${encodeURIComponent(feeId)}`);
-      if (!f.ok) return f.refusal;
-      fee = { collectedMinor: int(f.body["amount"]) ?? 0, refundedMinor: int(f.body["amount_refunded"]) ?? 0 };
+      if (!f.ok) {
+        if (f.refusal.reason === "not_found") return paymentUnavailable(id, "provider_unreachable", "Stripe has not returned the charge's application fee", true);
+        return f.refusal;
+      }
+      const collectedMinor = int(f.body.amount);
+      const refundedMinor = int(f.body.amount_refunded);
+      if (f.body.object !== "application_fee" || f.body.id !== feeId || collectedMinor === null || refundedMinor === null || refundedMinor > collectedMinor) return malformed("application fee");
+      fee = { collectedMinor, refundedMinor };
     }
     const snap = intentSnapshot(r.body, h.recipientRef, fee, updatedAt);
     return snap ? paymentOk(id, snap) : malformed("payment intent");
@@ -422,10 +463,13 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     const disabledReason = str(req["disabled_reason"]);
     const charges = a["charges_enabled"] === true;
     const payouts = a["payouts_enabled"] === true;
+    const caps = isObj(a["capabilities"]) ? a["capabilities"] : {};
+    const transfersActive = caps["transfers"] === "active";
+    const cardPaymentsActive = caps["card_payments"] === "active";
     const submitted = a["details_submitted"] === true;
     let onboarding: RecipientOnboardingState;
     if (disabledReason && disabledReason.startsWith("rejected.")) onboarding = "rejected";
-    else if (charges && payouts && due.length === 0) onboarding = "verified";
+    else if (charges && payouts && transfersActive && cardPaymentsActive && due.length === 0 && !disabledReason) onboarding = "verified";
     else if (!submitted) onboarding = "not_started";
     else if (due.length > 0) onboarding = "in_progress";
     else if (pending.length > 0) onboarding = "pending_verification";
@@ -439,6 +483,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       onboarding,
       chargesEnabled: charges,
       payoutsEnabled: payouts,
+      transfersActive,
+      cardPaymentsActive,
       requirementsDue: due, // Stripe's requirement CODES (e.g. "individual.id_number"): names of fields, never their values
       requirementsDeadline: isoFromUnix(req["current_deadline"]),
       disabledReason,
@@ -502,6 +548,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
   const DISPUTE_STATE: Record<string, DisputeState> = {
     warning_needs_response: "needs_response", needs_response: "needs_response",
     warning_under_review: "under_review", under_review: "under_review",
+    appeal_needs_response: "needs_response", appeal_under_review: "under_review",
     won: "won", warning_closed: "won", lost: "lost",
   };
 
@@ -510,11 +557,15 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     const intentRef = str(d["payment_intent"]);
     const amount = int(d["amount"]);
     const currency = str(d["currency"]);
-    const state = DISPUTE_STATE[String(d["status"])];
-    if (!disputeRef || !intentRef || amount === null || !currency || !state) return null;
+    const status = str(d["status"]);
+    const state = status && Object.hasOwn(DISPUTE_STATE, status) ? DISPUTE_STATE[status] : null;
+    if (!disputeRef || !intentRef || !state) return null;
+    const money = amount !== null && amount > 0 && currency && isCurrencyCode(currency.toUpperCase())
+      ? { amountMinor: amount, currency: currency.toUpperCase() } : null;
+    if (!money && state !== "lost") return null;
     return {
       disputeRef, intentRef, recipientRef, state,
-      amount: { amountMinor: amount, currency: currency.toUpperCase() },
+      amount: money,
       reasonCode: safeCode(d["reason"]) ?? "unknown",
       livemode: d["livemode"] === true,
       updatedAt,
@@ -634,6 +685,55 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
     getPaymentIntent: (h: IntentHandle) => readIntentFull(h),
 
+    async getIntentDisputeClearance(req: IntentDisputeClearanceRequest): Promise<PaymentResult<IntentDisputeClearance>> {
+      const invalid = validateIntentDisputeClearance(id, req);
+      if (invalid) return invalid;
+      const { intentRef, recipientRef } = req.intent;
+      // An empty list cannot distinguish the wrong account or intent from a
+      // payment with no disputes. Verify the object under the same account.
+      const signal = AbortSignal.timeout(20_000);
+      const intent = await send("GET", `/v1/payment_intents/${encodeURIComponent(intentRef)}`, { account: recipientRef, signal });
+      if (!intent.ok) return intent.refusal;
+      if (intent.body.object !== "payment_intent" || intent.body.id !== intentRef || intent.body.livemode !== false) {
+        return malformed("connected test payment intent");
+      }
+
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      let sawRequiredWin = req.requiredWonDisputeRef === undefined;
+      // Bound remote work per release attempt. An incomplete read can never produce clearance.
+      for (let page = 0; page < 10; page++) {
+        const query: Array<[string, string]> = [["payment_intent", intentRef], ["limit", "100"]];
+        if (cursor) query.push(["starting_after", cursor]);
+        if (signal.aborted) return paymentUnavailable(id, "provider_unreachable", "the dispute check timed out", true);
+        const result = await send("GET", "/v1/disputes", { account: recipientRef, query, signal });
+        if (!result.ok) return result.refusal;
+        const { object, data, has_more: hasMore } = result.body;
+        if (object !== "list" || !Array.isArray(data) || data.length > 100 || typeof hasMore !== "boolean" ||
+            ((hasMore || cursor !== undefined) && data.length === 0)) return malformed("dispute list");
+        for (const row of data) {
+          if (!isObj(row) || row.object !== "dispute" || row.payment_intent !== intentRef || row.livemode !== false ||
+              typeof row.id !== "string" || !row.id.trim() || seen.has(row.id)) return malformed("dispute list entry");
+          seen.add(row.id);
+          cursor = row.id;
+          switch (row.status) {
+            case "won":
+            case "warning_closed":
+              if (row.id === req.requiredWonDisputeRef) sawRequiredWin = true;
+              break;
+            case "prevented": break;
+            case "lost": case "needs_response": case "under_review":
+            case "warning_needs_response": case "warning_under_review":
+            case "appeal_needs_response": case "appeal_under_review":
+              return paymentOk(id, "held");
+            default: return malformed("dispute status");
+          }
+        }
+        if (!hasMore) return paymentOk(id, sawRequiredWin ? "clear" : "held");
+      }
+      return malformed("complete dispute list");
+    },
+
     async refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>> {
       const before = await readIntentFull(req.intent);
       if (before.status !== "ok") return before.status === "failed" || before.status === "unavailable" ? before : malformed("payment intent");
@@ -663,19 +763,44 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       if (!cur) return paymentUnavailable(id, "unsupported_market", `recipients in ${req.country} are not served by this adapter (stripe.com/global)`);
       if (cur !== req.settlementCurrency) return paymentUnavailable(id, "unsupported_currency", `a recipient in ${req.country} is settled in ${cur} by this adapter`);
       const c = STRIPE_CONNECT_ACCOUNT_CONFIGURATIONS[config];
-      const form: Array<[string, string]> = [
-        ["country", req.country],
-        ["default_currency", req.settlementCurrency.toLowerCase()],
-        ["business_type", req.entityType],
-        ["controller[fees][payer]", c.feesPayer],
-        ["controller[losses][payments]", c.lossesPayments],
-        ["controller[stripe_dashboard][type]", c.dashboard],
-        ["capabilities[card_payments][requested]", "true"],
-        ["capabilities[transfers][requested]", "true"],
-        // The platform's opaque reference for the recipient (a payment PARTY id on this platform): no name, no email.
-        [`metadata[${META.recipient}]`, req.profileId],
-      ];
-      const r = await send("POST", "/v1/accounts", { form, idempotencyKey: req.idempotencyKey });
+      let r: Call;
+      if (env.PORTAVA_DEPLOYMENT_ENV === "beta") {
+        if (!req.stripeContactEmail) return paymentFailed(id, "invalid_request", "Choose whether to share your verified email with Stripe.");
+        const json = {
+          contact_email: req.stripeContactEmail,
+          dashboard: c.dashboard,
+          identity: { country: req.country, entity_type: req.entityType },
+          defaults: {
+            currency: req.settlementCurrency.toLowerCase(),
+            responsibilities: { fees_collector: c.feesPayer === "account" ? "stripe" : "application", losses_collector: c.lossesPayments },
+          },
+          configuration: {
+            merchant: { capabilities: { card_payments: { requested: true } } },
+            recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+          },
+          metadata: { [META.recipient]: req.profileId },
+        };
+        const account = await send("POST", "/v2/core/accounts", { json, idempotencyKey: req.idempotencyKey });
+        if (!account.ok) return account.refusal;
+        const accountId = str(account.body.id);
+        if (!accountId || account.body.livemode !== false) return malformed("sandbox account");
+        r = await send("GET", `/v1/accounts/${encodeURIComponent(accountId)}`);
+      } else {
+        if (req.stripeContactEmail !== undefined) return paymentFailed(id, "invalid_request", "Email sharing is available on beta only.");
+        const form: Array<[string, string]> = [
+          ["country", req.country],
+          ["default_currency", req.settlementCurrency.toLowerCase()],
+          ["business_type", req.entityType],
+          ["controller[fees][payer]", c.feesPayer],
+          ["controller[losses][payments]", c.lossesPayments],
+          ["controller[stripe_dashboard][type]", c.dashboard],
+          ["capabilities[card_payments][requested]", "true"],
+          ["capabilities[transfers][requested]", "true"],
+          // The platform's opaque reference for the recipient (a payment PARTY id on this platform): no name, no email.
+          [`metadata[${META.recipient}]`, req.profileId],
+        ];
+        r = await send("POST", "/v1/accounts", { form, idempotencyKey: req.idempotencyKey });
+      }
       if (!r.ok) return r.refusal;
       const snap = recipientSnapshot(r.body, nowIso());
       if (!snap) return malformed("account");
@@ -701,10 +826,11 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
     },
 
     async validateRecipient(recipientRef: string): Promise<PaymentResult<RecipientSnapshot>> {
+      const observedAt = nowIso();
       const r = await send("GET", `/v1/accounts/${encodeURIComponent(recipientRef)}`);
       if (!r.ok) return r.refusal;
-      const snap = recipientSnapshot(r.body, nowIso());
-      if (!snap) return malformed("account");
+      const snap = recipientSnapshot(r.body, observedAt);
+      if (!snap || snap.recipientRef !== recipientRef || snap.livemode) return malformed("account");
       if (snap.onboarding === "rejected") return paymentDeclined(id, "recipient_rejected", "Stripe rejected this connected account", snap);
       if (snap.onboarding === "verified") return paymentOk(id, snap);
       if (snap.onboarding === "pending_verification") {
@@ -731,7 +857,10 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         return r.refusal;
       }
       const snap = payoutSnapshot(r.body, req.recipientRef, nowIso());
-      return snap ? paymentOk(id, snap) : malformed("payout");
+      if (!snap || r.body.object !== "payout" || r.body.livemode !== false || r.body.automatic !== false ||
+          snap.amount.currency !== req.amount.currency || snap.amount.amountMinor !== req.amount.amountMinor ||
+          snap.reference?.kind !== req.reference.kind || snap.reference.id !== req.reference.id) return malformed("requested test payout");
+      return paymentOk(id, snap);
     },
 
     async getPayoutStatus(h: PayoutHandle): Promise<PaymentResult<PayoutSnapshot>> {
@@ -739,7 +868,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const r = await send("GET", `/v1/payouts/${encodeURIComponent(h.payoutRef)}`, { account: h.recipientRef });
       if (!r.ok) return r.refusal;
       const snap = payoutSnapshot(r.body, h.recipientRef, nowIso());
-      return snap ? paymentOk(id, snap) : malformed("payout");
+      return snap && r.body.object === "payout" && r.body.livemode === false && snap.payoutRef === h.payoutRef
+        ? paymentOk(id, snap) : malformed("identified test payout");
     },
 
     async reverseOrHoldPayout(req: ReverseOrHoldPayoutRequest): Promise<PaymentResult<PayoutSnapshot>> {
@@ -779,33 +909,58 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
       const accountRef = str(event["account"]);
       const occurredAt = isoFromUnix(event["created"]) as string;
       const base = { provider: id, providerEventId: event["id"] as string, endpoint: delivery.endpoint, providerEventType: type, livemode: false, occurredAt, accountRef };
-      const done = (body: PaymentWebhookBody): PaymentResult<PaymentWebhookEvent> => paymentOk(id, { ...base, body });
+      const done = (body: PaymentWebhookBody): PaymentResult<PaymentWebhookEvent> => paymentOk(id, {
+        ...base, body,
+        ...(body.kind === "payment_intent" && ["payment_intent.succeeded","charge.succeeded","charge.captured"].includes(type)
+          ? { confirmsCapture: true as const } : {}),
+      });
 
-      // Intents and charges: the event's object lacks the refunded and fee counters, so the intent is RE-READ
-      // (providerRegistry.ts checklist item 7), stamped with the event's own time.
-      const intentRef = type.startsWith("payment_intent.") ? str(object["id"]) : type.startsWith("charge.") && !type.startsWith("charge.dispute.") ? str(object["payment_intent"]) : null;
-      if (intentRef) {
-        if (!accountRef) return done({ kind: "ignored" }); // a platform-account charge: not one this direct-charge adapter makes
+      // Connected-account capture and refund deliveries share an authoritative intent read.
+      // A failed read leaves the delivery unacknowledged so the processor can retry.
+      const refundEvent = type.startsWith("refund.") || type === "charge.refund.updated";
+      const chargeEvent = type.startsWith("charge.") && !type.startsWith("charge.dispute.");
+      if (type.startsWith("payment_intent.") || chargeEvent || refundEvent) {
+        const intentRef = str(type.startsWith("payment_intent.") ? object.id : object.payment_intent);
+        if (!accountRef || !intentRef) return done({ kind: "ignored" });
         const read = await readIntentFull({ intentRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
-        if (read.status === "ok") return done({ kind: "payment_intent", intent: read.value });
-        if (read.status === "failed" && (read.reason === "not_found" || read.reason === "provider_error")) return done({ kind: "ignored" });
-        return read.status === "failed" || read.status === "unavailable" ? read : paymentFailed(id, "provider_error", "the intent could not be re-read", true);
-      }
-      if (type.startsWith("refund.") || type === "charge.refund.updated") {
-        if (!accountRef) return done({ kind: "ignored" });
-        const piRef = str(object["payment_intent"]);
-        let fully = false;
-        if (piRef) {
-          const read = await readIntentFull({ intentRef: piRef, chargeModel: "direct", recipientRef: accountRef }, occurredAt);
-          if (read.status === "ok") fully = read.value.amountCapturedMinor > 0 && read.value.amountRefundedMinor >= read.value.amountCapturedMinor;
+        if (read.status === "unavailable" || (read.status === "failed" && read.reason !== "not_found")) return read;
+        if (read.status !== "ok" && read.status !== "failed") return malformed("payment intent");
+        const intent = read.status === "ok" ? read.value : null;
+        if (refundEvent) {
+          // A signed refund identifies its own amount even when its parent is no longer found.
+          const fullyRefunded = intent !== null && intent.amountCapturedMinor > 0 && intent.amountRefundedMinor >= intent.amountCapturedMinor;
+          // The intent carries the cumulative fee refund. One refund carries only its own amount.
+          const snap = refundSnapshot(object, accountRef, { feeRefundedMinor: 0, fullyRefunded }, occurredAt);
+          return done(snap ? { kind: "refund", refund: snap } : { kind: "ignored" });
         }
-        // The fee a single refund returned is not on the refund object; the MONEY is booked from the intent's counters.
-        const snap = refundSnapshot(object, accountRef, { feeRefundedMinor: 0, fullyRefunded: fully }, occurredAt);
-        return done(snap ? { kind: "refund", refund: snap } : { kind: "ignored" });
+        if (!intent) return done({ kind: "ignored" });
+        if (intent.amountCapturedMinor > 0 && !intent.settlement) {
+          return paymentUnavailable(id, "provider_unreachable", "Stripe has not reported a reconciled same-currency charge settlement yet", true);
+        }
+        return done({ kind: "payment_intent", intent });
       }
-      if (type === "account.updated") {
-        const snap = recipientSnapshot(object, occurredAt);
-        return done(snap ? { kind: "recipient", recipient: snap } : { kind: "ignored" });
+      if (type === "account.updated" || type === "capability.updated" || type === "account.application.deauthorized") {
+        if (delivery.endpoint !== "connect" || !accountRef) return done({ kind: "ignored" });
+        if (type === "account.updated" && object["id"] !== accountRef) return done({ kind: "ignored" });
+        if (type === "capability.updated" && object["account"] !== accountRef) return done({ kind: "ignored" });
+        if (type === "account.application.deauthorized" && object["object"] !== "application") return done({ kind: "ignored" });
+        if (type === "capability.updated" && object["id"] !== "transfers" && object["id"] !== "card_payments") return done({ kind: "ignored" });
+        // Both deliveries may arrive late or share an event timestamp. Fetch the
+        // current full account, and order concurrent reads by their start time.
+        const observedAt = nowIso();
+        const read = await send("GET", `/v1/accounts/${encodeURIComponent(accountRef)}`);
+        if (!read.ok) {
+          if (read.status === 404 || (type === "account.application.deauthorized" && read.status === 403)) {
+            return done({ kind: "recipient_disconnected", recipientRef: accountRef, observedAt });
+          }
+          return read.refusal;
+        }
+        if (read.body["deleted"] === true && read.body["id"] === accountRef) {
+          return done({ kind: "recipient_disconnected", recipientRef: accountRef, observedAt });
+        }
+        const snap = recipientSnapshot(read.body, observedAt);
+        if (!snap || snap.livemode || snap.recipientRef !== accountRef) return malformed("account");
+        return done({ kind: "recipient", recipient: snap });
       }
       if (type.startsWith("payout.")) {
         if (!accountRef) return done({ kind: "ignored" }); // the platform's own payouts are not a recipient's
@@ -813,6 +968,8 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
         return done(snap ? { kind: "payout", payout: snap } : { kind: "ignored" });
       }
       if (type.startsWith("charge.dispute.")) {
+        if (delivery.endpoint !== "connect" || !accountRef || event["livemode"] !== false ||
+            object["livemode"] !== false || object["object"] !== "dispute") return malformed("connected test dispute");
         const snap = disputeSnapshot(object, accountRef, occurredAt);
         return done(snap ? { kind: "dispute", dispute: snap } : { kind: "ignored" });
       }

@@ -49,7 +49,10 @@ interface Write { table: string; op: string; payload: any }
  */
 function fakeClient(opts: {
   flagOn?: boolean;
+  flagError?: boolean;
   ruleVersionRows?: any[];
+  responseLimit?: number;
+  coverageSnapshot?: unknown;
   attributionRows?: any[];
   entryRows?: any[];
   error?: any;
@@ -91,7 +94,7 @@ function fakeClient(opts: {
         const emit = (v: any) => res(
           this._single && Array.isArray(v.data) ? { ...v, data: v.data[0] ?? null } : v,
         );
-        if (t === "feature_flags") return emit({ data: flagOn ? { enabled: true } : null, error: null });
+        if (t === "feature_flags") return emit({ data: flagOn ? { enabled: true } : null, error: opts.flagError ? MISSING_RELATION : null });
         if (opts.error) return emit({ data: null, error: opts.error });
         if (this._payload !== null) {
           if (opts.insertError) return emit({ data: null, error: opts.insertError });
@@ -113,7 +116,8 @@ function fakeClient(opts: {
             params: {}, effective_from: "2026-01-01T00:00:00Z",
           }));
           const byType = this._filters.find(([c]: any) => c === "creator_type");
-          return emit({ data: byType ? rows.filter((r) => r.creator_type === byType[1]) : rows, error: null });
+          const selected = byType ? rows.filter((r) => r.creator_type === byType[1]) : rows;
+          return emit({ data: selected.slice(0, opts.responseLimit ?? selected.length), error: null });
         }
         if (t === "creator_attributions") {
           // An id-filtered read answers from the rows by id, as PostgREST would.
@@ -130,6 +134,7 @@ function fakeClient(opts: {
   // 3387's one-transaction door. Recorded as an `rpc` write so the "no update,
   // no delete" test sees it; answers as a first delivery.
   const rpc = async (fn: string, args: any) => {
+    if (fn === "creator_type_coverage_snapshot") return { data: opts.coverageSnapshot ?? null, error: opts.error ?? null };
     writes.push({ table: `rpc:${fn}`, op: "rpc", payload: args?.p });
     if (opts.error) return { data: null, error: opts.error };
     return {
@@ -245,7 +250,7 @@ describe("degrade, not crash, when 2920/2921 are not applied", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 describe("`07` §10 property 3 — a rule version in force for ALL SIX types", () => {
   it("resolveAllActiveRuleVersions reports every type, and names the missing ones", async () => {
-    const { client } = fakeClient();
+    const { client } = fakeClient({ responseLimit: 1 });
     const r = await resolveAllActiveRuleVersions(client);
     assert.equal(r.ok, true);
     if (!r.ok) return;
@@ -541,15 +546,20 @@ describe("`07` §10 property 4 — a fraud hold is an APPENDED row, never an edi
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe("the coverage read reports what is true, not what is claimed", () => {
+  it("reports an unavailable flag before reading the audit snapshot", async () => {
+    const { client } = fakeClient({ flagError: true });
+    client.rpc = async () => { throw new Error("audit read after flag error"); };
+    const result = await readCreatorTypeCoverage(client);
+    assert.ok(!result.ok && result.reason === "degraded_unavailable");
+  });
   it("every type appears, with its producer and its seam/real attribution split", async () => {
-    const { client } = fakeClient({
-      attributionRows: [
-        { creator_type: "trail_builder", attribution_basis: "seam_no_producer" },
-        { creator_type: "trail_builder", attribution_basis: "seam_no_producer" },
-        { creator_type: "travel_partner", attribution_basis: "recorded_value_event" },
-      ],
-      entryRows: [{ creator_type: "travel_partner" }, { creator_type: "travel_partner" }],
-    });
+    const coverageSnapshot = Object.fromEntries(CREATOR_TYPES.map(t => [t, {
+      ruleVersionInForce: creatorTypeFacts(t).defaultRuleVersion,
+      attributionsRecorded: t === "trail_builder" ? 2 : t === "travel_partner" ? 1 : 0,
+      attributionsWithValueEvent: t === "travel_partner" ? 1 : 0,
+      earningEntriesRecorded: t === "travel_partner" ? 2 : 0,
+    }]));
+    const { client } = fakeClient({ coverageSnapshot });
     const r = await readCreatorTypeCoverage(client);
     assert.equal(r.ok, true, JSON.stringify(r));
     if (!r.ok) return;
@@ -570,7 +580,33 @@ describe("the coverage read reports what is true, not what is claimed", () => {
     assert.equal(tp.valueEventProducer, "lib/rentBuddyEarningsLedger.ts");
 
     const ic = r.value.find((x) => x.creatorType === "itinerary_creator")!;
-    assert.equal(ic.subjectTable, null, "itinerary_creator was given an object it does not have");
+    assert.equal(ic.subjectTable, "public.rent_buddy_package_itineraries");
+    assert.equal(ic.valueEventProducer, null);
+    assert.equal(ic.attributionsWithValueEvent, 0);
+    assert.deepEqual(ic.confirmedItineraryUses, { status: "unavailable" }, "older snapshot has no aggregate");
+    for (const evidence of [{ status: "disabled" }, { status: "unavailable" },
+      { status: "available", count: 0 }, { status: "available", count: 7 }]) {
+      const updated = { ...coverageSnapshot, itinerary_creator: { ...coverageSnapshot.itinerary_creator, confirmedItineraryUses: evidence } };
+      const report = await readCreatorTypeCoverage(fakeClient({ coverageSnapshot: updated }).client);
+      assert.ok(report.ok);
+      assert.deepEqual(report.value.find(r => r.creatorType === "itinerary_creator")?.confirmedItineraryUses, evidence);
+      assert.equal(report.value.find(r => r.creatorType === "itinerary_creator")?.attributionsWithValueEvent, 0);
+      assert.ok(report.value.filter(r => r.creatorType !== "itinerary_creator").every(r => !("confirmedItineraryUses" in r)));
+    }
+    for (const [type, evidence] of [
+      ["itinerary_creator", { status: "available", count: -1 }],
+      ["itinerary_creator", { status: "disabled", count: 4 }],
+      ["itinerary_creator", { status: "available", count: Number.MAX_SAFE_INTEGER + 1 }],
+      ["travel_partner", { status: "available", count: 1 }],
+    ] as const) {
+      const bad = { ...coverageSnapshot, [type]: { ...coverageSnapshot[type], confirmedItineraryUses: evidence } };
+      const report = await readCreatorTypeCoverage(fakeClient({ coverageSnapshot: bad }).client);
+      assert.ok(!report.ok && report.reason === "degraded_unavailable");
+    }
+    for (const invalid of [null, {}, { ...coverageSnapshot, travel_partner: { ...coverageSnapshot.travel_partner, attributionsWithValueEvent: 3 } }]) {
+      const result = await readCreatorTypeCoverage(fakeClient({ coverageSnapshot: invalid }).client);
+      assert.ok(!result.ok && result.reason === "degraded_unavailable");
+    }
   });
 });
 

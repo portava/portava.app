@@ -555,6 +555,7 @@ export type MemoryKernelReason =
   | "MEMORY_ITEM_NOT_FOUND"
   | "MEMORY_TAG_NOT_FOUND"
   | "MEMORY_AUTH_NOT_OWNER"
+  | "MEMORY_TAG_APPROVAL_DISABLED"
   | "MEMORY_AUTH_NOT_PARTICIPANT"
   // §24 reason codes for the Highlight aggregate. SEPARATE from the Memory
   // ones on purpose: the audit row and the metric must say which aggregate
@@ -817,6 +818,9 @@ export function sendMemoryCommandRejection(
         message: "This memory is in a state this server does not recognise",
         reason: r.reason,
       });
+      return;
+    case "MEMORY_TAG_APPROVAL_DISABLED":
+      res.status(403).json({ error: "forbidden", message: "Your tagging setting prevents approval.", reason: r.reason });
       return;
     case "MEMORY_AUTH_NOT_OWNER":
     case "MEMORY_AUTH_NOT_PARTICIPANT":

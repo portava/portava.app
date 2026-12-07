@@ -169,7 +169,7 @@ describe("H53 / H33 — migration 3997 executed in PGlite, and the shared-experi
       CREATE SCHEMA auth;
       CREATE TABLE auth.users (id uuid PRIMARY KEY);
       CREATE TABLE public.feature_flags (flag text PRIMARY KEY, enabled boolean NOT NULL DEFAULT false, description text);
-      CREATE TABLE public.profiles (id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, name text, handle text, avatar_url text, account_status text DEFAULT 'active');
+      CREATE TABLE public.profiles (id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, name text, handle text, avatar_url text, account_status text DEFAULT 'active', tag_permission text DEFAULT 'anyone');
       CREATE TABLE public.memories (
         id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
         title text, state text NOT NULL DEFAULT 'published', visibility text NOT NULL DEFAULT 'public',
@@ -183,6 +183,7 @@ describe("H53 / H33 — migration 3997 executed in PGlite, and the shared-experi
       GRANT SELECT ON public.memories TO authenticated;
     `);
     await db.exec(migration);
+    await db.exec(readFileSync(new URL("../migrations/4047_memory_shared_invitation_tag_visibility.sql", import.meta.url), "utf8"));
     _setTestClient(pgClient(db) as any, true);
     const app = express();
     app.use(express.json());
@@ -372,6 +373,54 @@ describe("H53 / H33 — migration 3997 executed in PGlite, and the shared-experi
   });
 
   // ── The routes, over the same SQL ──────────────────────────────────────────
+
+  it("Nobody hides invitation candidates and pending tag-based invitations while accepted membership remains visible", async () => {
+    const ana = await invite(HOST, M_HOST, ANA);
+    const bao = await invite(HOST, M_HOST, BAO);
+    await respond(bao.invitation_id, BAO, true);
+    await db.query("UPDATE public.profiles SET tag_permission='nobody' WHERE id IN ($1,$2)", [ANA,BAO]);
+    const page = await call("GET", `/memories/${M_HOST}/shared-experience`, HOST);
+    assert.equal(page.status, 200);
+    assert.deepEqual(page.body.sharedExperience.invitable, []);
+    assert.deepEqual(page.body.sharedExperience.pending, []);
+    assert.equal(page.body.sharedExperience.members.some((p: any) => p.userId === BAO), true);
+    assert.equal((await invite(HOST, M_HOST, ANA)).outcome, "not_invitable");
+    assert.equal((await respond(ana.invitation_id, ANA, true)).outcome, "not_invitable");
+    assert.equal((await call("POST", `/memories/${M_HOST}/shared-experience/invitations`, HOST, { userId: ANA })).status, 403);
+    const inbox = await call("GET","/me/shared-experience-invitations",ANA);
+    assert.deepEqual(inbox.body.invitations, []);
+    assert.equal((await respond(ana.invitation_id, ANA, false)).outcome, "declined");
+    assert.equal(await count("memory_shared_experiences"), 1);
+  });
+
+  it("privately removing an approved tag also hides the pending invitation after tagging is enabled again", async () => {
+    const pending = await invite(HOST, M_HOST, ANA);
+    await db.query("UPDATE public.profiles SET tag_permission='nobody' WHERE id=$1", [ANA]);
+    await db.query("DELETE FROM public.memory_tags WHERE memory_id=$1 AND tagged_user_id=$2", [M_HOST, ANA]);
+    await db.query("UPDATE public.profiles SET tag_permission='anyone' WHERE id=$1", [ANA]);
+    const view = await call("GET", `/memories/${M_HOST}/shared-experience`, HOST);
+    assert.equal(view.status, 200);
+    assert.deepEqual(view.body.sharedExperience.pending, []);
+    const inbox = await call("GET", "/me/shared-experience-invitations", ANA);
+    assert.equal(inbox.status, 200);
+    assert.deepEqual(inbox.body.invitations, []);
+    assert.equal((await respond(pending.invitation_id, ANA, true)).outcome, "not_invitable");
+  });
+
+  it("an older database with only the original invitation functions refuses new tag-based writes", async () => {
+    const prior = await invite(HOST, M_HOST, ANA);
+    await db.exec("DROP FUNCTION public.memory_shared_tag_invite(uuid, uuid, uuid), public.memory_shared_tag_accept(uuid, uuid, uuid)");
+    try {
+      const invite = await call("POST", `/memories/${M_HOST}/shared-experience/invitations`, HOST, { userId: BAO });
+      assert.equal(invite.status, 503);
+      const accepted = await call("POST", `/shared-experience-invitations/${prior.invitation_id}/accept`, ANA);
+      assert.equal(accepted.status, 503);
+      assert.equal(await count("memory_shared_experiences"), 0);
+      assert.equal((await respond(prior.invitation_id, ANA, false)).outcome, "declined");
+    } finally {
+      await db.exec(readFileSync(new URL("../migrations/4047_memory_shared_invitation_tag_visibility.sql", import.meta.url), "utf8"));
+    }
+  });
 
   it("HTTP: the host sees only themself plus who could be asked; nothing is shared yet", async () => {
     const r = await call("GET", `/memories/${M_HOST}/shared-experience`, HOST);

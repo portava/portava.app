@@ -1,3 +1,5 @@
+import { isPeopleSearchType } from '../src/hooks/usePeopleSearchActivity';
+import { consultedTripTiming, useSubmittedSearchWindow } from '../src/hooks/useSubmittedSearchWindow';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
@@ -93,9 +95,9 @@ function buildIntentParams(
   return p;
 }
 
-export default function SearchScreen() {
+function SearchContent({ params, tripId, viewerId }: { params: { q?: string; type?: string }; tripId?: string; viewerId: string | null }) {
   const plainInset = usePlainBottomInset();
-  const params = useLocalSearchParams<{ q?: string; type?: string }>();
+
   const { locationState, requestLocation } = useActiveLocation();
 
   const [query, setQuery] = useState(params.q ?? '');
@@ -138,9 +140,35 @@ export default function SearchScreen() {
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<TextInput>(null);
-  const activeQueryRef = useRef('');
-  const activeTabRef = useRef<TabKey>('all');
-
+  const tripTimingConsulted = useRef<boolean | undefined>(undefined);
+  const { begin, current, accept, invalidate, refresh, newResultsAvailable, peopleVisible } = useSubmittedSearchWindow(
+    query.trim(), activeTab, submitted, locationState.permissionStatus === 'granted',
+    () => {
+      setLoading(false); setLoadingMore(false); setCompassFallbackLoading(false);
+      setPartialSources(previous => previous ?? ['travelers']);
+      setCompassFallback(previous => previous.filter(row => !isPeopleSearchType(row.type)));
+    },
+    pages => {
+      const rows: UnifiedSearchResult[] = [];
+      const seen = new Set<string>();
+      const failures = new Set<string>();
+      for (const page of pages) {
+        if (page.refusal?.coverage === 'partial') {
+          for (const source of page.refusal.failedSources ?? []) failures.add(source);
+        }
+        for (const row of page.results) {
+          const key = `${row.type}:${row.id}`;
+          if (!seen.has(key)) { seen.add(key); rows.push(row); }
+        }
+      }
+      setResults(rows);
+      setNextCursor(pages[pages.length - 1].nextCursor);
+      setTimeLabel(pages[0].timeLabel ?? null);
+      setError(null); setPartialSources(pages.some(page => page.refusal?.coverage === 'partial') ? [...failures] : null);
+      tripTimingConsulted.current = tripId ? consultedTripTiming(rows) : undefined;
+    },
+  );
+  const visibleResults = peopleVisible ? results : results.filter(row => !isPeopleSearchType(row.type));
   const locationGranted = locationState.permissionStatus === 'granted';
 
   const userCoords = useMemo(() => {
@@ -159,8 +187,8 @@ export default function SearchScreen() {
   }, []);
 
   // Live typeahead — active only in suggest mode with a viable query.
-  // Routes through the P1 gateway (`global_search`) additively: gateway rows are
-  // shown when available, else it degrades to the proven legacy typeahead.
+  // Generic typeahead has no trip timing, so scoped queries use explicit submission.
+  const tripEventScope = !!tripId && (activeTab === 'events' || activeTab === 'all');
   const suggestActive = !submitted && query.trim().length >= 2;
   const {
     groups: suggestGroups, actionSuggestions, loading: suggestLoading, recordPick,
@@ -174,7 +202,7 @@ export default function SearchScreen() {
     city: userCoords?.city,
     tz,
     surface: 'search',
-    enabled: suggestActive,
+    enabled: suggestActive && !tripEventScope,
   });
 
   useEffect(() => {
@@ -199,7 +227,7 @@ export default function SearchScreen() {
     tab: TabKey,
     cursor?: string | null,
     intentOverride?: Record<string, string>,
-  ) => {
+  ): Promise<void> => {
     const trimmed = q.trim();
     const isFirstPage = !cursor;
 
@@ -210,27 +238,25 @@ export default function SearchScreen() {
       setTimeLabel(null);
       setSearched(true);
       setCompassFallback([]);
-      activeQueryRef.current = trimmed;
-      activeTabRef.current = tab;
     } else {
       setLoadingMore(true);
     }
 
+    const currentIntent = intentOverride ?? buildIntentParams(parseSearchIntent(trimmed), activeChips);
+    const ticket = begin(trimmed, tab, cursor, {
+      ...userCoords,
+      ...(tripId && (tab === 'events' || tab === 'all') ? { tripId } : {}),
+      tz,
+      intentParams: Object.keys(currentIntent).length ? currentIntent : undefined,
+    });
     try {
-      // Compute intentParams from the current parsed intent + active chips
-      // intentOverride is used when chips trigger a re-query so the caller
-      // can pass the just-updated chip set before React re-render flushes it.
-      const currentIntent = intentOverride !== undefined
-        ? intentOverride
-        : buildIntentParams(parseSearchIntent(trimmed), activeChips);
-
-      const res = await searchUnified(trimmed, tab, cursor, {
-        ...userCoords,
-        tz,
-        intentParams: Object.keys(currentIntent).length > 0 ? currentIntent : undefined,
-      });
-
-      if (trimmed !== activeQueryRef.current || tab !== activeTabRef.current) return;
+      if (!current(ticket)) {
+        setLoading(false); setLoadingMore(false);
+        if (isFirstPage) setPartialSources(['travelers']);
+        return;
+      }
+      const res = await searchUnified(trimmed, tab, cursor, ticket.window.options);
+      if (!current(ticket)) return;
 
       if (!res.ok) {
         if (isFirstPage) setError(res.error);
@@ -245,22 +271,23 @@ export default function SearchScreen() {
       // Taken as empty it did TWO things, not one. The empty state SAID nothing
       // matched. The Compass fallback below then ACTED on that claim — a second
       // network call and a section of screen offering alternatives to a question
-      // nobody answered.
-      //
-      // The honest destination already exists in this component: the `error`
-      // branch, with its "Tap to retry" affordance, which is what a transport
-      // failure gets. A refusal is a failure that succeeded in transport, so it
-      // belongs there. `partial` is deliberately NOT routed here — the rows it
-      // carries are real, and showing them beats refusing them.
+      // nobody answered. Retain partial results, and offer a retry after a total refusal.
       if (res.data.refusal?.coverage === 'nothing') {
         if (isFirstPage) {
           setError('Search is unavailable right now — nothing was searched, so this is not a statement about what exists.');
         }
         return;
       }
-
       const { results: newRows, nextCursor: newCursor, timeLabel: label } = res.data;
-
+      const consulted = tripId ? consultedTripTiming(newRows) : undefined;
+      if (!isFirstPage && consulted !== undefined && tripTimingConsulted.current !== undefined && consulted !== tripTimingConsulted.current) {
+        setResults([]);
+        setNextCursor(null);
+        await refresh(false);
+        return;
+      }
+      accept(ticket, newRows);
+      if (isFirstPage || consulted !== undefined) tripTimingConsulted.current = consulted;
       if (isFirstPage) {
         setResults(newRows);
         // Kept whether or not rows came back. With rows it qualifies them; with
@@ -294,7 +321,7 @@ export default function SearchScreen() {
               );
             }
           }).catch(() => {});
-        } else {
+        } else if (!(tripId && (tab === 'events' || tab === 'all'))) {
           // No results for any query — always fire Compass fallback regardless of active intent/chips
           const intent = parseSearchIntent(trimmed);
           setCompassFallbackLoading(true);
@@ -304,10 +331,10 @@ export default function SearchScreen() {
             city: intent.locationHint ?? userCoords?.city,
             limit: 6,
           }).then((cr) => {
-            if (trimmed !== activeQueryRef.current) return;
+            if (!current(ticket)) return;
             setCompassFallback(cr.ok && cr.data ? cr.data.recommendations : []);
           }).catch(() => {}).finally(() => {
-            setCompassFallbackLoading(false);
+            if (current(ticket)) setCompassFallbackLoading(false);
           });
         }
       } else {
@@ -318,12 +345,14 @@ export default function SearchScreen() {
       }
       setNextCursor(newCursor);
     } catch {
-      if (isFirstPage) setError('Something went wrong. Tap to retry.');
+      if (isFirstPage && current(ticket)) setError('Something went wrong. Tap to retry.');
     } finally {
-      if (isFirstPage) setLoading(false);
-      else setLoadingMore(false);
+      if (current(ticket)) {
+        if (isFirstPage) setLoading(false);
+        else setLoadingMore(false);
+      }
     }
-  }, [userCoords, tz, activeChips]);
+  }, [userCoords, tz, activeChips, tripId, begin, current, accept, refresh]);
 
   // Debounce search trigger when query or tab changes
   useEffect(() => {
@@ -331,8 +360,8 @@ export default function SearchScreen() {
     checkedMinute.current = searchMinute;
     if (!submitted || !results.some(row=>tripSearchType(row.type))) return;
     setResults(previous => previous.filter(row=>!tripSearchType(row.type)));
-    void runSearch(query, activeTab, null, buildIntentParams(detectedIntent,activeChips));
-  }, [searchMinute, submitted, results, runSearch, query, activeTab, detectedIntent, activeChips]);
+    void refresh();
+  }, [searchMinute, submitted, results, refresh]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -381,6 +410,7 @@ export default function SearchScreen() {
   }, [query, activeTab, submitted]);
 
   function handleTabChange(tab: TabKey) {
+    if (tab !== activeTab) invalidate();
     setActiveTab(tab);
     setSubmitted(true); // tab tap while suggesting = run the full search scoped to it
     setResults([]);
@@ -395,7 +425,7 @@ export default function SearchScreen() {
   function clearQuery() {
     setQuery('');
     setSubmitted(false);
-    activeQueryRef.current = ''; // invalidate in-flight search responses
+    invalidate();
     setResults([]);
     setNextCursor(null);
     setSearched(false);
@@ -410,10 +440,7 @@ export default function SearchScreen() {
   function handleQueryChange(text: string) {
     setQuery(text);
     setSubmitted(false);
-    // Invalidate any in-flight full search: its response guard compares
-    // against activeQueryRef, so blanking it prevents a superseded request
-    // from committing stale results/history while we're back in suggest mode.
-    activeQueryRef.current = '';
+    invalidate();
   }
 
   const submitSearch = useCallback((q: string, tab?: TabKey) => {
@@ -470,7 +497,7 @@ export default function SearchScreen() {
   // propose-only trip picker (user confirms which trip). Unknown/unhandled
   // actions are a no-op — the chip lane already filters to dispatchable actions,
   // so this never renders a dead chip and never throws.
-  const [addToTripPayload, setAddToTripPayload] = useState<AddToTripPayload | null>(null); const [tripAction, setTripAction] = useState<TripActionTarget | null>(null); const { userId: viewerId } = useSession(); // §21 G135 Trip actions
+  const [addToTripPayload, setAddToTripPayload] = useState<AddToTripPayload | null>(null); const [tripAction, setTripAction] = useState<TripActionTarget | null>(null); // §21 G135 Trip actions
 
   /**
    * §44 `action_completed` for the one dispatchable §21 action this screen owns.
@@ -529,7 +556,7 @@ export default function SearchScreen() {
   }
 
   function handleLoadMore() {
-    if (loadingMore || loading || !nextCursor) return;
+    if (loadingMore || loading || !nextCursor || !peopleVisible) return;
     const currentIntent = buildIntentParams(detectedIntent, activeChips);
     runSearch(query, activeTab, nextCursor, currentIntent);
   }
@@ -578,7 +605,7 @@ export default function SearchScreen() {
 
   const showTabs   = query.trim().length >= 2;
   const showEmptyStart = !showTabs;
-  const isEmpty    = searched && !loading && !error && results.length === 0;
+  const isEmpty    = searched && !loading && !error && !newResultsAvailable && visibleResults.length === 0;
 
   const needsLocationForNearby = timeLabel === 'Nearby (enable location)';
 
@@ -592,7 +619,7 @@ export default function SearchScreen() {
 
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <ScreenHeader title="Search" back />
+      <ScreenHeader title={tripEventScope ? 'Search with trip timing' : 'Search'} back />
 
       {/* Search bar */}
       <View style={styles.searchBar}>
@@ -696,8 +723,15 @@ export default function SearchScreen() {
         </View>
       )}
 
+      {!suggestActive && !error && !loading && peopleVisible && newResultsAvailable && (
+        <Pressable accessibilityRole="button" style={styles.chip}
+          onPress={() => runSearch(query, activeTab, null, buildIntentParams(detectedIntent, activeChips))}>
+          <Text style={styles.chipText}>Show updated results</Text>
+        </Pressable>
+      )}
+
       {/* Content area */}
-      {suggestActive ? (
+      {suggestActive && tripEventScope ? <SubmitTripSearch query={query} onSubmit={submitSearch} /> : suggestActive ? (
         <SearchSuggestionsPanel
           query={query}
           groups={suggestGroups}
@@ -920,8 +954,8 @@ export default function SearchScreen() {
         </ScrollView>
       ) : (
         /* Results list */
-        <FlatList
-          data={results}
+        <FlatList testID="discovery-search-results"
+          data={visibleResults}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (
             <SearchResultCard
@@ -938,7 +972,7 @@ export default function SearchScreen() {
               <View style={styles.loadingMore}>
                 <ActivityIndicator size="small" color={color.signal} />
               </View>
-            ) : results.length > 0 ? (
+            ) : visibleResults.length > 0 ? (
               /* Follow-up filter chips — re-query backend when toggled */
               <View style={styles.followUpSection}>
                 <Text style={styles.followUpLabel}>Refine results</Text>
@@ -1004,6 +1038,29 @@ export default function SearchScreen() {
       />
     </KeyboardSafeScrollView>
   );
+}
+
+function SubmitTripSearch({ query, onSubmit }: { query: string; onSubmit: (text: string) => void }) {
+  return (
+    <Pressable style={styles.searchBar} accessibilityRole="button" onPress={() => onSubmit(query)}>
+      <Search size={16} color={color.mute} /><Text style={styles.chipsLabel}>Search for “{query.trim()}”</Text>
+    </Pressable>
+  );
+}
+
+export default function SearchScreen() {
+  const params = useLocalSearchParams<{ q?: string; type?: string; tripId?: string }>();
+  const tripId = typeof params.tripId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.tripId) ? params.tripId : undefined;
+  const { userId } = useSession();
+  const priorViewer = useRef(userId);
+  const inheritedQuery = useRef<string | undefined>(undefined);
+  if (priorViewer.current !== userId) {
+    if (!tripId && priorViewer.current) inheritedQuery.current = params.q;
+    priorViewer.current = userId;
+  }
+  if (params.q !== inheritedQuery.current) inheritedQuery.current = undefined;
+  const scopedParams = inheritedQuery.current ? { ...params, q: undefined } : params;
+  return <SearchContent key={JSON.stringify([userId,tripId])} params={scopedParams} tripId={tripId} viewerId={userId} />;
 }
 
 const styles = StyleSheet.create({

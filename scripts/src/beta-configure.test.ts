@@ -73,6 +73,7 @@ const RENT_A_BUDDY = /^(rent_buddy|RENT_BUDDY|wall_rab|discovery_buddy)/;
  * test below red until it is added (verifier F6).
  */
 const POST_SNAPSHOT_SEEDED_TRUE = new Map<string, { on: boolean; why: string }>([
+  ["ranking_debug_incident_capture_enabled", { on: false, why: "Owner decision 4. Only an operator-approved incident may temporarily enable capture." }],
   ["layover_crowd_reports_enabled", { on: true, why: "3513 seeds it TRUE as production's default; lead decision 2026-10-06" }],
   ["discovery_serve_log_retention_enabled", { on: false, why: "3501 seeds it TRUE, but its 30-day period (Q11(a)) awaits legal review; held OFF, so beta's serve log is unbounded" }],
   ["layover_presence_expiry_enabled", { on: true, why: "3952 seeds it TRUE: production deleted expired presence at expires_at with no flag before 3952, and the owner's 2026-10-24 directive forbids expanding retention without authorization (census-layover §84); OFF = retention extended, only by explicit owner action" }],
@@ -253,14 +254,15 @@ describe("beta-flag-policy.json — every flag the beta database will hold, deci
       // OFF until a redaction pass runs before the provider call (census-input-intelligence §42.37).
       ["reservation_import_enabled", "(5) D2-RES: no redaction before the provider call yet"],
     ]);
-    const expected = new Set<string>(SAFETY);
+    const mediaTestCapabilities = ["MEDIA_TAB_ENABLED", "MEDIA_FOLLOWING_ENABLED", "MEDIA_UPLOAD_VIDEO_ENABLED"];
+    const expected = new Set<string>([...SAFETY, ...mediaTestCapabilities]);
     for (const f of SEEDED_TRUE_NEWER_THAN_SNAPSHOT) { assert.ok(!(f in PRODUCTION_FLAGS), f); expected.add(f); }
     for (const [flag, value] of Object.entries(PRODUCTION_FLAGS)) {
       if (value === true && population.has(flag) && !EXCEPTIONS.has(flag)) expected.add(flag);
     }
     const on = policy.flags.filter((e) => e.enabled).map((e) => e.flag).sort();
     assert.deepEqual(on, [...expected].sort(), "the ON set changed: re-read the rationale and the lead's review before updating this rule");
-    assert.equal(on.length, 109, "pinned count (lead decision 2026-10-06; D2-RES 2026-10-09; owner directive 2026-10-24 for 3952): 6 safety controls + 100 production-TRUE flags + 3 newer seeded-TRUE flags (3513's crowd reports, 3952's two expiry sweeps)");
+    assert.equal(on.length, 112, "pinned count (lead decision 2026-10-06; D2-RES 2026-10-09; owner directive 2026-10-24 for 3952): 6 safety controls + 100 production-TRUE flags + 3 newer seeded-TRUE flags (3513's crowd reports, 3952's two expiry sweeps) + 3 invited media testing capabilities");
     for (const f of EXCEPTIONS.keys()) assert.equal(byFlag.get(f)?.enabled ?? false, false, `${f}: ${EXCEPTIONS.get(f)}`);
     assert.equal(byFlag.get("COMPASS_FALLBACK_MODE_ENABLED")?.enabled, false, "production reads FALSE");
   });
@@ -429,6 +431,13 @@ describe("beta-configure — the right calls, in order", () => {
     assert.deepEqual(api.flags, { disable_signups: true, invite_only_beta: true, rent_buddy_enabled: false, stories_enabled: false });
     assert.deepEqual(api.audit.map((a) => a.flag).sort(), ["disable_signups", "invite_only_beta", "rent_buddy_enabled"]);
     assert.equal(api.auth.disable_signup, true);
+  });
+
+  it("verifies already-configured Auth without an administrative write", async () => {
+    const api = stubApi({ auth: { ...BETA_AUTH_CONFIG } });
+    const { code } = await run(api);
+    assert.equal(code, 0);
+    assert.deepEqual(api.calls.filter((c) => c.path === "/config/auth").map((c) => c.method), ["GET", "GET"]);
   });
 
   it("a database flag the policy does not name is forced OFF and the read-back expects it off", async () => {
@@ -1207,12 +1216,13 @@ describe("after a RESET rebuild — beta-config brings every chain-seeded flag t
   const rebuilt: Record<string, boolean> = Object.fromEntries([...leftByChain.values()].map((s) => [s.flag, s.everSetTrue]));
   const definitions = preBaselineFlagDefinitions();
 
-  it("the starting state is the case to prove: chain-seeded flags arrive ON, one of them OFF in the policy", () => {
+  it("reconciles every possible chain-enabled flag to its reviewed beta state", () => {
     for (const f of Object.keys(rebuilt)) assert.ok(f in ff.chainSeeded, `${f} is left by the chain, so the snapshot leaves it to the chain`);
     const on = Object.keys(rebuilt).filter((f) => rebuilt[f]).sort();
-    assert.deepEqual(on, ["discovery_serve_log_retention_enabled", "layover_crew_expiry_enabled", "layover_crowd_reports_enabled", "layover_presence_expiry_enabled", "map_telemetry_retention_enabled"],
-      "pinned 2026-10-24 (3501, 3513, 2960, 3952): a chain file that turns a flag on moves this — decide it in the policy"); // 3952 (census-layover §84): both expiry sweeps seeded TRUE, keeping production's deletion at expiry
-    assert.deepEqual(on.filter((f) => byFlag.get(f)?.enabled === false), ["discovery_serve_log_retention_enabled"]);
+    assert.deepEqual(on, ["discovery_serve_log_retention_enabled", "layover_crew_expiry_enabled", "layover_crowd_reports_enabled", "layover_presence_expiry_enabled", "map_telemetry_retention_enabled", "ranking_debug_incident_capture_enabled"],
+      "pinned 2026-12-02 (3501, 3513, 2960, 3952): a chain file that turns a flag on moves this — decide it in the policy"); // 3952 (census-layover §84): both expiry sweeps seeded TRUE, keeping production's deletion at expiry
+    // 4033 installs an operator function that can subsequently enable sampling. The rebuild fixture deliberately tests that worst case; a fresh database starts OFF.
+    assert.deepEqual(on.filter((f) => byFlag.get(f)?.enabled === false), ["discovery_serve_log_retention_enabled", "ranking_debug_incident_capture_enabled"]);
     // Every policy flag reaches the database: the chain seeds it, or it is pre-baseline (copied by the snapshot or created by b2).
     for (const e of policy.flags) assert.ok(e.flag in rebuilt || definitions.has(e.flag), `${e.flag} would be missing after a rebuild`);
   });

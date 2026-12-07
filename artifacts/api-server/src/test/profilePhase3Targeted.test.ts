@@ -8,6 +8,7 @@
  *
  * Run: node --import tsx/esm --test src/test/profilePhase3Targeted.test.ts
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -128,6 +129,10 @@ function makeFakeClient(tables: Record<string, FakeRow[]>) {
           data: { user: userRows[0] ?? null },
           error: null,
         }),
+    },
+    rpc(fn: string, args: { p_query: string }) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return buildQuery("profiles", fixturePeopleRows(tables.profiles ?? [], tables.profile_privacy_settings ?? [], args.p_query));
     },
     from: (table: string) => buildQuery(table, tables[table] ?? []),
     storage: { from: () => ({ remove: () => Promise.resolve({}) }) },

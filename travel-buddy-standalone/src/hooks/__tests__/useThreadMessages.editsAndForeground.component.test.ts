@@ -122,6 +122,19 @@ describe('useThreadMessages — foreground return catches up now (TEL-F10)', () 
   });
 });
 
+it('refreshes tag consent on a mounted message even when its body and edit time are unchanged', async () => {
+  const before = { ...M('m-1', '@ana'), tags: [{ type: 'user', id: 'ana', matchToken: 'ana', startChar:0, endChar:4 }] };
+  const after = { ...before, tags: [] };
+  mockGetThreadMessages.mockResolvedValue({ ok: true, data: { messages: [before] } });
+  const { result } = await renderHook(() => useThreadMessages('t-1'));
+  await waitFor(() => expect(result.current.messages[0]?.tags).toEqual(before.tags));
+  mockGetThreadMessages.mockResolvedValue({ ok: true, data: { messages: [after] } });
+  await act(async () => { for (const listener of appListeners) listener('background'); });
+  await act(async () => { for (const listener of appListeners) listener('active'); });
+  await waitFor(() => expect(result.current.messages[0]?.tags).toEqual([]));
+  expect(result.current.messages[0]?.body).toBe('@ana');
+});
+
 describe('useOutgoingRequestStatus — the request id a Cancel needs (TEL-F03)', () => {
   it('exposes the pending request id the server returned', async () => {
     mockGetOutgoing.mockResolvedValueOnce({ ok: true, data: { pending: true, requestId: 'req-7' } });

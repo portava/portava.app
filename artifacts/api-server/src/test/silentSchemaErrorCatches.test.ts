@@ -312,13 +312,10 @@ const FIXED_SITES: Array<{ file: string; markers: string[]; reason: string }> = 
   },
   {
     file: "routes/discovery.ts",
-    markers: ["blocked users are NOT being filtered from event posts"],
+    markers: ["discovery/feed: withholding event posts because block state is unavailable", "viewerId && blockedIds", "eventPostsReadStatus.readFailed"],
     reason:
-      "GET /discovery/feed's block set, and the one site the audit deferred rather than fixed: a rejected read left " +
-      "blockedIds empty — indistinguishable from 'this viewer has blocked nobody' — and the event-post pipeline filters " +
-      "on exactly that set. The enclosing catch is about an unresolved viewer, not a verdict on this read, and PostgREST " +
-      "reports the failure in `error` rather than throwing, so it never fired. Fixed by the file's owner; the allowlist " +
-      "entry that recorded the deferral was dropped in the same change.",
+      "The mixed feed must distinguish a failed block lookup from a successful lookup with no blocks. " +
+      "It logs the unavailable source, withholds event posts and reports the read failure to the client.",
   },
   {
     file: "routes/follows.ts",

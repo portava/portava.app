@@ -22,12 +22,16 @@ import {
   getLastNotificationResponseAsync,
   addNotificationResponseReceivedListener,
 } from '../lib/safeNotifications.ts';
+import { isProtectedTagNotice } from '../services/notificationTagPrivacy.ts';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
 
 type NotifData = Record<string, unknown> | null | undefined;
 
-function resolveRoute(data: NotifData): string | null {
+function resolveRoute(data: NotifData, title?: string | null): string | null {
   if (!data) return null;
+  // Previously delivered banners can contain a Memory or conversation link.
+  // Only the signed-in Activity Center reopens a protected notice.
+  if (isProtectedTagNotice(data) || (data.screen === 'memory' && title === 'You were tagged in a Memory')) return '/notifications';
 
   if (typeof data.actionUrl === 'string' && data.actionUrl.length > 0) {
     return normalizeNotificationRoute(data.actionUrl);
@@ -45,7 +49,7 @@ function resolveRoute(data: NotifData): string | null {
 
 function handleResponse(response: NotificationResponse): void {
   const data = response.notification.request.content.data as NotifData;
-  const route = resolveRoute(data);
+  const route = resolveRoute(data, response.notification.request.content.title);
   if (route) {
     router.push(route as any);
   }

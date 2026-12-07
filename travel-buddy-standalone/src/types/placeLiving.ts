@@ -42,6 +42,8 @@ export interface LivingTimeline {
   slice: TimelineSlice;
   posts: LivingTimelinePost[];
   crowdLevel: string | null;
+  crowdWarningUntil?: string | null;
+  liveConditionsUnavailable?: boolean;
   weatherBrief: string | null;
 }
 
@@ -130,6 +132,8 @@ export interface PlaceLivingResponse {
   rating: { score: number | null; voteCount: number; rawLikes: number } | null;
   bestTime: string | null;
   crowdLevel: string | null;
+  crowdWarningUntil?: string | null;
+  liveConditionsUnavailable?: boolean;
   /**
    * Live intelligence claims for the place (IG-05). Optional — absent until the
    * read path surfaces the richer projection; the chips fall back to
@@ -168,6 +172,9 @@ export interface PlaceTimelineResponse {
   posts: LivingTimelinePost[];
   total: number;
   crowdLevel: string | null;
+  crowdWarningUntil?: string | null;
+  liveConditionsUnavailable?: boolean;
+  liveClaims?: LiveClaimDTO[];
   weatherBrief: string | null;
 }
 

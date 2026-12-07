@@ -19,9 +19,9 @@ export interface TelegraphHashtagSpan {
   endChar: number;
   isBlocked?: boolean;
 }
-
 /** Minimal @mention span returned by the Telegraph recommend endpoint (permission-filtered). */
 export interface TelegraphTagSpan {
+  displayGrant?: string;
   type: 'user';
   id: string;
   matchToken: string;

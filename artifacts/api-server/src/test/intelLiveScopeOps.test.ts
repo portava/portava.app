@@ -43,6 +43,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import adminRouter, { LIVE_SCOPE_ADMIN_SURFACE_FLAG, LIVE_SCOPE_WRITER_FLAG, LIVE_SCOPE_ROW_COLUMNS } from "../routes/admin.js";
 import { LIVE_SCOPE_PROMOTION_FLAG } from "../lib/intelLiveScopePromotion.js";
 import { PROMOTED_SCOPE_COLUMNS } from "../lib/liveClaimRead.js";
+import { countedRows } from "./helpers/selectProjection.js";
 
 const ADMIN_ID    = "aaaaaaaa-1111-4111-8111-000000000001";
 const NONADMIN_ID = "bbbbbbbb-2222-4222-8222-000000000002";
@@ -133,7 +134,7 @@ function fakeDb(opts: FakeOpts) {
           let rows = [...scopes.values()];
           if (keyEq !== null) rows = rows.filter((r) => r.scope_key === keyEq);
           rows.sort((a, b) => (a.promoted_at < b.promoted_at ? 1 : -1));
-          return { data: rows.map((r) => Object.fromEntries(wanted.map((k) => [k, (r as any)[k]]))), error: null };
+          return countedRows(rows.map((r) => Object.fromEntries(wanted.map((k) => [k, (r as any)[k]]))));
         };
         const q: any = {
           select: (c: string) => { cols = c; return q; },

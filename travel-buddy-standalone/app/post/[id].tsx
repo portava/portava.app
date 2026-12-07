@@ -203,7 +203,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
               style={StyleSheet.absoluteFill}
             />
           ) : (
-            <FullscreenPhoto uri={firstMedia} photos={authorizedMedia ? authorizedMedia.filter(item => item.type === 'image').map(item => item.uri) : post.media?.filter(item => item.media_type !== 'video').map(item => item.url)} style={StyleSheet.absoluteFill}>
+            <FullscreenPhoto uri={firstMedia} accessibilityLabel={authorizedMedia ? undefined : firstMediaItem?.altText || undefined} photos={authorizedMedia ? authorizedMedia.filter(item => item.type === 'image').map(item => item.uri) : post.media?.filter(item => item.media_type !== 'video').map(item => item.url)} style={StyleSheet.absoluteFill}>
               <DisplayMediaImage
                 uri={withRelayWidth(firstMedia, 1200)}
                 width={width}
@@ -224,6 +224,7 @@ function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, in
         </View>
       )}
 
+      {!authorizedMedia && firstMediaItem?.caption && firstMedia && <Text style={card.mediaDescription}>{firstMediaItem.caption}</Text>}
       {showsVideo && <RecordingStampBadge targetType="post" targetId={post.id} />}
       {share && <PostSharePreview target={share} />}
       {post.content && !share?.legacyPostId ? (
@@ -464,6 +465,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
 // ── Styles ───────────────────────────────────────────────────────────────────
 
 const card = StyleSheet.create({
+  mediaDescription: { color: color.ink, marginTop: space.sm },
   wrap: {
     backgroundColor: color.paperRaised,
     borderRadius: radius.lg,

@@ -22,7 +22,7 @@
  */
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { requireUser, sendError } from '../lib/http';
+import { privateNoStore, requireUser, sendError } from '../lib/http';
 import { getServiceClient } from '../lib/supabase';
 import { checkRateLimit } from '../lib/rateLimit';
 import { asyncHandler } from '../lib/asyncHandler';
@@ -198,7 +198,7 @@ router.get(
 );
 
 router.post(
-  '/input-assistance/suggest',
+  '/input-assistance/suggest', privateNoStore,
   asyncHandler(async (req, res) => {
     // Same viewer-scope auth as the existing search path.
     const auth = await requireUser(req, res);

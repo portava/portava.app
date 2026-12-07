@@ -22,6 +22,13 @@ describe('validateMedia — camera .mov', () => {
     expect(validateMedia({ uri: 'file:///rec.mov', type: 'video', mimeType: 'video/quicktime', duration: 12, fileSize: 18_000_000 }, { maxVideoDurationSeconds: 60 })).toEqual({ ok: true });
   });
 
+  it('accepts a WebM recording and applies the message duration limit', () => {
+    const clip = { uri: 'blob:preview', type: 'video', mimeType: 'video/webm', duration: 60 };
+    expect(validateMedia(clip, { surface: 'message' })).toEqual({ ok: true });
+    expect(validateMedia({ ...clip, mimeType: 'video/webm; codecs=vp8' }, { surface: 'message' })).toEqual({ ok: true });
+    expect(validateMedia({ ...clip, duration: 61 }, { surface: 'message' })).toMatchObject({ kind: 'too_large' });
+  });
+
   it('still refuses one that is too long or too large — with its real numbers, not "unsupported"', () => {
     const long = validateMedia({ uri: 'file:///rec.mov', type: 'video', mimeType: 'video/quicktime', duration: 75 }, { maxVideoDurationSeconds: 60 });
     expect(long).toEqual(expect.objectContaining({ ok: false, message: expect.stringMatching(/up to 60 seconds/) }));

@@ -66,7 +66,7 @@ function baseState(): FakeState {
     ],
     memory_items: [], memory_likes: [], memory_saves: [],
     user_follows: [], circle_memberships: [], trips: [], trip_members: [],
-    profiles: [], blocks: [], feature_flags: [],
+    profiles: [{ id: FRIEND, tag_permission: "anyone" }], blocks: [], feature_flags: [],
     compass_feed_cache: [], compass_cache_invalidations: [],
   };
 }

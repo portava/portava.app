@@ -12,6 +12,7 @@ import { captureCanUpload, type CameraRecording } from '../features/capture-stam
  * verify identity, then uploads with the service-role key — same pattern as
  * trip / post creation.
  */
+import { uploadMimeFor } from '../lib/media/normalizeUpload.core.ts';
 import { postLocalBinary, LocalMediaReadError } from './media/postLocalBinary.ts';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
@@ -118,7 +119,7 @@ export function validateMedia(
   media: PickedMedia,
   opts?: ValidateMediaOptions,
 ): { ok: true } | { ok: false; kind: MediaErrorKind; message: string } {
-  const mime = media.mimeType ?? (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
+  const mime = uploadMimeFor(media);
   const isImage = (ACCEPTED_IMAGE_TYPES as readonly string[]).includes(mime);
   const isVideo = (ACCEPTED_VIDEO_TYPES as readonly string[]).includes(mime);
   if (!isImage && !isVideo) {
@@ -188,7 +189,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
     return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Please sign in to upload media' };
   }
 
-  const mime = media.mimeType ?? (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
+  const mime = uploadMimeFor(media);
 
   let apiRes: Pick<Response, 'ok' | 'status' | 'json'>;
   try {
@@ -197,7 +198,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
       throw new Error('Recording stamp expired. Record another video or turn off the stamp.');
     }
     // A stamped recording must send the unmodified camera file.
-    const uploadUri = recording ? media.uri : await videoUriForUpload(media.uri, media.type === 'video', media.fileSize);
+    const uploadUri = recording ? media.uri : await videoUriForUpload(media.uri, mime.startsWith('video/'), media.fileSize);
     apiRes = await postLocalBinary(`${base}/api/media/upload`, uploadUri,
       { 'Content-Type': mime, Authorization: `Bearer ${token}`, ...(recording ? { 'X-Portava-Capture-Token': recording.session.captureToken } : {}) }, { isCurrent: owner?.isCurrent, signal: validateOpts?.signal });
   } catch (error) {
@@ -274,13 +275,7 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
  * throws — a failed extraction just leaves thumbnailUrl null.
  */
 async function extractAndUploadVideoThumbnail(videoUri: string, token: string, videoPath: string | null, options: Parameters<typeof postLocalBinary>[3] = {}): Promise<string | null> {
-  const extract = async (uri: string): Promise<string | null> => {
-    try {
-      return (await VideoThumbnails.getThumbnailAsync(uri, { time: 300 })).uri;
-    } catch {
-      return null;
-    }
-  };
+  const extract = (uri: string) => extractVideoPoster(uri, VideoThumbnails.getThumbnailAsync);
   const outcome = await attachVideoPoster(videoPath, videoUri, deviceGeneralPosterDeps(apiBase(), token, extract, (url, uri, headers) => postLocalBinary(url, uri, headers, options)));
   return outcome.thumbnailUrl;
 }
@@ -307,6 +302,7 @@ export async function deleteUploadedMedia(publicUrl: string): Promise<void> {
 
 // §37 (census-media §22): the general-upload video poster. Imported at the TAIL
 // so no line above moves (census-media cites this file by line); ESM hoists it.
+import { extractVideoPoster } from './media/mediaProcessing.ts';
 import { attachVideoPoster, deviceGeneralPosterDeps } from './media/generalVideoPoster.ts';
 // §37 MD282 (census-media §37): the device compression seam. At the TAIL for the same reason.
 import { videoUriForUpload } from './media/videoCompression.ts';
@@ -334,10 +330,13 @@ export async function uploadMediaResumable(
   if (!v.ok) return { ok: false, url: null, mediaType: null, errorKind: v.kind, message: v.message };
   const token = _testTokenProvider ? await _testTokenProvider() : await freshApiToken();
   if (!token) return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Please sign in to upload media' };
-  const mime = media.mimeType ?? (media.type === 'video' ? 'video/mp4' : 'image/jpeg');
+  const mime = uploadMimeFor(media);
   let blob: Blob;
   try {
-    blob = await (await fetch(await videoUriForUpload(media.uri, media.type === 'video', media.fileSize))).blob();
+    const source = await fetch(await videoUriForUpload(media.uri, mime.startsWith('video/'), media.fileSize));
+    if (!source.ok && source.status !== 0) throw new Error('The selected file could not be read. Choose it again.');
+    blob = await source.blob();
+    if (!blob.size) throw new Error('The selected file is empty.');
   } catch (e) {
     return { ok: false, url: null, mediaType: null, errorKind: 'read_failed', message: e instanceof Error ? e.message : 'Failed to read media file' };
   }
@@ -352,6 +351,6 @@ export async function uploadMediaResumable(
     return { ok: false, url: null, mediaType: null, errorKind: 'upload_failed', message: out.cancelled ? 'Upload cancelled' : out.message, detail: { retryable: out.retryable, resumable: true } };
   }
   let thumbnailUrl = out.media.thumbnailUrl;
-  if (!thumbnailUrl && media.type === 'video') thumbnailUrl = await extractAndUploadVideoThumbnail(media.uri, token, out.media.path);
+  if (!thumbnailUrl && mime.startsWith('video/')) thumbnailUrl = await extractAndUploadVideoThumbnail(media.uri, token, out.media.path);
   return { ok: true, url: out.media.url, mediaType: mime, thumbnailUrl, width: out.media.width, height: out.media.height, processed: out.media.processed };
 }

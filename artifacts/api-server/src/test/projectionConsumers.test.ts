@@ -331,6 +331,51 @@ describe("writer/reader attribution is comment-aware", () => {
     assert.equal(code, 0, `the control tree must pass, otherwise the two cases below prove nothing:\n${out}`);
   });
 
+  it("a worker reading eligibility and deleting IDs from a local Set is not a producer of eligibility rows", () => {
+    const { code, out } = withTree("eligibility", {
+      "worker.ts": [
+        'const pending = new Set(["a"]);',
+        'const { data } = await scoped(() => sc.from("eligibility_view").select("id").in("id", [...pending]));',
+        'for (const row of data) pending.delete(row.id);',
+        'await sc.from("crafted_projection").upsert([...pending]);',
+      ].join("\n"),
+      "reader.ts": 'return sc.from("crafted_projection").select("*");',
+    }, CRAFTED);
+    assert.equal(code, 0, out);
+  });
+
+  it("resolves a reused const builder without borrowing a method from a shadowing parameter", () => {
+    const { code, out } = withTree("builder", {
+      "worker.ts": [
+        'const builder = sc.from("crafted_projection");',
+        'await builder.upsert({ id: 1 });',
+        'const ids = sc.from("eligibility_view");',
+        'await ids.select("id");',
+        'function discard(ids: Set<string>) { ids.delete("a"); }',
+      ].join("\n"),
+      "reader.ts": 'const builder = sc.from("crafted_projection"); await builder.select("*");',
+    }, CRAFTED);
+    assert.equal(code, 0, out);
+  });
+
+  it("adjacent and nested queries cannot establish a producer or external consumer for the wrong table", () => {
+    const { code, out } = withTree("independent-queries", {
+      "worker.ts": [
+        'await sc.from("crafted_projection").select("id");',
+        'await sc.from("actual_output").insert(await sc.from("input_rows").select("*"));',
+      ].join("\n"),
+      "reader.ts": [
+        'await sc.from("crafted_projection").insert({ id: 1 }).select("id");',
+        'await sc.from("other_rows").select("*");',
+      ].join("\n"),
+    }, CRAFTED);
+    assert.notEqual(code, 0, out);
+    assert.match(out, /producer worker\.ts writes neither crafted_projection/);
+    assert.match(out, /declared consumer reader\.ts does not read crafted_projection/);
+    assert.match(out, /UNREGISTERED PROJECTION: actual_output is written by worker\.ts/);
+    assert.doesNotMatch(out, /UNREGISTERED PROJECTION: input_rows/);
+  });
+
   it("FAILS when the only write is inside a COMMENT", () => {
     const { code, out } = withTree("commented-write", {
       "worker.ts": [

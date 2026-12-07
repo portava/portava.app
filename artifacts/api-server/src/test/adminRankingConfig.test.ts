@@ -952,24 +952,25 @@ describe("GET /admin/ranking/debug-samples", () => {
     assert.equal(status, 403);
   });
 
-  it("returns 200 with samples array", async () => {
+  it("denies an admin without an incident", async () => {
     _setTestClient(makeFakeClient(true), true);
-    const { status, body } = await makeReq("GET", "/admin/ranking/debug-samples");
-    assert.equal(status, 200);
-    assert.ok(Array.isArray(body.samples));
-    assert.ok(typeof body.limit === "number");
+    assert.equal((await makeReq("GET", "/admin/ranking/debug-samples")).status, 403);
   });
-
-  it("respects surface filter", async () => {
-    _setTestClient(makeFakeClient(true), true);
-    const { status, body } = await makeReq(
-      "GET", "/admin/ranking/debug-samples?surface=discovery",
-    );
-    assert.equal(status, 200);
-    // All returned samples should be from the discovery surface
-    for (const s of body.samples) {
-      assert.equal(s.surface, "discovery");
-    }
+  it("denies a syntactically valid incident when its audited read is not installed", async () => {
+    _setTestClient({ ...makeFakeClient(true), rpc: async () => ({data:null,error:{code:"PGRST202"}}) } as any,true);
+    const {status,body} = await makeReq("GET", "/admin/ranking/debug-samples?incident=aaaaaaaa-0000-4000-8000-000000000001");
+    assert.equal(status,403);
+    assert.equal(body.samples,undefined);
+  });
+  it("passes filters and the authenticated identity to the audited masked read", async () => {
+    const incident = "aaaaaaaa-0000-4000-8000-000000000001";
+    let seen: any;
+    _setTestClient({ ...makeFakeClient(false), rpc(name:string,args:any) {
+      seen = {name,args}; return Promise.resolve({data:[{surface:"discovery",final_score:1}],error:null});
+    } } as any,true);
+    const { status, body } = await makeReq("GET", `/admin/ranking/debug-samples?incident=${incident}&surface=discovery`);
+    assert.equal(status,200); assert.equal(seen.name,"read_ranking_debug_samples"); assert.equal(seen.args.p_incident,incident);
+    assert.equal(seen.args.p_surface,"discovery"); assert.ok(seen.args.p_reader); assert.equal(body.samples.length,1);
   });
 });
 

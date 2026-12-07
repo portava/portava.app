@@ -38,7 +38,7 @@ function client(rows: any[]) {
     from(table: string) {
       if (table === "intel_live_promoted_scopes") {
         const pq: any = { select: () => pq };
-        return Object.assign(pq, { then: (res: any) => res({ data: [{ scope_key: "|crowd.level" }, { scope_key: "|queue.wait" }], error: null }) });
+        return Object.assign(pq, { then: (res: any) => res({ data: [{ scope_key: "|crowd.level" }, { scope_key: "|queue.wait" }], count: 2, error: null }) });
       }
       if (table === "feature_flags") {
         let flagName = "";
@@ -51,7 +51,7 @@ function client(rows: any[]) {
       }
       if (table === "intel_state_snapshots") {
         const q: any = { select: () => q, eq: () => q, gt: () => q, in: () => q };
-        return Object.assign(q, { then: (res: any) => res({ data: rows, error: null }) });
+        return Object.assign(q, { then: (res: any) => res({ data: rows, count: rows.length, error: null }) });
       }
       throw new Error(`unexpected table ${table}`);
     },

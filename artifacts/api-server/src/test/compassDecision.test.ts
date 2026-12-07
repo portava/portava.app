@@ -364,3 +364,33 @@ describe("CCL-08. every result says whether its action needs confirmation", () =
  * before `confirmation` existed (route case too: 4 red in total); `confirmationFor`
  * always-false → 1 red.
  */
+
+describe("crowd warnings across a place's zones", () => {
+  const busy = crowd("busy", { confidence: 0.99 });
+  const warning = crowd("unsafe_density");
+  const vibe = env({ claimType: "vibe.state", value: { state: "going_off" } });
+
+  it("gives a current observational warning precedence in either reading order", () => {
+    for (const readings of [[busy, warning, vibe], [warning, vibe, busy]]) {
+      const result = decide({ candidate: subject(A, readings) });
+      assert.equal(result.decision, "SKIP");
+      assert.equal(result.candidate.crowdLevel, "unsafe_density");
+      assert.match(result.summary, /unsafe density/);
+      assert.doesNotMatch(result.summary, /Vibe reported/);
+    }
+  });
+
+  it("ignores expired, emerging, disputed and promotional warnings when another zone is busy", () => {
+    for (const ineligible of [
+      crowd("unsafe_density", { validUntil: iso(-1) }),
+      crowd("unsafe_density", { state: "emerging", band: "provisional" }),
+      crowd("unsafe_density", { conflictState: "material", state: "emerging" }),
+      crowd("unsafe_density", { sourceClass: "sponsored" }),
+    ]) {
+      const result = decide({ candidate: subject(A, [ineligible, busy, vibe]) });
+      assert.equal(result.candidate.unsafe, false);
+      assert.equal(result.candidate.crowdLevel, "busy");
+      assert.match(result.summary, /Vibe reported as going off/);
+    }
+  });
+});

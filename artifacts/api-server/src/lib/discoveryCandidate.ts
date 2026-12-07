@@ -523,7 +523,7 @@ export async function withDiscoveryCandidates<T extends CandidateSourceRow>(
   ctx: CandidateServeContext,
 ): Promise<Array<T & { candidate?: DiscoveryCandidate }>> {
   let on = false;
-  try { on = await candidateProjectionEnabled(sc); } catch { on = false; }
+  try { on = places.length > 0 && await candidateProjectionEnabled(sc); } catch { on = false; }
   if (!on) return places;
   const served = await withProtectedZonePass(sc, places, ctx);
   return places.map((p) => ({ ...p, candidate: projectDiscoveryCandidate(p, served) }));

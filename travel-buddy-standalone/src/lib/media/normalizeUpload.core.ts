@@ -56,7 +56,7 @@ const FORMAT_MIME: Record<ImageFormat, string> = { jpeg: 'image/jpeg', png: 'ima
 const FORMAT_EXT: Record<ImageFormat, string> = { jpeg: 'jpg', png: 'png', webp: 'webp' };
 
 export function isVideoAsset(asset: UploadAsset): boolean {
-  return asset.type === 'video' || (asset.mimeType ?? '').startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(asset.fileName ?? asset.uri);
+  return asset.type === 'video' || (asset.mimeType ?? '').trim().toLowerCase().startsWith('video/') || /\.(mov|mp4|m4v|webm)(?:[?#].*)?$/i.test(asset.fileName ?? asset.uri);
 }
 
 /** The resize that caps the LONGEST edge at `maxEdge` — never an enlargement, never two dimensions (so never a distortion). */
@@ -78,12 +78,21 @@ export function planImage(asset: UploadAsset, maxEdge = IMAGE_MAX_EDGE_PX): Imag
 
 /** The MIME type the server stores a video under: the camera's `.mov` is QuickTime, `.m4v` is MP4. */
 export function videoMimeFor(asset: UploadAsset): string {
-  const mime = (asset.mimeType ?? '').toLowerCase();
+  const mime = asset.mimeType?.split(';')[0].trim().toLowerCase();
   const name = (asset.fileName ?? asset.uri).toLowerCase();
   if (mime === 'video/quicktime' || mime === 'video/mov' || /\.mov(\?.*)?$/.test(name)) return 'video/quicktime';
   if (mime === 'video/mp4' || mime === 'video/x-m4v' || /\.(mp4|m4v)(\?.*)?$/.test(name)) return 'video/mp4';
   if (mime === 'video/webm' || /\.webm(\?.*)?$/.test(name)) return 'video/webm';
   return mime || 'video/mp4';
+}
+
+export function uploadMimeFor(asset: UploadAsset): string {
+  if (isVideoAsset(asset)) return videoMimeFor(asset);
+  const mime = asset.mimeType?.split(';')[0].trim().toLowerCase();
+  if (mime && mime !== 'application/octet-stream') return mime === 'image/jpg' ? 'image/jpeg' : mime;
+  const ext = (asset.fileName ?? asset.uri).split(/[?#]/)[0].split('.').pop()?.toLowerCase();
+  if (ext === 'png' || ext === 'webp' || ext === 'heic' || ext === 'heif' || ext === 'gif') return 'image/' + ext;
+  return 'image/jpeg';
 }
 
 function renamed(fileName: string | null | undefined, ext: string): string | null {
@@ -106,7 +115,7 @@ export interface NormalizeDeps {
  * fileName / fileSize / width / height replaced for a re-encoded photo, and a corrected mimeType for a video.
  */
 export async function normalizeForUploadWith<T extends UploadAsset>(asset: T, deps: NormalizeDeps): Promise<T & UploadAsset> {
-  if (isVideoAsset(asset)) return { ...asset, mimeType: videoMimeFor(asset) };
+  if (isVideoAsset(asset)) return { ...asset, type: 'video', mimeType: videoMimeFor(asset) };
 
   const { manipulate, fileSize } = deps;
   const maxBytes = deps.maxBytes ?? IMAGE_MAX_SIZE_BYTES;

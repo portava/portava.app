@@ -207,8 +207,30 @@ describe("J5–J7. values, the read, and what the judgement is", () => {
     const j = judgeOutcomeImprovement(buildOutcomeReport([...arm("pde", 10, {}), ...arm("legacy", 10, {})], null));
     assert.deepEqual(j.notCovered.map((u) => u.id), ["completed_visits", "event_attendance", "successful_trip_actions", "trail_freshness", "repeat_traveler_satisfaction"]);
     const text = renderOutcomeJudgement(j);
-    assert.match(text, /6 of `01` §12's 11 items/);
+    assert.match(text, /0 of 11 outcome requirements comparable/);
     assert.match(text, /evidence only about the database it was read from/);
     assert.match(text, /completed_visits/);
+  });
+});
+
+describe("DV-19 comparison coverage", () => {
+  const measure = (rows: ReturnType<typeof ex>[], enrichment: Map<string, ExposureEnrichment> | null = null) =>
+    judgeOutcomeImprovement(buildOutcomeReport(rows, null, enrichment)).comparisonCoverage;
+
+  it("records zero comparisons for empty, one-arm, and disjoint serve points", () => {
+    const N = OUTCOME_MIN_SAMPLE_PER_ARM;
+    for (const rows of [[], arm("legacy", N, {}), [...arm("pde", N, {}, 1), ...arm("legacy", N, {}, 2)]]) {
+      assert.deepEqual(measure(rows), { comparable: 0, requirements: 11 });
+    }
+  });
+
+  it("counts a composite requirement only when all its rates are comparable together", () => {
+    const N = OUTCOME_MIN_SAMPLE_PER_ARM;
+    const rows = [...arm("pde", N, { tap: N }), ...arm("legacy", N, { tap: N })];
+    assert.deepEqual(measure(rows), { comparable: 3, requirements: 11 });
+    const facts = new Map(rows.map((row) => [row.id, {
+      creator: "creator", creatorFirstAt: row.served_at, reportable: true, reported: false, regretted: false,
+    }] as const));
+    assert.deepEqual(measure(rows, facts), { comparable: 6, requirements: 11 });
   });
 });

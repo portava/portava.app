@@ -30,7 +30,7 @@
  *   For `user` type the sheet expects a *handle* (calls getUserByHandle internally),
  *   so we pass `tag.matchToken` — NOT `tag.id` — as the sheet `id` prop.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Text, StyleSheet, Alert, type TextStyle, type StyleProp } from 'react-native';
 import { router } from 'expo-router';
 import { color } from '../theme/tokens.ts';
@@ -44,6 +44,8 @@ import {
   type RichTextHashtag,
   type Segment,
 } from './richTextSegments.ts';
+import { retainTagDisplayWatch } from '../services/tagDisplayWatch.ts';
+import { subscribeTagDisplay, tagDisplayState, tagMayDisplay } from '../services/tagDisplayPrivacy.ts';
 import { errorCopy } from '../lib/errorCopy.ts';
 
 // Re-export public types so consumers can import from 'RichText' as before.
@@ -131,7 +133,18 @@ export function RichText({
   hashtagColor,
   currentUserId,
 }: RichTextProps) {
-  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const display = useSyncExternalStore(subscribeTagDisplay, tagDisplayState, tagDisplayState);
+  const [requestedPreview, setPreview] = useState<PreviewState | null>(null);
+  // A page can repeat the same grant on many rows. React only needs to
+  // reattach when the set changes, not on ordinary list re-renders.
+  const grants = [...new Set((tags ?? []).filter(tag => tag.type === 'user' && !tag.isBlocked && !tag.isDeleted && tag.displayGrant)
+    .map(tag => tag.displayGrant!))].sort().join(',');
+  useEffect(() => grants ? retainTagDisplayWatch(grants.split(',')) : undefined, [grants]);
+  const visibleTags = tags?.filter(tag => tagMayDisplay(tag, display));
+  const preview = requestedPreview?.kind === 'tag' && !visibleTags?.some(tag =>
+    tag.type === requestedPreview.tag.type && tag.id === requestedPreview.tag.id && tag.tagRowId === requestedPreview.tag.tagRowId
+  ) ? null : requestedPreview;
+  useEffect(() => { if (requestedPreview && !preview) setPreview(null); }, [requestedPreview, preview]);
   const [removedTagRowIds, setRemovedTagRowIds] = useState<Set<string>>(new Set());
 
   const hasTags     = (tags?.length ?? 0) > 0;
@@ -151,9 +164,13 @@ export function RichText({
     }
 
     if (seg.kind === 'mention') {
+      if (seg.tag.type === 'user' && (!seg.interactive || !tagMayDisplay(seg.tag, display))) {
+        const known = seg.displayText.toLowerCase() === ('@' + seg.tag.matchToken).toLowerCase();
+        return <Text key={i}>{known ? '[mention]' : seg.displayText}</Text>;
+      }
       // Self-removed tags render as plain text immediately without a round-trip
       if (seg.tag.tagRowId && removedTagRowIds.has(seg.tag.tagRowId)) {
-        return <Text key={i}>{seg.displayText}</Text>;
+        return <Text key={i}>[mention]</Text>;
       }
       if (!seg.interactive) {
         return <Text key={i}>{seg.displayText}</Text>;
@@ -197,8 +214,9 @@ export function RichText({
       return (
         <Text
           key={i}
+          accessibilityRole={canNav ? 'link' : undefined}
           style={[_s.mention, mentionColor ? { color: mentionColor } : null]}
-          onPress={canNav ? () => navigateTag(seg.tag, currentUserId) : undefined}
+          onPress={canNav ? () => { if (tagMayDisplay(seg.tag)) navigateTag(seg.tag, currentUserId); } : undefined}
           onLongPress={handleLongPress}
           suppressHighlighting={canNav}
         >
@@ -229,7 +247,7 @@ export function RichText({
     setPreview(null);
     if (!p) return;
     if (p.kind === 'tag') {
-      if (canNavigateShortPress(p.tag)) navigateTag(p.tag, currentUserId);
+      if (tagMayDisplay(p.tag) && canNavigateShortPress(p.tag)) navigateTag(p.tag, currentUserId);
     } else {
       navigateHashtag(p.hashtag.slug);
     }

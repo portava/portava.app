@@ -57,6 +57,7 @@ import {
   reverseCreatorTransaction,
 } from "../../services/creators/CreatorLedgerOperations.js";
 import { readMyCreatorLedger } from "../../services/creators/CreatorLedgerReader.js";
+import { seedSandboxBookingCapture, seedTravelerServiceConfirmation } from "./creatorBookingCaptureFixture.js";
 import { attributeCompletedTravelPartnerBookings } from "../../services/creators/CreatorAttributionProducers.js";
 import {
   computeCreatorShares,
@@ -245,7 +246,7 @@ describe("the creator ledger, end to end (census-discovery §52)", { skip: !HAVE
   });
 
   // ── L4 — the producer ─────────────────────────────────────────────────────
-  test("L4. DV-56 — the travel_partner producer attributes each traveller-confirmed booking once, and nothing else", async () => {
+  test("L4. DV-56 — the travel_partner producer attributes each paid, traveller-confirmed booking once", async (t) => {
     const done = seedBooking(buddyProfileA, viewerV, "completed");
     const pendingConfirm = seedBooking(buddyProfileA, viewerV, "completed_pending_traveler_confirmation");
     const pending = seedBooking(buddyProfileB, viewerV, "pending");
@@ -254,6 +255,12 @@ describe("the creator ledger, end to end (census-discovery §52)", { skip: !HAVE
     assert.deepEqual([disabled.ok, !disabled.ok && disabled.reason], [false, "disabled"]);
     assert.equal(scalar(`SELECT count(*) FROM public.creator_attributions WHERE subject_id = '${done}'`), "0", "flag off: nothing written");
 
+    const unpaid = await attributeCompletedTravelPartnerBookings(on());
+    assert.equal(unpaid.ok, true, JSON.stringify(unpaid));
+    assert.equal(scalar(`SELECT count(*) FROM public.creator_attributions WHERE subject_id = '${done}'`), "0");
+    seedTravelerServiceConfirmation(done);
+    t.after(seedSandboxBookingCapture(done, creatorA));
+    t.after(seedSandboxBookingCapture(pending, creatorB));
     const first = await attributeCompletedTravelPartnerBookings(on());
     assert.equal(first.ok, true, JSON.stringify(first));
     const a = rows<any>(`SELECT creator_type, subject_kind, value_event, value_event_id, beneficiary_user_id, attribution_basis, rule_version, weight::float8 AS weight FROM public.creator_attributions WHERE subject_id = '${done}'`);

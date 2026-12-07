@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
 export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveAccountRestriction, restrictionRefusal, withRefusalReason } from "./accountStateGate.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
@@ -710,3 +710,9 @@ export function requireIdempotencyKey(
 import { restrictedAccountMayUse } from "./restrictedAccountAccess.js";
 
 import { auditedLayoverClient, setLayoverAuditActor } from './layoverServiceAudit.js';
+
+/** Viewer-specific data and its authorization refusals must be fetched afresh. */
+export function privateNoStore(_req: unknown, res: Response, next: NextFunction): void {
+  res.set("Cache-Control", "private, no-store");
+  next();
+}

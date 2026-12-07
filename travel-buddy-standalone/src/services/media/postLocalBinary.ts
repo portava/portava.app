@@ -47,6 +47,7 @@ export async function postLocalBinary(url: string, uri: string, headers: Record<
   let blob: Blob;
   try {
     const source = await fetch(uri, { signal: options.signal });
+    if (!source.ok && source.status !== 0) throw new Error('The selected file could not be read. Choose it again.');
     blob = await source.blob();
     if (!blob.size) throw new Error('The selected file is empty.');
   } catch (error) { throw new LocalMediaReadError(error instanceof Error ? error.message : 'Could not read the selected file.'); }

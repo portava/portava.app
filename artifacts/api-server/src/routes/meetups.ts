@@ -22,7 +22,7 @@ import { z } from "zod";
 import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite, retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import { isKillSwitchEngaged, killSwitchStateUnknown, KILL_SWITCH_UNKNOWN_MESSAGE } from '../lib/featureFlags.js';
-import { enrichSpans } from "../lib/enrichSpans.js";
+import { enrichSpans, withholdUnverifiedMentions } from "../lib/enrichSpans.js";
 import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js"; // census-telegraph T397: the confirm-time notification goes through the ledger (it was a sendPushWithRetry outside it)
 import {
   getAgeEligibilityReason,
@@ -402,13 +402,13 @@ router.get("/meetups/:meetupId", async (req, res) => {
   const descContent = meetup.description ?? '';
   const descSpans = (sc && descContent)
     ? (await enrichSpans(sc, 'meetup', [{ id: meetup.id, content: descContent }], user.id))[meetup.id]
-    : { tags: [], hashtagUsages: [] };
+    : { tags: [], hashtagUsages: [], redactedContent: withholdUnverifiedMentions(descContent) };
 
   res.json({
     id:              meetup.id,
     creatorId:       meetup.creator_id,
     title:           meetup.title,
-    description:     meetup.description ?? null,
+    description:     meetup.description == null ? null : descSpans.redactedContent ?? meetup.description,
     descriptionTags:     descSpans?.tags ?? [],
     descriptionHashtags: descSpans?.hashtagUsages ?? [],
     locationName:    meetup.location_name ?? null,

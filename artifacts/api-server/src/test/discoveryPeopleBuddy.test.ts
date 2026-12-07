@@ -44,6 +44,8 @@ import {
 import {
   VIEWER,
   emptyState,
+  emptyCalls,
+  makeKitClient,
   installKit,
   kitGet,
   startKitServer,
@@ -144,7 +146,7 @@ describe("B03 — the rule, leg by leg", () => {
     const failing = (bad: string, mode: "resolve" | "reject") => ({
       from: (t: string) => {
         const b: any = {
-          select: () => b, in: () => b, lte: () => b, eq: () => b,
+          select: () => b, in: () => b, lte: () => b, eq: () => b, or: () => b, order: () => b, limit: () => b,
           maybeSingle: () => Promise.resolve({ data: null, error: null }),
           then: (f: any, r: any) => (t === bad
             ? (mode === "reject" ? Promise.reject(new Error("reset")) : Promise.resolve({ data: null, error: { message: "boom" } }))
@@ -284,6 +286,65 @@ describe("B03 — GET /discovery/search?type=buddies and the suggest Buddies gro
     assert.ok((await search("buddies")).ids.includes(BUSY));
   });
 
+  it("keeps all eligible hosts across capped name and marketplace reads", async () => {
+    const rows = world();
+    install({ ...rows, rowCap: 2 });
+    const r = await search("buddies");
+    assert.deepEqual(buddiesOnly(r.ids).sort(), [OK, NIGHT, BUSY].sort());
+  });
+
+  it("reports a source failure when a later page of Buddy matches cannot be read", async () => {
+    let nameReads = 0;
+    install({ ...world(), rowCap: 2, errorOn: ({ table, named, terminal }) => {
+      if (table === "profiles" && terminal === "then" && named.has("match_rank") && ++nameReads === 2) return { code: "08006", message: "second name page unavailable" };
+      return null;
+    } });
+    const r = await search("buddies");
+    assert.equal(nameReads, 2);
+    assert.deepEqual(r.ids, []);
+    assert.equal(r.body.refusal?.coverage, "nothing");
+  });
+
+  it("checks overlapping and single-day blocks beyond a capped schedule page", async () => {
+    const days = ["2026-10-03", "2026-10-04"];
+    const kit = emptyState({
+      rows: {
+        rent_buddy_profiles: [mrow(OK), mrow(NIGHT), mrow(BUSY)],
+        rent_buddy_availability: [
+          { id: "a", buddy_id: "rbp-ok", date: days[0], is_available: true },
+          { id: "b", buddy_id: "rbp-night", date: days[0], is_available: false },
+          { id: "c", buddy_id: "rbp-busy", date: days[1], is_available: false },
+        ],
+        buddy_availability_exceptions: [
+          { id: "a", buddy_id: "rbp-ok", exception_date: "2026-09-01", end_date: null },
+          { id: "b", buddy_id: "rbp-ok", exception_date: "2026-09-02", end_date: "2026-10-02" },
+          { id: "c", buddy_id: "rbp-night", exception_date: "2026-09-30", end_date: days[0] },
+          { id: "d", buddy_id: "rbp-busy", exception_date: days[0], end_date: null },
+        ],
+      },
+    });
+    const client = makeKitClient(kit, emptyCalls());
+    const from = client.from.bind(client);
+    client.from = (table: string) => {
+      const query = from(table);
+      if (table === "rent_buddy_availability" || table === "buddy_availability_exceptions") {
+        const limit = query.limit.bind(query);
+        query.limit = () => limit(1);
+        query.limit();
+      }
+      return query;
+    };
+    const read = () => readBuddyEligibility(client, [OK, NIGHT, BUSY], { category: null, dates: days }, "off");
+    assert.deepEqual(await read(), { ok: true, ineligible: new Map([[BUSY, "unavailable_in_window"]]) });
+
+    let pages = 0;
+    kit.errorOn = ({ table }) => table === "buddy_availability_exceptions" && ++pages === 2
+      ? { code: "08006", message: "later schedule page unavailable" } : null;
+    const failed = await read();
+    assert.ok(!failed.ok);
+    assert.equal(failed.relation, "buddy_availability_exceptions");
+  });
+
   it("R6 revocation, both ways, on the next request: a suspension withholds, a reinstatement restores", async () => {
     install();
     assert.ok((await search("buddies")).ids.includes(OK));
@@ -357,9 +418,9 @@ describe("B03 — the owning domain still says what the mirror assumes", () => {
 
   it("D2 the booking path still treats only an explicit false row or an exception range as unavailable", () => {
     const rab = src("routes/rentABuddy.ts");
-    assert.ok(rab.includes("if (avRow && !(avRow as any).is_available) {"), "the availability refusal changed shape");
-    assert.ok(rab.includes("if (ex.end_date == null) return ex.exception_date === isoDate;") &&
-      rab.includes("return ex.end_date >= isoDate;"), "findBlockingAvailabilityException's coverage rule changed");
+    assert.ok(rab.includes("closure.data?.is_available === false"), "the availability refusal changed shape");
+    assert.ok(rab.includes(".or(exceptionOverlappingFrom(isoDate))") && src("lib/discoveryPeopleBuddy.ts").includes(".or(exceptionOverlappingFrom(firstDay))"),
+      "booking and Discovery must use the same schedule overlap rule");
   });
 
   it("D3 the marketplace's own buddy search still requires status AND admin_status active on BOTH of its reads (count and page)", () => {

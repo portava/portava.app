@@ -17,6 +17,7 @@
  * DV-27 (no score reaches a client), DC-21 (trending by Trail — ONE of §4's
  * five).
  */
+import { fakeTrailReport } from "./helpers/fakeTrailReport.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -97,7 +98,7 @@ function makeDb(
   erroringTables: string[] = [],
 ) {
   const tables: Record<string, Row[]> = {
-    profiles: [USER, OTHER].map((id) => ({ id, account_status: "active", role: "user" })),
+    profiles: [USER, OTHER].map((id) => ({ id, account_status: "active", role: "user", is_private: false, passport_visibility: "public" })),
     trails: [], content_trails: [], trail_edges: [], trail_follows: [],
     trail_reports: [], trail_health_snapshots: [], rank_events: [],
     feature_flags: [{ flag: "trail_creation_enabled", enabled: true }], // lead ruling D-66: creation is behind 3977's flag
@@ -263,6 +264,7 @@ function makeDb(
    * not re-implemented here, where it could only agree with itself.
    */
   async function rpc(name: string, args: Row) {
+    if (name === "trail_file_report") return fakeTrailReport(tables, args);
     if (name === "trail_review_decide") {
       // 3977's trail_review_decide, at the level this suite needs: pending only; approve activates a proposed Trail.
       const row = tables.trails!.find((t) => t.id === args.p_trail_id);
@@ -661,8 +663,8 @@ describe("DC-02 — §4's label cap refuses at the API boundary", () => {
 describe("DC-21 — trending by Trail, and `11` §4's 'never return internal raw scores'", () => {
   it("serves an order and a boolean, never a momentum number", async () => {
     const seed = SEED();
-    seed.rank_events = Array.from({ length: 6 }, () => ({
-      item_id: PLACE_A, outcome: "save", served_at: iso(3_600_000), outcome_at: iso(3_600_000),
+    seed.rank_events = Array.from({ length: 6 }, (_, index) => ({
+      id: `trend-event-${index}`, item_id: PLACE_A, outcome: "save", served_at: iso(3_600_000), outcome_at: iso(3_600_000),
     }));
     withDb(seed);
     const r = await call("GET", `/v1/discovery/trails/${T_DARK}/trending`, USER);

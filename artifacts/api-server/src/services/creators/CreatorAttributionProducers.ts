@@ -13,15 +13,15 @@
  *
  * ── TRAVEL PARTNER: WHAT IS ATTRIBUTED, AND WHEN ────────────────────────────
  * The value event is `verified_booking` (`07` §3). A rent-a-buddy booking
- * reaches `status = 'completed'` only when the TRAVELLER confirms it (or
- * completes it themselves — `routes/rentABuddy.ts`'s traveller-confirm and
- * complete transitions); a booking merely created, or marked complete by the
- * buddy alone (`completed_pending_traveler_confirmation`), is not attributed.
- * That traveller confirmation is the nearest thing the product records to a
- * verified booking. No payment is verified because none is taken (`09` §1;
- * pay-deposit / pay-full are 503 stubs) — whether "verified" should also
- * require a captured payment is an owner question (census §52), and this
- * producer does not answer it by waiting for one.
+ * can also be completed by a timeout or settlement. The producer requires
+ * the booking traveler's own recorded confirmation on the traveler-confirm
+ * or complete route. The evidence view matches the signed actor and both
+ * endpoints of the transition. Missing confirmation withholds attribution.
+ * Owner decision 17 also requires a processor-confirmed capture. The booking
+ * payment's captured amount is maintained by the verified webhook processor.
+ * Either event may arrive first. Each cycle revisits unpaid completions.
+ * This attribution records the service outcome and never releases funds or
+ * creates a second monetary entry.
  *
  * One row per booking:
  *   creator_type travel_partner · subject booking · value_event_id = the booking
@@ -38,16 +38,16 @@
  *     event; the amount is read from the ledger that holds it
  *     (`lib/creatorLedgerStatus.ts` links the two by booking id).
  *
- * ── LOCAL EXPERT: NOT WIRED, AND WHY ────────────────────────────────────────
- * Its value event is `post_visit_confirmation` on an `intel_claims` subject.
- * The reward pass (`lib/intelRewardScheduler.ts`) books an earning when "a
- * contributor's observation reached the served live state" — which is not a
- * post-visit confirmation, and mapping one onto the other is a product
- * decision; the pass also reads observations, not the intel_claims id the
- * subject must name, and its payee is a contributor TOKEN resolved per pass.
- * The intel stack (2277/2278/3002/3003) cannot be replayed on the local
- * harness, so a wiring could not be proved end to end either. Recorded as a
- * residual in census §52 rather than wired on a guess.
+ * LOCAL EXPERT
+ * The separate Intel confirmation route issues a noncash credit for one
+ * consented factual contribution after an independent server-verified visit.
+ * See LocalExpertRecognition.ts and migration 4048. The existing served-
+ * observation reward follows its own rule. A confirmation in either direction
+ * earns the same credit, and duplicate agreements share one receipt.
+ * The Intel reward ledger records its beneficiary and opaque receipt.
+ * The creator’s private impact and attribution reads count intact noncash
+ * awards on that ledger. The caller sees only the confirmed contribution count.
+ * The Travel Partner pass below only handles completed, captured bookings.
  *
  * FAIL-CLOSED on `creator_attribution_enabled` (2922, seeded FALSE): with it off
  * the pass reads the flag and nothing else, and writes nothing.
@@ -57,6 +57,7 @@
  * after the last flag read may still allow that checkpoint to commit. OFF at
  * entry guarantees no writes; this does not introduce a stronger flag policy.
  */
+import { scopedSchemaQuery } from "../../lib/capability/scopedSchemaQuery.js";
 import { randomUUID } from "node:crypto";
 import {
   creatorLedgerEnabled,
@@ -66,7 +67,7 @@ import {
   type CreatorServiceResult,
 } from "./CreatorAttributionService.js";
 
-/** The one booking status a traveller has confirmed. */
+/** Candidate status. The independent traveler-evidence view certifies service. */
 export const TRAVEL_PARTNER_VERIFIED_STATUS = "completed";
 
 export const PRODUCER_PAGE_SIZE = 500;
@@ -77,6 +78,8 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 export interface ProducerPassTally {
   scanned: number;
   alreadyAttributed: number;
+  awaitingCapture: number;
+  awaitingTravelerConfirmation: number;
   attributed: number;
   replayed: number;
   /** A completed booking whose buddy profile could not be read — named, never skipped silently. */
@@ -86,9 +89,8 @@ export interface ProducerPassTally {
   truncated: boolean;
   refusals: Array<{ bookingId: string; reason: string }>;
 }
-
 /**
- * One pass of the Travel Partner producer: every completed booking without an
+ * Every traveller-confirmed booking with a positive processor capture and no
  * attribution gets one. Idempotent twice over — bookings already attributed are
  * skipped, and a race with another pass replays onto 2920's unique
  * idempotency key rather than writing a second row.
@@ -137,7 +139,7 @@ export async function attributeCompletedTravelPartnerBookings(
     return { ok: true, value: null };
   };
   const tally: ProducerPassTally = {
-    scanned: 0, alreadyAttributed: 0, attributed: 0, replayed: 0,
+    scanned: 0, alreadyAttributed: 0, awaitingCapture: 0, awaitingTravelerConfirmation: 0, attributed: 0, replayed: 0,
     noBeneficiary: 0, refused: 0, truncated: false, refusals: [],
   };
 
@@ -190,20 +192,39 @@ export async function attributeCompletedTravelPartnerBookings(
     }
     tally.scanned += page.length;
 
-    const ids = page.map((b) => String(b.id));
-    const { data: done, error: doneErr } = await sc
-      .from("creator_attributions")
-      .select("subject_id")
-      .eq("creator_type", "travel_partner")
-      .in("subject_id", ids);
-    if (doneErr) return classifyDbError(doneErr);
-    if (!Array.isArray(done) || done.some((row) => !row || typeof row.subject_id !== "string" || !UUID.test(row.subject_id))) {
-      return fail("db_error", "creator attribution lookup returned an incomplete or malformed response");
+    // A booking can have multiple ledger revisions. Remove matching subjects
+    // between reads so one booking's history cannot fill the response cap.
+    const unchecked = new Set(page.map(booking => booking.id));
+    while (unchecked.size > 0) {
+      const { data: done, error } = await sc.from("creator_attributions")
+        .select("subject_id").eq("creator_type", "travel_partner")
+        .in("subject_id", [...unchecked]).limit(unchecked.size);
+      if (error) return classifyDbError(error);
+      if (!Array.isArray(done) || done.some(row => !row || typeof row.subject_id !== "string" || !unchecked.has(row.subject_id.toLowerCase()))) {
+        return fail("db_error", "creator attribution lookup returned an unexpected booking");
+      }
+      if (done.length === 0) break;
+      for (const row of done) unchecked.delete(row.subject_id.toLowerCase());
     }
-    const attributed = new Set(done.map((row) => row.subject_id.toLowerCase()));
-
-    const todo = page.filter((b) => !attributed.has(String(b.id)));
-    tally.alreadyAttributed += page.length - todo.length;
+    const uncredited = page.filter(booking => unchecked.has(booking.id));
+    tally.alreadyAttributed += page.length - uncredited.length;
+    const captures = await capturedBookings(sc, uncredited.map((booking) => booking.id));
+    if (!captures.ok) return captures;
+    const paid = uncredited.filter((booking) => captures.value.has(booking.id));
+    tally.awaitingCapture += uncredited.length - paid.length;
+    const pending = new Set(paid.map(booking => booking.id));
+    while (pending.size > 0) {
+      const { data, error } = await scopedSchemaQuery("bookingServiceEvidence", () => sc.from("traveler_confirmed_booking_services")
+        .select("booking_id").in("booking_id", [...pending]).limit(pending.size));
+      if (error) return classifyDbError(error);
+      if (!Array.isArray(data) || data.some(row => !row || !pending.has(row.booking_id))) {
+        return fail("db_error", "traveler completion evidence returned an invalid booking");
+      }
+      if (data.length === 0) break;
+      for (const row of data) pending.delete(row.booking_id);
+    }
+    tally.awaitingTravelerConfirmation += pending.size;
+    const todo = paid.filter(booking => !pending.has(booking.id));
     if (todo.length > 0) {
       const buddyIds = [...new Set(todo.map((b) => String(b.buddy_id)))];
       const { data: buddies, error: buddyErr } = await sc
@@ -244,4 +265,27 @@ export async function attributeCompletedTravelPartnerBookings(
     if (!saved.ok) return saved;
   }
   return { ok: true, value: tally };
+}
+
+// More than one payment attempt may match a booking. Remove every matched
+// booking between reads so duplicates or a low response cap cannot hide others.
+async function capturedBookings(sc: any, ids: string[]): Promise<CreatorServiceResult<Set<string>>> {
+  const remaining = new Set(ids);
+  const captured = new Set<string>();
+  while (remaining.size > 0) {
+    const { data, error } = await sc.from("rent_buddy_booking_payments")
+      .select("booking_id").in("booking_id", [...remaining])
+      .eq("intent_state", "succeeded").gt("amount_captured_minor", 0)
+      .neq("intent_ref", "").limit(remaining.size);
+    if (error) return classifyDbError(error);
+    if (!Array.isArray(data) || data.some((row) => !row || !remaining.has(row.booking_id))) {
+      return fail("db_error", "creator payment capture lookup returned an invalid booking");
+    }
+    if (data.length === 0) break;
+    for (const row of data) {
+      captured.add(row.booking_id);
+      remaining.delete(row.booking_id);
+    }
+  }
+  return { ok: true, value: captured };
 }

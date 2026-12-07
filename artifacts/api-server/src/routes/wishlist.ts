@@ -5,17 +5,30 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { patchOsmSavedCount } from "./discovery.js"; import { saveDiscoveryPlace } from "../services/discovery/DiscoveryWishlistSave.js";
+import { patchOsmSavedCount } from "./discovery.js"; import { discoveryOsmPlaceId, saveDiscoveryPlace } from "../services/discovery/DiscoveryWishlistSave.js";
 
 const wishlistLogger = rootLogger.child({ route: "wishlist" });
 
 const router = Router();
 
-/**
- * Matches Overpass OSM element IDs used as place IDs in the Discovery API.
- * Examples: "node/12345678", "way/987654", "relation/42"
- */
-const OSM_ID_RE = /^(node|way|relation)\/\d+$/;
+/** Returns false only for a missing migration, so older schemas retain their tracking path. */
+async function syncOsmBookmark(
+  svc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, osmId: string,
+  details: Record<string, unknown> | null,
+): Promise<boolean> {
+  try {
+    const sourceId = details ? (await provenanceStamp(svc, "osm")).source_id ?? null : null;
+    const { data, error } = await svc.rpc("sync_discovery_osm_bookmark", {
+      p_user_id: userId, p_osm_id: osmId, p_details: details, p_source_id: sourceId,
+    });
+    if (error?.code === "PGRST202" && error.message.includes("sync_discovery_osm_bookmark")) return false;
+    if (error) wishlistLogger.warn({ err: error, osmId }, "Could not reconcile map saves");
+    else if (typeof data === "number") patchOsmSavedCount(osmId, data);
+  } catch (err) {
+    wishlistLogger.warn({ err, osmId }, "Could not verify map save tracking");
+  }
+  return true;
+}
 
 /**
  * Track a save for an OSM place in discovery_places so that the popular sort
@@ -37,13 +50,15 @@ export async function trackOsmPlaceSave(
   const svc = getServiceClient();
   if (!svc) return;
 
-  // Non-blocking — wishlist save already committed; failures are logged, never thrown.
   const name       = typeof placeData["name"]     === "string" ? placeData["name"]     : osmId;
   const category   = typeof placeData["category"] === "string" ? placeData["category"] : "places";
   const placeType  = typeof placeData["type"]     === "string" ? placeData["type"]     : null;
   const lat        = typeof placeData["lat"]       === "number" ? placeData["lat"]       : null;
   const lng        = typeof placeData["lng"]       === "number" ? placeData["lng"]       : null;
 
+  if (await syncOsmBookmark(svc, userId, osmId, { name, category, type: placeType, lat, lng })) return;
+
+  // Compatibility with databases predating the atomic reconciliation function.
   // Step 1: Ensure a discovery_places row exists for this OSM place.
   // ignoreDuplicates: true = INSERT ... ON CONFLICT DO NOTHING, so existing
   // rows (with their accumulated saved_count) are never overwritten.
@@ -147,7 +162,9 @@ export async function trackOsmPlaceUnsave(
   const svc = getServiceClient();
   if (!svc) return;
 
-  // Non-blocking — failures are logged, never thrown.
+  if (await syncOsmBookmark(svc, userId, osmId, null)) return;
+
+  // Compatibility with databases predating the atomic reconciliation function.
   {
     // Step 1: Look up the discovery_places row.  If it doesn't exist the
     // place was never saved via the tracking path — nothing to decrement.
@@ -310,7 +327,7 @@ router.post("/wishlist", async (req, res) => {
   // Discovery's ONE save path (census-discovery §81, A21): the same row,
   // payload and conflict key this route used to write inline, now shared with
   // Telegraph's `discovery_save_place` action so the two doors cannot drift.
-  // The OSM popularity hook below stays this route's (trackOsm not passed).
+  // This route records map popularity after the wishlist write succeeds.
   const saved = await saveDiscoveryPlace(sc.client, sc.user.id, {
     placeId,
     placeData,
@@ -325,8 +342,9 @@ router.post("/wishlist", async (req, res) => {
 
   // Track save counts for OSM places so the popular sort reflects real interest.
   // Runs after a successful wishlist upsert; failures are non-blocking.
-  if (OSM_ID_RE.test(placeId)) {
-    void trackOsmPlaceSave(sc.user.id, placeId, placeData);
+  const osmId = discoveryOsmPlaceId(placeId);
+  if (osmId) {
+    void trackOsmPlaceSave(sc.user.id, osmId, placeData);
   }
 
   res.status(201).json({ ok: true });
@@ -362,8 +380,9 @@ router.delete("/wishlist/:placeId", async (req, res) => {
 
   // Decrement saved_count for OSM places when the user removes their save.
   // The helper checks for remaining wishlist entries before decrementing.
-  if (OSM_ID_RE.test(placeId)) {
-    void trackOsmPlaceUnsave(sc.user.id, placeId);
+  const osmId = discoveryOsmPlaceId(placeId);
+  if (osmId) {
+    void trackOsmPlaceUnsave(sc.user.id, osmId);
   }
 
   res.json({ ok: true });

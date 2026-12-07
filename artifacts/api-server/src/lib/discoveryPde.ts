@@ -404,14 +404,14 @@ function deriveCandidateKey(city: string | null, ids: readonly string[]): string
 /**
  * Load the per-user inputs: follow graph and interest tags.
  *
- * Both reads are individually non-fatal and were so before this extraction. A
- * viewer whose follows fail to load is ranked as following nobody — degraded,
- * not broken — which is the correct trade for a feed request.
+ * A viewer whose follows fail to load is ranked as following nobody.
+ * A continuation excludes the impressions produced during its own walk.
  */
 export async function loadPdeViewer(
   sc: any,
   userId: string,
   city: string | null,
+  seenBefore?: number,
 ): Promise<PdeViewer> {
   const followedIds = new Set<string>(); const degraded: PdeReadFailure[] = []; // see the degradation note at the end of this file
   if (sc) {
@@ -460,7 +460,7 @@ export async function loadPdeViewer(
   if (sc) {
     try {
       const since = new Date(Date.now() - SEEN_WINDOW_MS).toISOString();
-      const { data: seenRows, error: seenErr } = await sc
+      let history = sc
         .from("rank_events")
         .select("item_id")
         .eq("user_id", userId)
@@ -477,11 +477,11 @@ export async function loadPdeViewer(
         //
         // `<> 'analytics'` rather than `= 'impression'` on purpose: POST
         // /api/rank-events/outcome UPDATES an impression row's outcome in place
-        // to tap/save/join, so an impression that converted is still an
-        // impression and must stay in the seen set.
+        // to tap/save/join, so a converted impression must stay in the seen set.
         .neq("outcome", "analytics")
-        .gte("served_at", since)
-        .order("served_at", { ascending: false })
+        .gte("served_at", since);
+      if (seenBefore !== undefined) history = history.lt("served_at", new Date(seenBefore).toISOString());
+      const { data: seenRows, error: seenErr } = await history.order("served_at", { ascending: false })
         .limit(SEEN_MAX_IDS);
       if (!readFailed(degraded, "seen", seenErr)) for (const row of (seenRows as any[]) ?? []) {
         if (row?.item_id) seenIds.add(row.item_id as string);

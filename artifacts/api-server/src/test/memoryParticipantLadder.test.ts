@@ -93,6 +93,7 @@ function baseState(): Record<string, Row[]> {
     ],
     blocks: [],
     profile_privacy_settings: [],
+    profiles: [{ id: TAGGED, tag_permission: "anyone" }],
   };
 }
 
@@ -218,6 +219,7 @@ describe("§10 the participant LIST a viewer receives", () => {
     viewerId: STRANGER,
     viewerIsCrew: false,
     blockedIds: new Set<string>(),
+    displayAllowedIds: new Set(["p-approved-1", "p-approved-2", "p-pending-1", "p-pending-2", "p-removed", "p-blocked", "p-opted", "p-not"]),
     nameAllowedIds: new Set<string>(),
     ...over,
   });
@@ -282,6 +284,18 @@ describe("§23 canSeeParticipant(userId, memoryId, participantId)", () => {
   it("answers a rung for a stranger from the deployed tables alone", async () => {
     const sc = makeClient(baseState());
     assert.equal(await canSeeParticipant(sc, STRANGER, MEM_ID, TAGGED), "PROFILE_LINKED");
+  });
+
+  it("withdraws a participant from every public view as soon as Nobody is selected", async () => {
+    const state = baseState();
+    state.profiles[0]!.tag_permission = "nobody";
+    for (const viewer of [OWNER, TAGGED, CREW, STRANGER]) {
+      assert.equal(await canSeeParticipant(makeClient(state), viewer, MEM_ID, TAGGED), "HIDDEN");
+    }
+    assert.equal(state.memory_tags[0]!.status, "approved", "the recipient can still review the record privately");
+    state.profiles[0]!.tag_permission = "anyone";
+    assert.equal(await canSeeParticipant(makeClient(state), STRANGER, MEM_ID, TAGGED), "PROFILE_LINKED");
+    assert.equal(await canSeeParticipant(makeClient(state, new Set(["profiles"])), STRANGER, MEM_ID, TAGGED), "HIDDEN");
   });
 
   it("reads the opt-in out of profile_privacy_settings", async () => {
@@ -363,5 +377,30 @@ describe("§23 canSeeParticipant(userId, memoryId, participantId)", () => {
     const state = baseState();
     state.memories = [{ id: MEM_ID, owner_id: OWNER, visibility: "public", trip_id: TRIP_ID, state: "deleted" }];
     assert.equal(await canSeeParticipant(makeClient(state), STRANGER, MEM_ID, TAGGED), "HIDDEN");
+  });
+});
+
+describe("current tag display choices", () => {
+  it("preserves eligible neighbors when the profile lookup has a small row cap", async () => {
+    const { makeOracle } = await import("./helpers/postgrestOracle.js");
+    const { publicTagRecipientIds } = await import("../services/tagging/tagDisplayEligibility.js");
+    const ids = Array.from({ length: 70 }, (_, i) => `participant-${i}`);
+    const profiles = ids.slice(1).map((id, i) => ({ id, tag_permission: i % 2 ? "nobody" : "anyone" }));
+    const oracle = makeOracle({ tables: { profiles }, maxRows: 3 });
+    const actual = await publicTagRecipientIds(oracle.client, [...ids, ids[1]!]);
+    assert.deepEqual(actual, new Set(profiles.filter(p => p.tag_permission === "anyone").map(p => p.id)));
+    assert.ok(oracle.requests() > 2);
+  });
+
+  it("withholds malformed profiles and unrecognized tag choices", async () => {
+    const { publicTagRecipientIds } = await import("../services/tagging/tagDisplayEligibility.js");
+    for (const rows of [
+      [{ id: TAGGED, tag_permission: "future_setting" }],
+      [{ id: STRANGER, tag_permission: "anyone" }],
+      [{ id: TAGGED, tag_permission: "anyone" }, { id: TAGGED, tag_permission: "nobody" }],
+    ]) {
+      const sc = { from: () => ({ select: () => ({ in: () => ({ data: rows, error: null }) }) }) };
+      assert.deepEqual(await publicTagRecipientIds(sc, [TAGGED]), new Set());
+    }
   });
 });

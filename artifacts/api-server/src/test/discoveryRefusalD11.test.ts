@@ -42,7 +42,7 @@ import express from "express";
 import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import discoveryRouter, { _setTestDbPlacesOverride } from "../routes/discovery.js";
+import discoveryRouter, { _setTestDbPlacesOverride, _injectTestCacheEntry, _clearTestCacheEntry } from "../routes/discovery.js";
 import discoverySearchRouter from "../routes/discoverySearch.js";
 import {
   DISCOVERY_REFUSAL_CLASSES, discoveryRefusal, sendDiscoveryRefusal, logServeUnlessRefused,
@@ -127,10 +127,10 @@ function buildFakeClient(
     ...(opts.rows ?? {}),
   };
 
-  function from(table: string) {
+  function from(table: string, candidates?: any[]) {
     fromCalls.push(table);
     const preds: Array<(r: any) => boolean> = [];
-    const rows: any[] = rowsFor[table] ?? [];
+    const rows: any[] = candidates ?? rowsFor[table] ?? [];
     let selected: string[] = [];
 
     const b: any = {
@@ -190,7 +190,7 @@ function buildFakeClient(
           ? { data: { user: { id: VIEWER_ID } }, error: null }
           : { data: { user: null }, error: { message: "invalid token" } },
     },
-    from,
+    from, rpc: fixturePeopleRpc(from, rowsFor.profiles ?? [], rowsFor.profile_privacy_settings ?? []),
   };
 }
 
@@ -361,6 +361,46 @@ describe("GET /discovery/feed", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("GET /discovery/counts", () => {
+  it("merges current database places into a warm badge count and preserves an unreadable category", async () => {
+    setClient();
+    const cached = { id: "node/73", name: "Cafe", category: "food", type: "cafe", description: null, distanceKm: 1,
+      lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null,
+      rating: null, isOpenNow: null, savedCount: 0 };
+    const key = "miami:food:10";
+    const path = "/api/discovery/counts?destination=Miami&lat=25.77&lng=-80.19";
+    _injectTestCacheEntry(key, [cached]);
+    try {
+      _setTestDbPlacesOverride(async (_dest, category) => category === "food" ? [cached, { ...cached, id: "db/74", name: "Bakery" }] : []);
+      assert.equal((await get(path)).body.counts.food, 2);
+      _setTestDbPlacesOverride(async (_dest, category) => {
+        if (category === "food") throw new Error("Database unavailable");
+        return [];
+      });
+      const result = (await get(path)).body;
+      assert.equal(result.counts.food, undefined);
+      assert.ok(result.refusal.failedSources.includes("food"));
+    } finally { _clearTestCacheEntry(key); }
+  });
+
+  it("counts a filtered category without serving cards or recording item impressions on warm and cold requests", async () => {
+    setClient({ rows: { feature_flags: [{ flag: "discovery_serve_log_enabled", enabled: true }] } });
+    const place = { id: "node/75", name: "Market", category: "food", type: "cafe", description: null, distanceKm: 1,
+      lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null,
+      rating: 4, isOpenNow: true, savedCount: 0 };
+    _setTestDbPlacesOverride(async () => [place, { ...place, id:"node/76", name:"Closed Cafe", isOpenNow:false }]);
+    const path = "/api/discovery?destination=Miami&category=food&lat=25.77&lng=-80.19&openNow=1&countOnly=1";
+    const key = "miami:food:10";
+    try {
+      for (const warm of [false, true]) {
+        if (warm) _injectTestCacheEntry(key, [place]);
+        const result = await get(path, true);
+        assert.equal(result.status, 200);
+        assert.equal(result.body.total, 1);
+        assert.deepEqual(result.body.places, []);
+        assertNoExposure("category badge request");
+      }
+    } finally { _clearTestCacheEntry(key); }
+  });
   it("refuses when EVERY category count failed, instead of answering `counts: {}`", async () => {
     setClient();
     _setTestDbPlacesOverride(async () => { throw new Error("discovery_places read exploded"); });
@@ -406,9 +446,9 @@ describe("GET /discovery/counts", () => {
   });
 
   it("does NOT hand a failure a five-minute cache header", async () => {
-    // The success path sets `Cache-Control: public, max-age=300`. Leaving it on
-    // the refusal would pin the masquerade in every CDN between here and the
-    // user for five minutes — a failure cached is a failure multiplied.
+    // The success path marks a revalidated public total. An explicitly cacheable response on
+    // the refusal would allow intermediaries to store a failed measurement for the
+    // user. A failure carries no public cache directive.
     setClient({ errorTables: ["discovery_places"] });
     const failed = await get("/api/discovery/counts?destination=Miami&lat=25.77&lng=-80.19");
     assert.ok(failed.body.refusal, "precondition: this request must have refused");
@@ -423,7 +463,7 @@ describe("GET /discovery/counts", () => {
     _setTestDbPlacesOverride(async () => []);
     const ok = await get("/api/discovery/counts?destination=Miami&lat=25.77&lng=-80.19");
     assert.equal(ok.body.refusal, undefined);
-    assert.equal(ok.headers["cache-control"], "public, max-age=300");
+    assert.equal(ok.headers["cache-control"], "public, no-cache");
   });
 
   it("a genuinely empty city carries counts and NO refusal — the control", async () => {
@@ -1360,4 +1400,32 @@ describe("GET /discovery/search?type=saved — a viewer's own shelf", () => {
       "a person who has genuinely saved nothing must NOT be told the search failed",
     );
   });
+});
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";
+
+describe("Discovery geocoder response validation", () => {
+  for (const [label, body] of Object.entries({
+    error_object: { error: "temporarily unavailable" }, missing_feature: [null],
+    incomplete_latitude: [{ lat: "25.7 degrees", lon: "-80.2", display_name: "Town" }],
+    out_of_range: [{ lat: "-91", lon: "0", display_name: "Town" }],
+    missing_longitude: [{ lat: "0", lon: "", display_name: "Town" }],
+  })) {
+    it(`retries a malformed ${label} answer when the traveler searches again`, async () => {
+      setClient();
+      const destination = `Geocode-retry-${label}`;
+      const path = `/api/discovery?destination=${destination}&category=food`;
+      nominatimHandler = () => ({ status: 200, body });
+      const first = await get(path);
+      assertRefusal(first.body, { class: "upstream_unavailable", code: "nominatim_invalid_response", route: "GET /discovery" }, label);
+      assertNoGeocodePersisted(label);
+      assertNoExposure(label);
+      nominatimHandler = () => ({ status: 200, body: [] });
+      const recovered = await get(path);
+      assert.equal(recovered.body.refusal, undefined);
+      assert.equal(nominatimCalls.length, 2);
+      await get(path);
+      assert.equal(nominatimCalls.length, 2);
+    });
+  }
 });

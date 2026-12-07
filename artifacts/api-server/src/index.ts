@@ -46,7 +46,7 @@ import { startMediaDedupWorker } from "./lib/media/mediaDedupWorker.js"; import 
 import { startPlaceCollectionsWorker } from "./lib/places/placeCollectionsWorker.js";
 import { startCompassSearchDecayFlushScheduler } from "./lib/compassSearchDecayFlushScheduler.js";
 import { startAccountDeletionScheduler } from "./lib/accountDeletionScheduler.js";
-import { startStoryRetentionScheduler } from "./lib/storyRetentionScheduler.js"; import { startDiscoveryServeLogRetentionScheduler } from "./lib/discoveryServeLogRetentionScheduler.js"; import { startRankingDebugSamplePurgeScheduler } from "./lib/rankingDebugSamplePurgeScheduler.js"; // census-discovery §120; §133 (DV-52) the flag-gated debug-sample purge
+import { startStoryRetentionScheduler } from "./lib/storyRetentionScheduler.js"; import { startDiscoveryServeLogRetentionScheduler } from "./lib/discoveryServeLogRetentionScheduler.js"; import { startRankingDebugSamplePurgeScheduler } from "./lib/rankingDebugSamplePurgeScheduler.js"; // census-discovery §120; §133 (DV-52) the incident debug-sample purge
 import { startLocationSnapshotPurgeScheduler } from "./lib/locationSnapshotPurgeScheduler.js";
 import { startIntelRetentionScheduler } from "./lib/intelRetentionScheduler.js";
 import { startSensingRetentionScheduler } from "./lib/sensingRetentionScheduler.js";
@@ -108,7 +108,7 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err) => {
+app.listen({ port, host: process.env["API_BIND_HOST"] || undefined }, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
@@ -251,7 +251,7 @@ app.listen(port, (err) => {
   // and the tick records the failure. Reordering those two calls would let the
   // engagement purge delete viewers, reactions and replies on a database with
   // no purge ledger behind it. Keep enqueue first.
-  startStoryRetentionScheduler(); startDiscoveryServeLogRetentionScheduler(); startRankingDebugSamplePurgeScheduler(); // census-discovery §133 (DV-52): the hourly purge of debug samples, OFF unless ranking_debug_samples_purge_enabled (3922) is TRUE — no retention ruling recorded; census-discovery §120 (3501): hourly purge of public.recommendations rows past the owner's 30-day TESTING retention (created_at), bounded batches, reported at /healthz/schedulers
+  startStoryRetentionScheduler(); startDiscoveryServeLogRetentionScheduler(); startRankingDebugSamplePurgeScheduler(); // census-discovery §133 (DV-52): seven-day incident sample retention, checked every minute (4033); census-discovery §120 (3501): hourly purge of public.recommendations rows past the owner's 30-day TESTING retention (created_at), bounded batches, reported at /healthz/schedulers
   startInviteSlotReconciler();
   startInviteSlotSweeper();
   // Reload coordinate-learned city timezones so a restart doesn't reset
@@ -306,7 +306,7 @@ app.listen(port, (err) => {
   // Near-duplicate media collapse worker — groups visually-similar post_media
   // images at the same canonical place using 64-bit pHash difference hashing.
   // Runs every 20 minutes; fail-soft (never affects uploads or post creation).
-  startMediaDedupWorker(); startMediaProcessingWorker(); startPendingUploadSweepScheduler(); startMessageMediaPartsSweepScheduler(); startForwardMediaSweep(); startOutcomeRetention(); // census-media §30 (MD338): claims queued/failed media_assets and completes or fails each; one flag read a minute until media_processing_worker_enabled (3338, seeded FALSE). census-discovery §56 (DV-77): the abandoned-upload sweep — removes a postcard upload whose /complete never ran (its unstripped original, parts, poster, then row); hourly, one flag read a pass until media_pending_upload_sweep_enabled (3400, seeded FALSE)
+  startMediaDedupWorker(); startMediaProcessingWorker(); startPendingUploadSweepScheduler(); startMessageMediaPartsSweepScheduler(); startForwardMediaSweep(); startTourPhotoCleanup(); startOutcomeRetention(); // census-media §30 (MD338): claims queued/failed media_assets and completes or fails each; one flag read a minute until media_processing_worker_enabled (3338, seeded FALSE). census-discovery §56 (DV-77): the abandoned-upload sweep — removes a postcard upload whose /complete never ran (its unstripped original, parts, poster, then row); hourly, one flag read a pass until media_pending_upload_sweep_enabled (3400, seeded FALSE)
 
   // Place collections precompute worker — maintains place_best_of,
   // place_top_contributors, and place_living_cache so popular destination
@@ -449,3 +449,5 @@ app.listen(port, (err) => {
 });
 
 import { initCommentTypingBroadcast } from "./lib/commentTyping.js";
+
+import { startTourPhotoCleanup } from "./lib/rentBuddyLandmarkPhotos.js";

@@ -37,13 +37,13 @@ function client(booking: Record<string, unknown>) {
 const row = (o: Record<string, unknown>) => ({
   id: "b-1", status: "confirmed", payment_status: "not_required", traveler_id: "t-1", buddy_id: "bp-1",
   country_code: "US", total_usd: "40.00", booking_date: "2026-08-20", start_time: "15:00:00", city: "Miami",
-  completed_at: null, dispute_window_expires_at: null, is_test_booking: false, ...o,
+  booking_rate_terms: null, completed_at: null, dispute_window_expires_at: null, is_test_booking: false, ...o,
 });
 
 describe("a booking's service start is read in its city's zone", () => {
   it("Miami 15:00 local on 2026-08-20 (EDT, UTC-4) begins at 19:00Z — not at the UTC+14 earliest instant", async () => {
     const r = await supabaseBookingPaymentStore(client(row({}))).loadBooking("b-1");
-    assert.ok(r.ok && r.value);
+    assert.ok(r.ok && r.value, JSON.stringify(r));
     if (!r.ok || !r.value) return;
     assert.equal(r.value.startsAt, "2026-08-20T19:00:00.000Z");
     assert.equal(r.value.startBasis, "city_timezone");
@@ -51,13 +51,13 @@ describe("a booking's service start is read in its city's zone", () => {
 
   it("so a traveller cancelling at 14:00 Miami time, one hour before the start, gets the FULL refund", async () => {
     const r = await supabaseBookingPaymentStore(client(row({}))).loadBooking("b-1");
-    assert.ok(r.ok && r.value);
+    assert.ok(r.ok && r.value, JSON.stringify(r));
     if (!r.ok || !r.value) return;
     const d = decideRefund({
       trigger: "cancelled_before_service", role: "traveler", booking: r.value,
       payment: { amountCapturedMinor: 4400, amountRefundedMinor: 0 }, now: new Date("2026-08-20T18:00:00.000Z"),
     });
-    assert.equal(d.ok, true, JSON.stringify(d));
+    assert.deepEqual(d, { ok: true, amount: "full", reason: "cancelled_before_service", refundPlatformFee: true });
   });
 
   it("Tokyo 09:30 local (JST, UTC+9, no DST) begins at 00:30Z", () => {

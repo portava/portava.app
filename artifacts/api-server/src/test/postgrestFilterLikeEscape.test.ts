@@ -88,7 +88,7 @@ function recordingClient(orCalls: Array<{ table: string; expr: string }>) {
   return {
     auth: { getUser: async () => ({ data: { user: { id: CALLER_ID, email: "t@example.com" } }, error: null }) },
     from: (table: string) => build(table),
-    rpc: () => build("rpc"),
+    rpc: (fn: string, args: { p_query: string }) => { orCalls.push({table: fn, expr: args.p_query}); return build("rpc"); },
     storage: { from: () => ({ remove: async () => ({}) }) },
   };
 }
@@ -132,9 +132,7 @@ describe("route callers splice the escaped value into .or()", () => {
   it("GET /users/search?q=100% — the people search matches a literal percent sign", async () => {
     const orCalls = install();
     assert.equal(await get(`/users/search?q=${encodeURIComponent("100%")}`), 200);
-    const expr = orCalls.find((c) => c.table === "profiles")?.expr;
-    assert.ok(expr, "the route built no .or() on profiles");
-    assert.equal(expr, "name.ilike.%100\\%%,handle.ilike.%100\\%%,username.ilike.%100\\%%");
+    assert.deepEqual(orCalls, [{table: "discovery_people_name_matches", expr: "100%"}]);
   });
 
   it("GET /tags/suggestions?q=a_b — the mention picker matches a literal underscore", async () => {

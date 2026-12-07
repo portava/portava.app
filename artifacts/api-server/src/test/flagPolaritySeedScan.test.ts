@@ -312,3 +312,44 @@ describe("check-flag-polarity seed scanner", () => {
 // Imported at the TAIL so no line above moves: this file's full-tree scan takes
 // the tree lock for the reason flagPhantomReads.test.ts gives at its own tail.
 import { acquireTreeLock } from "./helpers/treeMutationLock.js";
+
+import { sqlFlagReaderEvidence } from "../scripts/lib/flagSqlReaders.js";
+import { splitSqlStatements, stripSqlComments as stripRoutineComments } from "../scripts/lib/layoverCutoverCore.js";
+
+describe("installed SQL capability-reader evidence", () => {
+  const flag = "rab_cumulative_booking_allocation", routine = "lock_booking_allocation_version";
+  const source = readFileSync(join(MIGRATIONS_DIR, "4053_booking_allocation_contract.sql"), "utf8");
+  function inspect(replacement?: string) {
+    const scan = sqlFlagReaderEvidence(text => splitSqlStatements(stripRoutineComments(text)),
+      [{ flag, routine, bookingTrigger: routine, gating: [`NEW.ledger_allocation_version := CASE WHEN EXISTS(SELECT FROM public.feature_flags WHERE flag='${flag}' AND enabled) THEN 2 ELSE 1 END`] }]);
+    scan.visit("4053.sql", source);
+    if (replacement) scan.visit("later.sql", replacement);
+    return scan.inspect();
+  }
+  const replace = (body: string) => `CREATE OR REPLACE FUNCTION public.${routine}() RETURNS trigger LANGUAGE plpgsql AS $body$ BEGIN ${body} RETURN NEW; END $body$;`;
+  it("finds the actual flag name in the controlling branch", () => {
+    assert.deepEqual(inspect().errors, []);
+    assert.deepEqual(inspect().uses.map(u => u.flag), [flag]);
+  });
+  it("retires superseded or dropped SQL and reports the changed literal to phantom checks", () => {
+    const typo = inspect(source.replaceAll(flag, "unseeded_typo"));
+    assert.equal(typo.errors.length, 1);
+    assert.deepEqual(typo.uses.map(u => u.flag), ["unseeded_typo"]);
+    for (const sql of [source.replace("AND enabled", "AND NOT enabled"), replace("NULL;")]) {
+      assert.equal(inspect(sql).errors.length, 1);
+    }
+  });
+  it("refuses a detached booking trigger even if the previously used SQL function still exists", () => {
+    const dropped = inspect(`DROP TRIGGER ${routine} ON public.rent_buddy_bookings;`);
+    assert.match(dropped.errors.join(" "), /SQL CAPABILITY TRIGGER DRIFT/);
+    assert.equal(inspect(`DROP FUNCTION public.${routine}();`).uses.length, 0);
+  });
+  it("ignores probes and refuses quoted or commented copies inside a replacement", () => {
+    const predicate = `NEW.ledger_allocation_version := CASE WHEN EXISTS(SELECT FROM public.feature_flags WHERE flag='${flag}' AND enabled) THEN 2 ELSE 1 END;`;
+    for (const body of [`/* ${predicate} */`, `RAISE NOTICE $note$${predicate}$note$;`, `PERFORM '${predicate.replaceAll("'", "''")}';`]) {
+      const result = inspect(replace(body) + `\nDO $$ BEGIN ${predicate} END $$;`);
+      assert.equal(result.errors.length, 1);
+      assert.deepEqual(result.uses, []);
+    }
+  });
+});

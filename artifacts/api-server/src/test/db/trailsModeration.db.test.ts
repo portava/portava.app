@@ -23,6 +23,7 @@ import { HAVE_DB, exec, scalar, rows, seedUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
 import { _setTestClient, _clearTestClient } from "../../lib/http.js";
 import trailsRouter from "../../routes/trails.js";
+import adminTrailsRouter from "../../routes/adminTrails.js";
 import { getTrailModules, settleTrailModulesServe, trailTrending, relatedTrails, declareTrailRelation } from "../../services/trails/TrailService.js";
 import { moveTrailLifecycleAsAdmin, mergeTrailsAsAdmin, reviewTrailEdgeAsAdmin, recordTrendIntegrityReview, curateTrailContentAsAdmin } from "../../services/trails/trailAdmin.js";
 import { TRAIL_EXPLORATION_FLAG } from "../../services/trails/trailExploration.js";
@@ -61,6 +62,7 @@ const key = () => `${TAG}-${randomUUID()}`;
 const app = express();
 app.use(express.json());
 app.use(trailsRouter);
+app.use(adminTrailsRouter);
 const server = http.createServer(app);
 let base = "";
 async function call(method: string, path: string, as: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -111,7 +113,7 @@ describe("W2 — DC-04 / DV-74: §15's moves and `11` §8's archive, audited in 
     }
     assert.equal(scalar(`SELECT lifecycle_status FROM public.trails WHERE id = '${t}';`), "archived");
     const a = audits(t);
-    assert.deepEqual(a.map((x) => [x.detail.from, x.detail.to]), [["active", "stale"], ["stale", "active"], ["active", "needs_update"], ["needs_update", "archived"]]);
+    assert.deepEqual(a.map((x) => x.detail), ["stale", "active", "needs_update", "archived"].map(outcome => ({ outcome })));
     assert.ok(a.every((x) => x.actor_user_id === admin && x.action === "trail_lifecycle" && x.reason.startsWith(TAG)));
     const replay = await moveTrailLifecycleAsAdmin(sc(), t, "archived", { userId: admin, reason: `${TAG} archived`, idempotencyKey: `${t}-archived` });
     assert.ok(replay.ok && replay.replayed, "the same request under the same key is a replay");
@@ -312,6 +314,73 @@ describe("W9 — DC-20: a stranger's suggestion waits for the owner and spends n
     assert.equal(dec.status, 200);
     assert.equal(scalar(`SELECT state || '|' || (decided_at IS NOT NULL) FROM public.trail_content_suggestions WHERE id = '${id}';`), "declined|true");
   });
+  test("missing 4041 refuses only suggestion decisions; ordinary Trail reads remain available", async () => {
+    const owner = user("rollout-owner"), stranger = user("rollout-viewer"), t = trail("active"), p = post(owner);
+    const label = { labels: [{ sourceType: "post", sourceId: p, relationship: "supporting" }] };
+    const unavailable = makeTrailBridge({ failTables: { "rpc/trail_decide_suggestion": {
+      code: "PGRST202", message: "Could not find the function public.trail_decide_suggestion in the schema cache",
+    } } });
+    _setTestClient(unavailable.client, true);
+    try {
+      assert.equal((await call("POST", `/v1/discovery/trails/${t}/suggestions`, stranger, label)).status, 202);
+      const id = scalar(`SELECT id FROM public.trail_content_suggestions WHERE source_id='${p}';`);
+      for (const action of ["accept", "decline"]) {
+        const response = await call("POST", `/v1/discovery/trail-suggestions/${id}/${action}`, owner);
+        assert.equal(response.status, 503);
+      }
+      assert.equal(scalar(`SELECT state FROM public.trail_content_suggestions WHERE id='${id}';`), "pending");
+      assert.equal(scalar(`SELECT count(*) FROM public.content_trails WHERE source_id='${p}';`), "0");
+      for (const path of ["/v1/discovery/trails", `/v1/discovery/trails/${t}`, `/v1/discovery/trails/${t}/modules`]) {
+        assert.equal((await call("GET", path, stranger)).status, 200);
+      }
+    } finally {
+      _setTestClient(bridge!.client, true);
+    }
+  });
+
+  test("a deployment with the older decision RPC refuses both actions when the retention view is missing", async () => {
+    const owner = user("rollout-owner"), visitor = user("rollout-visitor"), t = trail("active");
+    const p = post(owner);
+    const row = scalar(`INSERT INTO public.trail_content_suggestions
+      (owner_id,trail_id,source_type,source_id,relationship,state,decided_at)
+      VALUES ('${owner}','${t}','post','${p}','supporting','declined',now()-interval '91 days') RETURNING id;`);
+    const unavailable = makeTrailBridge({ failTables: { trail_suggestions_for_decision: {
+      code: "PGRST205", message: "Could not find the table 'public.trail_suggestions_for_decision' in the schema cache",
+    } } });
+    _setTestClient(unavailable.client, true);
+    try {
+      for (const action of ["accept", "decline"]) {
+        const response = await call("POST", `/v1/discovery/trail-suggestions/${row}/${action}`, owner);
+        assert.equal(response.status, 503);
+        assert.match(JSON.stringify(response.body), /Trail suggestion decisions are unavailable/);
+      }
+      assert.equal((await call("GET", `/v1/discovery/trails/${t}`, visitor)).status, 200);
+      assert.equal((await call("GET", "/v1/discovery/trail-suggestions/pending", owner)).status, 200);
+      assert.equal(scalar(`SELECT state FROM public.trail_content_suggestions WHERE id='${row}';`), "declined");
+      assert.equal(scalar(`SELECT count(*) FROM public.content_trails WHERE source_id='${p}';`), "0");
+    } finally {
+      _setTestClient(bridge!.client, true);
+    }
+  });
+
+  test("concurrent owner decisions return the persisted outcome and commit the membership once", async () => {
+    const owner = user("decision-owner"), stranger = user("decision-stranger"), t = trail("active");
+    assert.equal(scalar("SELECT has_function_privilege('authenticated', 'public.trail_decide_suggestion(uuid,uuid,text)', 'EXECUTE');"), "f");
+    for (const other of ["decline", "accept"] as const) {
+      const p = post(owner);
+      const proposal = await call("POST", `/v1/discovery/trails/${t}/suggestions`, stranger,
+        { labels: [{ sourceType: "post", sourceId: p, relationship: "supporting" }] });
+      assert.equal(proposal.status, 202);
+      const id = scalar(`SELECT id FROM public.trail_content_suggestions WHERE source_id = '${p}';`);
+      const path = `/v1/discovery/trail-suggestions/${id}`;
+      const answers = await Promise.all([call("POST", `${path}/accept`, owner), call("POST", `${path}/${other}`, owner)]);
+      const state = scalar(`SELECT state FROM public.trail_content_suggestions WHERE id = '${id}';`);
+      assert.ok(state === "accepted" || state === "declined");
+      assert.deepEqual(answers.map((r) => r.status).sort(), other === "accept" ? [200, 200] : [200, 409]);
+      for (const r of answers.filter((v) => v.status === 200)) assert.equal(r.body.state, state);
+      assert.equal(scalar(`SELECT count(*) FROM public.content_trails WHERE trail_id = '${t}' AND source_id = '${p}';`), state === "accepted" ? "1" : "0");
+    }
+  });
 });
 
 describe("W10 — DV-21: Local Picks has its writer — an audited curate", { skip: !HAVE_DB }, () => {
@@ -334,5 +403,106 @@ describe("W10 — DV-21: Local Picks has its writer — an audited curate", { sk
     const cap = await curateTrailContentAsAdmin(sc(), t, { sourceType: "post", sourceId: p, relationship: "primary" }, { userId: admin, reason: `${TAG} cap`, idempotencyKey: key() });
     assert.deepEqual(cap.ok ? null : cap.reason, "label_refused", "one primary Trail per content, whoever curates");
     assert.equal(audits(t).filter((x) => x.action === "trail_curate").length, 2);
+  });
+});
+
+describe("4032 Trail audit access and replay receipts", { skip: !HAVE_DB }, () => {
+  test("an assigned admin reads only the Trail's minimal account of the action over HTTP; direct table access and self-assignment are denied", async () => {
+    const staff=user("4032staff"), otherStaff=user("4032other"), nonStaff=user("4032user");
+    const subject=trail(), unrelated=trail(), k=key();
+    exec(`UPDATE public.profiles SET role='admin' WHERE id IN ('${staff}','${otherStaff}');
+      INSERT INTO public.trail_audit_staff_assignments(trail_id,staff_id,expires_at) VALUES
+        ('${subject}','${staff}',now()+interval '2 hours'),('${subject}','${nonStaff}',now()+interval '2 hours');`);
+    const request = { userId: otherStaff, reason: "Confirm a reported trend", idempotencyKey: k };
+    assert.equal((await recordTrendIntegrityReview(sc(),"trail",subject,"confirmed",{private_marker:"fixture_secret"},request)).ok,true);
+    // The place namespace can name the same textual id. It is not this Trail.
+    assert.equal((await recordTrendIntegrityReview(sc(),"place",subject,"suspect",{place_marker:"place_fixture"},{...request,idempotencyKey:key()})).ok,true);
+    const raw = rows<any>(`SELECT id,detail,idempotency_key FROM public.discovery_admin_audit_events WHERE subject_id='${subject}' AND subject_kind='trail'`)[0]!;
+    assert.deepEqual(raw.detail,{outcome:"confirmed"});
+    assert.equal(raw.idempotency_key,null);
+    assert.equal(scalar(`SELECT octet_length(request_hash) FROM public.discovery_admin_replay_receipts WHERE audit_id='${raw.id}'`),"32");
+    const replay=await recordTrendIntegrityReview(sc(),"trail",subject,"confirmed",{different_evidence:true},request);
+    assert.ok(replay.ok && replay.replayed);
+    if(replay.ok) assert.deepEqual(replay.value,{outcome:"replayed"});
+    assert.equal((await recordTrendIntegrityReview(sc(),"trail",subject,"suspect",{},request)).ok,false);
+    for (const role of ["service_role","anon","authenticated"]) {
+      assert.equal(scalar(`SELECT has_table_privilege('${role}','public.discovery_admin_audit_events','SELECT')
+        OR has_table_privilege('${role}','public.discovery_admin_replay_receipts','SELECT')
+        OR has_table_privilege('${role}','public.trail_audit_staff_assignments','INSERT')`),"f");
+    }
+    for (const role of ["anon","authenticated"]) assert.equal(scalar(`SELECT has_function_privilege('${role}','public.read_trail_admin_audit(uuid,uuid)','EXECUTE')`),"f");
+    assert.equal(scalar(`SELECT public.trail_admin_audit_assigned('${nonStaff}','${subject}')`),"f");
+    const url=(id:string)=>`/admin/discovery/trails/${id}/audit`;
+    const allowed=await call("GET",url(subject),staff);
+    assert.equal(allowed.status,200,JSON.stringify(allowed.body));
+    assert.equal(allowed.body.events.length,1);
+    assert.deepEqual(Object.keys(allowed.body.events[0]).sort(),["action","actor_user_id","created_at","outcome","reason","related_id","subject_id","subject_kind"].sort());
+    assert.equal(allowed.body.events[0].outcome,"confirmed");
+    assert.doesNotMatch(JSON.stringify(allowed.body),/fixture_secret|place_fixture/);
+    assert.equal((await call("GET",url(unrelated),staff)).status,403);
+    assert.equal((await call("GET",url(subject),otherStaff)).status,403);
+    assert.equal((await call("GET",url(subject),nonStaff)).status,403);
+    exec(`UPDATE public.trail_audit_staff_assignments SET expires_at=now()-interval '1 second' WHERE staff_id='${staff}'`);
+    assert.equal((await call("GET",url(subject),staff)).status,403);
+  });
+});
+
+describe("Trail rank events for large member lists", { skip: !HAVE_DB }, () => {
+  test("service-only reads keep the most recent 5,000 qualifying events across all supplied IDs", () => {
+    const actor = user("rank-window"), a = randomUUID(), b = randomUUID(), pulse = randomUUID();
+    const signature = "public.trail_rank_event_window(text[],timestamptz,text)";
+    const checked = exec(`
+      BEGIN;
+      SELECT has_function_privilege('service_role','${signature}','execute')
+        AND NOT has_function_privilege('authenticated','${signature}','execute')
+        AND NOT has_function_privilege('anon','${signature}','execute');
+      INSERT INTO public.rank_events(user_id,item_id,surface,outcome,served_at)
+        SELECT '${actor}', CASE WHEN g % 2 = 0 THEN '${a}' ELSE '${b}' END,
+          'discovery','save',now() - interval '1 hour' FROM generate_series(1,5002) g;
+      INSERT INTO public.rank_events(id,user_id,item_id,surface,outcome,served_at) VALUES
+        ('${pulse}','${actor}','${b}','pulse','save',now()),
+        (gen_random_uuid(),'${actor}','${a}','discovery','analytics',now()),
+        (gen_random_uuid(),'${actor}','${b}','discovery','save',now() - interval '31 days');
+      SET LOCAL ROLE service_role;
+      SELECT count(*) = 5000 AND bool_and(outcome = 'save') AND max(served_at) = now() - interval '1 hour'
+        AND min(id::text) = (SELECT id::text FROM public.rank_events WHERE item_id IN ('${a}','${b}')
+          AND served_at = now() - interval '1 hour' ORDER BY id DESC OFFSET 4999 LIMIT 1)
+        FROM public.trail_rank_event_window(ARRAY['${a}','${b}'],now() - interval '30 days','discovery');
+      SELECT count(*) = 5000 AND count(*) FILTER (WHERE id = '${pulse}') = 1
+        FROM public.trail_rank_event_window(ARRAY['${a}','${b}'],now() - interval '30 days',NULL);
+      ROLLBACK;
+    `);
+    assert.deepEqual(checked, ["t", "t", "t"]);
+  });
+});
+
+describe("Trail relationship review snapshots", { skip: !HAVE_DB }, () => {
+  test("covers one direction and all review states in one statement, with an overflow row at 501", () => {
+    const source = trail(), incoming = trail();
+    const signature = "public.trail_edge_review_snapshot(uuid,boolean)";
+    const checked = exec(`
+      BEGIN;
+      SELECT has_function_privilege('service_role','${signature}','execute')
+        AND NOT has_function_privilege('authenticated','${signature}','execute')
+        AND NOT has_function_privilege('anon','${signature}','execute');
+      WITH new_trails AS (
+        INSERT INTO public.trails(id, slug, title, lifecycle_status)
+        SELECT gen_random_uuid(), '${source}-' || n, 'River path ' || n, 'active' FROM generate_series(1, 502) n
+        RETURNING id, title
+      )
+      INSERT INTO public.trail_edges(from_trail_id,to_trail_id,edge_type,review_state)
+        SELECT '${source}', id, 'related', CASE WHEN title = 'River path 1' THEN 'pending'
+          WHEN title = 'River path 2' THEN 'rejected' ELSE 'accepted' END FROM new_trails;
+      INSERT INTO public.trail_edges(from_trail_id,to_trail_id,edge_type,review_state)
+        VALUES ('${incoming}', '${source}', 'seasonal_variant', 'pending');
+      SELECT (v->>'count')::int = 501 AND jsonb_array_length(v->'edges')=501
+        FROM public.trail_edge_review_snapshot('${source}',true) v;
+      SELECT (v->>'count')::int = 1 AND v->'edges'->0->>'review_state'='pending'
+        AND v->'edges'->0->>'from_trail_id'='${incoming}' FROM public.trail_edge_review_snapshot('${source}',false) v;
+      UPDATE public.trail_edges SET review_state='rejected' WHERE from_trail_id='${incoming}';
+      SELECT v->'edges'->0->>'review_state'='rejected' FROM public.trail_edge_review_snapshot('${source}',false) v;
+      SELECT (v->>'count')::int=0 AND v->'edges'='[]'::jsonb FROM public.trail_edge_review_snapshot('${incoming}',false) v;
+      ROLLBACK;`);
+    assert.deepEqual(checked, ["t", "t", "t", "t", "t"]);
   });
 });

@@ -169,6 +169,19 @@ describe("POST /api/media/sign — transform clamping", () => {
     _clearMediaAccessCache();
   });
 
+  it("signs the original private object when image resizing is unavailable", async (t) => {
+    const previous = process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED;
+    process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED = "false";
+    t.after(() => {
+      if (previous === undefined) delete process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED;
+      else process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED = previous;
+    });
+    const response = await postSign({ urls: [mediaUrl], transform: { width: 300 } });
+    assert.equal(response.status, 200);
+    assert.match(response.body.signed[mediaUrl], /\/object\/sign\//);
+    assert.equal(lastSignArgs?.path, mediaPath);
+  });
+
   it("transform: { width: 5000 } → clamped to 3000, /render/image/sign/ URL returned", async () => {
     const r = await postSign({ urls: [mediaUrl], transform: { width: 5000 } });
     assert.equal(r.status, 200, `expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);

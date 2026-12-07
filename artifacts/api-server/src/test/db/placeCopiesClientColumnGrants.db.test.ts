@@ -41,6 +41,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HAVE_DB, exec, psql, rows, scalar, seedUser, deleteUser } from "./localDb.js";
 
+import { HISTORICAL_POST_MEDIA } from "./historicalPostMediaGrants.js";
+
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3363_place_copies_client_column_grants.sql");
 const ROLLBACK = resolve(__dir, "../../../../../db/rollback/2026-09-27-3363-place-copies-client-column-grants-rollback.sql");
@@ -66,6 +68,7 @@ const GRANTED: Record<Table, readonly string[]> = {
     "updated_at", "phash", "dedup_processed", "feed_storage_path", "feed_url",
   ],
 };
+const MEDIA_DESCRIPTIONS = ["caption", "alt_text"]; const MEDIA_SERVER_ONLY = ["completion_attempt_id"]; // 4071: server-side completion claim; no client role is granted it
 const WITHHELD: Record<Table, readonly string[]> = {
   pulse_geo_tags: [
     "venue_name", "display_label", "district", "city", "country",
@@ -246,7 +249,7 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
             AND (x.grantee = 0 OR x.grantee IN ('anon'::regrole, 'authenticated'::regrole))`,
       );
       assert.deepEqual(tableSelect, [], `${t}: no client role or PUBLIC may hold table-level SELECT`);
-      assert.deepEqual(cols(t), [...GRANTED[t], ...WITHHELD[t]].sort(), `${t}: every column is granted or withheld, once`);
+      assert.deepEqual(cols(t), [...GRANTED[t], ...WITHHELD[t], ...(t === "post_media" ? [...MEDIA_DESCRIPTIONS, ...MEDIA_SERVER_ONLY] : [])].sort(), `${t}: every column is granted or withheld, once`);
     }
   });
 
@@ -254,10 +257,11 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
     for (const t of TABLES) {
       for (const who of everyone()) {
         const label = `${t} as ${who.role}${"uid" in who ? ` ${who.uid === A ? "(owner)" : "(stranger)"}` : ""}`;
+        const withheld = [...WITHHELD[t], ...(t === "post_media" ? MEDIA_SERVER_ONLY : []), ...(t === "post_media" && who.role === "anon" ? MEDIA_DESCRIPTIONS : [])].sort();
         const sel = probe(who, t, IDS[t]);
-        assert.deepEqual(sel.denied, [...WITHHELD[t]].sort(), `${label}: exactly the withheld columns are refused`);
+        assert.deepEqual(sel.denied, withheld, `${label}: exactly the withheld columns are refused`);
         const flt = probe(who, t, IDS[t], true);
-        assert.deepEqual(flt.denied, [...WITHHELD[t]].sort(), `${label}: a filter on a withheld column is refused`);
+        assert.deepEqual(flt.denied, withheld, `${label}: a filter on a withheld column is refused`);
         assertDenied(who, t, `SELECT * FROM public.${t} WHERE id = '${IDS[t]}';`);
         assertDenied(who, t, `SELECT id FROM public.${t} WHERE ${ORACLE[t]} IS NOT NULL;`);
       }
@@ -271,8 +275,9 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
   it("G3-2 — exactly the granted columns stay readable, and each row policy admits and refuses the same rows", () => {
     for (const t of TABLES) {
       for (const who of everyone()) {
-        assert.deepEqual(probe(who, t, IDS[t]).readable, [...GRANTED[t]].sort(), `${t} as ${who.role}: exactly the granted columns`);
-        assert.deepEqual(asOk(who, `SELECT count(*) FROM (SELECT ${GRANTED[t].join(", ")} FROM public.${t} WHERE id = '${IDS[t]}') x;`), ["1"]);
+        const granted = [...GRANTED[t], ...(t === "post_media" && who.role === "authenticated" ? MEDIA_DESCRIPTIONS : [])].sort();
+        assert.deepEqual(probe(who, t, IDS[t]).readable, granted, `${t} as ${who.role}: exactly the granted columns`);
+        assert.deepEqual(asOk(who, `SELECT count(*) FROM (SELECT ${granted.join(", ")} FROM public.${t} WHERE id = '${IDS[t]}') x;`), ["1"]);
       }
     }
     // pulse_geo_tags: `USING (true)` — every role sees the tag.
@@ -296,34 +301,27 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
     // 2151/2152 (postcards) and 2158 (post_media) left. UPDATED ON PURPOSE by 3364
     // (census-media §44.18): pulse_geo_tags' GRANT ALL, pinned here before as the
     // write gap §44.16 recorded, is revoked, so no client role writes it any more.
-    const pmIns = ["post_id", "user_id", "media_type", "storage_bucket", "storage_path", "public_url", "thumbnail_url",
-      "thumbnail_storage_path", "mime_type", "file_size_bytes", "duration_seconds", "width", "height", "sort_order"];
     const pcUpd = ["media_url", "caption", "location_name", "location_city", "location_country", "visibility", "pinned_at", "note"];
     const expectedWrites = [
-      ...pmIns.map((c) => `post_media|${c}|authenticated|INSERT|false`),
-      ...pmIns.filter((c) => c !== "post_id" && c !== "user_id").map((c) => `post_media|${c}|authenticated|UPDATE|false`),
+      ...MEDIA_DESCRIPTIONS.map((c) => `post_media|${c}|authenticated|UPDATE|false`),
       ...["post_id", "user_id", ...pcUpd].map((c) => `passport_postcards|${c}|authenticated|INSERT|false`),
       ...pcUpd.map((c) => `passport_postcards|${c}|authenticated|UPDATE|false`),
       // (was: pulse_geo_tags' six table-level writes for anon and authenticated, until 3364)
       ...([] as string[]),
     ].sort();
     const clientWrites = nonSelect(now.privs).filter((p: string) => ["anon", "authenticated", "PUBLIC"].includes(p.split("|")[2]!));
-    assert.deepEqual([...clientWrites].sort(), expectedWrites, "the client roles' write privileges are exactly 2151/2152's and 2158's: 3363 moved none, 3364 removed pulse_geo_tags'");
+    assert.deepEqual([...clientWrites].sort(), expectedWrites, "the client roles retain postcard writes and precisely the two media description updates from 4026");
     // The owner updates their own postcard's note (column UPDATE from 2151) …
     asOk({ role: "authenticated", uid: A }, `UPDATE public.passport_postcards SET note = 'g3 owner note' WHERE id = '${CARD}';`);
     assert.equal(scalar(`SELECT note FROM public.passport_postcards WHERE id = '${CARD}'`), "g3 owner note");
     // … and a stranger's identical UPDATE matches no row (the policy, not a privilege).
     asOk({ role: "authenticated", uid: S }, `UPDATE public.passport_postcards SET note = 'g3 stranger' WHERE id = '${CARD}';`);
     assert.equal(scalar(`SELECT note FROM public.passport_postcards WHERE id = '${CARD}'`), "g3 owner note");
-    // The owner still attaches media to their own post (column INSERT from 2158, owner policy's WITH CHECK),
-    // and reads back what postMediaModerationBoundary.test.ts's live insert selects (id, moderation_status, processing_status).
-    const path = `${A}/g3-own-${randomUUID()}.jpg`;
-    const back = asOk({ role: "authenticated", uid: A },
-      `INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
-       VALUES ('${PUB}', '${A}', 'image', 'image/jpeg', '${path}')
-       RETURNING moderation_status || '|' || processing_status || '|' || (id IS NOT NULL);`);
-    assert.deepEqual(back, ["pending|pending|true"]);
-    assert.equal(scalar(`SELECT count(*) FROM public.post_media WHERE storage_path = '${path}'`), "1");
+    assertDenied({ role: "authenticated", uid: A }, "post_media",
+      `INSERT INTO public.post_media(post_id,user_id,media_type,storage_path) VALUES ('${PUB}','${A}','image','${A}/direct.jpg')`);
+    asOk({ role: "authenticated", uid: A }, `UPDATE public.post_media SET caption='author caption', alt_text='item description' WHERE id='${MEDIA}'`);
+    asOk({ role: "authenticated", uid: S }, `UPDATE public.post_media SET caption='unexpected' WHERE id='${MEDIA}'`);
+    assert.equal(scalar(`SELECT caption || '|' || alt_text FROM public.post_media WHERE id='${MEDIA}'`), 'author caption|item description');
   });
 
   it("G3-4 — the API's role reads every column of the three", () => {
@@ -341,7 +339,9 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
   });
 
   it("G3-5 — the rollback restores the prior SELECT grants exactly and deletes 3363's ledger row; 3363 re-applies identically", () => {
+    const live = JSON.parse(exec(SNAPSHOT)[0]!);
     const out = exec(`BEGIN;
+      ${HISTORICAL_POST_MEDIA}
       INSERT INTO public.schema_migration_ledger (filename, checksum, applied_by, notes)
         VALUES ('${LEDGER_NAME}', 'test', 'manual', 'placeCopiesClientColumnGrants.db.test.ts')
         ON CONFLICT (filename) DO NOTHING;
@@ -372,6 +372,6 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
     assert.deepEqual(rolled.policies, now.policies, "the rollback changes no policy");
     assert.deepEqual(reapplied.policies, now.policies, "3363 changes no policy");
     // The database is untouched by this test.
-    assert.deepEqual(JSON.parse(exec(SNAPSHOT)[0]!).acltext, now.acltext);
+    assert.deepEqual(JSON.parse(exec(SNAPSHOT)[0]!).acltext, live.acltext);
   });
 });

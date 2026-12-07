@@ -13,6 +13,7 @@
  *
  * Run: node --import tsx/esm --test src/test/rentABuddy.test.ts
  */
+import { bookingConfirmationRpc } from "./helpers/bookingConfirmationRpc.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -86,6 +87,7 @@ interface FakeState {
   buddyProfiles?:      Record<string, any>;
   applications?:       Record<string, any>;
   bookings?:           Record<string, any>;
+  bookingEvents?:      Record<string, unknown>[];
   reviews?:            Record<string, any>[];
   policyFlags?:        Record<string, any>[];
   safetyEvents?:       any[];
@@ -200,7 +202,14 @@ function makeClient(userId: string, role = "user") {
       like(col: string, val: any) { this._filters.push(["like", col, val]); return this; },
       ilike(col: string, val: any) { this._filters.push(["ilike", col, val]); return this; },
       contains(col: string, val: any) { this._filters.push(["contains", col, val]); return this; },
-      or(expr: string) { return this; },
+      or(expr: string) {
+        if (this._table === "buddy_availability_exceptions") {
+          const day = /end_date\.gte\.(\d{4}-\d{2}-\d{2})/.exec(expr)?.[1];
+          if (!day) throw new Error("Unrecognized exception date filter");
+          this._filters.push(["overlap", "end_date", day]);
+        }
+        return this;
+      },
       is(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
       limit(n: number) { this._limit = n; return this; },
       range(from: number, to: number) { this._range = [from, to]; return this; },
@@ -700,6 +709,7 @@ function makeClient(userId: string, role = "user") {
           const exRows = (state as any).availabilityExceptions ?? [];
           let rows = [...exRows];
           for (const [op, col, val] of this._filters) {
+            if (op === "overlap") rows = rows.filter((r: any) => (r.end_date ?? r.exception_date) >= val);
             if (op === "eq") rows = rows.filter((r: any) => r[col] === val);
             if (op === "lte") rows = rows.filter((r: any) => r[col] <= val);
             if (op === "gte") rows = rows.filter((r: any) => r[col] >= val);
@@ -740,6 +750,7 @@ function makeClient(userId: string, role = "user") {
 
   return {
     from: (table: string) => fakeTable(table),
+    rpc: bookingConfirmationRpc(id => state.bookings?.[id], event => (state.bookingEvents ??= []).push(event)),
     auth: {
       getUser: async (token: string) => {
         if (token === FAKE_TOKEN)  return { data: { user: { id: USER_ID } }, error: null };

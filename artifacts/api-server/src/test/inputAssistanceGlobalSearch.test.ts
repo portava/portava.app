@@ -21,6 +21,7 @@
  * Reuses the fake-Supabase harness shape from inputAssistanceGateway.test.ts /
  * discoverySearch.test.ts (pure-logic, dead service-client host).
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -59,17 +60,22 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
     Promise.resolve({ data: null, error: { message: "simulated DB error" } }).then(onF, onR);
 
   return {
+    rpc(fn: string, args: { p_query: string }) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return this.from("profiles", fixturePeopleRows(state.profiles ?? [], state.profile_privacy_settings ?? [], args.p_query));
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === ME_TOK
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => {
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
 
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
+      let exactCount = false;
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
       let _limitN = Infinity;
@@ -80,7 +86,8 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
       }
 
       const builder: any = {
-        select(cols?: string) {
+        select(cols?: string, opts?: { count?: string }) {
+          exactCount = opts?.count === "exact";
           if (table === "profiles" && typeof cols === "string" && cols !== "*") {
             profileCols = cols.split(",").map((c) => c.trim());
           }
@@ -131,10 +138,9 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
           return Promise.resolve({ data: matched[0] ?? null, error: null });
         },
         then(onF: any, onR: any) {
-          const matched = project(sourceRows
-            .filter((r) => filters.every((f) => f(r)))
-            .slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined));
-          return Promise.resolve({ data: matched, error: null }).then(onF, onR);
+          const rows = sourceRows.filter((r) => filters.every((f) => f(r)));
+          const matched = project(rows.slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined));
+          return Promise.resolve({ data: matched, error: null, count: exactCount ? rows.length : null }).then(onF, onR);
         },
       };
       return builder;
@@ -555,5 +561,26 @@ describe("§20 G123 — a full event is demoted where the operating state is rel
     assert.deepEqual(events.map((s) => s.entityId), ["ev-open", "ev-full"], "the full event is demoted, not removed");
     assert.equal(events[1].availability, "full");
     assert.equal("availability" in events[0], false, "an open event states nothing");
+  });
+});
+
+describe("autocomplete for chosen public display names", () => {
+  it("ranks an exact display-only name first and withholds a hidden spelling", async () => {
+    const original = discoverablePerson(SKY, "navigator", "First");
+    const alternate = discoverablePerson(GEM_OWNER, "sailor", "Second");
+    const withheld = discoverablePerson(BLOCKED, "mariner", "Third");
+    setup({
+      profiles: [
+        { ...original.profile, display_name: "Straße" }, { ...alternate.profile, display_name: "Strasse" },
+        { ...withheld.profile, display_name: "Straße" },
+      ],
+      profile_privacy_settings: [original.privacy, alternate.privacy, { ...withheld.privacy, show_real_name: false }],
+    });
+    for (const [text, second] of [["Straße", "Strasse"], ["Strasse", "Straße"]] as const) {
+      const response = await post({ context: "global_search", text });
+      assert.equal(response.status, 200);
+      const { suggestions } = await response.json() as { suggestions: InputSuggestion[] };
+      assert.deepEqual(suggestions.filter(row => row.entityType === "user").map(row => row.label), [text, second]);
+    }
   });
 });

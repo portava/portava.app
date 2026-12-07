@@ -83,13 +83,10 @@ const CLOSED_BY = new Set([
 ]);
 const MIN_WHY = 40;
 /**
- * Sites recorded as knowingly OPEN. SHRINK-ONLY: lower it when one is closed,
- * never raise it. 1 on 2026-10-14 — GET /discovery/feed's event posts, whose
- * block filter is empty when the block read fails or throws: a documented
- * posture reported to the lead as a product decision
- * (docs/verification/privacy-authorization.md §5, open item 3).
+ * The last open site was the mixed Discovery feed. A failed block lookup now
+ * withholds event posts. Keep the allowance at zero so a new site must close.
  */
-const OPEN_KNOWN_MAX = 1;
+const OPEN_KNOWN_MAX = 0;
 
 export interface CatchSite {
   key: string;

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { ListingTour } from '../../../src/features/rent-a-buddy/itinerary/ListingTour';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
@@ -13,11 +14,12 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../.
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import {
-  getBuddyProfile, saveBuddy, unsaveBuddy, getBuddyReviews, getBuddyBlockedDates,
+  getBuddyProfile, getBuddyProfileByUserId, recordBuddyBookingLinkTap, saveBuddy, unsaveBuddy, getBuddyReviews, getBuddyBlockedDates,
   type BuddyProfile as BuddyProfileType,
   type BuddyPackage, type BuddyAddon, type BuddyReview, type BuddyAvailability,
   type BuddyBlockedRange,
 } from '../../../src/services/rentABuddy';
+import { BookingReferralShare } from '../../../src/components/discovery/BookingReferralShare';
 import { ReportSheet } from '../../../src/components/ReportSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
@@ -101,7 +103,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
   const [expanded, setExpanded] = useState(false);
   return (
     <TravelCard style={{ marginBottom: space.md }}>
-      <Pressable onPress={() => setExpanded(e => !e)}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`Package details and landmark preview for ${pkg.title}`} onPress={() => setExpanded(e => !e)}>
         <View style={styles.pkgHeader}>
           <View style={{ flex: 1 }}>
             <Text style={styles.pkgTitle}>{pkg.title}</Text>
@@ -116,6 +118,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
           <Text style={[styles.pkgDesc, { marginTop: space.sm }]}>{pkg.description}</Text>
         ) : null}
       </Pressable>
+      {expanded && <ListingTour id={pkg.id} />}
       <Pressable style={styles.bookPkgBtn} onPress={onBook}>
         <Text style={styles.bookPkgBtnText}>Book This Package</Text>
       </Pressable>
@@ -126,7 +129,8 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
 export default function BuddyProfileScreen() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, byUser, recommendationId, referralLink } = useLocalSearchParams<{ id: string; byUser?: string; recommendationId?: string; referralLink?: string }>();
+  const openingCheckout = useRef(false);
   const [data, setData] = useState<{
     buddy: BuddyProfileType | null;
     packages: BuddyPackage[];
@@ -144,9 +148,17 @@ export default function BuddyProfileScreen() {
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
+    let listingId = id;
+    if (byUser === '1') {
+      const resolved = await getBuddyProfileByUserId(id);
+      if (!resolved.ok || !resolved.data.buddy) {
+        setData(null); setLoading(false); setError(resolved.ok ? 'Buddy unavailable' : resolved.error); return;
+      }
+      listingId = resolved.data.buddy.id;
+    }
     const [res, blockedRes] = await Promise.all([
-      getBuddyProfile(id),
-      getBuddyBlockedDates(id),
+      getBuddyProfile(listingId),
+      getBuddyBlockedDates(listingId),
     ]);
     setLoading(false);
     if (!res.ok) { setError(res.error); return; }
@@ -154,7 +166,7 @@ export default function BuddyProfileScreen() {
     setSaved(res.data.savedByMe);
     // Blocked dates are supplementary — a failure here shouldn't block the profile.
     setBlockedRanges(blockedRes.ok ? blockedRes.data.blocked : []);
-  }, [id]);
+  }, [id, byUser]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -162,7 +174,7 @@ export default function BuddyProfileScreen() {
     if (savingToggle) return;
     setSavingToggle(true);
     const fn = saved ? unsaveBuddy : saveBuddy;
-    const res = await fn(id);
+    const res = await fn(data?.buddy?.id ?? id);
     setSavingToggle(false);
     if (res.ok) setSaved(s => !s);
   };
@@ -177,6 +189,20 @@ export default function BuddyProfileScreen() {
   );
 
   const buddy = data.buddy;
+  const openCheckout = async (packageId?: string) => {
+    if (openingCheckout.current) return;
+    openingCheckout.current = true;
+    try {
+      if (typeof referralLink === 'string' && referralLink.length > 0) {
+        await recordBuddyBookingLinkTap(buddy.id, referralLink, packageId);
+      }
+    } catch {
+      // A failed tracking request must still open checkout.
+    } finally {
+      openingCheckout.current = false;
+      router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id, ...(packageId ? { packageId } : {}) } });
+    }
+  };
   const avgRating = buddy.averageRating ?? 0;
   const upcomingAway = upcomingAwayRanges(blockedRanges);
 
@@ -219,6 +245,8 @@ export default function BuddyProfileScreen() {
               onBlockSuccess={() => router.replace('/(rent-a-buddy)/' as any)}
             />
           </View>
+
+          {typeof recommendationId === 'string' && <BookingReferralShare sourceType="buddy" sourceId={buddy.id} recommendationId={recommendationId} />}
 
           {/* Hero info */}
           <View style={styles.heroInfo}>
@@ -397,6 +425,13 @@ export default function BuddyProfileScreen() {
           </View>
         </View>
 
+        <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
+          <TravelCard onPress={() => router.push({ pathname: '/(rent-a-buddy)/host-trips' as any, params: { buddyId: buddy.id } })}>
+            <Text style={styles.heading}>Trips with this host</Text>
+            <Text style={styles.pkgDesc}>Explore previous trips and see which upcoming trips you can ask to join.</Text>
+          </TravelCard>
+        </View>
+
         {/* Packages */}
         {data.packages.length > 0 && (
           <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
@@ -405,7 +440,7 @@ export default function BuddyProfileScreen() {
               <PackageCard
                 key={pkg.id}
                 pkg={pkg}
-                onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id, packageId: pkg.id } })}
+                onBook={() => void openCheckout(pkg.id)}
               />
             ))}
           </View>
@@ -467,7 +502,7 @@ export default function BuddyProfileScreen() {
         </View>
         <Pressable
           style={({ pressed }) => [styles.bookBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
+          onPress={() => void openCheckout()}
         >
           <Text style={styles.bookBtnText}>Book Now</Text>
         </Pressable>

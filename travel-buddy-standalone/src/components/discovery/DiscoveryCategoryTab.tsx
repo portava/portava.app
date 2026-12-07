@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { Search } from 'lucide-react-native';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
-import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
+import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { placeModerationWithheldList, listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import PlaceCard from './PlaceCard.tsx';
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
@@ -400,25 +400,26 @@ export function DiscoveryCategoryTab({
   mapBottomInset,
   onRefresh,
 }: DiscoveryCategoryTabProps) {
+  function readCachedPage() {
+    const { nearestUserLat, nearestUserLng } = resolveNearestFetchCoords(filters.sortBy, userLat, userLng);
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, {
+      ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat: nearestUserLat, userLng: nearestUserLng,
+    });
+  }
   // SWR: seed from in-memory client cache so second opens paint instantly.
-  const [places, setPlaces]         = useState<DiscoveryPlace[]>(() => {
-    if (!destination) return [];
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode)?.places ?? [];
-  });
-  const [loading, setLoading]       = useState<boolean>(() => {
-    if (!destination) return false;
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode) === null;
-  });
+  const [initialPage] = useState(() => destination ? readCachedPage() : null);
+  const [places, setPlaces] = useState<DiscoveryPlace[]>(initialPage?.places ?? []);
+  const [loading, setLoading] = useState(Boolean(destination && !initialPage));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
   const [page, setPage]             = useState(1);
-  const [total, setTotal]           = useState(0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(false);  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
-  const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
+  const [total, setTotal]           = useState(initialPage?.total ?? 0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(initialPage?.refusal?.coverage === 'partial');  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
+  const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(initialPage ? liveClaimsUnchecked(initialPage) : false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
   const loadIdRef = useRef(0);
+  const nextCursor = useRef(initialPage?.cursor);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
   const nudgeTimer                  = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Stores the coords that were active when the last fetch fired. */
   const lastFetchedCoords           = useRef<{ lat: number; lng: number } | null>(null);
   /**
    * Set to true synchronously at the start of load() when it will call the
@@ -438,20 +439,6 @@ export function DiscoveryCategoryTab({
   const userLngRef = useRef(userLng);
   userLatRef.current = userLat;
   userLngRef.current = userLng;
-
-  const applyClientFilters = (raw: DiscoveryPlace[]): DiscoveryPlace[] => {
-    let result = raw;
-    // Open Now filter: OSM has opening_hours occasionally — filter where present
-    if (filters.openNow) {
-      result = result.filter((p) => {
-        if (!p.openingHours) return true; // no data → include optimistically
-        return isLikelyOpen(p.openingHours);
-      });
-    }
-    // Min rating: OSM rarely carries ratings — no-op client-side for now
-    // (kept as a UI affordance; future backend pass can honour it)
-    return result;
-  };
 
   const showNudge = useCallback(() => {
     setLocationNudge(true);
@@ -493,7 +480,7 @@ export function DiscoveryCategoryTab({
     }
 
     const requestFilters = intentMode ? { ...currentFilters, intentMode } : currentFilters;  // no mode ⇒ the filters object passed before §71
-    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng);
+    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng, false, nextPage > 1 ? nextCursor.current ?? undefined : undefined);
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -519,10 +506,10 @@ export function DiscoveryCategoryTab({
     // makes the two answers two answers again — and that state already carries
     // the Try again button, which is the only action that can actually help.
     //
-    // `partial` is deliberately NOT routed here: some of what came back is real
-    // and is rendered. And this is page-1 only — a refused "load more" must not
-    // replace a page of genuine results already on screen with a failure card.
-    if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {
+    // A full moderation outage invalidates earlier pages too. For other failed
+    // continuations the existing results still apply and the footer retries
+    // the page that failed. Partial responses can still carry verified rows.
+    if (res.data.refusal?.coverage === 'nothing' && (nextPage === 1 || placeModerationWithheldList(res.data))) {
       setError("We couldn't load places just now — this is on our side, not your filters.");
       setPlaces([]);
       setTotal(0); setPartial(false); setLiveUnchecked(false);
@@ -547,21 +534,24 @@ export function DiscoveryCategoryTab({
       lastFetchedCoords.current = { lat: nearestUserLat, lng: nearestUserLng };
     }
 
-    const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
+    const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
     setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
-    // Replace on page-1 (new query), append on subsequent pages (pagination).
-    setPlaces((prev) => nextPage === 1 ? filtered : [...prev, ...filtered]);
+    setPlaces((prev) => nextPage === 1 ? res.data.places : [...prev, ...res.data.places]);
+    nextCursor.current = res.data.cursor;
     setPage(nextPage);
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, contextMode, intentMode, lat, lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    // SWR: immediately hydrate with the cache for the active destination/category
-    // so city or tab switches never show stale content from the previous query.
+    // Hydrate from the new category and destination before its network request finishes.
     const cachedResult = destination
-      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode)
+      ? readCachedPage()
       : null;
+    nextCursor.current = cachedResult?.cursor;
+    setTotal(cachedResult?.total ?? 0);
+    setPartial(cachedResult?.refusal?.coverage === 'partial');
+    setLiveUnchecked(cachedResult ? liveClaimsUnchecked(cachedResult) : false);
     if (cachedResult) {
-      setPlaces(cachedResult.places); setPartial(cachedResult.refusal?.coverage === 'partial');
+      setPlaces(cachedResult.places);
       setLoading(false);
     } else {
       setPlaces([]);
@@ -624,8 +614,9 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
+  const atEnd = nextCursor.current === null || (nextCursor.current === undefined && places.length >= total);
   const handleLoadMore = () => {
-    if (loadingMore.current || places.length >= total) return;
+    if (loadingMore.current || atEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
@@ -720,7 +711,7 @@ export function DiscoveryCategoryTab({
                   <Text style={styles.retryText}>Try again</Text>
                 </Pressable>
               </View>
-            ) : places.length >= total && places.length > 0 ? (
+            ) : atEnd && places.length > 0 ? (
               <Text style={styles.endText}>{places.length} places found</Text>
             ) : null
           }
@@ -728,20 +719,6 @@ export function DiscoveryCategoryTab({
       )}
     </View>
   );
-}
-
-/** Crude heuristic: check if today's day abbreviation appears in opening hours */
-function isLikelyOpen(hours: string): boolean {
-  const now = new Date();
-  const dayAbbr = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][now.getDay()];
-  const hh = now.getHours() * 100 + now.getMinutes();
-  // Simple: if hours string mentions the day and seems to cover current hour
-  if (!hours.includes(dayAbbr ?? '')) return false;
-  const match = hours.match(/(\d{2}):(\d{2})-(\d{2}):(\d{2})/);
-  if (!match) return true; // can't parse, be optimistic
-  const open  = parseInt(match[1]!) * 100 + parseInt(match[2]!);
-  const close = parseInt(match[3]!) * 100 + parseInt(match[4]!);
-  return hh >= open && hh <= close;
 }
 
 const styles = StyleSheet.create({

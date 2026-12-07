@@ -24,7 +24,7 @@ import {
 import { ATTRIBUTION_FLAG } from "../lib/intelAttributionScheduler.js";
 import { QIU_TO_CREDITS } from "../lib/rewardEarnings.js";
 import { runIntelRewardPass } from "../lib/intelRewardScheduler.js";
-import { resetContributorIdentityShapeMemo } from "../lib/intelConsent.js";
+import { MAX_PAYEE_ACCOUNTS, readContributorPayees, resetContributorIdentityShapeMemo } from "../lib/intelConsent.js";
 
 const ACTOR = "11111111-1111-4111-8111-111111111111";
 const ACTOR2 = "22222222-2222-4222-8222-222222222222";
@@ -58,6 +58,8 @@ interface Seed {
   tokensByAccount?: Record<string, string[]>;
   /** Make every RPC fail, so the shape resolves `unreadable`. */
   rpcBroken?: boolean;
+  consentRowCap?: number;
+  breakConsentContinuation?: "error" | "count_changed";
 }
 function makeDb(seed: Seed) {
   const flags = seed.flags;
@@ -75,6 +77,9 @@ function makeDb(seed: Seed) {
     let op: "select" | "insert" | "insert_select" = "select";
     let payload: any = null;
     let single = false;
+    let ordering: string | undefined;
+    let limit = Infinity;
+    let exact = false;
     const eqs: [string, any][] = [];
     const gts: [string, any][] = [];
     const ins: [string, any[]][] = [];
@@ -108,17 +113,26 @@ function makeDb(seed: Seed) {
       }
       const rows = readRows();
       if (single) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      if (table === "intel_contribution_consent" && gts.length && seed.breakConsentContinuation === "error") {
+        return { data: null, error: { message: "consent continuation unavailable" }, count: null };
+      }
+      if (ordering) {
+        const column = ordering;
+        rows.sort((a, b) => String(a[column]).localeCompare(String(b[column])));
+      }
+      const cap = table === "intel_contribution_consent" ? seed.consentRowCap ?? Infinity : Infinity;
+      return { data: rows.slice(0, Math.min(limit, cap)), error: null, count: exact ? rows.length + (gts.length && seed.breakConsentContinuation === "count_changed" ? 1 : 0) : null };
     }
 
     const b: any = {
-      select() { if (op === "insert") op = "insert_select"; return b; },
+      select(_cols?: string, options?: { count?: string }) { exact = options?.count === "exact"; if (op === "insert") op = "insert_select"; return b; },
+      order(column: string) { ordering = column; return b; },
       insert(row: any) { op = "insert"; payload = row; return b; },
       eq(c: string, v: any) { eqs.push([c, v]); return b; },
       gt(c: string, v: any) { gts.push([c, v]); return b; },
       in(c: string, vals: any[]) { ins.push([c, vals]); return b; },
       is(c: string, v: any) { iss.push([c, v]); return b; },
-      limit() { return b; },
+      limit(n: number) { limit = n; return b; },
       maybeSingle() { single = true; return Promise.resolve(run()); },
       single() { single = true; return Promise.resolve(run()); },
       then(resolve: (r: any) => any) { return Promise.resolve(run()).then(resolve); },
@@ -495,5 +509,59 @@ describe("reward producer — post-3002, the payee is an account and the store h
     assert.equal(r.reason, null);
     assert.equal(r.booked, 1);
     assert.equal(db._tables.intel_reward_ledger[0].actor_id, ACTOR);
+  });
+});
+
+describe("consent pagination for contributor recognition", () => {
+  const earlier = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+  const consent = [...earlier, ACTOR].map(user_id => ({ user_id, enabled: true, withdrawn_at: null }));
+  const seed = () => tokenisedWorld({ consent: consent.map(row => ({ ...row })), consentRowCap: 2 });
+
+  it("finds a later consenting author and credits the contribution once across retries", async () => {
+    const db = makeDb(seed());
+    for (let i = 0; i < 2; i++) {
+      const pass = await runIntelRewardPass({ client: db });
+      assert.equal(pass.reason, null);
+    }
+    assert.deepEqual(db._tables.intel_reward_ledger.map((row: { actor_id: string }) => row.actor_id), [ACTOR]);
+    db._tables.intel_contribution_consent[2].withdrawn_at = "2026-12-03T00:00:00Z";
+    const withdrawn = await readContributorPayees(db, [TOKEN_A]);
+    assert.ok(withdrawn.ok);
+    assert.equal(withdrawn.accountFor.size, 0);
+  });
+
+  it("withholds the whole decision when a later consent page fails", async () => {
+    for (const fault of ["error", "count_changed"] as const) {
+      const db = makeDb({ ...seed(), breakConsentContinuation: fault });
+      const result = await readContributorPayees(db, [TOKEN_A]);
+      assert.ok(!result.ok);
+      assert.equal(result.reason, "consent_read_failed");
+    }
+  });
+
+  it("restricts the legacy account lookup to requested IDs and follows all pages", async () => {
+    const db = makeDb({ ...seed(), tokensByAccount: undefined });
+    const all = await readContributorPayees(db, [ACTOR, ...earlier]);
+    assert.ok(all.ok);
+    assert.deepEqual([...all.accountFor.keys()].sort(), [...earlier, ACTOR].sort());
+    const missing = await readContributorPayees(db, [ACTOR2]);
+    assert.ok(missing.ok);
+    assert.equal(missing.consentingAccounts, 0);
+  });
+
+  it("counts the whole consenting population before deriving any identities at the bound", async () => {
+    const tooMany = Array.from({ length: MAX_PAYEE_ACCOUNTS + 1 }, (_, i) =>
+      ({ user_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, enabled: true, withdrawn_at: null }));
+    const db = makeDb({ ...seed(), consent: tooMany });
+    const rpc = db.rpc;
+    let identityReads = 0;
+    db.rpc = (name: string, args: Record<string, unknown>) => {
+      if (name === "intel_contributor_tokens_for_actor") identityReads++;
+      return rpc(name, args);
+    };
+    const result = await readContributorPayees(db, [TOKEN_A]);
+    assert.ok(!result.ok);
+    assert.equal(result.reason, "too_many_consenting_accounts");
+    assert.equal(identityReads, 0);
   });
 });

@@ -19,14 +19,14 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http, { createServer } from 'node:http';
 import express from 'express';
-import { _setTestClient, _setTestServiceClient } from '../lib/http.js';
+import { _setTestClient, _setTestServiceClient, _clearTestClient } from '../lib/http.js';
 import tagsRouter from '../routes/tags.js';
 
 // ─── Fake Supabase builder ────────────────────────────────────────────────────
 
 type Row = Record<string, unknown>;
 
-function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string } = {}) {
+function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string; tagPageSize?: number } = {}) {
   const user = { id: opts.userId ?? 'user-aaaa-0001-0000-000000000000', email: 'test@example.com' };
 
   function builder(table: string): any {
@@ -80,6 +80,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
         return b;
       },
       is(col: string, val: unknown) { filters.push((r) => (r[col] ?? null) === val); return b; },
+      gt(col: string, val: string) { filters.push((r) => String(r[col] ?? '') > val); return b; },
       gte(col: string, val: string) { filters.push((r) => String(r[col] ?? '') >= val); return b; },
       lt(col: string, val: string) { filters.push((r) => String(r[col] ?? '') < val); return b; },
       order() { return b; },
@@ -100,7 +101,7 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
             if (!opts3?.ignoreDuplicates) store[table][idx] = { ...store[table][idx], ...row };
             upsertedRows.push(store[table][idx]);
           } else {
-            const newRow = { id: `${table}-auto-${Date.now()}-${Math.random()}`, ...row };
+            const newRow = { id: `${table}-auto-${Date.now()}-${Math.random()}`, ...(table === 'tags' ? { suppressed:false } : {}), ...row };
             store[table].push(newRow);
             upsertedRows.push(newRow);
           }
@@ -129,7 +130,8 @@ function makeClient(store: Record<string, Row[]> = {}, opts: { userId?: string }
             store[table] = (store[table] ?? []).filter((r) => !toRemove.has(r));
             _rows = [];
           }
-          const results = applyFilters(_rows); const counted = _countExact ? { count: applyFilters(store[table] ?? []).length } : {}; // the exact count ignores limit/range
+          const matching = applyFilters(_rows);
+          const results = ['tags','memory_tags'].includes(table) && opts.tagPageSize ? matching.slice(0, opts.tagPageSize) : matching; const counted = _countExact ? { count: applyFilters(store[table] ?? []).length } : {}; // the exact count ignores limit/range
           if (_headOnly) { // head: true — the count only, no rows
             resolve({ data: null, count: applyFilters(store[table] ?? []).length, error: null });
             return;
@@ -198,6 +200,7 @@ function request(
 
 // ─── Pure function tests ──────────────────────────────────────────────────────
 
+import { mentionTokenDigest } from '../lib/mentionTokenDigest.js';
 import { extractMentionHandles, extractHashtagSlugs } from '../services/tagging/TaggingService.js';
 
 describe('extractMentionHandles', () => {
@@ -306,11 +309,13 @@ describe('GET /tags/suggestions', () => {
 
 describe('GET /me/tag-permission', () => {
   let server: http.Server;
+  const profiles: Row[] = [];
 
   before(() => {
     const uid = 'aaaa0001-0000-0000-0000-000000000002';
+    profiles.push({ id: uid, handle: 'testuser', tag_permission: 'friends_only', role: 'user' });
     const client = makeClient(
-      { profiles: [{ id: uid, handle: 'testuser', tag_permission: 'friends_only', role: 'user' }] },
+      { profiles },
       { userId: uid },
     );
     _setTestClient(client, true);
@@ -325,6 +330,18 @@ describe('GET /me/tag-permission', () => {
     const { status, body } = await request(server, 'GET', '/api/me/tag-permission', { token: 'tok' });
     assert.equal(status, 200);
     assert.equal(body.tagPermission, 'friends_only');
+  });
+
+  it('withholds an unreadable or missing choice', async () => {
+    const profile = profiles[0];
+    try {
+      for (const rows of [[{ ...profile, tag_permission: null }], [{ ...profile, tag_permission: 'unsupported' }], []]) {
+        profiles.splice(0, profiles.length, ...rows);
+        const result = await request(server, 'GET', '/api/me/tag-permission', { token: 'tok' });
+        assert.ok(result.status >= 500);
+        assert.equal(result.body.tagPermission, undefined);
+      }
+    } finally { profiles.splice(0, profiles.length, profile); }
   });
 });
 
@@ -728,22 +745,160 @@ describe('enrichSpans — tag status', () => {
   const post = 'eeee1111-0000-4000-8000-000000000001';
   const alice = 'aaaa1111-0000-4000-8000-000000000011';
 
-  function scFor(status: string) {
+  function scFor(status: string, permission = 'anyone') {
     return makeClient({
       tags: [{ id: 'tagrow-1', source_type: 'post', source_id: post,
                tagged_user_id: alice, suppressed: false, status }],
-      profiles: [{ id: alice, handle: 'alice' }],
+      profiles: [{ id: alice, handle: 'alice', tag_permission: permission }],
       hashtag_usage: [],
       hashtags: [],
       blocks: [],
     });
   }
 
+  it('keeps a renamed recipient out of displayed text and never links a reassigned spelling to the new owner', async () => {
+    const author = 'cccc1111-0000-4000-8000-000000000003';
+    const handle = 'old_name';
+    const source = 'Visit @OLD_NAME or @independent. Contact desk@old_name.test.';
+    const profile = { id: alice, handle, tag_permission: 'anyone' };
+    const store: Record<string,Row[]> = {
+      profiles:[profile], tags:[], blocks:[], user_follows:[], hashtags:[], hashtag_usage:[],
+      posts:[{ id:post, author_id:author, visibility:'public', status:'active' }],
+    };
+    const sc = makeClient(store);
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const read = async () => (await enrichSpans(sc, 'post', [{ id:post, content:source }]))[post]!;
+    assert.deepEqual(await processTagging({ db:sc as any, authorId:author, sourceType:'post', sourceId:post, content:source }), [alice]);
+    assert.equal(store.tags![0]!.mention_token_digest, mentionTokenDigest('post',post,alice,handle));
+    assert.equal(JSON.stringify(store.tags).includes(handle), false);
+    assert.equal((await read()).tags[0]?.matchToken, handle);
+    profile.handle = 'new_name';
+    store.profiles!.push({ id:'other', handle, tag_permission:'anyone' });
+    for (const choice of ['anyone','nobody']) {
+      profile.tag_permission = choice;
+      const displayed = await read();
+      assert.equal(displayed.redactedContent, 'Visit [mention] or @independent. Contact desk@old_name.test.');
+      assert.deepEqual(displayed.tags, []);
+      assert.equal(JSON.stringify(displayed).includes('mention_token_digest'), false);
+    }
+  });
+
+  it('preserves independent tokens and other verified spans after an edit removes the private original', async () => {
+    const other = 'cccc1111-0000-4000-8000-000000000003';
+    const sc = makeClient({
+      tags:[
+        { id:'a', source_type:'post', source_id:post, tagged_user_id:alice, status:'approved', suppressed:false,
+          mention_token_digest:mentionTokenDigest('post',post,alice,'former') },
+        { id:'b', source_type:'post', source_id:post, tagged_user_id:other, status:'approved', suppressed:false,
+          mention_token_digest:mentionTokenDigest('post',post,other,'verified') },
+      ],
+      profiles:[{ id:alice,handle:'renamed',tag_permission:'nobody' }, { id:other,handle:'verified',tag_permission:'anyone' }],
+      hashtag_usage:[], hashtags:[], blocks:[],
+    });
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const content = 'Edited @verified @independent';
+    const result = (await enrichSpans(sc,'post',[{id:post,content}]))[post]!;
+    assert.equal(result.redactedContent, undefined);
+    assert.deepEqual(result.tags.map(tag=>[tag.id,content.slice(tag.startChar,tag.endChar)]),[[other,'@verified']]);
+  });
+
+  it('withholds a neighbor even with a valid binding when an unbound private row could share its historic spelling', async () => {
+    const other = 'cccc1111-0000-4000-8000-000000000003';
+    const content = 'An @old_handle tag, quoted at example@old_handle.test';
+    const sc = makeClient({
+      tags:[
+        { id:'legacy', source_type:'post', source_id:post, tagged_user_id:alice, status:'approved', suppressed:false },
+        { id:'new', source_type:'post', source_id:post, tagged_user_id:other, status:'approved', suppressed:false,
+          mention_token_digest:mentionTokenDigest('post',post,other,'old_handle') },
+      ],
+      profiles:[{ id:alice,handle:'renamed',tag_permission:'nobody' }, { id:other,handle:'old_handle',tag_permission:'anyone' }],
+      hashtag_usage:[], hashtags:[], blocks:[],
+    });
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const result = (await enrichSpans(sc,'post',[{id:post,content}]))[post]!;
+    assert.equal(result.redactedContent,'An [mention] tag, quoted at example@old_handle.test');
+    assert.deepEqual(result.tags,[]);
+  });
+
+  it('editing a known tag to a later spelling preserves deduplication and withholds both on opt-out', async () => {
+    const author = 'cccc1111-0000-4000-8000-000000000003';
+    const profile = { id:alice, handle:'first', tag_permission:'anyone' };
+    const store: Record<string,Row[]> = {
+      profiles:[profile], tags:[], blocks:[], user_follows:[], hashtags:[], hashtag_usage:[],
+      posts:[{ id:post, author_id:author, visibility:'public' }],
+    };
+    const sc = makeClient(store);
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const base = { db:sc as any, authorId:author, sourceType:'post' as const, sourceId:post };
+    assert.deepEqual(await processTagging({ ...base, content:'@first' }), [alice]);
+    profile.handle = 'second';
+    assert.deepEqual(await processTagging({ ...base, content:'@first @second' }), []);
+    assert.equal(store.tags!.length, 1);
+    assert.equal(store.tags![0]!.mention_token_digest, null);
+    profile.handle = 'third';
+    profile.tag_permission = 'nobody';
+    const result = await enrichSpans(sc,'post',[{id:post,content:'@first @second'}]);
+    assert.equal(result[post]!.redactedContent,'[mention] [mention]');
+  });
+
+  it('older private rows cannot prove which spelling belongs to a renamed recipient', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const sc = scFor('approved','nobody');
+    const content = '@former or @alice, email test@former.test and #Miami';
+    const out = await enrichSpans(sc,'post',[{ id:post,content },{ id:'unrelated',content:'@plain' }]);
+    assert.equal(out[post]!.redactedContent, '[mention] or [mention], email test@former.test and #Miami');
+    assert.deepEqual(out[post]!.tags, []);
+    assert.equal(out.unrelated!.redactedContent, undefined);
+  });
+
   it('does NOT render a pending tag', async () => {
     const { enrichSpans } = await import('../lib/enrichSpans.js');
     const out = await enrichSpans(scFor('pending'), 'post', [{ id: post, content: 'hey @alice' }]);
     assert.deepEqual(out[post].tags, [],
       'a tag awaiting approval must not be rendered to viewers');
+  });
+
+  it('withholds the identity and row ID of an existing tag after the recipient opts out', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    for (const permission of ['nobody', '', 'unknown']) {
+      const spans = await enrichSpans(scFor('approved', permission), 'post', [{ id: post, content: 'hey @alice' }]);
+      assert.deepEqual(spans[post].tags, []);
+      assert.equal(spans[post].redactedContent, 'hey [mention]');
+    }
+  });
+
+  it('redacts only structured mentions and calculates other spans against the displayed text', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const sc = makeClient({
+      tags: [alice, 'bob'].map(id => ({ id: 'tag-' + id, source_type: 'post', source_id: post,
+        tagged_user_id: id, status: 'approved', suppressed: false,
+        mention_token_digest: mentionTokenDigest('post', post, id, id === alice ? 'alice' : 'bob') })),
+      profiles: [{ id: alice, handle: 'alice', tag_permission: 'nobody' },
+        { id: 'bob', handle: 'bob', tag_permission: 'anyone' }],
+      hashtag_usage: [{ source_type: 'post', source_id: post, hashtag_id: 'h1' }],
+      hashtags: [{ id: 'h1', slug: 'Miami', is_blocked: false }],
+    });
+    const source = '📷 @ALICE, @bob and @alice #Miami @independent x@alice.test';
+    const { tags, hashtagUsages, redactedContent } = (await enrichSpans(sc, 'post', [{ id: post, content: source }]))[post];
+    assert.equal(redactedContent, '📷 [mention], @bob and [mention] #Miami @independent x@alice.test');
+    assert.deepEqual(tags.map(t => redactedContent!.slice(t.startChar, t.endChar)), ['@bob']);
+    assert.deepEqual(hashtagUsages.map(h => redactedContent!.slice(h.startChar, h.endChar)), ['#Miami']);
+    assert.ok(!JSON.stringify(tags).includes(alice));
+  });
+
+  it('hides a private mention even when its record is beyond the database response limit', async () => {
+    const { enrichSpans } = await import('../lib/enrichSpans.js');
+    const sc = makeClient({
+      tags: ['bob', 'alice'].map((id, index) => ({ id: String(index), source_type: 'post', source_id: post,
+        tagged_user_id: id, status: 'approved', suppressed: false, mention_token_digest: mentionTokenDigest('post', post, id, id) })),
+      profiles: [{ id: 'alice', handle: 'alice', tag_permission: 'nobody' },
+        { id: 'bob', handle: 'bob', tag_permission: 'anyone' }],
+    }, { tagPageSize: 1 });
+    const shown = (await enrichSpans(sc, 'post', [{ id: post, content: '@bob @alice @ordinary' }]))[post];
+    assert.equal(shown.redactedContent, '@bob [mention] @ordinary');
+    assert.deepEqual(shown.tags.map(tag => tag.matchToken), ['bob']);
   });
 
   it('still renders an approved tag (guards against over-filtering)', async () => {
@@ -759,6 +914,15 @@ describe('enrichSpans — tag status', () => {
 describe('processTagging — content-visibility failure modes', () => {
   const author = 'bbbb2222-0000-4000-8000-000000000021';
   const alice  = 'aaaa2222-0000-4000-8000-000000000022';
+
+  it('does not tag or notify anyone on a missing message', async () => {
+    const { processTagging } = await import('../services/tagging/TaggingService.js');
+    const store = { profiles: [{ id: alice, handle: 'alice', tag_permission: 'anyone' }], messages: [], tags: [] };
+    const ids = await processTagging({ db: makeClient(store) as any, authorId: author, sourceType: 'message',
+      sourceId: 'ffff3333-0000-4000-8000-000000000099', content: '@alice' });
+    assert.deepEqual(ids, []);
+    assert.deepEqual(store.tags, []);
+  });
 
   it('(8a) suppresses notifications when the post row cannot be found', async () => {
     // No `posts` row for this id at all. Visibility is therefore unknown, and an
@@ -849,4 +1013,70 @@ describe('POST /api/tags — disable_tagging is an emergency stop', () => {
       server.close();
     }
   });
+});
+
+describe('private Memory tag review', () => {
+  const viewer = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const other = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const memory = (n: number) => `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const path = '/api/me/tags/hidden-memories';
+
+  it('lists only removable self tags across capped pages and returns no source details', async () => {
+    const rows = ['pending','approved','removed','approved','approved'].map((status, i) => ({
+      memory_id: memory(i+1), tagged_user_id: i === 4 ? other : viewer, status, created_at: '2026-01-31T12:00:00Z',
+      'memories.state': i === 3 ? 'deleted' : 'draft', owner_id: other, title: 'private title', visibility: 'private',
+    }));
+    const store = { profiles: [{ id: viewer, tag_permission: 'nobody' }], memory_tags: rows };
+    _setTestClient(makeClient(store, { userId: viewer, tagPageSize: 1 }) as any, true);
+    const server = createServer(makeAppWithLog()).listen(0, '127.0.0.1');
+    try {
+      await new Promise<void>(resolve => server.once('listening', resolve));
+      const address = server.address() as { port: number };
+      const url = `http://127.0.0.1:${address.port}${path}`;
+      const headers = { Authorization: 'Bearer valid' };
+      const first = await fetch(`${url}?userId=${other}`, { headers });
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('Cache-Control'), 'private, no-store');
+      assert.deepEqual(await first.json(), {
+        tags: [{ id: memory(1), status: 'pending', taggedAt: rows[0].created_at }], nextCursor: memory(1),
+      });
+      const last = await fetch(`${url}?cursor=${memory(1)}`, { headers });
+      assert.deepEqual(await last.json(), {
+        tags: [{ id: memory(2), status: 'approved', taggedAt: rows[1].created_at }], nextCursor: null,
+      });
+      assert.equal((await fetch(url)).status, 401);
+      assert.equal((await fetch(`${url}?cursor=broken`, { headers })).status, 400);
+      store.profiles[0].tag_permission = 'anyone';
+      assert.equal((await fetch(url, { headers })).status, 403);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      _clearTestClient();
+    }
+  });
+});
+
+it('private tag review keeps the next cursor when the server returns fewer than 30 eligible tags', async () => {
+  const userId = '81000000-0000-4000-8000-000000000001';
+  const first = '82000000-0000-4000-8000-000000000001', second = '82000000-0000-4000-8000-000000000002';
+  const store = { profiles: [{ id: userId, tag_permission: 'nobody' }], tags: [first, second].map(id => ({
+    id, source_type: 'post', created_at: '2026-01-01', suppressed: false, status: 'approved', tagged_user_id: userId,
+    tagger_id: '83000000-0000-4000-8000-000000000003',
+  })) };
+  _setTestClient(makeClient(store, { userId, tagPageSize: 1 }) as any, true);
+  const server = createServer(makeAppWithLog()).listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const port = (server.address() as { port: number }).port;
+    const page = async (cursor = '') => {
+      const res = await fetch(`http://127.0.0.1:${port}/api/me/tags/hidden${cursor}`, { headers: { Authorization: 'Bearer valid' } });
+      assert.equal(res.status, 200);
+      const body = await res.json() as { tags: { id: string }[]; nextCursor: string | null };
+      return { ids: body.tags.map(row => row.id), next: body.nextCursor };
+    };
+    assert.deepEqual(await page(), { ids: [first], next: first });
+    assert.deepEqual(await page('?cursor=' + first), { ids: [second], next: null });
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    _clearTestClient();
+  }
 });

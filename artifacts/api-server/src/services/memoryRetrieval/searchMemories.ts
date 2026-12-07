@@ -237,7 +237,7 @@ export async function searchMemories(
       ok: false,
       reason: revoked ? "derivative_revoked" : "derivative_unavailable",
       detail: payload.detail,
-      retryable: payload.reason === "registry_unavailable" ? payload.retryable : false,
+      retryable: payload.retryable,
     };
   }
 

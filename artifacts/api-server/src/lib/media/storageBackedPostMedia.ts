@@ -36,6 +36,7 @@
  * it is named only when the object EXISTS. A video with no poster, or whose
  * listing failed, gets `thumbnail_url: null` — never an invented path.
  */
+import { processStoredMediaAsset } from "./mediaProcessingWorker.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { postMediaStorageRef } from "./postMediaModerationHold.js";
 import { derivedPosterBase, posterPathFor } from "../mediaPosterPath.js";
@@ -313,6 +314,25 @@ export function uploadSummary(uploads: readonly PlannedUpload[]): { media_count:
   return { media_count: uploads.length, has_video: hasVideo, primary_media_type: hasVideo ? "video" : "image" };
 }
 
+export interface UploadMeasurement {
+  width: number;
+  height: number;
+  durationSeconds: number | null;
+}
+
+export async function measurePostUploads(sc: SupabaseClient, uploads: readonly PlannedUpload[]) {
+  const measured = new Map<string, UploadMeasurement>();
+  // Read each original in turn. Concurrent video downloads multiply peak memory.
+  for (const upload of uploads) {
+    const value = await processStoredMediaAsset(sc, {
+      media_type: upload.kind, storage_bucket: upload.bucket, storage_path: upload.path,
+    });
+    if (value.ok) measured.set(upload.path, { width: value.width, height: value.height,
+      durationSeconds: value.durationMs === null ? null : value.durationMs / 1000 });
+  }
+  return measured;
+}
+
 /**
  * Insert one `post_media` row per upload, in one statement (all or none).
  * `processing_status` is `ready` because POST /api/media/upload verified,
@@ -325,7 +345,7 @@ export async function insertUploadRows(
   postId: string,
   authorId: string,
   uploads: readonly PlannedUpload[],
-  opts: { presence?: ObjectPresence; durationSeconds?: number | null } = {},
+  opts: { presence?: ObjectPresence; measurements?: ReadonlyMap<string, UploadMeasurement> } = {},
 ): Promise<{ ok: true; count: number } | { ok: false; error: unknown }> {
   if (uploads.length === 0) return { ok: true, count: 0 };
   let posters: Map<string, string>;
@@ -335,14 +355,15 @@ export async function insertUploadRows(
   } catch {
     posters = new Map();
   }
-  const singleVideo = uploads.length === 1 && uploads[0]!.kind === "video";
+  const measured = opts.measurements ?? await measurePostUploads(sc, uploads);
   const rows = uploads.map((u, i) => {
     const poster = posters.get(u.path) ?? null;
     return {
       post_id: postId, user_id: authorId, media_type: u.kind, storage_bucket: u.bucket, storage_path: u.path,
       public_url: u.bareKey, mime_type: u.mime, processing_status: "ready", moderation_status: "pending", sort_order: i,
       thumbnail_storage_path: poster, thumbnail_url: poster ? `${POST_MEDIA_BUCKET}/${poster}` : null,
-      duration_seconds: singleVideo && typeof opts.durationSeconds === "number" && Number.isFinite(opts.durationSeconds) ? opts.durationSeconds : null,
+      width: measured.get(u.path)?.width ?? null, height: measured.get(u.path)?.height ?? null,
+      duration_seconds: measured.get(u.path)?.durationSeconds ?? null,
     };
   });
   try {

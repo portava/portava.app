@@ -21,7 +21,7 @@ import http from 'node:http';
 import app from '../app.js';
 import { _setTestClient } from '../lib/http.js';
 import sharp from 'sharp';
-import { FIXTURE_ISO6709, mp4WithLocation, webmWithLocationTag } from './videoFixtures.js';
+import { FIXTURE_ISO6709, mp4WithLocation, recordedMp4WithLocation, webmWithLocationTag } from './videoFixtures.js';
 
 // Tiny valid JPEG served by the fake storage download (built once).
 let __jpegPromise: Promise<Buffer> | null = null;
@@ -59,7 +59,7 @@ let __omitContentRange = false;
  * to strip its container location metadata. Geotagged by default, exactly as a
  * phone capture is, so the scrub path is exercised on every video completion.
  */
-let __videoObjectBytes: Buffer = mp4WithLocation();
+let __videoObjectBytes: Buffer = recordedMp4WithLocation();
 /** Every object written through the fake storage, in order. */
 const __storageUploads: Array<{ path: string; buf: Buffer }> = [];
 
@@ -236,7 +236,7 @@ function buildFakeClient(tokenToId: Record<string, string>) {
         }
 
         if (updateData !== null) {
-          if (table === 'post_media' && failNextMediaUpdate) {
+          if (table === 'post_media' && failNextMediaUpdate && 'stamp_overlay' in updateData) {
             const error = failNextMediaUpdate;
             failNextMediaUpdate = null; // one-shot: the retry succeeds
             return cb({ data: null, error });
@@ -252,7 +252,7 @@ function buildFakeClient(tokenToId: Record<string, string>) {
               if (pc) Object.assign(pc, updateData);
             }
           }
-          return cb({ data: filtered.map((r) => ({ ...r, ...updateData })), error: null });
+          return cb({ data: filtered.map((r) => ({ ...r, ...updateData })), error: null, count: filtered.length });
         }
 
         if (countMode) return cb({ count: filtered.length, error: null });
@@ -396,12 +396,40 @@ beforeEach(() => {
   __videoTotalBytes = 500_000;
   __videoHeadBytes = __testMp4Head();
   __omitContentRange = false;
-  __videoObjectBytes = mp4WithLocation();
+  __videoObjectBytes = recordedMp4WithLocation();
   __storageUploads.length = 0;
   _setTestClient(buildFakeClient({ [TOKEN_OWNER]: OWNER_ID, [TOKEN_OTHER]: OTHER_ID }), true);
 });
 
 // ── POST /api/postcards ───────────────────────────────────────────────────────
+
+describe("PATCH media description across migration 4026", () => {
+  it("returns 503 without issuing an owner write when the description columns are absent", async () => {
+    const client = buildFakeClient({ [TOKEN_OWNER]: OWNER_ID });
+    const from = client.from.bind(client);
+    let writes = 0;
+    client.from = (table: string) => {
+      if (table !== "post_media") return from(table);
+      return {
+        select: () => ({limit: async () => ({data:null,error:{code:"42703",message:"column alt_text does not exist"}})}),
+        update: () => { writes++; throw new Error("unexpected description write"); },
+      } as any;
+    };
+    _setTestClient(client, true);
+    const result = await apiReq("PATCH", `/postcards/${POST_ID}/media/${MEDIA_ID}/description`, {altText:"A tree"}, TOKEN_OWNER);
+    assert.equal(result.status,503);
+    assert.equal(writes,0);
+  });
+
+  it("returns the owner's supported edit and hides another person's media", async () => {
+    allPostMedia.push({id:MEDIA_ID, post_id:POST_ID, user_id:OWNER_ID, caption:null, alt_text:null});
+    const path = `/postcards/${POST_ID}/media/${MEDIA_ID}/description`;
+    const owner = await apiReq("PATCH", path, {caption:"City tour",altText:"A tree"}, TOKEN_OWNER);
+    assert.equal(owner.status,200);
+    assert.deepEqual(owner.body,{id:MEDIA_ID,caption:"City tour",altText:"A tree"});
+    assert.equal((await apiReq("PATCH", path, {altText:"Other"}, TOKEN_OTHER)).status,404);
+  });
+});
 
 describe('POST /api/postcards', () => {
   it('creates a post and returns its id', async () => {
@@ -662,7 +690,8 @@ describe('POST /api/postcards/:id/media/:mediaId/complete', () => {
     assert.equal(posts[POST_ID]?.has_video, true);
     assert.equal(posts[POST_ID]?.primary_media_type, 'video');
     const row = allPostMedia.find((m) => m.id === MEDIA_ID);
-    assert.equal(row?.duration_seconds, 30);
+    assert.equal(row?.duration_seconds, 1.5); // The upload claimed 30 seconds.
+    assert.deepEqual([row?.width, row?.height], [64, 48]);
   });
 
   // ── Container location metadata (the video counterpart of the EXIF strip) ──
@@ -707,11 +736,11 @@ describe('POST /api/postcards/:id/media/:mediaId/complete', () => {
   });
 
   it('video complete: writes nothing back when the video has no location metadata', async () => {
-    __videoObjectBytes = mp4WithLocation({ xyz: false, appleMeta: false });
+    __videoObjectBytes = recordedMp4WithLocation({ xyz: false, appleMeta: false });
     seedPendingImage(MEDIA_ID, 'video');
     const { status } = await apiReq(
       'POST', `/postcards/${POST_ID}/media/${MEDIA_ID}/complete`,
-      { mimeType: 'video/mp4', fileSizeBytes: 10_000_000, durationSeconds: 30, width: 1920, height: 1080 },
+      { mimeType: 'video/mp4', fileSizeBytes: 10_000_000 }, // Older clients can omit metadata.
       TOKEN_OWNER,
     );
     assert.equal(status, 200);
@@ -737,17 +766,15 @@ describe('POST /api/postcards/:id/media/:mediaId/complete', () => {
     assert.equal(row?.processing_status, 'pending', 'the row must stay pending, never ready');
   });
 
-  it('rejects a video complete without width — cannot reach ready with NULL dimensions', async () => {
-    // Simulates the legacy upload bug: client omits width/height. The server
-    // must refuse rather than write a NULL-dimension row that the thumbnail
-    // pipeline (migration 0208) would silently skip.
+  it('rejects a video with no readable track dimensions even when the client supplies dimensions', async () => {
+    __videoObjectBytes = mp4WithLocation(); // Valid magic and metadata, no video track.
     seedPendingImage(MEDIA_ID, 'video');
     const { status, body } = await apiReq(
       'POST', `/postcards/${POST_ID}/media/${MEDIA_ID}/complete`,
-      { mimeType: 'video/mp4', fileSizeBytes: 10_000_000, durationSeconds: 30 },
+      { mimeType: 'video/mp4', fileSizeBytes: 10_000_000, durationSeconds: 30, width: 1920, height: 1080 },
       TOKEN_OWNER,
     );
-    assert.equal(status, 400, 'should reject when width/height are absent');
+    assert.equal(status, 400, 'the uploaded bytes must establish both dimensions');
     assert.match(body.error ?? '', /invalid_payload/, 'error code should be invalid_payload');
     // The row must remain pending — never promoted to ready
     const row = allPostMedia.find((m) => m.id === MEDIA_ID);

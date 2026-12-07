@@ -625,7 +625,7 @@ export function routedSafeEnvelope(args: {
   points: ReadonlyArray<RoutedEnvelopePoint>;
 }): RoutedSafeEnvelope {
   const { centre, record } = args;
-  const windowStartMs = Math.max(record.inputs.nowMs, record.envelope.earliestOutTime.getTime());
+  const windowStartMs = certifiedLandsideStart(record);
   const members: RoutedEnvelopeMember[] = [];
   const excluded: RoutedEnvelopeExcluded[] = [];
   let expiresMs: number | null = null;
@@ -680,3 +680,5 @@ export function routedSafeEnvelope(args: {
     expiresAt: expiresMs === null ? null : new Date(expiresMs).toISOString(),
   };
 }
+
+import { certifiedLandsideStart } from "../layover/layoverCanonicalValidity.js";

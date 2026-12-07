@@ -234,6 +234,8 @@ function makeCacheFakeClient(opts: {
       return chain([]);
     },
     rpc(fnName: string, args: Record<string, unknown>) {
+      // This fixture represents the schema preceding migration 4065.
+      if (fnName === "sync_discovery_osm_bookmark") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Missing sync_discovery_osm_bookmark" } });
       if (fnName === "decrement_discovery_place_saved_count") {
         const row = dp.find((r) => r.id === args["p_id"]) as any;
         if (row) {

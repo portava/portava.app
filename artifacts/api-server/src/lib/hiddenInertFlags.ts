@@ -30,6 +30,8 @@ export const HIDDEN_INERT_FLAGS: ReadonlySet<string> = new Set([
   "intel_sensing_credentials_enabled",
   "intel_sensing_device_enrollment_enabled",
 
+  "tag_permission_consent_copy_enabled", // Owner decisions 10–11 make the relationship policy and Nobody behavior unconditional.
+  "ranking_debug_samples_purge_enabled", // 4033 made seven-day retention mandatory.
   "freeze_city",
   "freeze_event",
   "freeze_circle",

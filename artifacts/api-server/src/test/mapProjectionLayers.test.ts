@@ -96,10 +96,10 @@ function specOf(state: FakeState, table: string): TableSpec {
 function buildQuery(spec: TableSpec) {
   let rows = [...(spec.rows ?? [])];
   const err = spec.error ?? null;
-  const result = () => (err ? { data: null, error: err } : { data: rows, error: null });
-
+  let exactCount = false;
+  const result = () => (err ? { data: null, error: err } : { data: rows, error: null, count: exactCount ? rows.length : null });
   const q: any = {
-    select() { return q; },
+    select(_cols: string, options?: { count?: string }) { exactCount = options?.count === "exact"; return q; },
     order() { return q; },
     limit() { return q; },
     range() { return q; },

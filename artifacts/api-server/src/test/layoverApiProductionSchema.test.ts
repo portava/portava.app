@@ -134,6 +134,7 @@ function makeProductionSchemaClient(seed: Record<string, Row[]>, users: Record<s
     let op: "insert" | "upsert" | "update" | null = null;
     let deleting = false;
     let selected = false;
+    let countRequested = false;
     let limitN: number | null = null;
     let order: { col: string; asc: boolean } | null = null;
 
@@ -203,13 +204,14 @@ function makeProductionSchemaClient(seed: Record<string, Row[]>, users: Record<s
         const { col, asc } = order;
         rows = [...rows].sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (asc ? 1 : -1));
       }
+      const count = countRequested ? rows.length : null;
       if (limitN !== null) rows = rows.slice(0, limitN);
-      if (mode === "list") return { data: rows, error: null, count: null };
+      if (mode === "list") return { data: rows, error: null, count };
       return { data: rows[0] ?? null, error: null };
     }
 
     const b: any = {
-      select(cols?: string) { selected = true; note(selectCols(cols), `select("${cols ?? "*"}")`); return b; },
+      select(cols?: string, options?: { count?: string }) { countRequested = options?.count === "exact"; selected = true; note(selectCols(cols), `select("${cols ?? "*"}")`); return b; },
       insert(rows: Row | Row[]) {
         const arr = Array.isArray(rows) ? rows : [rows];
         for (const r of arr) note(Object.keys(r), "insert body");

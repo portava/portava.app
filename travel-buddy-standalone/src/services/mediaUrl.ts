@@ -22,7 +22,8 @@
  *                               returns { resolved, loading }
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from './discoveryViewerScope.ts';
 import { batchSignUrls, lastSignOutcome } from '../lib/batchSignMedia.ts';
 
 /** The two Supabase storage buckets that are private. */
@@ -140,6 +141,10 @@ export function isPrivateMediaRef(url: string): boolean {
   //
 }
 
+function mediaEpoch(): number {
+  return currentDiscoveryScope().epoch;
+}
+
 /**
  * React hook that resolves a URL list through the signed-URL layer.
  *
@@ -160,7 +165,8 @@ export function useHydratedMedia(
   urls: (string | null | undefined)[],
   transform?: { width?: number; quality?: number },
 ): { resolved: Record<string, string | null>; loading: boolean } {
-  const [resolved, setResolved] = useState<Record<string, string | null>>({});
+  const epoch = useSyncExternalStore(onDiscoveryScopeChange, mediaEpoch, mediaEpoch);
+  const [hydration, setHydration] = useState<{ epoch: number; urls: Record<string, string | null> }>({ epoch, urls: {} });
   const [loading, setLoading] = useState(false);
 
   // Build a stable string key from the SORTED unique non-null URLs so the
@@ -183,7 +189,7 @@ export function useHydratedMedia(
     // Reconstruct the URL list from the stable key (avoids stale-closure issues).
     const unique = stableKey ? stableKey.split('\0') : [];
     if (unique.length === 0) {
-      setResolved({});
+      setHydration({ epoch, urls: {} });
       setLoading(false);
       return;
     }
@@ -192,15 +198,15 @@ export function useHydratedMedia(
     setLoading(true);
     hydrateMediaUrls(unique, transformRef).then((result) => {
       if (!cancelled) {
-        setResolved(result);
+        setHydration({ epoch, urls: result });
         setLoading(false);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [stableKey, transformRef]);
+  }, [stableKey, transformRef, epoch]);
 
-  return { resolved, loading };
+  return { resolved: hydration.epoch === epoch ? hydration.urls : {}, loading: loading || hydration.epoch !== epoch };
 }
 import { PRIVATE_MEDIA_BUCKETS, storageBucketOf, isPrivateMediaRefOf } from './playbackUri.ts'; export { isLoadablePlaybackUri, playbackUriState, type PlaybackUriState } from './playbackUri.ts'; // 2026-10-24 video playback: the playback rule sits next to useHydratedMedia

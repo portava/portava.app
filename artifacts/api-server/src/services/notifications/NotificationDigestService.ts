@@ -1,3 +1,4 @@
+import { isTagNotice } from "./memoryTagNoticeVisibility.js";
 /**
  * NotificationDigestService
  *
@@ -180,7 +181,8 @@ export class NotificationDigestService {
       // and `undefined` — the ladder does not claim this event — keeps the row,
       // so nothing that used to be digested stops being digested by accident.
       const all = (rows ?? []) as Array<{ id: string; title: string; body: string; priority: string; event_type?: string | null }>;
-      const notifications = all.filter((n) => isDigestible(n.event_type) !== false);
+      // A digest embeds text and cannot withdraw an individual Memory tag later.
+      const notifications = all.filter((n) => !isTagNotice(n.event_type) && isDigestible(n.event_type) !== false);
       if (notifications.length === 0) return;
 
       const label = CATEGORY_LABELS[category];

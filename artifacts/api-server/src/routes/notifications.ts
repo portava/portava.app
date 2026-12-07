@@ -32,6 +32,9 @@ import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js"; import { watchAccountRestriction } from "../lib/accountStateGate.js"; // same line: cited by line
 import { getServiceClient } from "../lib/supabase.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
+import { currentTagDisplayGrant } from "../lib/tagDisplayWatch.js";
+import { canReadMemoryTagNotices, hasMentionNoticeWithdrawal, isTagNotice } from "../services/notifications/memoryTagNoticeVisibility.js";
+import { isUuid } from "../lib/followDecisions.js";
 import { NotificationPreferenceService, isValidTimezone } from "../services/notifications/NotificationPreferenceService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
@@ -96,10 +99,21 @@ router.get('/me/notifications', async (req, res) => {
   const priority = req.query.priority as string | undefined;
   const unreadOnly = req.query.unread === 'true';
   const since    = req.query.since as string | undefined;
+  const id = req.query.id;
+  if (id !== undefined && (typeof id !== 'string' || !isUuid(id))) {
+    sendError(res, 'invalid_payload', 'Invalid notification id'); return;
+  }
 
   try {
-    const result = await svc.list({ userId: user.id, category, priority, unreadOnly, limit, offset, since });
-    res.json(result);
+    const mayIncludeTags = !category || ['trips', 'pulse', 'telegraph'].includes(category);
+    const grant = mayIncludeTags ? await currentTagDisplayGrant(sc, user.id) : null;
+    const includeMemoryTags = !!grant && await canReadMemoryTagNotices(sc, user.id);
+    const includeMentions = includeMemoryTags && category !== 'trips' && await hasMentionNoticeWithdrawal(sc, user.id);
+    const result = await svc.list({ userId: user.id, id, category, priority, unreadOnly, limit, offset, since, includeMemoryTags, includeMentions });
+    res.set('Cache-Control', 'private, no-store').json({
+      ...result, notifications: result.notifications.map(row =>
+        isTagNotice(row.eventType) ? { ...row, tagDisplayGrant: grant } : row),
+    });
   } catch (err: any) {
     sendError(res, 'db_error', err.message);
   }
@@ -114,8 +128,9 @@ router.get('/me/notifications/unread-count', async (req, res) => {
   const sc = getServiceClient() ?? client;
   const svc = new NotificationService(sc);
 
-  const count = await svc.getUnreadCount(user.id);
-  res.json({ unreadCount: count });
+  const tagDisplayGrant = await currentTagDisplayGrant(sc, user.id);
+  const counts = await svc.getUnreadCount(user.id, true, !!tagDisplayGrant);
+  res.set("Cache-Control", "private, no-store").json({ ...counts, viewerId: user.id, tagDisplayGrant });
 });
 
 /** POST /me/notifications/read-all  (must come before /:id/read) */

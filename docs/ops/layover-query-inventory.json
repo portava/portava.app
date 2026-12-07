@@ -373,7 +373,7 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 1906,
+      "line": 1907,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -1945,51 +1945,6 @@
       "method": "select",
       "table": "layover_buddy_booking_links",
       "name": "booking_id"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 113,
-      "via": null,
-      "kind": "table",
-      "method": "from",
-      "table": "payment_parties",
-      "name": "payment_parties"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 113,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "payment_parties",
-      "name": "id"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 114,
-      "via": null,
-      "kind": "table",
-      "method": "from",
-      "table": "rent_buddy_payment_recipients",
-      "name": "rent_buddy_payment_recipients"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 114,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "rent_buddy_payment_recipients",
-      "name": "onboarding"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 114,
-      "via": null,
-      "kind": "select",
-      "method": "select",
-      "table": "rent_buddy_payment_recipients",
-      "name": "charges_enabled"
     },
     {
       "file": "src/services/airport/LayoverCompassAssistant.ts",
@@ -11002,25 +10957,7 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 1906,
-      "via": null,
-      "kind": "filter",
-      "method": "order",
-      "table": "layover_plan_stops",
-      "name": "created_at"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 1906,
-      "via": null,
-      "kind": "filter",
-      "method": "order",
-      "table": "layover_plan_stops",
-      "name": "stop_order"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 1906,
+      "line": 1907,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -12376,24 +12313,6 @@
       "method": "rpc",
       "table": null,
       "name": "layover_buddy_accept_change"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 113,
-      "via": null,
-      "kind": "filter",
-      "method": "eq",
-      "table": "payment_parties",
-      "name": "profile_id"
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 114,
-      "via": null,
-      "kind": "filter",
-      "method": "eq",
-      "table": "rent_buddy_payment_recipients",
-      "name": "party_id"
     },
     {
       "file": "src/services/airport/LayoverCompassAssistant.ts",
@@ -19500,7 +19419,7 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 1906,
+      "line": 1907,
       "via": null,
       "table": "layover_plan_stops",
       "variants": [
@@ -19820,24 +19739,6 @@
       "table": "layover_buddy_booking_links",
       "variants": [
         "booking_id"
-      ]
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 113,
-      "via": null,
-      "table": "payment_parties",
-      "variants": [
-        "id"
-      ]
-    },
-    {
-      "file": "src/services/airport/LayoverBuddyBooking.ts",
-      "line": 114,
-      "via": null,
-      "table": "rent_buddy_payment_recipients",
-      "variants": [
-        "onboarding,charges_enabled"
       ]
     },
     {

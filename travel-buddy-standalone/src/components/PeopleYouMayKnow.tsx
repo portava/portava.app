@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   View,
   Text,
@@ -25,6 +25,9 @@ import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { resolveSuggestedTravelersDismissedKey } from '../services/suggestedTravelersDismissal.ts';
 
+import { usePeopleSearchActivity } from '../hooks/usePeopleSearchActivity.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+
 const FOLLOWING_THRESHOLD = 10;
 const STRIP_LIMIT = 5;
 const DISMISSED_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -35,9 +38,8 @@ interface DismissedEntry {
   dismissedAt: number;
 }
 
-async function loadDismissed(): Promise<Map<string, number>> {
+async function loadDismissed(key: string | null): Promise<Map<string, number>> {
   try {
-    const key = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
     if (key === null) return new Map(); // no account resolvable — treat as nothing dismissed
 
     const raw = await AsyncStorage.getItem(key);
@@ -83,9 +85,8 @@ async function loadDismissed(): Promise<Map<string, number>> {
   }
 }
 
-async function saveDismissed(map: Map<string, number>): Promise<void> {
+async function saveDismissed(key: string | null, map: Map<string, number>): Promise<void> {
   try {
-    const key = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
     if (key === null) return; // no account resolvable — skip the write
     const entries: DismissedEntry[] = [...map.entries()].map(([id, dismissedAt]) => ({
       id,
@@ -121,11 +122,12 @@ function CardReasonLines({ reason }: { reason: string }) {
 
 interface CardProps {
   user: TravelerSearchResult;
+  verify: (userId: string) => Promise<TravelerSearchResult | null>;
   onFollowed: (userId: string) => void;
   onDismiss: (userId: string) => void;
 }
 
-function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
+function SuggestionCard({ user, verify, onFollowed, onDismiss }: CardProps) {
   const [following, setFollowing] = useState(user.isFollowing);
   const [toggling, setToggling] = useState(false);
   const opacity = useRef(new Animated.Value(1)).current;
@@ -136,6 +138,7 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
   async function handleFollow() {
     if (toggling || following) return;
     setToggling(true);
+    if (!await verify(user.id)) { setToggling(false); return; }
     setFollowing(true);
     const res = await followUser(user.id);
     if (res.ok) {
@@ -162,8 +165,9 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
     animateOut(() => onDismiss(user.id));
   }
 
-  function handlePress() {
-    if (user.username) router.push(`/u/${user.username}` as any);
+  async function handlePress() {
+    const visible = await verify(user.id);
+    if (visible?.username) router.push(`/u/${visible.username}` as any);
   }
 
   const displayName = primaryIdentityText({ displayName: user.displayName, username: user.username });
@@ -172,8 +176,9 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
 
   return (
     <Animated.View style={{ opacity, transform: [{ scale }], width, marginRight, overflow: 'hidden' }}>
-      <Pressable style={styles.card} onPress={handlePress}>
+      <Pressable style={styles.card} onPress={handlePress} accessibilityRole="button" accessibilityLabel={`View ${displayName}`}>
         <Pressable
+          accessibilityRole="button" accessibilityLabel={`Dismiss suggestion for ${displayName}`}
           style={styles.dismissBtn}
           onPress={handleDismiss}
           hitSlop={8}
@@ -193,6 +198,7 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
         {handle ? <Text style={styles.cardHandle} numberOfLines={1}>{handle}</Text> : null}
         {reason ? <CardReasonLines reason={reason} /> : null}
         <Pressable
+          accessibilityRole="button" accessibilityLabel={`Follow ${displayName}`}
           style={[styles.followBtn, following && styles.followingBtn]}
           onPress={handleFollow}
           disabled={toggling || following}
@@ -260,145 +266,144 @@ interface PeopleYouMayKnowProps {
 
 export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
   const { userId, isAuthed } = useSession();
-  const [suggestions, setSuggestions] = useState<TravelerSearchResult[]>([]);
-  const [followingCount, setFollowingCount] = useState<number | null>(null);
+  const scopeKey = useSyncExternalStore(onDiscoveryScopeChange, () => {
+    const scope = currentDiscoveryScope();
+    return `${scope.viewer}:${scope.epoch}`;
+  });
+  if (!isAuthed || !userId) return null;
+  return <TravelerStrip key={`${userId}:${scopeKey}`} userId={userId} refreshKey={refreshKey} />;
+}
+
+function TravelerStrip({ userId, refreshKey }: PeopleYouMayKnowProps & { userId: string }) {
+  const activity = usePeopleSearchActivity(true);
+  const scope = useRef(currentDiscoveryScope()).current;
+  const [rows, setRows] = useState<TravelerSearchResult[]>([]);
+  const [verified, setVerified] = useState(-1);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [dismissed, setDismissed] = useState<Map<string, number>>(new Map());
-
-  // Undo state — ref holds live pending data to avoid stale closures in timer
-  const pendingRef = useRef<{ user: TravelerSearchResult; index: number } | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [toastVisible, setToastVisible] = useState(false);
-
-  // Track whether we have ever displayed suggestions — determines whether the
-  // empty state shows "See new faces" (user ran through the list) vs. hiding
-  // (server returned 0 suggestions on initial load with no interaction).
   const [hasHadSuggestions, setHasHadSuggestions] = useState(false);
-  useEffect(() => {
-    if (suggestions.length > 0) setHasHadSuggestions(true);
-  }, [suggestions.length]);
+  const [dismissed, setDismissed] = useState<Map<string, number>>(new Map());
+  const [pending, setPending] = useState<string | null>(null);
+  const pendingRef = useRef<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const storageKey = useRef<string | null>(null);
+  const dismissedRef = useRef(dismissed);
+  const served = useRef<string[] | undefined>(undefined);
+  const sequence = useRef(0);
+  const lastRefresh = useRef(refreshKey);
+  const followingCount = useRef<number | null>(null);
+  const view = useRef(activity);
+  view.current = activity;
+  const isCurrent = useCallback((generation: number) =>
+    view.current.isCurrent(generation) && isCurrentDiscoveryScope(scope), [scope]);
 
-  const load = useCallback(async () => {
-    if (!isAuthed || !userId) { setLoading(false); return; }
+  const load = useCallback(async (fresh: boolean) => {
+    const generation = view.current.generation;
+    if (!isCurrent(generation)) return;
+    const request = ++sequence.current;
+    const ids = fresh ? undefined : served.current;
     setLoading(true);
-    const [statusRes, suggestRes, dismissedMap] = await Promise.all([
-      getFollowStatus(userId),
-      getSuggestedTravelers(STRIP_LIMIT),
-      loadDismissed(),
-    ]);
-    setDismissed(dismissedMap);
-    if (statusRes.ok && statusRes.data) {
-      setFollowingCount(statusRes.data.followingCount);
+    setVerified(-1);
+    if (!ids) {
+      const [status, key] = await Promise.all([getFollowStatus(userId), resolveSuggestedTravelersDismissedKey(AsyncStorage)]);
+      const saved = await loadDismissed(key);
+      if (request !== sequence.current || !isCurrent(generation)) return;
+      storageKey.current = key;
+      dismissedRef.current = saved;
+      setDismissed(saved);
+      if (status.ok && status.data) followingCount.current = status.data.followingCount;
     }
-    if (suggestRes.ok && suggestRes.data) {
-      const filtered = suggestRes.data
-        .filter((u) => !dismissedMap.has(u.id))
-        .slice(0, STRIP_LIMIT);
-      setSuggestions(filtered);
-    }
+    if (followingCount.current !== null && followingCount.current >= FOLLOWING_THRESHOLD) { setLoading(false); return; }
+    const response = ids ? await getSuggestedTravelers(STRIP_LIMIT, ids) : await getSuggestedTravelers(STRIP_LIMIT);
+    if (request !== sequence.current || !isCurrent(generation)) return;
     setLoading(false);
-  }, [userId, isAuthed]);
+    if (!response.ok || !response.data) return;
+    const eligible = new Map(response.data.map(row => [row.id, row]));
+    const currentRows = ids ? ids.flatMap(id => eligible.get(id) ?? []) : response.data.slice(0, STRIP_LIMIT);
+    served.current = currentRows.map(row => row.id);
+    setRows(currentRows);
+    setVerified(generation);
+    if (currentRows.some(person => !dismissedRef.current.has(person.id))) setHasHadSuggestions(true);
+  }, [userId, isCurrent]);
 
-  useEffect(() => { load(); }, [load, refreshKey]);
-
-  const handleRefresh = useCallback(async () => {
-    if (refreshing || loading) return;
-    setRefreshing(true);
-    // Clear locally-dismissed entries so previously-skipped people reappear.
-    // Must happen before load() so loadDismissed() sees an empty store and the
-    // filter in load() doesn't exclude anyone the user dismissed days ago.
-    const dismissedKey = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
-    if (dismissedKey !== null) await AsyncStorage.removeItem(dismissedKey);
-    setDismissed(new Map());
-    await clearSuggestionsSeen();
-    await load();
-    setRefreshing(false);
-  }, [refreshing, loading, load]);
-
-  // Commit a pending dismissal to AsyncStorage + dismissed state
-  const commitPending = useCallback((user: TravelerSearchResult) => {
-    setDismissed((prev) => {
-      const next = new Map(prev);
-      next.set(user.id, Date.now());
-      saveDismissed(next);
-      return next;
-    });
-  }, []);
-
-  const handleFollowed = useCallback((uid: string) => {
-    setSuggestions((prev) => prev.filter((u) => u.id !== uid));
-    setFollowingCount((c) => (c !== null ? c + 1 : c));
-  }, []);
-
-  const handleDismiss = useCallback((uid: string) => {
-    setSuggestions((prev) => {
-      const index = prev.findIndex((u) => u.id === uid);
-      const user = prev[index];
-      if (!user) return prev;
-
-      // If another dismissal was pending, commit it first
-      if (pendingRef.current) {
-        commitPending(pendingRef.current.user);
-      }
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
-
-      pendingRef.current = { user, index };
-      setToastVisible(true);
-
-      timerRef.current = setTimeout(() => {
-        if (pendingRef.current?.user.id === uid) {
-          commitPending(pendingRef.current.user);
-          pendingRef.current = null;
-        }
-        timerRef.current = null;
-        setToastVisible(false);
-      }, UNDO_TIMEOUT_MS);
-
-      return prev.filter((u) => u.id !== uid);
-    });
-  }, [commitPending]);
-
-  const handleUndo = useCallback(() => {
-    if (!pendingRef.current) return;
-
-    const { user, index } = pendingRef.current;
-    pendingRef.current = null;
-
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-
-    // Re-insert at the original position (clamped to current list length)
-    setSuggestions((prev) => {
-      const insertAt = Math.min(index, prev.length);
-      const next = [...prev];
-      next.splice(insertAt, 0, user);
-      return next;
-    });
-
-    setToastVisible(false);
-  }, []);
-
-  // Clean up timer on unmount
   useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      // Commit any pending dismissal so it isn't lost
-      if (pendingRef.current) {
-        commitPending(pendingRef.current.user);
-      }
-    };
-  }, [commitPending]);
+    const fresh = lastRefresh.current !== refreshKey;
+    lastRefresh.current = refreshKey;
+    if (activity.available) void load(fresh);
+    return () => { sequence.current++; };
+  }, [load, refreshKey, activity.available, activity.generation]);
 
-  // Hide: not authed, still loading with no data, following >= threshold
-  if (!isAuthed) return null;
-  if (loading && suggestions.length === 0) return null;
-  if (followingCount !== null && followingCount >= FOLLOWING_THRESHOLD) return null;
-  // Hide only if server returned 0 suggestions on first load with no prior interaction
+  const verify = async (id: string) => {
+    const request = sequence.current;
+    if (!isCurrent(verified) || !served.current?.includes(id)) return null;
+    const response = await getSuggestedTravelers(1, [id]);
+    if (request !== sequence.current || !isCurrent(verified) || !served.current?.includes(id)) return null;
+    const row = response.ok ? response.data?.find(person => person.id === id) : null;
+    if (!row) {
+      setRows(previous => previous.filter(person => person.id !== id));
+      if (response.ok) served.current = served.current.filter(personId => personId !== id);
+    }
+    return row ?? null;
+  };
+
+  const handleRefresh = async () => {
+    if (refreshing || loading) return;
+    const generation = view.current.generation;
+    if (!isCurrent(generation)) return;
+    setRefreshing(true);
+    try {
+      if (timer.current) clearTimeout(timer.current);
+      pendingRef.current = null;
+      setPending(null);
+      if (storageKey.current) await AsyncStorage.removeItem(storageKey.current);
+      if (!isCurrent(generation)) return;
+      await clearSuggestionsSeen();
+      if (isCurrent(generation)) await load(true);
+    } finally { setRefreshing(false); }
+  };
+
+  function persistDismissal(id: string) {
+    const next = new Map(dismissedRef.current);
+    next.set(id, Date.now());
+    dismissedRef.current = next;
+    void saveDismissed(storageKey.current, next);
+    return next;
+  }
+  const handleFollowed = (id: string) => {
+    if (!isCurrent(verified)) return;
+    served.current = served.current?.filter(personId => personId !== id);
+    setRows(previous => previous.filter(person => person.id !== id));
+    if (followingCount.current !== null) followingCount.current++;
+  };
+  const handleDismiss = (id: string) => {
+    if (!isCurrent(verified) || !served.current?.includes(id)) return;
+    if (pendingRef.current) setDismissed(persistDismissal(pendingRef.current));
+    if (timer.current) clearTimeout(timer.current);
+    pendingRef.current = id;
+    setPending(id);
+    timer.current = setTimeout(() => {
+      setDismissed(persistDismissal(id));
+      pendingRef.current = null;
+      setPending(null);
+    }, UNDO_TIMEOUT_MS);
+  };
+  const handleUndo = () => {
+    if (!isCurrent(verified)) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pendingRef.current = null;
+    setPending(null);
+    void load(false);
+  };
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (pendingRef.current) persistDismissal(pendingRef.current);
+  }, []);
+
+  if (!activity.available || verified !== activity.generation) return null;
+  if (followingCount.current !== null && followingCount.current >= FOLLOWING_THRESHOLD) return null;
+  const suggestions = rows.filter(row => row.id !== pending && !dismissed.has(row.id));
+  const toastVisible = pending !== null;
   if (suggestions.length === 0 && !toastVisible && !hasHadSuggestions) return null;
 
   return (
@@ -451,6 +456,7 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
             <SuggestionCard
               key={user.id}
               user={user}
+              verify={verify}
               onFollowed={handleFollowed}
               onDismiss={handleDismiss}
             />

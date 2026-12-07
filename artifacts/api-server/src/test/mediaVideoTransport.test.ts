@@ -119,12 +119,12 @@ describe("MD276 — duration and display size are READ FROM THE CONTAINER", () =
     assert.equal(probeVideoContainer(null), null);
   });
 
-  it("resolveStoredDuration: measured beats declared; declared only when the container is silent", () => {
+  it("resolveStoredDuration: only a measured container duration is stored", () => {
     const measured = probeVideoContainer(PLAIN_MP4);
-    assert.deepEqual(resolveStoredDuration(measured, 99), { seconds: 1.5, source: "measured" });
+    assert.deepEqual(resolveStoredDuration(measured), { seconds: 1.5, source: "measured" });
     const silent = probeVideoContainer(mp4WithLocation());
-    assert.deepEqual(resolveStoredDuration(silent, 7.25), { seconds: 7.25, source: "declared" });
-    assert.deepEqual(resolveStoredDuration(null, undefined), { seconds: null, source: "none" });
+    assert.deepEqual(resolveStoredDuration(silent), { seconds: null, source: "none" });
+    assert.deepEqual(resolveStoredDuration(null), { seconds: null, source: "none" });
     assert.equal(probedDurationSeconds(measured), 1.5);
   });
 });
@@ -200,6 +200,9 @@ interface State {
   updates: Array<{ table: string; patch: any }>;
   objects: Map<string, Buffer>;
   signedUploads: string[];
+  onPartList?: () => void;
+  onDownload?: () => void;
+  renewalUnavailable?: boolean;
 }
 
 let state: State;
@@ -235,9 +238,11 @@ function makeClient() {
     };
     const run = () => {
       if (patch) {
-        for (const r of rows()) Object.assign(r, patch);
+        if (state.renewalUnavailable && patch.updated_at) return { data: null, count: null, error: { message: "database unavailable" } };
+        const updated = rows();
+        for (const r of updated) Object.assign(r, patch);
         state.updates.push({ table, patch });
-        return { data: null, error: null };
+        return { data: null, count: updated.length, error: null };
       }
       if (del) {
         const keep = (r: any) => !filters.every((f) => f(r));
@@ -254,7 +259,13 @@ function makeClient() {
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },
       neq(c: string, v: any) { filters.push((r) => r[c] !== v); return b; },
       in(c: string, vs: any[]) { filters.push((r) => vs.includes(r[c])); return b; },
-      or() { return b; }, is() { return b; }, not() { return b; }, lt() { return b; }, gte() { return b; },
+      or(expression: string) {
+        if (expression.startsWith("completion_attempt_id.is.null,updated_at.lt.")) {
+          const cutoff = expression.split("updated_at.lt.")[1]!;
+          filters.push((r) => r.completion_attempt_id == null || (typeof r.updated_at === "string" && r.updated_at < cutoff));
+        }
+        return b;
+      }, is(c: string, v: any) { filters.push((r) => (r[c] ?? null) === v); return b; }, not() { return b; }, lt() { return b; }, gte() { return b; },
       order() { return b; }, limit() { return b; },
       maybeSingle() { return Promise.resolve({ data: rows()[0] ?? null, error: null }); },
       single() { return Promise.resolve({ data: rows()[0] ?? null, error: null }); },
@@ -269,6 +280,7 @@ function makeClient() {
         const key = (p: string) => `${bucket}/${p}`;
         return {
           async list(folder: string) {
+            state.onPartList?.();
             const prefix = key(folder) + "/";
             const data = [...state.objects.entries()]
               .filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
@@ -284,6 +296,7 @@ function makeClient() {
             return { data: { signedUrl: `https://storage.test/object/sign/${bucket}/${path}?token=t` }, error: null };
           },
           async download(path: string) {
+            state.onDownload?.();
             const buf = state.objects.get(key(path));
             if (!buf) return { data: null, error: { message: "Object not found" } };
             return { data: { arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) }, error: null };
@@ -406,6 +419,20 @@ describe("MD275 on the wire — a poster for every postcard video, served as its
       .toBuffer();
   }
 
+  it("a superseded completion leaves the original bytes and its replacement's claim untouched", async () => {
+    const raw = await jpegWithExif();
+    const path = SLOT_PATH.replace(/\.mp4$/, ".jpg");
+    Object.assign(state.postMedia[0], { media_type: "image", mime_type: "image/jpeg", storage_path: path });
+    state.objects.set("post-media/" + path, raw);
+    const replacement = "c9978ca2-6300-4792-a35f-b0f750120d54";
+    state.onDownload = () => { state.postMedia[0].completion_attempt_id = replacement; };
+    const result = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/complete`, { mimeType: "image/jpeg", fileSizeBytes: raw.length });
+    assert.equal(result.status, 409);
+    assert.deepEqual(state.objects.get("post-media/" + path), raw);
+    assert.equal(state.objects.has("post-media/" + path + ".feed.jpg"), false);
+    assert.equal(state.postMedia[0].completion_attempt_id, replacement);
+  });
+
   it("stores the frame at the DERIVED path, re-encoded with no EXIF, and /complete links it", async () => {
     const up = await req("POST", `/api/postcards/${POST}/media/${MEDIA}/poster`, await jpegWithExif(), "image/jpeg");
     assert.equal(up.status, 201, JSON.stringify(up.body));
@@ -487,6 +514,31 @@ describe("MD281 on the wire — a resumable part upload into the postcard slot",
     assert.deepEqual(resumed.body.receivedParts, [0]);
     assert.deepEqual(resumed.body.missingParts.map((p: any) => p.index), [1, 2], "part 0 is not re-sent");
     assert.equal(resumed.body.receivedBytes, RESUMABLE_CHUNK_BYTES);
+  });
+
+  it("a completion in progress keeps new part links and assembly closed", async () => {
+    state.postMedia[0].completion_attempt_id = "92e6801f-6eb6-4e7b-bcab-ef2342f03949";
+    const root = `/api/postcards/${POST}/media/${MEDIA}/upload-session`;
+    assert.equal((await json("POST", root, {})).status, 409);
+    assert.equal((await json("POST", root + "/assemble", {})).status, 409);
+    assert.deepEqual(state.signedUploads, []);
+    assert.equal(state.objects.size, 0);
+  });
+
+  it("an unavailable renewal returns a retryable error without issuing part URLs", async () => {
+    state.renewalUnavailable = true;
+    const result = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.equal(result.status, 502);
+    assert.equal(result.body.missingParts, undefined);
+    assert.deepEqual(state.signedUploads, []);
+  });
+
+  it("finishing a slot during resume returns a conflict and issues no part URLs", async () => {
+    state.onPartList = () => { state.postMedia[0].processing_status = "ready"; };
+    const result = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/upload-session`, {});
+    assert.equal(result.status, 409);
+    assert.equal(result.body.missingParts, undefined);
+    assert.deepEqual(state.signedUploads, []);
   });
 
   it("assemble concatenates the parts into the slot's own object, byte-exact, and clears the parts", async () => {
@@ -646,19 +698,17 @@ describe("§37.8 on the wire — /complete uses the PROBED size when the client 
     });
     assert.equal(r.status, 400, JSON.stringify(r.body));
     assert.equal(r.body.error, "invalid_payload");
-    assert.match(String(r.body.message), /width and height are required/);
+    assert.match(String(r.body.message), /file must contain readable width and height/);
     assert.equal(state.updates.some((u) => u.table === "post_media" && u.patch.processing_status === "ready"), false);
     assert.equal(state.postMedia[0].processing_status, "pending");
   });
 
-  it("client dimensions and a silent container → the client's figure is still used (unchanged)", async () => {
+  it("client dimensions cannot turn an audio-only container into a measured video", async () => {
     state.objects.set(`post-media/${SLOT_PATH}`, Buffer.from(AUDIO_ONLY_M4A));
     const r = await json("POST", `/api/postcards/${POST}/media/${MEDIA}/complete`, {
       mimeType: "video/mp4", fileSizeBytes: AUDIO_ONLY_M4A.length, width: 720, height: 1280,
     });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const write = state.updates.find((u) => u.table === "post_media" && u.patch.processing_status === "ready");
-    assert.equal(write?.patch.width, 720);
-    assert.equal(write?.patch.height, 1280);
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.ok(!state.updates.some((u) => u.table === "post_media" && u.patch.processing_status === "ready"));
   });
 });

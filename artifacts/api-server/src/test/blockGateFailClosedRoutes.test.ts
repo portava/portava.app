@@ -264,7 +264,7 @@ function makeClient() {
       }
       if (table === "rent_buddy_payment_recipients") {
         const party = obj._filters.find(([c]: [string, any]) => c === "party_id")?.[1];
-        return { data: party === "party-other" ? { onboarding: "verified", charges_enabled: true } : null, error: null, count: null };
+        return { data: party === "party-other" ? { onboarding: "verified", charges_enabled: true, payouts_enabled: true, transfers_active: true, card_payments_active: true, provider_updated_at: "2026-01-01T12:00:00Z" } : null, error: null, count: null };
       }
       if (table === "rent_buddy_profiles") {
         const row = {

@@ -203,6 +203,18 @@ describe("the shared caches hold no per-viewer data (L1 and the persisted L2 row
   beforeEach(() => { resetCaches(); overpassCalls = 0; useNetwork(true); use(legacyWorld()); });
   afterEach(() => { resetCaches(); globalThis.fetch = realFetch; });
 
+  it("refetches OSM when a same-name destination has different selected coordinates", async () => {
+    await get(`/discovery?${Q}&category=food`, null);
+    const other = await get("/discovery?destination=Miami&lat=36.9&lng=-94.9&radiusKm=10&category=food", null);
+    assert.equal(other.body.cached, false);
+    const stored = writesTo("discovery_cache").at(-1)?.payload;
+    assert.ok(stored && typeof stored === "object" && "geocode_lat" in stored && "geocode_lng" in stored);
+    assert.equal(stored.geocode_lat, 36.9);
+    assert.equal(stored.geocode_lng, -94.9);
+    const repeat = await get("/discovery?destination=Miami&lat=36.9&lng=-94.9&radiusKm=10&category=food", null);
+    assert.equal(repeat.body.meta?.cacheLevel, "L1");
+  });
+
   it("I6 a signed-in cold fetch with a device position, mutes and a dismissal writes the SAME L2 row an anonymous fetch writes", async () => {
     w.tables.user_mutes!.push({ muter_id: A, muted_id: S });
     w.tables.rank_events!.push({ user_id: A, surface: "discovery", outcome: "dismiss", item_id: "node/12", served_at: "2026-09-01T00:00:00Z" });

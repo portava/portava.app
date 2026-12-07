@@ -20,12 +20,13 @@ import { fileURLToPath } from "node:url";
 import {
   BOOKING_COLUMNS, PAYMENT_COLUMNS, PAYOUT_COLUMNS, RECIPIENT_COLUMNS, REFUND_COLUMNS,
   T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS,
-  earliestStartInstant, paymentRow, payoutRow, refundRow,
+  earliestStartInstant, paymentRow, payoutRow, refundRow, supabaseBookingPaymentStore,
 } from "../services/payments/bookingPayments/supabaseStore.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migration = readFileSync(join(here, "../migrations/3931_rent_buddy_payments.sql"), "utf8");
 const baseline = readFileSync(join(here, "../../baseline/20260819_baseline_structure.sql"), "utf8");
+const m4030 = readFileSync(join(here, "../migrations/4030_rent_buddy_recipient_capability_proof.sql"), "utf8");
 const m2212 = readFileSync(join(here, "../migrations/2212_rent_buddy_country_snapshot.sql"), "utf8");
 
 /** Column names of `CREATE TABLE [IF NOT EXISTS] public.<table> ( … );` in `sql`. */
@@ -39,6 +40,9 @@ function columnsOf(sql: string, table: string): Set<string> {
     if (!t || t.startsWith("--") || /^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN)\b/i.test(t)) continue;
     const name = /^([a-z_][a-z0-9_]*)\s/.exec(t)?.[1];
     if (name) cols.add(name);
+  }
+  if (sql === migration && table === T_RECIPIENTS) {
+    for (const added of m4030.matchAll(/ADD COLUMN IF NOT EXISTS (\w+) boolean/g)) cols.add(added[1]!);
   }
   return cols;
 }
@@ -60,7 +64,7 @@ describe("every column the store names exists", () => {
     [T_REFUNDS, REFUND_COLUMNS, refundRow],
     [T_PAYOUTS, PAYOUT_COLUMNS, payoutRow],
   ] as const) {
-    it(`${table}: every selected column, and every column a write produces, is in 3931`, () => {
+    it(`${table}: every selected column, and every column a write produces, is in the migrated schema`, () => {
       const cols = columnsOf(migration, table);
       for (const c of list(select)) assert.ok(cols.has(c), `${table}.${c} (select)`);
       if (row) {
@@ -142,7 +146,7 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     assert.deepEqual([...tables].sort(), [T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS, "payment_parties", "rent_buddy_bookings", "rent_buddy_profiles"].sort());
   });
 
-  it("every column a 3931 write or read names, as the extractor sees it, is a 3931 column", () => {
+  it("every payment column the extractor finds exists in its migrated table", () => {
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
       const cols = columnsOf(migration, s.table);
@@ -178,5 +182,92 @@ describe("the row builders write only what a patch names", () => {
   it("a refund UPDATE carries its own updated_at stamp; an insert does not invent one", () => {
     assert.deepEqual(refundRow({ state: "succeeded" }, "2026-10-07T01:02:03.000Z"), { state: "succeeded", updated_at: "2026-10-07T01:02:03.000Z" });
     assert.equal("updated_at" in refundRow({ id: "r1", state: "requested" }), false);
+  });
+});
+
+describe("booking-rate admission evidence across rollout", () => {
+  const booking = { id: "local", buddy_id: "local-buddy", total_usd: 40 };
+  async function load(responses: { data?: unknown; error?: unknown }[]) {
+    const queries: string[] = [];
+    const sc = {
+      from(table: string) {
+        const builder = {
+          select(columns: string) { queries.push(table + "." + columns); return builder; },
+          eq() { return builder; },
+          maybeSingle() { return Promise.resolve(responses.shift()); },
+        };
+        return builder;
+      },
+    };
+    const { supabaseBookingPaymentStore } = await import("../services/payments/bookingPayments/supabaseStore.js");
+    const result = await supabaseBookingPaymentStore(sc).loadBooking(booking.id);
+    return { result, queries };
+  }
+  it("uses legacy pricing only for a known missing edition column or an explicitly unpinned booking", async () => {
+    const old = await load([{ error: { code: "42703", message: "column rent_buddy_bookings.booking_rate_terms does not exist" } },
+      { data: booking }, { data: { user_id: "host" } }]);
+    assert.ok(old.result.ok && old.result.value && !old.result.value.bookedCommission);
+    assert.equal(old.queries.length, 3);
+    const unpinned = await load([{ data: { ...booking, booking_rate_terms: null } }, { data: { user_id: "host" } }]);
+    assert.ok(unpinned.result.ok && unpinned.result.value && !unpinned.result.value.bookedCommission);
+    assert.equal(unpinned.queries.length, 2);
+  });
+  it("quotes the explicit owner-launch baseline and rejects invented baseline shares", async () => {
+    const baseline = { kind: "owner_launch", version: "owner-launch/v1", effectiveFrom: null, buddyCommissionBps: 1000,
+      launchCashShareBps: 0, referralNetCommissionBps: 0 };
+    const match = await load([{ data: { ...booking, booking_rate_terms: baseline } }, { data: { user_id: "host" } }]);
+    assert.ok(match.result.ok);
+    assert.deepEqual(match.result.value?.bookedCommission, { bps: 1000, version: "rab-booking/owner-launch/v1" });
+    const wrong = await load([{ data: { ...booking, booking_rate_terms: { ...baseline, referralNetCommissionBps: 2000 } } }]);
+    assert.equal(wrong.result.ok, false);
+  });
+  it("refuses missing, malformed, unreadable and unrelated missing-column responses", async () => {
+    for (const response of [{ data: booking }, { data: { ...booking, booking_rate_terms: {} } },
+      { error: { code: "42501", message: "permission denied" } }, { error: { code: "42703", message: "unrelated missing column" } }]) {
+      const refused = await load([response]);
+      assert.equal(refused.result.ok, false);
+      assert.equal(refused.queries.length, 1);
+    }
+  });
+});
+
+it("withholds dispatch on a pre-4061 PostgREST schema even if the error carries stale data", async () => {
+  const store = supabaseBookingPaymentStore({ rpc(name: string) {
+    assert.equal(name, "claim_rent_buddy_payout_dispatch");
+    return Promise.resolve({ data: "first", error: { code: "PGRST202", message: "Could not find the function public.claim_rent_buddy_payout_dispatch in the schema cache" } });
+  } });
+  const claim = await store.claimPayoutDispatch("fixture-payout", "2026-12-01T00:00:00Z", new Date());
+  assert.equal(claim.ok, false);
+  if (!claim.ok) assert.equal(claim.detail, "payout dispatch requires migration 4061");
+});
+
+describe("complete reads of booking attempts, payout candidates, reservations and refunds", () => {
+  it("follows the actual PostgREST cap and refuses an incomplete or changing count", async () => {
+    for (const kind of ["complete", "missing_count", "changed_count", "stalled", "overlap"] as const) {
+      const offsets: number[] = [];
+      let expectedOrder: string;
+      const pg = {
+        from() { return this; }, select(_cols: string, options: {count: string}) { assert.equal(options.count, "exact"); return this; },
+        eq() { return this; }, is() { return this; }, in() { return this; },
+        order(col: string) { assert.equal(col, expectedOrder); return this; },
+        async range(start: number) {
+          offsets.push(start);
+          const data = start === 0 ? [{id: "a"}, {id: "b"}] : kind === "stalled" ? [] : [{id: kind === "overlap" ? "b" : "c"}];
+          return {data, count: kind === "missing_count" ? null : kind === "changed_count" && start > 0 ? 4 : 3, error: null};
+        },
+      };
+      const store = supabaseBookingPaymentStore(pg);
+      for (const [read, order] of [
+        [store.listReservedPayoutPayments, "id"], [store.listRefundsForPayment, "id"],
+        [store.listPaymentsForBooking, "attempt_no"], [store.listUnpaidSucceededPayments, "id"],
+      ] as const) {
+        expectedOrder = order;
+        offsets.length = 0;
+        const result = await read("fixture");
+        assert.equal(result.ok, kind === "complete");
+        if (result.ok) assert.deepEqual(result.value.map(row => row.id), ["a", "b", "c"]);
+        assert.deepEqual(offsets, kind === "missing_count" ? [0] : [0, 2]);
+      }
+    }
   });
 });

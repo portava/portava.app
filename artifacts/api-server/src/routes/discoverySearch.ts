@@ -50,7 +50,7 @@
 
 import { Router } from "express";
 import { DiscoverySearchQueryParams } from "@workspace/api-zod";
-import { requireUser, sendError } from "../lib/http";
+import { privateNoStore, requireUser, sendError } from "../lib/http";
 import { getServiceClient } from "../lib/supabase";
 import { checkRateLimit } from "../lib/rateLimit";
 import { logger as rootLogger } from "../lib/logger";
@@ -105,7 +105,7 @@ const logger = rootLogger.child({ route: "discoverySearch" });
 
 // ── Route handler ─────────────────────────────────────────────────────────────
 
-router.get("/discovery/search", async (req, res) => {
+router.get("/discovery/search", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -209,8 +209,8 @@ router.get("/discovery/search", async (req, res) => {
   const limit = parsed.data.limit ?? 20;
   const cursor = parsed.data.cursor;
 
-  // Rate limit: 30 req/min per user
-  const rl = checkRateLimit("discovery_search", user.id, 30, 60_000);
+  // Reserve the last six of the shared 30 requests per minute for deliberate searches.
+  const rl = checkRateLimit("discovery_search", user.id, req.query.purpose === "visibility_refresh" ? 24 : 30, 60_000);
   if (!rl.allowed) {
     res.setHeader("Retry-After", Math.ceil(rl.retryAfterMs / 1000).toString());
     sendError(res, "rate_limited", "Too many search requests. Please wait and try again.");
@@ -252,7 +252,10 @@ router.get("/discovery/search", async (req, res) => {
     // Stage 0b — serve point 8. Search ranks nothing and logs nothing today; a
     // grep of this file for rankCandidates / rankItemsForDiscovery /
     // drsRankItems / logImpression returns nothing at all.
-    const exposure = mintServeExposure(user.id), logSearchServe = (results: SearchResult[]) => {
+    const exposure = req.query.purpose === "visibility_refresh" ? null : mintServeExposure(user.id);
+
+    const logSearchServe = (results: SearchResult[]) => {
+      if (!exposure) return;
       logServeUnlessRefused(res, sc, {
         userId: user.id, sessionId: exposure.sessionId, servedAt: exposure.servedAt,
         servePoint: DiscoveryServePoint.SEARCH,
@@ -265,7 +268,7 @@ router.get("/discovery/search", async (req, res) => {
     if (type === "all") {
       const { results, hasMore, nextCursor, unreadableSources } =
         await protectSearchPage(sc, await searchAll(sc, effectiveQ, user.id, blockedSet, ageRestrictedSet, offset, limit, ctx));
-      const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
+      const body = { results: exposure ? stampServedRecommendations(results, exposure) : results, nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
       if (unreadableSources.length > 0) {
         // "partial" as long as ANY source answered, even when this page happens
         // to be empty: the buckets that were read are a real result, and their
@@ -296,7 +299,7 @@ router.get("/discovery/search", async (req, res) => {
       const hasMore = raw.length > limit;
       const results = await protectSearchResults(sc, raw.slice(0, limit));
       const nextCursor = hasMore ? encodeCursor(offset + limit) : null;
-      const body = { results: stampServedRecommendations(results, exposure), nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
+      const body = { results: exposure ? stampServedRecommendations(results, exposure) : results, nextCursor, hasMore, query: effectiveQ, type, timeLabel: ctx.timeLabel };
       if (degradedSources.length > 0) {
         // INTRA-TYPE PARTIAL. The `type=all` branch above has carried this since
         // 2026-09-14 for a whole bucket that failed; this is the same statement
@@ -396,14 +399,14 @@ export function orderSuggestGroups(
       g,
       i,
       tier: g.items.length
-        ? Math.max(...g.items.map((it) => matchTier(it.title, q, it.subtitle)))
+        ? Math.max(...g.items.map((it) => peopleTierFor(it, q) ?? matchTier(it.title, q, it.subtitle)))
         : -1,
     }))
     .sort((a, b) => (b.tier - a.tier) || (a.i - b.i))
     .map((x) => x.g);
 }
 
-router.get("/discovery/suggest", async (req, res) => {
+router.get("/discovery/suggest", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -572,7 +575,7 @@ router.get("/discovery/suggest", async (req, res) => {
 // which answers a blocked relationship with the variant's restricted shape
 // rather than a 404 — the client must not be able to tell "blocked" from
 // "does not exist" by the status code.
-router.get("/discovery/people/:userId/passport", async (req, res) => {
+router.get("/discovery/people/:userId/passport", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -676,3 +679,5 @@ import { withDiscoveryInvisibleGate } from "../lib/discoveryPeoplePrivacy.js";
 // by the same function the input gateway uses. Applied at the two edits above.
 // ─────────────────────────────────────────────────────────────────────────────
 import { stripEmoji } from "../lib/inputAssistance/queryNormalizer.js";
+
+import { peopleTierFor } from "../lib/peopleNameSearch.js";

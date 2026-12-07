@@ -229,9 +229,9 @@ describe("V6 — each remaining direct read is the flag-OFF arm beside a Trip-ow
   it("searchPlans: trip_plan_items is read only when the projection flag is off", () => {
     const src = readFileSync(path.join(SRC, "lib", "inputAssistance", "searchCandidates.ts"), "utf8");
     const at = src.indexOf('.from("trip_plan_items")');
-    const stmt = src.lastIndexOf("const { data, error } =", at);
+    const stmt = src.lastIndexOf("const pages =", at);
     assert.ok(stmt > 0 && at - stmt < 400, "the plan-item read must be one statement");
-    assert.match(src.slice(stmt, at), /\(await discoveryTripViewerProjectionsOn\(sc\)\)\s*\?\s*await planItemRowsFromProjection\(sc,/);
+    assert.match(src.slice(stmt, at), /await discoveryTripViewerProjectionsOn\(sc\)\s*\?\s*planItemRowsFromProjection\(sc,/);
   });
 
   it("getNextTripCity: the trips read is reached only when the projection flag is off", () => {
@@ -241,4 +241,39 @@ describe("V6 — each remaining direct read is the flag-OFF arm beside a Trip-ow
     const between = src.slice(fn, at);
     assert.match(between, /if \(await discoveryTripViewerProjectionsOn\(db\)\) return nextTripCityFromProjection\(db, userId\);/);
   });
+});
+
+describe("going_soon considers the full eligible itinerary", () => {
+  for (const owner of [VIEWER, OTHER]) {
+    it(`finds the earliest ${owner === VIEWER ? "owned" : "joined"} trip after 50 later trips`, async () => {
+      const trips = Array.from({ length: 55 }, (_, i) => trip(`t-${String(i).padStart(3, "0")}`, owner, "upcoming",
+        i === 54 ? "2090-01-01" : "2090-02-01", i === 54 ? "Seoul" : "Osaka"));
+      const membership = owner === OTHER ? trips.map(t => ({ trip_id: t.id, user_id: VIEWER, status: "accepted", role: "member" })) : [];
+      const db = tracked(tripsWorld(true, { trips, trip_members: membership })).db;
+      assert.equal(await goingSoonCity(db), "Seoul");
+    });
+  }
+});
+
+it("an older exact title leads every cursor and other travelers’ private plans cannot exhaust a page", async () => {
+  const w = planWorld(true);
+  const plan = (id: string, title: string, time: number, isPrivate: boolean) => ({
+    id, title, created_at: new Date(Date.UTC(2026, 8, 1, 0, time)).toISOString(),
+    trip_id: "t-1", creator_id: OTHER, removed_at: null,
+    location_is_private: isPrivate, privacy_scope: isPrivate ? "private" : "crew",
+  });
+  w.trip_plan_items = [
+    ...Array.from({ length: 16 }, (_, i) => plan(`hidden-${i}`, "Harbour private", 100 + i, true)),
+    ...Array.from({ length: 18 }, (_, i) => plan(`open-${i}`, "Harbour stop", i + 1, false)),
+    plan("exact", "Harbour", 0, false),
+  ];
+  const { db } = tracked(w);
+  const seen: string[] = [];
+  for (let offset = 0; offset < 19; offset += 3) {
+    const page = await dispatchSearch(db, "harbour", VIEWER, new Set(), new Set(), "plans", offset, 4);
+    seen.push(...page.slice(0, 3).map(p => p.id));
+  }
+  assert.equal(seen[0], "exact");
+  assert.deepEqual(new Set(seen), new Set(w.trip_plan_items.filter(p => !p.location_is_private).map(p => p.id)));
+  assert.equal(seen.length, 19);
 });

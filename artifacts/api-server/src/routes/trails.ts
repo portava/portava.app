@@ -33,7 +33,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { requireUser, sendError } from "../lib/http.js";
+import { privateNoStore, requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { trailCreationEnabled, listOwnTrails, maskUnseenTrailIds } from "../services/trails/trailReview.js";
 import { readTrailLiveIntel } from "../lib/trailLiveIntel.js";
@@ -43,7 +43,7 @@ import {
 import {
   listTrails, getTrail, getTrailModules, relatedTrails, trailTrending,
   proposeTrail, attachContentToTrail, detachContentFromTrail,
-  setTrailFollow, reportTrail, recordTrailHealthSnapshot,
+  setTrailFollow, reportTrail, recordTrailHealthSnapshot, readTrailMembershipVisibility,
   type TrailRefusal, type TrailRow,
 } from "../services/trails/TrailService.js";
 
@@ -134,6 +134,7 @@ function sendTrailRefusal(res: Response, refusal: Exclude<TrailRefusal, null>): 
     case "trails_unavailable": case "no_service_client":
       // 503, not 500: nothing failed. The Trail object is not deployed here.
       return sendError(res, "degraded_unavailable", "trails are not available in this deployment");
+    case "suggestion_decision_unavailable": return sendError(res, "degraded_unavailable", "Trail suggestion decisions are unavailable on this deployment.");
     case "source_unreadable": return sendError(res, "degraded_unavailable", "the content could not be verified; nothing was attached"); // §61, retryable
     case "rate_limited": res.setHeader("Retry-After", "3600"); return sendError(res, "rate_limited", `You can start up to ${TRAIL_PROPOSALS_PER_DAY} Trails a day. Try again later.`); // census-discovery §84
     case "allowance_unreadable": return sendError(res, "degraded_unavailable", "We could not check how many Trails you have started today. Please try again shortly."); // §84, retryable
@@ -161,7 +162,7 @@ function toPublicTrail(t: TrailRow) {
 
 const uuid = z.string().uuid();
 
-router.get("/v1/discovery/trails", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const limit = z.coerce.number().int().min(1).max(50).safeParse(req.query.limit);
@@ -213,7 +214,7 @@ router.post("/v1/discovery/trails", asyncHandler(async (req: Request, res: Respo
   res.status(201).json({ trail: toPublicTrail(r.trail) });
 }));
 
-router.get("/v1/discovery/trails/:id", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -263,7 +264,7 @@ export function toPublicProvenance(p: DerivedStoreProvenance | null) {
   };
 }
 
-router.get("/v1/discovery/trails/:id/modules", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/modules", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -312,7 +313,7 @@ router.get("/v1/discovery/trails/:id/modules", asyncHandler(async (req: Request,
   if (r.health) void recordTrailHealthSnapshot(sc, id.data, r.health); void settleTrailModulesServe(sc, id.data, r); // §86: flag-on only — the decided §7 moves and the page's own serves (3487)
 }));
 
-router.get("/v1/discovery/trails/:id/related", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/related", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -322,14 +323,10 @@ router.get("/v1/discovery/trails/:id/related", asyncHandler(async (req: Request,
   if (r.refusal) return sendTrailRefusal(res, r.refusal);
   // DV-24 "navigable": both directions are returned and labelled, so a client
   // can walk from a parent to a sub-Trail AND back without a second vocabulary.
-  res.json({
-    related: r.edges.map((e) => ({
-      trail: toPublicTrail(e.trail), edgeType: e.edgeType, direction: e.direction,
-    })),
-  });
+  res.json({ related: r.edges.map(toRelatedTrail) });
 }));
 
-router.get("/v1/discovery/trails/:id/trending", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/trending", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -499,7 +496,7 @@ router.post("/v1/discovery/trails/:id/reports", asyncHandler(async (req: Request
  * computation, so they cannot disagree (D-W10T-4). Only members this viewer
  * may be served, as every other read here.
  */
-router.get("/v1/discovery/trails/:id/places/:placeId/more", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/places/:placeId/more", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -518,7 +515,7 @@ router.get("/v1/discovery/trails/:id/places/:placeId/more", asyncHandler(async (
  * is a cursor to the members older than that, `?cursor=` returns one bounded page of them (key
  * `beyond_window`) with the cursor to the page after. A malformed cursor is 400.
  */
-router.get("/v1/discovery/trails/:id/more", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/more", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -556,7 +553,7 @@ router.post("/v1/discovery/trails/:id/relations", asyncHandler(async (req: Reque
  * Mounted under /v1/discovery/trail-suggestions so no `:id` route above can
  * shadow it. Unknown and not-yours are one answer (404).
  */
-router.get("/v1/discovery/trail-suggestions/pending", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trail-suggestions/pending", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const r = await listPendingSuggestions(getServiceClient(), auth.user.id);
@@ -589,7 +586,7 @@ import {
 // cited line. A failed read answers through the shared refusal map (503),
 // never `following: false`.
 import { readTrailFollow, TRAIL_PROPOSALS_PER_DAY } from "../services/trails/TrailService.js";
-router.get("/v1/discovery/trails/:id/follow", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/trails/:id/follow", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = uuid.safeParse(req.params.id);
@@ -604,12 +601,35 @@ router.get("/v1/discovery/trails/:id/follow", asyncHandler(async (req: Request, 
  * only list a pending or rejected Trail ever appears in, and the only place a
  * rejection's reason is read.
  */
-router.get("/v1/discovery/me/trails", asyncHandler(async (req: Request, res: Response) => {
+router.get("/v1/discovery/me/trails", privateNoStore, asyncHandler(async (req: Request, res: Response) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const r = await listOwnTrails(getServiceClient(), auth.user.id);
   if (r.refusal) return sendError(res, "degraded_unavailable", "Your Trails could not be read right now. Please try again shortly.");
   res.json({ trails: r.trails.map(toPublicTrail) });
 }));
+
+router.post("/v1/discovery/trails/:id/membership-visibility", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const trail = uuid.safeParse(req.params.id);
+  const request = z.object({ ids: z.array(uuid).max(100), includeRelated: z.boolean().optional() }).strict().safeParse(req.body);
+  if (!trail.success || !request.success) return sendError(res, "invalid_payload", "A Trail ID and at most 100 membership IDs are required.");
+  const sc = getServiceClient();
+  const r = await readTrailMembershipVisibility(sc, trail.data, auth.user.id, [...new Set(request.data.ids)]);
+  if (r.refusal || !r.trail) return sendTrailRefusal(res, r.refusal ?? "unknown_trail");
+  const related = request.data.includeRelated && r.trail.review_state === "approved" ? await relatedTrails(sc, trail.data) : null;
+  if (related?.refusal) return sendTrailRefusal(res, related.refusal);
+  res.json({
+    viewerId: auth.user.id, trail: toPublicTrail(r.trail), members: r.members,
+    relatedIds: related?.edges.map(edge => edge.trail.id) ?? [],
+    ...(request.data.includeRelated ? { related: related?.edges.map(toRelatedTrail) ?? [] } : {}),
+  });
+}));
+
+function toRelatedTrail(edge: Awaited<ReturnType<typeof relatedTrails>>["edges"][number]) {
+  return { trail: toPublicTrail(edge.trail), edgeType: edge.edgeType, direction: edge.direction };
+}
 
 export default router;

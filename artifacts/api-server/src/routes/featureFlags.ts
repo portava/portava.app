@@ -53,7 +53,7 @@ router.get("/feature-flags", asyncHandler(async (req, res) => {
 
   const flags: Record<string, boolean> = {};
   for (const row of data ?? []) {
-    if (!INERT_FLAGS.has(row.flag)) flags[row.flag] = row.enabled ?? false;
+    if (row.flag !== "ranking_debug_incident_capture_enabled" && !INERT_FLAGS.has(row.flag)) flags[row.flag] = row.enabled ?? false;
   }
 
   return res.json({ flags: resolveFeatureFlags(flags) });

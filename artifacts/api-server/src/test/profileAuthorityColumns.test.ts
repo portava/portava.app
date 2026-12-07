@@ -564,7 +564,7 @@ CREATE TRIGGER trg_profiles_account_status_privileged
 
 describe("3742 — the premise: no client tree writes an authority column of profiles", () => {
   const CLIENT_ROOTS = ["travel-buddy-standalone/src", "travel-buddy-standalone/app", "src", "app", "packages", "posts-ui", "lib"];
-  const SKIP_DIR = /(^|\/)(node_modules|__tests__|\.expo|dist|build)(\/|$)/;
+  const SKIP_DIR = /^(node_modules|__tests__|\.expo|dist|build)$/;
   function* walk(dir: string): Generator<string> {
     let entries: string[];
     try {
@@ -574,7 +574,7 @@ describe("3742 — the premise: no client tree writes an authority column of pro
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(e)) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e)) yield p;

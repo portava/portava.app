@@ -30,6 +30,7 @@
  * Every read binds `.error` (supabase-js resolves on a database error), and an
  * unreadable read is a refusal, never "no shared experience" (§28.11).
  */
+import { publicTagRecipientIds } from "../tagging/tagDisplayEligibility.js";
 import { readFlagState } from "../../lib/capability/schemaCapability.js";
 import { blockedAmong, canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { isTableAbsentError } from "../../lib/tableAbsence.js";
 
@@ -86,8 +87,8 @@ export async function inviteToSharedExperience(
   if (!g.ok) return g;
   // A block in either direction makes the person not invitable, and is not
   // named as the reason (an invitation must not become a block oracle).
-  if (await isBlocked(sc, input.hostId, input.inviteeId)) return fail("not_invitable", "this person cannot be invited");
-  const r = await rpcOutcome(sc, "memory_shared_experience_invite", {
+  if (!(await publicTagRecipientIds(sc, [input.inviteeId])).has(input.inviteeId) || await isBlocked(sc, input.hostId, input.inviteeId)) return fail("not_invitable", "this person cannot be invited");
+  const r = await rpcOutcome(sc, "memory_shared_tag_invite", {
     p_host_id: input.hostId, p_memory_id: input.memoryId, p_invitee_id: input.inviteeId,
   });
   if (!r.ok) return r;
@@ -129,6 +130,7 @@ export async function respondToInvitation(
   // Only ACCEPTING is gated: it creates sharing. A decline is a way OUT (H53).
   if (input.accept) {
     const g = await gate(sc); if (!g.ok) return g;
+    if (!(await publicTagRecipientIds(sc, [input.inviteeId])).has(input.inviteeId)) return fail("not_invitable", "this person cannot be invited");
     // A block that arrived after the invitation stops the acceptance: the
     // host's invitation is not a way past it, in either direction.
     const inv = await sc.from("memory_shared_experience_invitations").select("host_id")
@@ -137,10 +139,9 @@ export async function respondToInvitation(
     if (!inv.data) return fail("not_found", "no pending invitation of yours with that id");
     if (await isBlocked(sc, input.inviteeId, String(inv.data.host_id))) return fail("not_found", "no pending invitation of yours with that id");
   }
-  const r = await rpcOutcome(sc, "memory_shared_experience_respond", {
-    p_invitation_id: input.invitationId, p_invitee_id: input.inviteeId,
-    p_accept: input.accept, p_participant_memory_id: input.participantMemoryId,
-  });
+  const args = { p_invitation_id: input.invitationId, p_invitee_id: input.inviteeId, p_participant_memory_id: input.participantMemoryId };
+  const r = input.accept ? await rpcOutcome(sc, "memory_shared_tag_accept", args)
+    : await rpcOutcome(sc, "memory_shared_experience_respond", { ...args, p_accept: false });
   if (!r.ok) return r;
   const outcome = String(r.value.outcome);
   if (outcome === "accepted" || outcome === "declined") {
@@ -257,18 +258,21 @@ export async function readSharedExperienceForMemory(
   }
   const readable = async (row: any): Promise<boolean> => (row ? canReadMemory(sc, row, input.viewerId, "single") : false);
 
-  const pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
+  let pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
   let invitableIds: string[] = [];
   if (viewerIsHost) {
     const tags = await sc.from("memory_tags").select("tagged_user_id, status").eq("memory_id", hostMemoryId).eq("status", "approved");
     if (tags.error || !Array.isArray(tags.data)) return fail("unavailable", `memory_tags: ${tags.error?.message ?? "no row array"}`);
     const asked = new Set((invs.data as any[]).map((i) => String(i.invitee_id)));
-    invitableIds = (tags.data as any[]).map((t) => String(t.tagged_user_id)).filter((id) => id !== hostId && !asked.has(id));
+    const approved = new Set<string>(tags.data.map((tag: any) => String(tag.tagged_user_id)));
+    pendingIds = pendingIds.filter(id => approved.has(id));
+    invitableIds = [...approved].filter(id => id !== hostId && !asked.has(id));
   }
   const extraBlocks = viewerIsHost ? await blockedAmong(sc, input.viewerId, [...pendingIds, ...invitableIds]) : { ok: true as const, blocked: new Set<string>() };
-  const notBlocked = (id: string) => extraBlocks.ok && !extraBlocks.blocked.has(id);
+  const displayable = await publicTagRecipientIds(sc, [...pendingIds, ...invitableIds]);
+  const canShowInvitation = (id: string) => displayable.has(id) && extraBlocks.ok && !extraBlocks.blocked.has(id);
 
-  const people = await readPeople(sc, [...new Set([...visibleIds, ...pendingIds.filter(notBlocked), ...invitableIds.filter(notBlocked)])]);
+  const people = await readPeople(sc, [...new Set([...visibleIds, ...pendingIds.filter(canShowInvitation), ...invitableIds.filter(canShowInvitation)])]);
   if (!people.ok) return people;
   const card = (id: string): PersonCard => people.value.get(id) ?? { userId: id, name: null, handle: null, avatarUrl: null };
 
@@ -290,8 +294,8 @@ export async function readSharedExperienceForMemory(
       viewerRole: viewerIsHost ? "host" : "participant",
       hostMemoryId,
       members,
-      pending: pendingIds.filter(notBlocked).map(card),
-      invitable: invitableIds.filter(notBlocked).map(card),
+      pending: pendingIds.filter(canShowInvitation).map(card),
+      invitable: invitableIds.filter(canShowInvitation).map(card),
     },
   };
 }
@@ -313,10 +317,14 @@ export async function listMyInvitations(sc: any, viewerId: string): Promise<Shar
     .eq("invitee_id", viewerId).eq("status", "pending");
   if (invs.error || !Array.isArray(invs.data)) return fail("unavailable", `invitations: ${invs.error?.message ?? "no row array"}`);
   const rows = invs.data as any[];
-  if (rows.length === 0) return { ok: true, value: [] };
+  if (rows.length === 0 || !(await publicTagRecipientIds(sc, [viewerId])).has(viewerId)) return { ok: true, value: [] };
   const blocks = await blockedAmong(sc, viewerId, rows.map((r) => String(r.host_id)));
   if (!blocks.ok) return fail("unavailable", "blocks could not be read");
-  const kept = rows.filter((r) => !blocks.blocked.has(String(r.host_id)));
+  const tags = await sc.from("memory_tags").select("memory_id")
+    .eq("tagged_user_id", viewerId).eq("status", "approved").in("memory_id", rows.map(row => row.host_memory_id));
+  if (tags.error || !Array.isArray(tags.data)) return fail("unavailable", "invitation tags could not be read");
+  const approved = new Set(tags.data.map((tag: any) => tag.memory_id));
+  const kept = rows.filter(row => approved.has(row.host_memory_id) && !blocks.blocked.has(String(row.host_id)));
   const mems = await sc.from("memories").select(MEMORY_READ_COLUMNS).in("id", kept.map((r) => String(r.host_memory_id)));
   if (mems.error || !Array.isArray(mems.data)) return fail("unavailable", `memories: ${mems.error?.message ?? "no row array"}`);
   const byId = new Map((mems.data as any[]).map((m) => [String(m.id), m]));

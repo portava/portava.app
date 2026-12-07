@@ -23,6 +23,7 @@ import { readLiveClaims, readLiveCrowdLevel, _clearPromotedScopeCache } from "..
 import { SEED_FRESHNESS_POLICIES, invalidateFreshnessPolicyCache } from "../lib/freshnessPolicy.js";
 import { PRIVACY_THRESHOLD_V1, CLAIM_TYPES, clampObservedAt, isValidIdempotencyKey } from "../lib/intelContracts.js";
 import { mayRedistribute } from "../lib/dataRights.js";
+import { countedRows } from "./helpers/selectProjection.js";
 
 const NOW = new Date("2026-08-22T12:00:00.000Z");
 const OBSERVED = new Date(NOW.getTime() - 20 * 60_000).toISOString();
@@ -53,10 +54,7 @@ function makeDb(flags: Record<string, boolean>) {
         // per-scope promotion gate itself is covered in liveClaimRead.test.ts.
         const pq: any = { select: () => pq };
         return Object.assign(pq, {
-          then: (res: any) => res({
-            data: snapshots.map((s) => ({ scope_key: `${s.zone_id ?? ""}|${s.claim_type}` })),
-            error: null,
-          }),
+          then: (res: any) => res(countedRows(snapshots.map((s) => ({ scope_key: `${s.zone_id ?? ""}|${s.claim_type}` })))),
         });
       }
       if (table === "feature_flags") {
@@ -87,14 +85,11 @@ function makeDb(flags: Record<string, boolean>) {
           eq: (k: string, v: any) => { if (k === "subject_id") q._subject = v; if (k === "privacy_eligible") q._eligible = v; return q; },
           gt: (k: string, v: any) => { if (k === "expires_at") q._after = v; return q; },
           in: (_k: string, v: string[]) => { q._types = v; return q; },
-          then: (res: any) => res({
-            data: snapshots.filter((s) =>
+          then: (res: any) => res(countedRows(snapshots.filter((s) =>
               (q._subject === null || s.subject_id === q._subject) &&
               (q._eligible === undefined || s.privacy_eligible === q._eligible) &&
               (q._after === null || s.expires_at > q._after) &&
-              (q._types === null || q._types.includes(s.claim_type))),
-            error: null,
-          }),
+              (q._types === null || q._types.includes(s.claim_type))))),
         };
         return q;
       }

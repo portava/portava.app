@@ -142,8 +142,8 @@ const tagVerdict = async (rows: Rows, viewer = A, errors: Record<string, typeof 
 /** The table the product's four settings are meant to draw. */
 const EXPECTED: Record<Perm, Record<Rel, boolean>> = {
   anyone:       { stranger: true,  viewer_follows: true,  target_follows: true,  mutual_follow: true,  friend: true  },
-  interacted:   { stranger: false, viewer_follows: true,  target_follows: true,  mutual_follow: true,  friend: true  },
-  friends_only: { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: false, friend: true  },
+  interacted:   { stranger: false, viewer_follows: false, target_follows: true,  mutual_follow: true,  friend: false },
+  friends_only: { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: true,  friend: false },
   nobody:       { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: false, friend: false },
 };
 
@@ -198,8 +198,8 @@ describe("T4 — who_can_tag is read first; its older labels keep their meaning;
     // label,               rel,              canTag, canTagPending
     ["everyone",            "stranger",       true,   false],
     ["no_one",              "friend",         false,  false],
-    ["friends",             "friend",         true,   false],
-    ["friends",             "mutual_follow",  false,  false],
+    ["friends",             "friend",         false,   false],
+    ["friends",             "mutual_follow",  true,  false],
     ["followers",           "viewer_follows", true,   false],
     ["followers",           "target_follows", false,  false],
     ["approval_required",   "stranger",       false,  true],
@@ -227,9 +227,9 @@ describe("T5 — cross-viewer: the setting is the TARGET's, and binds every view
     assert.deepEqual([stranger.canTag, friend.canTag, mutual.canTag], [false, false, false]);
     exercised++;
   });
-  it("interacted: C's follow of B admits C and does NOT admit A", async () => {
-    const rows = world({ perm: "interacted", rel: "stranger", extra: { user_follows: [{ follower_id: C, following_id: B }] } });
-    assert.equal((await tagVerdict(rows, C)).canTag, true, "C follows B");
+  it("interacted: B's follow of C admits C and does NOT admit A", async () => {
+    const rows = world({ perm: "interacted", rel: "stranger", extra: { user_follows: [{ follower_id: B, following_id: C }] } });
+    assert.equal((await tagVerdict(rows, C)).canTag, true, "B follows C");
     assert.equal((await tagVerdict(rows, A)).canTag, false, "someone else's follow is not A's interaction");
     exercised++;
   });

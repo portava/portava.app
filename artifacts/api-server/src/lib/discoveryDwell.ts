@@ -278,7 +278,7 @@ export async function acceptDiscoveryDwell(
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   // The owner's gate first: with it off nothing else is read and nothing written.
-  if (!(await isFlagEnabled(sc, DISCOVERY_DWELL_FLAG))) {
+  if (!(await isFlagEnabled(sc, DISCOVERY_DWELL_FLAG)) || !(await isFlagEnabled(sc, "discovery_place_dwell_privacy_approved"))) {
     sendError(res, "feature_disabled", "dwell telemetry is not enabled");
     return;
   }

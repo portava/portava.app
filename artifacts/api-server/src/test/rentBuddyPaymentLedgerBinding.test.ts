@@ -224,3 +224,31 @@ describe("F1 supabaseBookingPaymentStore.updatePaymentIfUnchanged is a compare-a
     assert.deepEqual([w.ok, !w.ok && w.conflict], [false, true]);
   });
 });
+
+describe("allocation policy during the booking schema rollout", () => {
+  function readVersion(data: unknown, error: unknown = null) {
+    const q = {
+      select(column: string) { assert.equal(column, "ledger_allocation_version"); return q; },
+      eq(column: string, value: string) { assert.deepEqual([column, value], ["id", "reservation"]); return q; },
+      async maybeSingle() { return { data, error }; },
+    };
+    const sc = { from(table: string) { assert.equal(table, "rent_buddy_bookings"); return q; } };
+    return supabaseBookingPaymentStore(sc).bookingAllocationVersion("reservation");
+  }
+
+  it("uses the booking version and recognizes only the missing allocation column on earlier databases", async () => {
+    for (const version of [1, 2]) {
+      assert.deepEqual(await readVersion({ ledger_allocation_version: version }), { ok: true, value: version });
+    }
+    const missing = "column rent_buddy_bookings.ledger_allocation_version does not exist";
+    for (const code of ["42703", "PGRST204"]) {
+      assert.deepEqual(await readVersion(null, { code, message: missing }), { ok: true, value: 1 });
+    }
+    for (const result of [
+      readVersion(null), readVersion({ ledger_allocation_version: 3 }),
+      readVersion(null, { code: "42703", message: "column other does not exist" }),
+      readVersion(null, { code: "42P01", message: missing }),
+      readVersion({ ledger_allocation_version: 2 }, { code: "42501", message: "permission denied" }),
+    ]) assert.equal((await result).ok, false);
+  });
+});

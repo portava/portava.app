@@ -26,11 +26,8 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The reads that may stay outside the store, each with the reason it is not a copy of the policy loader. */
 const ALLOWED_OUTSIDE_STORE: Record<string, string> = {
-  // Its in-file reason ("another route's module-private cache") stopped holding when the loader moved to the
-  // store. The reason that does hold: it reads the policy FRESH on every live-location read (Locate Friends and
-  // routes/layoverCrewLocation.ts), where the store reuses a read for 30 s — moving it would let a newly active
-  // zone wait up to 30 s before it suppresses a live position (census-map §55.1).
-  "lib/locateFriendsSession.ts": "an uncached loader with the same select, mapping and null contract, kept because live-location reads must see a newly active zone at once",
+  // Live-location callers use the same complete policy query directly;
+  // they bypass the cache and no longer require a second SQL reader.
   "lib/discoveryTrendProducerPrivacy.ts": "not a policy load: an existence probe (select id, limit 1) answering whether ANY active zone exists",
 };
 
@@ -44,7 +41,7 @@ function* walk(dir: string): Generator<string> {
   }
 }
 
-function fakeClient(answer: { data?: unknown; error?: unknown } | "throw") {
+function fakeClient(answer: { data?: unknown; error?: unknown; count?: number | null } | "throw") {
   let reads = 0;
   return {
     get reads() { return reads; },
@@ -52,7 +49,10 @@ function fakeClient(answer: { data?: unknown; error?: unknown } | "throw") {
       assert.equal(t, "protected_zones");
       reads++;
       if (answer === "throw") throw new Error("socket closed");
-      const b: any = { select: () => b, eq: () => Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null }) };
+      const b: any = { select: (_cols: string, options?: { count?: string }) => {
+        assert.equal(options?.count, "exact");
+        return b;
+      }, eq: () => Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null, count: "count" in answer ? answer.count : Array.isArray(answer.data) ? answer.data.length : null }) };
       return b;
     },
   };
@@ -130,7 +130,7 @@ describe("census-map §55 — one reader of the protected-zone policy", () => {
           calls.push(`from:${t}`);
           const b: any = {
             select: (cols: string) => { calls.push(`select:${cols}`); return b; },
-            eq: (c: string, v: unknown) => { calls.push(`eq:${c}=${String(v)}`); return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null }); },
+            eq: (c: string, v: unknown) => { calls.push(`eq:${c}=${String(v)}`); return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null, count: "count" in answer ? answer.count : Array.isArray(answer.data) ? answer.data.length : null }); },
           };
           return b;
         },
@@ -155,5 +155,22 @@ describe("census-map §55 — one reader of the protected-zone policy", () => {
       assert.deepEqual(store, old, `same answer for ${JSON.stringify(answer).slice(0, 60)}`);
       assert.deepEqual(a.calls, b.calls, "same table, same columns, same filter");
     }
+  });
+
+  it("requires a complete policy and never caches an incomplete response", async () => {
+    const { loadProtectedZones } = await import("../lib/locateFriendsSession.js");
+    const policy = [{ id: "zone-one", category: "school", shape: "polygon", ring: [] }];
+    for (const count of [2, null]) {
+      const partial = fakeClient({ data: policy, count });
+      assert.equal(await loadActiveProtectedZones(partial), null);
+      assert.equal(await loadProtectedZones(partial), null);
+      assert.equal(partial.reads, 2);
+    }
+    const complete = fakeClient({ data: policy });
+    assert.equal((await loadActiveProtectedZones(complete))?.length, 1);
+    const newer = fakeClient({ data: [], count: 0 });
+    assert.deepEqual(await loadProtectedZones(newer), [], "live reads see current policy");
+    assert.equal((await loadActiveProtectedZones(newer))?.length, 1, "Map retains its cached policy");
+    assert.equal(newer.reads, 1);
   });
 });

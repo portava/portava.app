@@ -19,6 +19,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
+import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import { _setTestFetch } from "../lib/push.js";
 import { NotificationRouter, _resetCleanupFailureCount } from "../services/notifications/NotificationRouter.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
@@ -179,4 +180,60 @@ describe("NotificationRouter — push_notifications_enabled kill switch", () => 
     assert.equal(devicesQueried(), true, "push tokens must be looked up when the flag is on");
     assert.equal(expoWasCalled, true, "Expo push API must be called when the flag is on");
   });
+});
+
+describe("NotificationRouter rechecks stored post and chat mentions before optional delivery", () => {
+  for (const [category, eventType] of [["pulse", "pulse.user_tagged"], ["telegraph", "telegraph.mention"]] as const) {
+    it(eventType + " uses the persisted notice for push and retry even when its metadata disagrees", async () => {
+      const inserted: Record<string, any[]> = {};
+      let visible: boolean | null = false;
+      const checks: unknown[] = [];
+      const db = makeFailClosedClient({
+        rows: {
+          feature_flags: [{ flag: "push_notifications_enabled", enabled: true }],
+          notification_devices: [{ user_id: USER_ID, push_token: TOKEN }],
+          notification_preferences: [{ user_id: USER_ID, quiet_hours_enabled: false, push_enabled: true }],
+        },
+        inserted,
+        rpc: {
+          mention_notice_deliverable: args => {
+            checks.push(args);
+            return visible === null ? { data: null, error: { code: "PGRST202" } } : { data: visible, error: null };
+          },
+        },
+      });
+      const notice = {
+        ...BASE_NOTIF, category, eventType, priority: "normal", title: "@synthetic mentioned you",
+        sourceId: "synthetic-source", actionUrl: "/notifications",
+        metadata: { eventType: "pulse.post_comment", notificationId: "unrelated" },
+      };
+      const sent: any[] = [];
+      _setTestFetch((async (_url, init) => {
+        sent.push(...JSON.parse(String(init?.body)));
+        return { ok: false, status: 503, text: async () => "synthetic temporary error" } as Response;
+      }) as typeof fetch);
+      const router = new NotificationRouter(db);
+      await router.route(notice);
+      visible = null;
+      await router.route(notice);
+      assert.equal(sent.length, 0);
+      assert.equal((inserted.push_retry_queue ?? []).length, 0);
+      const pushAttempts = inserted.notification_delivery_attempts!.filter(row => row.channel === "push");
+      assert.deepEqual(pushAttempts.map(row => row.status), ["suppressed", "suppressed"]);
+      assert.ok(pushAttempts.every(row => row.error_message === "tag unavailable"));
+
+      visible = true;
+      await router.route(notice);
+      assert.deepEqual(checks, Array(3).fill({ p_recipient: USER_ID, p_notice: NOTIF_ID }));
+      assert.equal(sent.length, 1);
+      const neutral = { title: "New activity", body: "Open Activity Center to see your updates.", data: { actionUrl: "/notifications" } };
+      assert.deepEqual(sent[0], { to: TOKEN, sound: "default", ...neutral });
+      assert.equal(inserted.push_retry_queue?.length, 1);
+      const retry = inserted.push_retry_queue![0];
+      assert.equal(retry.notification_id, NOTIF_ID);
+      assert.equal(retry.user_id, USER_ID);
+      assert.deepEqual(retry.payload, { ...neutral, tagNoticeType: eventType });
+      assert.equal(inserted.messages, undefined);
+    });
+  }
 });

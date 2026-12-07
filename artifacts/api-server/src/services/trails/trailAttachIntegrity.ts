@@ -15,7 +15,7 @@
  *                       served, by `servableMembers` — the Trail read path's one
  *                       "may this viewer see this content" helper: post
  *                       visibility, an event's public-read rule or its host, a
- *                       route's owner or trip crew (§64), standing and blocks.
+ *                       route's owner for active or completed plans, standing and blocks.
  *   place               The id must name a `discovery_places` row OR a
  *                       canonical `places` row. BOTH, because existing Trail code
  *                       already treats both as place members:

@@ -78,6 +78,7 @@ function lazy<T>(exec: () => T, extra: Record<string, unknown> = {}): any {
 export function makeRulesDb(seed: Record<string, Row[]>, opts: FakeRulesDbOptions = {}): FakeRulesDb {
   const tables: Record<string, Row[]> = { feature_flags: [], ...seed };
   // SQL defaults are present on real rows; malformed values remain overridable.
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: 'public', ...row }));
   tables.discovery_places = (tables.discovery_places ?? []).map(row => ({ status: 'active', ...row }));
   tables.places = (tables.places ?? []).map(row => ({ status: 'active', moderation_status: 'visible', merged_into_place_id: null, ...row }));
   const writes: FakeRulesDb["writes"] = [];
@@ -98,7 +99,12 @@ export function makeRulesDb(seed: Record<string, Row[]>, opts: FakeRulesDbOption
     let wantCount = false;
     let selected: ReturnType<typeof projectionKeys> = null;
     const store = () => (tables[table] ??= []);
-    const matched = () => store().filter((r) => filters.every((f) => f(r)));
+    const matched = () => {
+      const source = table === "trail_suggestions_for_decision"
+        ? (tables.trail_content_suggestions ?? []).filter((row) => row.state === "pending" || Date.parse(row.decided_at) > Date.now() - 90 * 86400_000)
+        : store();
+      return source.filter((r) => filters.every((f) => f(r)));
+    };
     const rows = () => {
       let out = matched();
       if (orderBy.length > 0) {

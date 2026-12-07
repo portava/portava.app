@@ -188,7 +188,7 @@ export interface PaymentProviderAdapterRegistration {
 
 /**
  * ── ADD YOUR ADAPTER HERE, AFTER THE CHECKLIST ABOVE ─────────────────────────
- * Stripe Connect, TEST MODE, UNCERTIFIED (lane B 2026-10-05; StripeConnectProvider.ts): never spoken to Stripe.
+ * Stripe Connect, TEST MODE, UNCERTIFIED: sandbox direct charges, refunds, fees and a paid test payout exercised; the full certification is pending.
  */
 const REGISTERED_ADAPTERS: readonly PaymentProviderAdapterRegistration[] = Object.freeze([Object.freeze({ name: "stripe", keyProvider: "stripe" as const, certified: false, create: (env: NodeJS.ProcessEnv) => createStripeConnectProvider({ env }) })]);
 
@@ -412,6 +412,7 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
     refundPayment: (r) => provider.refundPayment(r),
     reverseOrHoldPayout: (r) => provider.reverseOrHoldPayout(r),
     getPaymentIntent: (h) => provider.getPaymentIntent(h),
+    getIntentDisputeClearance: (r) => provider.getIntentDisputeClearance(r),
     validateRecipient: (ref) => provider.validateRecipient(ref),
     getPayoutStatus: (h) => provider.getPayoutStatus(h),
     verifyAndParseWebhook: (d) => provider.verifyAndParseWebhook(d),

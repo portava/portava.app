@@ -122,12 +122,14 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.equal(confirm.formMap["payment_method"], "pm_card_visa");
     assert.equal(confirm.formMap["return_url"], "app://back");
     assert.equal(confirm.headers["Idempotency-Key"], "c2-confirm");
-    okValue(await provider.capturePaymentIntent({ idempotencyKey: "c2-capture", intent: intentHandle(pi), amountMinor: "full", partial: null }), "capture");
+    const captured = okValue(await provider.capturePaymentIntent({ idempotencyKey: "c2-capture", intent: intentHandle(pi), amountMinor: "full", partial: null }), "capture");
+    assert.deepEqual(captured.settlement?.providerFee, { amount: { amountMinor: 62, currency: "USD" }, paidBy: "recipient" });
+    assert.equal(captured.settlement?.settled.amountMinor, captured.amountCapturedMinor - captured.platformFeeCollectedMinor - 62);
     const capture = sim.requests.find((x) => x.path.endsWith("/capture"))!;
     assert.equal(capture.formMap["amount_to_capture"], String(pi.amount.amountMinor));
     assert.equal(capture.formMap["application_fee_amount"], String(pi.platformFee.commissionMinor + pi.platformFee.payerFeeMinor + pi.platformFee.taxMinor));
     const reads = sim.requests.filter((x) => x.method === "GET" && x.path.startsWith("/v1/payment_intents/"));
-    assert.ok(reads.length > 0 && reads.every((x) => x.headers["Stripe-Account"] === rec && x.query.some(([k, v]) => k === "expand[]" && v === "latest_charge")));
+    assert.ok(reads.length > 0 && reads.every((x) => x.headers["Stripe-Account"] === rec && x.query.some(([k, v]) => k === "expand[]" && v === "latest_charge.balance_transaction")));
     const fee = sim.requests.filter((x) => x.path.startsWith("/v1/application_fees/"));
     assert.ok(fee.length > 0 && fee.every((x) => x.headers["Stripe-Account"] === undefined), "application fees live on the platform account");
     const open = okValue(await provider.createPaymentIntent(await buildCharge({ key: "c2b", recipientRef: rec })), "create b");
@@ -138,6 +140,77 @@ describe("SC1 — what is sent to Stripe", () => {
     okValue(await provider.cancelPaymentIntent({ idempotencyKey: "c2c-cancel", intent: intentHandle(okValue(await provider.createPaymentIntent(await buildCharge({ key: "c2c", recipientRef: rec })), "c")), reason: "safety" }), "cancel c");
     assert.equal(sim.requests.at(-1)!.formMap["cancellation_reason"], undefined, "a reason with no honest Stripe match is not sent");
     assert.deepEqual(sim.violations, []);
+  });
+
+  it("keeps signed capture and refund deliveries retryable when Stripe cannot confirm their accounting", async () => {
+    const env = TEST_ENV();
+    const { sim, provider } = world(env);
+    const account = await onboard(provider, sim, "delivery-recovery");
+    sim.control.verifyAccount(account);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "recovery-charge", recipientRef: account })), "create");
+    const intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "recovery-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    okValue(await provider.refundPayment({ idempotencyKey: "recovery-refund", intent, amountMinor: "full", reason: "duplicate", refundPlatformFee: true, reverseTransfer: false }), "refund");
+    const deliveries = sim.control.deliveries();
+    const withRead = (transport: StripeTransport) => createStripeConnectProvider({ env, nowMs: () => T0, transport });
+    for (const type of ["payment_intent.succeeded", "refund.created", "charge.refunded"]) {
+      const delivery = deliveries.find(item => JSON.parse(item.rawBody).type === type);
+      assert.ok(delivery);
+      for (const status of [401, 403, 503]) {
+        sim.control.failNext(status);
+        const failed = await provider.verifyAndParseWebhook(delivery);
+        assert.ok(failed.status === "failed" || failed.status === "unavailable", type + " after HTTP " + status);
+      }
+      const missingFee = withRead(req => req.path.startsWith("/v1/application_fees/")
+        ? Promise.resolve({ status: 404, body: {} }) : sim.transport(req));
+      assert.equal((await missingFee.verifyAndParseWebhook(delivery)).status, "unavailable");
+      const incompleteFee = withRead(async req => {
+        const response = await sim.transport(req);
+        return req.path.startsWith("/v1/application_fees/")
+          ? { ...response, body: { ...response.body as object, amount_refunded: null } } : response;
+      });
+      assert.equal((await incompleteFee.verifyAndParseWebhook(delivery)).status, "failed");
+      const unrelated = withRead(async req => {
+        const response = await sim.transport(req);
+        return req.path.startsWith("/v1/payment_intents/")
+          ? { ...response, body: { ...response.body as object, metadata: { other_application: "yes" } } } : response;
+      });
+      const foreign = okValue(await unrelated.verifyAndParseWebhook(delivery), "foreign intent").body;
+      assert.equal(foreign.kind, type === "refund.created" ? "refund" : "ignored");
+      const recovered = okValue(await provider.verifyAndParseWebhook(delivery), "recovered").body;
+      if (type === "refund.created") {
+        assert.equal(recovered.kind, "refund");
+        if (recovered.kind === "refund") assert.equal(recovered.refund.fullyRefunded, true);
+      } else {
+        assert.equal(recovered.kind, "payment_intent");
+        if (recovered.kind === "payment_intent") assert.equal(recovered.intent.amountRefundedMinor, pi.amount.amountMinor);
+      }
+    }
+  });
+
+
+  it("requests redelivery when a captured charge has no balance transaction yet", async () => {
+    const env = TEST_ENV();
+    const { sim, provider } = world(env);
+    const rec = await onboard(provider, sim, "async-balance");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "async-pi", recipientRef: rec })), "create");
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "async-confirm", intent: intentHandle(pi), paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const delivery = sim.control.deliveries().find(d => JSON.parse(d.rawBody).type === "payment_intent.succeeded")!;
+    assert.ok(delivery);
+    const waiting = createStripeConnectProvider({ env, nowMs: () => T0, transport: async req => {
+      const response = await sim.transport(req);
+      if (req.method === "GET" && req.path.startsWith("/v1/payment_intents/")) {
+        const body = response.body as { latest_charge: Record<string, unknown> };
+        return { ...response, body: { ...body, latest_charge: { ...body.latest_charge, balance_transaction: null } } };
+      }
+      return response;
+    } });
+    const pending = await waiting.verifyAndParseWebhook(delivery);
+    assert.equal(pending.status, "unavailable");
+    if (pending.status === "unavailable") assert.equal(pending.retriable, true);
+    const ready = okValue(await provider.verifyAndParseWebhook(delivery), "settled redelivery");
+    assert.equal(ready.body.kind, "payment_intent");
   });
 
   it("a refund STATES refund_application_fee, true or false, as the caller chose", async () => {
@@ -274,6 +347,41 @@ describe("SC4 — the Connect account configuration is required and has no defau
   }
 });
 
+describe("Stripe sandbox contact email", () => {
+  const request = { idempotencyKey: "stable-per-party", profileId: "party-1", country: "US", entityType: "individual" as const, settlementCurrency: "USD", returnUrl: "https://example.test", refreshUrl: "https://example.test" };
+  it("refuses a missing contact on beta and a shared email outside beta before contacting Stripe", async () => {
+    const beta = world(TEST_ENV({ PORTAVA_DEPLOYMENT_ENV: "beta" }));
+    assert.equal((await beta.provider.createRecipient(request)).status, "failed");
+    assert.equal(beta.sim.requests.length, 0);
+    const production = world(TEST_ENV({ PORTAVA_DEPLOYMENT_ENV: "production" }));
+    assert.equal((await production.provider.createRecipient({ ...request, stripeContactEmail: "buddy@example.test" })).status, "failed");
+    assert.equal(production.sim.requests.length, 0);
+  });
+
+  it("sends the consented email to Accounts v2, then reads the account state without email", async () => {
+    const paths: string[] = [];
+    const provider = createStripeConnectProvider({
+      env: TEST_ENV({ PORTAVA_DEPLOYMENT_ENV: "beta" }),
+      transport: async outgoing => {
+        paths.push(outgoing.path);
+        if (outgoing.method === "POST") {
+          assert.equal(outgoing.json?.contact_email, "buddy@example.test");
+          assert.deepEqual(outgoing.json?.metadata, { portava_ref: "party-1" });
+          assert.equal(outgoing.headers["Idempotency-Key"], request.idempotencyKey);
+          assert.equal(outgoing.headers["Content-Type"], "application/json");
+          return { status: 200, body: { id: "acct_test", livemode: false } };
+        }
+        assert.equal(outgoing.json, undefined);
+        return { status: 200, body: { id: "acct_test", country: "US", default_currency: "usd" } };
+      },
+    });
+    const result = await provider.createRecipient({ ...request, stripeContactEmail: "buddy@example.test" });
+    assert.deepEqual(paths, ["/v2/core/accounts", "/v1/accounts/acct_test"]);
+    assert.equal(result.status, "requires_action");
+    assert.ok(!JSON.stringify(result).includes("buddy@example.test"));
+  });
+});
+
 // ── SC5 ──────────────────────────────────────────────────────────────────────
 describe("SC5 — markets, models and events this adapter does not serve", () => {
   it("US, JP and TH are documented (stripe.com/global, 2026-10-05); PH and VN are not — Manila and Da Nang cannot be served by direct charges", () => {
@@ -379,5 +487,262 @@ describe("SC7 — registered, UNCERTIFIED: no route can reach it", () => {
     if (run.ok) { assert.equal(run.kind, "adapter"); assert.equal(run.certified, false); assert.equal(run.provider.id, "stripe"); }
     const live = resolvePaymentProvider(env({ STRIPE_SECRET_KEY: "sk_live_x", PAYMENTS_ALLOW_LIVE: "true" }), undefined, { certificationRun: true });
     assert.equal(live.ok, false);
+  });
+});
+
+describe("direct-charge capability proof", () => {
+  it("re-reads the full account on a signed relevant update, even for a late activation or same-second events", async () => {
+    const { provider, sim } = world();
+    const ref = await onboard(provider, sim, "capability-proof");
+    sim.control.verifyAccount(ref);
+    const eventsBeforeRevocation = sim.control.deliveries();
+    for (const capability of ["transfers", "card_payments"] as const) {
+      for (const status of ["pending", "inactive", null]) {
+        sim.control.setCapability(ref, capability, status);
+        const result = await provider.validateRecipient(ref);
+        assert.equal(result.status, "requires_action");
+        if (result.status !== "requires_action") throw new Error("expected restricted account");
+        assert.equal(result.value[capability === "transfers" ? "transfersActive" : "cardPaymentsActive"], false);
+        for (const delivery of [...sim.control.deliveries(), ...eventsBeforeRevocation]) {
+          const event = okValue(await provider.verifyAndParseWebhook(delivery), "verify");
+          assert.equal(event.body.kind, "recipient");
+          if (event.body.kind === "recipient") assert.equal(event.body.recipient.onboarding, "restricted");
+        }
+      }
+      sim.control.setCapability(ref, capability, "active");
+      assert.equal((await provider.validateRecipient(ref)).status, "ok");
+    }
+  });
+  it("does not fetch another account named by a capability, and retries a processor read outage", async () => {
+    const { provider, sim } = world();
+    const ref = await onboard(provider, sim, "event-binding");
+    sim.control.verifyAccount(ref);
+    sim.control.deliveries();
+    sim.control.setCapability(ref, "transfers", "inactive");
+    const [delivery] = sim.control.deliveries();
+    assert.ok(delivery);
+    const event = JSON.parse(delivery.rawBody);
+    const count = sim.requests.length;
+    event.data.object.account = "acct_someone_else";
+    assert.equal(okValue(await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify(event), "connect")), "bound").body.kind, "ignored");
+    assert.equal(sim.requests.length, count);
+    sim.control.failNext(503);
+    assert.equal((await provider.verifyAndParseWebhook(delivery)).status, "unavailable");
+    assert.equal(okValue(await provider.verifyAndParseWebhook(delivery), "retry").body.kind, "recipient");
+  });
+});
+
+import { emptyPaymentEventState, applyPaymentEvent } from "../services/payments/paymentEventFold.js";
+
+it("disconnection closes a connected recipient even when earlier confirmations are replayed; a fresh account read restores eligibility", async () => {
+  const { provider, sim, tick } = world();
+  const ref = await onboard(provider, sim, "disconnect");
+  sim.control.verifyAccount(ref);
+  const [snapshot] = sim.control.deliveries();
+  assert.ok(snapshot);
+  const verified = okValue(await provider.verifyAndParseWebhook(snapshot), "confirmed");
+  const signed = sim.control.sign(JSON.stringify({
+    id: "evt_deauthorized", type: "account.application.deauthorized", created: 1,
+    livemode: false, account: ref, data: { object: { id: "ca_platform", object: "application" } },
+  }), "connect");
+  sim.control.failNext(403);
+  const disconnected = okValue(await provider.verifyAndParseWebhook(signed), "deauthorized");
+  assert.equal(disconnected.body.kind, "recipient_disconnected");
+  for (const events of [[verified, disconnected], [disconnected, verified]]) {
+    let state = emptyPaymentEventState();
+    for (const e of events) state = applyPaymentEvent(state, e).state;
+    assert.equal(state.recipients.has(ref), false);
+    tick();
+    const restored = okValue(await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify({
+      ...JSON.parse(snapshot.rawBody), id: "evt_reconnected",
+    }), "connect")), "reconnected");
+    assert.equal(applyPaymentEvent(state, restored).state.recipients.get(ref)?.transfersActive, true);
+  }
+  assert.equal(okValue(await provider.verifyAndParseWebhook(signed), "late deauthorization").body.kind, "recipient");
+});
+
+it("a signed charge.refund.updated retains its individual refund ID even when it names a payment intent", async () => {
+  const { sim, provider } = world();
+  const signed = sim.control.sign(JSON.stringify({
+    id:"evt_refund_specific",type:"charge.refund.updated",created:1,livemode:false,account:"acct_specific",
+    data:{object:{object:"refund",id:"re_specific_1234",payment_intent:"pi_specific_1234",amount:2701,currency:"usd",status:"succeeded",livemode:false}},
+  }),"connect");
+  const event = okValue(await provider.verifyAndParseWebhook(signed),"specific refund");
+  assert.equal(event.body.kind,"refund");
+  if (event.body.kind !== "refund") return;
+  assert.equal(event.body.refund.refundRef,"re_specific_1234");
+  assert.equal(event.body.refund.intentRef,"pi_specific_1234");
+  assert.equal(event.body.refund.amount.amountMinor,2701);
+  assert.equal(event.confirmsCapture,undefined);
+});
+
+describe("connected-account dispute clearance", () => {
+  const intent = { intentRef: "pi_owned", recipientRef: "acct_owned", chargeModel: "direct" } as const;
+  const payment = { object: "payment_intent", id: intent.intentRef, livemode: false };
+  const row = (id: string, status: string) => ({ object: "dispute", id, status, payment_intent: intent.intentRef, livemode: false });
+  const page = (data: unknown[], has_more = false) => ({ object: "list", data, has_more });
+
+  function listing(pages: unknown[], intentBody: unknown = payment, env = TEST_ENV()) {
+    const calls: Parameters<StripeTransport>[0][] = [];
+    const provider = createStripeConnectProvider({ env, transport: async (req) => {
+      calls.push(req);
+      const body = req.path === "/v1/disputes" ? pages[calls.length - 2] : intentBody;
+      if (body instanceof Error) throw body;
+      return typeof body === "number" ? { status: body, body: { error: { message: "private evidence" } } }
+        : { status: 200, body };
+    } });
+    return { calls, read: (requiredWonDisputeRef?: string) => provider.getIntentDisputeClearance({ intent, requiredWonDisputeRef }) };
+  }
+
+  it("verifies the exact test intent and reads every page on its account before granting clearance", async () => {
+    const { calls, read } = listing([page([row("dp_1", "warning_closed"), row("dp_2", "prevented")], true), page([row("dp_3", "won")])]);
+    assert.equal(okValue(await read("dp_3"), "specific closed dispute"), "clear");
+    assert.ok(calls[0]?.signal instanceof AbortSignal);
+    assert.ok(calls.every((r) => r.signal === calls[0]!.signal), "the intent and every page share one deadline");
+    assert.deepEqual(calls.map(r => [r.method, r.path, r.headers["Stripe-Account"], r.query]), [
+      ["GET", "/v1/payment_intents/pi_owned", "acct_owned", []],
+      ["GET", "/v1/disputes", "acct_owned", [["payment_intent", "pi_owned"], ["limit", "100"]]],
+      ["GET", "/v1/disputes", "acct_owned", [["payment_intent", "pi_owned"], ["limit", "100"], ["starting_after", "dp_2"]]],
+    ]);
+  });
+
+  it("distinguishes empty history, named closed inquiries, and chargebacks or inquiries that still hold the intent", async () => {
+    assert.equal(okValue(await listing([page([])]).read(), "no disputes"), "clear");
+    assert.equal(okValue(await listing([page([])]).read("dp_absent"), "missing win"), "held");
+    assert.equal(okValue(await listing([page([row("dp_a", "won")])]).read("dp_absent"), "different win"), "held");
+    assert.equal(okValue(await listing([page([row("dp_a", "warning_closed")])]).read("dp_a"), "closed inquiry"), "clear");
+    assert.equal(okValue(await listing([page([row("dp_a", "prevented")])]).read("dp_a"), "no matching win"), "held");
+    for (const status of ["needs_response", "under_review", "appeal_needs_response", "appeal_under_review", "lost",
+      "warning_needs_response", "warning_under_review"]) {
+      const { read } = listing([page([row("dp_win", "warning_closed")], true), page([row("dp_other", status)])]);
+      assert.equal(okValue(await read("dp_win"), status), "held");
+    }
+  });
+
+  it("cannot clear an unsupported charge, missing or mismatched intent, malformed history or incomplete pagination", async () => {
+    for (const intentBody of [404, { ...payment, id: "pi_other" }, { ...payment, object: "charge" },
+      { ...payment, livemode: true }, { ...payment, livemode: undefined }]) {
+      const { read, calls } = listing([page([])], intentBody);
+      assert.notEqual((await read()).status, "ok");
+      assert.equal(calls.length, 1);
+    }
+    for (const pages of [
+      [page([{ ...row("dp_1", "won"), livemode: true }])],
+      [page([{ ...row("dp_1", "won"), livemode: undefined }])],
+      [page([{ ...row("dp_1", "won"), payment_intent: "pi_other" }])],
+      [page([{ ...row("dp_1", "won"), object: "charge" }])],
+      [page([row("", "won")])], [page([row("dp_1", "unrecognized")])], [page([], true)],
+      [{ object: "list", data: [] }], [{ object: "list", has_more: false, data: {} }], [{ object: "charge", data: [], has_more: false }],
+      [page([row("dp_repeat", "won")], true), page([row("dp_repeat", "won")])],
+      [page([row("dp_1", "won")], true), page([])],
+      [page(Array.from({ length: 101 }, (_, i) => row(`dp_${i}`, "won")))],
+      Array.from({ length: 10 }, (_, i) => page([row(`dp_${i}`, "won")], true)),
+      [page([row("dp_1", "won")], true), 429], [503], [new Error("private evidence")],
+    ]) {
+      const result = await listing(pages).read();
+      assert.notEqual(result.status, "ok");
+      assert.doesNotMatch(JSON.stringify(result), /private evidence/);
+    }
+    const refused = listing([page([])], payment, TEST_ENV({ STRIPE_SECRET_KEY: "sk_live_example", PAYMENTS_ALLOW_LIVE: "true" }));
+    assert.notEqual((await refused.read()).status, "ok");
+    assert.equal(refused.calls.length, 0);
+    const provider = createStripeConnectProvider({ env: TEST_ENV(), transport: async () => { assert.fail("no request may be sent"); } });
+    assert.equal((await provider.getIntentDisputeClearance({ intent: { ...intent, chargeModel: "platform" } })).status, "failed");
+    assert.equal((await provider.getIntentDisputeClearance({ intent, requiredWonDisputeRef: "" })).status, "failed");
+  });
+
+  it("delivers a signed connected test loss as a nonmonetary hold when its money cannot be verified", async () => {
+    const { provider, sim } = world();
+    const event = (details: object) => ({ id: "evt_test", type: "charge.dispute.closed", created: T0 / 1000,
+      livemode: false, account: intent.recipientRef, data: { object: { ...row("dp_loss", "lost"), ...details } } });
+    for (const details of [{}, { amount: -1, currency: "usd" }, { amount: 0, currency: "usd" }, { amount: 12.5, currency: "usd" },
+      { amount: 500, currency: "not a currency" }, { amount: 500 }]) {
+      const signed = sim.control.sign(JSON.stringify(event(details)), "connect");
+      const answer = okValue(await provider.verifyAndParseWebhook(signed), "identified loss");
+      assert.equal(answer.body.kind, "dispute");
+      if (answer.body.kind === "dispute") {
+        assert.equal(answer.body.dispute.amount, null);
+        assert.deepEqual([answer.body.dispute.state, answer.body.dispute.intentRef, answer.body.dispute.recipientRef], ["lost", intent.intentRef, intent.recipientRef]);
+      }
+    }
+    for (const bad of [{ ...event({}), account: undefined }, event({ livemode: true }), { ...event({}), livemode: undefined }]) {
+      const answer = await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify(bad), "connect"));
+      assert.notEqual(answer.status, "ok");
+    }
+    const wrongEndpoint = await provider.verifyAndParseWebhook(sim.control.sign(JSON.stringify(event({})), "platform"));
+    assert.notEqual(wrongEndpoint.status, "ok");
+  });
+});
+
+describe("Stripe payout acknowledgments", () => {
+  const request = { kind: "payout", recipientRef: "acct_owned", idempotencyKey: "monthly-test", amount: { amountMinor: 100, currency: "USD" },
+    reference: { kind: "rab_monthly_payout", id: "reserved" } } as const;
+  const payout = { object: "payout", id: "po_owned", amount: 100, currency: "usd", status: "pending", automatic: false,
+    metadata: { portava_ref_kind: request.reference.kind, portava_ref_id: request.reference.id }, livemode: false };
+  function adapter(body: unknown) {
+    const calls: Parameters<StripeTransport>[0][] = [];
+    const provider = createStripeConnectProvider({ env: TEST_ENV(), transport: async (r) => {
+      calls.push(r);
+      return { status: 200, body };
+    } });
+    return { provider, calls };
+  }
+
+  it("binds a returned manual payout to the requested amount, currency and reference before accepting its ID", async () => {
+    const { provider, calls } = adapter(payout);
+    const acknowledged = okValue(await provider.requestPayout(request), "exact payout");
+    assert.equal(acknowledged.payoutRef, payout.id);
+    assert.equal(acknowledged.recipientRef, request.recipientRef);
+    assert.equal(calls[0]?.headers["Stripe-Account"], request.recipientRef);
+    assert.equal(calls[0]?.headers["Idempotency-Key"], request.idempotencyKey);
+    for (const change of [{ amount: 101 }, { currency: "eur" }, { metadata: {} },
+      { metadata: { ...payout.metadata, portava_ref_id: "another" } },
+      { metadata: { ...payout.metadata, portava_ref_kind: "other" } }, { livemode: true },
+      { livemode: undefined }, { object: "charge" }, { automatic: true }, { automatic: undefined }]) {
+      const result = await adapter({ ...payout, ...change }).provider.requestPayout(request);
+      assert.equal(result.status, "failed");
+      if (result.status === "failed") assert.equal(result.retriable, true, "a suspicious acknowledgement cannot release a reservation");
+    }
+  });
+
+  it("recovers a lost POST response using its original key and rejects the same payout under another account", async () => {
+    const env = TEST_ENV();
+    const sim = createStripeSimulator({ env, nowMs: () => T0 });
+    let interrupt = true;
+    const provider = createStripeConnectProvider({ env, nowMs: () => T0, transport: async (req) => {
+      const response = await sim.transport(req);
+      if (interrupt && req.method === "POST" && req.path === "/v1/payouts") {
+        interrupt = false;
+        throw new Error("connection lost after the test provider accepted the payout");
+      }
+      return response;
+    } });
+    const owner = await onboard(provider, sim, "replay-owner");
+    const other = await onboard(provider, sim, "replay-other");
+    sim.control.verifyAccount(owner);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "replay-charge", recipientRef: owner })), "charge");
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "replay-confirm", intent: intentHandle(pi), paymentMethodRef: "pm_test", returnUrl: null }), "capture");
+    sim.control.deliveries();
+    const owned = { ...request, recipientRef: owner };
+    assert.equal((await provider.requestPayout(owned)).status, "unavailable");
+    const acknowledged = okValue(await provider.requestPayout(owned), "same-key recovery");
+    const events = sim.control.deliveries();
+    assert.equal(events.length, 1);
+    assert.equal(JSON.parse(events[0]!.rawBody).data.object.id, acknowledged.payoutRef);
+    const handle = payoutHandle(acknowledged);
+    assert.equal(okValue(await provider.getPayoutStatus(handle), "verified reference").payoutRef, handle.payoutRef);
+    const mismatch = await provider.getPayoutStatus({ ...handle, recipientRef: other });
+    assert.equal(mismatch.status, "failed");
+    if (mismatch.status === "failed") assert.equal(mismatch.reason, "not_found");
+  });
+
+  it("checks the account-scoped payout identifier and test mode on recovery reads", async () => {
+    const handle = { kind: "payout", recipientRef: request.recipientRef, payoutRef: payout.id } as const;
+    const { provider, calls } = adapter(payout);
+    assert.equal(okValue(await provider.getPayoutStatus(handle), "known payout").payoutRef, payout.id);
+    assert.deepEqual([calls[0]?.method, calls[0]?.headers["Stripe-Account"], calls[0]?.path], ["GET", request.recipientRef, "/v1/payouts/po_owned"]);
+    for (const change of [{ id: "po_other" }, { livemode: true }, { livemode: undefined }, { object: "refund" }]) {
+      assert.equal((await adapter({ ...payout, ...change }).provider.getPayoutStatus(handle)).status, "failed");
+    }
   });
 });

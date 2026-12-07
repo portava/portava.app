@@ -31,7 +31,7 @@ const eas = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'ut
 const PRODUCTION_REF = 'ajrurzioarfkagpuxfnb';
 const PRODUCTION_ORIGIN = 'portava.replit.app';
 const BETA_SUPABASE_URL = 'https://emfpckykpzfturllshly.supabase.co';
-const BETA_ORIGIN = 'https://portava-beta.replit.app';
+const BETA_ORIGIN = 'https://rumazi-staging.onrender.com';
 
 describe('eas.json beta profile', () => {
   const beta = eas.build.beta;

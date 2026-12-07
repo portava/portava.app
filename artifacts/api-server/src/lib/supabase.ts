@@ -69,3 +69,17 @@ export function _markPostgrestBackedForTest(client: object): void {
 }
 
 import { auditedLayoverClient, originalLayoverAuditClient } from './layoverServiceAudit.js';
+
+import { createHmac } from "node:crypto";
+
+let testTagDisplayKey: string | undefined;
+export function _setTestTagDisplayKey(key: string | undefined): void {
+  testTagDisplayKey = key;
+}
+
+/** Keep the service credential inside its owner. Tag readers receive only a signer. */
+export function getTagDisplaySigner(): ((viewer: string, revision: string) => string) | null {
+  const key = testTagDisplayKey ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return key ? (viewer, revision) => createHmac("sha256", key)
+    .update("tag-display-v1\0" + viewer + "\0" + revision).digest("hex") : null;
+}

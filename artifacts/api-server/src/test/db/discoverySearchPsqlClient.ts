@@ -44,25 +44,30 @@ export function psqlReadClient(log: PsqlCall[] = []): any {
     from(table: string) {
       ident(table);
       let cols = "*";
+      let exactCount = false;
       const where: string[] = [];
       let limit: number | null = null;
       const run = async (single: boolean) => {
-        const sql =
+        const matched =
           `SELECT ${cols} FROM public.${table}` +
-          (where.length ? ` WHERE ${where.join(" AND ")}` : "") +
-          (limit !== null ? ` LIMIT ${limit}` : single ? " LIMIT 2" : "");
+          (where.length ? ` WHERE ${where.join(" AND ")}` : "");
+        const slice = (limit !== null ? ` LIMIT ${limit}` : single ? " LIMIT 2" : "");
+        const sql = matched + slice;
         log.push({ table, sql });
         const script =
           `\\set VERBOSITY verbose\nSET LOCAL ROLE service_role;\n` +
-          `SELECT COALESCE(json_agg(t.*), '[]'::json)::text FROM (${sql}) t;`;
+          `WITH matches AS (${matched}), page AS (SELECT * FROM matches${slice}) ` +
+          `SELECT json_build_object('data', (SELECT coalesce(json_agg(page), '[]'::json) FROM page), ` +
+          `'count', ${exactCount ? '(SELECT count(*) FROM matches)' : 'NULL'})::text;`;
         const r = psql(script, { single: true });
         if (r.status !== 0) return { data: null, error: pgError(r.stderr) };
         // json_agg puts a newline between elements, so the whole of stdout is the value.
-        const rows = JSON.parse(r.stdout.trim() || "[]") as any[];
-        return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
+        const { data, count } = JSON.parse(r.stdout.trim());
+        return { data: single ? data[0] ?? null : data, count, error: null };
       };
       const b: any = {
-        select(c?: string) {
+        select(c?: string, options?: { count?: string }) {
+          exactCount = options?.count === "exact";
           if (c && c.trim() !== "*") cols = c.split(",").map((x) => ident(x.trim())).join(", ");
           return b;
         },

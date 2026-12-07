@@ -22,6 +22,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
+import { DiscoverySearchResponse } from "@workspace/api-zod";
 import discoverySearchRouter, { invalidateBuddyLaunchGateCache } from "../routes/discoverySearch.js";
 import { DISCOVERY_SERVE_LOG_FLAG, invalidateServeLogFlagCache } from "../lib/discoveryServeLog.js";
 import { _resetRecommendationIdSchemaLatch, RECOMMENDATION_ID_SHAPE } from "../lib/rankEventsProvenance.js";
@@ -29,7 +30,7 @@ import { mintServeExposure, servedRecommendationId } from "../lib/discoveryRecom
 import { stampSuggestGroupsServed } from "../lib/discoverySearchExposure.js";
 import { invalidateSearchProtectionFlagCache } from "../lib/discoverySearchProtection.js";
 import { invalidateDiscoveryTripProjectionFlagCache } from "../lib/discoveryTripProjectionConsumer.js";
-import { VIEWER, installKit, kitGet, settle, startKitServer, type KitCalls, type KitState } from "./discoverySearchTestKit.js";
+import { VIEWER, VIEWER_TOKEN, installKit, kitGet, settle, startKitServer, type KitCalls, type KitState } from "./discoverySearchTestKit.js";
 
 const ALICE = "b1000000-0000-4000-a000-000000000001";
 
@@ -74,6 +75,18 @@ beforeEach(() => {
 });
 
 describe("DV-40 on GET /discovery/search (serve point 8)", () => {
+  it("returns current results for a passive recheck without recording a new exposure", async () => {
+    const { calls } = installKit(world());
+    for (const type of ["all", "places"]) {
+      const { status, body } = await kitGet(base, `/discovery/search?q=zork&type=${type}&purpose=visibility_refresh`);
+      assert.equal(status, 200);
+      assert.ok(body.results.length >= 3);
+      assert.ok(body.results.every((r: any) => !r.recommendationId));
+    }
+    await settle();
+    assert.equal(rankRows(calls).length, 0);
+  });
+
   for (const type of ["places", "all"]) {
     it(`X1/X2 — type=${type}: every item carries an id, and the log row at its position carries the SAME id`, async () => {
       const { calls } = installKit(world());
@@ -184,5 +197,104 @@ describe("DV-40 on GET /discovery/suggest (serve point 9)", () => {
     assert.deepEqual(out.flatMap((g) => g.items.map((i) => i.recommendationId)),
       [servedRecommendationId(e, 0, "x"), servedRecommendationId(e, 1, "y"), servedRecommendationId(e, 2, "z")]);
     assert.equal(JSON.stringify(groups), before);
+  });
+});
+
+it("reserves deliberate capacity under the shared limit across deep-window checks", async (t) => {
+  installKit(world());
+  const start = Date.now();
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => start + elapsed);
+  const read = (limit: number, passive = false) => kitGet(base,
+    `/discovery/search?q=zork&type=all&limit=${limit}${passive ? "&purpose=visibility_refresh" : ""}`);
+  for (let i = 0; i < 11; i++) assert.equal((await read(20)).status, 200);
+  for (const tick of [20_000, 40_000, 60_000]) {
+    elapsed = tick;
+    for (const width of [50, 50, 50, 50, 20]) assert.equal((await read(width, true)).status, 200);
+    assert.equal((await read(20)).status, 200);
+  }
+  // At 60s the shared window restarted with five refreshes and one deliberate
+  // search. The passive threshold leaves its last six requests for the user.
+  for (let i = 6; i < 24; i++) assert.equal((await read(50, true)).status, 200);
+  assert.equal((await read(50, true)).status, 429);
+  for (let i = 24; i < 30; i++) assert.equal((await read(20)).status, 200);
+  assert.equal((await read(20)).status, 429);
+  elapsed = 120_000;
+  assert.equal((await read(50, true)).status, 200);
+});
+
+it("returns the same mixed All rows and continuation with 20- and 50-position reads", async () => {
+  const state = world();
+  const rows = state.rows!;
+  const copies = (table: string, example: number) => Array.from({length:20}, (_, i) => ({
+    ...rows[table]![example], id: `b1000000-0000-4000-a000-${String(i+1).padStart(12,"0")}`,
+  }));
+  rows.profiles = copies("profiles",1);
+  rows.discovery_places = copies("discovery_places",0);
+  rows.hashtags = copies("hashtags",0);
+  installKit(state);
+  async function window(widths: number[]) {
+    let cursor: string | null = null;
+    const ids: string[] = [];
+    for (const limit of widths) {
+      const {status,body} = await kitGet(base,`/discovery/search?q=zork&type=all&limit=${limit}&purpose=visibility_refresh${cursor ? "&cursor="+encodeURIComponent(cursor):""}`);
+      assert.equal(status,200);
+      ids.push(...body.results.map((r: {type:string;id:string}) => `${r.type}:${r.id}`));
+      cursor = body.nextCursor;
+    }
+    return {ids,cursor};
+  }
+  const ordinary = await window([20,20,20]);
+  assert.equal(ordinary.ids.length,60);
+  assert.deepEqual(await window([50,10]),ordinary);
+});
+
+describe("viewer-specific Discovery HTTP cache controls", () => {
+  it("prevents storing each viewer response, including authentication refusals", async () => {
+    installKit(world());
+    const routers = await Promise.all([import("../routes/follows.js"), import("../routes/tags.js"),
+      import("../routes/inputAssistance.js"), import("../routes/trails.js")]);
+    const http = await startKitServer([discoverySearchRouter, ...routers.map(module => module.default)]);
+    const trail = "/v1/discovery/trails/" + ALICE;
+    const reads = [
+      "/discovery/search?q=zork", "/discovery/search?q=zork&purpose=visibility_refresh", "/discovery/suggest?q=zork",
+      "/discovery/people/" + ALICE + "/passport", "/users/search?q=zork", "/users/suggestions",
+      "/tags/suggestions?q=zork", "/me/tags/pending", "/v1/discovery/trails", trail, trail + "/modules",
+      trail + "/related", trail + "/trending", trail + "/more", trail + "/places/" + ALICE + "/more",
+      trail + "/follow", "/v1/discovery/me/trails", "/v1/discovery/trail-suggestions/pending",
+    ];
+    try {
+      for (const [method, paths] of [["GET", reads], ["POST", ["/users/suggestions/recheck", "/input-assistance/suggest"]]] as const) {
+        for (const path of paths) {
+          const response = await fetch(http.base + path, { method });
+          assert.equal(response.status, 401, path);
+          assert.equal(response.headers.get("cache-control"), "private, no-store", path);
+        }
+      }
+    } finally { http.server.close(); }
+  });
+
+  it("revalidates a signed people result after Invisible mode even with its previous ETag", async () => {
+    const { state } = installKit(world());
+    const request = (path: string, etag?: string) => fetch(base + path, { headers: {
+      Authorization: "Bearer " + VIEWER_TOKEN, ...(etag ? { "If-None-Match": etag } : {}),
+    } });
+    const ordinary = await request("/discovery/search?q=zork&type=travelers");
+    assert.equal(ordinary.status, 200);
+    assert.equal(ordinary.headers.get("cache-control"), "private, no-store");
+    const path = "/discovery/search?q=zork&type=travelers&purpose=visibility_refresh";
+    const first = await request(path);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get("cache-control"), "private, no-store");
+    const beforeWithdrawal = DiscoverySearchResponse.parse(await first.json());
+    assert.ok(beforeWithdrawal.results.some(row => row.id === ALICE));
+    state.rows.location_preferences = [{ user_id: ALICE, location_mode: "off" }];
+    const previousETag = first.headers.get("etag");
+    assert.ok(previousETag);
+    const current = await request(path, previousETag);
+    assert.equal(current.status, 200);
+    assert.equal(current.headers.get("cache-control"), "private, no-store");
+    const afterWithdrawal = DiscoverySearchResponse.parse(await current.json());
+    assert.ok(!afterWithdrawal.results.some(row => row.id === ALICE));
   });
 });

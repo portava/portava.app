@@ -134,6 +134,14 @@ describe("T1 — flag OFF (the seed)", () => {
     assert.equal(tables.wishlist_places?.length, 0);
   });
 
+  it("an unreadable setting returns a retryable error without offering a fallback", async () => {
+    stage({ flag: true, failures: { "feature_flags:select": { message: "offline" } } });
+    const result = await propose();
+    assert.equal(result.status, 503);
+    assert.equal(result.body.error, "degraded_unavailable");
+    assert.equal(tables.wishlist_places?.length, 0);
+  });
+
   it("authorize itself refuses while the flag is off", async () => {
     const { client } = stage({ flag: false });
     const reg = registrationFor("discovery_save_place");
@@ -185,7 +193,6 @@ describe("T3 — a place the person may not save is not offered", () => {
     ["a submitter the person blocked", { flag: true, blocks: [{ blocker_id: ALICE, blocked_id: SUBMITTER }] }, CARD],
     ["a submitter who blocked the person", { flag: true, blocks: [{ blocker_id: SUBMITTER, blocked_id: ALICE }] }, CARD],
     ["an id Discovery does not serve", { flag: true }, { placeId: "db/not-a-uuid" }],
-    ["an unreadable discovery_places", { flag: true, failures: { "discovery_places:select": { message: "down" } } }, CARD],
   ];
   for (const [name, opts, card] of cases) {
     it(name, async () => {
@@ -222,12 +229,38 @@ describe("T5 — the recheck fails after the write: compensate", () => {
 
   it("keeps a save the person already had", async () => {
     const prior = { user_id: ALICE, place_id: PLACE, list_id: "global", place_data: { id: PLACE, name: "Mine" }, saved_at: "2026-09-01T00:00:00.000Z" };
+    const expected = structuredClone(prior);
     stage({ flag: true, flagOffAfterWrite: true, saves: [prior] });
     const p = await propose();
     const c = await confirm(ALICE, p.body.commandId, p.body.proposedActions[0].id);
     assert.equal(c.status, 409, JSON.stringify(c.body));
-    assert.equal(tables.wishlist_places?.length, 1, "a save the person already had was removed");
+    assert.deepEqual(tables.wishlist_places, [expected], "the prior bookmark retains its contents and original timestamp");
     assert.match(c.body.compensation.what, /already saved/);
+  });
+});
+
+describe("canonical bookmark rollback", () => {
+  it("preserves a newer bookmark edit and distinguishes a failed rollback", async () => {
+    const { client } = stage({ flag: true });
+    const reg = registrationFor("discovery_save_place")!;
+    const ctx = { client, userId: ALICE, tripId: null, commandId: "test", actionId: "save", label: "Save", params: {placeId: PLACE}, category: "nature" };
+    const receipt = await reg.execute(ctx);
+    assert.ok(receipt.createdBookmark);
+    const row = tables.wishlist_places![0]!;
+    row.saved_at = "2030-01-01T00:00:00Z";
+    row.place_data = { name: "My edit" };
+    const undo = reg.compensate;
+    assert.ok("run" in undo);
+    assert.equal((await undo.run(ctx, receipt)).undone, true);
+    assert.deepEqual(tables.wishlist_places![0]!.place_data, { name: "My edit" });
+
+    stage({ flag: true, flagOffAfterWrite: true, failures: { "wishlist_places:delete": { message: "offline" } } });
+    const proposal = await propose();
+    const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+    assert.equal(result.status, 503);
+    assert.equal(result.body.compensated, false);
+    assert.equal(result.body.confirmed, false);
+    assert.equal(tables.wishlist_places?.length, 1);
   });
 });
 
@@ -248,5 +281,52 @@ describe("T7 — cross-user", () => {
     const c = await confirm(BOB, p.body.commandId, p.body.proposedActions[0].id);
     assert.equal(c.status, 403);
     assert.equal(tables.wishlist_places?.length, 0);
+  });
+});
+
+describe("Discovery saves use the same current visibility as the cards", () => {
+  const canonical = { id: PLACE, name: "Night Market", status: "active", moderation_status: "visible", merged_into_place_id: null };
+
+  it("proposes and confirms a canonical-only card using the identifier the client displays", async () => {
+    stage({ flag: true, place: null });
+    tables.places = [{ ...canonical }];
+    const card = { ...CARD, placeId: `db/${PLACE}` };
+    const proposal = await propose(ALICE, card);
+    assert.equal(proposal.status, 201);
+    assert.equal(tables.wishlist_places!.length, 0);
+    const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+    assert.equal(result.status, 200);
+    assert.equal(tables.wishlist_places![0]?.place_id, card.placeId);
+  });
+
+  for (const placeId of [PLACE, `db/${PLACE}`, "node/4242"]) {
+    it(`refuses confirmation after the registry withholds a previously visible ${placeId} card`, async () => {
+      stage({ flag: true });
+      tables.places = [{ ...canonical }];
+      tables.external_place_references = [{ provider: "osm", provider_place_id: "node/4242", place_id: PLACE }];
+      const proposal = await propose(ALICE, { ...CARD, placeId });
+      assert.equal(proposal.status, 201);
+      tables.places[0]!.moderation_status = "withheld";
+      const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+      assert.equal(result.status, 403);
+      assert.equal(tables.wishlist_places!.length, 0);
+    });
+  }
+
+  it("withholds a community card after the viewer mutes its submitter", async () => {
+    stage({ flag: true });
+    const proposal = await propose();
+    assert.equal(proposal.status, 201);
+    tables.user_mutes = [{ muter_id: ALICE, muted_id: SUBMITTER }];
+    const result = await confirm(ALICE, proposal.body.commandId, proposal.body.proposedActions[0].id);
+    assert.equal(result.status, 403);
+    assert.equal(tables.wishlist_places!.length, 0);
+  });
+
+  it("refuses a map save when its moderation references cannot be read", async () => {
+    stage({ flag: true, failures: { "external_place_references:select": { message: "offline" } } });
+    const result = await propose(ALICE, { ...CARD, placeId: "node/4242" });
+    assert.equal(result.status, 503);
+    assert.equal(tables.wishlist_places!.length, 0);
   });
 });

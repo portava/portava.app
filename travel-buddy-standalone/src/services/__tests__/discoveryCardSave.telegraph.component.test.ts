@@ -73,6 +73,14 @@ describe('S — Save through the Telegraph discovery-card command', () => {
     assert.deepEqual(discoveryCardCommandBody({ sourceId: 'x', title: '', category: '', sourceType: null, city: null }), { placeId: 'x' });
   });
 
+  it('does not offer a local bookmark for a card without a place identifier', async () => {
+    serve([]);
+    for (const sourceId of ['', '  ']) {
+      expect(await saveDiscoveryCardViaTelegraph({ ...CARD, sourceId })).toMatchObject({ kind: 'failed' });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it('S3 authorize refuses: `refused` with the server\'s reason, and nothing is confirmed', async () => {
     serve([{ status: 403, body: { error: 'not_member', message: 'This place is no longer available to save.' } }]);
     assert.deepEqual(await saveDiscoveryCardViaTelegraph(CARD), { kind: 'refused', message: 'This place is no longer available to save.' });
@@ -82,6 +90,9 @@ describe('S — Save through the Telegraph discovery-card command', () => {
   it('S4 a failed or compensated confirmation is never `saved`', async () => {
     serve([PROPOSED, { status: 503, body: { error: 'degraded_unavailable', message: 'That could not be done right now.' } }]);
     assert.equal((await saveDiscoveryCardViaTelegraph(CARD)).kind, 'failed');
+    calls = [];
+    serve([PROPOSED, { status: 503, body: { error: 'degraded_unavailable', confirmed: false, compensated: false } }]);
+    expect(await saveDiscoveryCardViaTelegraph(CARD)).toEqual({ kind: 'failed', message: 'We could not confirm the save. Check your saved places before trying again.' });
     calls = [];
     serve([PROPOSED, { status: 409, body: { error: 'conflict', message: 'Your authorization for this action changed…', confirmed: false, compensated: true } }]);
     assert.deepEqual(await saveDiscoveryCardViaTelegraph(CARD), { kind: 'failed', message: 'Your authorization for this action changed…' });

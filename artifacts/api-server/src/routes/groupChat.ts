@@ -14,6 +14,8 @@
  * - left_at is checked on all group-thread reads and sends.
  */
 
+import { enrichSpans } from '../lib/enrichSpans.js';
+import { storedRecommendationBody } from '../lib/storedTelegraphRecommendation.js';
 import { Router } from 'express';
 import { decoratePlatformReads } from '../services/telegraph/platformReadDecorations.js';
 import { getServiceClient } from '../lib/supabase.js';
@@ -233,15 +235,22 @@ async function fetchMessagesForThread(
   const senderIds = [...new Set(rows.map((m) => m.sender_id as string))];
   const allowedNames = await nameVisibilitySet(sc, senderIds);
 
+  const mentions = await enrichSpans(sc, 'message', rows
+    .filter(m => !m.deleted_at && typeof m.body === 'string' && m.body.includes('@'))
+    .map(m => ({ id: m.id, content: m.body })), userId);
   const messages = rows.map((m) => {
     const p = m.profile ?? {};
     const isDeleted = Boolean(m.deleted_at);
     const nameAllowed = m.sender_id === userId || allowedNames.has(m.sender_id);
-    const tRow = translationMap[m.id] ?? null;
+    const recommendation = storedRecommendationBody(m.msg_type, m.body);
+    const spans = isDeleted || recommendation !== undefined ? undefined : mentions[m.id];
+    const body = isDeleted ? null : recommendation ?? spans?.redactedContent ?? m.body;
+    // A stored translation may still contain the withdrawn handle at different offsets.
+    const tRow = recommendation === undefined && spans?.redactedContent === undefined ? translationMap[m.id] : undefined;
 
     const display = buildDisplayFields(
       {
-        body: isDeleted ? null : m.body,
+        body,
         deleted: isDeleted,
         senderId: m.sender_id,
         originalLanguage: m.original_language,
@@ -264,7 +273,7 @@ async function fetchMessagesForThread(
       senderHandle: p.handle ?? null,
       senderName: nameAllowed ? (p.name ?? null) : null,
       senderAvatarUrl: p.avatar_url ?? null,
-      body: isDeleted ? null : m.body,
+      body, ...(spans ? { tags: spans.tags, hashtagUsages: spans.hashtagUsages } : {}),
       deleted: isDeleted,
       msgType: m.msg_type ?? 'text',
       subtype: m.subtype ?? null,

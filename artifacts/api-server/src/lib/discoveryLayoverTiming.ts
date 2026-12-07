@@ -267,7 +267,7 @@ export interface TimeableCandidate {
 export interface StatedTimingOptions {
   /** The airport, from the snapshot's own envelope. `null` when it has none. */
   centre: GeoPoint | null;
-  /** The instant the certified record was computed at. Not a second clock. */
+  /** Start of the certified landside window for these forecasts. */
   departAt: Date;
   /** Injectable for tests and for the day a routed provider is configured. */
   provider?: TravelTimeProvider;
@@ -288,23 +288,23 @@ export async function statedLayoverTimings(
 ): Promise<LayoverTimingRead> {
   // `error` is BOUND. See the header: an unreadable plan is not an unmeasured
   // one, and supabase-js resolves rather than throwing on a failed read.
-  const { data, error } = await db
-    .from(LAYOVER_TIMING_SOURCE_TABLE)
-    .select("place_id, duration_min, travel_min, inside_airport")
-    .eq("session_id", sessionId);
-  if (error) {
+  let data: Record<string, unknown>[];
+  try {
+    data = await readCompletePlaceRows(() => db.from(LAYOVER_TIMING_SOURCE_TABLE)
+      .select("id, place_id, duration_min, travel_min, inside_airport", { count: "exact" }).eq("session_id", sessionId), "id", undefined, discoveryDirectoryReadSignal());
+  } catch (error) {
     return {
       ok: false,
       reason: "layover_plan_stops_unreadable",
-      message: String((error as { message?: string }).message ?? "layover_plan_stops unreadable"),
+      message: error instanceof Error ? error.message : "layover_plan_stops unreadable",
     };
   }
 
   // The traveller's own stops, keyed by the place they are a stop AT. Rows with
   // no `place_id` are a stop the traveller typed by hand; they name no place, so
   // they can time no place.
-  const stops = new Map<string, { travelMin: number | null; durationMin: number | null; insideAirport: boolean }>();
-  for (const row of ((data ?? []) as Array<Record<string, unknown>>)) {
+  const stops = new Map<string, PlaceVisit>();
+  for (const row of data) {
     const placeId = row.place_id;
     // A stop with no `place_id` names no place, so it can time no place.
     //
@@ -324,11 +324,11 @@ export async function statedLayoverTimings(
     };
     // `statedTravelMin` / `statedDurationMin` are the layover domain's own
     // classifiers for "is this a figure, or the column's NOT NULL default?".
-    stops.set(placeId, {
+    stops.set(placeId, mergePlaceVisit(stops.get(placeId), {
       travelMin: statedTravelMin({ travelMin: shape.travelMin, insideAirport }),
       durationMin: statedDurationMin({ durationMin: shape.durationMin }),
       insideAirport,
-    });
+    }));
   }
 
   // The subject each served id maps to, resolved ONCE. `null` is not a lookup
@@ -478,4 +478,18 @@ export async function statedLayoverTimings(
   });
 
   return { ok: true, byId };
+}
+
+import { readCompletePlaceRows, discoveryDirectoryReadSignal } from "./discoveryPlaceWindow.js";
+
+interface PlaceVisit { travelMin: number | null; durationMin: number | null; insideAirport: boolean }
+
+/** A card represents a place, so its claims must hold for every planned visit there. */
+function mergePlaceVisit(previous: PlaceVisit | undefined, visit: PlaceVisit): PlaceVisit {
+  if (!previous) return visit;
+  return {
+    insideAirport: previous.insideAirport && visit.insideAirport,
+    travelMin: previous.travelMin === null || visit.travelMin === null ? null : Math.max(previous.travelMin, visit.travelMin),
+    durationMin: previous.durationMin === null || visit.durationMin === null ? null : Math.max(previous.durationMin, visit.durationMin),
+  };
 }

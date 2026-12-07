@@ -134,3 +134,8 @@ export function applyProjection<T extends ProjectionRow>(
   if (!pairs) return rows;
   return rows.map((r) => projectRow(r, pairs));
 }
+
+/** A complete PostgREST result for a select requesting an exact count. */
+export function countedRows<T>(data: T[]) {
+  return { data, count: data.length, error: null };
+}

@@ -12,7 +12,7 @@
  *   4. Shadow mode — when ACTIVITY_DISCOVERY_BOOST_ENABLED = false, the
  *      new boosts (activity, newContributor, returningUser, underexposure)
  *      are zeroed out and the caller's original order is preserved.
- *   5. Debug sampling — when RANKING_EXPERIMENT_ENABLED = true, sampled
+ *   5. Debug sampling — for active, explicitly scoped incidents, sampled
  *      score breakdowns are written to ranking_debug_samples.
  *
  * This module is API-side only; it does not change the mobile app.
@@ -518,11 +518,11 @@ async function loadRankingFlags(db: SupabaseClient | null): Promise<Record<strin
         "NEW_CONTRIBUTOR_BOOST_ENABLED",
         "RETURNING_USER_BOOST_ENABLED",
         "UNDEREXPOSED_CONTENT_BOOST_ENABLED",
-        "RANKING_EXPERIMENT_ENABLED",
+        "RANKING_EXPERIMENT_ENABLED", "ranking_debug_incident_capture_enabled",
       ]);
     const out: Record<string, boolean> = {};
     for (const row of (data as any[]) ?? []) {
-      out[row.flag as string] = Boolean(row.enabled);
+      out[row.flag as string] = row.flag === "ranking_debug_incident_capture_enabled" ? row.enabled === true : Boolean(row.enabled);
     }
     return out;
   } catch {
@@ -830,23 +830,22 @@ function writeSampleAsync(
   viewerId: string,
   surface: SurfaceName,
   sessionId: string | null,
-  output: RankingOutput, itemType: string,   // census-discovery §62 (DV-52): the type production's NOT NULL content_type needs
+  output: RankingOutput, itemType: string, scope: Promise<string | null>,
 ): void {
-  // 1-in-N sampling (deterministic by item position modulo)
   if (Math.random() * SAMPLE_RATE >= 1) return;
-  const now = new Date().toISOString(); const ctx = { surface, itemId: output.itemId, itemType };   // §62 — what a refusal is logged with
-  try { db.from("ranking_debug_samples")
-    .insert({
-      viewer_id:       viewerId,
-      item_id:         output.itemId,
-      surface,         content_type: itemType, content_id: sampleContentId(output.itemId),   // §62 — see sampleContentId
-      session_id:      sessionId ?? null,
-      final_score:     output.finalScore,
-      components:      output.components,
-      explanation_key: output.explanationKey,
-      sampled_at:      now,
-    })
-    .then((res: { error?: unknown } | null) => { if (res?.error) reportSampleRefused(res.error, ctx); }, (err: unknown) => reportSampleRefused(err, ctx)); } catch (err) { reportSampleRefused(err, ctx); }   // §62 — surfaced, never thrown into the serve
+  // The DB rechecks the incident, viewer, time and kill switch under its incident lock.
+  // It stores only numeric score components with a bounded vocabulary.
+  const ctx = { surface };
+  void scope.then(async incident => {
+    if (!incident) return;
+    try {
+      const { error } = await db.rpc("capture_ranking_debug_sample", {
+        p_incident: incident, p_viewer: viewerId, p_surface: surface, p_item: output.itemId, p_type: itemType,
+        p_session: sessionId, p_score: output.finalScore, p_components: output.components,
+      });
+      if (error) reportSampleRefused(error, ctx);
+    } catch (error) { reportSampleRefused(error, ctx); }
+  });
 }
 
 // ── Explanation key builder ───────────────────────────────────────────────────
@@ -1037,7 +1036,8 @@ export async function rankItems(
   ]);
 
   const shadowMode = !flags["ACTIVITY_DISCOVERY_BOOST_ENABLED"];
-  const experimentEnabled = flags["RANKING_EXPERIMENT_ENABLED"] ?? false;
+  const debugIncident = flags["ranking_debug_incident_capture_enabled"] === true && db && sampleContentId(viewer.viewerId)
+    ? currentRankingDebugScope(db, viewer.viewerId, surface) : null;
   const newContributorEnabled = !shadowMode && (flags["NEW_CONTRIBUTOR_BOOST_ENABLED"] ?? false);
   const returningUserEnabled  = !shadowMode && (flags["RETURNING_USER_BOOST_ENABLED"] ?? false);
   const underexposureEnabled  = !shadowMode && (flags["UNDEREXPOSED_CONTENT_BOOST_ENABLED"] ?? false);
@@ -1278,8 +1278,8 @@ export async function rankItems(
     }
 
     // Debug sample (fire-and-forget)
-    if (experimentEnabled && db) {
-      writeSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType);
+    if (debugIncident && db) {
+      writeSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType, debugIncident);
     }
   }
 
@@ -1517,8 +1517,8 @@ export async function recordNegativeDistributionSignal(
 // census-discovery §62 (DV-52) — the debug sample production accepts
 // ═══════════════════════════════════════════════════════════════════════════════
 //
-// Appended here, below every line a census cites, and reached from
-// writeSampleAsync by hoisted declaration.
+// Historical §62 implementation, superseded for account-linked records by
+// 4033. The current writer uses a scoped RPC and omits all raw identifiers.
 //
 // WHAT WAS WRONG (§59.1, pinned by db/discoveryVerifyExplain X1/X5). Production's
 // `ranking_debug_samples` (baseline 20260819) carries `content_type text NOT
@@ -1557,7 +1557,7 @@ export async function recordNegativeDistributionSignal(
 
 const SAMPLE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The sample's `content_id`: the item id when it IS a uuid, else null (see above). */
+/** Return an actual UUID or null for opaque IDs. Also used for viewer and grant validation. */
 export function sampleContentId(itemId: string): string | null {
   return typeof itemId === "string" && SAMPLE_UUID_RE.test(itemId) ? itemId : null;
 }
@@ -1569,13 +1569,12 @@ export function _debugSampleRefusalCount(): number {
   return _sampleRefusals;
 }
 
-function reportSampleRefused(err: unknown, ctx: { surface: string; itemId: string; itemType: string }): void {
+function reportSampleRefused(err: unknown, ctx: { surface: string }): void {
   try {
     _sampleRefusals += 1;
     const code = typeof (err as { code?: unknown } | null)?.code === "string" ? (err as { code: string }).code : null;
     logger.warn(
-      { err, code, table: "ranking_debug_samples", ...ctx, refusedCount: _sampleRefusals,
-        hint: code === "23502" ? "a NOT NULL column refused the sample; a Discovery item has no uuid content_id until migration 3421 is applied" : undefined },
+      { code: code && /^[A-Z0-9]{5}$/.test(code) ? code : null, table: "ranking_debug_samples", ...ctx, refusedCount: _sampleRefusals },
       "rankingDebugSample: insert refused",
     );
   } catch {
@@ -1634,4 +1633,12 @@ export async function withDiscoveryNegativeFeedback(
   } catch {
     return inputs;
   }
+}
+
+/** Consent is per approved incident. An experiment flag or a DB outage never supplies it. */
+async function currentRankingDebugScope(db: SupabaseClient, viewer: string, surface: SurfaceName): Promise<string | null> {
+  try {
+    const { data, error } = await db.rpc("current_ranking_debug_scope", { p_viewer: viewer, p_surface: surface });
+    return !error && typeof data === "string" ? sampleContentId(data) : null;
+  } catch { return null; }
 }

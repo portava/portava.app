@@ -52,7 +52,7 @@ export function useDiscoveryDwell({
   visible: boolean;
 }): { noteInteraction: () => void } {
   const { isEnabled } = useFeatureFlags();
-  const enabled = isEnabled(DISCOVERY_DWELL_FLAG);
+  const enabled = isEnabled(DISCOVERY_DWELL_FLAG) && isEnabled("discovery_place_dwell_privacy_approved");
   const rid = servedExposureId(recommendationId);
   const tracking = enabled && surface === 'discovery' && !!itemId && !!rid && visible;
 

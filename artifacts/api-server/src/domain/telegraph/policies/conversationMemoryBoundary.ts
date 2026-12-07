@@ -939,8 +939,11 @@ export const CLIENT_SHARED_STORE_RE =
   /\bcreateContext\s*[<(]|\buseSyncExternalStore\s*[<(]|from\s+["'](?:zustand|jotai|valtio|mobx|redux|@reduxjs\/toolkit|react-redux|recoil)/;
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
+  { file: "src/components/NotificationToast.tsx", carries: "The toast queue refuses raw tag and mention notices. For a neutral activity notice it compares the recipient and session epoch locally and opens Activity Center. It does not write notification text to the shared visibility store." },
+  { file: "src/components/RichText.tsx", carries: "The renderer subscribes to the current viewer's tag visibility store. Its preview and authored text stay in component state. It passes opaque display grants to the watcher and never publishes message text into the store." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
+  { file: "src/services/mediaUrl.ts", carries: "The media hook subscribes to viewer changes and keeps media references and their signed or cached playback URLs in component state for that viewer. A viewer change clears the visible URLs. It receives no message body and sends no conversation content to memory." },
   { file: "src/hooks/usePrivateSurfaceKey.ts", carries: "The hook subscribes to account/session epoch changes and exposes a remount key. It carries owner identifiers and generation numbers so private screens discard stale state." },
   { file: "src/platform/input-assistance/hooks/useInputAssistance.ts", carries: "The hook subscribes to sharedPolicyStore for input-permission and performance policy. Its account/field request state stays local to the hook. The shared subscription carries policy settings, and it has no Memory writer." },
   /* wave 5 correction: StampAnimationContext un-reviewed — it was reached only through the GET /memories/X false positive (REVIEWED_PREDICATE_READS, foot of file) */ { file: "src/components/stamps/StampEarnedToast.tsx", carries: "showStampToast(stamp) and checkForNewStamps(delay) — a PassportStampNew from /stamps/me; no message content. A thread screen consumes it, nothing of the thread is handed in." },
@@ -954,8 +957,8 @@ export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; re
   { file: "src/features/telegraph/media/useCompactPlaybackSource.ts", carries: "reports a thread's messages to compactPlaybackStore.ts, which keeps ONLY id, senderId, deleted, msgType, mediaType and mediaUrl per message (reportMessageSource projects before storing) — never body, translation or caption; the host reads them to decide whether the docked video may keep playing (census-telegraph §90)." },
   { file: "src/hooks/useRecentPlaces.ts", carries: "a module-level useSyncExternalStore cache of Place[] from GET /api/me/recent-places (publishCache at useRecentPlaces.ts:44 is its only writer), plus loading, saveRecent(place, usedFor) which POSTs a Place, and reload — places only, no message content. It imports services/messagingOwnerRequest.ts only for the owner-scoped bearer token." },
   { file: "src/platform/input-assistance/hooks/useInputAccountEpoch.ts", carries: "useSyncExternalStore over services/discoveryViewerScope.ts: returns currentDiscoveryScope().epoch — a single number that changes on account switch; no content of any kind." },
+  { file: "src/hooks/useGroupMentionDisplay.ts", carries: "Reads the signed-in viewer's opaque display grant and filters message copies in component memory. The shared watcher receives grant strings and refresh callbacks. No message body, quoted text or translations are published to the store." },
 ];
-
 // ── Wave 5 (2026-10-17): T366's last stated hole — module-level state and device storage ──
 //
 // census-telegraph T366 (§67.2, its latest statement): "on the client, content
@@ -1056,6 +1059,8 @@ export interface ReviewedClientModuleState {
 }
 
 export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] = [
+  { file: "src/services/tagDisplayPrivacy.ts", writers: ["tagMayDisplay"], carries: "A WeakMap keys the rendered tag object to its issuing viewer session. The value is an identity token, and the weak keys cannot be enumerated or recovered as conversation content." },
+  { file: "src/services/tagDisplayWatch.ts", writers: ["onTagDisplayRevision", "retainTagDisplayWatch"], carries: "Holds mounted refetch callbacks and reference counts keyed by opaque viewer-specific grants. The authenticated watch sends its prior grant and receives the new grant. No message payload or tag object is sent or persisted." },
   { file: "src/hooks/usePostPlaybackLayer.ts", writers: ["enterPostPlaybackLayer"], carries: "The shared stack contains opaque layer symbols and notifies subscribers. Its writer pushes a symbol and returns a cleanup that removes it. It never stores media or message data." },
   { file: "src/services/discoveryViewerScope.ts", writers: ["onDiscoveryScopeChange"], carries: "The module adds/removes subscriber callbacks to signal viewer-scope replacement. Its state is account identity, epoch and listeners. Conversation bodies are not passed through those callbacks." },
   { file: "src/components/trip/NeighborhoodMatchSheet.tsx", writers: ["self:LocationCheckSheet"], carries: "`_sessionMapFullScreen = true` when the person opens the map full screen — one boolean UI preference for the session; no content." },
@@ -1069,7 +1074,7 @@ export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] 
   { file: "src/lib/batchSignMedia.ts", writers: ["_evictBatchSignEntry"], carries: "the reader only EVICTS a signed-URL cache entry by its URL (_cache.delete) when an image fails to load — it removes, it never stores." },
   { file: "src/lib/location/resolveCanonical.ts", writers: ["resolveCanonicalPlace"], carries: "cache / cacheOwner: place id → the canonical Place the server resolved, scoped to the signed-in account — places only." },
   { file: "src/services/compass.ts", writers: ["reportCompassViewed"], carries: "reportedViewedIds: the keys of Compass items whose 'viewed' outcome was already reported (so it is sent once) — ids only." },
-  { file: "src/services/discovery.ts", writers: ["getDiscoveryPlaces"], carries: "_CLIENT_CACHE: (destination, category, radius, page, intent) → the Discovery places page and its viewer scope — places, no conversation content." },
+  // The tab layout only prefetches category counts. That path no longer writes the Discovery places cache.
   // wave 5 correction: src/services/memoryResurfacingControls.ts un-reviewed — its readers were history readers only through the GET /memories/X false positive (REVIEWED_PREDICATE_READS, foot of file).
   { file: "src/services/savedPostsCache.ts", writers: ["setSaved"], carries: "_store: user id → post id → saved (boolean) — whether a post is bookmarked; no content." },
 ];

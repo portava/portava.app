@@ -59,7 +59,7 @@ function tagRow(over: Record<string, unknown> = {}) {
 
 describe("§30 Tagged bucket — every column it names is a column the live tags table has", () => {
   it("returns the viewer's approved post tags instead of degrading to empty", async () => {
-    const sc = makeSchemaStrictClient({ tags: [tagRow()] });
+    const sc = makeSchemaStrictClient({ profiles: [{ id: VIEWER, tag_permission: "anyone" }], tags: [tagRow()] });
     const ids = await loadTaggedPostIds(sc as any, VIEWER);
     assert.deepEqual(
       sc.deadColumnErrors,
@@ -72,6 +72,7 @@ describe("§30 Tagged bucket — every column it names is a column the live tags
 
   it("orders newest-first by a real column, so a second page is a real page", async () => {
     const sc = makeSchemaStrictClient({
+      profiles: [{ id: VIEWER, tag_permission: "anyone" }],
       tags: [
         tagRow({ id: "11111111-0000-4000-8000-000000000001", source_id: POST_A, created_at: "2026-01-01T00:00:00.000Z" }),
         tagRow({ id: "11111111-0000-4000-8000-000000000002", source_id: POST_B, created_at: "2026-09-01T00:00:00.000Z" }),
@@ -87,8 +88,15 @@ describe("§30 Tagged bucket — every column it names is a column the live tags
     );
   });
 
+  it("keeps existing tags out of My World after choosing Nobody", async () => {
+    const sc = makeSchemaStrictClient({ profiles: [{ id: VIEWER, tag_permission: "nobody" }], tags: [tagRow()] });
+    assert.deepEqual(await loadTaggedPostIds(sc as any, VIEWER), []);
+    assert.deepEqual(sc.deadColumnErrors, []);
+  });
+
   it("still ignores a pending tag, someone else's tag, and a comment tag", async () => {
     const sc = makeSchemaStrictClient({
+      profiles: [{ id: VIEWER, tag_permission: "anyone" }],
       tags: [
         tagRow({ id: "22222222-0000-4000-8000-000000000001", source_id: POST_B, status: "pending" }),
         tagRow({ id: "22222222-0000-4000-8000-000000000002", source_id: POST_B, tagged_user_id: OTHER }),

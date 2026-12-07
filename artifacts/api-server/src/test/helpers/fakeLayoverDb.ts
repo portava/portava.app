@@ -6,7 +6,7 @@
  *
  * Supports: .from(t).select(cols).insert(rows).upsert(rows,{onConflict})
  *           .update(patch).delete().eq/.neq/.in/.is/.gt/.gte/.lt/.lte/.ilike
- *           .or (no-op)/.not (no-op)/.order/.limit/.maybeSingle/.single
+ *           .or (no-op)/.not (no-op)/.order/.range/.limit/.maybeSingle/.single
  *           and thenable list resolution; plus auth.getUser(token); and ONE embed,
  *           `layover_sessions → airport_profiles(...)`, resolved from the row's
  *           `airport_id` (0127's FK).
@@ -92,10 +92,12 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
     const store = tables[table];
     const filters: Array<(r: Row) => boolean> = [];
     let limitN: number | null = null;
-    let order: { col: string; asc: boolean } | null = null;
+    let rangeStart = 0;
+    const orders: { col: string; asc: boolean }[] = [];
     let op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
     let payload: any = null;
     let onConflict: string[] | null = null;
+    let ignoreDuplicates = false;
 
     let selected = false;
     let embedAirport = false;
@@ -115,7 +117,8 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
         return builder;
       },
       insert(rows: Row | Row[]) { op = "insert"; payload = rows; return builder; },
-      upsert(rows: Row | Row[], o?: { onConflict?: string }) {
+      upsert(rows: Row | Row[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) {
+        ignoreDuplicates = o?.ignoreDuplicates === true;
         op = "upsert"; payload = rows;
         onConflict = o?.onConflict ? o.onConflict.split(",").map((s) => s.trim()) : ["id"];
         return builder;
@@ -137,9 +140,9 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
       },
       or() { return builder; },
       not() { return builder; },
-      order(col: string, o: any = {}) { order = { col, asc: o.ascending !== false }; return builder; },
+      order(col: string, o: any = {}) { orders.push({ col, asc: o.ascending !== false }); return builder; },
       limit(n: number) { limitN = n; return builder; },
-      range() { return builder; },
+      range(from: number, to: number) { rangeStart = from; limitN = to - from + 1; return builder; },
       maybeSingle() { return Promise.resolve(resolve("maybeSingle")); },
       single() { return Promise.resolve(resolve("single")); },
       then(onF: any, onR: any) { return Promise.resolve(resolve("list")).then(onF, onR); },
@@ -188,6 +191,7 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
           for (const r of Array.isArray(payload) ? payload : [payload]) {
             const keyCols = onConflict!;
             const hit = store.find((s) => keyCols.every((k) => r[k] != null && s[k] === r[k]));
+            if (hit && ignoreDuplicates) continue;
             if (hit) { Object.assign(hit, r); out.push(hit); }
             else { const row = { id: newId(), created_at: new Date().toISOString(), ...r }; store.push(row); out.push(row); }
           }
@@ -206,12 +210,17 @@ export function makeLayoverDb(tables: Record<string, Row[]>, opts: FakeLayoverDb
         const fk = MODELLED_EMBEDS[`${table}.airport_profiles`];
         rows = rows.map((r) => ({ ...r, airport_profiles: airports.find((a) => r[fk] != null && a.id === r[fk]) ?? null }));
       }
-      if (order) {
-        const { col, asc } = order;
-        rows = [...rows].sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (asc ? 1 : -1));
+      if (orders.length) {
+        rows = [...rows].sort((a, b) => {
+          for (const { col, asc } of orders) {
+            const comparison = a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0;
+            if (comparison) return asc ? comparison : -comparison;
+          }
+          return 0;
+        });
       }
       const total = rows.length;
-      if (limitN !== null) rows = rows.slice(0, limitN);
+      if (limitN !== null) rows = rows.slice(rangeStart, rangeStart + limitN);
       if (mode === "list") {
         // `count` mirrors PostgREST's Content-Range: null unless asked for.
         return { data: headOnly ? null : rows, error: null, count: countMode ? total : null } as any;

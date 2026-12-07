@@ -98,3 +98,10 @@ describe('LivingDestinationPage — Official Info hours (lead ruling D-67)', () 
     expect(queryByText('Mo-Su 07:00-17:00')).toBeNull();
   });
 });
+
+it('shows a current crowding warning on the full venue page', async () => {
+  const living = { ...makeLiving(null), crowdWarningUntil: new Date(Date.now() + 60_000).toISOString() };
+  const view = await render(<LivingDestinationPage place={PLACE} living={living} />);
+  expect(view.getByRole('alert')).toHaveTextContent('Unsafe crowding reported at this place.');
+  expect(view.queryByText(/busy crowd/i)).toBeNull();
+});

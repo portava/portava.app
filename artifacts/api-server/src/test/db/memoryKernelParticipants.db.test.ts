@@ -176,7 +176,7 @@ describe("§17: a Memory's participants, type, occurrence text and source post a
   });
   after(async () => {
     await new Promise((r) => (server ? server.close(() => r(null)) : r(null)));
-    for (const id of [owner, viewer].filter(Boolean)) {
+    for (const id of [owner, viewer, ...consentUsers].filter(Boolean)) {
       exec(`DELETE FROM public.${OUTBOX} WHERE memory_id IN (SELECT id FROM public.memories WHERE owner_id = '${id}');
             DELETE FROM public.${EVENTS} WHERE actor_user_id = '${id}';
             DELETE FROM public.memory_command_audit WHERE actor_user_id = '${id}';
@@ -194,6 +194,7 @@ describe("§17: a Memory's participants, type, occurrence text and source post a
     exec(`DELETE FROM public.message_threads t WHERE NOT EXISTS (SELECT 1 FROM public.message_thread_members m WHERE m.thread_id = t.id) AND NOT EXISTS (SELECT 1 FROM public.messages x WHERE x.thread_id = t.id) AND t.created_at > now() - interval '1 hour' AND t.id IN (SELECT unnest(ARRAY[${threads.map((t) => `'${t}'::uuid`).join(", ") || "NULL::uuid"}]));`);
   });
   const threads: string[] = [];
+  const consentUsers: string[] = [];
 
   let p1Memory = "";
   const p1Key = randomUUID();
@@ -263,6 +264,147 @@ describe("§17: a Memory's participants, type, occurrence text and source post a
     assert.deepEqual(rows(`SELECT entity_type, entity_id, relation_type FROM public.memory_entity_links WHERE memory_id = '${mid}' ORDER BY entity_type`),
       [{ entity_type: "TRIP", entity_id: tripId, relation_type: "RELATED" }], "the graph mirror links the Memory to its trip; a PENDING tag is not an edge");
     assertOnlyTheKernelWroteTheMemory("P3");
+  });
+
+  test("Memory creation filters a mixed batch using the recipient's choice on both routes, with either kernel mode", async () => {
+    const people = Object.fromEntries(
+      ["none", "mutual", "out", "in", "exchange", "oneway", "circle", "legacy", "toggle", "blocked", "approval"].map(label => {
+        const id = seedUser(`${TAG}${label}`);
+        consentUsers.push(id);
+        return [label, id];
+      }),
+    );
+    const { none, mutual, out, in: incoming, exchange, oneway, circle, legacy, toggle, blocked, approval } = people;
+    exec(`UPDATE public.profiles SET tag_permission='nobody' WHERE id='${none}';
+      UPDATE public.profiles SET tag_permission='approval_required' WHERE id='${approval}';
+      INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ('${blocked}','${owner}');
+      UPDATE public.profiles SET tag_permission='friends_only' WHERE id IN ('${mutual}','${out}');
+      UPDATE public.profiles SET tag_permission='interacted' WHERE id IN ('${incoming}','${exchange}','${oneway}','${circle}');
+      INSERT INTO public.user_follows(follower_id,following_id) VALUES
+        ('${owner}','${mutual}'),('${mutual}','${owner}'),('${owner}','${out}'),('${incoming}','${owner}');
+      INSERT INTO public.user_privacy_settings(user_id,who_can_tag) VALUES ('${legacy}','no_one');
+      INSERT INTO public.profile_privacy_settings(user_id,allow_tagging) VALUES ('${toggle}',false);
+      INSERT INTO public.circle_memberships(user_id,other_id,status) VALUES ('${owner}','${circle}','accepted');`);
+    for (const peer of [exchange, oneway]) {
+      const thread = randomUUID();
+      threads.push(thread);
+      exec(`INSERT INTO public.message_threads(id,thread_type,status,created_by) VALUES ('${thread}','direct','active','${owner}');
+        INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('${thread}','${owner}'),('${thread}','${peer}');
+        INSERT INTO public.messages(thread_id,sender_id,body) VALUES ('${thread}','${owner}','synthetic');`);
+      if (peer === exchange) exec(`INSERT INTO public.messages(thread_id,sender_id,body) VALUES ('${thread}','${peer}','reply');`);
+    }
+    const candidates = Object.values(people);
+    const expected = [mutual, incoming, exchange, approval].sort();
+    for (const kernel of [true, false]) {
+      flags = { ...PROD_FLAGS, memory_kernel_enabled: kernel };
+      install();
+      const trip = randomUUID();
+      exec(`INSERT INTO public.trips(id,owner_id,title,destination_city,status,start_date,end_date)
+        VALUES ('${trip}','${owner}','${TAG} consent','Da Nang','completed','2026-09-01','2026-09-05');
+        INSERT INTO public.trip_members(trip_id,user_id,role) VALUES ${candidates.map(id => `('${trip}','${id}','member')`).join(",")};`);
+      const key = randomUUID();
+      const body = { title: `${TAG} consent`, visibility: "only_me", taggedUserIds: [...candidates, owner, mutual] };
+      const normal = await call("POST", "/api/memories", body, { "Idempotency-Key": key });
+      const fromTrip = await call("POST", `/api/trips/${trip}/memory`, {});
+      assert.equal(fromTrip.body.taggedCount, expected.length, JSON.stringify(fromTrip.body));
+      for (const result of [normal, fromTrip]) {
+        assert.equal(result.status, 201, JSON.stringify(result.body));
+        const id = result.body.memory.id;
+        assert.deepEqual(rows(`SELECT tagged_user_id FROM public.memory_tags WHERE memory_id='${id}' AND status='pending' ORDER BY tagged_user_id`).map(r => r.tagged_user_id), expected);
+        assert.deepEqual(rows(`SELECT user_id FROM public.notifications WHERE metadata->>'memoryId'='${id}' AND dismissed_at IS NULL ORDER BY user_id`).map(r => r.user_id), expected);
+        assert.equal(scalar(`SELECT cardinality(public.memory_invite_participants('${id}','${none}',ARRAY['${owner}'::uuid]))`), "0", "a stranger cannot invite to another owner's Memory");
+      }
+      if (kernel) {
+        await call("POST", "/api/memories", body, { "Idempotency-Key": key });
+        assert.equal(scalar(`SELECT count(*) FROM public.notifications WHERE metadata->>'memoryId'='${normal.body.memory.id}'`), String(expected.length));
+      }
+      assert.equal((await call("POST", `/api/trips/${trip}/memory`, {})).body.taggedCount, 0);
+    }
+  });
+
+  test("Nobody preserves a pending Memory tag for private removal, withdraws its notice, and refuses reapproval on every writer", async () => {
+    const revision = () => scalar("SELECT revision::text FROM public.tag_display_revision WHERE singleton");
+    try {
+      for (const kernel of [true, false]) {
+        flags = { ...PROD_FLAGS, memory_kernel_enabled: kernel };
+        install();
+        exec(`UPDATE public.profiles SET tag_permission='anyone' WHERE id='${viewer}';`);
+        const created = await call("POST", "/api/memories", { visibility: "only_me", taggedUserIds: [viewer] });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        const mid = created.body.memory.id;
+        const activeNotices = () => scalar(`SELECT count(*) FROM public.notifications WHERE user_id='${viewer}' AND metadata->>'memoryId'='${mid}' AND dismissed_at IS NULL`);
+        const tag = () => scalar(`SELECT status FROM public.memory_tags WHERE memory_id='${mid}' AND tagged_user_id='${viewer}'`);
+        assert.equal(activeNotices(), "1");
+        exec(`UPDATE public.profiles SET tag_permission='nobody' WHERE id='${viewer}';`);
+        const originalRevision = revision();
+        assert.equal(activeNotices(), "0");
+        assert.equal(tag(), "pending");
+        const self = { authorization: `Bearer ${VIEWER_TOKEN}` };
+        assert.equal((await call("PATCH", `/api/memories/${mid}/tags/${viewer}`, { action: "approve" }, self)).status, 403);
+        const direct = psql(`SET ROLE service_role; UPDATE public.memory_tags SET status='approved' WHERE memory_id='${mid}' AND tagged_user_id='${viewer}';`);
+        assert.notEqual(direct.status, 0);
+        assert.match(direct.stderr, /Memory tag approval disabled/);
+        const directKernel = psql(`SET ROLE service_role; SELECT public.memory_kernel_execute(jsonb_build_object(
+          'type','ADD_PERSON','memory_id','${mid}','actor_user_id','${viewer}','command_id',gen_random_uuid(),
+          'idempotency_key',gen_random_uuid(),'payload',jsonb_build_object('tagged_user_id','${viewer}','status','approved')));`);
+        assert.equal(directKernel.status, 0, directKernel.stderr);
+        assert.equal(JSON.parse(directKernel.stdout.split("\n").filter(line => line.startsWith("{"))[0]!).reason, "MEMORY_TAG_APPROVAL_DISABLED");
+        assert.equal(tag(), "pending");
+        assert.equal((await call("PATCH", `/api/memories/${mid}/tags/${viewer}`, { action: "remove" }, self)).status, 200);
+        assert.equal(tag(), "removed");
+        assert.notEqual(revision(), originalRevision);
+        const removed = revision();
+        exec(`DELETE FROM public.memory_tags WHERE memory_id='${mid}';`);
+        assert.equal(revision(), removed, "deleting an already removed row is unrelated");
+      }
+    } finally {
+      exec(`UPDATE public.profiles SET tag_permission='anyone' WHERE id='${viewer}';`);
+      flags = { ...PROD_FLAGS };
+      install();
+    }
+  });
+
+  test("4046 upgrade withdraws already-stored Nobody notifications, redacts old digests and keeps the private tag", () => {
+    const ids = Array.from({ length: 6 }, () => randomUUID());
+    const [memory, oldNotice, unrelated, digest, lateNotice, activeMemory] = ids;
+    const upgrade = readFileSync(resolve(HERE, "../../migrations/4046_memory_participant_tag_consent.sql"), "utf8")
+      .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
+    // Seed pre-upgrade facts without running the current lifecycle triggers. All
+    // DDL, fixtures, and backfilled records roll back together in this test.
+    const result = psql(`BEGIN;
+      SET LOCAL session_replication_role=replica;
+      UPDATE public.profiles SET tag_permission='nobody' WHERE id='${viewer}';
+      INSERT INTO public.memories(id,owner_id,visibility) VALUES ('${memory}','${owner}','only_me');
+      INSERT INTO public.memory_tags(memory_id,tagged_user_id,status) VALUES ('${memory}','${viewer}','pending');
+      INSERT INTO public.notifications(id,user_id,event_type,category,title,body,metadata) VALUES
+        ('${oldNotice}','${viewer}','trip.memory_tagged','trips','You were tagged in a Memory','Tap to approve or remove the tag.',jsonb_build_object('memoryId','${memory}')),
+        ('${unrelated}','${viewer}','trip.completed','trips','Trip complete','Trip complete','{}'),
+        ('${digest}','${viewer}','digest.trips','trips','Trip digest','2 updates — You were tagged in a Memory, Trip complete','{}');
+      SET LOCAL session_replication_role=origin;
+      ${upgrade}
+      INSERT INTO public.notifications(id,user_id,event_type,category,title,body,metadata)
+        VALUES ('${lateNotice}','${viewer}','trip.memory_tagged','trips','Tag','Tag',jsonb_build_object('memoryId','${memory}'));
+      SELECT json_build_object(
+        'dismissed', (SELECT dismissed_at IS NOT NULL FROM public.notifications WHERE id='${oldNotice}'),
+        'other', (SELECT dismissed_at IS NULL FROM public.notifications WHERE id='${unrelated}'),
+        'digest', (SELECT body FROM public.notifications WHERE id='${digest}'),
+        'late', EXISTS(SELECT FROM public.notifications WHERE id='${lateNotice}'),
+        'private', (SELECT status FROM public.memory_tags WHERE memory_id='${memory}' AND tagged_user_id='${viewer}'),
+        'client_can_invite', has_function_privilege('authenticated','public.memory_invite_participants(uuid,uuid,uuid[])','EXECUTE'),
+        'client_can_insert', has_table_privilege('authenticated','public.memory_tags','INSERT'));
+      UPDATE public.profiles SET tag_permission='anyone' WHERE id='${viewer}';
+      INSERT INTO public.memories(id,owner_id,visibility) VALUES ('${activeMemory}','${owner}','only_me');
+      INSERT INTO public.memory_tags(memory_id,tagged_user_id,status) VALUES ('${activeMemory}','${viewer}','approved');
+      CREATE TEMP TABLE before_tag_deletion AS SELECT revision FROM public.tag_display_revision WHERE singleton;
+      DELETE FROM public.memory_tags WHERE memory_id='${activeMemory}';
+      SELECT json_build_object('activeDeleteRevokes', d.revision <> b.revision) FROM public.tag_display_revision d CROSS JOIN before_tag_deletion b;
+      ROLLBACK;`);
+    assert.equal(result.status, 0, result.stderr);
+    const receipts = result.stdout.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
+    assert.deepEqual(receipts, [{
+      dismissed: true, other: true, digest: "2 updates — Trip update, Trip complete", late: false,
+      private: "pending", client_can_invite: false, client_can_insert: false,
+    }, { activeDeleteRevokes: true }]);
   });
 
   test("P4 PATCH /memories/:id memoryType: UPDATE_MEMORY writes the type in its own transaction; its event keeps 2711's refs shape", async () => {
@@ -436,7 +578,7 @@ describe("§17: a Memory's participants, type, occurrence text and source post a
       assert.equal(scalar(`SELECT memory_type FROM public.memories WHERE id = '${id}'`), "PERSON");
       assert.equal(scalar(`SELECT payload_json->'refs' ? 'tagged_user_ids' FROM public.${EVENTS} WHERE memory_id = '${id}'`), "f", "2711's event names no participants");
       const w = writes();
-      assert.equal(w.filter((s) => /^WITH w AS \(INSERT INTO public\.memory_tags /.test(s)).length, 1, "the route's own tag insert ran (2711 tagged nobody)");
+      assert.equal(w.filter((s) => s.includes("public.memory_invite_participants(")).length, 1, "the consent-checked compatibility writer ran (2711 tagged nobody)");
       assert.equal(w.filter((s) => /^WITH w AS \(UPDATE public\.memories SET memory_type = /.test(s)).length, 1, "the reconcile wrote the type (2711's INSERT took the DEFAULT)");
     } finally {
       restoreKernel();

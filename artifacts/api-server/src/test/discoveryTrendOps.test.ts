@@ -438,3 +438,43 @@ describe("K — §133: the trend context keys the places Discovery serves (3920,
 import { loadTrendContext } from "../lib/discoveryLocalMomentum.js";
 import { buildPlaceTrendContext } from "../lib/discoveryTrendNormalised.js";
 import { canonicalContextPlaceRow, CANONICAL_CONTEXT_PLACES_SELECT } from "../lib/discoveryTrendCanonicalContext.js";
+
+describe("DV-80 monitor input integrity", () => {
+  it("distinguishes an explicit database zero from missing or inexact numeric text", () => {
+    for (const invalid of ["", "   ", "1e2", "9007199254740993", Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal(readNewCreatorSuccess(ok({ new_creators: invalid, served_new_creators: 0, successful_new_creators: 0 })).state, "unreadable");
+    }
+    assert.equal(readNewCreatorSuccess(ok({ new_creators: "0", served_new_creators: "0", successful_new_creators: "0" })).state, "insufficient_sample");
+  });
+
+  it("rejects stale and fresh item counts that the reported exposures cannot support", () => {
+    for (const [exposures, stale_exposures, served_items, stale_items] of [[4, 1, 3, 2], [4, 3, 3, 0], [4, 2, 2, 2], [2, 0, 0, 0]]) {
+      assert.equal(readStaleContent(ok({ exposures, stale_exposures, served_items, stale_items })).state, "unreadable");
+    }
+    assert.equal(readStaleContent(ok({ exposures: 4, stale_exposures: 2, served_items: 3, stale_items: 1 })).state, "measured");
+  });
+});
+
+describe("daily history and Trail record retention", () => {
+  it("keeps each job off until its independent control is readable and enabled", async () => {
+    const { runDiscoveryHistoryRetentionTick } = await import("../lib/discoveryHistoryRetention.js");
+    for (const [daily, trail] of [[false,false],[true,false],[false,true],[true,true]] as const) {
+      const db = schedDb({
+        discovery_daily_trend_history_enabled: {enabled: daily},
+        discovery_trail_record_retention_enabled: {enabled: trail},
+      });
+      await runDiscoveryHistoryRetentionTick(db as any);
+      assert.deepEqual(db.calls.filter(name => name.startsWith("rpc:")).map(name => name.split(":")[1]), [
+        "prune_discovery_trail_open_history", "purge_expired_booking_referral_activity",
+        ...(daily ? ["refresh_discovery_daily_trend_history"] : []),
+        ...(trail ? ["prune_discovery_trail_records"] : []),
+      ]);
+    }
+    const shadow = schedDb({ discovery_shadow_retention_enabled: { enabled: true } });
+    await runDiscoveryHistoryRetentionTick(shadow as any);
+    assert.equal(shadow.calls.filter(name => name.startsWith("rpc:purge_expired_discovery_shadow_serves")).length, 1);
+    const unreadable = schedDb({ discovery_daily_trend_history_enabled: "error", discovery_trail_record_retention_enabled: "error", discovery_shadow_retention_enabled: "error" });
+    await runDiscoveryHistoryRetentionTick(unreadable as any);
+    assert.deepEqual(unreadable.calls.filter(name => name.startsWith("rpc:")), ["rpc:prune_discovery_trail_open_history:undefined", "rpc:purge_expired_booking_referral_activity:undefined"]);
+  });
+});

@@ -467,3 +467,16 @@ export function beneficiaryState(row: { beneficiary_user_id?: unknown }): Benefi
   if (typeof v === "string" && BENEFICIARY_UUID.test(v)) return "named";
   return "unreadable";
 }
+
+/** Count intact 4048 awards in the signed creator's already statused ledger.
+ * Each source award projects a credit and a QIU row. Pair those here without
+ * disclosing the ledger ID or reconstructing the claim, visitor or place. */
+export function confirmedFactualContributions(entries: readonly StatusedCanonicalRow[]): number {
+  const awards = entries.filter((row) =>
+    row.sourceLedger === "intel_reward_ledger" && row.entryReason === "local_expert"
+    && row.ruleVersion === "local-expert/v1" && row.status === "provisional" && row.cashRecorded === 0);
+  const zeroQiu = new Set(awards.filter((row) => row.unitKind === "qiu" && row.unitCode === "QIU" && row.amount === 0)
+    .map((row) => row.sourceEntryId));
+  return awards.filter((row) => row.unitKind === "credit" && row.unitCode === "CREDIT"
+    && row.amount === 1 && zeroQiu.has(row.sourceEntryId)).length;
+}

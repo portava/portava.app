@@ -241,7 +241,7 @@ describe("U — the module", () => {
     const plan = planPostMediaUploads([MOV_REF], AUTHOR);
     assert.ok(plan.ok);
     if (!plan.ok) return;
-    assert.deepEqual(await insertUploadRows(fake(w), NEW_POST, AUTHOR, plan.uploads, { presence: presence(new Set([POSTER_KEY])), durationSeconds: 12.5 }), { ok: true, count: 1 });
+    assert.deepEqual(await insertUploadRows(fake(w), NEW_POST, AUTHOR, plan.uploads, { presence: presence(new Set([POSTER_KEY])), measurements: new Map([[MOV_KEY, {width:1280,height:720,durationSeconds:12.5}]]) }), { ok: true, count: 1 });
     const row = w.post_media[0]!;
     assert.equal(row.post_id, NEW_POST); assert.equal(row.user_id, AUTHOR); assert.equal(row.storage_path, MOV_KEY);
     assert.equal(row.public_url, MOV_REF); assert.equal(row.media_type, "video"); assert.equal(row.mime_type, "video/quicktime");
@@ -408,4 +408,22 @@ describe("R — the routes", () => {
       assert.equal(ok.status, 200);
     } finally { await s.close(); }
   });
+});
+
+it("post attachment rows derive dimensions and duration from stored original bytes", async () => {
+  const { PORTRAIT_MP4 } = await import("./videoProbeFixtures.js");
+  const f = world();
+  const client = fake(f);
+  client.storage = { from: () => ({ download: async () => ({
+    data: { arrayBuffer: async () => new Uint8Array(PORTRAIT_MP4).buffer }, error: null,
+  }) }) };
+  const plan = planPostMediaUploads([MOV_REF], AUTHOR);
+  assert.ok(plan.ok);
+  const result = await insertUploadRows(client, NEW_POST, AUTHOR, plan.uploads, { presence: presence(new Set()) });
+  assert.ok(result.ok);
+  const row = f.post_media.find(item => item.post_id === NEW_POST);
+  assert.ok(row);
+  assert.equal(row.width, 48);
+  assert.equal(row.height, 64);
+  assert.equal(row.duration_seconds, 1.8);
 });

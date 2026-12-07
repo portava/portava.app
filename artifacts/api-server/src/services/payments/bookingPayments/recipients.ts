@@ -22,9 +22,11 @@
  * enabled-market list (providerRegistry.enforcePaymentPolicy).
  */
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import { recipientRecord } from "./recipientProof.js";
 import type { RecipientRecord } from "./model.js";
 
 export interface StartOnboardingRequest {
+  readonly stripeContactEmail?: string;
   readonly userId: string;
   readonly country: string;
   readonly settlementCurrency: string;
@@ -60,6 +62,7 @@ export async function startRecipientOnboarding(deps: PaymentSliceDeps, req: Star
       // profile id: an id at the provider outlives an erasure here (OD-PAY-8).
       idempotencyKey: `rab-recipient:${partyId}:${deps.provider.id}`,
       profileId: partyId,
+      ...(deps.provider.id === "stripe" && req.stripeContactEmail ? { stripeContactEmail: req.stripeContactEmail } : {}),
       country: req.country,
       entityType: "individual",
       settlementCurrency: req.settlementCurrency,
@@ -74,25 +77,15 @@ export async function startRecipientOnboarding(deps: PaymentSliceDeps, req: Star
     }
     if (created.status === "failed" || created.status === "declined") return refusal(422, "onboarding_refused", "The payment provider could not create your payout account.", { reason: created.reason });
     const snap = created.value;
-    const rec: RecipientRecord = {
-      partyId,
-      provider: deps.provider.id,
-      recipientRef: snap.recipientRef,
-      country: snap.country,
-      settlementCurrency: snap.settlementCurrency,
-      onboarding: snap.onboarding,
-      chargesEnabled: snap.chargesEnabled,
-      payoutsEnabled: snap.payoutsEnabled,
-      requirementsDue: [...snap.requirementsDue],
-      providerUpdatedAt: snap.updatedAt,
-    };
+    if (snap.livemode) return refusal(503, "payments_unavailable", "The payment provider gave an unexpected account state.");
+    const rec: RecipientRecord = recipientRecord(partyId, deps.provider.id, snap);
     const w = await deps.store.upsertRecipient(rec);
     if (!w.ok) return refusal(503, "degraded_unavailable", "Your payout account was created but could not be saved. Please try again — it will be found, not duplicated.");
     recipientRef = snap.recipientRef;
   }
 
   const link = await deps.provider.createRecipientOnboardingLink({
-    idempotencyKey: `rab-onboarding-link:${recipientRef}:${deps.now().toISOString().slice(0, 13)}`,
+    idempotencyKey: `rab-onboarding-link:${recipientRef}:${deps.newId()}`,
     recipientRef,
     returnUrl: req.returnUrl,
     refreshUrl: req.refreshUrl,
@@ -109,25 +102,18 @@ export async function refreshRecipient(deps: PaymentSliceDeps, userId: string): 
   const existing = await deps.store.getRecipient(party.value);
   if (!existing.ok) return refusal(503, "degraded_unavailable", "Your payout account could not be read.");
   if (!existing.value) return outcome(200, { status: "not_started", chargesEnabled: false, payoutsEnabled: false, requirementsDue: [] });
+  if (deps.provider.id !== existing.value.provider) return refusal(503, "payments_unavailable", "The payout account belongs to another provider.");
   const v = await deps.provider.validateRecipient(existing.value.recipientRef);
   if (v.status === "failed" || v.status === "unavailable") return refusal(503, "payments_unavailable", "The payment provider could not be reached.", { reason: v.reason });
   const snap = v.value;
   if (!snap) return refusal(503, "payments_unavailable", "The payment provider gave no account state.");
-  const w = await deps.store.upsertRecipient({
-    ...existing.value,
-    country: snap.country,
-    settlementCurrency: snap.settlementCurrency,
-    onboarding: snap.onboarding,
-    chargesEnabled: snap.chargesEnabled,
-    payoutsEnabled: snap.payoutsEnabled,
-    requirementsDue: [...snap.requirementsDue],
-    providerUpdatedAt: snap.updatedAt,
-  });
-  if (!w.ok) return refusal(503, "degraded_unavailable", "Your payout account state could not be saved.");
+  if (snap.recipientRef !== existing.value.recipientRef || snap.livemode) return refusal(503, "payments_unavailable", "The payment provider gave an unexpected account state.");
+  const w = await deps.store.updateExistingRecipient(recipientRecord(party.value, deps.provider.id, snap));
+  if (!w.ok || !w.value) return refusal(503, "degraded_unavailable", "Your payout account state could not be saved.");
   return outcome(200, {
-    status: snap.onboarding,
-    chargesEnabled: snap.chargesEnabled,
-    payoutsEnabled: snap.payoutsEnabled,
-    requirementsDue: snap.requirementsDue,
+    status: w.value.onboarding,
+    chargesEnabled: w.value.chargesEnabled,
+    payoutsEnabled: w.value.payoutsEnabled,
+    requirementsDue: w.value.requirementsDue,
   });
 }

@@ -92,6 +92,7 @@ function tables(): Record<string, Row[]> {
       memory(MEM_FRIEND, { owner_id: FRIEND, title: "Friend's dinner", caption: "with everyone" }),
     ],
     memory_items: [0, 1, 2, 3].map((position) => ({ memory_id: MEM, media_url: `u/${position}.jpg`, media_type: "image/jpeg", position, caption: ITEM_CAPTION, visibility: position === 3 ? "only_me" : "everyone" })),
+    profiles: [FRIEND, STRANGER, PENDING].map(id => ({ id, tag_permission: "anyone" })),
     memory_tags: [
       { memory_id: MEM, tagged_user_id: FRIEND, status: "approved" },
       { memory_id: MEM, tagged_user_id: STRANGER, status: "approved" },
@@ -928,4 +929,34 @@ describe("migration 3802: one purpose, one table, service_role only, the flag OF
     assert.match(rollback, /ROLLBACK REFUSED \(3802\): memory_narrative_ai_enabled is TRUE/);
     assert.match(rollback, /ROLLBACK REFUSED \(3802\): memory_narrative_ai_consent holds recorded choices/);
   });
+});
+
+it("the next narrative removes a withdrawn participant from the sentence and its supporting count", async () => {
+  const app = await startApp();
+  try {
+    const path = `/api/memories/${MEM}/narrative`;
+    const before = await call(app, "GET", path, OWNER);
+    assert.equal(before.status, 200);
+    assert.match(before.body.narrative.summary,/2 people/);
+    app.store.profiles!.find(p => p.id === STRANGER)!.tag_permission = "nobody";
+    const changed = await call(app, "GET", path, OWNER);
+    assert.equal(changed.status, 200);
+    assert.match(changed.body.narrative.summary,/1 person/);
+    assert.doesNotMatch(changed.body.narrative.summary,/2 people/);
+  } finally { await app.close(); }
+});
+
+it("a withdrawal during the AI response removes the previous count from both returned summaries", async () => {
+  const app = await startApp({ mutate: open, reply: async () => {
+    app.store.profiles.find(profile => profile.id === STRANGER)!.tag_permission = "nobody";
+    return "A sunset walk in Da Nang, Vietnam with 2 people.";
+  } });
+  try {
+    const response = await call(app, "POST", `/api/memories/${MEM}/narrative/ai`, OWNER);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.accepted, false);
+    assert.equal(response.body.fallback_reason, "unsupported_fact");
+    assert.match(response.body.narrative.summary, /1 person/);
+    assert.doesNotMatch(JSON.stringify(response.body), /2 people/);
+  } finally { await app.close(); }
 });

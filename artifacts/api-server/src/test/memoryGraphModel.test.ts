@@ -88,7 +88,7 @@ function seed(): Store {
     memory_graph_shadow_daily: [],
     memory_id_redirects: [],
     memory_items: [], memory_likes: [], memory_saves: [], memory_evidence: [],
-    profiles: [], blocks: [], user_follows: [], circle_memberships: [], trips: [], trip_members: [],
+    profiles: [{ id: PERSON, tag_permission: "anyone" }], blocks: [], user_follows: [], circle_memberships: [], trips: [], trip_members: [],
     hidden_gems: [], places: [], memory_corrections: [], memory_derivative_registry: [],
     compass_feed_cache: [], compass_cache_invalidations: [], memory_deletion_dead_letters: [],
   };

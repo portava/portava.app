@@ -297,6 +297,8 @@ export function compareShadowPages(
 
 export interface ShadowServeParams {
   userId: string;
+  /** Time of the recommendation this comparison describes. */
+  servedAt: string;
   sessionId?: string | null;
 
   destination: string;
@@ -371,6 +373,7 @@ export async function logDiscoveryShadowServe(sc: any, p: ShadowServeParams): Pr
     const { error } = await sc.from("discovery_shadow_serves").insert({
       user_id:     p.userId,
       session_id:  p.sessionId ?? null,
+      observed_at: p.servedAt,
 
       destination: p.destination,
       category:    p.category,
@@ -403,12 +406,12 @@ export async function logDiscoveryShadowServe(sc: any, p: ShadowServeParams): Pr
 
     if (error) {
       logger.warn(
-        { err: error, servePoint: p.servePoint, destination: p.destination },
+        { servePoint: p.servePoint },
         "discoveryShadow: shadow observation rejected — the comparison for this serve is lost",
       );
     }
-  } catch (err) {
-    logger.warn({ err }, "discoveryShadow: shadow observation threw — the comparison for this serve is lost");
+  } catch {
+    logger.warn("discoveryShadow: shadow observation threw — the comparison for this serve is lost");
   }
 }
 
@@ -551,7 +554,7 @@ export async function resolvePageAuthors(
       .select("id, submitted_by")
       .in("id", [...byUuid.keys()]);
     if (error) {
-      logger.warn({ err: error }, "discoveryShadow: author join rejected — creator concentration is UNKNOWN for this serve, not zero");
+      logger.warn("discoveryShadow: author join rejected — creator concentration is UNKNOWN for this serve, not zero");
       return { reason: "unreadable", authors };
     }
     for (const row of (data as any[]) ?? []) {
@@ -565,8 +568,8 @@ export async function resolvePageAuthors(
       for (const served of byUuid.get(uuid) ?? []) authors.set(served, author);
     }
     return { reason: "measured", authors };
-  } catch (err) {
-    logger.warn({ err }, "discoveryShadow: author join threw — creator concentration is UNKNOWN for this serve, not zero");
+  } catch {
+    logger.warn("discoveryShadow: author join threw — creator concentration is UNKNOWN for this serve, not zero");
     return { reason: "unreadable", authors };
   }
 }
@@ -870,7 +873,7 @@ export async function resolvePageTripAdds(
       .limit(TRIP_ADD_MAX_ROWS)
       .in("item_id", unique);
     if (error) {
-      logger.warn({ err: error }, "discoveryShadow: trip-add read rejected — estimated travel intent is UNKNOWN for this serve, not zero");
+      logger.warn("discoveryShadow: trip-add read rejected — estimated travel intent is UNKNOWN for this serve, not zero");
       return { reason: "unreadable", tripAdds };
     }
     for (const r of (data as any[]) ?? []) {
@@ -879,8 +882,8 @@ export async function resolvePageTripAdds(
       tripAdds.set(id, (tripAdds.get(id) ?? 0) + 1);
     }
     return { reason: "measured", tripAdds };
-  } catch (err) {
-    logger.warn({ err }, "discoveryShadow: trip-add read threw — estimated travel intent is UNKNOWN for this serve, not zero");
+  } catch {
+    logger.warn("discoveryShadow: trip-add read threw — estimated travel intent is UNKNOWN for this serve, not zero");
     return { reason: "unreadable", tripAdds };
   }
 }

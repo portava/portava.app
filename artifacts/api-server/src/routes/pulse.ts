@@ -346,7 +346,7 @@ router.get("/pulse", async (req, res) => {
       id:          row.id,
       authorId:    row.author_id,
       tripId:      row.trip_id ?? null,
-      content:     row.content,
+      content:     spans.redactedContent ?? row.content,
       postReferenceId: row.post_reference_id ?? null,
       mediaUrls:   mediaByPost.get(row.id) ?? row.media_urls ?? [],
       visibility:  row.visibility,

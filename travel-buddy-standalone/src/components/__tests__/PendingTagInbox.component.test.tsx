@@ -86,3 +86,75 @@ describe('B — the inbox', () => {
     expect(screen.queryByText('Approve')).toBeNull();
   });
 });
+
+describe('recipient review of existing hidden tags', () => {
+  it('requests pages privately, retains a failed removal and removes only the chosen row after success', async () => {
+    const tagging = jest.requireMock('../../services/tagging.ts');
+    const load = jest.spyOn(tagging, 'fetchHiddenTags');
+    const remove = jest.spyOn(tagging, 'removeSelfTag');
+    load.mockResolvedValueOnce({ ok: true, data: { tags: [{ id: 'one', taggerHandle: 'ana', sourceType: 'post', taggedAt: null }], nextCursor: 'one' } });
+    load.mockResolvedValueOnce({ ok: true, data: { tags: [{ id: 'two', taggerHandle: null, sourceType: 'comment', taggedAt: null }], nextCursor: null } });
+    remove.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+    const { HiddenTagReview } = require('../HiddenTagReview.tsx');
+    try {
+      await render(<HiddenTagReview />);
+      expect(load).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Review hidden tags privately'));
+      await waitFor(() => expect(screen.getByText('@ana · post')).toBeTruthy());
+      await fireEvent.press(screen.getByText('Load more hidden tags'));
+      await waitFor(() => expect(screen.getByText('comment')).toBeTruthy());
+      expect(load).toHaveBeenLastCalledWith('one');
+      await fireEvent.press(screen.getByLabelText('Remove tag on @ana · post'));
+      await waitFor(() => expect(screen.getByText('Could not remove the tag. Try again.')).toBeTruthy());
+      await fireEvent.press(screen.getByLabelText('Remove tag on @ana · post'));
+      await waitFor(() => expect(screen.queryByText('@ana · post')).toBeNull());
+      expect(remove).toHaveBeenLastCalledWith('one');
+      expect(screen.getByText('comment')).toBeTruthy();
+    } finally { load.mockRestore(); remove.mockRestore(); }
+  });
+});
+
+describe('private Memory tag review', () => {
+  it('loads only when requested, pages, and removes only after the signed self-removal returns removed', async () => {
+    const tagging = jest.requireMock('../../services/tagging.ts');
+    const read = jest.spyOn(tagging, 'fetchHiddenMemoryTags');
+    const network = require('../../services/memorySocial.ts');
+    const respond = jest.spyOn(network, 'respondToMemoryTag');
+    const first = '11111111-1111-4111-8111-11111111aaaa';
+    const second = '22222222-2222-4222-8222-22222222bbbb';
+    read.mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true, data: { tags: [{ id: first, status: 'pending', taggedAt: null }], nextCursor: first } })
+      .mockResolvedValueOnce({ ok: true, data: { tags: [{ id: second, status: 'approved', taggedAt: null }], nextCursor: null } });
+    respond.mockResolvedValueOnce({ ok: false, kind: 'db_error' })
+      .mockResolvedValueOnce({ ok: true, status: 'approved' }).mockResolvedValueOnce({ ok: true, status: 'removed' });
+    const { HiddenTagReview } = require('../HiddenTagReview.tsx');
+    try {
+      const app = await render(<HiddenTagReview viewerId="current-person" />);
+      expect(read).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByText('Review hidden Memory tags privately'));
+      expect(screen.getByText('Could not load hidden Memory tags. Try again.')).toBeTruthy();
+      await fireEvent.press(screen.getByText('Review hidden Memory tags privately'));
+      await fireEvent.press(screen.getByText('Load more hidden Memory tags'));
+      expect(read).toHaveBeenLastCalledWith(first);
+      const firstLabel = 'Pending · Memory tag 1111aaaa';
+      const secondLabel = 'Approved · Memory tag 2222bbbb';
+      for (let i = 0; i < 2; i++) {
+        await fireEvent.press(screen.getByLabelText(`Remove tag on ${firstLabel}`));
+        expect(screen.getByText('Could not remove the tag. Try again.')).toBeTruthy();
+        expect(screen.getByText(firstLabel)).toBeTruthy();
+      }
+      await fireEvent.press(screen.getByLabelText(`Remove tag on ${firstLabel}`));
+      expect(respond).toHaveBeenLastCalledWith(first, 'current-person', 'remove', { expectedViewerId: 'current-person' });
+      expect(screen.queryByText(firstLabel)).toBeNull();
+      expect(screen.getByText(secondLabel)).toBeTruthy();
+      await app.rerender(<HiddenTagReview viewerId="another-person" />);
+      expect(screen.queryByText(secondLabel)).toBeNull();
+      expect(screen.getByText('Review hidden Memory tags privately')).toBeTruthy();
+      await app.rerender(<HiddenTagReview />);
+      expect(screen.queryByText('Review hidden Memory tags privately')).toBeNull();
+    } finally {
+      read.mockRestore();
+      respond.mockRestore();
+    }
+  });
+});

@@ -3,7 +3,7 @@ import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger";
-import { enrichSpans } from "../lib/enrichSpans";
+import { enrichSpans, withholdUnverifiedMentions } from "../lib/enrichSpans";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 
 const postsLogger = rootLogger.child({ route: "posts" });
@@ -43,7 +43,7 @@ import { placelessAward, FIRST_POSTCARD_STAMP_LOCATION_TEXT } from "../services/
 import { evaluateAndAwardCriteria } from "../lib/stamps/criteria/index.js";
 import { getServiceClient } from "../lib/supabase"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js"; import { recountPostCounter, loadPostEngagement, UNKNOWN_POST_ENGAGEMENT, type PostEngagement } from "../lib/postCounters.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, asResult } from "../lib/feedReads.js"; // census-media §47: counts exact, never stamped or served over a failed read
-import { stampOverlayCol, feedVariantCol } from "../lib/postMediaOverlay";
+import { stampOverlayCol, feedVariantCol, postMediaDescriptionColumns } from "../lib/postMediaOverlay";
 import { checkRateLimit } from "../lib/rateLimit";
 import { writePulseGeoTag } from "../services/location/PulseGeoTagService";
 import { processTagging } from "../services/tagging/TaggingService.js";
@@ -345,6 +345,7 @@ export function filterPostMedia(items: any[]): Array<Record<string, unknown>> {
     .map((m: any) => ({
       id:                m.id,
       media_type:        m.media_type,
+      ...(Object.hasOwn(m, "alt_text") ? { caption: m.caption ?? null, altText: m.alt_text ?? null } : {}),
       url:               m.public_url,
       feed_url:          m.feed_url ?? null,
       thumbnail_url:     m.thumbnail_url ?? null,
@@ -388,7 +389,7 @@ async function withPostMedia(sc: any, rows: any[]): Promise<any[]> {
     try {
       const { data, error } = await sc
         .from("post_media")
-        .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(sc)) + (await feedVariantCol(sc)))
+        .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(sc)) + (await feedVariantCol(sc)) + (await postMediaDescriptionColumns(sc)))
         .in("post_id", ids); if (error) unread = true;
       for (const m of (data ?? []) as any[]) {
         (byPost[m.post_id] ??= []).push(m);
@@ -595,7 +596,7 @@ router.post("/posts", async (req, res) => {
     locationCountry, locationLat, locationLng, userGpsLat, userGpsLng,
     locationSource: locationSrc,
     locationVisibility,
-    filterId, filterIntensity, mediaThumbnailUrl, mediaDurationSeconds,
+    filterId, filterIntensity, mediaThumbnailUrl,
     locationPrivacyMode: reqPrivacyMode, publishAfterTime, geofenceRadiusMeters,
     venueName, venueId, category, perspectiveVantage,
   } = parsed.data;
@@ -642,6 +643,8 @@ router.post("/posts", async (req, res) => {
     locationSource: locationSource ?? 'none',
   });
 
+  const measurements = await measurePostUploads(client, uploadPlan.uploads);
+  const singleUpload = uploadPlan.uploads.length === 1 ? uploadPlan.uploads[0] : null;
   const { data, error } = await client
     .from("posts")
     .insert({
@@ -677,7 +680,7 @@ router.post("/posts", async (req, res) => {
       filter_id: filterId ?? 'original',
       filter_intensity: filterIntensity ?? 100,
       media_thumbnail_url: mediaThumbnailUrl ?? null,
-      media_duration_seconds: mediaDurationSeconds ?? null,
+      media_duration_seconds: singleUpload ? measurements.get(singleUpload.path)?.durationSeconds ?? null : null,
       // ── delayed geotag fields ──────────────────────────────────────────────
       location_privacy_mode: privacyMode,
       geotag_verified: verdict.locationVerified,
@@ -702,7 +705,7 @@ router.post("/posts", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  { const rowsWrite = await insertUploadRows(flagSc, String((data as any).id), user.id, uploadPlan.uploads, { durationSeconds: mediaDurationSeconds ?? null }); if (!rowsWrite.ok) { req.log.error({ err: rowsWrite.error, postId: (data as any).id }, "post create: post_media write failed; removing the post"); const { error: undoErr } = await flagSc!.from("posts").delete().eq("id", (data as any).id); if (undoErr) req.log.error({ err: undoErr, postId: (data as any).id, flag: "post_without_uploaded_media" }, "post create: compensation failed; a post exists without its uploaded media"); sendError(res, "db_error", "We couldn't attach your photos and videos. Please try again."); return; } } { const msc = getServiceClient(); if (msc) void recordPostMediaAttachments(msc, { postId: String((data as any).id), authorId: user.id, mediaUrls: mediaUrls ?? [] }); } // §6.1 post→asset link, gated inside (census-media §20)
+  { const rowsWrite = await insertUploadRows(flagSc, String((data as any).id), user.id, uploadPlan.uploads, { measurements }); if (!rowsWrite.ok) { req.log.error({ err: rowsWrite.error, postId: (data as any).id }, "post create: post_media write failed; removing the post"); const { error: undoErr } = await flagSc!.from("posts").delete().eq("id", (data as any).id); if (undoErr) req.log.error({ err: undoErr, postId: (data as any).id, flag: "post_without_uploaded_media" }, "post create: compensation failed; a post exists without its uploaded media"); sendError(res, "db_error", "We couldn't attach your photos and videos. Please try again."); return; } } { const msc = getServiceClient(); if (msc) void recordPostMediaAttachments(msc, { postId: String((data as any).id), authorId: user.id, mediaUrls: mediaUrls ?? [] }); } // §6.1 post→asset link, gated inside (census-media §20)
   // Compass activity ingestion — fire-and-forget
   recordActivityEvent(
     getServiceClient(),
@@ -1340,7 +1343,7 @@ router.get("/posts", async (req, res) => {
       try {
         const { data: mediaRows, error: mediaErr } = await sc
           .from("post_media")
-          .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(sc)) + (await feedVariantCol(sc)))
+          .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(sc)) + (await feedVariantCol(sc)) + (await postMediaDescriptionColumns(sc)))
           .in("post_id", postIds)
           .eq("processing_status", "ready")
           .neq("moderation_status", "rejected");
@@ -1369,7 +1372,7 @@ router.get("/posts", async (req, res) => {
       const eng = engMap.get(p.id) ?? UNKNOWN_POST_ENGAGEMENT; // census-media §47: null is "could not be read", never 0/false
       const spans = (followingSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [] };
       return {
-        ...safe,
+        ...safe, ...(spans.redactedContent !== undefined ? { content: spans.redactedContent } : {}),
         author: pr
           ? {
               id:         pr.id,
@@ -1523,7 +1526,7 @@ router.get("/posts", async (req, res) => {
     try {
       const { data: mediaRows, error: mediaErr } = await svc
         .from("post_media")
-        .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(svc)) + (await feedVariantCol(svc)))
+        .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(svc)) + (await feedVariantCol(svc)) + (await postMediaDescriptionColumns(svc)))
         .in("post_id", globalPostIds)
         .eq("processing_status", "ready")
         .neq("moderation_status", "rejected");
@@ -1550,7 +1553,7 @@ router.get("/posts", async (req, res) => {
     const eng = globalEngMap.get(p.id) ?? UNKNOWN_POST_ENGAGEMENT; // census-media §47: null is "could not be read", never 0/false
     const spans = (globalSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [] };
     return {
-      ...safe,
+      ...safe, ...(spans.redactedContent !== undefined ? { content: spans.redactedContent } : {}),
       author: pr ? { id: pr.id, handle: pr.handle, name: pr.name, avatarUrl: pr.avatar_url ?? null, isOfficial: (pr.is_official as boolean) ?? false } : null,
       likeCount: eng.likeCount,
       commentCount: eng.commentCount,
@@ -1716,7 +1719,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
     try {
       const { data: mediaRows, error: mediaErr } = await tripSvc
         .from("post_media")
-        .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(tripSvc)) + (await feedVariantCol(tripSvc)))
+        .select(POST_MEDIA_FEED_COLUMNS + (await stampOverlayCol(tripSvc)) + (await feedVariantCol(tripSvc)) + (await postMediaDescriptionColumns(tripSvc)))
         .in("post_id", tripPostIds)
         .eq("processing_status", "ready")
         .neq("moderation_status", "rejected");
@@ -1738,7 +1741,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
   const tripFallback = tripSvc ? await mediaUrlsFallback(tripSvc, tripPosts, tripMediaByPost, tripMediaUnread) : new Map(); const mergedTrip = tripPosts.map((p) => { // 2026-10-24: as the following feed
     const pr = tripProfileMap[p.author_id];
     const eng = tripEngMap.get(p.id) ?? UNKNOWN_POST_ENGAGEMENT; // census-media §47: null is "could not be read", never 0/false
-    const spans = (tripSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [] };
+    const spans = (tripSpansMap as any)[p.id] ?? { tags: [], hashtagUsages: [], redactedContent: withholdUnverifiedMentions(p.content) };
     // public: any authenticated user; trip_only: accepted members only; private: no public engagement
     const canEngage = p.visibility === "public" || (p.visibility === "trip_only" && accepted);
     return {
@@ -1751,6 +1754,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
       savedByMe: eng.savedByMe,
       stampCount: eng.stampCount,
       isStampedByViewer: eng.isStampedByViewer,
+      ...(spans.redactedContent !== undefined ? { content: spans.redactedContent } : {}),
       canLike: canEngage,
       canComment: canEngage,
       canShare: canEngage,
@@ -1963,7 +1967,7 @@ router.get("/posts/:postId", async (req, res) => {
   const [savedRes, mediaRes, stampCountRes, commentCountRes, myStampRes, featuredRes, authorRes, allowedNames, saveCountRes] = await Promise.all([
     sc.from("post_saves").select("post_id").eq("post_id", postId).eq("user_id", user.id).maybeSingle(),
     sc.from("post_media")
-      .select("id, media_type, public_url, thumbnail_url, duration_seconds, width, height, sort_order, processing_status, moderation_status" + (await stampOverlayCol(sc)) + (await feedVariantCol(sc)))
+      .select("id, media_type, public_url, thumbnail_url, duration_seconds, width, height, sort_order, processing_status, moderation_status" + (await stampOverlayCol(sc)) + (await feedVariantCol(sc)) + (await postMediaDescriptionColumns(sc)))
       .eq("post_id", postId)
       .eq("processing_status", "ready")
       .order("sort_order", { ascending: true }),
@@ -1990,6 +1994,7 @@ router.get("/posts/:postId", async (req, res) => {
     .map((m: any) => ({
       id:                m.id,
       media_type:        m.media_type,
+      ...(Object.hasOwn(m, "alt_text") ? { caption: m.caption ?? null, altText: m.alt_text ?? null } : {}),
       url:               m.public_url,
       feed_url:          m.feed_url ?? null,
       thumbnail_url:     m.thumbnail_url ?? null,
@@ -2006,6 +2011,7 @@ router.get("/posts/:postId", async (req, res) => {
   const base = isAuthor
     ? post
     : withholdReleaseTiming(gemProtectPost(mapPublicPost(post), singlePostGemCtx!, user.id), user.id); // F6: the release instant is the author's alone
+  const detailSpans = base.content?.includes('@') ? (await enrichSpans(sc, 'post', [{ id: postId, content: base.content }], user.id))[postId] : undefined;
   const featuredByPortava = featuredRow
     ? { category: (featuredRow as any).category, featuredAt: (featuredRow as any).featured_at }
     : null;
@@ -2019,7 +2025,7 @@ router.get("/posts/:postId", async (req, res) => {
     : null;
 
   res.status(200).json({
-    ...base,
+    ...base, ...(detailSpans ? { content: detailSpans.redactedContent ?? base.content, tags: detailSpans.tags, hashtagUsages: detailSpans.hashtagUsages } : {}),
     author,
     // likeCount derives from content_stamps so it stays consistent with compat
     // like writes — posts.like_count is no longer updated in this write path.
@@ -2761,7 +2767,7 @@ router.get("/posts/:postId/comments", async (req, res) => {
     const spans = commentSpansMap[c.id] ?? { tags: [], hashtagUsages: [] };
     return {
       id: c.id,
-      body: c.body,
+      body: spans.redactedContent ?? c.body,
       createdAt: c.created_at,
       updatedAt: c.updated_at ?? null,
       canDelete: c.user_id === user.id || isPostAuthor,
@@ -3439,7 +3445,7 @@ router.get("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     const spans = replySpansMap[r.id] ?? { tags: [], hashtagUsages: [] };
     return {
       id: r.id,
-      body: r.body,
+      body: spans.redactedContent ?? r.body,
       parentCommentId: r.parent_comment_id,
       createdAt: r.created_at,
       updatedAt: r.updated_at ?? null,
@@ -3582,7 +3588,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     [{ id: (reply as any).id, content: (reply as any).body }],
     user.id,
   ).catch(() => ({} as Record<string, any>));
-  const spans = replySpans[(reply as any).id] ?? { tags: [], hashtagUsages: [] };
+  const spans = replySpans[(reply as any).id] ?? { tags: [], hashtagUsages: [], redactedContent: withholdUnverifiedMentions((reply as any).body) };
 
   // Language detection for reply body — fire-and-forget.
   const replyBodyTrimmed = (reply as any).body as string;
@@ -3594,7 +3600,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     ok: true,
     reply: {
       id: (reply as any).id,
-      body: (reply as any).body,
+      body: spans.redactedContent ?? (reply as any).body,
       parentCommentId: (reply as any).parent_comment_id,
       createdAt: (reply as any).created_at,
       updatedAt: null,
@@ -3773,7 +3779,7 @@ async function checkPostCommentsReadPermission(
   }
   return true;
 }
-import { planPostMediaUploads, moderatedUploadKeys, uploadSummary, insertUploadRows, mediaUrlsFallback, projectedMedia } from "../lib/media/storageBackedPostMedia.js"; const EDIT_CANNOT_ADD_UPLOADS_MESSAGE = "Photos and videos are added when a post is created."; // 2026-10-24 video playback: the one authority for uploads named by media_urls
+import { planPostMediaUploads, moderatedUploadKeys, uploadSummary, measurePostUploads, insertUploadRows, mediaUrlsFallback, projectedMedia } from "../lib/media/storageBackedPostMedia.js"; const EDIT_CANNOT_ADD_UPLOADS_MESSAGE = "Photos and videos are added when a post is created."; // 2026-10-24 video playback: the one authority for uploads named by media_urls
 
 
 import { commentTypingStore, publishCommentTyping } from '../lib/commentTyping.js';

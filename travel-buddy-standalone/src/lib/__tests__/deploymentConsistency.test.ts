@@ -24,6 +24,12 @@ const PROD_DOMAIN = 'https://rumazi.com';
 const BETA_API = 'https://portava-beta.replit.app';
 
 describe('deploymentConsistencyProblem', () => {
+  it('accepts the Render staging host only with the beta project', () => {
+    const origin = 'https://rumazi-staging.onrender.com';
+    assert.equal(problem({ supabaseUrl: BETA_DB, apiBaseUrl: origin, webOrigin: origin, deploymentEnv: 'beta' }), null);
+    assert.ok(problem({ supabaseUrl: PROD_DB, apiBaseUrl: origin }));
+  });
+
   it('production build, production addresses: runs (production unchanged)', () => {
     assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: PROD_API, webOrigin: PROD_API }), null);
   });

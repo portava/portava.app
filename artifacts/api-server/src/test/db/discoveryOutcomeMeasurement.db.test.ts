@@ -3,10 +3,7 @@
  *
  *   B1  3395 seeds the dwell flag FALSE, re-applies as a no-op, and its rollback
  *       refuses while the flag is TRUE and removes the row while it is FALSE
- *   B2  the attention rows lib/discoveryDwell writes are ADMITTED by every live
- *       CHECK (2890's dwell trio, 2891's shape, 3375's version, the privacy and
- *       retention classes) — idle included — and a retry lands NOTHING through
- *       2891's arbiter (ON CONFLICT DO NOTHING, as the writer's upsert sends it)
+ *   B2  4034 blocks new place-view duration records while approval is pending
  *   B3  the reports' read runs on the real schema and returns what was written,
  *       including an outcome event whose exposure it had to reach by id
  *   B4  the read-only door is enforced by the DATABASE: a write through it is
@@ -78,7 +75,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     assert.equal(scalar(`SELECT enabled::text FROM public.feature_flags WHERE flag = '${FLAG}'`), "false");
   });
 
-  test("B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing", () => {
+  test("B2. pending place-dwell approval blocks collection, including retries of all attention kinds", () => {
     const rid = servedRecommendationId({ userId: user, sessionId: SESSION, servedAt: SERVED_AT }, 0, "db/p6-a");
     exec(`INSERT INTO public.rank_events (user_id, item_id, item_kind, position, features, outcome, served_at, surface, session_id, recommendation_id, schema_version, privacy_class)
           VALUES ('${user}', 'db/p6-a', 'gem', 0, ${jsonLiteral({ servePoint: 1, rankedInRequest: false, recommendationId: rid, modelVersion: DISCOVERY_MODEL_VERSION, serveId: SERVE_ID, servedCount: 2, schemaVersion: 1, privacyClass: "raw_behavioral_event" })},
@@ -92,13 +89,11 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     const cols = Object.keys(rows[0]!).join(", ");
     const insert = `INSERT INTO public.rank_events (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(NULL::public.rank_events, ${jsonLiteral(rows)})
                     ON CONFLICT (recommendation_id, outcome) DO NOTHING RETURNING id;`;
-    const first = exec(insert);
-    assert.equal(first.length, 3, "all three kinds admitted, idle included");
-    const retry = exec(insert);
-    assert.equal(retry.length, 0, "a retry of the same emission lands nothing");
-    assert.equal(scalar(`SELECT count(*) FROM public.rank_events WHERE user_id = '${user}' AND event_type = 'place_dwell'`), "3");
-    assert.equal(scalar(`SELECT string_agg(dwell_kind || ':' || dwell_ms, ',' ORDER BY dwell_ms) FROM public.rank_events WHERE user_id = '${user}' AND event_type = 'place_dwell'`),
-      "active:1000,passive_foreground:2000,idle:3000");
+    for (const attempt of [psql(insert), psql(insert)]) {
+      assert.notEqual(attempt.status, 0);
+      assert.match(attempt.stderr, /private viewing telemetry cannot be written here/);
+    }
+    assert.equal(scalar(`SELECT count(*) FROM public.rank_events WHERE user_id = '${user}' AND event_type = 'place_dwell'`), "0");
     assert.equal(scalar(`SELECT outcome FROM public.rank_events WHERE recommendation_id = '${rid}'`), "impression", "the exposure is untouched");
   });
 
@@ -117,7 +112,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     const mine = read.corpus.rankEvents;
     assert.equal(mine.filter((r) => r.event_type === null).length, 1, "the exposure");
     assert.equal(mine.filter((r) => r.event_type === "ranking_item_opened").length, 1, "the outcome event, reached through its id");
-    assert.equal(mine.filter((r) => r.event_type === "place_dwell").length, 3);
+    assert.equal(mine.filter((r) => r.event_type === "place_dwell").length, 0);
     assert.ok(mine.every((r) => !("user_id" in r)), "the read selects no user id");
     assert.ok(Array.isArray(read.corpus.serveRequests), "3376 is applied here");
     const coverage = buildTraceCoverageReport(mine, read.corpus.serveRequests);
@@ -125,7 +120,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     assert.deepEqual(g.servedItems, { observed: true, value: { requests: 1, emptyRequests: 0, items: 2, withExposure: 1, withoutExposure: 1 } });
     assert.deepEqual(g.outcomes.onExposure, { tap: 1 });
     assert.deepEqual(g.outcomes.boundEvents, { ranking_item_opened: 1 });
-    assert.deepEqual(g.attention, { active: 1, passive_foreground: 1, idle: 1 });
+    assert.deepEqual(g.attention, {});
     const outcomes = buildOutcomeReport(mine, read.corpus.serveRequests);
     assert.equal(outcomes.arms.find((a) => a.arm === "legacy")!.n, 1);
     assert.equal(outcomes.arms.find((a) => a.arm === "pde")!.metrics["place_opens"]!.status, "insufficient_sample");
@@ -146,7 +141,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
       assert.equal(r.status, 0, `${script}: ${r.stderr}`);
       const out = JSON.parse(r.stdout);
       assert.equal(out.window.since, WINDOW.since);
-      assert.ok(out.rowsRead >= 5, `${script} read the suite's rows`);
+      assert.ok(out.rowsRead >= 2, `${script} read the suite's rows`);
     }
   });
 });

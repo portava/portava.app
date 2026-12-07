@@ -8,6 +8,7 @@
  *
  * Run: node --import tsx/esm --test src/test/blockExclusion.test.ts
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -41,17 +42,22 @@ type FakeState = {
 
 function makeClient(state: FakeState) {
   return {
+    rpc(fn: string, args: {p_query:string}) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return this.from("profiles", fixturePeopleRows(state.profiles, [], args.p_query));
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === ME_TOK
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => {
+    from: (table: string, candidates?: any[]) => {
+      let exactCount = false;
       const filters: Array<(r: any) => boolean> = [];
 
       function source(): any[] {
-        if (table === "profiles")           return state.profiles.map((p) => ({ account_status: "active", ...p }));
+        if (table === "profiles")           return (candidates ?? state.profiles).map((p) => ({ account_status: "active", ...p }));
         if (table === "blocks")             return state.blocks;
         if (table === "user_follows")       return state.user_follows ?? [];
         if (table === "user_friendships")   return state.user_friendships ?? [];
@@ -63,7 +69,7 @@ function makeClient(state: FakeState) {
       function rows() { return source().filter((r) => filters.every((f) => f(r))); }
 
       const builder: any = {
-        select()               { return builder; },
+        select(_columns?: string, opts?: { count?: string }) { exactCount = opts?.count === "exact"; return builder; },
         eq(col: string, val: any)    { filters.push((r) => r[col] === val); return builder; },
         neq(col: string, val: any)   { filters.push((r) => r[col] !== val); return builder; },
         in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return builder; },
@@ -94,7 +100,8 @@ function makeClient(state: FakeState) {
           return builder;
         },
         then(onF: any, onR: any) {
-          return Promise.resolve({ data: rows(), error: null }).then(onF, onR);
+          const data = rows();
+          return Promise.resolve({ data, error: null, count: exactCount ? data.length : null }).then(onF, onR);
         },
       };
 

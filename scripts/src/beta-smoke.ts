@@ -1,7 +1,7 @@
 /**
  * beta-smoke.ts — READ-ONLY smoke check of a running BETA API.
  *
- *   pnpm -C scripts beta:smoke --base https://portava-beta.replit.app
+ *   pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com
  *
  * Every request is a GET without a user token (check 6 sends only the beta
  * PUBLISHABLE key, which is public by design). Nothing is written: the check
@@ -84,7 +84,7 @@ export interface SmokeResult {
 const PRODUCTION_ORIGIN_HOST = "portava.replit.app";
 
 export function smokeBaseRefusal(base: string | null): string | null {
-  if (!base) return "--base <url> is required, e.g. --base https://portava-beta.replit.app";
+  if (!base) return "--base <url> is required, e.g. --base https://rumazi-staging.onrender.com";
   let url: URL;
   try {
     url = new URL(base);

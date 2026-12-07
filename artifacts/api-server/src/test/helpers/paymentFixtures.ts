@@ -184,7 +184,7 @@ export function sampleIntent(overrides: Partial<PaymentIntentSnapshot> = {}): Pa
 }
 
 export const sampleRecipient = (overrides: Partial<RecipientSnapshot> = {}): RecipientSnapshot => ({
-  recipientRef: "acct_1", profileId: "p1", country: "US", settlementCurrency: "USD", onboarding: "verified", chargesEnabled: true, payoutsEnabled: true,
+  recipientRef: "acct_1", profileId: "p1", country: "US", settlementCurrency: "USD", onboarding: "verified", chargesEnabled: true, payoutsEnabled: true, transfersActive: true, cardPaymentsActive: true,
   requirementsDue: [], requirementsDeadline: null, disabledReason: null, livemode: false, updatedAt: AT, ...overrides,
 });
 
@@ -208,6 +208,7 @@ export async function sampleRequests(): Promise<Record<PaymentProviderOperation,
     capturePaymentIntent: { idempotencyKey: "k2", intent, amountMinor: "full", partial: null },
     cancelPaymentIntent: { idempotencyKey: "k3", intent, reason: "abandoned" },
     getPaymentIntent: intent,
+    getIntentDisputeClearance: { intent },
     refundPayment: { idempotencyKey: "k4", intent, amountMinor: "full", reason: "provider_cancelled", refundPlatformFee: true, reverseTransfer: false },
     createRecipient: { idempotencyKey: "k5", profileId: "p", country: "US", entityType: "individual", settlementCurrency: "USD", returnUrl: "a://b", refreshUrl: "a://c" },
     createRecipientOnboardingLink: { idempotencyKey: "k8", recipientRef: "acct_1", returnUrl: "a://b", refreshUrl: "a://c" },
@@ -253,6 +254,7 @@ export function conformingAdapter(id = "stripe"): ConformingAdapter {
     capturePaymentIntent: sampleIntent({ state: "succeeded", amountCapturableMinor: 0, amountCapturedMinor: 11_000 }),
     cancelPaymentIntent: sampleIntent({ state: "canceled", amountCapturableMinor: 0 }),
     getPaymentIntent: sampleIntent(),
+    getIntentDisputeClearance: "clear",
     refundPayment: sampleRefund,
     createRecipient: sampleRecipient(),
     createRecipientOnboardingLink: { recipientRef: "acct_1", url: "https://provider.invalid/onboard", expiresAt: AT },

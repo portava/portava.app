@@ -1,7 +1,7 @@
 /**
  * Admin Ranking Config & Ops routes
  *
- * All routes require admin role (same requireAdmin guard as adminRankingMetrics).
+ * Config routes require an admin. Incident diagnostics require a named read grant.
  *
  * Config CRUD:
  *   GET  /api/admin/ranking/config              — all ranking_config rows with descriptions
@@ -13,15 +13,16 @@
  *
  * Observability:
  *   GET  /api/admin/ranking/suspicious          — top-50 creators with high spam/repetition penalties
- *   GET  /api/admin/ranking/debug-samples       — recent ranking_debug_samples (max 200 rows)
+ *   GET  /api/admin/ranking/debug-samples       — masked samples for an assigned incident (max 200 rows)
  */
 
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { sendError } from "../lib/http.js";
+import { sendError, requireUser } from "../lib/http.js";
 import { invalidateRankingConfigCache } from "../services/ranking/rankingConfig.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 
+import { isUuid } from "../lib/followDecisions.js";
 const router = Router();
 
 // ── Config key metadata ───────────────────────────────────────────────────────
@@ -553,9 +554,10 @@ router.get("/admin/ranking/fatigue-summary", asyncHandler(async (req, res) => {
 const DEBUG_SAMPLES_MAX = 200;
 
 router.get("/admin/ranking/debug-samples", asyncHandler(async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const { sc } = admin;
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const incident = req.query["incident"];
+  if (typeof incident !== "string" || !isUuid(incident)) { sendError(res, "forbidden", "A current incident grant is required"); return; }
 
   const surface       = req.query["surface"]          as string | undefined;
   const content_type  = req.query["content_type"]     as string | undefined;
@@ -563,24 +565,16 @@ router.get("/admin/ranking/debug-samples", asyncHandler(async (req, res) => {
   const rawLimit      = parseInt((req.query["limit"] as string) ?? "50");
   const limit         = Math.min(DEBUG_SAMPLES_MAX, Math.max(1, isNaN(rawLimit) ? 50 : rawLimit));
 
-  let query = sc
-    .from("ranking_debug_samples")
-    .select("*")
-    .order("sampled_at", { ascending: false })
-    .limit(limit);
-
-  if (surface)         query = query.eq("surface",         surface);
-  if (content_type)    query = query.eq("content_type",    content_type);
-  if (ranking_version) query = query.eq("ranking_version", ranking_version);
-
-  const { data, error } = await query;
-
-  if (error) {
-    sendError(res, "db_error", error.message);
-    return;
+  const { data, error } = await auth.client.rpc("read_ranking_debug_samples", {
+    p_incident: incident, p_reader: auth.user.id, p_limit: limit,
+    p_surface: surface ?? null, p_type: content_type ?? null, p_version: ranking_version ?? null,
+  });
+  if (error?.code === "PGRST202" || (error?.code === "42883" && String(error.message).includes("read_ranking_debug_samples"))) {
+    sendError(res, "forbidden", "A current incident grant is required"); return;
   }
-
-  res.json({ samples: (data as any[]) ?? [], limit });
+  if (error) { sendError(res, "db_error", "Could not verify and log incident access"); return; }
+  if (!Array.isArray(data)) { sendError(res, "forbidden", "A current incident grant is required"); return; }
+  res.set("Cache-Control", "private, no-store").json({ samples: data, limit });
 }));
 
 export default router;

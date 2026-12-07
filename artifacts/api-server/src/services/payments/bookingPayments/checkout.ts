@@ -54,7 +54,7 @@ const UNAVAILABLE = () => refusal(503, "payments_unavailable", "Payments are not
 const READ_FAILED = () => refusal(503, "degraded_unavailable", "We couldn't load this booking's payment details. Please try again. No charge was made.");
 
 /** The intent's provider state, as the slice's own lifecycle. */
-export function stateFromIntent(s: PaymentIntentSnapshot): BookingPaymentState {
+export function stateFromIntent(s: Pick<PaymentIntentSnapshot, "state" | "amountRefundedMinor" | "amountCapturedMinor">): BookingPaymentState {
   switch (s.state) {
     case "requires_payment_method":
     case "requires_confirmation":
@@ -99,10 +99,10 @@ async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment
   if (!party.value) return notReady;
   const r = await deps.store.getRecipient(party.value);
   if (!r.ok) return READ_FAILED();
-  if (!r.value || r.value.provider !== deps.provider.id) return notReady;
+  if (!r.value || r.value.provider !== deps.provider.id || storedRecipientRefusal(r.value)) return notReady;
   const v = await deps.provider.validateRecipient(r.value.recipientRef);
   if (v.status === "failed" || v.status === "unavailable") return v.status === "unavailable" && v.retriable ? UNAVAILABLE() : notReady;
-  if (v.status !== "ok" || !v.value.chargesEnabled || !v.value.payoutsEnabled) return notReady;
+  if (v.status !== "ok" || v.value.livemode || v.value.recipientRef !== r.value.recipientRef || recipientRefusal(v.value)) return notReady;
   return { ...r.value, country: v.value.country, settlementCurrency: v.value.settlementCurrency };
 }
 
@@ -128,6 +128,8 @@ async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, re
   const q = await quoteBookingCharge(
     { serviceMinor: booking.serviceMinor, tipMinor, currency: booking.currency, buyerMarket, sellerMarket: recipient.country },
     deps.tax,
+    booking.bookedCommission ? [{ product: "rent_a_buddy_service", market: "*", ...booking.bookedCommission,
+      source: "Effective commercial terms at booking" }] : undefined,
   );
   if (!q.ok) {
     if (q.reason === "tax_not_configured" || q.reason === "tax_unavailable") return refusal(503, "payments_unavailable", "Payments are not available for this booking's location yet. No charge was made.", { reason: q.reason });
@@ -364,8 +366,18 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
     // NOT 'succeeded' here, even if the snapshot says so: money is recognised by the signed webhook only.
     const snap = r.value;
     const state: BookingPaymentState = snap.state === "succeeded" ? "processing" : stateFromIntent(snap);
-    const w = await deps.store.updatePayment(open.id, { intentState: snap.state, state, updatedAt: now });
-    if (!w.ok) return READ_FAILED();
+    const w = await deps.store.updatePaymentIfUnchanged(open.id, open, { intentState: snap.state, state, updatedAt: now });
+    if (!w.ok) {
+      if (!w.conflict) return READ_FAILED();
+      // Stripe can deliver the signed capture while its confirmation call is still returning.
+      const current = await deps.store.findPaymentByIntent(deps.provider.id, open.intentRef);
+      if (!current.ok || !current.value) return READ_FAILED();
+      if (current.value.amountCapturedMinor > 0) return outcome(200, {
+        paymentId: open.id, state: current.value.state, nextAction: null, clientSecret: null,
+        message: "Your payment provider has confirmed this payment.",
+      });
+      if (current.value.intentState !== snap.state) return refusal(409, "payment_in_progress", "Your payment status changed. Refresh the booking before continuing.");
+    }
     return outcome(r.status === "requires_action" ? 202 : 200, {
       paymentId: open.id,
       state,
@@ -433,3 +445,5 @@ async function settleOwedCancels(deps: PaymentSliceDeps, payments: readonly Book
 function NOT_IN_APP(): SliceOutcome {
   return refusal(409, "payment_not_in_app", "This booking was agreed with part of the price paid directly to your Buddy, so it can't be paid in the app. No charge was made. Please contact support.");
 }
+
+import { recipientRefusal, storedRecipientRefusal } from "./recipientProof.js";

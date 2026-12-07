@@ -14,7 +14,7 @@
  *  - TODO: wire a video transcoding / compression pipeline after upload completion.
  *  - TODO: server-side thumbnail generation (currently the client uploads a thumbnail frame).
  */
-import { Router } from 'express';
+import { Router, type Request, type Response as ExpressResponse } from 'express';
 import { z } from 'zod';
 import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
@@ -551,7 +551,7 @@ const completeSchema = z.object({
  * One literal because clients branch on this text — the hardening suite asserts
  * it names both dimensions, and two copies would drift silently.
  */
-const DIMENSIONS_REQUIRED_MESSAGE = 'width and height are required to complete this upload.';
+const DIMENSIONS_REQUIRED_MESSAGE = 'The uploaded file must contain readable width and height.';
 
 /* ============================================================================
  * Why a failed media check is CLASSIFIED before it is reported
@@ -695,6 +695,51 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     return;
   }
 
+  const initialStatus = mediaRow.processing_status;
+  if (initialStatus === 'cleanup_pending') {
+    sendError(res, 'conflict', 'This upload has expired. Start a new upload.');
+    return;
+  }
+  const claim = await beginPostcardCompletion(sc, mediaId, initialStatus);
+  if (!claim.ok) {
+    if (claim.code === 'conflict') {
+      const current = await sc.from('post_media').select('processing_status').eq('id', mediaId).maybeSingle();
+      if (current.data?.processing_status === 'ready') { res.status(200).json({ ok: true }); return; }
+    }
+    sendError(res, claim.code, claim.code === 'conflict' ? 'This upload is already being processed or has expired.' : "We couldn't prepare your upload. Please try again.");
+    return;
+  }
+
+  try {
+    await finishPostcardUpload(req, res, sc, user, mediaRow, p, claim.attempt);
+  } finally {
+    if (claim.attempt && (!res.headersSent || res.statusCode >= 400)) {
+      const release = await sc.from('post_media').update({ completion_attempt_id: null })
+        .eq('id', mediaId).eq('processing_status', initialStatus).eq('completion_attempt_id', claim.attempt);
+      if (release.error) req.log.warn({ mediaId, err: release.error }, 'postcards: failed to release completion attempt');
+    }
+  }
+});
+
+async function finishPostcardUpload(
+  req: Request, res: ExpressResponse, sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  mediaRow: { id: string; post_id: string; processing_status: string; storage_path: string; media_type: string },
+  p: z.infer<typeof completeSchema>, attempt: string | null,
+) {
+  const { id: mediaId, post_id: postId, processing_status: initialStatus } = mediaRow;
+  // Recheck ownership after processing, immediately before each storage write.
+  async function canWriteProcessedBytes() {
+    if (!attempt) return true;
+    const result = await sc.from('post_media').update({ updated_at: new Date().toISOString() }, { count: 'exact' })
+      .eq('id', mediaId).eq('processing_status', initialStatus).eq('completion_attempt_id', attempt);
+    if (result.error || result.count == null) {
+      sendError(res, 'db_error', "We couldn't confirm your upload. Please try again.");
+      return false;
+    }
+    if (result.count === 1) return true;
+    sendError(res, 'conflict', 'This upload is no longer being processed by this request.');
+    return false;
+  }
   // Compute bare bucket/path reference (bucket will be private; client hydration signs on demand)
   const storagePath = (mediaRow as any).storage_path as string;
   const publicUrl = `${STORAGE_BUCKET}/${storagePath}`;
@@ -736,6 +781,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
         throw contentFailure(decodeErr instanceof Error ? decodeErr.message : 'image could not be decoded');
       }
       // STORAGE — infrastructure again.
+      if (!(await canWriteProcessedBytes())) return;
       const { error: reErr } = await sc.storage
         .from(STORAGE_BUCKET)
         .upload(storagePath, img.buffer, { contentType: img.mime, upsert: true });
@@ -774,6 +820,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
       try {
         const variant = await makeFeedVariant(img.buffer);
         const candidatePath = `${storagePath}.feed.jpg`;
+        if (!(await canWriteProcessedBytes())) return;
         const { error: fErr } = await sc.storage
           .from(STORAGE_BUCKET)
           .upload(candidatePath, variant.buffer, { contentType: variant.mime, upsert: true });
@@ -788,34 +835,8 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
       return;
     }
   } else {
-    // VIDEO — the bytes first, then the dimensions (census-media §37.8).
-    //
-    // For video, measuredWidth/measuredHeight are never set: the processing
-    // block above is gated on media_type === 'image'. The dimension guard
-    // further down resolves to the size the CONTAINER states (probed below,
-    // from the verified bytes) and only then to p.width/p.height.
-    //
-    // This used to refuse a payload without p.width/p.height HERE, before any
-    // storage read, so the specific message stayed reachable with the store
-    // down. That was right while the client's figure was the only source. It
-    // stopped being right once census-media §22 began probing the stored
-    // container: a client that sent no dimensions for a video whose container
-    // states them was refused for a size the server reads itself. So the
-    // payload is no longer refused on its face. The guard below refuses only
-    // when NEITHER source states a size; with the store down the answer is the
-    // storage failure (retryable), because the size is then genuinely unknown.
-    //
-    // Images are unaffected: their dimensions ARE the storage read (processImage
-    // measures them), and their guard is satisfied by construction or rejected.
-    //
-    // Fail-closed on storage is unchanged — nothing below is relaxed.
-    //
-    if (p.width == null || p.height == null) {
-      req.log.info({ mediaId, mediaType: 'video' }, 'postcards: complete without client dimensions — the container probe decides');
-    }
-    // (was: a pre-verification refusal — sendError(res, 'invalid_payload', DIMENSIONS_REQUIRED_MESSAGE); return;)
-    //
-
+    // The uploaded video must supply its own display size. Older clients can
+    // send picker estimates, but those values do not describe the stored bytes.
     // Verify the stored bytes are really a video, and really within the
     // ceiling.
     //
@@ -930,6 +951,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
         return;
       }
       if (scrub.stripped.length > 0) {
+        if (!(await canWriteProcessedBytes())) return;
         const { error: reErr } = await sc.storage
           .from(STORAGE_BUCKET)
           // Content type from the SNIFFED bytes, not p.mimeType: the declared
@@ -949,7 +971,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   const poster = admissiblePosterPath(storagePath, p.thumbnailPath);
   if (!poster.ok) { sendError(res, 'invalid_payload', poster.message); return; }
   const thumbnailUrl: string | null = poster.path ? `${STORAGE_BUCKET}/${poster.path}` : null;
-  const storedDuration = resolveStoredDuration(probedVideo, p.durationSeconds);
+  const storedDuration = resolveStoredDuration(probedVideo);
 
   // Optional stamp overlay — resolved & pinned server-side. An ineligible or
   // unavailable stamp NEVER blocks the upload: we complete without the overlay
@@ -981,8 +1003,8 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     file_size_bytes:        p.fileSizeBytes,
     duration_seconds:       storedDuration.seconds,
     // Server-measured dimensions win over client-declared (audit trust fix).
-    width:                  measuredWidth ?? probedVideo?.width ?? p.width ?? null,
-    height:                 measuredHeight ?? probedVideo?.height ?? p.height ?? null,
+    width:                  measuredWidth ?? probedVideo?.width ?? null,
+    height:                 measuredHeight ?? probedVideo?.height ?? null,
     thumbnail_url:          thumbnailUrl,
     thumbnail_storage_path: poster.path,
     updated_at:             new Date().toISOString(),
@@ -992,15 +1014,14 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   };
   if ((mediaRow as any).media_type === 'video' && storedDuration.source !== 'measured') {
     // §37: the container did not state a duration (a live-recorded WebM, a
-    // fragmented file with no timing). The stored value is the client's word,
-    // and the log says so rather than the row pretending it was measured.
+    // fragmented file with no timing). Leave the stored duration unknown.
     req.log.warn({ mediaId, source: storedDuration.source }, 'postcards: video duration not stated by its container');
   }
 
   // Dimension guard: width and height must be present before we can flip the
   // row to 'ready'. For images this is guaranteed — server-side processing
   // always measures dimensions (and rejects on failure). For videos the values
-  // come from the client; if they are missing we must refuse rather than write
+  // come from the container; if they are missing we must refuse rather than write
   // a NULL-dimension row that the thumbnail pipeline (migration 0208) would
   // silently skip on every future pass.
   if (baseUpdate.width === null || baseUpdate.height === null) {
@@ -1019,10 +1040,13 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     baseUpdate.feed_url = feedUrl;
   }
 
-  let { error: updateErr } = await sc
-    .from('post_media')
-    .update(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate)
-    .eq('id', mediaId);
+  const publish = (patch: Record<string, unknown>) => {
+    const update = sc.from('post_media').update(attempt ? { ...patch, completion_attempt_id: null } : patch, { count: 'exact' })
+      .eq('id', mediaId).eq('processing_status', initialStatus);
+    return attempt ? update.eq('completion_attempt_id', attempt) : update;
+  };
+  let publication = await publish(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate);
+  let updateErr = publication.error;
 
   // Graceful degrade: feed_url/feed_storage_path missing (migration 0208 not
   // applied in this environment) — drop them and retry. The variant object is
@@ -1042,11 +1066,8 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     delete baseUpdate.feed_url;
     feedStoragePath = null;
     feedUrl = null;
-    const retry = await sc
-      .from('post_media')
-      .update(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate)
-      .eq('id', mediaId);
-    updateErr = retry.error;
+    publication = await publish(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate);
+    updateErr = publication.error;
   }
 
   // Graceful degrade: stamp_overlay column missing (migration 0129 not applied
@@ -1060,8 +1081,8 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     req.log.warn({ err: updateErr }, 'postcards: stamp_overlay column missing — completing without overlay (apply migration 0129)');
     overlay = null;
     overlayError = 'stamp_overlay_not_supported';
-    const retry = await sc.from('post_media').update(baseUpdate).eq('id', mediaId);
-    updateErr = retry.error;
+    publication = await publish(baseUpdate);
+    updateErr = publication.error;
   }
 
   if (updateErr) {
@@ -1069,7 +1090,15 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     sendError(res, "db_error", "We couldn't finish your upload. Please try again.", { exposeDetail: true });
     return;
   }
-  const counts = await syncPostcardAfterMediaChange(sc, postId, user, req); res.status(200).json({ ok: true, mediaCount: counts.mediaCount, hasVideo: counts.hasVideo, ...(p.stampOverlay ? (overlay ? { stampOverlayApplied: true } : { stampOverlayApplied: false, stampOverlayError: overlayError ?? 'stamp_unavailable' }) : {}) }); }); // census-media §37.9: the step below is shared with admin moderation; the response is unchanged
+  if (publication.count !== 1) {
+    const current = await sc.from('post_media').select('processing_status').eq('id', mediaId).maybeSingle();
+    if (current.error || publication.count == null) { sendError(res, 'db_error', "We couldn't confirm your upload. Please try again."); return; }
+    if (current.data?.processing_status === 'ready') { res.status(200).json({ ok: true }); return; }
+    sendError(res, 'conflict', 'This upload is no longer pending.');
+    return;
+  }
+  const counts = await syncPostcardAfterMediaChange(sc, postId, user, req); res.status(200).json({ ok: true, mediaCount: counts.mediaCount, hasVideo: counts.hasVideo, ...(p.stampOverlay ? (overlay ? { stampOverlayApplied: true } : { stampOverlayApplied: false, stampOverlayError: overlayError ?? 'stamp_unavailable' }) : {}) });
+} // census-media §37.9: the step below is shared with admin moderation; the response is unchanged
 export async function syncPostcardAfterMediaChange(sc: any, postId: string, user: { id: string }, req: { log: { warn: (...args: any[]) => void } }, alsoGone: readonly string[] = []): Promise<PostcardStepResult> { // census-media §37.10: it also moves the passport cover (was: …, req: {…}): Promise<PostcardMediaCounts> {) // Refresh parent counts and get first-ready URL for postcard creation (census-media §37.9: /complete and POST /admin/media/:id/moderate)
   const counts = await refreshMediaCounts(sc, postId);
 
@@ -1458,8 +1487,8 @@ router.put('/postcards/:id/event-link', async (req, res) => {
  * but completeUpload() is never called, so no EXIF strip ever runs.
  *
  * This endpoint cleans those orphaned uploads:
- *   1. Find post_media rows with processing_status='pending' older than the
- *      cutoff (default 1 hour — long enough for any real upload to complete).
+ *   1. Claim pending uploads after 150 minutes of inactivity, or resume
+ *      a previously claimed cleanup that failed partway.
  *   2. Remove the storage objects (original + feed variant if present).
  *   3. Delete the DB rows.
  *
@@ -1502,75 +1531,8 @@ router.post('/postcards/sweep-orphans', async (req, res) => {
     return;
   }
 
-  // ── census-discovery §56 (DV-77) — the pass moved, the rules did not ─────────
-  //
-  // What used to be written out here is now `sweepAbandonedPendingUploads` in
-  // services/media/PendingUploadSweep.ts, called by THIS manual trigger and by
-  // lib/media/pendingUploadSweepScheduler.ts — the scheduler this endpoint's
-  // header asked for ("designed to be called on a schedule") and never had.
-  // Two copies of a deletion pass drift, and the drift is invisible until one of
-  // them deletes a row the other would have kept.
-  //
-  // The four rules this block used to state in code, and still holds, are:
-  //
-  //   1. Only `processing_status = 'pending'` rows older than the cutoff. Pending
-  //      is exactly "not yet stripped": /complete strips in place, THEN marks
-  //      the row ready, and a /complete that refuses the bytes leaves it pending.
-  //   2. Storage objects BEFORE the row. `remove` reports failure in `{ error }`
-  //      rather than by rejecting; a failed removal KEEPS the row so the next
-  //      pass can find the bytes again. Deleting the row first would strand the
-  //      object permanently — nothing else records where it is.
-  //   3. The resumable-upload artifacts (parts, poster) under the same rule.
-  //   4. A missing object is not an error: every step is idempotent, so two
-  //      passes racing on one row, or a retry after a partial pass, converge.
-  //
-  // And three it did not have, each stated where it is implemented: the read is
-  // ordered OLDEST FIRST, so a backlog larger than one batch cannot starve the
-  // oldest raw original; a row with no recorded `storage_path` has its path
-  // DERIVED (the old block removed nothing for it and then deleted the only
-  // pointer to the bytes); and a row is re-read as still pending immediately
-  // before its bytes are removed, so one that completed meanwhile is not
-  // stripped of the file it now serves.
-  //
-  // The response is unchanged: `{ swept, errors }`, and 500 `db_error` when the
-  // pending rows cannot be read — never `{ swept: 0 }` for a read that failed.
-  //
-  // WHAT THIS DOES NOT CHANGE: who may call it (INTERNAL_API_SECRET, compared
-  // in constant time above), the cutoff (the same one hour), or the batch (the
-  // same 200). The cutoff and the batch are the values this endpoint shipped
-  // with on 2026-08-11; neither has been ratified, and §56 says so.
-  //
-  // The lines below this comment are the whole handler now. The comment is this
-  // long on purpose: census-media and census-discovery cite later lines of this
-  // file by number (the moderation literals, the postcard-sync helpers), and a
-  // shorter block here would move every one of them. It is documentation of the
-  // moved rules rather than padding, and it is the only place a reader of this
-  // route will look for them.
-  //
-  // ─────────────────────────────────────────────────────────────────────────────
-  //
-  // The manual trigger ignores the scheduler's flag on purpose. It is an
-  // operator's explicit act behind the internal secret; the flag
-  // (`media_pending_upload_sweep_enabled`, migration 3400, seeded FALSE) gates
-  // only the UNATTENDED pass, which is the one that needs an owner's decision.
-  //
-  // An operator who calls this is doing, once, exactly what the scheduler would
-  // do every hour with the flag on — no more, no less.
-  //
-  // ─────────────────────────────────────────────────────────────────────────────
-  //
-  // Retry semantics, for the operator: calling this twice in a row is safe. The
-  // second call finds the rows the first could not finish (their counts are in
-  // `errors`) and tries them again; rows the first call finished are gone.
-  //
-  // Concurrency, for the operator: this and the scheduler may run at once, on
-  // one instance or several. Both use the same idempotent steps, so the worst
-  // outcome is a row counted in `errors` by the pass that lost the race.
-  //
-  // What the pass reports: `examined` rows read, `swept` rows whose bytes and
-  // row are gone, `errors` rows kept for the next pass, and `more` when the
-  // batch was full. Only `swept` and `errors` are returned here, as before.
-  //
+  // The operator endpoint and hourly timer use the same bounded worker. The
+  // operator credential authorizes this explicit pass even when the timer is off.
   const result = await sweepAbandonedPendingUploads(sc, { cutoffMs: ORPHAN_CUTOFF_MS, log: req.log });
   if (!result.ok) {
     req.log?.error?.({ reason: result.reason }, 'sweep-orphans: failed to fetch pending rows');
@@ -1589,7 +1551,7 @@ export default router;
 // placement does not change evaluation order.
 import { probeVideoContainer, resolveStoredDuration, type VideoProbe } from '../lib/videoMetadata.js';
 import { admissiblePosterPath } from '../lib/mediaPosterPath.js';
-import { removeTransportArtifacts } from '../lib/postcardMediaTransport.js';  import { sweepAbandonedPendingUploads, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../services/media/PendingUploadSweep.js';  // census-discovery §56 (DV-77)
+import { removeTransportArtifacts } from '../lib/postcardMediaTransport.js';  import { beginPostcardCompletion, sweepAbandonedPendingUploads, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../services/media/PendingUploadSweep.js';  // census-discovery §56 (DV-77)
 
 // census-media §37 (MD269/MD283): the §36 safety-moderation stage decides the value /complete
 // writes. Off (the seed), it is 'approved', as before. Imported at the TAIL, like the block above.
@@ -1878,3 +1840,47 @@ export function POSTCARD_MEDIA_PINNED_MESSAGE(): string {
   return "This photo or video is under review or was removed by moderation, so it can't be deleted here.";
 }
 import { toCanonicalModerationStatus } from '../lib/media/mediaAssetContract.js';
+
+import { postMediaDescriptionColumns } from '../lib/postMediaOverlay.js';
+
+const descriptionPatch = z.object({
+  caption: z.string().max(2000).nullable().optional(),
+  altText: z.string().max(1000).nullable().optional(),
+}).strict().refine(value => value.caption !== undefined || value.altText !== undefined);
+
+router.patch('/postcards/:id/media/:mediaId/description', async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const { id: postId, mediaId } = req.params;
+  const parsed = descriptionPatch.safeParse(req.body);
+  if (!isValidUuid(postId) || !isValidUuid(mediaId) || !parsed.success) {
+    sendError(res, 'invalid_payload', 'Supply a valid media ID and a caption or alt text.');
+    return;
+  }
+  // Use the caller's verified JWT for this database request so RLS and the
+  // column grants apply exactly as they do on the authenticated REST endpoint.
+  const bearer = req.headers.authorization!;
+  const client = getServiceClient((url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', bearer);
+    return fetch(url, { ...init, headers });
+  });
+  if (!client) { sendError(res, 'server_not_configured', 'Service client unavailable'); return; }
+  if (!await postMediaDescriptionColumns(client)) {
+    sendError(res, 'degraded_unavailable', 'Media descriptions are unavailable on this server.');
+    return;
+  }
+  const patch: { caption?: string | null; alt_text?: string | null } = {};
+  if (parsed.data.caption !== undefined) patch.caption = parsed.data.caption;
+  if (parsed.data.altText !== undefined) patch.alt_text = parsed.data.altText;
+  const { data, error } = await client.from('post_media').update(patch)
+    .eq('id', mediaId).eq('post_id', postId).eq('user_id', auth.user.id)
+    .select('id, caption, alt_text').maybeSingle();
+  if (error && ['42703', 'PGRST204'].includes(error.code) && /\b(caption|alt_text)\b/.test(error.message)) {
+    sendError(res, 'degraded_unavailable', 'Media descriptions are unavailable on this server.');
+    return;
+  }
+  if (error) { sendError(res, 'db_error', 'Could not save this media description.'); return; }
+  if (!data) { sendError(res, 'not_found', 'Editable media not found.'); return; }
+  res.json({ id: data.id, caption: data.caption, altText: data.alt_text });
+});

@@ -1,3 +1,4 @@
+import { onTagDisplayRevision } from '../services/tagDisplayWatch.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { AppState } from 'react-native';
 import { useSession } from '../context/SessionContext.tsx';
@@ -160,13 +161,17 @@ export function useLiveComments(postId: string, active: boolean, onCountChange: 
     };
     scope.patch({refresh: () => { void refresh(); }, loadReplies: id => loadReplies(id)});
     void refresh();
+    const unwatch = onTagDisplayRevision(() => {
+      const lists = [...scope.value.comments, ...Object.values(scope.value.repliesMap).flat()];
+      if (lists.some(row => row.tags?.some(tag => tag.type === 'user'))) void refresh();
+    });
     const timer = setInterval(() => { void refresh(); }, COMMENT_REFRESH_MS);
     const app = AppState.addEventListener('change', state => {
       scope.patch({foreground: state === 'active'});
       if (!scope.foreground) for (const controller of scope.controllers) controller.abort();
       else void refresh();
     });
-    return () => { scope.patch({live: false}); for (const controller of scope.controllers) controller.abort(); clearInterval(timer); app.remove(); };
+    return () => { scope.patch({live: false}); for (const controller of scope.controllers) controller.abort(); unwatch(); clearInterval(timer); app.remove(); };
   }, [scope, postId, active, userId, current, publish]);
 
   // A new post/account/closed sheet must not render the previous session for one frame.

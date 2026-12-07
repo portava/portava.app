@@ -23,9 +23,11 @@ import {
 } from "../lib/paymentsMode.js";
 
 describe("classifyProviderKey", () => {
-  it("Stripe: sk_test_/rk_test_ are test, sk_live_/rk_live_ are live, everything else unknown", () => {
+  it("Stripe: secret, restricted and claimable sandbox test keys are test, sk_live_/rk_live_ are live, everything else unknown", () => {
     assert.equal(classifyProviderKey("stripe", "sk_test_abc"), "test");
     assert.equal(classifyProviderKey("stripe", "rk_test_abc"), "test");
+    assert.equal(classifyProviderKey("stripe", "rkcs_test_abc"), "test");
+    assert.equal(classifyProviderKey("stripe", "rkcs_live_abc"), "unknown");
     assert.equal(classifyProviderKey("stripe", "sk_live_abc"), "live");
     assert.equal(classifyProviderKey("stripe", "rk_live_abc"), "live");
     for (const k of ["pk_test_abc", "pk_live_abc", "whsec_abc", "sk_abc", "SK_TEST_abc", " sk_test_abc", "", "persona_sandbox_x"]) {

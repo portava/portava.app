@@ -333,6 +333,7 @@ router.post("/v1/intel/claims/:id/confirm", asyncHandler(async (req, res) => {
   const parsed = confirmSchema.safeParse(req.body ?? {});
   if (!parsed.success) return sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "invalid confirmation");
   const out = await confirmClaim(getServiceClient()!, req.params.id, auth.user.id, parsed.data.stance, parsed.data.observedAt, parsed.data.presenceLevel);
+  if (out.reason === "recognition_unavailable") return sendError(res, "degraded_unavailable", "Confirmation saved. Retry to finish processing.");
   if (!out.ok) return sendError(res, out.reason === "disabled" ? "feature_disabled" : "invalid_payload", out.reason ?? "confirm failed");
   res.json({ ok: true, deduped: out.deduped ?? false });
 }));

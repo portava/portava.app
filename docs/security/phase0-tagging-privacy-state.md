@@ -92,3 +92,20 @@ done?" — as was asked today — has to reconstruct it from `git log` and test
 headers, and still cannot answer for #5–#7. If that list still exists outside
 the repo, committing it is a few minutes of work and closes the question
 permanently.
+
+### Structured mentions after a handle change
+
+An inline tag written with migration 4037 records a source- and recipient-specific digest of the
+matched handle. Post, comment and message readers can then withhold the original spelling after a
+rename without retaining another plaintext alias. They preserve independent text, hashtags, and
+email addresses. The retired spelling stays hidden even before opt-out so it cannot link to a new
+owner. Suppressing or removing a tag takes precedence over its binding.
+
+Legacy and ID-only tag rows have no verified original spelling. An edit that tags the same person by
+a second spelling also makes a single binding ambiguous. If such a recipient is private, the
+reader masks every mention-shaped token in the affected text. Email addresses, hashtags, and other
+sources remain readable. Within that same source, a verified neighboring tag can also be withheld
+when its spelling could have belonged to the private legacy recipient. With a verified original
+that is absent after an edit, the reader preserves other tokens and their verified spans.
+Ambiguous historical text cannot reliably distinguish a past handle from
+an independently typed token. A database running before 4037 uses this conservative behavior.

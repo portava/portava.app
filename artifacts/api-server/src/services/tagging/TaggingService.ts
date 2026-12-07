@@ -1,3 +1,5 @@
+import { scopedSchemaQuery } from "../../lib/capability/scopedSchemaQuery.js";
+import { mentionTokenDigest, missingMentionTokenColumn } from '../../lib/mentionTokenDigest.js';
 /**
  * TaggingService
  *
@@ -5,13 +7,14 @@
  *
  * Enforcement (all checked at write time before any insert):
  *  - tag_permission: nobody → skip; friends_only → mutual-follow check;
- *    interacted → any prior interaction check; anyone → always allowed
+ *    interacted → recipient follows author or exchanged direct messages; anyone → no relationship required
  *  - Block-list: if tagger blocks or is blocked by tagged user → skip
  *  - Per-item cap: max MAX_MENTIONS unique @mentions per content item
  *  - Per-hour cap: max MAX_TAGS_PER_HOUR author @tags in rolling 1-hour window
  *
  * Returns the list of user IDs successfully tagged (for notification callers).
  */
+import { reciprocalTagPeers, tagCreationStatus, tagPrivacyByRecipient } from './tagRelationships.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Logger } from 'pino';
 import { normalizedFriendshipPair } from '../../lib/friendDecisions.js';
@@ -25,7 +28,7 @@ import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js';
 
 // ─── Regex ────────────────────────────────────────────────────────────────────
 
-const MENTION_RE = /@([A-Za-z0-9_]{1,64})(?![A-Za-z0-9_])/g;
+const MENTION_RE = /(?<![\w@])@([A-Za-z0-9_]{1,64})(?![A-Za-z0-9_])/g;
 const HASHTAG_RE = /#([A-Za-z0-9]{2,64})/g;
 
 export function extractMentionHandles(content: string): string[] {
@@ -223,6 +226,7 @@ async function processMentions(
   // (prevents notifying users who cannot see the message)
   let allowedUserIds: Set<string> | null = null;
   if (sourceType === 'message') {
+    allowedUserIds = new Set();
     try {
       const { data: msgRow } = await db
         .from('messages')
@@ -285,8 +289,7 @@ async function processMentions(
 
   // Prefetch follows for interacted/friends_only checks
   const profileIds = (profiles as any[]).map((p: any) => p.id);
-  let mutualFollowSet = new Set<string>();    // IDs that mutually follow author
-  let followsAuthorSet = new Set<string>();   // IDs that follow author
+  const followsAuthorSet = new Set<string>();   // IDs that follow author
   let authorFollowsSet = new Set<string>();   // IDs that the author follows
 
   if (profileIds.length > 0) {
@@ -306,12 +309,12 @@ async function processMentions(
       .in('follower_id', profileIds);
     for (const r of (followsAuthor ?? []) as any[]) followsAuthorSet.add(r.follower_id);
 
-    // Mutual = both sides
-    for (const id of authorFollowsSet) {
-      if (followsAuthorSet.has(id)) mutualFollowSet.add(id);
-    }
+
   }
 
+  const privacy = await tagPrivacyByRecipient(db, profiles as any[]);
+  if (!privacy) return [];
+  const directPeers = await reciprocalTagPeers(db, authorId, profiles as any[], followsAuthorSet, privacy);
   const taggedIds: string[] = [];
   const remainingSlots = MAX_TAGS_PER_HOUR - (hourCount ?? 0);
 
@@ -321,48 +324,20 @@ async function processMentions(
     // For messages: only tag users who are thread members (content-visibility guard)
     if (allowedUserIds !== null && !allowedUserIds.has(profile.id)) continue;
 
-    const perm: string = profile.tag_permission ?? 'anyone';
-    if (perm === 'nobody') continue;
-
-    if (perm === 'friends_only' && !mutualFollowSet.has(profile.id)) continue;
-
-    if (perm === 'interacted') {
-      // Accept if either follow direction exists (mutual, author→target, target→author)
-      const hasInteracted =
-        mutualFollowSet.has(profile.id) ||
-        followsAuthorSet.has(profile.id) ||
-        authorFollowsSet.has(profile.id);
-      if (!hasInteracted) {
-        // Also check if there's a message thread (quick heuristic)
-        const { data: threadCheck } = await db
-          .from('message_thread_members')
-          .select('thread_id')
-          .eq('user_id', authorId)
-          .limit(1);
-        const authorThreadIds = (threadCheck ?? []).map((r: any) => r.thread_id);
-        if (authorThreadIds.length > 0) {
-          const { data: sharedThread } = await db
-            .from('message_thread_members')
-            .select('thread_id')
-            .eq('user_id', profile.id)
-            .in('thread_id', authorThreadIds)
-            .maybeSingle();
-          if (!sharedThread) continue;
-        } else {
-          continue;
-        }
-      }
-    }
+    const status = tagCreationStatus(profile.tag_permission, privacy.get(profile.id), authorFollowsSet.has(profile.id), followsAuthorSet.has(profile.id), directPeers.has(profile.id));
+    if (!status) continue;
 
     // Dedup guard: if this (source, tagged_user) pair already exists,
     // skip — callers should not dispatch a second notification for re-processing.
-    const { data: existing, error: dedupErr } = await db
-      .from('tags')
-      .select('id')
+    const lookup = (columns: string) => db.from('tags').select(columns)
       .eq('source_type', sourceType)
       .eq('source_id', sourceId)
       .eq('tagged_user_id', profile.id)
-      .maybeSingle();
+      .maybeSingle<{ id: string; mention_token_digest?: string | null }>();
+    let { data: existing, error: dedupErr } = await lookup('id, mention_token_digest');
+    if (missingMentionTokenColumn(dedupErr)) {
+      ({ data: existing, error: dedupErr } = await lookup('id'));
+    }
 
     // The upsert below is ignoreDuplicates, so a failed read cannot write a
     // second tags row — but it CAN push the profile onto `taggedIds`, and
@@ -376,7 +351,20 @@ async function processMentions(
       continue;
     }
 
-    if (existing) continue; // Already tagged — at-most-once notification guaranteed
+    const binding = mentionTokenDigest(sourceType, sourceId, profile.id, profile.handle);
+    if (existing) {
+      // An edit after a rename can refer to the same person by another spelling.
+      // A single binding cannot prove both. Conservatively mark the row as
+      // ambiguous, preserving the same tag and its notification deduplication.
+      const previousDigest = existing.mention_token_digest;
+      const tagId = existing.id;
+      if (previousDigest && previousDigest !== binding) {
+        const { error } = await scopedSchemaQuery('tagBinding', () => db.from('tags').update({ mention_token_digest: null })
+          .eq('id', tagId).eq('mention_token_digest', previousDigest));
+        if (error) logger?.warn({ code: error.code }, 'Could not mark edited mention as ambiguous');
+      }
+      continue;
+    }
 
     // approval_required: write status='pending', matching POST /api/tags.
     //
@@ -386,14 +374,15 @@ async function processMentions(
     // route's behaviour is the correct one: 0064 exists specifically to support
     // approval_required, and interactionPermissions implements it — silently
     // approving here defeated a privacy setting the rest of the system honours.
-    const status = perm === 'approval_required' ? 'pending' : 'approved';
 
-    const { error: insErr } = await db
-      .from('tags')
-      .upsert(
-        { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status },
-        { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true },
-      );
+    // Preserve which literal actually matched before a future profile rename.
+    // 4037 verifies it against the locked profile and rejects a racing rename.
+    const tag = { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status };
+    const options = { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true };
+    let { error: insErr } = await scopedSchemaQuery('tagBinding', () => db.from('tags').upsert({ ...tag, mention_token_digest: binding }, options));
+    if (missingMentionTokenColumn(insErr)) {
+      ({ error: insErr } = await db.from('tags').upsert(tag, options));
+    }
 
     if (insErr) {
       logger?.warn({ err: insErr, handle: profile.handle }, 'tags upsert failed');

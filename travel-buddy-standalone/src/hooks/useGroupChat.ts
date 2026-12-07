@@ -1,3 +1,4 @@
+import { useGroupMentionDisplay, groupMentionStamp } from './useGroupMentionDisplay.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * useGroupChat — fetch and send messages in trip or circle group threads.
@@ -199,7 +200,7 @@ export function useGroupChat(
       }
       let changed = false;
       for (const m of incoming) {
-        const had = byId.get(m.id); if (!had || had.deleted !== m.deleted || had.editedAt !== m.editedAt || had.mediaUrl !== m.mediaUrl || had.displayBody !== m.displayBody || had.translationStatus !== m.translationStatus) changed = true; // §6.3 T62: a row that CHANGED (deleted, edited, media) is news too — it used to be dropped when nothing new arrived
+        const had = byId.get(m.id); if (!had || groupMentionStamp(had) !== groupMentionStamp(m) || had.deleted !== m.deleted || had.editedAt !== m.editedAt || had.mediaUrl !== m.mediaUrl || had.displayBody !== m.displayBody || had.translationStatus !== m.translationStatus) changed = true; // §6.3 T62: a row that CHANGED (deleted, edited, media) is news too — it used to be dropped when nothing new arrived
         byId.set(m.id, m);
       }
       if (!changed && byId.size === prev.length) return prev;
@@ -399,5 +400,6 @@ export function useGroupChat(
     }
   }, [thread, messages]);
 
-  return { state, thread, messages, sending, errorMessage, typingUserIds, reload: load, send, retrySend, cancelSend, notifyTyping, edit, remove, loadMore };
+  const displayedMessages = useGroupMentionDisplay(messages, silentRefresh);
+  return { state, thread, messages: displayedMessages, sending, errorMessage, typingUserIds, reload: load, send, retrySend, cancelSend, notifyTyping, edit, remove, loadMore };
 }

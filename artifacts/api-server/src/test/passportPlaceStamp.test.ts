@@ -34,7 +34,6 @@ const AT = { lat: 16.0544, lng: 108.2497 };
 
 type Row = Record<string, any>;
 interface Opts { flag?: boolean; zones?: Row[] | "fail"; pref?: Row | null | "fail"; stamps?: Row[] }
-
 function fakeDb(o: Opts = {}) {
   const tables: Record<string, Row[]> = {
     feature_flags: o.flag ? [{ flag: PASSPORT_PLACE_STAMPS_FLAG, enabled: true }] : [],
@@ -46,6 +45,7 @@ function fakeDb(o: Opts = {}) {
   const reads: string[] = [];
   function from(table: string) {
     const filters: Array<(r: Row) => boolean> = [];
+    let exactCount = false;
     let insertRow: Row | null = null;
     const run = (single: boolean) => {
       if (insertRow) {
@@ -58,10 +58,10 @@ function fakeDb(o: Opts = {}) {
       if (table === "protected_zones" && o.zones === "fail") return { data: null, error: { message: "timeout" } };
       if (table === "passport_visibility_preferences" && o.pref === "fail") return { data: null, error: { message: "timeout" } };
       const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
-      return { data: single ? rows[0] ?? null : rows, error: null };
+      return { data: single ? rows[0] ?? null : rows, error: null, count: exactCount ? rows.length : null };
     };
     const b: any = {
-      select() { return b; },
+      select(_cols: string, options?: { count?: string }) { exactCount = options?.count === "exact"; return b; },
       insert(r: Row) { insertRow = r; return b; },
       update() { return b; },
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },

@@ -5,8 +5,8 @@
  * fast but ephemeral.  This module is the L2 layer: slightly slower (1–5 ms DB
  * round-trip) but survives restarts and is shared across autoscale instances.
  *
- * All functions are non-blocking: errors are swallowed so a DB failure never
- * breaks a live request.
+ * Cache failures fall back to source reads. The optional cache lookups have a
+ * short deadline so an unavailable cache does not delay a healthy provider.
  *
  * TTLs mirror the in-memory constants:
  *   places   — 2 hours  (CACHE_TTL_MS in discovery.ts)
@@ -16,6 +16,10 @@
 import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 
+import { discoveryGeocode, withinCoordinateRange, type DiscoveryGeocode } from './discoveryGeocode.js';
+import { withDirectoryReadSignal } from './discoveryPlaceWindow.js';
+
+const CACHE_READ_TIMEOUT_MS = 1_000;
 const PLACE_TTL_MS   = 2  * 60 * 60 * 1_000;  // 2 h
 const GEOCODE_TTL_MS = 24 * 60 * 60 * 1_000;  // 24 h
 
@@ -29,10 +33,17 @@ export interface DbPlaceEntry {
   geocodeDisplay: string | null;
 }
 
-export interface DbGeocodeEntry {
-  lat:     number;
-  lng:     number;
-  display: string;
+export type DbGeocodeEntry = DiscoveryGeocode;
+
+/** Only use a complete page. A malformed optional cache entry is recoverable from the provider. */
+function usablePlace(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const place = value as Record<string, unknown>;
+  return typeof place.id === 'string' && !!place.id.trim() && typeof place.name === 'string' && !!place.name.trim()
+    && typeof place.category === 'string' && !!place.category.trim()
+    && Array.isArray(place.tags) && place.tags.every(tag => typeof tag === 'string')
+    && (place.lat == null || withinCoordinateRange(place.lat, 90)) && (place.lng == null || withinCoordinateRange(place.lng, 180))
+    && (place.openingHours == null || typeof place.openingHours === 'string');
 }
 
 // ── Place cache ──────────────────────────────────────────────────────────────
@@ -51,27 +62,28 @@ export async function readPlacesFromDb(
     const sc = getServiceClient();
     if (!sc) return null;
 
-    const { data, error } = await sc
+    const request = sc
       .from("discovery_cache")
       .select("places, cached_at, expires_at, geocode_lat, geocode_lng, geocode_display")
-      .eq("cache_key", key)
-      .maybeSingle();
+      .eq("cache_key", key);
+    const { data, error } = await withDirectoryReadSignal(request, AbortSignal.timeout(CACHE_READ_TIMEOUT_MS)).maybeSingle();
 
     if (error || !data) return null;
 
-    const row       = data as any;
-    const cachedAt  = new Date(row.cached_at  as string).getTime();
-    const expiresAt = new Date(row.expires_at as string).getTime();
+    const row = data;
+    const cachedAt = Date.parse(row.cached_at);
+    const expiresAt = Date.parse(row.expires_at);
+    if (!Number.isFinite(cachedAt) || !Number.isFinite(expiresAt) || !Array.isArray(row.places) || !row.places.every(usablePlace)) return null;
 
     return {
       entry: {
-        places:         (row.places          as unknown[]) ?? [],
+        places:         row.places,
         cachedAt,
         geocodeLat:     (row.geocode_lat     as number | null) ?? null,
         geocodeLng:     (row.geocode_lng     as number | null) ?? null,
         geocodeDisplay: (row.geocode_display as string | null) ?? null,
       },
-      isStale: Date.now() > expiresAt,
+      isStale: Date.now() >= expiresAt,
     };
   } catch (e) {
     logger.debug({ err: e, key }, "discoveryPersistentCache: readPlacesFromDb error");
@@ -135,23 +147,17 @@ export async function readGeocodeFromDb(
     const sc = getServiceClient();
     if (!sc) return null;
 
-    const { data, error } = await sc
+    const request = sc
       .from("discovery_geocode_cache")
       .select("lat, lng, display_name, expires_at")
-      .eq("location_key", key)
-      .maybeSingle();
+      .eq("location_key", key);
+    const { data, error } = await withDirectoryReadSignal(request, AbortSignal.timeout(CACHE_READ_TIMEOUT_MS)).maybeSingle();
 
     if (error || !data) return null;
 
-    const row       = data as any;
-    const expiresAt = new Date(row.expires_at as string).getTime();
-    if (Date.now() > expiresAt) return null;
-
-    return {
-      lat:     row.lat         as number,
-      lng:     row.lng         as number,
-      display: row.display_name as string,
-    };
+    const expiresAt = Date.parse(data.expires_at);
+    if (!Number.isFinite(expiresAt) || Date.now() >= expiresAt) return null;
+    return discoveryGeocode(data.lat, data.lng, data.display_name);
   } catch (e) {
     logger.debug({ err: e, key }, "discoveryPersistentCache: readGeocodeFromDb error");
     return null;

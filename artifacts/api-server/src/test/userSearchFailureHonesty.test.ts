@@ -28,6 +28,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/userSearchFailureHonesty.test.ts
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -48,7 +49,7 @@ const TOK   = "tok-me";
  * one table two different reads use (profile_privacy_settings: the discovery
  * opt-out filters on allow_profile_discovery, the name rule on show_real_name).
  */
-type Failures = { error?: Set<string>; thrown?: Set<string> };
+type Failures = { missingNameSearch?: boolean; error?: Set<string>; thrown?: Set<string> };
 
 type State = {
   profiles: Array<Record<string, unknown>>;
@@ -83,29 +84,35 @@ function healthyState(): State {
 
 function makeClient(state: State, fail: Failures = {}) {
   return {
+    rpc(fn: string, args: { p_query: string }) {
+      if (fn !== "discovery_people_name_matches") throw new Error("Unexpected RPC: " + fn);
+      return this.from("profiles", fixturePeopleRows(state.profiles ?? [], state.profile_privacy_settings ?? [], args.p_query));
+    },
     auth: {
       getUser: async (tok: string) =>
         tok === TOK
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from(table: string) {
+    from(table: string, candidates?: any[]) {
       const filters: Array<(r: any) => boolean> = [];
+      let exactCount = false;
       let firstEq: string | null = null;
-      const key = () => (table === "profile_privacy_settings" && firstEq ? `${table}:${firstEq}` : table);
+      const key = () => candidates ? "ranked-people" : (table === "profile_privacy_settings" && firstEq ? `${table}:${firstEq}` : table);
       const source = (): any[] => {
-        if (table === "profiles") return state.profiles.map((p) => ({ account_status: "active", ...p }));
+        if (table === "profiles") return (candidates ?? state.profiles).map((p) => ({ account_status: "active", ...p }));
         return ((state as any)[table] as any[] | undefined) ?? [];
       };
       const settle = (single: boolean) => {
         const k = key();
+        if (fail.missingNameSearch && k === "ranked-people") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find public.discovery_people_name_matches" } });
         if (fail.thrown?.has(k)) return Promise.reject(new Error(`${k} unreachable`));
         if (fail.error?.has(k)) return Promise.resolve({ data: null, error: { message: `${k} read failed`, code: "57014" } });
         const rows = source().filter((r) => filters.every((f) => f(r)));
-        return Promise.resolve({ data: single ? rows[0] ?? null : rows, error: null });
+        return Promise.resolve({ data: single ? rows[0] ?? null : rows, error: null, count: exactCount ? rows.length : null });
       };
       const b: any = {
-        select: () => b,
+        select(_columns?: string, opts?: { count?: string }) { exactCount = opts?.count === "exact"; return b; },
         limit: () => b,
         order: () => b,
         gte: () => b,
@@ -211,6 +218,13 @@ describe("GET /users/search — healthy answers are unchanged", () => {
 });
 
 describe("GET /users/search — a failed read is said, not answered as empty", () => {
+  it("reports a missing ranking function or an interrupted request without searching unranked profiles", async () => {
+    for (const mode of ["error","thrown"] as const) {
+      use(healthyState(), { [mode]: new Set(["ranked-people"]) });
+      assertFailedRead(await search("alice"), "ranked people dependency " + mode);
+    }
+  });
+
   it("F1. the block-state read errors → db_error, not {users: []}", async () => {
     use(healthyState(), { error: new Set(["blocks"]) });
     assertFailedRead(await search("a"), "blocks error");
@@ -269,5 +283,37 @@ describe("GET /users/search — the emergency stop refuses, it does not pose as 
   it("K2. the stop's flag read fails (fail-closed: stopped) → the same refusal, still not a miss", async () => {
     use(healthyState(), { error: new Set(["feature_flags"]) });
     assertStopRefusal(await search("a"));
+  });
+});
+
+it("withholds an exact visible name with a named refusal on a pre-4028 database", async () => {
+  use(healthyState(), { missingNameSearch: true });
+  const { status, body } = await search("Alice");
+  assert.equal(status, 200);
+  assert.deepEqual(body.users, []);
+  assert.equal(body.refusal?.code, "people_search_schema_unavailable");
+  assert.equal(body.refusal?.coverage, "nothing");
+});
+
+describe("Finder public display names", () => {
+  it("finds the chosen label through either spelling and hides a denied label", async () => {
+    const state = healthyState();
+    state.profiles = [
+      { id: ALICE, handle: "wayfinder", name: "First", display_name: "Ægir", account_status: "active" },
+      { id: BOB, handle: "mariner", name: "Second", display_name: "Aegir", account_status: "active" },
+      { id: DANA, handle: "helmsman", name: "Ægir", display_name: "Ægir", account_status: "active" },
+    ];
+    state.profile_privacy_settings = [ALICE, BOB, DANA].map(id => ({
+      user_id: id, allow_profile_discovery: true, show_real_name: id !== DANA,
+    }));
+    use(state);
+    for (const [query, alternate] of [["Ægir", "Aegir"], ["Aegir", "Ægir"]] as const) {
+      const res = await search(query);
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body.users.map((row: { displayName: string }) => row.displayName), [query, alternate]);
+    }
+    const byHandle = await search("helmsman");
+    assert.equal(byHandle.status, 200);
+    assert.equal(byHandle.body.users[0].displayName, null);
   });
 });

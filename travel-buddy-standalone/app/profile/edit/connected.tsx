@@ -30,6 +30,8 @@ import {
   getTagPermission, updateTagPermission,
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
 } from '../../../src/services/tagging'; import { PendingTagInbox } from '../../../src/components/PendingTagInbox';
+import { HiddenTagReview } from '../../../src/components/HiddenTagReview';
+import { useSession } from '../../../src/context/SessionContext';
 import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 
@@ -73,6 +75,12 @@ async function fetchCachedDriftReport(): Promise<SchemaDriftReport | null> {
 }
 
 export default function ConnectedFeaturesScreen() {
+  const { userId } = useSession();
+  return <ConnectedFeatures key={userId ?? 'signed-out'} viewerId={userId} />;
+}
+
+function ConnectedFeatures({ viewerId }: { viewerId: string | null | undefined }) {
+  const signedIn = Boolean(viewerId);
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const { preferredLanguage, updateLanguage } = useLanguagePreference();
 
@@ -95,7 +103,8 @@ export default function ConnectedFeaturesScreen() {
   }, []);
 
   // Tag permission
-  const [tagPermission, setTagPermission] = useState<TagPermission>('anyone');
+  const [tagPermission, setTagPermission] = useState<TagPermission | null>(null);
+  const [tagReadAttempt, setTagReadAttempt] = useState(0);
   const [tagLoading, setTagLoading] = useState(true);
   const [tagBusy, setTagBusy] = useState(false);
   // census-discovery §95 (DV-76, §81.4 R3): "Ask me first" only when the server offers it.
@@ -129,6 +138,8 @@ export default function ConnectedFeaturesScreen() {
 
   useEffect(() => {
     let alive = true;
+    if (!signedIn) { setTagLoading(false); return; }
+    setTagLoading(true);
     getTagPermission().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) setTagPermission(res.data.tagPermission);
@@ -140,7 +151,7 @@ export default function ConnectedFeaturesScreen() {
       setPendingTags(r.tags);
     });
     return () => { alive = false; };
-  }, []);
+  }, [signedIn, tagReadAttempt]);
 
   // Telegraph toggle — save immediately, revert on failure (preserves legacy wiring).
   const handleTelegraphToggle = useCallback(async (
@@ -358,8 +369,12 @@ export default function ConnectedFeaturesScreen() {
         title="Tag Permissions"
         subtitle="Choose who can @mention you in posts and messages."
       >
-        {tagLoading ? (
+        {!signedIn ? (
+          <SettingsRow title="Sign in to manage your tags" chevron={false} />
+        ) : tagLoading ? (
           <View style={styles.loadRow}><ActivityIndicator color={PP.ink} /></View>
+        ) : !tagPermission ? (
+          <SettingsRow title="Try again" subtitle="Could not load your tag setting." onPress={() => setTagReadAttempt(attempt => attempt + 1)} />
         ) : (
           tagPermissionOptions(approvalAvailable, tagPermission).map((opt, i) => (
             <View key={opt.key}>
@@ -385,7 +400,8 @@ export default function ConnectedFeaturesScreen() {
             </View>
           ))
         )}
-        {approvalAvailable && (pendingTags.length > 0 || tagPermission === 'approval_required') ? (
+        {signedIn && !tagBusy && tagPermission === 'nobody' ? <HiddenTagReview viewerId={viewerId} /> : null}
+        {tagPermission && tagPermission !== 'nobody' && approvalAvailable && (pendingTags.length > 0 || tagPermission === 'approval_required') ? (
           <PendingTagInbox tags={pendingTags} onAnswered={(id) => setPendingTags((cur) => withoutPendingTag(cur, id))} />
         ) : null}
       </SettingsSection>

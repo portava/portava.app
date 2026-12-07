@@ -2,6 +2,8 @@
 import {before,after,describe,it} from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { sharedFakePaymentProvider } from '../../services/payments/providerRegistry.js';
+import { verifiedRecipient } from '../helpers/paymentFixtures.js';
 import type {Server} from 'node:http';
 import {PRESSED_SKIP_REASON,openPressedLayoverDb,type PressedDb,type PressedUser} from './pressedLayoverDb.js';
 import {productionBaseFlags,startPressedLayoverApp,startSession,seedConfirmedCorridor,type PressedApp} from './pressedLayoverApp.js';
@@ -11,7 +13,7 @@ import {localDayString,localHourMinute} from '../../services/airport/AirportTime
 let db:PressedDb,app:PressedApp,server:Server,base:string;
 async function call(method:string,path:string,u:PressedUser,body?:unknown){const r=await fetch(`${base}/api/rent-a-buddy${path}`,{method,headers:{authorization:`Bearer ${u.token}`,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json() as any};}
 async function identity(u:PressedUser,mode='live'){await db.exec(`UPDATE public.profiles SET verification_level='id_verified',date_of_birth='1990-01-01',phone_verified_at=now() WHERE id='${u.id}'; INSERT INTO public.identity_verifications(user_id,provider,provider_session_id,provider_mode,status,is_over_18,document_country,verified_at) VALUES ('${u.id}','stripe','fixture-${u.id}-${Math.random()}','${mode}','verified',true,'US',now())`);}
-async function buddy(categories=['layover'],mode:string|null='live'){const u=await db.seedUser(`specialist-${Math.random()}`);if(mode)await identity(u,mode);await db.exec(`WITH party AS (INSERT INTO public.payment_parties(kind,profile_id) VALUES ('user','${u.id}') RETURNING id) INSERT INTO public.rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled,payouts_enabled,livemode) SELECT id,'stripe','fixture-${u.id}','SG','SGD','verified',true,true,false FROM party`);const [b]=await db.query<any>(`INSERT INTO public.rent_buddy_profiles(user_id,display_name,city,country,categories,status,admin_status,verified,verification_status,buddy_level,hourly_rate_usd) VALUES ('${u.id}','Fixture specialist','Singapore','SG',ARRAY[${categories.map(c=>`'${c}'`).join(',')}]::text[],'active','active',true,'verified','trusted',25) RETURNING *`);return {u,b};}
+async function buddy(categories=['layover'],mode:string|null='live'){const u=await db.seedUser(`specialist-${Math.random()}`);if(mode)await identity(u,mode);const provider=sharedFakePaymentProvider();assert.ok(provider);const ref=await verifiedRecipient(provider,{key:u.id});const validated=await provider.validateRecipient(ref);assert.equal(validated.status,'ok');if(validated.status!=='ok')throw new Error('invalid fixture');await db.exec(`WITH party AS (INSERT INTO public.payment_parties(kind,profile_id) VALUES ('user','${u.id}') RETURNING id) INSERT INTO public.rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled,payouts_enabled,transfers_active,card_payments_active,provider_updated_at,livemode) SELECT id,'fake','${ref}','US','USD','verified',true,true,true,true,'${validated.value.updatedAt}',false FROM party`);const [b]=await db.query<any>(`INSERT INTO public.rent_buddy_profiles(user_id,display_name,city,country,categories,status,admin_status,verified,verification_status,buddy_level,hourly_rate_usd) VALUES ('${u.id}','Fixture specialist','Singapore','SG',ARRAY[${categories.map(c=>`'${c}'`).join(',')}]::text[],'active','active',true,'verified','trusted',25) RETURNING *`);return {u,b};}
 async function context(){const u=await db.seedUser(`traveler-${Math.random()}`);await identity(u);await seedConfirmedCorridor(db,u.id);const s=await startSession(app,u,{wantsToLeave:true},{departsInH:12});return {u,s};}
 function noticeInput(c:{u:PressedUser;s:{id:string}}){return {userId:c.u.id,sessionId:c.s.id,nowMs:Date.now(),request:{requested:true,enabled:true}};}
 async function bookedNoticeContext(){
@@ -21,7 +23,9 @@ async function bookedNoticeContext(){
  const id=created.body.booking.id;await db.exec(`UPDATE public.rent_buddy_bookings SET status='scheduled' WHERE id='${id}'`);return {u,s,host,id,b};
 }
 describe('B2-BUDDY L273 verified specialist and certified booking boundary',{skip:PRESSED_SKIP_REASON},()=>{
+ const previousProvider=process.env["PAYMENT_PROVIDER"];
  before(async()=>{
+  process.env["PAYMENT_PROVIDER"]="fake";
   db=await openPressedLayoverDb();await productionBaseFlags(db);await db.setFlags({rent_buddy_enabled:true,RENT_BUDDY_ADMIN_ONLY_MODE:false,RENT_BUDDY_MVP_MODE:false,layover_buddy_specialist_enabled:true,layover_decision_persistence_enabled:true,layover_canonical_snapshot_enabled:true});
   await db.exec(`UPDATE public.rent_buddy_city_rollouts SET status='public_mvp' WHERE city='Singapore'; INSERT INTO public.rent_buddy_city_rollouts(city,country,status) SELECT 'Singapore','SG','public_mvp' WHERE NOT EXISTS(SELECT 1 FROM public.rent_buddy_city_rollouts WHERE city='Singapore');`);
   const curator=await db.seedUser('specialist-curator');await db.exec("INSERT INTO public.airport_profiles(iata_code,name,city,country,country_code,timezone,lat,lng) VALUES ('SIN','Fixture airport','Singapore','Singapore','SG','Asia/Singapore',1.36,103.99) ON CONFLICT(iata_code) DO NOTHING");const [airport]=await db.query<any>("SELECT id FROM public.airport_profiles WHERE iata_code='SIN'");
@@ -32,7 +36,24 @@ describe('B2-BUDDY L273 verified specialist and certified booking boundary',{ski
   ] as const){const p=await proposeCuratedFact(db.client,{airportId:airport.id,kind,value,source:{kind:kind==='timing_assumptions'?'curator_judgment':'official_airport',note:'Fixture only',url:'https://example.test/airport',title:'Fixture airport',retrievedAt:new Date().toISOString()},proposedVia:'admin',proposedBy:curator.id},Date.now());assert.ok(p.ok,JSON.stringify(p));if(!p.ok)return;const v=await validateProposedFact(db.client,p.fact.id,curator.id,Date.now());assert.ok(v.ok,JSON.stringify(v));const pub=await publishValidatedFact(db.client,p.fact.id,curator.id);assert.ok(pub.ok,JSON.stringify(pub));}
   app=await startPressedLayoverApp(db);const api=express();api.use(express.json());api.use((r:any,_s,next)=>{r.log={error(){},warn(){},info(){},debug(){}};next();});api.use('/api',(await import('../../routes/rentABuddy.js')).default);server=await new Promise<Server>(resolve=>{const s=api.listen(0,'127.0.0.1',()=>resolve(s));});base=`http://127.0.0.1:${(server.address() as any).port}`;
  });
- after(async()=>{if(server)await new Promise<void>(r=>server.close(()=>r()));await app?.close();await db?.close();});
+ after(async()=>{if(previousProvider===undefined)delete process.env["PAYMENT_PROVIDER"];else process.env["PAYMENT_PROVIDER"]=previousProvider;if(server)await new Promise<void>(r=>server.close(()=>r()));await app?.close();await db?.close();});
+ it('requires fresh explicit direct-charge capabilities and refuses older or tied promotions in Postgres',async()=>{
+  const u=await db.seedUser('recipient-ordering');
+  const [party]=await db.query<any>(`INSERT INTO public.payment_parties(kind,profile_id) VALUES ('user','${u.id}') RETURNING id`);
+  const ref=`order-${u.id}`;
+  await db.exec(`INSERT INTO public.rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled,payouts_enabled)
+    VALUES ('${party.id}','fake','${ref}','US','USD','verified',true,true)`);
+  const read=async()=>(await db.query<any>(`SELECT transfers_active,card_payments_active FROM public.rent_buddy_payment_recipients WHERE party_id='${party.id}'`))[0];
+  const write=(time:string,active:boolean)=>db.exec(`UPDATE public.rent_buddy_payment_recipients SET transfers_active=${active},card_payments_active=true,provider_updated_at='${time}' WHERE party_id='${party.id}'`);
+  assert.deepEqual(await read(),{transfers_active:false,card_payments_active:false});
+  await write('2026-01-01T12:00:00Z',true);
+  await write('2026-01-01T12:00:01Z',false);
+  await write('2026-01-01T12:00:00Z',true);
+  await write('2026-01-01T07:00:01-05:00',true);
+  assert.equal((await read()).transfers_active,false);
+  await write('2026-01-01T12:00:02Z',true);
+  assert.equal((await read()).transfers_active,true);
+ });
  it('B1 unverified and sandbox identities cannot declare the layover specialism',async()=>{for(const mode of [null,'test']){const {u,b}=await buddy(['city'],mode);const r=await call('PATCH','/dashboard/offer',u,{categories:['layover']});assert.equal(r.status,403,JSON.stringify(r.body));assert.deepEqual((await db.query<any>(`SELECT categories FROM public.rent_buddy_profiles WHERE id='${b.id}'`))[0].categories,['city']);}});
  it('B2 a live verified buddy can declare it through the real buddy editor',async()=>{const {u,b}=await buddy(['city']);const r=await call('PATCH','/dashboard/offer',u,{categories:['layover']});assert.equal(r.status,200,JSON.stringify(r.body));assert.deepEqual((await db.query<any>(`SELECT categories FROM public.rent_buddy_profiles WHERE id='${b.id}'`))[0].categories,['layover']);});
  it('B3 a safe offer contains only verified specialists, never generic, blank or sandbox profiles',async()=>{const {u,s}=await context();const good=await buddy(),generic=await buddy(['city']),blank=await buddy([]),sandbox=await buddy(['layover'],'test');const r=await app.call('GET',`/api/airport/sessions/${s.id}/buddies`,u);assert.equal(r.status,200,r.raw);assert.equal(r.body.safetyGate.passed,true,r.raw);const ids=r.body.buddies.map((b:any)=>b.id);assert.ok(ids.includes(good.b.id),r.raw);for(const b of [generic,blank,sandbox])assert.equal(ids.includes(b.b.id),false,r.raw);assert.ok(r.body.safetyGate.bookingEndsBy);assert.equal(JSON.stringify(r.body).includes('issuing_country'),false);});

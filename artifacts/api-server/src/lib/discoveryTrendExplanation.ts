@@ -258,7 +258,7 @@ export async function readViewerExposures(sc: any, viewerId: string, ids: readon
 }
 
 export type SnapshotRead =
-  | { ok: true; run: TrendRun | null; rows: TrendSnapshotRow[]; areas?: TrendAreaRow[] }  // §84: `areas` on a v2 run only
+  | { ok: true; run: (TrendRun & { storedComputedAt: string }) | null; rows: TrendSnapshotRow[]; areas?: TrendAreaRow[] }  // §84: `areas` on a v2 run only
   | { ok: false; reason: "trend_store_absent" | "trend_read_failed" };
 
 function failureOf(error: unknown): { ok: false; reason: "trend_store_absent" | "trend_read_failed" } {
@@ -296,7 +296,9 @@ export async function readTrendSnapshot(sc: any, itemIds: readonly string[]): Pr
     if (!top || typeof top["computed_at"] !== "string") return { ok: true, run: null, rows: [] };
     const windowMs = top["window_ms"] as Record<string, unknown> | null | undefined;
     const prior = Number(windowMs?.["prior_ms"]);
-    const run: TrendRun = {
+    const run = {
+      // Postgres stores microseconds. Use the original value for equality joins.
+      storedComputedAt: top["computed_at"],
       computedAt: new Date(Date.parse(top["computed_at"] as string)).toISOString(),
       modelVersion: String(top["model_version"] ?? ""),
       featureVersion: typeof top["feature_version"] === "string" && top["feature_version"] !== "" ? (top["feature_version"] as string) : null,
@@ -442,6 +444,34 @@ export function parseDestination(raw: unknown): string | null {
 
 interface LocatedRow extends TrendSnapshotRow { velocity: number | null }
 
+/** Each row has a unique place or cell key within a stored run. The Data API
+ * can return fewer rows than requested on any page. Reconcile the complete
+ * ordered result before ranking it or clearing its contributing places. */
+async function readSnapshotPages<T>(key: keyof T & string, query: () => any): Promise<
+  { ok: true; rows: T[] } | { ok: false; reason: "trend_store_absent" | "trend_read_failed" }
+> {
+  const rows: T[] = [];
+  const seen = new Set<string>();
+  let expected: number | undefined;
+  const incomplete = { ok: false, reason: "trend_read_failed" } as const;
+  do {
+    const end = rows.length + MOMENTUM_PAGE_SIZE - 1;
+    const { data, error, count } = await query().order(key, { ascending: true }).range(rows.length, end);
+    if (error) return failureOf(error);
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 || count > MOMENTUM_ROW_LIMIT
+      || (expected !== undefined && expected !== count) || data.length > MOMENTUM_PAGE_SIZE
+      || rows.length + data.length > count || (data.length === 0 && rows.length !== count)) return incomplete;
+    expected = count;
+    for (const row of data) {
+      const id = row?.[key];
+      if (typeof id !== "string" || !id || seen.has(id)) return incomplete;
+      seen.add(id);
+      rows.push(row);
+    }
+  } while (rows.length !== expected);
+  return { ok: true, rows };
+}
+
 export type LocatedRead =
   | { ok: true; run: TrendRun | null; unavailable: TrendListUnavailable | null; rows: LocatedRow[] }
   | { ok: false; reason: "trend_store_absent" | "trend_read_failed" };
@@ -458,13 +488,20 @@ export async function readLocatedRun(sc: any, destination: string, states: reado
   if (!isCurrentRun(head.run, nowMs)) return { ok: true, run: head.run, unavailable: "stale_snapshot", rows: [] };
   if (head.run.modelVersion !== TREND_STATE_MODEL_VERSION_V2) return { ok: true, run: head.run, unavailable: "not_located", rows: [] };
   try {
-    const { data, error } = await sc.from("place_momentum")
-      .select(`${SNAPSHOT_COLUMNS}, driver, lifecycle_state, cell_key, velocity`)
-      .eq("source_surface", "discovery").eq("computed_at", head.run.computedAt).eq("city", destination).in("trend_state", [...states]);
-    if (error) return failureOf(error);
-    const governed = await governDiscoveryPlaces(sc, Array.isArray(data) ? (data as LocatedRow[]) : [], row => row.place_id);
+    const { storedComputedAt } = head.run;
+    const snapshot = await readSnapshotPages<LocatedRow>("place_id", () => sc.from("place_momentum")
+      .select(`${SNAPSHOT_COLUMNS}, driver, lifecycle_state, cell_key, velocity`, { count: "exact" })
+      .eq("source_surface", "discovery").eq("computed_at", storedComputedAt).eq("city", destination).in("trend_state", [...states]));
+    if (!snapshot.ok) return snapshot;
+    const governed = await governDiscoveryPlaces(sc, snapshot.rows, row => row.place_id);
     if (!governed.readable) return { ok: false, reason: 'trend_read_failed' };
-    return { ok: true, run: head.run, unavailable: null, rows: await applyPlaceTrendReviewsToRows(sc, governed.rows) };
+    // Each review checks one place. Limit concurrent reads to one result page.
+    const reviewed: LocatedRow[] = [];
+    for (let start = 0; start < governed.rows.length; start += TREND_LIST_MAX) {
+      const page = governed.rows.slice(start, start + TREND_LIST_MAX);
+      reviewed.push(...await applyPlaceTrendReviewsToRows(sc, page));
+    }
+    return { ok: true, run: head.run, unavailable: null, rows: reviewed };
   } catch {
     // resolves-not-throws-ok: a throw is an unknown answer, stated as one.
     return { ok: false, reason: "trend_read_failed" };
@@ -659,14 +696,15 @@ async function zoneClearCells(
     // from free text, and a comma or a quote in it would carry a PostgREST
     // filter delimiter into the expression. The run and the (validated)
     // destination bound the read; the cells are matched in process.
-    let query = sc.from("place_momentum").select("place_id, cell_key", { count: "exact" })
-      .eq("source_surface", "discovery").eq("computed_at", computedAt);
-    if (destination !== null) query = query.eq('city', destination);
-    const { data, error, count } = await query;
-    if (error || !Array.isArray(data) || count !== data.length) return null;
+    const members = await readSnapshotPages<{ place_id: string; cell_key: string | null }>("place_id", () => {
+      const query = sc.from("place_momentum").select("place_id, cell_key", { count: "exact" })
+        .eq("source_surface", "discovery").eq("computed_at", computedAt);
+      return destination === null ? query : query.eq("city", destination);
+    });
+    if (!members.ok) return null;
     const cellsOf = new Map<string, string[]>();   // place key → the wanted cells it fed
     const withheld = new Set<string>();
-    for (const r of data as Array<Record<string, unknown>>) {
+    for (const r of members.rows) {
       const cell = r["cell_key"], pid = r["place_id"];
       if (typeof cell !== "string" || !wanted.has(cell)) continue;
       if (typeof pid !== "string") { withheld.add(cell); continue; }
@@ -718,15 +756,16 @@ export async function localPulse(sc: any, destination: string, nowMs: number): P
   if (!isCurrentRun(head.run, nowMs)) return none("stale_snapshot");
   if (head.run.modelVersion !== TREND_STATE_MODEL_VERSION_V2) return none("not_located");
   try {
-    const { data, error } = await sc.from("area_momentum")
-      .select("cell_key, cell_label, trend_state, driver, recent_unique_travelers, window_unique_travelers, velocity")
-      .eq("source_surface", "discovery").eq("computed_at", head.run.computedAt).eq("city", destination).in("trend_state", [...TREND_LIST_STATES]);
-    if (error) return failureOf(error);
-    const named = ((Array.isArray(data) ? data : []) as TrendAreaRow[]).filter((a) => mayNameNeighbourhood(a));
+    const { storedComputedAt } = head.run;
+    const snapshot = await readSnapshotPages<TrendAreaRow>("cell_key", () => sc.from("area_momentum")
+      .select("cell_key, cell_label, trend_state, driver, recent_unique_travelers, window_unique_travelers, velocity", { count: "exact" })
+      .eq("source_surface", "discovery").eq("computed_at", storedComputedAt).eq("city", destination).in("trend_state", [...TREND_LIST_STATES]));
+    if (!snapshot.ok) return snapshot;
+    const named = snapshot.rows.filter((a) => mayNameNeighbourhood(a));
     // Q12 (owner, 2026-10-04): "suppress contributions inside protected
     // zones". A cell a protected zone fed is not published, and a zone policy
     // that could not be read is a stated 503 — never a quiet, empty pulse.
-    const clear = await zoneClearCells(sc, head.run.computedAt, destination, named.map((a) => a.cell_key));
+    const clear = await zoneClearCells(sc, storedComputedAt, destination, named.map((a) => a.cell_key));
     if (clear === null) return { ok: false, reason: "eligibility_read_failed" };
     const areas = named
       .filter((a) => clear.has(a.cell_key))

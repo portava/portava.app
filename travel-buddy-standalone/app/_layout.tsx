@@ -51,6 +51,7 @@ import { StampAnimationProvider } from '../src/context/StampAnimationContext';
 import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
+import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
 import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
@@ -384,6 +385,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
       <SafeAreaProvider>
         <FeatureFlagsProvider>
         <SessionProvider>
+        <TrailHistoryProvider>
           <BlockedIdsProvider>
           <CompassProvider>
           <LanguagePreferenceProvider>
@@ -408,7 +410,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <SensingCaptureSetup />
                       <MediaUploadResumeSetup />
                       <MediaOfflineWarmupSetup /><PlaybackAudioModeSetup />
-                      <CompassFrontloadSetup />
+                      <OwnTagConsentSetup /><CompassFrontloadSetup />
                       <WallAnalyticsSetup />
                       <StatusBar style="dark" />
                       <Stack
@@ -447,6 +449,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
           </LanguagePreferenceProvider>
           </CompassProvider>
           </BlockedIdsProvider>
+        </TrailHistoryProvider>
         </SessionProvider>
         </FeatureFlagsProvider>
       </SafeAreaProvider>
@@ -526,3 +529,16 @@ export default function RootLayout() {
 // Telegraph §6.3 (census-telegraph T62): the root-level thread-video presenter,
 // mounted beside CallSurface above. Imported at the foot so no cited line moves.
 import { CompactPlaybackHost } from '../src/features/telegraph/media/CompactPlaybackHost';
+
+function OwnTagConsentSetup() {
+  const { userId } = useSession();
+  useEffect(() => {
+    if (!userId) return;
+    void getTagPermission();
+    const changes = AppState.addEventListener('change', next => { if (next === 'active') void getTagPermission(); });
+    return () => changes.remove();
+  }, [userId]);
+  return null;
+}
+
+import { getTagPermission } from '../src/services/tagging';

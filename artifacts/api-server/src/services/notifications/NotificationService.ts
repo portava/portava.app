@@ -15,6 +15,9 @@ import { NotificationPreferenceService } from "./NotificationPreferenceService.j
 import { NotificationDeduplicationService, isCausalEventId } from "./NotificationDeduplicationService.js";
 import { renderTemplate, getTemplate, type NotificationCategory, type NotificationChannel, type NotificationPriority } from "./NotificationTemplateService.js";
 
+import { canCreateMentionNotice, isMentionNotice } from "./memoryTagNoticeVisibility.js";
+import { readUnreadNotificationCounts, type UnreadCounts } from "./unreadNotificationCounts.js";
+
 const logger = rootLogger.child({ service: "NotificationService" });
 
 export interface CreateNotificationInput {
@@ -69,6 +72,9 @@ export interface NotificationRow {
 }
 
 export interface ListNotificationsOptions {
+  id?: string;
+  includeMemoryTags?: boolean;
+  includeMentions?: boolean;
   userId: string;
   category?: string;
   priority?: string;
@@ -150,6 +156,10 @@ export class NotificationService {
     if (!title || !body || !category) {
       logger.warn({ eventType: input.eventType }, 'NotificationService.create: missing title/body/category');
       return { row: null, refusal: 'missing_fields' };
+    }
+
+    if (isMentionNotice(input.eventType) && !await canCreateMentionNotice(this.db, input)) {
+      return { row: null, refusal: 'privacy_blocked' };
     }
 
     // 2. Deduplication check
@@ -257,6 +267,9 @@ export class NotificationService {
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
+    if (opts.id) query = query.eq('id', opts.id);
+    if (!opts.includeMemoryTags) query = query.neq('event_type', 'trip.memory_tagged');
+    if (!opts.includeMentions) query = query.neq('event_type', 'pulse.user_tagged').neq('event_type', 'telegraph.mention');
     if (opts.category) query = (query as any).eq('category', opts.category);
     if (opts.priority) query = (query as any).eq('priority', opts.priority);
     if (opts.unreadOnly) query = (query as any).is('read_at', null);
@@ -275,24 +288,12 @@ export class NotificationService {
     };
   }
 
-  async getUnreadCount(userId: string): Promise<number> {
-    const now = new Date().toISOString();
-    const { count, error } = await (this.db
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .is('read_at', null)
-      .is('dismissed_at', null)
-      .or(`expires_at.is.null,expires_at.gt.${now}`) as any);
-    // A badge is a display affordance, so 0 stays the fallback rather than an
-    // exception that would 500 the header of every screen. But an UNREADABLE
-    // table used to be indistinguishable from "nothing unread" in the logs as
-    // well as in the response — a traceless zero. It is now recorded.
-    if (error) {
-      logger.error({ err: error, userId }, 'NotificationService.getUnreadCount: read failed; reporting 0 unread');
-      return 0;
-    }
-    return count ?? 0;
+  async getUnreadCount(userId: string): Promise<number>;
+  async getUnreadCount(userId: string, parts: true, includeMemoryTags?: boolean): Promise<UnreadCounts>;
+  async getUnreadCount(userId: string, parts = false, includeMemoryTags = true) {
+    const counts = await readUnreadNotificationCounts(this.db, userId, includeMemoryTags)
+      ?? { unreadCount: 0, ordinaryUnreadCount: 0, memoryTagUnreadCount: 0 };
+    return parts ? counts : counts.unreadCount;
   }
 
   async markRead(userId: string, notificationId: string): Promise<boolean> {

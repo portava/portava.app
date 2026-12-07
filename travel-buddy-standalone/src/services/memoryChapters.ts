@@ -9,7 +9,7 @@ export interface LifeChapter {
 }
 
 export type LifeChaptersResult =
-  | { ok: true; chapters: LifeChapter[]; truncated: boolean; recordedTimeCount: number }
+  | { ok: true; tagDisplayGrant?: string; chapters: LifeChapter[]; truncated: boolean; recordedTimeCount: number }
   | { ok: false; message: string };
 
 const unavailable = (): LifeChaptersResult => ({ ok: false, message: 'Life Chapters could not be loaded. Please try again.' });
@@ -50,7 +50,8 @@ export async function getLifeChapters(signal?: AbortSignal): Promise<LifeChapter
         startedAt: node.startedAt, endedAt: node.endedAt, memoryIds: [...node.memberMemoryIds],
       });
     }
-    return { ok: true, chapters, truncated: graph.truncated, recordedTimeCount: graph.momentsOnRecordedTime };
+    const grant = body.tagDisplayGrant;
+    return { ok: true, ...(typeof grant === 'string' && /^[a-f0-9]{64}$/.test(grant) ? { tagDisplayGrant: grant } : {}), chapters, truncated: graph.truncated, recordedTimeCount: graph.momentsOnRecordedTime };
   } catch {
     return unavailable();
   }

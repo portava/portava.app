@@ -19,7 +19,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getTrail, getTrailModules, loadViewerTrailModifier, relatedTrails, settleTrailModulesServe } from "../services/trails/TrailService.js";
+import { getTrail, getTrailModules, loadViewerTrailModifier, readMemberGeography, readTrailMembershipVisibility, relatedTrails, settleTrailModulesServe } from "../services/trails/TrailService.js";
 import {
   decideContentTransition, rotateExplorationSlots, exposureVerdict, JUST_ARRIVED_HORIZON_MS, TRAIL_SUSTAIN_MS,
   TRAIL_EVERGREEN_MIN_AGE_MS, TRAIL_RETEST_INTERVAL_MS, TRAIL_EXPLORATION_FLAG, TRAIL_HEALTH_ORDER_FLAG,
@@ -566,7 +566,24 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       })),
     });
 
-    it("refuses a server-capped candidate response rather than composing review pages", async () => {
+    it("uses one complete modern review snapshot when the gateway shortens the ordinary read", async () => {
+      const fixtures = seed();
+      const requests: string[] = [];
+      const db = makeRulesDb(fixtures, { rpc: {
+        trail_edge_review_snapshot: args => {
+          requests.push(args.p_outgoing ? "out" : "in");
+          const edges = fixtures.trail_edges.filter(row => args.p_outgoing ? row.from_trail_id === TRAIL : row.to_trail_id === TRAIL);
+          return { data: { count: edges.length, edges }, error: null };
+        },
+      } });
+      cappedReads(db, { cap: 2 });
+      const answer = await relatedTrails(db, TRAIL);
+      assert.equal(answer.refusal, null);
+      assert.deepEqual(answer.edges.map(edge => edge.trail.id), ["accepted"]);
+      assert.deepEqual(requests, ["out"]);
+    });
+
+    it("refuses a server-capped candidate response when the snapshot is unavailable", async () => {
       const db = makeRulesDb(seed());
       const reads = cappedReads(db, { cap: 2, reverseUnorderedReviews: true });
       const result = await relatedTrails(db, TRAIL);
@@ -756,6 +773,79 @@ describe("bounded remaining Trail lifecycle, authorization and health reads", ()
       });
       assert.ok(!db.reads.includes("content_trails"));
       assert.deepEqual(db.writes, []);
+    });
+  });
+
+  describe("Trail member and ranking windows at a smaller gateway limit", () => {
+    it("reads only the application window and rejects repeated rows, including on its last page", async () => {
+      const rows = Array.from({ length: 7 }, (_, n) => ({ id: String(n) }));
+      const ranges: number[][] = [];
+      const read = (repeat: boolean) => readBoundedTrailRows(async (from, to) => {
+        ranges.push([from, to]);
+        const data = rows.slice(from, Math.min(from + 2, to + 1));
+        if (repeat && from === 4) data[0] = rows[0]!;
+        return { data, error: null, count: rows.length };
+      }, { limit: 5 });
+      assert.deepEqual((await read(false)).data, rows.slice(0, 5));
+      assert.deepEqual(ranges, [[0, 4], [2, 4], [4, 4]]);
+      assert.equal((await read(true)).error?.code, "TRAIL_READ_INCOMPLETE");
+    });
+
+    it("rechecks every requested Trail member and withholds a partial visibility response", async () => {
+      const sequence = [1, 2, 3, 4, 5];
+      const db = makeRulesDb({
+        trails: [trailRow],
+        content_trails: sequence.map(n => place(n)),
+        places: sequence.map(n => ({ id: PL(n), name: `River walk ${n}`, status: "active", moderation_status: "visible", merged_into_place_id: null })),
+      });
+      let failLater = false;
+      cappedReads(db, { cap: 2, result: query => {
+        if (failLater && query.table === "content_trails" && query.offset === 2) {
+          return { data: null, error: { code: "57014", message: "later membership page unavailable" } };
+        }
+        return undefined;
+      } });
+      const read = () => readTrailMembershipVisibility(db, T, U(9), [...sequence.map(M), M(6)]);
+      const complete = await read();
+      assert.equal(complete.refusal, null);
+      assert.deepEqual(complete.members.map(row => row.id).sort(), sequence.map(M));
+      assert.ok(complete.members.every(row => row.placeName === null));
+      db.tables.feature_flags = flagsOn("external_places_enabled");
+      db.tables.places![2]!.moderation_status = "withheld";
+      const named = await read();
+      assert.deepEqual(named.members.map(row => row.placeName).sort(), ["River walk 1", "River walk 2", "River walk 4", "River walk 5"]);
+      failLater = true;
+      const partial = await read();
+      assert.equal(partial.refusal, "trails_unavailable");
+      assert.deepEqual(partial.members, []);
+      assert.deepEqual(db.writes, []);
+    });
+
+    it("uses all eligible place coordinates and discards partial geography after a failed page", async () => {
+      const sequence = [1, 2, 3, 4, 5];
+      const members = sequence.map(n => ({ source_type: "place", source_id: PL(n) }));
+      const db = makeRulesDb({ places: sequence.map(n => ({
+        id: PL(n), name: `River walk ${n}`, latitude: 27 + n / 100, longitude: -80,
+        moderation_status: "visible", merged_into_place_id: null,
+      })) });
+      let failLater = false;
+      cappedReads(db, { cap: 2, result: query => failLater && query.table === "places"
+        && query.columns.includes("latitude") && query.offset === 2
+        ? { data: null, error: { code: "57014", message: "coordinates unavailable" } } : undefined });
+      const all = await readMemberGeography(db, members);
+      assert.deepEqual(Object.keys(all.cellBySource ?? {}).sort(), sequence.map(PL));
+      failLater = true;
+      assert.equal((await readMemberGeography(db, members)).cellBySource, null);
+    });
+
+    it("reads every rediscovery date before deciding which members graduated", async () => {
+      const members = Array.from({ length: 6 }, (_, i) => place(i + 1, {
+        content_state: "rediscovered", created_at: rel(20 * D), content_state_changed_at: rel(10 * D),
+      }));
+      const db = makeRulesDb({ content_trails: members });
+      cappedReads(db, { cap: 2 });
+      const stamps = await readStateChangedAt(db, members.map(row => row.id));
+      assert.deepEqual(members.map(row => stamps?.get(row.id)), members.map(row => Date.parse(row.content_state_changed_at)));
     });
   });
 

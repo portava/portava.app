@@ -27,6 +27,7 @@
  * Run: node --import tsx/esm --test src/test/certifyPostconditionAmendments.test.ts
  */
 import { describe, it } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -87,6 +88,16 @@ export function dependencyTokens(blockText: string, span: string): Set<string> {
     const assigned = [...st.matchAll(/\b([a-z_][a-z0-9_]*)\s*:=/gi)].map((m) => m[1]!.toLowerCase());
     const into = /\binto\s+([a-z_][a-z0-9_]*(?:\s*,\s*[a-z_][a-z0-9_]*)*)/i.exec(st)?.[1]?.split(",").map((x) => x.trim().toLowerCase()) ?? [];
     if ([...assigned, ...into].some((v) => vars.has(v))) for (const t of objectTokens(st)) tokens.add(t);
+  }
+  // 3363 checks column grants by iterating the keys of a declared JSON
+  // object and resolving each key as a public regclass.
+  const loops = /FOR\s+(\w+)\s+IN\s+SELECT\s+jsonb_object_keys\((\w+)\)\s+LOOP\s+(\w+)\s*:=\s*\('public\.'\s*\|\|\s*\1\)::regclass/gi;
+  for (const [, , source, relation] of stripComments(blockText).matchAll(loops)) {
+    if (!vars.has(relation!.toLowerCase())) continue;
+    const declarations = /(\w+)\s+jsonb\s*:=\s*\$(\w*)\$(\{[\s\S]*?\})\$\2\$/gi;
+    for (const [, name, , json] of blockText.matchAll(declarations)) {
+      if (source === name) for (const table of Object.keys(JSON.parse(json!))) tokens.add(table);
+    }
   }
   return tokens;
 }
@@ -288,9 +299,18 @@ const pos = (f: string) => ORDER.indexOf(f);
 const reasserting = (a: PostconditionAmendment) => a.reassertedBy ?? [...new Set(a.drops.map((d) => d.supersededBy!))];
 
 describe("B. every declaration in lib/postconditionAmendments.ts", () => {
-  it("anti-vacuity: the 37 blocks and 56 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925)", () => {
-    assert.equal(POSTCONDITION_AMENDMENTS.length, 37);
-    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 56);
+  it("anti-vacuity: the 41 blocks and 60 statements (33/52 measured on the 2026-10-14 rehearsal, + 2786:96 superseded by 3826, + 3924's two session-bound postconditions, 2026-10-24, + 3909:311 superseded by 3925, + 3935:262 superseded by 4005, + 3363:179 and 3365:195 superseded by 4026, + 3376:298 superseded by 4038)", () => {
+    assert.equal(POSTCONDITION_AMENDMENTS.length, 41);
+    assert.equal(POSTCONDITION_AMENDMENTS.reduce((n, a) => n + a.drops.length, 0), 60);
+  });
+
+  it("certifies the exact replacement backfill installed by 4005", () => {
+    const sql = sqlOf("4005_telegraph_sequence_receipts.sql");
+    const body = /CREATE OR REPLACE FUNCTION public\.telegraph_backfill_message_sequences\(p_thread_id uuid\)[\s\S]*? AS \$\$([\s\S]*?)\$\$;/.exec(sql)?.[1];
+    assert.ok(body);
+    const digest = createHash("sha256").update(body).digest("hex");
+    const amendment = POSTCONDITION_AMENDMENTS.find((a) => a.file === "3935_telegraph_member_window_sequence.sql");
+    assert.ok(amendment?.reassert?.includes(digest));
   });
 
   it("anti-vacuity for the count-pin rule (V-714 F4): it binds the 16 superseded kernel count statements (3826 superseded 2786's engine count)", () => {

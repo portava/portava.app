@@ -546,3 +546,84 @@ describe('a malformed refusal is dropped, not passed through', () => {
     expect(res.data.refusal?.code).toBe('community_places_read_failed');
   });
 });
+
+it('encodes trip context and the events cursor only on their own search requests', async () => {
+  const tripId = '11111111-2222-4333-8444-555555555555';
+  nextResponse = { status: 200, body: { results: [], nextCursor: null } };
+  await searchUnified('markets', 'events', null, { tripId });
+  await searchUnified('markets', 'events', 'next+page=', { tripId });
+  await searchUnified('markets', 'events');
+  const queries = calls.map(raw => new URL(raw)).filter(url => url.pathname === '/api/discovery/search');
+  expect(queries.map(q => [q.searchParams.get('tripId'), q.searchParams.get('cursor')])).toEqual([
+    [tripId, null], [tripId, 'next+page='], [null, null],
+  ]);
+});
+
+
+describe('cached place visibility after a moderation outage', () => {
+  const filters = { radiusKm: 25, openNow: false, minRating: null };
+  const healthy = { places: [{ id: 'node/1', name: 'Miami cafe' }], total: 1, destination: 'Miami', cached: false };
+  const unavailable = { ...healthy, places: [], total: 0, refusal: { class: 'transient_db', code: 'discovery_place_sources_read_failed', route: 'GET /discovery', coverage: 'partial', failedSources: ['canonical_place_governance'] } };
+  const read = () => getDiscoveryPlaces('Miami', 'food', filters);
+  const cached = () => getCachedDiscoveryPlaces('Miami', 'food', 25, 1);
+
+  it('clears old cards, rejects a late response, and recovers on a fresh read', async () => {
+    nextResponse = { status: 200, body: healthy };
+    await read();
+    expect(cached()?.places).toHaveLength(1);
+    let complete!: (response: Response) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    (global.fetch as jest.Mock).mockImplementationOnce(() => new Promise<Response>(resolve => { complete = resolve; entered(); }));
+    const earlier = read();
+    await started;
+    nextResponse = { status: 200, body: unavailable };
+    const failed = await read();
+    expect(failed.ok && failed.data.refusal?.coverage).toBe('nothing');
+    expect(cached()).toBeNull();
+    complete(new Response(JSON.stringify(healthy), { status: 200 }));
+    expect((await earlier).ok).toBe(false);
+    expect(cached()).toBeNull();
+    nextResponse = { status: 200, body: healthy };
+    await read();
+    expect(cached()?.places).toHaveLength(1);
+  });
+});
+
+describe('background Discovery category counts', () => {
+  it('leaves room for a foreground list and cancels old filter requests before queuing the rest', async () => {
+    const controller = new AbortController();
+    const started: string[] = [];
+    const requests: AbortSignal[] = [];
+    let reachedBatch!: () => void;
+    const batchStarted = new Promise<void>(resolve => { reachedBatch = resolve; });
+    global.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.searchParams.get('countOnly') !== '1') {
+        return { ok: true, json: async () => ({ places: [], total: 0 }) } as Response;
+      }
+      started.push(url.searchParams.get('category')!);
+      const signal = init?.signal;
+      if (!signal) throw new Error('missing cancellation signal');
+      requests.push(signal);
+      if (started.length === 3) reachedBatch();
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+      });
+    };
+    const pending = getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, controller.signal);
+    try {
+      await batchStarted;
+      expect(started).toHaveLength(3);
+      const foreground = await getDiscoveryPlaces('Miami', 'food', { radiusKm: 10, openNow: false, minRating: null });
+      expect(foreground.ok).toBe(true);
+    } finally {
+      controller.abort();
+    }
+    expect(await pending).toEqual({});
+    expect(requests.every(signal => signal.aborted)).toBe(true);
+    expect(started).toHaveLength(3);
+    expect(await getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, controller.signal)).toEqual({});
+    expect(started).toHaveLength(3);
+  });
+});

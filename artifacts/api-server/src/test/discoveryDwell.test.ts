@@ -47,8 +47,8 @@ const USERS = { "alice-token": ALICE, "bob-token": BOB };
 const CEID  = "0f0f0f0f-1111-4222-8333-444444444444";
 const CEID2 = "0f0f0f0f-1111-4222-8333-555555555555";
 
-const FLAGS_ON  = { discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: true } };
-const FLAGS_OFF = { discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: false } };
+const FLAGS_ON  = { discovery_place_dwell_privacy_approved: { enabled: true }, discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: true } };
+const FLAGS_OFF = { discovery_place_dwell_privacy_approved: { enabled: true }, discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: false } };
 
 let server: Server;
 let base = "";
@@ -130,6 +130,22 @@ describe("DV-41 — dwell acceptance on POST /rank-events/dwell", () => {
       flags[DISCOVERY_DWELL_FLAG] = { enabled: true };
       assert.equal((await post("/rank-events/dwell", "alice-token", dwellBody(rid!, "db/p1"))).status, 200, state);
     }
+  });
+
+  it("requires independent place-dwell approval even if both Trail switches are enabled", async () => {
+    install({ flags: {
+      ...FLAGS_ON,
+      discovery_place_dwell_privacy_approved: { enabled:false },
+      discovery_trail_open_privacy_approved: { enabled:true },
+      discovery_trail_open_telemetry_enabled: { enabled:true },
+    } });
+    const [rid] = await serve(ALICE, ["db/p1"]);
+    const before = db.rankEvents().length;
+    rankEventReads = 0;
+    const response = await post("/rank-events/dwell", "alice-token", dwellBody(rid!, "db/p1"));
+    assert.equal(response.status, 404);
+    assert.equal(rankEventReads, 0);
+    assert.equal(db.rankEvents().length, before);
   });
 
   it("D2. signed out ⇒ 401 and nothing written", async () => {

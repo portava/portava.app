@@ -11,6 +11,7 @@ export type AppealTargetType =
   | 'event_membership'
   | 'trip_membership'
   | 'review'
+  | 'creator_payout_eligibility'
   | 'trust_restriction';
 
 export type AppealState = 'submitted' | 'under_review' | 'approved' | 'denied';

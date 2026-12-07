@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
-import { _setTestServiceClient } from "../lib/supabase.js";
+import { _setTestServiceClient, _setTestTagDisplayKey } from "../lib/supabase.js";
 import notificationsRouter from "../routes/notifications.js";
 import { stripGPSCoordinates } from "../services/notifications/NotificationPrivacyGuard.js";
 import { NotificationPrivacyGuard } from "../services/notifications/NotificationPrivacyGuard.js";
@@ -29,6 +29,7 @@ import { TEMPLATES, getTemplate, renderTemplate } from "../services/notification
 
 let server: http.Server;
 let base: string;
+let baselineClient: ReturnType<typeof makeFakeClient>;
 
 const FAKE_TOKEN   = "notif-test-token";
 const USER_ID      = "00000000-0001-0001-0001-000000000001";
@@ -78,7 +79,8 @@ function req(
 // ── Fake client ───────────────────────────────────────────────────────────────
 
 interface FakeState {
-  profiles?: Array<{ id: string; role?: string; expo_push_token?: string | null }>;
+  tagDisplayRevision?: string;
+  profiles?: Array<{ id: string; tag_permission?: string; role?: string; expo_push_token?: string | null }>;
   notifications?: Array<Record<string, any>>;
   notificationPreferences?: Array<Record<string, any>>;
   notificationCategoryPreferences?: Array<Record<string, any>>;
@@ -94,6 +96,7 @@ function makeFakeClient(state: FakeState = {}) {
   const updated:  Record<string, any[]> = {};
 
   function getRows(table: string): any[] {
+    if (table === "tag_display_revision") return state.tagDisplayRevision ? [{ singleton: true, revision: state.tagDisplayRevision }] : [];
     if (table === "profiles")                           return state.profiles ?? [];
     if (table === "notifications")                      return state.notifications ?? [];
     if (table === "notification_preferences")           return state.notificationPreferences ?? [];
@@ -142,6 +145,7 @@ function makeFakeClient(state: FakeState = {}) {
       lt(col: string, val: any)     { filters.push((_r) => true); return b; },
       or(_expr: string)             { return b; }, // simplified
       ilike(col: string, pat: string) { return b; },
+      abortSignal() { return b; },
       order()  { return b; },
       limit(n: number) { _limit = n; return b; },
       range()  { return b; },
@@ -278,7 +282,8 @@ before(async () => {
     },
   };
 
-  const { app } = makeApp(state);
+  const { app, client } = makeApp(state);
+  baselineClient = client;
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const addr = server.address() as { port: number };
@@ -642,7 +647,42 @@ describe("GET /api/me/notifications/unread-count", () => {
     const r = await req("GET", "/api/me/notifications/unread-count");
     assert.equal(r.status, 200);
     assert.equal(typeof r.body.unreadCount, "number");
+    assert.equal(r.body.ordinaryUnreadCount + r.body.memoryTagUnreadCount, r.body.unreadCount);
+    assert.equal(r.body.viewerId, USER_ID);
   });
+});
+
+it("unread Memory notices require the migrated database and a current display choice; ordinary notices survive", async () => {
+  const subject = { id: USER_ID, tag_permission: "anyone" };
+  const ordinary = { user_id: USER_ID, event_type: "trip.invite_received", read_at: null, dismissed_at: null };
+  const tag = { ...ordinary, event_type: "trip.memory_tagged" };
+  const client = makeFakeClient({ profiles: [subject], notifications: [
+    ordinary, tag, { ...tag, read_at: "already" }, { ...tag, dismissed_at: "removed" }, { ...tag, user_id: ADMIN_ID },
+  ] });
+  client.rpc = async (name: string, args: Record<string, unknown>) => {
+    assert.equal(name, "memory_tag_notice_allowed");
+    assert.deepEqual(args, { p_recipient: USER_ID, p_memory_id: null });
+    return { data: false, error: null };
+  };
+  const service = new NotificationService(client);
+  const parts = (memoryTagUnreadCount: number) => ({ unreadCount: 1 + memoryTagUnreadCount, ordinaryUnreadCount: 1, memoryTagUnreadCount });
+  assert.deepEqual(await service.getUnreadCount(USER_ID, true), parts(1));
+  assert.equal(await service.getUnreadCount(USER_ID), 2);
+  subject.tag_permission = "nobody";
+  assert.deepEqual(await service.getUnreadCount(USER_ID, true), parts(0));
+  const { RealtimeActivityService, activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+  const messages: unknown[] = [];
+  const unsubscribe = activityBus.subscribe(event => {
+    if (event.type === "unread_count.updated" && event.userId === USER_ID) messages.push(event.payload);
+  });
+  try {
+    await new RealtimeActivityService(client).emitUnreadUpdate(USER_ID);
+    assert.deepEqual(messages, [parts(0)]);
+  } finally { unsubscribe(); }
+  subject.tag_permission = "anyone";
+  client.rpc = async () => ({ data: null, error: { code: "PGRST202" } });
+  assert.deepEqual(await service.getUnreadCount(USER_ID, true), parts(0));
+  assert.equal(await service.getUnreadCount(USER_ID), 1);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -776,5 +816,142 @@ describe("POST /api/admin/notifications/account-notice", () => {
       ADMIN_TOKEN,
     );
     assert.equal(r.status, 400);
+  });
+});
+
+describe("post, comment and chat mention consent in Activity", () => {
+  const cases = [
+    { id: "81200000-0000-4000-8000-000000000001", category: "pulse", eventType: "pulse.user_tagged", sourceType: "post" },
+    { id: "81200000-0000-4000-8000-000000000002", category: "pulse", eventType: "pulse.user_tagged", sourceType: "comment" },
+    { id: "81200000-0000-4000-8000-000000000003", category: "telegraph", eventType: "telegraph.mention", sourceType: "message" },
+  ];
+  const ordinary = [
+    { id: "81200000-0000-4000-8000-000000000004", category: "pulse", eventType: "pulse.post_comment", sourceType: "comment" },
+    { id: "81200000-0000-4000-8000-000000000005", category: "telegraph", eventType: "telegraph.message", sourceType: "thread" },
+  ];
+
+  it("authenticates filtered lists, exact-ID confirmations and badges before and after withdrawal or an unapplied migration", async () => {
+    const subject = { id: USER_ID, tag_permission: "anyone" };
+    const memory = { id: NOTIF_ID, category: "trips", eventType: "trip.memory_tagged", sourceType: "memory" };
+    const notices = [...cases, ...ordinary, memory].map(item => ({
+      id: item.id, user_id: USER_ID, event_type: item.eventType, category: item.category,
+      source_type: item.sourceType, priority: "normal", title: item.id, body: item.eventType,
+      dismissed_at: null, read_at: null, created_at: new Date().toISOString(),
+    }));
+    const client = makeFakeClient({ tagDisplayRevision: "revision-1", profiles: [subject], notifications: [
+      ...notices, { ...notices[0], id: DEVICE_ID, user_id: OTHER_ID }, { ...notices[1], id: TRIP_ID, dismissed_at: "removed" },
+    ] });
+    let mentionMigration = true;
+    client.rpc = async (name: string, args: Record<string, unknown>) => {
+      if (name === "memory_tag_notice_allowed") {
+        assert.deepEqual(args, { p_recipient: USER_ID, p_memory_id: null });
+      } else {
+        assert.equal(name, "mention_notice_deliverable");
+        assert.deepEqual(args, { p_recipient: USER_ID, p_notice: null });
+        if (!mentionMigration) return { data: null, error: { code: "PGRST202", message: "mention_notice_deliverable does not exist" } };
+      }
+      return { data: false, error: null }; // the deliberately empty source cannot authorize a notice
+    };
+    _setTestClient(client, true);
+    _setTestServiceClient(client);
+    _setTestTagDisplayKey("synthetic-local-mention-fixture");
+    try {
+      async function entries(query: string, expected: string[]) {
+        const response = await req("GET", "/api/me/notifications?" + query);
+        assert.equal(response.status, 200);
+        assert.equal(response.body.total, expected.length);
+        const rows = response.body.notifications as Array<{ id: string; userId: string; tagDisplayGrant?: string }>;
+        assert.deepEqual(rows.map(row => row.id).sort(), [...expected].sort());
+        for (const row of rows) {
+          assert.equal(row.userId, USER_ID);
+          if (ordinary.some(item => item.id === row.id)) assert.equal(row.tagDisplayGrant, undefined);
+          else assert.match(row.tagDisplayGrant ?? "", /^[0-9a-f]{64}$/);
+        }
+      }
+      async function badge(protectedCount: number) {
+        const response = await req("GET", "/api/me/notifications/unread-count");
+        assert.equal(response.status, 200);
+        assert.deepEqual([response.body.ordinaryUnreadCount, response.body.memoryTagUnreadCount, response.body.unreadCount],
+          [ordinary.length, protectedCount, ordinary.length + protectedCount]);
+      }
+      for (const category of ["pulse", "telegraph"]) {
+        await entries("category=" + category, [...cases, ...ordinary].filter(row => row.category === category).map(row => row.id));
+      }
+      for (const item of cases) await entries("id=" + item.id, [item.id]);
+      await entries("id=" + DEVICE_ID, []);
+      await entries("id=" + TRIP_ID, []);
+      await badge(4);
+
+      subject.tag_permission = "nobody";
+      for (const item of ordinary) await entries("category=" + item.category, [item.id]);
+      for (const item of cases) await entries("id=" + item.id, []);
+      await badge(0);
+
+      subject.tag_permission = "anyone";
+      mentionMigration = false;
+      for (const item of ordinary) await entries("category=" + item.category, [item.id]);
+      for (const item of cases) await entries("id=" + item.id, []);
+      await entries("id=" + memory.id, [memory.id]);
+      await badge(1);
+    } finally {
+      _setTestTagDisplayKey(undefined);
+      _setTestClient(baselineClient, true);
+      _setTestServiceClient(baselineClient);
+    }
+  });
+
+  it("requires current recipient, source and actor consent before the notification insert", async () => {
+    for (const item of cases) {
+      const client = makeFakeClient();
+      const svc = new NotificationService(client);
+      const input = { userId: USER_ID, eventType: item.eventType, sourceType: item.sourceType, sourceId: item.id, actorId: OTHER_ID };
+      let result: { data: boolean | null; error: unknown } = { data: false, error: null };
+      const checks: unknown[] = [];
+      client.rpc = async (name: string, args: Record<string, unknown>) => {
+        checks.push([name, args]); return result;
+      };
+      assert.deepEqual(await svc.createDetailed(input), { row: null, refusal: "privacy_blocked" });
+      result = { data: null, error: { code: "PGRST202" } };
+      assert.deepEqual(await svc.createDetailed(input), { row: null, refusal: "privacy_blocked" });
+      assert.equal(client.__inserted.notifications, undefined);
+      result = { data: true, error: null };
+      assert.equal((await svc.create(input))?.eventType, item.eventType);
+      assert.deepEqual(checks, Array(3).fill(["mention_notice_allowed", {
+        p_recipient: USER_ID, p_source_type: item.sourceType, p_source_id: item.id, p_actor: OTHER_ID,
+      }]));
+      assert.equal(client.__inserted.notifications.length, 1);
+    }
+  });
+
+  it("sends only an ID, receiver and event type in protected SSE frames and preserves ordinary events", async () => {
+    const { RealtimeActivityService } = await import("../services/notifications/RealtimeActivityService.js");
+    const service = new RealtimeActivityService(makeFakeClient());
+    const frames: string[] = [];
+    const others: string[] = [];
+    const unsub = service.registerSSEStream(USER_ID, frame => frames.push(frame));
+    const unsubOther = service.registerSSEStream(OTHER_ID, frame => others.push(frame));
+    try {
+      for (const item of [...cases, ...ordinary]) {
+        service.emitCreated({ ...item, userId: USER_ID, title: "Synthetic actor", body: "Synthetic message",
+          actionUrl: "/messages/synthetic-source", sourceId: item.id, priority: "normal", imageUrl: null,
+          actorId: OTHER_ID, privacyLevel: "standard", readAt: null, dismissedAt: null,
+          metadata: { preview: "Synthetic preview" }, expiresAt: null, createdAt: new Date().toISOString() });
+      }
+      assert.equal(others.length, 0);
+      assert.equal(frames.length, cases.length + ordinary.length);
+      for (const [i, frame] of frames.entries()) {
+        const [event, data] = frame.trimEnd().split("\n");
+        assert.equal(event, "event: notification.created");
+        const payload = JSON.parse(data!.slice("data: ".length));
+        if (i < cases.length) {
+          const item = cases[i]!;
+          assert.deepEqual(payload, { id: item.id, userId: USER_ID, eventType: item.eventType });
+        } else {
+          assert.equal(payload.eventType, ordinary[i - cases.length]!.eventType);
+          assert.equal(payload.body, "Synthetic message");
+          assert.equal(payload.actionUrl, "/messages/synthetic-source");
+        }
+      }
+    } finally { unsub(); unsubOther(); }
   });
 });

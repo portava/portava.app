@@ -35,10 +35,12 @@ import { withholdLocationAcrossBlocks } from "./locationAcrossBlocks.js";
 import { applySharedCardTruth } from "./sharedCardTruth.js";
 import { negotiateStoredMessageRows } from "./platformReadDecorations.js";
 import { identityWithheldAcrossBlocks } from "./identityAcrossBlocks.js";
+import { projectSentMessageMentions, type SpanTag } from "../../lib/enrichSpans.js";
+import { storedRecommendationBody } from "../../lib/storedTelegraphRecommendation.js";
 import { nameVisibilitySet, resolveHandle } from "../../lib/publicIdentity.js";
 
 export type ReplyQuoteFields =
-  | { replyToBody: string | null; replyToSenderName: string | null }
+  | { replyToBody: string | null; replyToSenderName: string | null; replyToTags?: SpanTag[] }
   | { replyContext: "unavailable" };
 
 interface QuoteLog { warn?: (obj: unknown, msg?: string) => void }
@@ -85,12 +87,15 @@ export async function replyQuoteForSender(
     // and the quote of a tombstone is the reader's real `null`, never its text.
     if (qr.deleted_at) return { replyToBody: null, replyToSenderName: null };
 
+    const recommendation = storedRecommendationBody(qr.msg_type, qr.body);
+    const spans = recommendation === undefined ? await projectSentMessageMentions(sc, viewerId, qr.id, qr.body) : undefined;
     const allowed = await nameVisibilitySet(sc, [qr.sender_id]);
     const identity = await identityWithheldAcrossBlocks(sc, viewerId, [qr.sender_id]);
     const nameOk = !identity.withhold(qr.sender_id) && (qr.sender_id === viewerId || allowed.has(qr.sender_id as string));
     const handle = identity.withhold(qr.sender_id) ? null : resolveHandle(qr.profile);
     return {
-      replyToBody: (qr.body as string | null) ?? "",
+      replyToBody: recommendation ?? spans?.redactedContent ?? (qr.body as string | null) ?? "",
+      ...(spans?.tags.length ? { replyToTags: spans.tags } : {}),
       replyToSenderName: nameOk ? (qr.profile?.name ?? qr.profile?.full_name ?? null) : (handle ? `@${handle}` : null),
     };
   } catch (err) {

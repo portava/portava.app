@@ -38,6 +38,7 @@ import {
   PROMOTED_SCOPE_COLUMNS,
   _clearPromotedScopeCache,
 } from "../lib/liveClaimRead.js";
+import { countedRows } from "./helpers/selectProjection.js";
 
 const NOW = new Date("2026-09-07T12:00:00.000Z");
 const iso = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
@@ -92,14 +93,14 @@ function fakeDb(opts: {
             }
             const wanted = cols.split(",").map((s) => s.trim());
             const data = [...scopes.values()].map((r) => Object.fromEntries(wanted.map((k) => [k, (r as any)[k]])));
-            return res({ data, error: null });
+            return res({ data, count: data.length, error: null });
           },
         };
         return pq;
       }
       if (table === "intel_state_snapshots") {
         const q: any = { select: () => q, eq: () => q, gt: () => q, in: () => q };
-        return Object.assign(q, { then: (res: any) => res({ data: opts.snapshots ?? [], error: null }) });
+        return Object.assign(q, { then: (res: any) => res(countedRows(opts.snapshots ?? [])) });
       }
       throw new Error(`unexpected table ${table}`);
     },

@@ -201,7 +201,7 @@ function serveClient(rows: any[], opts: { sourceClassMissing?: boolean } = {}) {
     from(table: string) {
       if (table === "intel_live_promoted_scopes") {
         const pq: any = { select: () => pq };
-        return Object.assign(pq, { then: (res: any) => res({ data: [{ scope_key: "|crowd.level" }], error: null }) });
+        return Object.assign(pq, { then: (res: any) => res({ data: [{ scope_key: "|crowd.level" }], count: 1, error: null }) });
       }
       if (table === "feature_flags") {
         let flag = "";
@@ -225,7 +225,7 @@ function serveClient(rows: any[], opts: { sourceClassMissing?: boolean } = {}) {
             }
             // Project ONLY the requested columns, like the real API would.
             const projected = rows.map((r) => Object.fromEntries(cols.filter((k) => k in r).map((k) => [k, r[k]])));
-            return res({ data: projected, error: null });
+            return res({ data: projected, count: projected.length, error: null });
           },
         });
       }

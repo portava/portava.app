@@ -14,6 +14,7 @@
 // The read-only prod-audit guard front door (see docs/ci/BOOTSTRAP.md).
 import "../lib/ciProdReadOnlyAuditGuard.mjs";
 
+import { readShadowDivergence } from "../lib/discoveryShadowDivergenceRead.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { resolveReportWindow, ReportWindowError } from "../lib/discoveryServePointReport.js";
 import {
@@ -25,7 +26,7 @@ import {
 export {};
 
 async function main(): Promise<void> {
-  let window;
+  let window: ReturnType<typeof resolveReportWindow>;
   try {
     window = resolveReportWindow(process.argv, Date.now());
   } catch (err) {
@@ -46,16 +47,7 @@ async function main(): Promise<void> {
   console.log(`Window: ${window.description}`);
   console.log("");
 
-  let query = sc
-    .from("discovery_shadow_serves")
-    .select(
-      "serve_point, sort_by, cohort_reason, page_size, legacy_total, pde_total, " +
-        "overlap_count, displaced_count, top_changed, legacy_ms, pde_ms, pde_suppressed_writes",
-    )
-    .gte("observed_at", window.since);
-  if (window.until !== null) query = query.lte("observed_at", window.until);
-
-  const { data, error } = await query;
+  const { data, error } = await readShadowDivergence(sc, window);
   if (error) {
     console.error("Query failed:", error.message);
     process.exit(2);

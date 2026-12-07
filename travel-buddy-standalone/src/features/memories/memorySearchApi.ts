@@ -95,6 +95,7 @@ export interface CrewMemberDisclosure {
 }
 
 export interface MemorySearchPage {
+  tagDisplayGrant?: string | null;
   hits: MemorySearchHit[];
   /**
    * How many rows the DETERMINISTIC filters selected, before ranking or limit.

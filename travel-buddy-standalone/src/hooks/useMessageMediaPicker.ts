@@ -20,6 +20,7 @@
  * Returned `uploadResult` is set after a successful upload; reset on clear.
  */
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import { browserPickedFile } from '../lib/media/browserPickedFile';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform, Alert, Linking } from 'react-native';
 import { uploadMediaResumable } from '../services/media.ts';
@@ -127,28 +128,16 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = accept;
-      input.onchange = () => {
+      input.oncancel = () => resolve();
+      input.onchange = async () => {
         const file = input.files?.[0];
         if (!file) { resolve(); return; }
-        const isVideo = file.type.startsWith('video/');
-        const detectedType: 'image' | 'video' = isVideo ? 'video' : 'image';
-        const uri = URL.createObjectURL(file);
-        // Synthesise a minimal ImagePickerAsset for onPickResult
-        const synth: ImagePicker.ImagePickerAsset = {
-          uri,
-          mimeType: file.type,
-          fileName: file.name,
-          fileSize: file.size,
-          type: detectedType,
-          width: 0,
-          height: 0,
-          assetId: null,
-          base64: null,
-          exif: null,
-          duration: null,
-          pairedVideoAsset: undefined,
-        } as unknown as ImagePicker.ImagePickerAsset;
-        mediaComposer.onPickResult(synth);
+        try {
+          mediaComposer.onPickResult(await browserPickedFile(file));
+        } catch (error) {
+          setUploadError(error instanceof Error ? error.message : 'Could not prepare this file.');
+          setState('failed');
+        }
         resolve();
       };
       input.click();

@@ -303,7 +303,7 @@ function get(base: string): Promise<{ status: number; body: any }> {
 //   R5  wired: index.ts starts it, /healthz/schedulers reports it, the flag literal
 //       is 3922's, and 3922 seeds it FALSE, idempotently, without an UPDATE
 import {
-  runDebugSamplePurgeTick, _resetDebugSamplePurgeStatus, RANKING_DEBUG_SAMPLES_PURGE_FLAG, PURGE_RPC as DEBUG_PURGE_RPC,
+  runDebugSamplePurgeTick, _resetDebugSamplePurgeStatus, PURGE_RPC as DEBUG_PURGE_RPC,
   JOB_KEY as DEBUG_JOB_KEY, debugSamplePurgeHealthDetail,
 } from "../lib/rankingDebugSamplePurgeScheduler.js";
 
@@ -326,36 +326,41 @@ function purgeFake(opts: { flag?: { enabled: unknown } | null; flagError?: boole
   return { client, rpcs, upserts, flagReads };
 }
 
-describe("§133 DV-52 — the debug-sample purge runs only behind its own TRUE flag", () => {
+describe("DV-52 — seven-day incident retention runs independently of capture", () => {
   beforeEach(() => _resetDebugSamplePurgeStatus());
 
-  it("R1 OFF: no RPC, disabled, not a failure, nothing persisted", async () => {
-    const f = purgeFake({ flag: { enabled: false } });
-    const s = await runDebugSamplePurgeTick(f.client);
-    assert.deepEqual(f.rpcs, []);
-    assert.equal(s.lastOutcome, "disabled");
-    assert.equal(s.consecutiveFailures, 0);
-    assert.deepEqual(f.upserts, []);
-    assert.deepEqual(f.flagReads, [RANKING_DEBUG_SAMPLES_PURGE_FLAG]);
-    assert.match(debugSamplePurgeHealthDetail(s) ?? "", /disabled/);
-  });
-
-  it("R2 absent, unreadable, or not exactly true: still no DELETE", async () => {
-    for (const opts of [{ flag: null }, { flagError: true }, { flag: { enabled: "true" } }, { flag: { enabled: 1 } }] as any[]) {
-      _resetDebugSamplePurgeStatus();
-      const f = purgeFake(opts);
-      const s = await runDebugSamplePurgeTick(f.client);
-      assert.deepEqual(f.rpcs, [], JSON.stringify(opts));
-      assert.ok(s.lastOutcome === "no_flag" || s.lastOutcome === "disabled", `${JSON.stringify(opts)} → ${s.lastOutcome}`);
-      assert.equal(s.consecutiveFailures, 0);
+  it("retention runs with capture off and without any readable feature flag", async () => {
+    for (const flag of [null,{enabled:false},{enabled:true}]) {
+      const f=purgeFake({flag,answer:{data:0,error:null}});
+      assert.equal((await runDebugSamplePurgeTick(f.client)).lastOutcome,"purged");
+      assert.deepEqual(f.flagReads,[]); assert.deepEqual(f.rpcs,[DEBUG_PURGE_RPC]);
     }
+  });
+  it("distinguishes a pre-4033 schema from a broken incident purge without invoking legacy deletion", async () => {
+    const absent = {data:null,error:{code:"PGRST202",message:"RPC not found"}};
+    const pre = purgeFake({flag:null,answer:absent});
+    const status = await runDebugSamplePurgeTick(pre.client);
+    assert.equal(status.lastOutcome, "not_deployed");
+    assert.equal(status.lastSuccessAt, null);
+    assert.equal(status.consecutiveFailures, 0);
+    assert.match(debugSamplePurgeHealthDetail(status) ?? "", /not deployed/);
+    assert.deepEqual(pre.rpcs, [DEBUG_PURGE_RPC]);
+    assert.deepEqual(pre.flagReads, ["ranking_debug_incident_capture_enabled"]);
+    assert.equal(pre.upserts[0].last_success_at, undefined);
+    for (const opts of [{flag:{enabled:false}}, {flagError:true}]) {
+      const failed = purgeFake({...opts, answer:absent});
+      assert.equal((await runDebugSamplePurgeTick(failed.client)).lastOutcome, "failed");
+    }
+    const installed = purgeFake({answer:{data:0,error:null}});
+    await runDebugSamplePurgeTick(installed.client);
+    assert.equal((await runDebugSamplePurgeTick(pre.client)).lastOutcome, "failed");
   });
 
   it("R3 ON: one purge call, its count reported, success persisted", async () => {
     const f = purgeFake({ flag: { enabled: true }, answer: { data: 7, error: null } });
     const s = await runDebugSamplePurgeTick(f.client, new Date("2026-10-23T22:00:00.000Z"));
     assert.deepEqual(f.rpcs, [DEBUG_PURGE_RPC]);
-    assert.equal(DEBUG_PURGE_RPC, "purge_old_ranking_debug_samples");
+    assert.equal(DEBUG_PURGE_RPC, "purge_ranking_incident_samples");
     assert.equal(s.lastOutcome, "purged");
     assert.equal(s.lastDeleted, 7);
     assert.deepEqual(f.upserts, [{ job: DEBUG_JOB_KEY, last_run_at: "2026-10-23T22:00:00.000Z", last_success_at: "2026-10-23T22:00:00.000Z" }]);
@@ -381,8 +386,10 @@ describe("§133 DV-52 — the debug-sample purge runs only behind its own TRUE f
     const health = readFileSync(new URL("../routes/health.ts", import.meta.url), "utf8");
     assert.match(health, /job: "rankingDebugSamplePurge"/);
     const sql = readFileSync(new URL("../migrations/3922_ranking_debug_samples_purge_flag.sql", import.meta.url), "utf8");
-    assert.match(sql, new RegExp(`'${RANKING_DEBUG_SAMPLES_PURGE_FLAG}',\\s*false,`));
+    assert.match(sql, new RegExp(`'ranking_debug_samples_purge_enabled',\\s*false,`));
     assert.match(sql, /ON CONFLICT \(flag\) DO NOTHING/);
     assert.doesNotMatch(sql.replace(/--[^\n]*/g, ""), /\bUPDATE\s+public\.|\bDELETE\s+FROM\b/i, "3922 changes no existing row");
+    const incident = readFileSync(new URL("../migrations/4033_discovery_ranking_debug_incidents.sql", import.meta.url), "utf8");
+    assert.match(incident, /'ranking_debug_incident_capture_enabled', false/);
   });
 });

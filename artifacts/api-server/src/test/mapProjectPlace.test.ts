@@ -191,6 +191,8 @@ function zoneRow(category: string, over: Record<string, unknown> = {}) {
 
 interface TableSpec {
   rows?: any[];
+  serverCap?: number;
+  pageAt?: (offset: number) => { count?: number | null; data?: any[] | null; error?: { message: string } };
   /** When set, every read of this table returns this error (data null). */
   error?: { message: string };
 }
@@ -210,12 +212,30 @@ function specOf(state: FakeState, table: string): TableSpec {
 function buildQuery(spec: TableSpec) {
   let rows = [...(spec.rows ?? [])];
   const err = spec.error ?? null;
-  let limit = Infinity; let offset = 0;
-  const result = () => (err ? { data: null, error: err, count: null } : { data: rows.slice(offset, offset + limit), error: null, count: rows.length });
+  let limit = Infinity;
+  let offset = 0;
+  let exactCount = false;
+  const order: Array<{ col: string; ascending: boolean }> = [];
+  const result = () => {
+    if (err) return { data: null, error: err, count: null };
+    const sorted = [...rows].sort((a, b) => {
+      for (const { col, ascending } of order) {
+        if (a[col] < b[col]) return ascending ? -1 : 1;
+        if (a[col] > b[col]) return ascending ? 1 : -1;
+      }
+      return 0;
+    });
+    return {
+      data: sorted.slice(offset, offset + Math.min(limit, spec.serverCap ?? Infinity)),
+      error: null,
+      count: exactCount ? rows.length : null,
+      ...spec.pageAt?.(offset),
+    };
+  };
 
   const q: any = {
-    select() { return q; },
-    order() { return q; },
+    select(_columns?: string, options?: { count?: string }) { exactCount = options?.count === "exact"; return q; },
+    order(col: string, options: { ascending?: boolean } = {}) { order.push({ col, ascending: options.ascending !== false }); return q; },
     limit(n: number) { limit = n; return q; },
     range(from: number, to: number) { offset = from; limit = to-from+1; return q; },
     eq(col: string, val: any) { rows = rows.filter((r) => r[col] === val); return q; },
@@ -563,6 +583,42 @@ describe("§7 axes on a projected place come from live claims, never from the ro
     assert.ok(MAX_PLACE_ROWS >= 3);
   });
 
+  test("a server cap splits a deterministically ordered viewport without changing its total or admitting other rows", async () => {
+    const candidates = placeCluster(9).map((row, i) => ({
+      ...row, updated_at: i % 2 ? "2026-06-02" : "2026-06-01",
+    }));
+    const newest = candidates.filter((_, i) => i % 2);
+    const oldest = candidates.filter((_, i) => !(i % 2));
+    const expected = [...newest, ...oldest].map(row => row.id);
+    const client = makeClient({ places: { rows: [
+      ...[...candidates].reverse(),
+      placeRow({ id: "hidden", moderation_status: "hidden" }),
+      placeRow({ id: "elsewhere", latitude: 12 }),
+    ], serverCap: 2 } });
+    const bbox = { west: 108, south: 16, east: 109, north: 17 };
+    for (const max of [2, 5, 9, 10]) {
+      const read = await loadViewportPlaceRows(client, bbox, { max });
+      assert.deepEqual(read?.rows.map(row => row.id), expected.slice(0, max));
+      assert.equal(read?.truncated, expected.length > max);
+    }
+    const moved = await loadViewportPlaceRows(client, { ...bbox, south: 11, north: 13 });
+    assert.deepEqual(moved?.rows.map(row => row.id), ["elsewhere"]);
+  });
+
+  test("a failed or inconsistent continuation never returns a partial layer", async () => {
+    const candidates = placeCluster(4);
+    const bbox = { west: 108, south: 16, east: 109, north: 17 };
+    for (const badPage of [
+      { count: null }, { count: 0 }, { count: 50 }, { data: [] },
+      { data: [candidates[0]] }, { error: { message: "unavailable" } },
+    ]) {
+      const client = makeClient({ places: {
+        rows: candidates, serverCap: 2, pageAt: offset => offset === 2 ? badPage : {},
+      } });
+      assert.equal(await loadViewportPlaceRows(client, bbox), null);
+    }
+  });
+
   test("a read failure is null — distinct from an empty viewport — and never throws", async () => {
     const failed = await loadViewportPlaceRows(
       makeClient({ places: { error: { message: "places down" } } }) as any,
@@ -720,7 +776,7 @@ describe("GET /map/projection?kinds=place", () => {
   });
 
   it("honours the same paging as every other kind", async () => {
-    serve(baseState({ places: placeCluster(3) }));
+    serve(baseState({ places: { rows: placeCluster(3), serverCap: 1 } }));
     const first = await get(`/map/projection?${DISTRICT}&kinds=place&limit=2`);
     assert.equal(first.body.total, 3);
     assert.equal(first.body.objects.length, 2);
@@ -735,7 +791,7 @@ describe("GET /map/projection?kinds=place", () => {
   });
 
   it("a capped viewport read is REPORTED as truncated, not served as the whole viewport", async () => {
-    serve(baseState({ places: placeCluster(MAX_PLACE_ROWS + 1) }));
+    serve(baseState({ places: { rows: placeCluster(MAX_PLACE_ROWS + 1), serverCap: MAX_PLACE_ROWS } }));
     const { body } = await get(`/map/projection?${DISTRICT}&kinds=place&limit=200`);
     assert.deepEqual(body.places, { rows: MAX_PLACE_ROWS, projected: MAX_PLACE_ROWS, truncated: true });
     assert.equal(body.total, MAX_PLACE_ROWS);

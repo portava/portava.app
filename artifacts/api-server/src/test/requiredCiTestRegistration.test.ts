@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { readFile, readdir } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 const root = new URL("../../../../", import.meta.url);
@@ -7,6 +8,7 @@ const load = async () => {
   const moduleUrl = new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url);
   const runtime = await import(moduleUrl.href) as {
     requiredCiTestFiles: (scripts: Record<string, string>, workflow: string) => Set<string>;
+    requiredLocalDbTestFiles: (scripts: Record<string, string>, workflow: string, files: string[]) => Set<string>;
   };
   const { scripts } = JSON.parse(await readFile(new URL("artifacts/api-server/package.json", root), "utf8"));
   const workflow = await readFile(new URL(".github/workflows/ci.yml", root), "utf8");
@@ -172,5 +174,47 @@ describe("required CI test registration cannot substitute optional or missing ex
       "src/test/accountDeletionMediaBoundary.native.test.ts",
       "src/test/mediaAdaptiveEncoding.real.test.ts",
     ]);
+  });
+});
+
+describe("database-only CI test registration", () => {
+  it("registers every suite enumerated by the actual migration runner, including the four DB-only cases", async () => {
+    const { requiredLocalDbTestFiles, scripts, workflow } = await load();
+    const apiRoot = new URL("artifacts/api-server/", root);
+    const listed = execFileSync("bash", ["scripts/local-db/run-tests.sh", "--list"], {
+      cwd: apiRoot, encoding: "utf8",
+    }).trimEnd().split("\n");
+    const registered = requiredLocalDbTestFiles(scripts, workflow, listed);
+    const onDisk = (await readdir(new URL("src/test/db/", apiRoot), { withFileTypes: true }))
+      .filter(entry => entry.isFile() && !entry.name.startsWith(".") && entry.name.endsWith(".db.test.ts"))
+      .map(entry => "src/test/db/" + entry.name);
+    assert.deepEqual([...registered].sort(), onDisk.sort());
+    assert.equal(listed[0], "src/test/db/postconditionAmendments.db.test.ts");
+    const ordinary = new Set([scripts.pretest, scripts.test].join(" ").split(/\s+/));
+    for (const name of ["trailRetentionBoundaries", "localExpertRecognition", "memoryRelationTagVisibility", "mentionNotificationConsent"]) {
+      const file = "src/test/db/" + name + ".db.test.ts";
+      assert.ok(registered.has(file), file);
+      assert.ok(!ordinary.has(file), file);
+    }
+  });
+
+  it("requires an unconditional database job and the real replay and enumeration command", async () => {
+    const { requiredLocalDbTestFiles, scripts, workflow } = await load();
+    const files = ["src/test/db/example.db.test.ts"];
+    const command = "bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:db-local";
+    for (const changed of [
+      workflow.replace(command, "echo skipped"),
+      workflow.replace(command, command + " || true"),
+      workflow.replace("  api-server-local-db:\n", "  api-server-local-db:\n    if: false\n"),
+      workflow.replace("      - name: Restore baseline, replay the chain, run the database suites\n",
+        "      - name: Restore baseline, replay the chain, run the database suites\n        continue-on-error: true\n"),
+    ]) {
+      assert.notEqual(changed, workflow);
+      assert.throws(() => requiredLocalDbTestFiles(scripts, changed, files));
+    }
+    assert.throws(() => requiredLocalDbTestFiles({ ...scripts, "test:db-local": "true" }, workflow, files));
+    for (const invalid of [[], [...files, ...files], ["src/test/example.test.ts"]]) {
+      assert.throws(() => requiredLocalDbTestFiles(scripts, workflow, invalid));
+    }
   });
 });

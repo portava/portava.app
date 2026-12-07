@@ -25,7 +25,7 @@
  * upsert on DERIVATIVE_REGISTRY_TABLE — and the seam it exists for is gone.
  */
 import {
-  DERIVATIVE_REGISTRY_TABLE,
+  DERIVATIVE_REGISTRY_TABLE, deriveProjection, readDisplayableMemoryTags,
   type ClientLike,
   type ProjectionResult,
   type RegistrationRow,
@@ -88,5 +88,33 @@ export async function readRegisteredPayload(
     };
   }
   const payload = Array.isArray(registration.payload_json) ? registration.payload_json : [];
-  return { ok: true, value: { rows: payload, registration } };
+  const ids = [...new Set(payload.flatMap(row => typeof row.memory_id === "string" ? [row.memory_id] : []))];
+  let current = payload;
+  if (projectionId === "NarrativeDerivative" && ids.length) {
+    // A stored sentence may contain only a count. Render those registered
+    // Memories again from current participants before returning any old prose.
+    const rebuilt = await deriveProjection(client, projectionId, scope);
+    if (!rebuilt.ok) return rebuilt;
+    const registeredIds = new Set(ids);
+    current = rebuilt.value.rows.filter(row => typeof row.memory_id === "string" && registeredIds.has(row.memory_id));
+  } else if (payload.some(row => typeof row.person_id === "string" || (Array.isArray(row.people) && row.people.length > 0))) {
+    const tags = await readDisplayableMemoryTags(client, ids);
+    if (tags.error) return { ok: false, reason: "source_unavailable", table: "memory_tags", detail: "Memory participants could not be verified", retryable: !isSchemaAbsent(tags.error) };
+    const approved = new Map<string, Set<string>>();
+    for (const tag of tags.data) {
+      if (tag.status !== "approved") continue;
+      const people = approved.get(tag.memory_id) ?? new Set<string>();
+      people.add(tag.tagged_user_id);
+      approved.set(tag.memory_id, people);
+    }
+    current = payload.flatMap(row => {
+      const eligible = approved.get(String(row.memory_id));
+      if (typeof row.person_id === "string" && !eligible?.has(row.person_id)) return [];
+      return [Array.isArray(row.people) ? { ...row, people: row.people.filter(id => eligible?.has(id)) } : row];
+    });
+  }
+  if (current === payload) return { ok: true, value: { rows: payload, registration } };
+  const currentIds = new Set(current.map(row => row.memory_id));
+  return { ok: true, value: { rows: current, registration: { ...registration, payload_json: current,
+    source_memory_ids: registration.source_memory_ids.filter(id => currentIds.has(id)), row_count: current.length } } };
 }

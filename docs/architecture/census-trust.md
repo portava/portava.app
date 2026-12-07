@@ -227,7 +227,7 @@ an ABSENT profile a non-buddy's Buddy row reads "Not yet rated" rather than "Not
 There is one `buildTrust`; every consumer variant is projected from the one `PassportProjection`
 (`PassportConsumerProjections.buildConsumerProjection`). So the seven call sites —
 `routes/trips.ts:469#} catch {}`, `routes/rentABuddy.ts:1262`, `services/passport/EventPassportService.ts:423`,
-`routes/discoverySearch.ts:600#buildConsumerProjection(sc,`, `routes/compass.ts:5051#buildConsumerProjection(sc,`, `routes/telegraph.ts:386#buildConsumerProjection(sc,`,
+`routes/discoverySearch.ts:603#buildConsumerProjection(sc,`, `routes/compass.ts:5051#buildConsumerProjection(sc,`, `routes/telegraph.ts:386#buildConsumerProjection(sc,`,
 `routes/safeReturn.ts:1215#buildConsumerProjection` — all inherit the fix. *(Cited as line 852 of that file until 2026-09-12; that line was never the call, which is at the `buildConsumerProjection(db, "safety", …)` site — a range-only citation that stayed green while wrong, the §37 class. Anchored now. The old number is spelled out rather than written as a citation because it went dead on 2026-09-22, when the suggest handler above it grew by 30 lines and line 852 became a closing brace.)* *(Three more repointed 2026-09-13 while acknowledging this census's staleness on `routes/discoverySearch.ts` and `routes/messaging.ts`, each re-derived by SEARCHING FOR THE CALL rather than by adding the diff's offset. Discovery search was cited at line 2087, then at line 2350 after a merge re-derived it by offset; the call is at line 2578 and has been the file's only `buildConsumerProjection(sc, "discovery_card", …)` throughout. Compass was cited at line 4225, then at line 4276 by the same offset re-derivation — and `routes/compass.ts` was BYTE-IDENTICAL between 3ca68cb06 and 75cc31d9e, the tree this sentence was measured in, so no offset was owed at all; line 4276 is a bare closing brace, a line that occurs 38 times in that file, which is not a citation. The call was at line 4393 there. **UPDATED 2026-09-13, because this sentence stopped being true four commits later and a census must not keep asserting it:** the Compass lane's `fa5d7c25d` added 184 lines to this file (census-compass §12's CP-01/CT-13 pass), so the byte-identical claim no longer reaches HEAD and is narrowed here to the window it was actually measured over. The call was re-resolved by SEARCHING FOR IT again rather than by adding that diff's offset, and is at line 4559 — still the file's only `buildConsumerProjection(sc, "discovery_card", …)`, which the anchored citation in the list above names and which resolves line-exact at HEAD. No verdict moves; the `fa5d7c25d` diff is argued hunk by hunk in this census's entry in `artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json`. Both were already wrong at 3ca68cb06, so neither was broken by the diff being acknowledged; both, and Telegraph's, now carry a whitespace-free anchor that appears on exactly ONE line of the file it names. NOT repaired here, and still wrong, in files this census's scope shows UNCHANGED since 3ca68cb06 — so outside this acknowledgement's reach and owed a repointing pass of their own: Trips is cited at line 467, a route comment banner, for a call at line 590; Rent-a-Buddy at line 1248, a `.select()` chain, for a call at line 1386; and the variant ranges in the table below (PassportConsumerProjections 607-613, 666-672 and 770-773, plus computeTrustScore at rentABuddy line 1237) name unrelated code. No verdict rests on the numbers — every one of the seven is the same call it always was.)* But note what each actually ships:
 
 | Consumer | Variant | Carries `domains`? | Reached by the constant-50 "Established" defect? | Changed by #467? |
@@ -778,7 +778,7 @@ their genuinely new clause; two are additions.
 |---|---|---|---|
 | TRV2-03 | Anomalies create only policy-eligible safety candidates, not automatic canonical danger; no suspension or reputation penalty from a crowd spike | **C** | The pipeline ends in a review queue, not an assertion. `routes/adminSafetyCandidates.ts:2-25#Safety candidates — Sensing §16`: each candidate "is FILED as a `moderation_reports` row — subject_type `place`, category `safety_concern`, no reporter", and the header states what it does not do — *"It asserts nothing: no snapshot is written, no notice is projected."* `lib/safetyCandidateStore.ts:7-14#— the platform's existing review — and` records that the queue is the platform's existing review and that the service client writes it. Gated fail-closed on `intel_safety_candidates_enabled` (migration 2803, seeded FALSE) and by `requireAdmin`. No person-trust write exists on that path: `recordTrustEvent` is not imported by either file. Cross-listed with census-sensing, whose lane owns the producer. |
 | TRV2-05 | No raw IDs, document numbers, selfies or dates of birth enter Portava **logs** | **C** | Every log statement on the verification path binds only the error object and, at most, a user id: `routes/verification.ts:229#req.log.error({ err }, "verification: provider unavailable");`, `routes/verification.ts:245#req.log.error({ err }, "verification: createSession failed");`, `routes/verification.ts:283#req.log.error({ err: activeErr }, "verification: active-session lookup failed after 23505` , `routes/verification.ts:298#req.log.error({ err: insertError }, "verification: insert failed");`, `routes/verification.ts:419#req.log.error({ err: rowErr }, "verification status: fetch failed");` and `routes/verification.ts:442#req.log.error({ err: profileErr, userId: user.id }, "verification status: profile level fetch failed");`, plus the 503 refusal added this pass at `routes/verification.ts:357#res.sendStatus(503);`. The raw webhook body is never logged — `webhookHandler` passes it to the adapter and discards it (`routes/verification.ts:317#const rawBody = Buffer.isBuffer(req.body)`). No `result`, `patch` or document field is ever a log argument. **One caveat recorded:** `routes/verification.ts:299#sendError(res, "db_error", insertError.message);` returns `insertError.message` to the caller, and a Postgres error can echo a rejected VALUE; for this table that is a status or a level string, never document data — but it is the one place a future column could leak through. |
-| TRV2-08 | Restrictions are applied at the actual consuming actions — Compass, Discovery, social and booking paths | **NB** | `getRestrictionState` has exactly five non-Trust callers, and none of them is any of the four: `services/interactionPermissions.ts:365#const restrictionState = await getRestrictionState(sc, viewerId);` (messaging), `lib/calls/callGatewayAdapter.ts:265#const state = await getRestrictionState(sc, userId);` (calls), `routes/trips.ts` (hosting), `routes/tripCrewLocation.ts` (crew live-share), and `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, which is a PROJECTION for display, not a gate. `src/compass/` and `routes/discovery*.ts` contain no call at all. The booking path enforces a different mechanism entirely — `rent_buddy_city_restrictions` and `rent_buddy_user_limits` (`routes/rentABuddy.ts:1588#let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);` and `routes/rentABuddy.ts:625-631#export async function getUserLimits(client: any, userId: string): Promise<any`) — which is city/category and rate policy, not trust restriction. A user restricted by an admin can still be recommended, discovered and booked. Owner decision **D-RESTRICTION-REACH**. |
+| TRV2-08 | Restrictions are applied at the actual consuming actions — Compass, Discovery, social and booking paths | **NB** | `getRestrictionState` has exactly five non-Trust callers, and none of them is any of the four: `services/interactionPermissions.ts:365#const restrictionState = await getRestrictionState(sc, viewerId);` (messaging), `lib/calls/callGatewayAdapter.ts:265#const state = await getRestrictionState(sc, userId);` (calls), `routes/trips.ts` (hosting), `routes/tripCrewLocation.ts` (crew live-share), and `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, which is a PROJECTION for display, not a gate. `src/compass/` and `routes/discovery*.ts` contain no call at all. The booking path enforces a different mechanism entirely — `rent_buddy_city_restrictions` and `rent_buddy_user_limits` (`routes/rentABuddy.ts:1574#let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);` and `routes/rentABuddy.ts:628-634#export async function getUserLimits(client: any, userId: string): Promise<any`) — which is city/category and rate policy, not trust restriction. A user restricted by an admin can still be recommended, discovered and booked. Owner decision **D-RESTRICTION-REACH**. |
 | TRV2-09 | Concurrency does not lose active restrictions | **C** | **Corrected in §22 — there IS now one read-then-write on this table, and it still cannot lose an active restriction.** `TrustRestrictionService` applies with a bare `insert` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:109-119#const { data, error } = await db`) and lifts with a single statement scoped to unlifted rows — `.update({lifted_at, lifted_by}).eq("user_id").eq("restriction_type").is("lifted_at", null)` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:154-159#const { error } = await db`) — so two concurrent lifts are idempotent and a lift cannot clear a row it did not match. Enforcement reads the timestamps directly rather than a cached flag (`artifacts/api-server/src/lib/stateMachines/registry.ts:931#"lifted_by => expired. Enforcement reads the timestamps directly (getRestrictionState, " +`), so no stale copy can outlive a write. **The expiry sweep is now SELECT-then-UPDATE** (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:427#.from("trust_restrictions")` reads the due ids, `artifacts/api-server/src/services/trust/TrustRestrictionService.ts:428#.update({ lifted_at: nowIso })` lifts them by id), which is literally a read followed by a write and is therefore argued rather than waved away. It cannot lose one, for a reason that is a property of the table and not of the timing: **`expires_at` is written exactly once, by the `insert` at `:111`, and by nothing else anywhere in non-test source** — the four writes to `trust_restrictions` outside `src/test/` are that insert and three `update`s that set `lifted_at`(`/lifted_by`) only — so a row that was due when the ids were read is still due when the lift runs, and no row can become active again in the window. The lift re-asserts `lifted_at IS NULL` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:434#.is("lifted_at", null)`), so a concurrent admin lift keeps its own `lifted_by` and instant. The sweep also caps at 500 rows a pass and returns `truncated`; that errs toward LEAVING a lapsed row listed, never toward clearing a live one, which is the direction this requirement cares about. **Named rather than hidden:** a lift issued concurrently with an apply of the same type can clear the row the apply just inserted. That is last-writer-wins between two admins acting on the same subject at the same instant, which is the intended admin semantics, not a lost update — and `trust_restrictions` has held 0 rows for the life of production (read 2026-09-13). |
 | TRV2-10 | Derived effects of revocation, appeal and account deletion follow **the defined** reversal/retention policy | **CV** | **Correctness is not determinable, because the policy does not exist.** `Portava_Trust_Architecture_Upgrade_v2.md` says so itself: *"Also request unresolved public labels/brand decisions, provider choice and credentials, and retention/reversal policy. The verified-foundation plan's retention values apply to the stated verification records, not automatically to all Trust evidence."* The mechanisms exist and disagree about what should happen: `TrustCapService.liftCapsBySourceEvents:110-128` reverses caps when a moderation finding is reversed (C14), `routes/admin.ts:1656#verification_level: "none",` now clears the verification level (TV-4c), `services/accountDeletion/AccountDeletionService.ts:1010-1015#const verOk = await step(steps, "delete_identity_verifications", async () => {` deletes verification rows — and **nothing defines whether a revoked verification should also reverse the `identity_verified` trust award**, whether an upheld appeal reverses the charge it answers, or how long derived evidence survives a subject's erasure. Grading this `C` would promote whatever the code does today into approved specification, which the v2 document forbids by name. **Exact decision needed: D-REVERSAL (§12.7).** |
 | TRV2-11 | No historical stamp, inferred visit or passive contribution becomes a new award absent an explicitly approved backfill policy; test fixtures stay isolated | **C** | No backfill writes trust: the six `src/scripts/backfill*.ts` files contain no reference to `trust_events` or `recordTrustEvent`. No award was manufactured by this pass — the only trust-affecting change is TV-1f, which **removes** awards (it adds a dedup key), and it was measured by counting inserts, not by writing rows. Fixtures are isolated: every test above runs against an injected double (`test/helpers/failClosedSupabase.ts`, `_setTestServiceClient`) against `SUPABASE_URL=http://127.0.0.1:9`, and production carries 5 trust events with the newest dated 2026-08-16 — unchanged by this pass (read-only, 2026-09-13). Migration 2870 was staged and applied to nothing. |
@@ -1934,11 +1934,11 @@ age-restricted event and its waitlist, be served adult media, and appear in age-
 discovery. **`TV-5b` stays `NB`.**
 
 **A sibling booking route bypasses the gate that was fixed.**
-`artifacts/api-server/src/routes/rentABuddySpec.ts:397#router.post(` inserts a
+`artifacts/api-server/src/routes/rentABuddySpec.ts:403#router.post(` inserts a
 `rent_buddy_bookings` row and never calls `enforceBookingCreationGates`, so it never reaches the
 new refusal; every age check it has sits inside its `if (launchCtrl)` branch. Verification proved
 a booking is seated for a verified minor when no launch control matches. The file states the
-invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1742#no`.
+invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1728#no`.
 **Exposure is latent, not live:** the bypass branch requires `rent_buddy_launch_controls` to be
 empty and production holds 13 rows — and `identity_verifications` holds 0 rows with no configured
 provider, so the rule has never fired against real data at all.
@@ -2256,7 +2256,7 @@ A THIRD class of refusal, beside the two `rentABuddyBookingErrors.ts` already ha
   `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:165#export function classifyBookingRefusal(`.
   Its ORDER is the behaviour — actionable must beat both of the others — and while it lived in a
   screen nothing could see that.
-- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:336#router.push(actionableRefusal.action.route`,
+- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:321#router.push(actionableRefusal.action.route`,
   a "Verify my ID" button inside the banner, which does **not** disable Booking, because a person
   who verifies and comes back must be able to press Confirm without rebuilding the form.
 - The two application doors:
@@ -2968,7 +2968,7 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
 
 - **The screen.** `travel-buddy-standalone/app/safe-return/[shareId].tsx:19#export default function SafeReturnLiveShareScreen() {`
   mounts the view at `travel-buddy-standalone/app/safe-return/[shareId].tsx:28#<LiveShareRecipientView shareId={id} />`,
-  registered at `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2166#key: 'safe-return-live-share',`
+  registered at `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2185#key: 'safe-return-live-share',`
   (on the array's closing line, so the file stays line-neutral and the entries censuses cite by line do not move).
 - **The notice (server).** Starting a share now calls
   `artifacts/api-server/src/routes/safeReturn.ts:894#const recipientNotice = await noticeLiveShareRecipient(`,
@@ -2979,8 +2979,8 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
   `artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareNotifier.ts:69#isLiveShare: true,`,
   so a push preview never carries an area. The template's link is
   `artifacts/api-server/src/services/notifications/NotificationTemplateService.ts:314#actionUrl: ({ shareId })`;
-  both the in-app row (`travel-buddy-standalone/app/notifications.tsx:163#const target = normalizeNotificationRoute(notification.actionUrl);`)
-  and a push tap (`travel-buddy-standalone/src/hooks/useNotificationHandler.ts:33#return normalizeNotificationRoute(data.actionUrl);`) follow it (`normalizeNotificationRoute` leaves this path as it is).
+  both the in-app row (`travel-buddy-standalone/app/notifications.tsx:167#const target = normalizeNotificationRoute(notification.actionUrl);`)
+  and a push tap (`travel-buddy-standalone/src/hooks/useNotificationHandler.ts:37#return normalizeNotificationRoute(data.actionUrl);`) follow it (`normalizeNotificationRoute` leaves this path as it is).
 - **The sharer is told the truth.** The start response carries `recipientNotified`; when it is
   false the sharer sees
   `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:303#const notice = liveShareNoticeCopy(`,
@@ -3062,7 +3062,7 @@ can show it as its own state (the gate's name, and what unblocks it) instead of
 an empty list or a generic error:
 
 - the master switch's 403 carries `gate`:
-  `artifacts/api-server/src/routes/rentABuddy.ts:315#gate: "rent_buddy_enabled"`;
+  `artifacts/api-server/src/routes/rentABuddy.ts:318#gate: "rent_buddy_enabled"`;
 - the booking kill switches answered the same `feature_disabled` as the master
   switch; each refusal now names the engaged switch through
   `artifacts/api-server/src/lib/featureFlags.ts:179#export async function engagedRabBookingKillSwitch(`,
@@ -3090,7 +3090,7 @@ line-neutrally (kill-switch refusal body names the switch; offer withdraw is
 compare-and-set on `pending`); the per-file argument is in this census's entry in
 `CENSUS_STALENESS_ACKNOWLEDGED.json`. The lines this census cites in them — the
 marketplace trust-score read behind A16, A17 and TV-U1, and
-`rentABuddySpec.ts:397#router.post(` — did not move.
+`rentABuddySpec.ts:403#router.post(` — did not move.
 
 **Controlled evidence only.** Route tests on a fake client
 (`artifacts/api-server/src/test/rentBuddyTestingModeWiring.test.ts`, RED 22/29 →
@@ -3951,17 +3951,17 @@ owner's 2026-10-04 answers are cited by their ids in `docs/ops/owner-decisions-2
 ### 36.1 What was built
 
 1. **Two-sided booking eligibility on all five creation paths** (OD-PAY-10, OD-INPUT-4, OD-TRUST-5).
-   `artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:151#if (!travelerRestrictions.canJoinPrivatePlans) {`
+   `artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:152#if (!travelerRestrictions.canJoinPrivatePlans) {`
    refuses a traveller under a `private_plan_access` restriction, telling them where to see it and
-   appeal; `artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:163#if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost || buddyPayments.state !== "ready") return BUDDY_UNAVAILABLE;`
+   appeal; `artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:164#if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost) return BUDDY_UNAVAILABLE;`
    makes a buddy under a `hosting` restriction (or unverified, not a verified adult, or without payment-provider verification, OD-PAY-10) unbookable, with
    one opaque answer so the traveller learns nothing about why. An unreadable restriction state
    (`fail_closed`) is a 503 "try again", never a restriction message
-   (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:128#if (travelerRestrictions.degradedReason === "fail_closed"`).
+   (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:129#if (travelerRestrictions.degradedReason === "fail_closed"`).
    It is called from the shared gate stack
-   (`artifacts/api-server/src/routes/rentABuddy.ts:1821#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
+   (`artifacts/api-server/src/routes/rentABuddy.ts:1807#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
    and from the spec request path
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:508#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
+   (`artifacts/api-server/src/routes/rentABuddySpec.ts:514#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
    **Which restriction type covers booking is this lane's reading** of OD-TRUST-5's "limit each
    restriction to the actions … needed" (a booked meetup is hosted by the buddy and is a private plan
    for the traveller); it is recorded as a reading, not as an owner ruling.
@@ -4039,7 +4039,7 @@ read or written; migration 3932 is written and applied nowhere. Lead rulings are
    refused") would otherwise forbid refusals the same ruling confirms. **The lead should confirm this
    reconciliation.** `restrictionSentence` (`artifacts/api-server/src/services/trust/TrustPrivacyGuard.ts:209#export function restrictionSentence(type: RestrictionType): string {`)
    is the one source. The booking refusal for a restricted traveller now shows that sentence
-   (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:158#restrictionSentence("private_plan_access") + " " +`).
+   (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:159#restrictionSentence("private_plan_access") + " " +`).
    Its previous text pointed at "Safety history", which lists Safe Return sessions, not restrictions.
    The sentences now reach the person on a screen of their own (item 5). The Passport projection, the other
    consumer of `getSafeTrustSummary`, still does not forward `restrictions` (lead's file).
@@ -4064,7 +4064,7 @@ read or written; migration 3932 is written and applied nowhere. Lead rulings are
 5. **A restricted person sees what is restricted, until when, and appeals THAT restriction** (OD-TRUST-4,
    OD-TRUST-5, D-24; migration 3933 adds `appeal_target_type` 'trust_restriction', written and applied
    nowhere). `GET /api/appeals/me/restrictions`
-   (`artifacts/api-server/src/routes/appeals.ts:528#router.get("/appeals/me/restrictions"`) lists the
+   (`artifacts/api-server/src/routes/appeals.ts:532#router.get("/appeals/me/restrictions"`) lists the
    caller's ACTIVE restrictions. Each carries its D-24 sentence, its end date (or "until it is reviewed")
    and the appeal path. The moderator's free text is never sent. An unreadable table answers 503, never an
    empty list. `POST /api/appeals` accepts the new target only for the caller's own active restriction.
@@ -4255,7 +4255,7 @@ ban take no report id).
 - **Served on four of TV-2c's five surfaces:** the profile header (`GET /users/:username/passport`,
   `artifacts/api-server/src/routes/passport.ts:430#...(await readVerifiedBadgeField(sc, targetId))`), reviews
   (trip, place and host; `artifacts/api-server/src/routes/reviews.ts:334#const badges = await readVerifiedBadges(sc, reviewerIds);`),
-  Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1116#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
+  Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1118#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
   and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:3947#const badges = await readVerifiedBadges(sc, userIds);`).
 - **The `VerifiedBadge` component (TV-0e)** draws teal (ID) or gold (ID + selfie) ONLY from `identityBadge`
   (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:63#export function VerifiedBadge(`); a tap shows
@@ -4267,8 +4267,8 @@ ban take no report id).
   and as an optional prop of `UserIdentityLink`
   (`travel-buddy-standalone/src/components/interaction/UserIdentityLink.tsx:129#<VerifiedBadge badge={identityBadge} />`).
 
-Proof: `artifacts/api-server/src/test/identityVerifiedBadges.test.ts:82#it("badges exactly the people`,
-`artifacts/api-server/src/test/identityVerifiedBadges.test.ts:177#it("a verified reviewer carries their tier`,
+Proof: `artifacts/api-server/src/test/identityVerifiedBadges.test.ts:83#it("badges exactly the people`,
+`artifacts/api-server/src/test/identityVerifiedBadges.test.ts:178#it("a verified reviewer carries their tier`,
 `travel-buddy-standalone/src/components/trust/__tests__/VerifiedBadge.component.test.tsx:37#it('VB3.` and
 `travel-buddy-standalone/src/components/__tests__/ReviewsSection.identityBadge.component.test.tsx:42#it('RB1.`.
 Mutants killed: the test-key rule, latest-attempt-wins, the identity-level rule, the flag gate, the route field, the
@@ -4411,7 +4411,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
   Under `messaging`: attaching or suggesting Trail content, submitting or contributing to a gem, and submitting a
   community place
   (`artifacts/api-server/src/routes/hiddenGems.ts:271#if (await refuseIfTrustRestricted(res, getServiceClient(), auth.user.id, "messaging")) return;`,
-  `artifacts/api-server/src/routes/discovery.ts:3199#if (await refuseIfTrustRestricted(res, getServiceClient(), auth.user.id, "messaging")) return;`).
+  `artifacts/api-server/src/routes/discovery.ts:3198#if (await refuseIfTrustRestricted(res, getServiceClient(), auth.user.id, "messaging")) return;`).
 - **Social.** Starting a conversation is refused under `messaging`. The Telegraph send gate refuses a send that
   initiates contact (`artifacts/api-server/src/domain/telegraph/policies/restrictionSendPolicy.ts:133#if (facts.initiatesContact) {`),
   and the legacy message request is refused through the permission engine
@@ -4419,7 +4419,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
   A messaging-restricted author's posts get no boost lift (D-24c,
   `artifacts/api-server/src/services/ranking/boostLiftWithheld.ts:43#if (state.degraded || !state.canMessage) withheld.add(id);`).
 - **Booking.** Covered as §36 and §38 record: both people, all five creation paths, and the re-check at confirmation
-  (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:151#if (!travelerRestrictions.canJoinPrivatePlans) {`).
+  (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:152#if (!travelerRestrictions.canJoinPrivatePlans) {`).
 
 **Tests that fail without the behaviour.** They were re-run on this branch, and §41.1 changes no file they exercise:
 
@@ -4506,7 +4506,7 @@ exist. Two checkout defects nevertheless remain at this baseline:
   action also survived a later age refusal, outage, feature closure or successful booking. Submission
   now clears that stale action, and an age refusal disables and guards further submissions with the
   same age-relevant request context, including the safety-tutorial submission path (see §42.4)
-  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:236#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
+  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:221#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
 
 An actionable verification refusal still preserves the form and permits a new explicit request after
 visiting verification. Opening verification does not send a booking or claim success. Only a successful
@@ -4546,10 +4546,10 @@ separating those server contracts and their client treatment is outside this bou
 
 Independent review found that §42.1's initial disabling logic also blocked a subsequent city booking
 after a nightlife age refusal. The server can apply different minimum ages to those categories
-(`artifacts/api-server/src/routes/rentABuddy.ts:1882#const minAge = category === "nightlife"`).
+(`artifacts/api-server/src/routes/rentABuddy.ts:1868#const minAge = category === "nightlife"`).
 
 Checkout now records the buddy, service city/country and category associated with an age refusal
-(`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:188#const ageRequestContext = JSON.stringify`).
+(`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:189#const ageRequestContext = JSON.stringify`).
 Changing that context clears the refusal; a late response for a different context cannot disable the
 current form. Selecting a city package changes its category and permits a new explicit request, not
 automatic booking or assumed eligibility. The server still decides that new request. Package-ID-only
@@ -4598,8 +4598,8 @@ TV-U1, TV-P0**.
 
 The server follow-ups are now integrated and read in this tree. Search and suggestions attach the
 existing flag-gated current-verification projection only after admission, using final traveler IDs
-(`artifacts/api-server/src/routes/follows.ts:929#const badges = await readVerifiedBadges`,
-`artifacts/api-server/src/routes/follows.ts:1532#const badges = await readVerifiedBadges`). Only the
+(`artifacts/api-server/src/routes/follows.ts:922#const badges = await readVerifiedBadges`,
+`artifacts/api-server/src/routes/follows.ts:1541#const badges = await readVerifiedBadges`). Only the
 public tier is projected; legacy verification, ranking, order and private-preview fields are unchanged.
 Off/absent/unreadable badge flags omit the key without badge-data reads; failed badge reads withhold
 the badge, not the admitted traveler. Mounted fixture coverage is not SQL/RLS or deployed proof.
@@ -4725,7 +4725,7 @@ change made here is a test.*
 
 | id | was | now | the evidence |
 |---|---|---|---|
-| TV-7c the identity-check data flow, documented in the privacy surface | N | **W** | **Built, and mounted.** A Settings → Privacy entry (`travel-buddy-standalone/app/settings/index.tsx:591#accessibilityLabel="Privacy information"`, `travel-buddy-standalone/app/settings/index.tsx:594#router.push('/settings/privacy-policy')`; route `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2021#'settings-privacy-policy'`) opens a screen (`travel-buddy-standalone/app/settings/privacy-policy.tsx:23#export default function PrivacyInformationScreen()`) that documents V-7's data flow end to end: the session and the provider's hosted flow (`travel-buddy-standalone/app/settings/privacy-policy.tsx:70#How an identity check works`); what the check never stores and what it keeps, rendered from the schema-tested lists TV-2b already grades C (`travel-buddy-standalone/app/settings/privacy-policy.tsx:85#VERIFICATION_NEVER_STORED.map(`, `travel-buddy-standalone/app/settings/privacy-policy.tsx:93#VERIFICATION_KEPT.map(`); the erasure ORDER TV-7a grades C (`travel-buddy-standalone/app/settings/privacy-policy.tsx:103#Account deletion includes asking the verification service to delete its copy before` — the code is `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:997#const r = await requestProviderDeletionForUser(sc, userId);` before `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1010#"delete_identity_verifications"`); and the 90-day purge TV-7b grades C (`travel-buddy-standalone/app/settings/privacy-policy.tsx:108#The documented cleanup targets failed or expired checks older than 90 days` — `artifacts/api-server/src/services/identityVerification/retention.ts:31#export const PURGEABLE_STATUSES` and `artifacts/api-server/src/services/identityVerification/retention.ts:34#export const VERIFICATION_RETENTION_DAYS = 90;`). **Pinned:** 9 mounted cases in `travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx:77#describe('TV-7c — limited privacy information, not a published policy'` and 3 on the Settings entry in `travel-buddy-standalone/app/settings/__tests__/privacyPolicy.settingsLink.component.test.tsx:55#describe('TV-7c — Settings privacy information entry'` (12/12 jest, run here), plus `travel-buddy-standalone/src/lib/__tests__/verificationDisclosure.test.ts` (10/10) holding both lists to the schema. Mutation-checked here: dropping the kept-list section turns 1 case red; unwiring the Settings entry turns 3 red; rewriting the erasure sentence to drop the order turned **nothing** red, so a case pinning it was added (`travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx:164#describe('TV-7c — the stated erasure order of the identity-check data flow'`), red on that mutant, green on the tree. **Why W and not C — what remains is the owner's:** the surface says first that it is NOT the privacy policy (`travel-buddy-standalone/app/settings/privacy-policy.tsx:53#Not an approved privacy policy`). The requirement places the data flow IN the privacy policy, and no approved policy exists: `privacy-policy-draft.md` is a draft for legal review with unfilled company, contact, address, date and vendor fields, and no policy URL is configured (§40.4). The provider is unnamed on purpose and its privacy link is absent, because D-PROVIDER's account is not live (TV-6a). One operational column is not named on the screen: `provider_mode` (3930: `test`/`live`/`local_mock`), which is not personal data. OWNER DECISION: the reviewed policy text or its published URL, which then carries or links this section. That closes the row with a client change of a link. |
+| TV-7c the identity-check data flow, documented in the privacy surface | N | **W** | **Built, and mounted.** A Settings → Privacy entry (`travel-buddy-standalone/app/settings/index.tsx:593#accessibilityLabel="Privacy information"`, `travel-buddy-standalone/app/settings/index.tsx:596#router.push('/settings/privacy-policy')`; route `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2040#'settings-privacy-policy'`) opens a screen (`travel-buddy-standalone/app/settings/privacy-policy.tsx:23#export default function PrivacyInformationScreen()`) that documents V-7's data flow end to end: the session and the provider's hosted flow (`travel-buddy-standalone/app/settings/privacy-policy.tsx:70#How an identity check works`); what the check never stores and what it keeps, rendered from the schema-tested lists TV-2b already grades C (`travel-buddy-standalone/app/settings/privacy-policy.tsx:85#VERIFICATION_NEVER_STORED.map(`, `travel-buddy-standalone/app/settings/privacy-policy.tsx:93#VERIFICATION_KEPT.map(`); the erasure ORDER TV-7a grades C (`travel-buddy-standalone/app/settings/privacy-policy.tsx:103#Account deletion includes asking the verification service to delete its copy before` — the code is `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:997#const r = await requestProviderDeletionForUser(sc, userId);` before `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1010#"delete_identity_verifications"`); and the 90-day purge TV-7b grades C (`travel-buddy-standalone/app/settings/privacy-policy.tsx:108#The documented cleanup targets failed or expired checks older than 90 days` — `artifacts/api-server/src/services/identityVerification/retention.ts:31#export const PURGEABLE_STATUSES` and `artifacts/api-server/src/services/identityVerification/retention.ts:34#export const VERIFICATION_RETENTION_DAYS = 90;`). **Pinned:** 9 mounted cases in `travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx:77#describe('TV-7c — limited privacy information, not a published policy'` and 3 on the Settings entry in `travel-buddy-standalone/app/settings/__tests__/privacyPolicy.settingsLink.component.test.tsx:55#describe('TV-7c — Settings privacy information entry'` (12/12 jest, run here), plus `travel-buddy-standalone/src/lib/__tests__/verificationDisclosure.test.ts` (10/10) holding both lists to the schema. Mutation-checked here: dropping the kept-list section turns 1 case red; unwiring the Settings entry turns 3 red; rewriting the erasure sentence to drop the order turned **nothing** red, so a case pinning it was added (`travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx:164#describe('TV-7c — the stated erasure order of the identity-check data flow'`), red on that mutant, green on the tree. **Why W and not C — what remains is the owner's:** the surface says first that it is NOT the privacy policy (`travel-buddy-standalone/app/settings/privacy-policy.tsx:53#Not an approved privacy policy`). The requirement places the data flow IN the privacy policy, and no approved policy exists: `privacy-policy-draft.md` is a draft for legal review with unfilled company, contact, address, date and vendor fields, and no policy URL is configured (§40.4). The provider is unnamed on purpose and its privacy link is absent, because D-PROVIDER's account is not live (TV-6a). One operational column is not named on the screen: `provider_mode` (3930: `test`/`live`/`local_mock`), which is not personal data. OWNER DECISION: the reviewed policy text or its published URL, which then carries or links this section. That closes the row with a client change of a link. |
 
 ### Headline, restated from the rows
 
@@ -4810,10 +4810,10 @@ appellant-facing doors (`POST /api/appeals`, `GET /api/appeals/me`, `GET /api/ap
 restoration queue never embedded and were not affected. No Trust row rests on the admin list, so none moves.
 
 **What changed, with no migration.** The page of appeals is read with no embed
-(`artifacts/api-server/src/routes/appeals.ts:204#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at")`). Then ONE
+(`artifacts/api-server/src/routes/appeals.ts:207#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at")`). Then ONE
 batched `.in("id", ids)` read of `public.profiles` finds that page's appellants
-(`artifacts/api-server/src/routes/appeals.ts:215#const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []);`,
-helper `artifacts/api-server/src/routes/appeals.ts:694#async function readAppellantProfiles(`). The appellant object is
+(`artifacts/api-server/src/routes/appeals.ts:218#const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []);`,
+helper `artifacts/api-server/src/routes/appeals.ts:698#async function readAppellantProfiles(`). The appellant object is
 unchanged: handle, displayName, avatarUrl.
 
 **Two decisions (routine, recorded here).**

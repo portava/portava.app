@@ -1,33 +1,4 @@
-/**
- * Who a Trail's EVENT and ROUTE members are served to (census-discovery §64,
- * DC-20; the defect is §61.4's "found, not fixed" and §61.12 question 4).
- *
- * `servableMembers` applied post visibility and failed it closed, but served an
- * event or a route plan to every viewer as long as its row existed: a
- * friends-only, invite-only, draft, cancelled or archived event, and another
- * traveller's route plan, with its host or owner id. The same helper is the
- * attach gate, so such content could also be attached by anyone.
- *
- * The rules pinned here are the product's own, found before any was written:
- *
- *   EVENT  served to everyone only when the database's own public-read policy
- *          admits it — `events_public_read`, 2033_rls_hardening.sql:266:
- *          visibility 'public' AND state IN (open, full, waitlist, started,
- *          completed) AND the host not blocked either way — and the viewer is
- *          not banned from it (routes/events.ts checkEventEligibility, the gate
- *          the detail route applies) and the event declares no viewer gate the
- *          Trail does not resolve (age, trust, verified). Otherwise its HOST
- *          only, the posts' author exception. Friends, invitees and co-hosts
- *          are NOT resolved, as followers and trip members are not for posts.
- *   ROUTE  served to its owner; and to an ACCEPTED member of its trip
- *          (lib/http.ts requireTripMember, the rule migration 2334's RLS and
- *          GET /route-plans/:id both apply) when the plan is active or
- *          completed. Never to anyone else; a draft or cancelled plan only to
- *          its owner. Membership is resolved fail-closed.
- *
- * And the numbers a viewer is shown count only what that viewer is served:
- * GET …/:id's `memberCount` and §12 word, and GET …/trending's boolean.
- */
+/** Trail restrictions under owner decision 9. Exercise reads, writes, counts and revocation. */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -80,6 +51,7 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
     profiles: PEOPLE.map((id) => ({ id, account_status: "active" })),
     ...seed,
   };
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: "public", ...row }));
   tables.discovery_places = tables.discovery_places!.map(row => ({ status: 'active', ...row }));
   tables.places = tables.places!.map(row => ({ status: 'active', moderation_status: 'visible', merged_into_place_id: null, ...row }));
   const broken = new Set(erroring);
@@ -224,7 +196,7 @@ const EVENT_STATES = ["draft", "open", "full", "waitlist", "started", "completed
 /** `events_public_read`'s allowlist (2033_rls_hardening.sql:266), the one the rule reuses. */
 const PUBLIC_READ_STATES = new Set(["open", "full", "waitlist", "started", "completed"]);
 
-describe("E — an EVENT member is served per the product's public-read rule, else to its host only", () => {
+describe("E — an EVENT member is served only in a public state and audience", () => {
   it("E1. every visibility × every state × anonymous, host, stranger, friend, invitee, co-host", async () => {
     const viewers: Array<[string, string | null]> = [
       ["anonymous", null], ["host", HOST], ["stranger", STRANGER],
@@ -235,7 +207,7 @@ describe("E — an EVENT member is served per the product's public-read rule, el
       for (const state of EVENT_STATES) {
         const db = makeDb({ events: [event({ visibility, state })], ...RELATIONSHIPS() });
         for (const [who, viewer] of viewers) {
-          const expected = viewer === HOST || (visibility === "public" && PUBLIC_READ_STATES.has(state));
+          const expected = visibility === "public" && PUBLIC_READ_STATES.has(state);
           const got = (await servedTo(db, [member("m-e")], viewer)).length === 1;
           if (got !== expected) wrong.push(`${visibility}/${state} → ${who}: ${got ? "served" : "withheld"}`);
         }
@@ -244,13 +216,13 @@ describe("E — an EVENT member is served per the product's public-read rule, el
     assert.deepEqual(wrong, [], "the Trail disagreed with the product's rule");
   });
 
-  it("E1b. a visibility the rule does not know — the API vocabulary's `circle` and `trip` — is its host's only", async () => {
+  it("E1b. a visibility the rule does not know — the API vocabulary's `circle` and `trip` — is excluded for all viewers", async () => {
     // routes/events.ts accepts five values; the database enum holds three today
     // (baseline event_visibility). Whatever widens first, the Trail fails closed.
     for (const visibility of ["circle", "trip", "something_new"]) {
       const db = makeDb({ events: [event({ visibility, circle_id: STRANGER, trip_id: TRIP })], ...RELATIONSHIPS() });
       assert.deepEqual(await servedTo(db, [member("m-e")], STRANGER), [], visibility);
-      assert.deepEqual(await servedTo(db, [member("m-e")], HOST), ["m-e"], visibility);
+      assert.deepEqual(await servedTo(db, [member("m-e")], HOST), [], visibility);
     }
   });
 
@@ -299,7 +271,19 @@ describe("E — an EVENT member is served per the product's public-read rule, el
   });
 });
 
-describe("R — a ROUTE member is served to its owner, and to its trip's accepted crew when active or completed", () => {
+describe("Post audiences inside Trails", () => {
+  it("serves public, published posts and excludes restricted posts even for their author", async () => {
+    const m = member("m-post", { source_type: "post", source_id: POST, contributor_id: OWNER });
+    for (const visibility of ["friends_only", "followers_only", "invite_only", "circle", "trip_only", "private", "public"]) {
+      const db = makeDb({ posts: [{ id: POST, author_id: OWNER, visibility, post_status: "published", status: "active" }] });
+      for (const viewer of [null, OWNER, FRIEND, CREW]) {
+        assert.deepEqual(await servedTo(db, [m], viewer), visibility === "public" ? ["m-post"] : [], visibility);
+      }
+    }
+  });
+});
+
+describe("R — a ROUTE member is served only to its owner when active or completed", () => {
   it("R1. every status × with and without a trip × owner, stranger, anonymous, crew, pending, invited, removed, trip owner", async () => {
     const viewers: Array<[string, string | null]> = [
       ["owner", OWNER], ["stranger", STRANGER], ["anonymous", null], ["accepted crew", CREW],
@@ -311,33 +295,32 @@ describe("R — a ROUTE member is served to its owner, and to its trip's accepte
       for (const tripId of [null, TRIP]) {
         const db = makeDb({ route_plans: [route({ status, trip_id: tripId })], ...CREW_ROWS() });
         for (const [who, viewer] of viewers) {
-          const crew = viewer === CREW || viewer === TRIP_OWNER;
-          const expected = viewer === OWNER || (tripId !== null && crew && (status === "active" || status === "completed"));
+          const expected = viewer === OWNER && (status === "active" || status === "completed");
           const got = (await servedTo(db, [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })], viewer)).length === 1;
           if (got !== expected) wrong.push(`${status}/${tripId ? "trip" : "no trip"} → ${who}: ${got ? "served" : "withheld"}`);
         }
       }
     }
-    assert.deepEqual(wrong, [], "the Trail disagreed with requireTripMember's crew");
+    assert.deepEqual(wrong, [], "the Trail served a route outside the approved audience");
   });
 
-  it("R2. an unreadable trip_members withholds the trip route from every viewer but its owner, and is named", async () => {
+  it("R2. an accepted member cannot see another traveler’s plan even when membership is unavailable", async () => {
     const m = [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })];
     const db = makeDb({ route_plans: [route({ trip_id: TRIP })], ...CREW_ROWS() }, ["trip_members"]);
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, CREW, unread), []);
-    assert.deepEqual([...unread], ["trip_members"]);
+    assert.deepEqual([...unread], []);
     const ownerUnread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, OWNER, ownerUnread), ["m-r"]);
     assert.deepEqual([...ownerUnread], [], "the owner's own route needs no membership read");
   });
 
-  it("R3. an unreadable trips (the owner fallback) withholds the route from the trip owner, and is named", async () => {
+  it("R3. the trip owner cannot see another traveler’s plan when the trip table is unavailable", async () => {
     const m = [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })];
     const db = makeDb({ route_plans: [route({ trip_id: TRIP })], ...CREW_ROWS() }, ["trips"]);
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, TRIP_OWNER, unread), []);
-    assert.deepEqual([...unread], ["trips"]);
+    assert.deepEqual([...unread], []);
   });
 
   it("R4. no membership is read for a route no one but its owner could be served", async () => {
@@ -350,15 +333,16 @@ describe("R — a ROUTE member is served to its owner, and to its trip's accepte
   });
 });
 
-describe("X — attach and suggest: an actor may attach their OWN non-public content, which no one else is then served", () => {
-  it("X1. A attaches A's friends-only event; B's module listing does not hold it, A's does; B cannot attach it", async () => {
+describe("X — attach and suggest: a source must qualify for Trail distribution before an actor may attach it", () => {
+  it("X1. a friends-only event cannot be attached or suggested by its host or by other viewers", async () => {
     const db = makeDb({ trails: [trail()], events: [event({ visibility: "friends_only" })], ...RELATIONSHIPS() });
     _setTestClient(db, true);
     const r = await call("POST", `/v1/discovery/trails/${T}/content`, HOST, { labels: [{ sourceType: "event", sourceId: EVENT, relationship: "supporting" }] });
-    assert.equal(r.status, 201, r.text);
+    assert.equal(r.status, 409, r.text);
+    assert.equal(db._tables.content_trails!.length, 0);
     const ids = async (as: string) => (await call("GET", `/v1/discovery/trails/${T}/modules`, as)).body.modules
       .flatMap((m: any) => m.items.map((i: any) => i.sourceId));
-    assert.deepEqual(await ids(HOST), [EVENT]);
+    assert.deepEqual(await ids(HOST), []);
     assert.deepEqual(await ids(STRANGER), []);
     assert.deepEqual(await ids(FRIEND), [], "a friend of the host is not resolved in a public space");
     const b = await call("POST", `/v1/discovery/trails/${T}/suggestions`, STRANGER, { labels: [{ sourceType: "event", sourceId: EVENT_2, relationship: "supporting" }] });
@@ -367,15 +351,16 @@ describe("X — attach and suggest: an actor may attach their OWN non-public con
     assert.deepEqual(seen.body.contentRefusals.map((x: any) => x.reason), ["unknown_content"]);
   });
 
-  it("X2. an owner attaches their own DRAFT route; only the owner is served it", async () => {
+  it("X2. a draft route cannot be attached even by its owner", async () => {
     const db = makeDb({ trails: [trail()], route_plans: [route({ status: "draft", trip_id: TRIP })], ...CREW_ROWS() });
     _setTestClient(db, true);
     const r = await call("POST", `/v1/discovery/trails/${T}/content`, OWNER, { labels: [{ sourceType: "route", sourceId: ROUTE, relationship: "supporting" }] });
-    assert.equal(r.status, 201, r.text);
+    assert.equal(r.status, 409, r.text);
+    assert.equal(db._tables.content_trails!.length, 0);
     const ids = async (as: string) => (await call("GET", `/v1/discovery/trails/${T}/modules`, as)).body.modules
       .flatMap((m: any) => m.items.map((i: any) => i.sourceId));
-    assert.deepEqual(await ids(OWNER), [ROUTE]);
-    assert.deepEqual(await ids(CREW), [], "a draft is not the crew's until it is accepted");
+    assert.deepEqual(await ids(OWNER), []);
+    assert.deepEqual(await ids(CREW), [], "drafts are excluded for all viewers");
     assert.deepEqual(await ids(STRANGER), []);
   });
 
@@ -416,7 +401,7 @@ describe("V — revocation both ways, with no cache between reads", () => {
     const b = await call("GET", `/v1/discovery/trails/${T}/modules`, CREW);
     assert.equal(a.status, 200);
     assert.equal(a.text, b.text);
-    assert.deepEqual(a.body.modules[0].items.map((i: any) => i.id), ["m-e", "m-r"]);
+    assert.deepEqual(a.body.modules[0].items.map((i: any) => i.id), ["m-e"]);
 
     _setTestClient(makeDb(seed(), ["trip_members", "event_roles"]), true);
     const failed = await call("GET", `/v1/discovery/trails/${T}/modules`, CREW);
@@ -441,7 +426,7 @@ describe("C — no public number counts a member the viewer is not served", () =
     });
     _setTestClient(db, true);
     assert.equal((await call("GET", `/v1/discovery/trails/${T}`, STRANGER)).body.memberCount, 1);
-    assert.equal((await call("GET", `/v1/discovery/trails/${T}`, HOST)).body.memberCount, 2);
+    assert.equal((await call("GET", `/v1/discovery/trails/${T}`, HOST)).body.memberCount, 1);
   });
 
   it("C2. §12's word is not moved by a withheld member attached today", async () => {
@@ -457,7 +442,7 @@ describe("C — no public number counts a member the viewer is not served", () =
     _setTestClient(db, true);
     const stranger = await call("GET", `/v1/discovery/trails/${T}`, STRANGER);
     const host = await call("GET", `/v1/discovery/trails/${T}`, HOST);
-    assert.equal(host.body.status, "Fresh today", "the control: the host is served the fresh member");
+    assert.equal(host.body.status, stranger.body.status);
     assert.notEqual(stranger.body.status, "Fresh today", "a stranger was told of a member they cannot see");
   });
 
@@ -473,7 +458,7 @@ describe("C — no public number counts a member the viewer is not served", () =
     assert.equal(stranger.text, empty.text, "the withheld member's existence (or its surge) leaked through …/trending");
     _setTestClient(withHidden, true);
     const host = await call("GET", `/v1/discovery/trails/${T}/trending`, HOST);
-    assert.equal(host.body.trending, true, "the control: the host's own surge is a reading");
+    assert.equal(host.text, empty.text);
   });
 
   it("C4. a withheld member's activity does not make a Trail of public members trending", async () => {
@@ -529,4 +514,19 @@ describe("G — public members are served byte for byte as before", () => {
     });
     assert.equal(bytes, GOLDEN);
   });
+});
+
+it("withholds posts when a partial author-settings response could omit a restrictive row", async () => {
+  const host = HOST;
+  const { publicTrailPostAuthors } = await import("../services/trails/trailPostAudience.js");
+  const selectProfiles = () => ({ in: () => ({ eq: () => ({ eq: () => ({ data: [{ id: host }], error: null }) }) }) });
+  const selectSettings = (_columns: string, options: { count: string }) => {
+    assert.equal(options.count, "exact");
+    return { in: () => ({ data: [], count: 1, error: null }) };
+  };
+  const unread = new Set<string>();
+  const result = await publicTrailPostAuthors({ from: (table: string) => ({ select: table === "profiles" ? selectProfiles : selectSettings }) },
+    [{ source_type: "post", creatorId: host }], unread);
+  assert.deepEqual([...result], []);
+  assert.deepEqual([...unread], ["profile_privacy_settings"]);
 });

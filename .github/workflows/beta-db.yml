@@ -163,6 +163,10 @@ on:
         required: false
         default: ''
         type: string
+      certify_prior_runs:
+        description: Optional comma-separated GitHub run IDs whose earlier beta writes should also be certified after an apply.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -700,6 +704,8 @@ jobs:
           exit 1
 
       - name: 'apply-pending — certify the apply landed'
+        env:
+          CERTIFY_ADDITIONAL_RUN_IDS: ${{ inputs.certify_prior_runs }}
         if: ${{ inputs.apply == 'yes' }}
         shell: bash
         run: bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server certify:migrations

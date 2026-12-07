@@ -144,8 +144,8 @@ const verdict = async (rows: Rows, opts: Parameters<typeof resolveInteractionPer
 /** §63's table, unchanged, for the engine's own reading. */
 const ENGINE: Record<"anyone" | "interacted" | "friends_only" | "nobody", Record<Rel, boolean>> = {
   anyone:       { stranger: true,  viewer_follows: true,  target_follows: true,  mutual_follow: true,  friend: true  },
-  interacted:   { stranger: false, viewer_follows: true,  target_follows: true,  mutual_follow: true,  friend: true  },
-  friends_only: { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: false, friend: true  },
+  interacted:   { stranger: false, viewer_follows: false, target_follows: true,  mutual_follow: true,  friend: false },
+  friends_only: { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: true,  friend: false },
   nobody:       { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: false, friend: false },
 };
 
@@ -157,10 +157,10 @@ const COPY: typeof ENGINE = {
   nobody:       { stranger: false, viewer_follows: false, target_follows: false, mutual_follow: false, friend: false },
 };
 
-describe("Q1 — the engine's own reading is unchanged (the flag-off path)", () => {
+describe("Q1 — the approved relationships apply with the legacy flag off", () => {
   for (const perm of ["anyone", "interacted", "friends_only", "nobody"] as const) {
     for (const rel of RELS) {
-      it(`${perm} × ${rel}: no option and {} both read §63's table`, async () => {
+      it(`${perm} × ${rel}: no option and {} both enforce the owner's choices`, async () => {
         const rows = world({ perm, rel });
         assert.equal((await verdict(rows)).canTag, ENGINE[perm][rel]);
         assert.equal((await verdict(rows, {})).canTag, ENGINE[perm][rel]);

@@ -109,6 +109,7 @@ import {
   topLevelStatements,
   type AmendmentPlan, type PostconditionRerunPlan,
 } from "./lib/migrationSqlBlocks.js";
+import { relationClaimKey } from "./lib/schemaClaimResolution.js";
 import { POSTCONDITION_AMENDMENTS } from "./lib/postconditionAmendments.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -161,7 +162,6 @@ async function query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
 // ───────────────────────────────────────────────────────────────────────────
 
 const stripQuotes = (s: string) => s.replace(/^"|"$/g, "").toLowerCase();
-const unqualify = (s: string) => stripQuotes(s.split(".").pop() ?? s);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // What a migration DECLARES
@@ -187,7 +187,7 @@ interface Declarations {
 }
 
 const IDENT = String.raw`(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_]*)`;
-const QUALIFIED = String.raw`(?:${IDENT}\.)?(${IDENT})`;
+const QUALIFIED = String.raw`(?:(${IDENT})\.)?(${IDENT})`;
 
 function declarationsOf(sql: string): Declarations {
   const code = maskForKeywordScan(sql);
@@ -204,16 +204,16 @@ function declarationsOf(sql: string): Declarations {
   for (const m of code.matchAll(
     new RegExp(String.raw`\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?${QUALIFIED}`, "gi"),
   )) {
-    d.tablesCreated.add(unqualify(m[1]));
+    d.tablesCreated.add(relationClaimKey(m[1], stripQuotes(m[2])));
   }
 
   for (const m of code.matchAll(
     new RegExp(
-      String.raw`\bcreate\s+(?:unique\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?(${IDENT})\s+on\b`,
+      String.raw`\bcreate\s+(?:unique\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?(${IDENT})\s+on\s+(?:only\s+)?${QUALIFIED}`,
       "gi",
     ),
   )) {
-    d.indexes.add(stripQuotes(m[1]));
+    d.indexes.add(relationClaimKey(m[2], stripQuotes(m[1])));
   }
 
   // ALTER TABLE … — columns added, and RLS enabled.
@@ -223,8 +223,8 @@ function declarationsOf(sql: string): Declarations {
       "gi",
     ),
   )) {
-    const table = unqualify(m[1]);
-    const body = m[2] ?? "";
+    const table = relationClaimKey(m[1], stripQuotes(m[2]));
+    const body = m[3] ?? "";
     if (/\benable\s+row\s+level\s+security\b/i.test(body)) d.rlsEnabled.add(table);
     for (const c of body.matchAll(
       new RegExp(String.raw`\badd\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?(${IDENT})`, "gi"),
@@ -250,8 +250,8 @@ function declarationsOf(sql: string): Declarations {
       .split(",")
       .map((p) => p.trim().replace(/\s*\([^)]*\)/g, "").toUpperCase())
       .filter(Boolean);
-    const table = unqualify(m[2]);
-    const roles = m[3]
+    const table = relationClaimKey(m[2], stripQuotes(m[3]));
+    const roles = m[4]
       .split(",")
       .map((r) => stripQuotes(r.trim()))
       .filter(Boolean);
@@ -295,33 +295,34 @@ const WRITE_PRIVILEGES = ["INSERT", "UPDATE", "DELETE", "TRUNCATE"];
 
 async function snapshot(): Promise<Snapshot> {
   const [tables, columns, indexes, rls, grants] = await Promise.all([
-    query<{ name: string }>(
-      `select c.relname as name from pg_class c join pg_namespace n on n.oid=c.relnamespace
-        where n.nspname='public' and c.relkind in ('r','p','v','m','f')`,
+    query<{ s: string; name: string }>(
+      `select n.nspname as s, c.relname as name from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where left(n.nspname,3) <> 'pg_' and n.nspname <> 'information_schema' and c.relkind in ('r','p','v','m','f')`,
     ),
-    query<{ t: string; c: string }>(
-      `select table_name as t, column_name as c from information_schema.columns
-        where table_schema='public'`,
+    query<{ s: string; t: string; c: string }>(
+      `select table_schema as s, table_name as t, column_name as c from information_schema.columns
+        where table_schema <> 'information_schema' and left(table_schema,3) <> 'pg_'`,
     ),
-    query<{ name: string }>(
-      `select indexname as name from pg_indexes where schemaname='public'`,
+    query<{ s: string; name: string }>(
+      `select schemaname as s, indexname as name from pg_indexes
+        where schemaname <> 'information_schema' and left(schemaname,3) <> 'pg_'`,
     ),
-    query<{ name: string }>(
-      `select c.relname as name from pg_class c join pg_namespace n on n.oid=c.relnamespace
-        where n.nspname='public' and c.relrowsecurity`,
+    query<{ s: string; name: string }>(
+      `select n.nspname as s, c.relname as name from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where left(n.nspname,3) <> 'pg_' and n.nspname <> 'information_schema' and c.relrowsecurity`,
     ),
-    query<{ t: string; g: string; p: string }>(
-      `select table_name as t, grantee as g, privilege_type as p
-         from information_schema.role_table_grants where table_schema='public'`,
+    query<{ s: string; t: string; g: string; p: string }>(
+      `select table_schema as s, table_name as t, grantee as g, privilege_type as p
+         from information_schema.role_table_grants where table_schema <> 'information_schema' and left(table_schema,3) <> 'pg_'`,
     ),
   ]);
   return {
-    tables: new Set(tables.map((r) => r.name.toLowerCase())),
-    columns: new Set(columns.map((r) => `${r.t.toLowerCase()}.${r.c.toLowerCase()}`)),
-    indexes: new Set(indexes.map((r) => r.name.toLowerCase())),
-    rlsOn: new Set(rls.map((r) => r.name.toLowerCase())),
+    tables: new Set(tables.map((r) => relationClaimKey(r.s, r.name))),
+    columns: new Set(columns.map((r) => `${relationClaimKey(r.s, r.t)}.${r.c.toLowerCase()}`)),
+    indexes: new Set(indexes.map((r) => relationClaimKey(r.s, r.name))),
+    rlsOn: new Set(rls.map((r) => relationClaimKey(r.s, r.name))),
     grants: new Set(
-      grants.map((r) => `${r.t.toLowerCase()}|${r.g.toLowerCase()}|${r.p.toUpperCase()}`),
+      grants.map((r) => `${relationClaimKey(r.s, r.t)}|${r.g.toLowerCase()}|${r.p.toUpperCase()}`),
     ),
   };
 }
@@ -441,12 +442,19 @@ async function resolveScope(): Promise<{ files: string[]; how: string }> {
 
   const runId = process.env.GITHUB_RUN_ID;
   if (runId) {
-    const rows = await query<{ filename: string }>(
-      `select filename from ${LEDGER_TABLE}
-        where notes like '%run=${runId.replace(/[^0-9A-Za-z_-]/g, "")}%'
+    // A throttled apply can record migrations across several runs.
+    const priorRuns = (process.env.CERTIFY_ADDITIONAL_RUN_IDS ?? "").trim();
+    const ids = [runId, ...(priorRuns ? priorRuns.split(",").map((id) => id.trim()) : [])];
+    if (ids.some((id) => !/^[0-9]+$/.test(id))) throw new Error("Expected numeric GitHub run IDs.");
+    const rows = await query<{ filename: string; run_id: string }>(
+      `select filename, substring(notes from 'run=([0-9]+)') as run_id from ${LEDGER_TABLE}
+        where substring(notes from 'run=([0-9]+)') in (${ids.map((id) => `'${id}'`).join(",")})
         order by filename`,
     );
-    return { files: rows.map((r) => r.filename), how: `ledger rows tagged run=${runId}` };
+    for (const id of ids.slice(1)) {
+      if (!rows.some((row) => row.run_id === id)) throw new Error(`No migrations recorded for requested run ${id}.`);
+    }
+    return { files: rows.map((r) => r.filename), how: `ledger rows for GitHub runs ${ids.join(", ")}` };
   }
 
   return { files: [], how: "no run id and no --files" };
@@ -593,13 +601,13 @@ function stageObjects(
     const d = declared.get(f)!;
     for (const t of d.tablesCreated) {
       checked++;
-      if (!live.tables.has(t)) problems.push(`${f}: table public.${t} is ABSENT`);
+      if (!live.tables.has(t)) problems.push(`${f}: table ${t} is ABSENT`);
     }
     for (const c of d.columns) {
       checked++;
-      const table = c.split(".")[0];
+      const table = c.slice(0, c.lastIndexOf("."));
       if (!live.tables.has(table)) continue; // the table failure above says it
-      if (!live.columns.has(c)) problems.push(`${f}: column public.${c} is ABSENT`);
+      if (!live.columns.has(c)) problems.push(`${f}: column ${c} is ABSENT`);
     }
     for (const i of d.indexes) {
       checked++;
@@ -637,7 +645,7 @@ function stageGrantsAndRls(
       if (!live.tables.has(t)) continue;
       if (!live.rlsOn.has(t)) {
         problems.push(
-          `${f}: ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY, but ` +
+          `${f}: ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY, but ` +
             "pg_class.relrowsecurity is false — the table is readable by anyone " +
             "the grants allow, with no policy consulted.",
         );
@@ -671,7 +679,7 @@ function stageGrantsAndRls(
           if (!live.grants.has(key)) continue;
           if (grantedAnywhere.has(key)) continue;
           problems.push(
-            `${f}: role '${role}' holds ${priv} on public.${t}, and no migration ` +
+            `${f}: role '${role}' holds ${priv} on ${t}, and no migration ` +
               "in scope grants it. Supabase's default privileges grant ALL on " +
               "public at CREATE TABLE time; a migration that does not REVOKE " +
               "leaves the table client-writable while every presence check stays " +

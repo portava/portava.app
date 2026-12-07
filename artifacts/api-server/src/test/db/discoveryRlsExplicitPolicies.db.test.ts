@@ -83,6 +83,7 @@ const kept = (t: string, op: Op, role: Role) => KEPT.find((k) => k.t === t && k.
 const NARROWED: Array<{ t: Table; policy: string; predicate: RegExp }> = [
   { t: "discovery_places", policy: "discovery_places_canonical_moderation", predicate: /submitted_by.*auth\.uid\(\).*OR discovery_place_is_visible\(id, canonical_location_id, osm_id\)/s },
   { t: "trails", policy: "trails_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
+  { t: "content_trails", policy: "content_trails_source_audience", predicate: /trail_member_source_visible\(id\)/ },
   { t: "content_trails", policy: "content_trails_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
   { t: "trail_edges", policy: "trail_edges_review_visible", predicate: /review_state = 'approved'|trail_review_visible/ },
 ];
@@ -237,7 +238,7 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
     const fnExec = rows<{ a: boolean; u: boolean }>(`SELECT has_function_privilege('anon', 'public.rebuild_place_momentum(timestamptz)', 'EXECUTE') AS a,
                                                             has_function_privilege('authenticated', 'public.rebuild_place_momentum(timestamptz)', 'EXECUTE') AS u`)[0]!;
     if (fnExec.a || fnExec.u) failures.push("rebuild_place_momentum is client-executable");
-    // The three declared narrowings exist as declared: restrictive, SELECT, every role, and they read the review state.
+    // Each declared SELECT restriction must match its role and predicate.
     for (const n of NARROWED) {
       const p = pol.find((x) => x.tbl === n.t && x.polname === n.policy);
       if (!p) { failures.push(`${n.t}: narrowing ${n.policy} missing`); continue; }
@@ -343,14 +344,29 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
        WHERE g.table_schema = 'public' AND g.table_name = ANY (${TABLE_ARRAY}) AND g.grantee = 'service_role'
          AND g.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE')`);
     const holds = (t: string, op: string) => writable.some((w) => w.tbl === t && w.priv === op);
-    for (const t of TABLES) assert.ok(holds(t, "SELECT") && holds(t, "INSERT"), `${t}: service_role must read and insert`);
+    // 2093 grants direct INSERT/SELECT. 4054 keeps raw INSERT and moves SELECT to
+    // the report view. Use its independent writer column to identify the installed contract.
+    const [shadow] = rows<{ sourceClock: boolean; reportView: boolean; rawColumnRead: boolean }>(`
+      SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.discovery_shadow_serves'::regclass
+        AND attname='has_source_time' AND NOT attisdropped) AS "sourceClock",
+        to_regclass('public.discovery_shadow_serves_visible') IS NOT NULL AS "reportView",
+        has_any_column_privilege('service_role','public.discovery_shadow_serves','SELECT') AS "rawColumnRead"`);
+    assert.ok(shadow);
+    assert.equal(shadow.reportView, shadow.sourceClock, "the 4054 writer and bounded report must exist together");
+    assert.equal(shadow.rawColumnRead, !shadow.sourceClock, "4054 forbids even column-level raw service reads");
+    for (const t of TABLES) {
+      assert.ok(holds(t, "INSERT"), `${t}: service_role must insert`);
+      const boundedRead = t === "recommendations" || (t === "discovery_shadow_serves" && shadow.sourceClock);
+      assert.equal(holds(t, "SELECT"), !boundedRead, `${t}: direct service-role read privilege`);
+    }
     const ins: Record<Table, string> = {
       discovery_places: `INSERT INTO public.discovery_places (name, place_type) VALUES ('svc', 'bar') RETURNING ctid`,
       discovery_place_saves: `INSERT INTO public.discovery_place_saves (user_id, place_id) VALUES ('${B}', '${PENDING}') RETURNING ctid`,
       discovery_place_reports: `INSERT INTO public.discovery_place_reports (place_id, reporter_id, reason) VALUES ('${PENDING}', '${B}', 'svc') RETURNING ctid`,
       discovery_cache: `INSERT INTO public.discovery_cache (cache_key, destination, category, radius_km, expires_at) VALUES ('p9:${RE_B}', 'x', 'x', 1, now()) RETURNING ctid`,
       discovery_geocode_cache: `INSERT INTO public.discovery_geocode_cache (location_key, lat, lng, display_name, expires_at) VALUES ('p9:${RE_B}', 0, 0, 'x', now()) RETURNING ctid`,
-      discovery_shadow_serves: `INSERT INTO public.discovery_shadow_serves (user_id, destination, category, radius_km, page, page_size, serve_point, legacy_total, pde_total, overlap_count, displaced_count, top_changed, engine_mode, mode_reason) VALUES ('${A}', 'x', 'x', 1, 0, 20, 1, 0, 0, 0, 0, false, 'shadow', 'resolved') RETURNING ctid`,
+      discovery_shadow_serves: `INSERT INTO public.discovery_shadow_serves (user_id, observed_at, destination, category, radius_km, page, page_size, sort_by, serve_point, legacy_total, pde_total, overlap_count, displaced_count, top_changed, engine_mode, mode_reason)
+        VALUES ('${A}', transaction_timestamp(), 'x', 'x', 1, 0, 20, 'p9svc-${RE_B}', 1, 0, 0, 0, 0, false, 'shadow', 'resolved')`,
       discovery_place_photos: `INSERT INTO public.discovery_place_photos (place_key, source, photo_url, expires_at) VALUES ('p9svc:${RE_B}', 'google', 'https://y', now()) RETURNING ctid`,
       place_momentum: `INSERT INTO public.place_momentum (place_id, recent_rate, mid_rate, prior_rate, total_weight, trend_state, model_version, event_weights, window_ms, thresholds) VALUES ('p9', 0, 0, 0, 0, 'unknown', 'p9', '{}', '{}', '{}') RETURNING ctid`,
       trails: `INSERT INTO public.trails (slug, title) VALUES ('p9-svc-${RE_B.slice(0, 8)}', 'svc') RETURNING ctid`,
@@ -359,10 +375,32 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
       trail_follows: `INSERT INTO public.trail_follows (trail_id, user_id) VALUES ('${TRAIL2}', '${B}') RETURNING ctid`,
       trail_reports: `INSERT INTO public.trail_reports (trail_id, reason) VALUES ('${TRAIL2}', 'stale') RETURNING ctid`,
       trail_health_snapshots: `INSERT INTO public.trail_health_snapshots (trail_id, metrics, model_version) VALUES ('${TRAIL2}', '{}', 'svc') RETURNING ctid`,
-      recommendations: `INSERT INTO public.recommendations (id, viewer_class, session_id, surface, serve_point, model_version, served_count, served_at) VALUES ('p9svc${RE_B.replace(/-/g, "").slice(0, 17)}', 'anonymous', '${RE_B}', 'discovery', 1, 'p9', 0, now()) RETURNING ctid`,
+      recommendations: `INSERT INTO public.recommendations (id, viewer_class, session_id, surface, serve_point, model_version, served_count, served_at) VALUES ('p9svc${RE_B.replace(/-/g, "").slice(0, 17)}', 'anonymous', '${RE_B}', 'discovery', 1, 'p9', 0, now())`,
       rank_events: `INSERT INTO public.rank_events (user_id, item_id, surface) VALUES ('${B}', 'svc', 'discovery') RETURNING ctid`,
     };
     for (const t of TABLES) {
+      if (t === "discovery_shadow_serves") {
+        assert.equal(holds(t, "UPDATE"), false);
+        assert.equal(holds(t, "DELETE"), false);
+        const report = shadow.sourceClock ? "discovery_shadow_serves_visible" : "discovery_shadow_serves";
+        const visible = exec(`BEGIN; SET LOCAL ROLE service_role;
+          ${ins[t]}; SELECT count(*) FROM public.${report} WHERE sort_by='p9svc-${RE_B}'; ROLLBACK;`);
+        assert.deepEqual(visible, ["1"], "the service can read its own fresh comparison using the installed contract");
+        if (shadow.sourceClock) {
+          const raw = psql("SET LOCAL ROLE service_role; SELECT user_id FROM public.discovery_shadow_serves LIMIT 1;", { single: true });
+          assert.notEqual(raw.status, 0);
+          assert.match(raw.stderr, /permission denied for table discovery_shadow_serves/);
+        }
+        continue;
+      }
+      if (t === "recommendations") {
+        const result = exec(`BEGIN; SET LOCAL ROLE service_role;
+          ${ins[t]};
+          SELECT count(*) FROM public.recommendations_visible WHERE id = 'p9svc${RE_B.replace(/-/g, "").slice(0, 17)}';
+          ROLLBACK;`);
+        assert.deepEqual(result, ["1"], "the service reads its fresh request through the bounded view");
+        continue;
+      }
       // psql's \gset carries the inserted row's ctid to the next statement; the
       // whole sequence is one transaction that is rolled back.
       const steps = [`SET LOCAL ROLE service_role;`, `${ins[t]} \\gset ins_`,

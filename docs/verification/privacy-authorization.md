@@ -268,6 +268,8 @@ No `catch {}` around a membership check was found on any of the audited write
 paths. One **fail-open** read was found, and it is on a read path rather than a
 write path:
 
+**December 2 follow-up.** The mixed Discovery feed now withholds event posts when the viewer’s block lookup fails. Its response identifies the failed source, and the API regression exercises that behavior. The original October finding follows.
+
 **`routes/discovery.ts:2642` — the event-post feed serves blocked users when the
 `blocks` read fails.** The code says so itself: *"event posts keep their
 documented fail-OPEN posture: `blockedIds` stays empty and the pipeline below

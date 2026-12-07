@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../context/SessionContext.tsx';
 import { onAuthChange } from '../../services/auth.ts';
 import { getLifeChapters, type LifeChaptersResult } from '../../services/memoryChapters.ts';
+import { useTagDisplayGrant } from '../../hooks/useTagDisplayRead.ts';
+import { tagDisplayState } from '../../services/tagDisplayPrivacy.ts';
 import { color, radius, space, type as typography } from '../../theme/tokens.ts';
 
 type State = { ownerId: string; result: LifeChaptersResult } | null;
@@ -29,24 +31,38 @@ export function LifeChaptersScreen() {
     setReload((previous) => previous + 1);
   }), []);
 
-  useFocusEffect(useCallback(() => {
-    const requestGeneration = ++generation.current;
+  const fetchChapters = useCallback(() => {
+    if (!ownerId) return;
+    activeRequest.current?.abort();
     const controller = new AbortController();
+    const requestGeneration = ++generation.current;
     activeRequest.current = controller;
+    void getLifeChapters(controller.signal).then(result => {
+      if (generation.current === requestGeneration && !controller.signal.aborted) setState({ ownerId, result });
+    });
+  }, [ownerId]);
+
+  useFocusEffect(useCallback(() => {
     setState(null);
     setExpanded(null);
-    if (ownerId) {
-      void getLifeChapters(controller.signal).then((result) => {
-        if (generation.current === requestGeneration && !controller.signal.aborted) setState({ ownerId, result });
-      });
-    }
-    return () => {
-      generation.current++;
-      controller.abort();
-    };
-  }, [ownerId, reload]));
+    fetchChapters();
+    return () => { generation.current++; activeRequest.current?.abort(); };
+  }, [fetchChapters, reload]));
 
   const result = state?.ownerId === ownerId ? state.result : null;
+  const hasPeople = result?.ok && result.chapters.some(chapter => chapter.kind === 'person');
+  const permission = useTagDisplayGrant({
+    grant: hasPeople && result?.ok ? result.tagDisplayGrant : null, viewerId: state?.ownerId ?? null,
+    receipt: state, refresh: fetchChapters, invalidatePending: () => {
+      generation.current++; activeRequest.current?.abort();
+      setExpanded(previous => previous?.startsWith('life_chapter:person:') ? null : previous);
+    },
+  });
+  const ownChapter = 'life_chapter:person:' + ownerId;
+  function canOpenChapter(chapter: { id: string; kind: string }) {
+    return chapter.kind === 'place' || (permission.canDisplayNow() &&
+      (chapter.id !== ownChapter || tagDisplayState().ownTagsVisible));
+  }
   return (
     <View style={[styles.screen, { paddingTop: insets.top + space.md }]} testID="life-chapters-screen">
       <View style={styles.heading}>
@@ -61,19 +77,20 @@ export function LifeChaptersScreen() {
             <Pressable onPress={() => setReload((previous) => previous + 1)} accessibilityRole="button" testID="chapters-retry"><Text style={styles.link}>Try again</Text></Pressable>
           </View>
             : <FlatList
-              data={result.chapters}
+              data={result.chapters.filter(chapter => chapter.kind === 'place' ||
+                (permission.tagsVisible && (chapter.id !== ownChapter || permission.ownTagsVisible)))}
               keyExtractor={(chapter) => chapter.id}
               contentContainerStyle={{ paddingBottom: insets.bottom + space.lg, gap: space.md }}
               ListHeaderComponent={result.recordedTimeCount > 0 ? <Text style={styles.note}>Some dates reflect when memories were recorded, not when they happened.</Text> : null}
               ListEmptyComponent={<Text style={styles.note}>No chapters yet. Recurring places and people will connect your memories here.</Text>}
               ListFooterComponent={result.truncated ? <Text style={styles.note}>Built from part of your history, not your complete lifetime.</Text> : null}
               renderItem={({ item, index }) => <View style={styles.card}>
-                <Pressable onPress={() => setExpanded((current) => current === item.id ? null : item.id)} accessibilityRole="button" accessibilityState={{ expanded: expanded === item.id }} testID={`chapter-${index}`}>
+                <Pressable onPress={() => { if (canOpenChapter(item)) setExpanded(current => current === item.id ? null : item.id); }} accessibilityRole="button" accessibilityState={{ expanded: expanded === item.id }} testID={`chapter-${index}`}>
                   <Text style={styles.title}>{item.kind === 'place' ? 'A place you return to' : 'A companion across visits'}</Text>
                   <Text style={styles.note}>{item.memoryIds.length} memories · {new Date(item.startedAt).getUTCFullYear()}–{new Date(item.endedAt).getUTCFullYear()}</Text>
                   <Text style={styles.link}>{expanded === item.id ? 'Hide memories' : 'Explore memories'}</Text>
                 </Pressable>
-                {expanded === item.id ? item.memoryIds.map((memoryId, memoryIndex) => <Pressable key={memoryId} style={styles.memory} accessibilityRole="button" onPress={() => router.push(`/memory/${memoryId}` as never)}>
+                {expanded === item.id ? item.memoryIds.map((memoryId, memoryIndex) => <Pressable key={memoryId} style={styles.memory} accessibilityRole="button" onPress={() => { if (canOpenChapter(item)) router.push(`/memory/${memoryId}` as never); }}>
                   <Text style={styles.link}>Open memory {memoryIndex + 1}</Text>
                 </Pressable>) : null}
               </View>}

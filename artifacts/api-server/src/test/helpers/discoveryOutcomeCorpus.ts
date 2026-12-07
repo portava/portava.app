@@ -48,6 +48,7 @@ export async function startCorpus(opts: { dwellFlag?: boolean } = {}): Promise<C
     users: USERS,
     flags: {
       discovery_serve_log_enabled: { enabled: true },
+      discovery_place_dwell_privacy_approved: { enabled: true },
       [DISCOVERY_DWELL_FLAG]: { enabled: opts.dwellFlag !== false },
     },
     rpc: { increment_distribution_stats: () => ({ data: null, error: null }) },

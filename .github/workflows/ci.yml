@@ -881,10 +881,10 @@ jobs:
     # scripts/local-db/up.sh restores baseline/20260819_baseline_structure.sql
     # and replays the canonical chain into THIS container, then
     # src/test/db/*.db.test.ts run trip_kernel_execute, the outbox drain, the
-    # snapshot fold/replay and RLS as functions. The same files sit in the
-    # ordinary `test` list and skip there for want of a database; here
-    # run-tests.sh refuses skipped > 0, so the skip cannot be mistaken for a
-    # pass in the one job whose purpose it is to run them.
+    # snapshot fold/replay and RLS as functions. The registration guard uses
+    # this runner’s --list output for DB-only tests. Every selected test runs
+    # on the migrated database here, where run-tests.sh enforces zero skips
+    # and propagates a failed test process.
     #
     # A throwaway container, never the CI project: docs/ci/BOOTSTRAP.md §1
     # explains why replaying the chain into portava-ci would make the drift

@@ -87,9 +87,9 @@ function baseState(): FakeState {
     ],
     memory_likes: [], memory_saves: [], user_follows: [], circle_memberships: [],
     profiles: [
-      { id: OWNER, name: "Alice", handle: "alice", avatar_url: null },
-      { id: FRIEND, name: "Bob", handle: "bob", avatar_url: null },
-      { id: BLOCKED, name: "Dave", handle: "dave", avatar_url: null },
+      { tag_permission: "anyone", id: OWNER, name: "Alice", handle: "alice", avatar_url: null },
+      { tag_permission: "anyone", id: FRIEND, name: "Bob", handle: "bob", avatar_url: null },
+      { tag_permission: "anyone", id: BLOCKED, name: "Dave", handle: "dave", avatar_url: null },
     ],
     profile_privacy_settings: [],
     blocks: [{ blocker_id: BLOCKED, blocked_id: OWNER }],

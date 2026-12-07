@@ -165,7 +165,7 @@ function client(over?: (w: Partial<KitState>) => Partial<KitState>) {
         };
       },
     });
-  const sc = { ...base, from: (t: string) => wrap(t, base.from(t)) };
+  const sc = { ...base, from: (t: string, candidates?: any[]) => wrap(t, base.from(t, candidates)) };
   return { sc, state, calls, filters };
 }
 

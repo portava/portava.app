@@ -1,3 +1,4 @@
+import { scopedSchemaQuery } from "../../../lib/capability/scopedSchemaQuery.js";
 /**
  * The production BookingPaymentStore: migration 3931's tables plus the booking
  * reads and the one booking write (`payment_status`), through a SERVICE-ROLE
@@ -47,7 +48,7 @@ export const T_EVENTS = "payment_webhook_events";
 export const BOOKING_COLUMNS =
   "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, booking_date, start_time, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
 export const RECIPIENT_COLUMNS =
-  "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, requirements_due, provider_updated_at";
+  "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, transfers_active, card_payments_active, requirements_due, provider_updated_at";
 export const PAYMENT_COLUMNS =
   "id, booking_id, attempt_no, provider, idempotency_key, intent_ref, recipient_ref, recipient_party_id, charge_model, state, intent_state, currency, amount_minor, " +
   "service_minor, payer_fee_minor, tip_minor, tax_minor, commission_minor, platform_payer_fee_minor, platform_tax_minor, commission_bps, commission_rule_version, " +
@@ -207,6 +208,16 @@ export function paymentRow(p: Partial<BookingPaymentRecord>): Record<string, unk
   return paymentColumnsWritten;
 }
 
+function recipientFields(rec: RecipientRecord) {
+  return {
+    country: rec.country, settlement_currency: rec.settlementCurrency, onboarding: rec.onboarding,
+    charges_enabled: rec.chargesEnabled, payouts_enabled: rec.payoutsEnabled,
+    transfers_active: rec.transfersActive === true, card_payments_active: rec.cardPaymentsActive === true,
+    requirements_due: [...rec.requirementsDue], provider_updated_at: rec.providerUpdatedAt,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 function toRecipient(r: Record<string, unknown>): RecipientRecord {
   return {
     partyId: String(r["party_id"]),
@@ -217,6 +228,8 @@ function toRecipient(r: Record<string, unknown>): RecipientRecord {
     onboarding: r["onboarding"] as RecipientRecord["onboarding"],
     chargesEnabled: r["charges_enabled"] === true,
     payoutsEnabled: r["payouts_enabled"] === true,
+    transfersActive: r["transfers_active"] === true,
+    cardPaymentsActive: r["card_payments_active"] === true,
     requirementsDue: Array.isArray(r["requirements_due"]) ? (r["requirements_due"] as string[]) : [],
     providerUpdatedAt: str(r["provider_updated_at"]),
   };
@@ -308,15 +321,6 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       return readFail("read threw");
     }
   };
-  const many = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<readonly T[]>> => {
-    try {
-      const { data, error } = await q;
-      if (error || !Array.isArray(data)) return readFail("read failed");
-      return readOk((data as Record<string, unknown>[]).map(map));
-    } catch {
-      return readFail("read threw");
-    }
-  };
   /** A write that must touch exactly the rows it names: zero rows is a failure (or a CAS conflict). */
   const touched = async (q: PromiseLike<{ data: unknown; error: unknown }>, zeroIsConflict = false): Promise<Write> => {
     try {
@@ -329,17 +333,80 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     }
   };
 
+  // Read the complete filtered set before deciding what was paid, refunded, or reserved.
+  const readAllPages = async <T>(
+    page: (start: number, end: number) => PromiseLike<{ data: unknown; count: number | null; error: unknown }>,
+    map: (row: Record<string, unknown>) => T,
+  ): Promise<Read<readonly T[]>> => {
+    const rows: T[] = [];
+    const seen = new Set<string>();
+    let total: number | undefined;
+    try {
+      for (;;) {
+        const { data, count, error } = await page(rows.length, rows.length + 199);
+        if (error || !Array.isArray(data) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 ||
+            (total !== undefined && count !== total)) return readFail("payment evidence could not be read completely");
+        total = count;
+        for (const row of data) {
+          if (!row || typeof row.id !== "string" || seen.has(row.id)) return readFail("payment evidence changed during read");
+          seen.add(row.id);
+          rows.push(map(row));
+        }
+        if (rows.length === count) return readOk(rows);
+        if (data.length === 0 || rows.length > count) return readFail("payment evidence changed during read");
+      }
+    } catch {
+      return readFail("payment evidence read failed");
+    }
+  };
+
   return {
+    async holdsBookingCommission(id) {
+      const { data, error } = await scopedSchemaQuery<{hold_booking_commission: boolean}>("bookingCommission", () =>
+        sc.from("rent_buddy_bookings").select("hold_booking_commission").eq("id", id).maybeSingle());
+      if (error?.unavailableSchema === "bookingCommission" && (error.code === "42703" || error.code === "PGRST204")) return readOk(false);
+      return !error && typeof data?.hold_booking_commission === "boolean" ? readOk(data.hold_booking_commission) : readFail("booking commission terms unavailable");
+    },
+    async recordCommissionProof(proof) {
+      const { error } = await scopedSchemaQuery("bookingCommission", () =>
+        sc.rpc("record_verified_booking_commission", {p: proof}));
+      return error ? writeFail("verified booking commission could not reconcile") : writeOk;
+    },
+    bookingAllocationVersion: async (bookingId) => {
+      const { data, error } = await scopedSchemaQuery<{ ledger_allocation_version: number }>("bookingAllocation", () =>
+        sc.from("rent_buddy_bookings").select("ledger_allocation_version").eq("id", bookingId).maybeSingle());
+      // Before migration 4053 every booking uses v1. With a stale PostgREST
+      // schema the database independently refuses v1 money on any v2 booking.
+      if (error?.unavailableSchema === "bookingAllocation" && (error.code === "42703" || error.code === "PGRST204")) return readOk(1);
+      const version = data?.ledger_allocation_version;
+      return !error && (version === 1 || version === 2) ? readOk(version) : readFail("booking allocation version unavailable");
+    },
     async loadBooking(bookingId) {
       try {
-        const { data, error } = await sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS).eq("id", bookingId).maybeSingle();
+        let legacyRateSchema = false;
+        let { data, error } = await scopedSchemaQuery<Record<string, unknown>>("creatorBookingRates",
+          () => sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS + ",booking_rate_terms").eq("id", bookingId).maybeSingle());
+        // A verified old schema has no signed editions. Other errors must never
+        // reprice an existing booking. 4055 also refuses stale payment writers.
+        if (error?.unavailableSchema === "creatorBookingRates" && ["42703", "PGRST204"].includes(error.code ?? "")
+            && /\bbooking_rate_terms\b/i.test(error.message ?? "")) {
+          legacyRateSchema = true;
+          ({ data, error } = await sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS).eq("id", bookingId).maybeSingle());
+        }
         if (error) return readFail("booking read failed");
         if (!data) return readOk(null);
         const b = data as Record<string, unknown>;
+        if (!legacyRateSchema && !Object.hasOwn(b, "booking_rate_terms")) return readFail("missing booked commission");
+        const terms = b["booking_rate_terms"] as { buddyCommissionBps?: unknown; version?: unknown; kind?: unknown; launchCashShareBps?: unknown; referralNetCommissionBps?: unknown; effectiveFrom?: unknown } | null;
+        const launchBaseline = terms?.kind === "owner_launch" && terms.version === "owner-launch/v1" &&
+          terms.launchCashShareBps === 0 && terms.referralNetCommissionBps === 0 && terms.effectiveFrom === null;
+        if (terms != null && (terms.buddyCommissionBps !== 1000 || typeof terms.version !== "string" ||
+            (!launchBaseline && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(terms.version)))) return readFail("invalid booked commission");
         const { data: bp, error: bpErr } = await sc.from("rent_buddy_profiles").select("user_id").eq("id", b["buddy_id"]).maybeSingle();
         if (bpErr) return readFail("buddy read failed");
         const booking: BookingForPayment = {
           bookingId: String(b["id"]),
+          ...(terms && { bookedCommission: { bps: Number(terms.buddyCommissionBps), version: "rab-booking/" + terms.version } }),
           status: String(b["status"]),
           paymentStatus: String(b["payment_status"]),
           travelerId: String(b["traveler_id"]),
@@ -395,17 +462,19 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         return readFail("payment_account_ensure threw");
       }
     },
-    getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
-    findRecipientByRef: (provider, ref) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle(), toRecipient),
+    getRecipient: (partyId) => one(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle()), toRecipient),
+    findRecipientByRef: (provider, ref) => one(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle()), toRecipient),
     upsertRecipient: (rec) =>
-      touched(sc.from("rent_buddy_payment_recipients").upsert({
-        party_id: rec.partyId, provider: rec.provider, recipient_ref: rec.recipientRef, country: rec.country,
-        settlement_currency: rec.settlementCurrency, onboarding: rec.onboarding, charges_enabled: rec.chargesEnabled,
-        payouts_enabled: rec.payoutsEnabled, requirements_due: [...rec.requirementsDue], provider_updated_at: rec.providerUpdatedAt,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: "party_id" }).select("party_id")),
+      touched(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").upsert({
+        party_id: rec.partyId, provider: rec.provider, recipient_ref: rec.recipientRef, ...recipientFields(rec),
+      }, { onConflict: "party_id" }).select("party_id"))),
+    updateExistingRecipient: (rec) => one(scopedSchemaQuery("paymentRecipient", () => sc.from("rent_buddy_payment_recipients").update(recipientFields(rec))
+      .eq("party_id", rec.partyId).eq("provider", rec.provider).eq("recipient_ref", rec.recipientRef)
+      .select(RECIPIENT_COLUMNS).maybeSingle()), toRecipient),
 
-    listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
+    listPaymentsForBooking: (bookingId) => readAllPages((start, end) => sc.from("rent_buddy_booking_payments")
+      .select(PAYMENT_COLUMNS, { count: "exact" }).eq("booking_id", bookingId)
+      .order("attempt_no", { ascending: true }).range(start, end), toPayment),
     findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
@@ -416,17 +485,30 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       q = held.intentState === null ? q.is("intent_state", null) : q.eq("intent_state", held.intentState);
       return touched(q.select("id"), true); // zero rows = another write landed first (F1)
     },
-    listUnpaidSucceededPayments: (partyId) => {
-      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
+    listReservedPayoutPayments: (payoutId) => readAllPages((start, end) => sc.from("rent_buddy_booking_payments")
+      .select(PAYMENT_COLUMNS, { count: "exact" }).eq("payout_id", payoutId).order("id").range(start, end), toPayment),
+    listUnpaidSucceededPayments: (partyId) => readAllPages((start, end) => {
+      let q = sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS, { count: "exact" })
+        .is("payout_id", null).in("state", ["succeeded", "partially_refunded", "disputed"]);
       if (partyId !== null) q = q.eq("recipient_party_id", partyId);
-      return many(q, toPayment);
-    },
+      return q.order("id").range(start, end);
+    }, toPayment),
 
     insertRefund: (rec) => touched(sc.from("rent_buddy_payment_refunds").insert(refundRow(rec)).select("id")),
     findRefundByRef: (provider, ref) => one(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("provider", provider).eq("refund_ref", ref).maybeSingle(), toRefund),
     updateRefund: (id, patch) => touched(sc.from("rent_buddy_payment_refunds").update(refundRow({ ...patch, id: undefined }, new Date().toISOString())).eq("id", id).select("id")),
-    listRefundsForPayment: (paymentId) => many(sc.from("rent_buddy_payment_refunds").select(REFUND_COLUMNS).eq("booking_payment_id", paymentId), toRefund),
+    listRefundsForPayment: (paymentId) => readAllPages((start, end) => sc.from("rent_buddy_payment_refunds")
+      .select(REFUND_COLUMNS, { count: "exact" }).eq("booking_payment_id", paymentId).order("id").range(start, end), toRefund),
 
+    async claimPayoutDispatch(id, expectedUpdatedAt) {
+      const { data, error } = await scopedSchemaQuery<string>("payoutDispatch", () =>
+        sc.rpc("claim_rent_buddy_payout_dispatch", { p_payout: id, p_expected_updated_at: expectedUpdatedAt }));
+      if (error?.unavailableSchema === "payoutDispatch") return readFail("payout dispatch requires migration 4061");
+      if (error || (data !== "first" && data !== "retry" && data !== "changed_concurrently" && data !== "dispatch_window_expired")) {
+        return readFail("payout dispatch could not be authorized");
+      }
+      return readOk(data);
+    },
     insertPayout: (rec) => touched(sc.from("rent_buddy_monthly_payouts").insert(payoutRow(rec)).select("id")),
     getPayout: (id) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("id", id).maybeSingle(), toPayout),
     findPayoutByRef: (_provider, ref) => one(sc.from("rent_buddy_monthly_payouts").select(PAYOUT_COLUMNS).eq("payout_ref", ref).maybeSingle(), toPayout),
@@ -440,9 +522,10 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
           provider, provider_event_id: eventId, endpoint: meta.endpoint, event_type: meta.type, occurred_at: meta.occurredAt,
         });
         if (insErr && !isUnique(insErr)) return readFail("event insert failed");
-        const { data, error } = await sc.from("payment_webhook_events").select("processed_at").eq("provider", provider).eq("provider_event_id", eventId).maybeSingle();
+        const { data, error } = await sc.from("payment_webhook_events").select("processed_at,outcome").eq("provider", provider).eq("provider_event_id", eventId).maybeSingle();
         if (error || !data) return readFail("event read failed");
-        return readOk({ alreadyProcessed: (data as Record<string, unknown>)["processed_at"] != null });
+        const row = data as Record<string, unknown>;
+        return readOk({ alreadyProcessed: row.processed_at != null, previouslyIgnored: row.outcome === "ignored" });
       } catch {
         return readFail("event record threw");
       }

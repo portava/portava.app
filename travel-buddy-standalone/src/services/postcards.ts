@@ -22,7 +22,7 @@ export interface PostcardMediaItem {
   width: number | null;
   height: number | null;
   sort_order: number;
-  processing_status: 'pending' | 'ready' | 'failed';
+  processing_status: 'pending' | 'ready' | 'failed' | 'cleanup_pending';
 }
 
 export interface CreatePostcardParams {
@@ -139,7 +139,7 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
+async function apiPost<T>(path: string, body: unknown, method: 'POST' | 'PATCH' = 'POST'): Promise<ApiResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, message: 'Backend not configured' };
   }
@@ -147,7 +147,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
   if (!token) return { ok: false, message: 'Please sign in to continue' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
     });
@@ -348,5 +348,12 @@ export async function deleteMedia(
 ): Promise<ApiResult<unknown>> {
   return apiDelete(
     `/api/postcards/${encodeURIComponent(postId)}/media/${encodeURIComponent(mediaId)}`,
+  );
+}
+
+/** Edit the descriptions of one owned post attachment. */
+export function updateMediaDescription(postId: string, mediaId: string, patch: { caption?: string | null; altText?: string | null }) {
+  return apiPost<{id: string; caption: string | null; altText: string | null}>(
+    `/api/postcards/${encodeURIComponent(postId)}/media/${encodeURIComponent(mediaId)}/description`, patch, 'PATCH',
   );
 }

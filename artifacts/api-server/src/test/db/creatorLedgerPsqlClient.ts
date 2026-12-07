@@ -215,7 +215,7 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
     async rpc(fn: string, args: Record<string, unknown>) {
       ident(fn);
       const named = Object.entries(args ?? {})
-        .map(([k, v]) => `${ident(k)} => ${lit(v)}::jsonb`)
+        .map(([k, v]) => `${ident(k)} => ${lit(v)}::${fn === "creator_pilot_checklist_facts" ? "uuid" : "jsonb"}`)
         .join(", ");
       const sql = `SELECT public.${fn}(${named}) AS r`;
       log.push({ table: `rpc:${fn}`, sql });

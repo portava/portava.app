@@ -151,9 +151,9 @@ vocabulary admits three of `09` §3's eight states and can never produce `payabl
 |---|---|---|
 | `routes/creatorEconomy.ts` | 3 creator-own reads, e.g. `artifacts/api-server/src/routes/creatorEconomy.ts:64#asyncHandler(async` | `requireUser` + the flag; payout eligibility **deliberately not served** |
 | `routes/adminCreatorLedger.ts` | 5: audit read, hold, release, recompute, `artifacts/api-server/src/routes/adminCreatorLedger.ts:104#asyncHandler(async` | `artifacts/api-server/src/routes/adminCreatorLedger.ts:88#requireAdmin(req,` + the flag re-checked in every service function |
-| `routes/rentABuddy.ts` pay | `pay-deposit` / `pay-full`, both **503**, no side effects (`artifacts/api-server/src/routes/rentABuddy.ts:2313#async`) | none needed — constant responses |
-| `routes/rentABuddy.ts` refund | `refund-eligibility`, **501** (`artifacts/api-server/src/routes/rentABuddy.ts:4097#async`) | none |
-| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2446#asyncHandler(async`), release (`:2495#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
+| `routes/rentABuddy.ts` pay | `pay-deposit` / `pay-full`, both **503**, no side effects (`artifacts/api-server/src/routes/rentABuddy.ts:2300#async`) | none needed — constant responses |
+| `routes/rentABuddy.ts` refund | `refund-eligibility`, **501** (`artifacts/api-server/src/routes/rentABuddy.ts:4066#async`) | none |
+| `routes/rentABuddySpec.ts` payouts | hold (`artifacts/api-server/src/routes/rentABuddySpec.ts:2406#asyncHandler(async`), release (`:2411#asyncHandler(async`) | `requireAdmin`; now **compare-and-swap** (§3) |
 | `routes/verification.ts` | session create, status, webhook | rate-limited, signature-enforced, key-mode-gated |
 
 **Three independent locks hold the creator ledger closed**, all currently shut:
@@ -291,7 +291,7 @@ decision; nothing implements it.**
 - **"Shown before checkout" — unknown.** Not established: this pass did not trace the mobile
   checkout surface, and the 503 on `pay-deposit` means no checkout executes.
 - **No deposit — CONTRADICTED in code.** A booking in `deposit_plus_cash` mode still computes a
-  30 % deposit from a hard-coded literal (`artifacts/api-server/src/routes/rentABuddy.ts:2174#Number(buddyProfile.hourly_rate_usd)`
+  30 % deposit from a hard-coded literal (`artifacts/api-server/src/routes/rentABuddy.ts:2160#Number(buddyProfile.hourly_rate_usd)`
   and the three lines below it), ignoring the `deposit_percent` columns that exist. Unreachable
   today because `rent_buddy_enabled` is FALSE, but the first release would ship it.
 
@@ -305,7 +305,7 @@ compare-and-swap (§3).
 
 ### D5 Refunds — "full refund when the provider cancels, the service is unavailable, or a safety issue is upheld… don't promise fees or deposits are non-refundable" → **ABSENT**
 
-`refund-eligibility` is 501 (`artifacts/api-server/src/routes/rentABuddy.ts:4097#async`) and there
+`refund-eligibility` is 501 (`artifacts/api-server/src/routes/rentABuddy.ts:4066#async`) and there
 is **no refund-execution route at all**. What exists is ledger **reversal** — a different thing,
 correctly distinguished: `POST /admin/creator-ledger/transactions/reverse` appends negating entries
 and never edits or deletes. Two residual hazards, both pre-existing: seeded support-template text
@@ -330,7 +330,7 @@ has never fired.
 Verified in §3.3. No provider, no interface, no rate table, no per-country configuration, no
 withholding. `tax_withheld` exists only as a reserved doc concept and is **not** in the ledger's
 account CHECK. The single tax-adjacent artifact is a hardcoded disclaimer shown to buddies
-(`artifacts/api-server/src/routes/rentABuddy.ts:7634#documents`) — which is honest, and is the whole
+(`artifacts/api-server/src/routes/rentABuddy.ts:7603#documents`) — which is honest, and is the whole
 of it.
 
 ### D8 Identity — "no unverified bookings; identity and payment-provider verification before offering or booking; Sumsub behind a provider interface, with per-country availability checks" → **PARTIAL**
@@ -429,7 +429,7 @@ Every `stripe` code hit in the tree is **Stripe *Identity***, a KYC product, con
 Zero hits worktree-wide for `avalara`, `taxjar`, `stripe tax`, `sovos`, `quaderno`, `taxProvider`,
 `TaxProvider`, `tax_provider`, `calculateTax`, `taxRate`, `sales_tax`, `tax_document`,
 `taxDocument`, and `vat` / `gst` / `1099` at word boundaries. `withholding` matches only
-privacy-language. The only tax artifact is the disclaimer string at `artifacts/api-server/src/routes/rentABuddy.ts:7634#documents`.
+privacy-language. The only tax artifact is the disclaimer string at `artifacts/api-server/src/routes/rentABuddy.ts:7603#documents`.
 
 ### 3.4 No payout scheduler — proved by enumeration
 
@@ -453,10 +453,7 @@ Covered in D5. One 501 route, no execution route, zero refund calls to anything.
 
 ### 3.6 Nothing inserts a payout row — still true
 
-No `INSERT INTO rent_buddy_payouts`, no `.insert(` on the table, no SQL function writing it,
-anywhere in `src/` or `baseline/`. The route layer says so in its own words. The three runtime
-references are one SELECT (to choose 404 vs 409) and the two UPDATEs. There is also **no read
-route**: a buddy cannot list their payouts, despite a SELECT policy existing for them.
+The application has no producer for individual booking payout rows. Migration 4069 locks an existing row, rechecks the administrator’s role and records a hold or release together with its audit entry. A failed audit insert rolls the change back. The monthly payout planner uses a separate table.
 
 ### 3.7 `payment_status` — still no reader and no writer
 
@@ -470,8 +467,8 @@ Recorded because §11's body is left unedited and a reader would otherwise inher
 about §1 and §11's framing, not new defects:
 
 1. **Payout hold/release are no longer unguarded transitions.** Both are now compare-and-swap with
-   the predicate in the same statement as the write
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:2403#PAYOUT_NOT_HOLDABLE_FROM`), answering
+   a row lock held through the state change and audit insert
+   (`artifacts/api-server/src/migrations/4069_audited_booking_payout.sql:16#SELECT * INTO payout`), answering
    404/409 on zero rows and writing the audit row only when a transition happened. The predicates
    are a denylist rather than an allowlist because `status` is still free text.
 2. **The tip path is no longer three non-transactional writes with an overwriting upsert.** It is
@@ -610,17 +607,17 @@ OD-INPUT-4, OD-TRUST-2/3/5, OD-TRIP-1) and the hash-verified `docs/specs/discove
 
 | decision | built | where |
 |---|---|---|
-| OD-PAY-1/2 provider interface, buddy is the seller | direct charge on the buddy's account, commission as a separate platform fee; a market without direct charges is **refused**, never silently made a destination charge | `artifacts/api-server/src/services/payments/bookingPayments/checkout.ts:193#const model = selectChargeModel(deps.provider.capabilities(), market, "refuse");` |
+| OD-PAY-1/2 provider interface, buddy is the seller | direct charge on the buddy's account, commission as a separate platform fee; a market without direct charges is **refused**, never silently made a destination charge | `artifacts/api-server/src/services/payments/bookingPayments/checkout.ts:195#const model = selectChargeModel(deps.provider.capabilities(), market, "refuse");` |
 | OD-PAY-3 10 % on the pre-tax price, shown first, none on tips, no deposit | 1000 bps, versioned, by product and market (no market rule decided, none configured); the quote shows the commission as taken FROM the price | `artifacts/api-server/src/services/payments/bookingPayments/commissionPolicy.ts:54#bps: 1000,`, `artifacts/api-server/src/services/payments/bookingPayments/bookingQuote.ts:110#const commission = commissionMinor(input.serviceMinor, rule.bps);` |
-| OD-PAY-4 monthly, finalised, completed, verified; carry forward | plan / hold / release / execute; finalised = dispute window closed; a currency with **no configured minimum pays nothing** (the owner named no number) | `artifacts/api-server/src/services/payments/bookingPayments/payouts.ts:183#const carryReason = minimum === undefined` |
+| OD-PAY-4 monthly, finalised, completed, verified; carry forward | plan / hold / release / execute; finalised = dispute window closed; a currency with **no configured minimum pays nothing** (the owner named no number) | `artifacts/api-server/src/services/payments/bookingPayments/payouts.ts:208#const carryReason = minimum === undefined` |
 | OD-PAY-5 refunds | the owner's table; fees returned in proportion; an uncaptured payment is cancelled, not refunded | `artifacts/api-server/src/services/payments/bookingPayments/refunds.ts:66#case "cancelled_before_service": {` |
 | OD-PAY-6 original currency and conversion | stored as charged and as the provider reports settlement; **local-currency pricing is NOT built** — prices are stored only as `total_usd` | `artifacts/api-server/src/migrations/3931_rent_buddy_payments.sql:141#amount_minor                 bigint      NOT NULL CHECK (amount_minor > 0),` |
 | OD-PAY-7 tax configured per market before checkout | checkout refuses where the registered tax provider has not configured the market | `artifacts/api-server/src/services/payments/bookingPayments/bookingQuote.ts:100#return r.reason === "tax_not_configured"` |
 | OD-PAY-11 test mode until readiness | `livemode` CHECK false on every provider-mirroring table; readiness gate; live events refused | `artifacts/api-server/src/migrations/3931_rent_buddy_payments.sql:166#CONSTRAINT rbbp_test_mode_only CHECK (livemode = false)` |
-| `09` §2/§6/§10 ledger first, reversals, signed webhooks | money is posted to the ledger BEFORE state changes; the event is marked processed LAST | `artifacts/api-server/src/services/payments/bookingPayments/webhookProcessor.ts:171#const failure = await postAll(deps, [...planPaymentPostings(` |
+| `09` §2/§6/§10 ledger first, reversals, signed webhooks | money is posted to the ledger BEFORE state changes; the event is marked processed LAST | `artifacts/api-server/src/services/payments/bookingPayments/webhookProcessor.ts:187#const failure = await postAll(deps, [...planPaymentPostings(` |
 
 **The production ledger binding is PR #598's `payment_post_transaction`** (wave 2, through
-`services/payments/bookingPayments/ledgerAdapter.ts`; `artifacts/api-server/src/routes/rentABuddyPayments.ts:55#ledger: paymentLedgerAdapter(sc),`).
+`services/payments/bookingPayments/ledgerAdapter.ts`; `artifacts/api-server/src/routes/rentABuddyPayments.ts:57#ledger: paymentLedgerAdapter(sc),`).
 Until 3821-3823 are applied it answers `ledger_unavailable`, so every webhook that must
 book money answers 503 and the provider retries, and this tree never acknowledges unbooked money. Every
 end-to-end proof is therefore against the deterministic fake provider with an in-memory store and ledger
@@ -636,3 +633,13 @@ webhook over HTTP).
 - §2 D8 "No unverified bookings is BUILT": it was a deployment-level gate only. Both people are now
   checked on every creation path, and a sandbox-key verification does not count
   (`artifacts/api-server/src/services/identityVerification/currentVerification.ts:154#if (mode === "test")`).
+
+### 7.4 Local rehearsal for verified booking commission
+
+Migration 4058 seeds `rab_verified_booking_commission` off. On a newly stamped booking, the local rehearsal posts the signed capture to the cash ledger and reserves the commission. Recognition also requires the traveler's affirmative service confirmation, the original locked booking terms and matching posted cash. The booking has one original earning. Each confirmed gross refund requires its own authenticated provider refund ID and matching aggregate cash before it can reverse its share. An early refund retains the provider event time. Its journal reversal is dated at or after recognition of the original earning.
+
+A signed dispute keeps the booking on hold, including when older and newer dispute states arrive out of order. Editions with a positive referral or other cash share also stay on hold. These bookings are excluded from the monthly payout plan. The rehearsal covers the internal ledger only. Provider settlement timing and release of disputed or shared commission require separate verification.
+
+In the local 4061 rehearsal, a legacy $46 payout against a $54 capture stayed reserved during an open dispute and a temporary database read failure. Following the verified win and restored read, the provider received one request. The signed acknowledgment applied once. The executor compares the reserved payments, current funds, beneficiary and processor dispute records before dispatch. The database records the first dispatch time and stops automatic retries after 23 hours. Older planned or held payouts use their creation time as the earliest possible attempt during the upgrade. Provider acceptance and the preceding database checks occur in separate systems.
+
+Before any separately authorized activation, upgrade or drain every webhook consumer. An older worker can mark a named refund event processed without saving the proof required by 4058. An authenticated redelivery of that same event to the upgraded handler can recover its proof even when the inbox already lists the event as processed. Until then, the aggregate cash remains recorded and reconciliation waits. The synchronous refund response, cumulative refund amount and inbox metadata cannot establish the missing individual refund.

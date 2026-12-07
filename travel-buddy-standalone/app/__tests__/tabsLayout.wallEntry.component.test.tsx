@@ -216,7 +216,7 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     await render(<TabLayout />);
     await act(async () => { jest.advanceTimersByTime(300); });
     expect(mockPrefetchCounts).toHaveBeenCalledWith('Cebu', 10);
-    expect(mockPrefetchPlaces).toHaveBeenCalledWith('Cebu', 'for_you', { radiusKm: 25, openNow: false, minRating: null });
+    expect(mockPrefetchPlaces).not.toHaveBeenCalled();
   });
 
   it('does not warm Discovery from an unrelated similarly prefixed route', async () => {

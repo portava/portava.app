@@ -79,7 +79,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-12 Search: places by free text
 
-`routes/discoverySearch.ts`: `name / city / blurb ILIKE %q%`, `status = 'active'`. **Index: none usable.** A leading-wildcard `ILIKE` needs a trigram index (`pg_trgm` is installed on the harness and on Supabase), and none exists. Harness: Seq Scan, 1,000 kept of 20,000. Production: 184 rows, where a trigram index would cost more than it saves. The same applies to the two sibling queries in that file (`lib/inputAssistance/searchCandidates.ts:1435`, `:1888`).
+`routes/discoverySearch.ts`: `name / city / blurb ILIKE %q%`, `status = 'active'`. **Index: none usable.** A leading-wildcard `ILIKE` needs a trigram index (`pg_trgm` is installed on the harness and on Supabase), and none exists. Harness: Seq Scan, 1,000 kept of 20,000. Production: 184 rows, where a trigram index would cost more than it saves. The same applies to the two sibling queries in that file (`lib/inputAssistance/searchCandidates.ts:1400`, `:1853`).
 
 ### QP-13 Trails for a destination
 
@@ -159,6 +159,20 @@ DESC` (at most 50). **Index:** `idx_trails_review_pending` (partial on pending, 
 `idx_trails_created_by_review` (`(created_by, review_state)`, partial on a known creator). Cardinality: pending is
 bounded by 3975's three proposals per person per day; a person's own Trails are few.
 
+### QP-31 Private Trail-open history and expiry
+
+Migration 4034 locks one preference per signed-in traveler and writes at most one history row per
+intentional visit and retry key. A settings read checks for one unexpired open. A recommendation
+read can return the traveler’s visible opens from the past 720 hours only while both release gates
+and consent are active. The viewer/time index serves the account and cutoff. The separate time index
+serves the periodic purge across accounts. The synthetic plans in `query-paths-explain.sql` cover
+the two index predicates with 5,000 opens across 50 travelers. PostgreSQL used a bitmap index
+scan for 99 current opens from one traveler and an index scan for the 50 expired rows.
+
+### QP-32 A shared recommendation through booking confirmation
+
+Share issuance looks up the signed actor’s single Discovery impression by recommendation ID, then checks active approvals for that recipient and listing. One impression and approval produce at most one share link. A booking selects the latest qualifying tap for its traveler and listing in the preceding 168 hours. The traveler, time and sequence index bounds this read. The booking’s own traveler must affirm completion. The audit lookup uses the existing booking index. A captured processor intent and that evidence can arrive in either order. Repeating either operation preserves the original verified timestamp.
+
 ## 3. Findings this document does not fix
 
 - **Duplicate indexes in the baseline**, which no migration in this tree creates, so §4 does not register them. The 2026-08-19 baseline carries `discovery_cache_expires_idx` and `idx_discovery_cache_expires_at` (the same column), `discovery_geocode_cache_expires_idx` and `idx_discovery_geocode_cache_expires_at`, `discovery_places_type_idx` and `discovery_places_place_type_idx`, and `discovery_places_osm_id_idx` (unique) beside `idx_discovery_places_osm_id`. Each pair doubles the write cost for no read. Dropping an index in production is an operator decision, and this lane made none.
@@ -212,6 +226,7 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `discovery_shadow_serves` | `discovery_shadow_serves` | 2092 | QP-23 | one row per shadow observation; 0 in production (never in shadow) |
 | index | `discovery_shadow_serves_key_observed_at` | `discovery_shadow_serves` | 2092 | not a hot path: per-request-key divergence drill-down in the report script | (destination, category, radius, time) |
 | index | `discovery_shadow_serves_serve_point_observed_at` | `discovery_shadow_serves` | 2092 | QP-23 | the divergence report's window |
+| index | `discovery_shadow_retention_clock` | `discovery_shadow_serves` | 4054 | QP-23 | one index entry per shadow observation; selects the next bounded batch by original-time provenance, event time and ID |
 | index | `discovery_shadow_serves_user_id` | `discovery_shadow_serves` | 2092 | not a hot path: account erasure (ON DELETE CASCADE from auth.users) | FK-side index |
 | table | `discovery_place_photos` | `discovery_place_photos` | 2095 | QP-06 | 15 rows in production |
 | index | `discovery_place_photos_expires_at_idx` | `discovery_place_photos` | 2095 | not a hot path: the expired / invalid sweep | range scan on `expires_at` |
@@ -260,6 +275,32 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `uq_tcs_pending_label` | `trail_content_suggestions` | 3488 | not a hot path: the one-open-suggestion-per-label arbiter, probed on insert (23505 is a retry) | partial on `state = 'pending'` |
 | index | `idx_tcs_owner_pending` | `trail_content_suggestions` | 3488 | not a hot path: GET /v1/discovery/trail-suggestions/pending, one owner's open rows newest first | partial on `state = 'pending'` |
 | index | `recommendations_created_at` | `recommendations` | 3501 | not a hot path: the hourly serve-log retention purge (`purge_expired_discovery_recommendations`), `WHERE created_at < now() - keep_days ORDER BY created_at LIMIT n` plus the "more remain?" probe, at most 25 statements an hour | census-discovery §120: the owner's 30-day TESTING retention clock; one entry per row (the table's cardinality). Harness, `enable_seqscan=off`: Bitmap Index Scan on it, `Index Cond: (created_at < (now() - '30 days'))` |
+| table | `discovery_daily_trend_counts` | `discovery_daily_trend_counts` | 4027 | not a hot path: daily place and neighborhood refresh | one aggregate per eligible subject and closed UTC day, retained for 30 days |
+| table | `discovery_daily_trend_days` | `discovery_daily_trend_days` | 4027 | not a hot path: daily trend rebuild progress | one row per closed day, including days with no qualifying subject |
+| table | `discovery_admin_audit_holds` | `discovery_admin_audit_holds` | 4027 | not a hot path: hold lookup during audit expiry | at most one documented hold per audit record |
+| index | `trail_member_exposures_retention_day` | `trail_member_exposures` | 4027 | not a hot path: scheduled expiry by display date | bounds the scan to exposures outside the 31-day window |
+| index | `trail_content_suggestions_retention_date` | `trail_content_suggestions` | 4027 | not a hot path: scheduled expiry by decision time | only resolved suggestions enter the 90-day expiry scan |
+| index | `discovery_admin_audit_retention_time` | `discovery_admin_audit_events` | 4027 | not a hot path: audit expiry by action time | finds candidate events older than 12 months before the legal-hold check |
+| table | `discovery_admin_replay_receipts` | `discovery_admin_replay_receipts` | 4032 | not a hot path: moderation retry and conflicting-key lookup | one request digest per normalized audit event, removed with its event |
+| table | `trail_audit_staff_assignments` | `trail_audit_staff_assignments` | 4032 | not a hot path: scoped staff audit authorization | one assignment per staff member and Trail, subject to expiry |
+| index | `idx_daae_trail_audit_window` | `discovery_admin_audit_events` | 4032 | not a hot path: authorized staff audit history | reads recent Trail audit actions without including place-only records |
+| index | `discovery_admin_replay_receipts_audit_id_key` | `discovery_admin_replay_receipts` | 4032 | not a hot path: ties a moderation retry receipt to its original action | one receipt per audit event |
+| table | `discovery_trail_open_preferences` | `discovery_trail_open_preferences` | 4034 | QP-31 | one preference and consent version per traveler, locked by primary key when recording or clearing |
+| table | `discovery_trail_open_history` | `discovery_trail_open_history` | 4034 | QP-31 | one row per intentional visit, with retry deduplication by primary key and a 720-hour read cutoff |
+| index | `idx_trail_open_viewer_time` | `discovery_trail_open_history` | 4034 | QP-31 | account and time cutoff for the private read, settings check and account-scoped deletion |
+| index | `idx_trail_open_expiry` | `discovery_trail_open_history` | 4034 | QP-31 | finds expired history across all accounts for physical pruning |
+| table | `discovery_booking_referral_approvals` | `discovery_booking_referral_approvals` | 4051 | QP-32 | one time-limited enrollment per approved recipient, listing and optional Trail |
+| table | `discovery_booking_referral_links` | `discovery_booking_referral_links` | 4051 | QP-32 | one opaque link per enrollment and actual served recommendation |
+| table | `discovery_booking_referral_taps` | `discovery_booking_referral_taps` | 4051 | QP-32 | one timestamped booking action per signed traveler and click receipt |
+| table | `discovery_booking_referral_attributions` | `discovery_booking_referral_attributions` | 4051 | QP-32 | one immutable recipient selection per booking, with one optional completion and capture timestamp |
+| index | `discovery_referral_approved_recipient` | `discovery_booking_referral_approvals` | 4051 | QP-32 | matches active invited recipients and listings when a link is issued |
+| index | `discovery_referral_approval_exposure` | `discovery_booking_referral_links` | 4051 | QP-32 | keeps repeated shares of the same served recommendation idempotent |
+| index | `discovery_referral_exposure` | `discovery_booking_referral_links` | 4051 | QP-32 | finds links removed when their served impression expires or is erased |
+| index | `discovery_referral_click_idempotency` | `discovery_booking_referral_taps` | 4051 | QP-32 | deduplicates a retried click for the same traveler |
+| index | `discovery_referral_links_expiry` | `discovery_booking_referral_links` | 4056 | QP-32 | bounds the cleanup of links at their original impression deadline |
+| index | `discovery_referral_attribution_expiry` | `discovery_booking_referral_attributions` | 4056 | QP-32 | drains expired pilot receipts independently of service or the pilot switch |
+| index | `discovery_referral_tap_link` | `discovery_booking_referral_taps` | 4056 | QP-32 | drains a popular expired link in bounded tap batches |
+| index | `discovery_referral_latest_tap` | `discovery_booking_referral_taps` | 4051 | QP-32 | reads the newest tap in the seven-day booking window with a deterministic tie breaker |
 
 ## 5. What would turn this red
 

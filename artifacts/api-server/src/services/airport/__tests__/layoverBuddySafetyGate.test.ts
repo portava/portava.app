@@ -539,5 +539,5 @@ function withConfirmedSpecialists(tables:Record<string,any[]>,options:Parameters
  enriched.profiles=[...(enriched.profiles??[]),...buddies.map(b=>({id:b.user_id,verification_level:'id_verified'}))];
  enriched.identity_verifications=buddies.map(b=>({id:`id-${b.user_id}`,user_id:b.user_id,provider:'stripe',provider_mode:'live',status:'verified',is_over_18:true,verified_at:new Date().toISOString(),created_at:new Date().toISOString()}));
  enriched.payment_parties=buddies.map(b=>({id:`party-${b.user_id}`,profile_id:b.user_id,kind:'user'}));
- enriched.rent_buddy_payment_recipients=buddies.map(b=>({party_id:`party-${b.user_id}`,provider:'stripe',recipient_ref:'fixture',country:'TW',settlement_currency:'TWD',onboarding:'verified',charges_enabled:true,payouts_enabled:true,livemode:false}));return enriched;
+ enriched.rent_buddy_payment_recipients=buddies.map(b=>({party_id:`party-${b.user_id}`,provider:'stripe',recipient_ref:'fixture',country:'TW',settlement_currency:'TWD',onboarding:'verified',charges_enabled:true,payouts_enabled:true,transfers_active:true,card_payments_active:true,provider_updated_at:"2026-01-01T12:00:00Z",livemode:false}));return enriched;
 }

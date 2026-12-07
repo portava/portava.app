@@ -174,3 +174,151 @@ describe("B01 — the stored diacritic fold on PostgreSQL 16 (2220 applied)", { 
     }
   });
 });
+
+describe("Discovery people spelling policy", { skip: !HAVE_DB }, () => {
+  it("preserves authenticated writes to columns with the folded name index", () => {
+    exec(`
+      BEGIN;
+      DO $$ BEGIN
+        ASSERT NOT has_function_privilege('anon','public.discovery_fold_people_name(text)','EXECUTE');
+        ASSERT has_function_privilege('service_role','public.discovery_fold_people_name(text)','EXECUTE');
+      END $$;
+      CREATE TEMP TABLE people_fold_write_control (name text);
+      CREATE INDEX ON people_fold_write_control (public.discovery_fold_people_name(name));
+      GRANT INSERT ON people_fold_write_control TO authenticated;
+      SET LOCAL ROLE authenticated;
+      INSERT INTO people_fold_write_control VALUES('Łukasz');
+      ROLLBACK;
+    `);
+  });
+
+  it("ranks an ordinary exact name ahead of a crowded prefix and substring, with stable pages and literal punctuation", () => {
+    exec(`
+      BEGIN;
+      DO $test$
+      DECLARE
+        term text := 'zq' || replace(gen_random_uuid()::text,'-','');
+        exact_id uuid := gen_random_uuid();
+        optout_id uuid := gen_random_uuid();
+        substring_id uuid := gen_random_uuid();
+        punct_id uuid := gen_random_uuid();
+        candidate uuid;
+        first_page uuid[];
+        next_page uuid[];
+        i integer;
+      BEGIN
+        FOR i IN 1..65 LOOP
+          candidate := gen_random_uuid();
+          INSERT INTO auth.users(id) VALUES(candidate);
+          INSERT INTO public.profiles(id,handle,name) VALUES(candidate,term || lpad(i::text,3,'0'),'A competitor');
+          INSERT INTO public.profile_privacy_settings(user_id,show_real_name) VALUES(candidate,true)
+            ON CONFLICT(user_id) DO UPDATE SET show_real_name=true;
+        END LOOP;
+        INSERT INTO auth.users(id) VALUES(exact_id),(optout_id),(substring_id),(punct_id);
+        INSERT INTO public.profiles(id,handle,name) VALUES
+          (exact_id,term,'Z exact'),(optout_id,'opt'||term,term),(substring_id,'x'||term,'A substring'),
+          (punct_id,'punct'||term,'Punctuation %_!'||term);
+        INSERT INTO public.profile_privacy_settings(user_id,show_real_name,allow_profile_discovery) VALUES
+          (exact_id,true,true),(optout_id,true,false),(substring_id,true,true),(punct_id,true,true)
+          ON CONFLICT(user_id) DO UPDATE SET show_real_name=excluded.show_real_name,allow_profile_discovery=excluded.allow_profile_discovery;
+        SELECT array_agg(id ORDER BY match_rank,match_label,id) INTO first_page FROM
+          (SELECT * FROM public.discovery_people_name_matches(term) ORDER BY match_rank,match_label,id LIMIT 2) page;
+        IF first_page[1] IS DISTINCT FROM exact_id THEN RAISE EXCEPTION 'Exact match displaced by a competing prefix'; END IF;
+        SELECT array_agg(id ORDER BY match_rank,match_label,id) INTO next_page FROM
+          (SELECT * FROM public.discovery_people_name_matches(term) ORDER BY match_rank,match_label,id OFFSET 2 LIMIT 2) page;
+        IF cardinality(next_page) <> 2 OR first_page && next_page THEN RAISE EXCEPTION 'Page overlap'; END IF;
+        IF EXISTS (SELECT FROM public.discovery_people_name_matches(term) WHERE id=optout_id)
+          OR (SELECT match_rank FROM public.discovery_people_name_matches(term) WHERE id=substring_id) <> 3
+          OR (SELECT count(*) FROM public.discovery_people_name_matches('%_!'||term)) <> 1
+          OR (SELECT id FROM public.discovery_people_name_matches('%_!'||term) LIMIT 1) IS DISTINCT FROM punct_id THEN
+          RAISE EXCEPTION 'Substring, literal punctuation or discovery opt-out mismatch';
+        END IF;
+      END $test$;
+      ROLLBACK;
+    `);
+  });
+
+  it("matches the three letter pairs both ways, keeps the original spelling and respects name disclosure", () => {
+    exec(`
+      BEGIN;
+      DO $test$
+      DECLARE
+        first_id uuid;
+        alternate_id uuid;
+        hidden_id uuid;
+        pair text[];
+        prefix text := 'qa' || left(gen_random_uuid()::text, 8);
+        names text[];
+      BEGIN
+        IF has_function_privilege('authenticated','public.discovery_people_name_matches(text,uuid)','EXECUTE')
+           OR has_function_privilege('anon','public.discovery_people_name_matches(text,uuid)','EXECUTE') THEN
+          RAISE EXCEPTION 'Only server-side search may retrieve raw people candidates';
+        END IF;
+        FOREACH pair SLICE 1 IN ARRAY ARRAY[['straße','strasse'],['Ægir','aegir'],['Œil','oeil']] LOOP
+          first_id := gen_random_uuid(); alternate_id := gen_random_uuid(); hidden_id := gen_random_uuid();
+          INSERT INTO auth.users(id) VALUES(first_id),(alternate_id),(hidden_id);
+          INSERT INTO public.profiles(id,handle,name) VALUES
+            (first_id,'qa'||left(first_id::text,8),prefix||pair[1]),
+            (alternate_id,'qa'||left(alternate_id::text,8),prefix||pair[2]),
+            (hidden_id,'qa'||left(hidden_id::text,8),prefix||pair[1]);
+          INSERT INTO public.profile_privacy_settings(user_id,show_real_name) VALUES
+            (first_id,true),(alternate_id,true),(hidden_id,false)
+            ON CONFLICT(user_id) DO UPDATE SET show_real_name=excluded.show_real_name;
+          SELECT array_agg(name ORDER BY ordinality) INTO names
+            FROM public.discovery_people_name_matches(prefix||pair[1]) WITH ORDINALITY;
+          IF names IS DISTINCT FROM ARRAY[prefix||pair[1],prefix||pair[2]] THEN RAISE EXCEPTION 'Original lookup: %',names; END IF;
+          SELECT array_agg(name ORDER BY ordinality) INTO names
+            FROM public.discovery_people_name_matches(prefix||pair[2]) WITH ORDINALITY;
+          IF names IS DISTINCT FROM ARRAY[prefix||pair[2],prefix||pair[1]] THEN RAISE EXCEPTION 'Alternate lookup: %',names; END IF;
+        END LOOP;
+      END $test$;
+      ROLLBACK;
+    `);
+  });
+});
+
+describe("Discovery public display-name search", { skip: !HAVE_DB }, () => {
+  it("matches all three display-only spellings before paging and redacts both names when consent is absent", () => {
+    exec(`
+      BEGIN;
+      DO $test$
+      DECLARE
+        original uuid := gen_random_uuid();
+        alternate uuid := gen_random_uuid();
+        hidden uuid := gen_random_uuid();
+        pair text[];
+        term text;
+        first_id uuid;
+        labels text[];
+        prefix text := 'qa' || left(gen_random_uuid()::text, 8);
+      BEGIN
+        INSERT INTO auth.users(id) VALUES(original),(alternate),(hidden);
+        INSERT INTO public.profiles(id,handle,name) VALUES
+          (original,'first'||prefix,'First'),(alternate,'second'||prefix,'Second'),(hidden,'third'||prefix,'Hidden');
+        INSERT INTO public.profile_privacy_settings(user_id,show_real_name) VALUES
+          (original,true),(alternate,true),(hidden,false)
+          ON CONFLICT(user_id) DO UPDATE SET show_real_name=excluded.show_real_name;
+        FOREACH pair SLICE 1 IN ARRAY ARRAY[['Straße','Strasse'],['Ægir','Aegir'],['Œil','Oeil']] LOOP
+          UPDATE public.profiles SET display_name=prefix||pair[1] WHERE id IN (original,hidden);
+          UPDATE public.profiles SET display_name=prefix||pair[2] WHERE id=alternate;
+          FOREACH term IN ARRAY pair LOOP
+            SELECT id INTO first_id FROM public.discovery_people_name_matches(prefix||term) LIMIT 1;
+            IF first_id IS DISTINCT FROM (CASE WHEN term=pair[1] THEN original ELSE alternate END) THEN
+              RAISE EXCEPTION 'Wrong exact-match winner for %', term;
+            END IF;
+            SELECT array_agg(display_name ORDER BY ordinality) INTO labels
+              FROM public.discovery_people_name_matches(prefix||term) WITH ORDINALITY;
+            IF labels IS DISTINCT FROM ARRAY[prefix||term, prefix||(CASE WHEN term=pair[1] THEN pair[2] ELSE pair[1] END)] THEN
+              RAISE EXCEPTION 'Missing, misspelled or unexpected public name for %', term;
+            END IF;
+          END LOOP;
+        END LOOP;
+        IF EXISTS (SELECT FROM public.discovery_people_name_matches('third'||prefix)
+          WHERE id=hidden AND (name IS NOT NULL OR display_name IS NOT NULL)) THEN
+          RAISE EXCEPTION 'Denied names must be redacted even on a handle match';
+        END IF;
+      END $test$;
+      ROLLBACK;
+    `);
+  });
+});

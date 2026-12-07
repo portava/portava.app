@@ -238,8 +238,8 @@ export function rankCombined<T extends {
   const nowMs = Date.now();
   return [...items].sort((a, b) => {
     // ── 1. Match tier ─────────────────────────────────────────────────────────
-    const tierA = matchTier(a.title, q, a.subtitle);
-    const tierB = matchTier(b.title, q, b.subtitle);
+    const tierA = peopleTierFor(a, q) ?? matchTier(a.title, q, a.subtitle);
+    const tierB = peopleTierFor(b, q) ?? matchTier(b.title, q, b.subtitle);
     if (tierA !== tierB) return tierB - tierA;
 
     // ── 2. Upcoming-first (trips, events) ────────────────────────────────────
@@ -428,3 +428,5 @@ export function parseTimeIntent(q: string, tz?: string | null): TimeIntentResult
 
   return { intent: null, strippedQuery: q };
 }
+
+import { peopleTierFor } from "../peopleNameSearch.js";

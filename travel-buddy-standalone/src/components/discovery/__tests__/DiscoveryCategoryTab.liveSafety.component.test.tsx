@@ -86,6 +86,22 @@ describe('DiscoveryCategoryTab — meta.liveSafety (census-discovery §91, A07)'
     expect(screen.getByTestId('discovery-live-unchecked')).toBeTruthy();
   });
 
+  it('shows the cached live-status notice while a refresh is pending', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(withheld.data);
+    mockGetDiscoveryPlaces.mockReturnValue(new Promise(() => {}));
+    await renderTab();
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+
+  it('fetches again when the selected destination coordinates change under the same city name', async () => {
+    const tab = (lat: number, lng: number) => <DiscoveryCategoryTab category="places" destination="Springfield" lat={lat} lng={lng} onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />;
+    const r = await render(tab(39.8, -89.6));
+    await waitFor(() => expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1));
+    await r.rerender(tab(42.1, -72.6));
+    await waitFor(() => expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(2));
+    expect(mockGetDiscoveryPlaces.mock.lastCall?.slice(8, 10)).toEqual([42.1, -72.6]);
+  });
+
   it('L2. CONTROL: a healthy page shows no notice', async () => {
     await renderTab();
     await waitFor(() => expect(mockGetDiscoveryPlaces).toHaveBeenCalled());

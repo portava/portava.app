@@ -61,7 +61,7 @@ export interface OpportunitiesView { windows: PortfolioView[]; attentionMode: st
 export async function fetchTripOpportunities(tripId: string): Promise<TripRead<OpportunitiesView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/opportunities`);
   return read(call, (b) => Array.isArray(b.windows), 'opportunities', true, (b) => {
-    const mode = String(b.attention?.mode ?? 'NORMAL');
+    const mode = String(b.attention?.mode ?? 'UNKNOWN');
     return {
       windows: b.windows.map((w: any) => ({ windowId: w.windowId, executable: w.executable ?? [], uncertain: w.uncertain ?? [], notExecutable: Array.isArray(w.notExecutable) ? w.notExecutable.length : Number(w.notExecutable ?? 0) })),
       attentionMode: mode, suppressed: mode !== 'NORMAL', reading: String(b.reading ?? ''),
