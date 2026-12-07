@@ -439,7 +439,7 @@ function tokenAdopters(): TokenAdopter[] {
     pairs: [{ id: 'tripNearby.action', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text',
       at: [[nearbyCard, 'action:{...t.bodyStrong,color:color.signalStrong},'], [nearbyCard, /card:\{[^}]*backgroundColor:color\.paperRaised/], [nearbyCard, '<Text style={s.action}>']],
       component: nearbyCard, consumer: 'intrinsic' }],
-  }, itineraryPasteAdopter(), ...tripsCardAdopters(), ...rentBuddyAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
+  }, itineraryPasteAdopter(), ...tripsCardAdopters(), ...rentBuddyAdopters(), placeCrowdWarningAdopter()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
 }
 
 test('every new-token adopter outside §33 is enumerated, anchored, and clears AA on its own ground', () => {
@@ -913,4 +913,26 @@ function rentBuddyAdopters(): TokenAdopter[] {
       at: [marker, [route, 'style={s.panel}'], [route, /panel: \{[^}]*backgroundColor: color\.paper,/]],
     }],
   }];
+}
+
+/**
+ * PlaceCrowdWarning paints no ground: its signalStrong left stripe is a UI mark (3:1) on whatever its parent
+ * renders behind it. PlaceDetailSheet draws it inside the sheet (s.sheet → color.paperRaised); the living
+ * destination page draws it in its scroll content, which paints nothing over ld.root (color.paper).
+ */
+function placeCrowdWarningAdopter(): TokenAdopter {
+  const warning = 'src/components/place/living/PlaceCrowdWarning.tsx';
+  const sheet = 'src/components/discovery/PlaceDetailSheet.tsx';
+  const page = 'src/components/place/living/LivingDestinationPage.tsx';
+  const stripe: Needle = [warning, 'notice: { ...t.body, color: color.ink, borderLeftWidth: 3, borderLeftColor: color.signalStrong, margin: space.lg, paddingLeft: space.md },'];
+  return {
+    file: warning, draws: /<PlaceCrowdWarning\b/, consumers: [sheet, page],
+    pairs: [{
+      id: 'placeCrowdWarning.stripe.placeSheet', component: warning, consumer: sheet, kind: 'ui', fg: color.signalStrong, on: 'sheetPaperRaised',
+      at: [stripe, [sheet, '<PlaceCrowdWarning validUntil={warningUntil} />'], [sheet, /sheet: \{[^}]*backgroundColor: color\.paperRaised,/]],
+    }, {
+      id: 'placeCrowdWarning.stripe.livingPage', component: warning, consumer: page, kind: 'ui', fg: color.signalStrong, on: 'sheetPaper',
+      at: [stripe, [page, '<PlaceCrowdWarning validUntil={current.crowdWarningUntil}'], [page, /root: \{\s*flex: 1,\s*backgroundColor: color\.paper,/]],
+    }],
+  };
 }

@@ -132,7 +132,7 @@ interface Gap {
  * legacy-root renames.
  */
 export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
-  discovery_admin_audit_holds: { classification: "unapplied", note: "4027 protects Trail governance rows during retention. The cleanup operation requires this hold registry before deleting records." },
+  discovery_admin_audit_holds: { classification: "unapplied", note: "4027 protects Trail governance rows during retention. The cleanup operation requires this hold registry before deleting records." }, creator_pilot_invitations: { classification: "unapplied", note: "4064 records operator-issued creator pilot invitations; RLS on, every client role and service_role revoked, written only through its SECURITY DEFINER recorder. Payout eligibility reads it through creator_pilot_checklist_facts and returns null on an RPC error, so its absence fails closed." }, creator_pilot_reviews: { classification: "unapplied", note: "4070 stores fraud and compliance decisions for an existing pilot invitation under the same revoked-grants shape. It feeds the same checklist RPC, which fails closed when the table is absent." },
   discovery_admin_replay_receipts: { classification: "unapplied", note: "4032 stores keyed Trail moderation replay evidence. The restricted moderation writer requires a matching audit operation." },
   discovery_daily_trend_counts: { classification: "unapplied", note: "4027 restricts 30-day, thresholded daily aggregates to the service. The optional refresh scheduler only runs with its beta flag." },
   discovery_daily_trend_days: { classification: "unapplied", note: "4027 records completed daily aggregation windows inside the same optional transaction as the daily counts." },

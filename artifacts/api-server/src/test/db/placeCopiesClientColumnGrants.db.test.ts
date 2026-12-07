@@ -68,7 +68,7 @@ const GRANTED: Record<Table, readonly string[]> = {
     "updated_at", "phash", "dedup_processed", "feed_storage_path", "feed_url",
   ],
 };
-const MEDIA_DESCRIPTIONS = ["caption", "alt_text"];
+const MEDIA_DESCRIPTIONS = ["caption", "alt_text"]; const MEDIA_SERVER_ONLY = ["completion_attempt_id"]; // 4071: server-side completion claim; no client role is granted it
 const WITHHELD: Record<Table, readonly string[]> = {
   pulse_geo_tags: [
     "venue_name", "display_label", "district", "city", "country",
@@ -249,7 +249,7 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
             AND (x.grantee = 0 OR x.grantee IN ('anon'::regrole, 'authenticated'::regrole))`,
       );
       assert.deepEqual(tableSelect, [], `${t}: no client role or PUBLIC may hold table-level SELECT`);
-      assert.deepEqual(cols(t), [...GRANTED[t], ...WITHHELD[t], ...(t === "post_media" ? MEDIA_DESCRIPTIONS : [])].sort(), `${t}: every column is granted or withheld, once`);
+      assert.deepEqual(cols(t), [...GRANTED[t], ...WITHHELD[t], ...(t === "post_media" ? [...MEDIA_DESCRIPTIONS, ...MEDIA_SERVER_ONLY] : [])].sort(), `${t}: every column is granted or withheld, once`);
     }
   });
 
@@ -257,7 +257,7 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
     for (const t of TABLES) {
       for (const who of everyone()) {
         const label = `${t} as ${who.role}${"uid" in who ? ` ${who.uid === A ? "(owner)" : "(stranger)"}` : ""}`;
-        const withheld = [...WITHHELD[t], ...(t === "post_media" && who.role === "anon" ? MEDIA_DESCRIPTIONS : [])].sort();
+        const withheld = [...WITHHELD[t], ...(t === "post_media" ? MEDIA_SERVER_ONLY : []), ...(t === "post_media" && who.role === "anon" ? MEDIA_DESCRIPTIONS : [])].sort();
         const sel = probe(who, t, IDS[t]);
         assert.deepEqual(sel.denied, withheld, `${label}: exactly the withheld columns are refused`);
         const flt = probe(who, t, IDS[t], true);

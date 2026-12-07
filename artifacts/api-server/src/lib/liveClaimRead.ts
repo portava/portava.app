@@ -680,9 +680,9 @@ export async function readPlaceLiveConditions(
   subjectId: string | null | undefined,
   opts: { claimTypes?: readonly string[]; now?: Date } = {},
 ) {
-  const now = opts.now ?? new Date();
+  const nowMs = opts.now ? opts.now.getTime() : Date.now();
+  const now = opts.now ?? new Date(nowMs);
   const envelopes = await readLiveClaimEnvelopes(sc, subjectId, { ...opts, now });
-  const nowMs = opts.now ? now.getTime() : Date.now();
   const current = envelopes.filter((claim) => Date.parse(claim.validUntil) > nowMs);
   const warning = crowdWarningReading(current.filter((e) => liveConstraintEligible(e, nowMs) && envelopeIsObservational(e, nowMs)));
   const liveClaims = current.filter((e) => {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { GlobalCalendarPicker } from '../GlobalCalendarPicker';
-import { toISODate } from '../../../lib/dateTime/formatters';
+import { GlobalCalendarPicker } from '../GlobalCalendarPicker.tsx';
+import { toISODate } from '../../../lib/dateTime/formatters.ts';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),

@@ -9,5 +9,7 @@ export const HISTORICAL_POST_MEDIA = `
   -- grants while the columns are addressable to reconstruct the earlier catalog.
   REVOKE SELECT (caption, alt_text), UPDATE (caption, alt_text) ON public.post_media FROM authenticated;
   ALTER TABLE public.post_media DROP COLUMN caption, DROP COLUMN alt_text;
+  -- 4071 added a server-only column after 3363/3365; 3363 refuses a column it does not classify.
+  ALTER TABLE public.post_media DROP COLUMN completion_attempt_id;
   GRANT INSERT (${INSERT_OK.join(",")}), UPDATE (${UPDATE_OK.join(",")}) ON public.post_media TO authenticated;
 `;

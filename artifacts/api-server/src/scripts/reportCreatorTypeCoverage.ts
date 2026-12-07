@@ -1,4 +1,8 @@
 /** Read the service-only creator coverage snapshot using the explicitly configured Supabase project. */
+// Read-only: one call to creator_type_coverage_snapshot() (4063), a STABLE SQL function that only
+// counts rows. If this script ever gains a write, move it to src/lib/ciSupabaseGuard.mjs and drop it
+// from the read-only list in scripts/check-guard-coverage.mjs, in the same change.
+import "../lib/ciProdReadOnlyAuditGuard.mjs";
 import { getServiceClient } from "../lib/supabase.js";
 import { readCreatorTypeCoverage } from "../services/creators/CreatorAttributionService.js";
 

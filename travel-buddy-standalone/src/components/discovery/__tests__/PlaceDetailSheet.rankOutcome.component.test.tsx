@@ -47,7 +47,8 @@ import type { DiscoveryPlace } from '../../../services/discovery.ts';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
-// The preview and navigation assertions do not need a remote photo lookup.
+// NOTE: intentionally exhaustive — the FSQ photo hook performs network lookups,
+// and the preview and navigation assertions do not need a remote photo.
 jest.mock('../../../hooks/useFsqPhoto.ts', () => ({ useFsqPhoto: () => null }));
 
 const mockReportTap  = jest.fn();

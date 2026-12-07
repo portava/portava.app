@@ -2565,7 +2565,7 @@ pass's complaint was never that the booleans were wrong — it was that eight
 different enforcement points each refused differently and none of them said
 why. The derivations that can be both true and false read real state:
 `canCreatePlan` refuses a trip thread to a non-crew viewer through
-`isAcceptedTripMember`, the same helper `routes/telegraphCommands.ts:410` calls
+`isAcceptedTripMember`, the same helper `routes/telegraphCommands.ts:567#const member = await isAcceptedTripMember(client, tripId, user.id);` calls
 at execution, so the projection cannot disagree with the gate
 (`domain/telegraph/policies/conversationCapabilityPolicy.ts:329`);
 `canViewPreMembershipHistory` reads the live §14.3 bound through the same
@@ -2632,7 +2632,7 @@ places in a SEPARATE field from prose rather than merely sorting them higher.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| T199 | W | **C** | §14.1 capability `canCreatePlan` — The capability is modelled and derived server-side, and the operation it names exists. `domain/telegraph/policies/conversationCapabilityPolicy.ts:329` refuses a trip thread to a non-crew viewer through `isAcceptedTripMember` — the same helper `routes/telegraphCommands.ts:410` calls at execution — and grants otherwise. The original row's complaint ("the enforcement is real; the capability is not modelled") is answered without moving the enforcement. |
+| T199 | W | **C** | §14.1 capability `canCreatePlan` — The capability is modelled and derived server-side, and the operation it names exists. `domain/telegraph/policies/conversationCapabilityPolicy.ts:329` refuses a trip thread to a non-crew viewer through `isAcceptedTripMember` — the same helper `routes/telegraphCommands.ts:567#const member = await isAcceptedTripMember(client, tripId, user.id);` calls at execution — and grants otherwise. The original row's complaint ("the enforcement is real; the capability is not modelled") is answered without moving the enforcement. |
 | T200 | W | **W** | §14.1 capability `canShareExactLocation` — Now modelled and derived from the location-scope input, and it names which wall stopped it (`conversationCapabilityPolicy.ts:337-338`). Holds W for the reason the original row gave and this work confirms: `trip_crew_location_sessions.visibility_level` tops out at `nearby`, which is APPROXIMATE, so the capability is structurally always false. A conversation still cannot grant exact location because no store can express it. |
 | T201 | N | **W** | §14.1 capability `canInvite` — Modelled and derived, with the §14.3-grounded reason: a DM answers `TELEGRAPH_POLICY_DM_INVITE_FORMS_NEW_GROUP`, a trip or circle thread answers `TELEGRAPH_POLICY_MEMBERSHIP_DERIVED` (`conversationCapabilityPolicy.ts:343`). W and not C: there is still no add-participant operation on any thread, so the capability is permanently false and `CAPABILITY_ENFORCEMENT_SITES` records `null` for it (`domain/telegraph/contracts/conversationCapabilities.ts:111`). |
 | T202 | N | **W** | §14.1 capability `canRequestPayment` — Modelled; §20's prohibition is now stated as a capability rather than left as an absence (`conversationCapabilityPolicy.ts:348`). W for the same reason as T201 — there is no payment request to gate, so the capability cannot be exercised in either direction. |

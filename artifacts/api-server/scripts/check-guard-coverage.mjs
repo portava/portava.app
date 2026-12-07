@@ -270,6 +270,13 @@ const READ_ONLY_AUDIT_ENTRY_POINTS = [
       'about production. It writes nothing and prints numbers for a human to weigh before Stage 4 flips pde.',
   },
   {
+    file: 'src/scripts/reportCreatorTypeCoverage.ts',
+    reason:
+      'One RPC, creator_type_coverage_snapshot() from 4063: a STABLE SECURITY INVOKER SQL function that counts ' +
+      'creator_attributions and creator_earning_entries per creator type and reads the rule version in force. ' +
+      'It writes nothing and prints JSON for a human (pnpm report:creator-type-coverage).',
+  },
+  {
     file: 'src/scripts/reportIntelFunnel.ts',
     reason:
       'FOUR SELECTs, all reads, each windowed by its own timestamp and tallied in memory: ' +
@@ -1314,6 +1321,16 @@ const EXEMPT = [
       '— before ./app can listen or a scheduler can start. Importing the CI front door would refuse (the curated ' +
       'test line pins a loopback URL with no ref). EXEMPTION MEANS UNGUARDED, NOT SAFE — if this file ever builds ' +
       'a client, or gives the src/index.ts child a real ref or a service key, the exemption is void.',
+  },
+  {
+    file: 'src/test/discoveryPersistentCache.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test of the Discovery persistent-cache readers. Its client receives only the in-file ' +
+      'literals http://127.0.0.1:9 and test-cache-only, with auth persistence and refresh disabled, and every ' +
+      'request goes through an injected fetch that answers in memory. No ambient fetch or credential is used. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE: removing the injected transport or using an environment target ' +
+      'voids this exemption and requires the normal guarded database entry point.',
   },
   {
     file: 'src/test/memoryProjectionRegistry.test.ts',

@@ -1413,8 +1413,8 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         to: "completed",
         classification: "HOLD",
         writer: {
-          file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "completed", updated_at: now })', 'event: "traveler_confirmed",'],
+          file: "services/creators/ConfirmedTourUse.ts", // PR #827: the route calls confirmTravelerService, which writes the status and the traveler_confirmed event in one transaction (4067)
+          evidence: ['db.rpc("confirm_traveler_booking_service"'], via: "confirm_traveler_booking_service", sqlFile: "src/migrations/4067_traveler_booking_confirmation.sql",
         },
         reason:
           "POST /rent-a-buddy/bookings/:id/traveler-confirm — the traveller closing the dispute window " +

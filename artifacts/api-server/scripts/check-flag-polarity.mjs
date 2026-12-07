@@ -704,6 +704,11 @@ const DISPOSITIONS = new Set([
 
 const INERT_SEEDED_FLAGS = [
   {
+    flag: 'discovery_confirmed_tour_use', seededIn: '4068_confirmed_tour_use.sql:3', kind: 'CAPABILITY',
+    disposition: 'owner-decision',
+    reason: 'Not inert in the database: the confirmed-tour-use function in 4068 joins on this flag being enabled, and 4072 reports confirmed itinerary uses in creator coverage only while it is on (tests: test/db/verifiedTourUse.db.test.ts, test/db/creatorLedgerRoutes.db.test.ts). No TypeScript under src/ reads it, which is all this scan sees. Seeded FALSE; turning it on is the owner\'s launch call for confirmed tour use.',
+  },
+  {
     flag: 'tag_permission_consent_copy_enabled', seededIn: '3468_tag_permission_approval_required.sql:55', kind: 'CAPABILITY',
     disposition: 'remove-from-seed',
     reason: 'Owner decisions 10 and 11 made tag relationship rules and retroactive Nobody consent unconditional. Migration 4036 retires the historical switch; admin readers and writers exclude it even before that migration runs.',
@@ -1196,6 +1201,16 @@ const SHADOW_READERS = [
 // the check cannot tell whether the name that arrives at runtime is a stop.
 // ─────────────────────────────────────────────────────────────────────────────
 const UNRESOLVABLE = [
+  {
+    file: 'routes/telegraphCommands.ts',
+    expr: 'TELEGRAPH_DISCOVERY_ACTIONS_FLAG',
+    covers: ['telegraph_discovery_actions_enabled'],
+    reason:
+      'POST /telegraph/commands/discovery-card reads TELEGRAPH_DISCOVERY_ACTIONS_FLAG, imported from ' +
+      'services/telegraph/actionRegistry.ts, where it is the string constant "telegraph_discovery_actions_enabled" ' +
+      '(the same file reads it again itself). A CAPABILITY: "unknown" answers degraded_unavailable and only "on" ' +
+      'proceeds, so the route fails closed. Verified by hand on 2026-12-07.',
+  },
   {
     file: 'lib/capability/schemaCapability.ts',
     expr: 'def.flag',
