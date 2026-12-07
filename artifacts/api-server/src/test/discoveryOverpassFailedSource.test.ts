@@ -598,3 +598,32 @@ describe("named destination cache isolation", () => {
     assert.ok(selectedAgain.places.some((p: { id: string }) => p.id === "node/71"));
   });
 });
+
+describe("name-only badge/list/feed parity", () => {
+  it("binds badge writes, list reads, and mixed feed reads to the requested Springfield", async () => {
+    const city = "SpringfieldParity";
+    const state = world();
+    state.tables.discovery_places = [];
+    state.tables.discovery_geocode_cache = [{ location_key: city.toLowerCase(), lat: 39.8, lng: -89.64, display_name: city, expires_at: new Date(Date.now() + 3_600_000).toISOString() }];
+    use(state);
+    const eastern = { id: 72, name: "Eastern cafe", lat: 42.1, lon: -72.59 };
+    const midwest = [{ id: 71, name: "Midwest cafe", lat: 39.8, lon: -89.64 }, { id: 73, name: "Midwest diner", lat: 39.8, lon: -89.64 }];
+    overpassJson = q => overpassBody(q.includes("39.8,-89.64") ? midwest : [eastern]);
+    const area = "?destination=" + city + "&radiusKm=1";
+    const east = "&lat=42.1&lng=-72.59";
+    assert.equal((await get("/discovery/counts" + area + east)).counts.food, 1);
+    const list = (tail: string) => get("/discovery" + area + "&category=food" + tail);
+    const feed = (tail: string) => get("/discovery/feed" + area + "&category=food&includePosts=0" + tail);
+    const names = (body: any) => body.places.map((p: { name: string }) => p.name).sort();
+    const fromBadge = await list(east);
+    assert.equal(fromBadge.meta.cacheLevel, "L1");
+    assert.deepEqual(names(fromBadge), ["Eastern cafe"]);
+    assert.deepEqual(names(await feed(east)), names(fromBadge));
+    assert.deepEqual(names(await feed("")), ["Midwest cafe", "Midwest diner"]);
+    assert.equal((await get("/discovery/counts" + area)).counts.food, 2);
+    const named = await list("");
+    assert.equal(named.meta.cacheLevel, "L1");
+    assert.deepEqual(names(named), ["Midwest cafe", "Midwest diner"]);
+    assert.deepEqual(names(await list(east)), ["Eastern cafe"]);
+  });
+});
