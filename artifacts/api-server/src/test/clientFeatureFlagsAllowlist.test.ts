@@ -409,7 +409,7 @@ describe("GET /api/feature-flags serves the client-facing set only", () => {
       { flag: "invite_only_beta", enabled: true },
       { flag: "RENT_BUDDY_ADMIN_ONLY_MODE", enabled: true },
       { flag: "COMPASS_ENABLED", enabled: true },
-      { flag: "telegraph_forwarding_enabled", enabled: false },
+      { flag: "telegraph_relationship_context_enabled", enabled: false },
       // retired, hidden everywhere
       { flag: "freeze_city", enabled: true },
     ];
@@ -430,7 +430,7 @@ describe("GET /api/feature-flags serves the client-facing set only", () => {
 
   it("never serves a kill switch, a server-only gate, an unreleased flag or a hidden inert flag", async () => {
     const flags = await getFlags();
-    for (const f of ["disable_signups", "disable_rent_buddy_booking", "disable_rab_bookings", "invite_only_beta", "RENT_BUDDY_ADMIN_ONLY_MODE", "COMPASS_ENABLED", "telegraph_forwarding_enabled", "freeze_city"]) {
+    for (const f of ["disable_signups", "disable_rent_buddy_booking", "disable_rab_bookings", "invite_only_beta", "RENT_BUDDY_ADMIN_ONLY_MODE", "COMPASS_ENABLED", "telegraph_relationship_context_enabled", "freeze_city"]) {
       assert.equal(f in flags, false, `${f} must not be served`);
     }
   });

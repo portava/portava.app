@@ -33,6 +33,14 @@
  * app, and the test would require it here.
  */
 export const CLIENT_FEATURE_FLAGS: readonly string[] = [
+  // Read by screens that reached main after this list was derived (merge of main, 2026-12-09):
+  // admin deletion requests, Explore local guides, group DMs/controls/forwarding, Discovery trail open.
+  "account_deletion_worker_enabled",
+  "discovery_trail_open_telemetry_enabled",
+  "local_guides_enabled",
+  "telegraph_dm_group_formation_enabled",
+  "telegraph_forwarding_enabled",
+  "telegraph_group_controls_enabled",
   // Media
   "MEDIA_FOLLOWING_ENABLED",
   "MEDIA_HIDDEN_GEMS_CREATE_ENABLED",

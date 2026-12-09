@@ -301,7 +301,7 @@ describe("AV-P1 the premise: no client tree writes avatar_url through PostgREST"
     try { entries = readdirSync(dir); } catch { return; }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(p.slice(REPO_ROOT.length))) continue; // repo-relative: a checkout under a `build/` folder is not a build output
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e)) yield p;
