@@ -269,6 +269,7 @@
     "check:scheduler-coverage": "node --import tsx/esm src/scripts/checkSchedulerCoverage.ts",
     "check:scheduler-relative-windows": "node --import tsx/esm src/scripts/checkSchedulerRelativeWindows.ts",
     "test:sensing-privacy-native": "node scripts/run-memory-native-tests.mjs sensing src/test/sensingAtomicAdmission.native.test.ts",
+    "test:place-contributor-seed-native": "node scripts/run-memory-native-tests.mjs place-contributor-seed src/test/placeContributorSeed.native.test.ts",
     "test:trip-nearby-native": "node scripts/run-memory-native-tests.mjs trip-nearby src/test/tripNearby.native.test.ts",
     "test:recording-capture-native": "node scripts/run-memory-native-tests.mjs recording-capture src/test/recordingCaptureStamps.native.test.ts",
     "test:post-destinations-native": "node scripts/run-memory-native-tests.mjs post-destinations src/test/postDestinations.native.test.ts",
