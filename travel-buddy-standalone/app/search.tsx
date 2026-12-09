@@ -1,3 +1,4 @@
+import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, FlatList, Pressable, StyleSheet,
@@ -30,7 +31,7 @@ import { SEARCH_FIELD_IDS } from '../src/platform/input-assistance/search/search
 import type { InputSuggestion } from '../src/platform/input-assistance/types/inputSuggestion';
 import { TripWishlistPicker, type AddToTripPayload } from '../src/components/discovery/TripWishlistPicker';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset';
-import { resolveRoute } from '../src/components/search/searchNav';
+import { resolveRoute, taxonomySearchTerm } from '../src/components/search/searchNav';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 
 type TabKey = 'all' | 'travelers' | 'events' | 'trips' | 'places' | 'hashtags';
@@ -108,6 +109,8 @@ export default function SearchScreen() {
   const [submitted, setSubmitted] = useState(!!params.q);
 
   const [results, setResults] = useState<UnifiedSearchResult[]>([]);
+  const searchMinute = useTripSearchMinute(results.some(row=>tripSearchType(row.type)));
+  const checkedMinute = useRef(searchMinute);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -324,6 +327,14 @@ export default function SearchScreen() {
 
   // Debounce search trigger when query or tab changes
   useEffect(() => {
+    if (checkedMinute.current === searchMinute) return;
+    checkedMinute.current = searchMinute;
+    if (!submitted || !results.some(row=>tripSearchType(row.type))) return;
+    setResults(previous => previous.filter(row=>!tripSearchType(row.type)));
+    void runSearch(query, activeTab, null, buildIntentParams(detectedIntent,activeChips));
+  }, [searchMinute, submitted, results, runSearch, query, activeTab, detectedIntent, activeChips]);
+
+  useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const trimmedLen = query.trim().length;
 
@@ -446,11 +457,11 @@ export default function SearchScreen() {
       submitSearch(submitQuery);
       return;
     }
-    const route = resolveRoute(result);
-    if (route) {
+    const route = resolveRoute(result); const term = taxonomySearchTerm(result); // a language / interest / vibe row is a search for that word — run it here, not on a new search screen
+    if (route && !term) {
       router.push(route as any);
     } else {
-      submitSearch(trimmed);
+      submitSearch(term ?? trimmed);
     }
   }
 
@@ -915,7 +926,7 @@ export default function SearchScreen() {
           renderItem={({ item }) => (
             <SearchResultCard
               result={item}
-              onActionStateChange={handleActionStateChange}
+              onActionStateChange={handleActionStateChange} onSearchTerm={submitSearch}
             />
           )}
           contentContainerStyle={{ paddingBottom: plainInset }}

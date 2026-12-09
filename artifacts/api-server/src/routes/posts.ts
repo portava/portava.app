@@ -1,4 +1,6 @@
-import { Router } from "express";
+import { sealRecordingUpload } from '../services/stamps/recordingCapture.js';
+import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger";
 import { enrichSpans } from "../lib/enrichSpans";
@@ -39,7 +41,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { awardStamp } from "../services/passport/StampAwardEngine.js";
 import { placelessAward, FIRST_POSTCARD_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
 import { evaluateAndAwardCriteria } from "../lib/stamps/criteria/index.js";
-import { getServiceClient } from "../lib/supabase";
+import { getServiceClient } from "../lib/supabase"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js"; import { recountPostCounter, loadPostEngagement, UNKNOWN_POST_ENGAGEMENT, type PostEngagement } from "../lib/postCounters.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, asResult } from "../lib/feedReads.js"; // census-media §47: counts exact, never stamped or served over a failed read
 import { stampOverlayCol, feedVariantCol } from "../lib/postMediaOverlay";
 import { checkRateLimit } from "../lib/rateLimit";
@@ -49,6 +51,7 @@ import { recordActivityEvent } from "../compass/CompassActiveUserRewardEngine.js
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
+import { notifyPostLiked, notifyPostCommented, notifyCommentReplied } from "../services/notifications/socialActivityNotifier.js";
 import { isKillSwitchEngaged, killSwitchStateUnknown, KILL_SWITCH_UNKNOWN_MESSAGE } from '../lib/featureFlags.js';
 import { processImage, makeThumbnail, makeFeedVariant, computePHash } from "../lib/mediaProcessing.js";
 import { stripVideoLocationMetadata, probeVideoContainer, probedDurationSeconds } from "../lib/videoMetadata.js";
@@ -219,13 +222,24 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       uploadBuf = scrub.buffer;
     }
 
-    const basePath = `${user.id}/${Date.now()}`;
-    const path = `${basePath}.${uploadExt}`;
+    const captureToken = req.headers?.['x-portava-capture-token'];
+    let basePath = `${user.id}/${Date.now()}`;
+    let path = `${basePath}.${uploadExt}`;
+    if (captureToken !== undefined) {
+      if (sniffed.kind !== 'video' || !videoProbe?.durationMs || !videoProbe.width || !videoProbe.height) {
+        sendError(res,'invalid_payload','A recording stamp requires a readable camera video.'); return;
+      }
+      try { path = await sealRecordingUpload(sc,user.id,captureToken,uploadBuf,uploadExt); }
+      catch { sendError(res,'conflict','This capture session cannot accept this recording.'); return; }
+      basePath = path.slice(0,-uploadExt.length-1);
+    }
 
     const { error } = await sc.storage
       .from(STORAGE_BUCKET)
       .upload(path, uploadBuf, { contentType: uploadMime, upsert: false });
-    if (error) {
+    // A retried token can only name this immutable path and its exact stored digest.
+    const duplicateCapture = captureToken !== undefined && (error?.statusCode === '409' || error?.statusCode === 409 || error?.error === 'Duplicate');
+    if (error && !duplicateCapture) {
       req.log.error({ err: error, path }, "Storage upload failed");
       sendError(res, "db_error", `Upload failed: ${error.message}`);
       return;
@@ -294,14 +308,14 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
     // client must treat null as "use `url`". It must never construct a variant
     // path itself: for every pre-existing post that URL would 404.
     res.status(201).json({
-      url: mediaRelayUrl, path, thumbnailUrl, feedUrl, width, height, processed, phash, durationSeconds: probedDurationSeconds(videoProbe),
+      url: mediaRelayUrl, path, thumbnailUrl, feedUrl, width, height, processed, phash, durationSeconds: probedDurationSeconds(videoProbe), ...(captureToken !== undefined ? {captureAccepted:true} : {}),
     });
 }
 
 // Columns returned to clients. NEVER include original_lat/original_lng or
 // user_gps_lat/user_gps_lng — those are stored privately and must not leak.
 const POST_COLUMNS =
-  "id, author_id, trip_id, content, media_urls, visibility, status, created_at, updated_at, " +
+  "id, author_id, trip_id, content, post_reference_id, media_urls, visibility, status, created_at, updated_at, " +
   "location_name, location_city, location_country, " +
   "location_privacy_mode, post_status, " +
   "public_lat, public_lng, public_location_label, geofence_radius_meters, " +
@@ -912,7 +926,7 @@ router.post("/posts", async (req, res) => {
                 actorId: user.id,
                 sourceType: 'post',
                 sourceId: (data as any).id,
-                params: { taggerHandle, context: `@${taggerHandle} mentioned you in a post.` },
+                params: { taggerHandle, postId: (data as any).id, context: `@${taggerHandle} mentioned you in a post.` },
               });
               if (row) await notifRouter.route(row);
             }),
@@ -1075,9 +1089,6 @@ router.post("/posts", async (req, res) => {
     } catch {}
   })();
 });
-
-// Safe public location labels (no GPS coordinates). Same privacy contract as POST_COLUMNS.
-const FOLLOWING_POST_COLUMNS = POST_COLUMNS;
 
 // ── Delayed geotag helpers ────────────────────────────────────────────────────
 
@@ -1265,7 +1276,7 @@ router.get("/posts", async (req, res) => {
     // Step 2: public standalone active published posts from followed users only.
     let q = sc
       .from("posts")
-      .select(FOLLOWING_POST_COLUMNS)
+      .select(POST_COLUMNS)
       .in("author_id", followingIds)
       .is("trip_id", null)
       .eq("visibility", "public")
@@ -1884,7 +1895,7 @@ router.get("/posts/:postId", async (req, res) => {
 
   const { data, error } = await sc
     .from("posts")
-    .select(POST_COLUMNS)
+    .select(POST_COLUMNS + ", deleted_at")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -1893,6 +1904,9 @@ router.get("/posts/:postId", async (req, res) => {
   if (!data) { sendError(res, "not_found", "Post not found"); return; }
 
   const post = data as any;
+  if (post.deleted_at != null || !(await filterCurrentPostAuthors(sc, user.id, [post])).length) {
+    sendError(res, "not_found", "Post not found"); return;
+  }
   const isAuthor = post.author_id === user.id;
   const isPublished = !post.post_status || post.post_status === "published";
 
@@ -2492,6 +2506,7 @@ router.post("/posts/:postId/like", async (req, res) => {
   const { stampCount } = await stampEntity(sc, user.id, "post", postId);
   void linkOutcomeSignal(sc, user.id, postId, "liked", "route:post_like");
   res.json({ likedByMe: true, likeCount: stampCount });
+  void notifyPostLiked(sc, { actorId: user.id, postId, authorId }); // the author hears about it (socialActivityNotifier.ts)
 });
 
 // Compat wrapper — proxies to content_stamps until mobile clients are migrated.
@@ -2557,7 +2572,7 @@ router.delete("/posts/:postId/save", async (req, res) => {
     .from("posts").select("id, visibility, trip_id").eq("id", postId).maybeSingle();
   if (post && !(await checkEngagePermission(res, post as any, user.id, client))) return;
 
-  const { error: delErr } = await sc
+  const unfiled = await removeFromOwnCollections(sc, user.id, "post", postId); if (!unfiled.ok) { sendError(res, "db_error", unfiled.error); return; } const { error: delErr } = await sc // first out of any collection it was filed in (lib/collectionUnfile.ts); a failure there changes nothing
     .from("post_saves").delete().eq("post_id", postId).eq("user_id", user.id);
   if (delErr) { sendError(res, "db_error", delErr.message); return; }
 
@@ -2699,7 +2714,7 @@ router.get("/posts/:postId/comments", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   // Verify post exists and caller has read access
-  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, deleted_at").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (post.author_id !== user.id && isExcluded(await readPairExclusion(sc, user.id, post.author_id), post.author_id)) { sendError(res, "not_found", "Post not found"); return; } if (!(await checkPostCommentsReadPermission(res, post as any, user.id, client))) return;
   const isPostAuthor = (post as any).author_id === user.id;
@@ -2873,7 +2888,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
                 actorId: user.id,
                 sourceType: 'comment',
                 sourceId: (comment as any).id,
-                params: { taggerHandle, context: `@${taggerHandle} mentioned you in a comment.` },
+                params: { taggerHandle, postId, context: `@${taggerHandle} mentioned you in a comment.` },
               });
               if (row) await notifRouter.route(row);
             }),
@@ -2899,6 +2914,10 @@ router.post("/posts/:postId/comments", async (req, res) => {
     },
     commentCount: count, ...commentCountFailed.body(),
   });
+
+  // The post's author hears about the comment (after any @mention of them above,
+  // which the dedup makes the one notification for that comment).
+  void notifyPostCommented(sc, { actorId: user.id, postId, authorId, commentId: (comment as any).id, body });
 
   // Language detection for comment — fire-and-forget.
   if (body.trim()) {
@@ -3545,7 +3564,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
                 actorId: user.id,
                 sourceType: 'comment',
                 sourceId: (reply as any).id,
-                params: { taggerHandle, context: `@${taggerHandle} mentioned you in a reply.` },
+                params: { taggerHandle, postId, context: `@${taggerHandle} mentioned you in a reply.` },
               });
               if (row) await notifRouter.route(row);
             }),
@@ -3589,6 +3608,10 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
         : { id: user.id, handle: "traveler", name: "Traveler", avatarUrl: null },
     },
   });
+
+  // The parent comment's author, and the post's author when that is someone
+  // else, hear about the reply (socialActivityNotifier.ts).
+  void notifyCommentReplied(sc, { actorId: user.id, postId, postAuthorId: authorId, parentCommentId: commentId, replyId: (reply as any).id, body });
 });
 
 /* ===========================================================================
@@ -3709,10 +3732,15 @@ import { decidePerspectiveVantageWrite } from "../lib/media/perspectiveVantage.j
 
 async function checkPostCommentsReadPermission(
   res: import("express").Response,
-  post: { author_id: string; visibility: string; trip_id: string | null; post_status?: string | null },
+  post: { author_id: string; visibility: string; trip_id: string | null; post_status?: string | null; deleted_at?: string | null },
   userId: string,
   userClient: SupabaseClient,
 ): Promise<boolean> {
+  const sc = getServiceClient();
+  if (!sc || post.deleted_at != null || !(await filterCurrentPostAuthors(sc, userId, [post])).length) {
+    sendError(res, "not_found", "Post not found");
+    return false;
+  }
   if (post.author_id === userId) {
     return checkEngagePermission(res, post, userId, userClient);
   }
@@ -3746,3 +3774,84 @@ async function checkPostCommentsReadPermission(
   return true;
 }
 import { planPostMediaUploads, moderatedUploadKeys, uploadSummary, insertUploadRows, mediaUrlsFallback, projectedMedia } from "../lib/media/storageBackedPostMedia.js"; const EDIT_CANNOT_ADD_UPLOADS_MESSAGE = "Photos and videos are added when a post is created."; // 2026-10-24 video playback: the one authority for uploads named by media_urls
+
+
+import { commentTypingStore, publishCommentTyping } from '../lib/commentTyping.js';
+import { readBlockExclusions } from '../lib/exclusionSet.js';
+/** Typing hints share the post's current audience and expire without a stored activity history. */
+const handleCommentTyping = async (req: Request, res: Response) => {
+  // Order by arrival, not by completion of asynchronous authorization reads.
+  const arrivedAt = Date.now();
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const postId = String(req.params.postId);
+  if (!isValidUuid(postId)) return sendError(res, 'invalid_payload', 'Invalid post id');
+  const sc = getServiceClient();
+  if (!sc) return sendError(res, 'server_not_configured', 'Service unavailable');
+  const { data: post, error } = await sc.from('posts').select('id, author_id, visibility, trip_id, post_status, deleted_at, comments_setting').eq('id', postId).eq('status', 'active').maybeSingle();
+  if (error) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
+  if (!post) return sendError(res, 'not_found', 'Post not found');
+  if (post.author_id !== auth.user.id && isExcluded(await readPairExclusion(sc, auth.user.id, post.author_id), post.author_id)) return sendError(res, 'not_found', 'Post not found');
+  if (!(await checkPostCommentsReadPermission(res, post, auth.user.id, auth.client))) return;
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'POST') {
+    if (typeof req.body?.typing !== 'boolean') return sendError(res, 'invalid_payload', 'typing must be a boolean');
+    if (!checkRateLimit('comment_typing', auth.user.id, 60, 60_000).allowed) return sendError(res, 'rate_limited', 'Please try again shortly');
+    const { data: privacy, error: privacyError } = await sc.from('user_privacy_settings').select('show_online_status').eq('user_id', auth.user.id).maybeSingle();
+    if (privacyError) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
+    if (req.body.typing) {
+      const eligible = await commentTypingEligible(sc, post, auth.user.id);
+      if (eligible === null) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
+      if (!eligible) {
+        publishCommentTyping(postId, auth.user.id, false, arrivedAt);
+        return sendError(res, 'comments_limited', 'You cannot comment on this post');
+      }
+    }
+    // An explicit online-status opt-out is honored; an absent row uses the schema default (true).
+    publishCommentTyping(postId, auth.user.id, req.body.typing && privacy?.show_online_status !== false, arrivedAt);
+    return void res.status(200).json({ ok: true });
+  }
+  const actors = commentTypingStore.actors(postId).filter(id => id !== auth.user.id);
+  if (!actors.length) return void res.json({ ok: true, typingCount: 0 });
+  const [blocks, privacy, outgoing, incoming] = await Promise.all([
+    readBlockExclusions(sc, auth.user.id, { among: actors }),
+    sc.from('user_privacy_settings').select('user_id, show_online_status').in('user_id', actors),
+    sc.from('user_restrictions').select('restricted_id').eq('restrictor_id', auth.user.id).in('restricted_id', actors),
+    sc.from('user_restrictions').select('restrictor_id').eq('restricted_id', auth.user.id).in('restrictor_id', actors),
+  ]);
+  if (!blocks.ok || privacy.error || outgoing.error || incoming.error || !Array.isArray(privacy.data) || !Array.isArray(outgoing.data) || !Array.isArray(incoming.data)) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
+  const hidden = new Set([...blocks.ids, ...outgoing.data.map(row => row.restricted_id), ...incoming.data.map(row => row.restrictor_id)]);
+  for (const row of privacy.data) if (row.show_online_status === false) hidden.add(row.user_id);
+  const eligibility = await Promise.all(actors.map(id => commentTypingEligible(sc, post, id)));
+  if (eligibility.some(value => value === null)) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
+  actors.forEach((id, index) => { if (!eligibility[index]) hidden.add(id); });
+  return void res.json({ ok: true, typingCount: actors.filter(id => !hidden.has(id)).length });
+};
+router.get('/posts/:postId/comments/typing', handleCommentTyping);
+router.post('/posts/:postId/comments/typing', handleCommentTyping);
+
+/** Matches top-level comment/reply eligibility; unreadable membership is not permission. */
+async function commentTypingEligible(sc: SupabaseClient, post: { author_id: string; comments_setting?: string | null; trip_id: string | null }, userId: string): Promise<boolean | null> {
+  if (userId === post.author_id) return true;
+  const setting = post.comments_setting ?? 'everyone';
+  if (setting === 'everyone') return true;
+  if (setting === 'disabled') return false;
+  if (setting === 'friends') {
+    const { data, error } = await sc.from('friend_requests').select('id').eq('status', 'accepted')
+      .or(`and(requester_id.eq.${userId},recipient_id.eq.${post.author_id}),and(requester_id.eq.${post.author_id},recipient_id.eq.${userId})`).limit(1);
+    return error || !Array.isArray(data) ? null : data.length > 0;
+  }
+  if (setting === 'circle') {
+    const { data, error } = await sc.from('circle_memberships').select('other_id').eq('user_id', post.author_id).eq('other_id', userId).maybeSingle();
+    return error ? null : Boolean(data);
+  }
+  if (setting === 'trip_crew') {
+    if (!post.trip_id) return false;
+    try { return await isAcceptedTripMember(sc, post.trip_id, userId); } catch { return null; }
+  }
+  if (setting === 'verified') {
+    const { data, error } = await sc.from('profiles').select('verified').eq('id', userId).maybeSingle();
+    return error ? null : data?.verified === true;
+  }
+  return false;
+}

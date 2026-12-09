@@ -7,6 +7,7 @@
  * defaults + pause). Both source screens save immediately (per-toggle), so we
  * preserve that behavior — there is no batched SaveBar here.
  */
+import { MapPrivacySection } from '../../../src/components/map/MapPrivacySection.tsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, Pressable, Switch, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { router } from 'expo-router';
@@ -408,10 +409,16 @@ function LocationAvailabilityScreenInner() {
               value={prefs.trustedCircleShare}
               onValueChange={(v) => save({ trustedCircleShare: v })}
             />
+            {/* This said "Trusted circle management coming soon", but /circle
+                (MyCircleMembersPanel) already invites and removes circle members. */}
+            <SettingsDivider />
+            <SettingsRow
+              icon={<Users size={18} color={PP.ink} />}
+              title="Manage your trusted circle"
+              subtitle="See, invite, or remove the people in your circle"
+              onPress={() => router.push('/circle' as any)}
+            />
           </SettingsSection>
-          {prefs.trustedCircleShare && (
-            <Text style={sx.note}>Trusted circle management coming soon</Text>
-          )}
 
           <Text style={sx.note}>
             Your exact GPS coordinates are never shared publicly. All public surfaces show only city,
@@ -516,6 +523,7 @@ function LocationAvailabilityScreenInner() {
         </>
       )}
 
+      <MapPrivacySection />
       {/* Who Can See Me — screen stays */}
       <SettingsSection title="Visibility">
         <SettingsRow

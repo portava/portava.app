@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
-import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
 import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
@@ -139,7 +138,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const resolvedSheet = place ? resolveHeaderImage(_sheetCandidates, {
     entityType: 'place',
     category: place.category,
-    fallbackUrlFor: fallbackUriFor,
+    // No generic photograph masquerading as this particular place.
+    // DisplayMediaImage renders the neutral category panel when no image matches.
   }) : null;
 
   useEffect(() => {
@@ -151,7 +151,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
     if (!place) return;
     let cancelled = false;
     checkSaved('place', place.id)
-      .then(({ saved }) => { if (!cancelled) setSaved(saved); })
+      .then(({ saved, ok }) => { if (!cancelled && ok !== false) setSaved(saved); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [place?.id]);

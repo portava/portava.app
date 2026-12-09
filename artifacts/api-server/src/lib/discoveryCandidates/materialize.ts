@@ -31,10 +31,12 @@
  * "Not interested" gate and the Layover gate — run over generated rows exactly
  * as over the pool, because they run over `outcome.ranked`.
  */
+import { canonicalDisplayType, readSpecificPlaceTypes } from "../discoveryPlaceType.js";
 import { toCanonicalCategory } from "../placeCategories.js";
 import { fetchBlockedSet, submitterIsVisible } from "../blocks.js";
 import { inactiveSubmitterIds, submitterInGoodStanding } from "../discoveryCacheEligibility.js";
 import { IN_LIST_CAP } from "./retrievals.js"; import { servedDistanceKm, batchFetchVoteAndRatingAggregates } from "../discoveryPlaceAggregates.js";
+import { governDiscoveryPlaces } from '../discoveryPlaceGovernance.js';
 
 /** Mirrors routes/discovery.ts DEMO_DISCOVERY_SOURCES (pinned equal by test). */
 export const DEMO_SOURCES: ReadonlySet<string> = new Set(["seed_script", "demo", "qa_fixture"]);
@@ -126,7 +128,7 @@ export function mapDiscoveryPlacesRow(row: any, center: { lat: number; lng: numb
 }
 
 /** `queryCanonicalPlaces`' row mapping (center unknown ⇒ distance null). */
-export function mapCanonicalPlacesRow(row: any, center: { lat: number; lng: number } | null = null): MaterialisedPlace {
+export function mapCanonicalPlacesRow(row: any, center: { lat: number; lng: number } | null = null, specificType?: string): MaterialisedPlace {
   const lat = row.latitude != null ? parseFloat(String(row.latitude)) : null;
   const lng = row.longitude != null ? parseFloat(String(row.longitude)) : null;
   return {
@@ -134,12 +136,12 @@ export function mapCanonicalPlacesRow(row: any, center: { lat: number; lng: numb
     canonicalPlaceId: row.id as string,
     name: row.name as string,
     category: toCanonicalCategory(row.primary_category as string, null),
-    type: (row.primary_category ?? null) as string | null,
+    type: canonicalDisplayType(row.primary_category, specificType),
     description: null,
     distanceKm: servedDistanceKm(center, lat, lng),
     lat,
     lng,
-    tags: [row.primary_category].filter(Boolean) as string[],
+    tags: [canonicalDisplayType(row.primary_category, specificType)].filter(Boolean) as string[],
     address: (row.neighborhood ?? row.address ?? null) as string | null, neighborhood: (row.neighborhood ?? null) as string | null,
     website: null,
     phone: null,
@@ -180,6 +182,9 @@ export async function materialiseCandidates(
   const out: MaterialiseOutcome = { rows: new Map(), submitterById: new Map(), failedReads: [], refused: { blocked: 0, standing: 0, demo: 0, category: 0 } };
   const uuids = [...new Set(ids.filter((i) => i.startsWith("db/")).map((i) => i.slice(3)))].slice(0, IN_LIST_CAP);
   if (!sc || uuids.length === 0) return out;
+  const governed = await governDiscoveryPlaces(sc, uuids, id => id);
+  if (!governed.readable) { out.failedReads.push('places.governance'); return out; }
+  const allowed = new Set(governed.rows.map(id => id.toLowerCase()));
 
   let dp: any[] = [];
   try {
@@ -205,6 +210,7 @@ export async function materialiseCandidates(
   const found = new Set<string>();
   for (const row of dp) {
     found.add(String(row.id));
+    if (!allowed.has(String(row.id).toLowerCase())) continue;
     if (DEMO_SOURCES.has(row.source as string)) { out.refused.demo++; continue; }
     if (!submitterIsVisible(row.submitted_by, blocked)) { out.refused.blocked++; continue; }
     if (!submitterInGoodStanding(row.submitted_by, inactive)) { out.refused.standing++; continue; }
@@ -215,7 +221,7 @@ export async function materialiseCandidates(
   }
 
   await mergeRouteAggregates(sc, out);
-  const rest = uuids.filter((u) => !found.has(u));
+  const rest = uuids.filter((u) => !found.has(u) && allowed.has(u.toLowerCase()));
   if (rest.length === 0 || out.failedReads.includes("discovery_places")) return out;
   try {
     const { data, error } = await sc
@@ -227,8 +233,10 @@ export async function materialiseCandidates(
       .is("merged_into_place_id", null)
       .order("id", { ascending: true });
     if (error) { out.failedReads.push("places"); return out; }
-    for (const row of (Array.isArray(data) ? data : [])) {
-      const mapped = mapCanonicalPlacesRow(row, ctx.center ?? null);
+    const rows = Array.isArray(data) ? data : [];
+    const specificTypes = await readSpecificPlaceTypes(sc, rows);
+    for (const row of rows) {
+      const mapped = mapCanonicalPlacesRow(row, ctx.center ?? null, specificTypes.get(row.id));
       if (ctx.admitted && !ctx.admitted.has(mapped.category)) { out.refused.category++; continue; }
       out.rows.set(mapped.id, mapped);
     }

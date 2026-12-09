@@ -42,6 +42,10 @@ export interface ProfileResult<T> {
 }
 
 /* ---------- Own profile ---------- */
+// Share only requests that are currently in flight. The full token isolates
+// accounts/rotations; edits start a new generation. Completed data is not cached.
+const profileReads = new Map<string, Promise<ProfileResult<OwnProfile>>>();
+let profileReadGeneration = 0;
 
 export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
   if (!isSupabaseConfigured || !apiBase()) {
@@ -50,19 +54,27 @@ export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated', message: 'Please sign in' };
 
-  try {
-    const res = await fetch(`${apiBase()}/api/me/profile`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+  const key = `${apiBase()}:${token}:${profileReadGeneration}`;
+  const pending = profileReads.get(key);
+  if (pending) return pending;
+  const request = (async (): Promise<ProfileResult<OwnProfile>> => {
+    try {
+      const res = await fetch(`${apiBase()}/api/me/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message ?? `API ${res.status}` };
+      }
+      return { ok: true, data: await res.json() };
+    } catch (e) {
+      if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
+      return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
     }
-    return { ok: true, data: await res.json() };
-  } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Network unavailable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
-  }
+  })();
+  profileReads.set(key, request);
+  try { return await request; }
+  finally { if (profileReads.get(key) === request) profileReads.delete(key); }
 }
 
 export interface UpdateProfileInput {
@@ -114,6 +126,7 @@ export interface UpdateProfileInput {
 }
 
 export async function updateMyProfile(patch: UpdateProfileInput): Promise<ProfileResult<OwnProfile>> {
+  profileReadGeneration += 1;
   if (!_testAuthToken && (!isSupabaseConfigured || !apiBase())) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
@@ -147,6 +160,8 @@ export async function updateMyProfile(patch: UpdateProfileInput): Promise<Profil
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  } finally {
+    profileReadGeneration += 1;
   }
 }
 
@@ -374,6 +389,12 @@ function enrichPostcard(raw: Record<string, unknown>): PassportPostcard {
 
 export type PostcardsSentinel = 'private' | 'blocked' | 'unavailable';
 
+/**
+ * What a postcard wall shows instead of postcards: a server sentinel, or
+ * 'load_failed' when the read itself failed (never shown as "no postcards").
+ */
+export type PostcardsWallNotice = PostcardsSentinel | 'load_failed';
+
 export type PublicPostcardsResult =
   | { ok: true; data: PassportPostcard[]; sentinel?: undefined }
   | { ok: true; data: PassportPostcard[]; sentinel: PostcardsSentinel }
@@ -382,11 +403,21 @@ export type PublicPostcardsResult =
 export async function getPublicPostcards(username: string): Promise<PublicPostcardsResult> {
   if (!apiBase()) return { ok: true, data: [] };
 
+  // Auth is optional server-side, but WHEN a session exists it must be sent, as
+  // getPublicPassport does: the route decides follower access, blocks and
+  // "is this me" from the viewer. Sent without it, a follower of a
+  // followers-only passport was told the wall is private, and a viewer someone
+  // had blocked was not recognised as that viewer.
+  const token = await freshToken();
+
   try {
     const res = await fetch(
       `${apiBase()}/api/users/${encodeURIComponent(username)}/passport/postcards`,
+      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
     );
-    if (!res.ok) return { ok: true, data: [] };
+    // A failed read is not an empty wall: say so, so the screen can too.
+    if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
+    if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: `API ${res.status}` };
     const body = await res.json();
     // Detect sentinel shapes returned by the API.
     if (body.blocked === true)     return { ok: true, data: [], sentinel: 'blocked' };
@@ -394,8 +425,9 @@ export async function getPublicPostcards(username: string): Promise<PublicPostca
     if (body.private === true)     return { ok: true, data: [], sentinel: 'private' };
     const raw: Record<string, unknown>[] = body.postcards ?? [];
     return { ok: true, data: raw.map(enrichPostcard) };
-  } catch {
-    return { ok: true, data: [] };
+  } catch (e) {
+    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
@@ -417,12 +449,12 @@ export async function getMyPassportPostcards(): Promise<ProfileResult<PassportPo
     const res = await fetch(`${apiBase()}/api/me/passport/postcards`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return { ok: true, data: [] };
+    if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: `API ${res.status}` }; // not "no postcards": usePassport's snapshot guard (§28.11) reads ok
     const body = await res.json();
     const raw: Record<string, unknown>[] = body.postcards ?? [];
     return { ok: true, data: raw.map(enrichPostcard) };
-  } catch {
-    return { ok: true, data: [] };
+  } catch (e) {
+    return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
 }
 
@@ -692,7 +724,7 @@ export async function reactivateAccount(): Promise<ProfileResult<{ reactivated: 
   }
 }
 
-export async function requestAccountDeletion(): Promise<ProfileResult<{ requested: boolean }>> {
+export async function requestAccountDeletion(): Promise<ProfileResult<{ deletionScheduled: boolean; scheduledAt: string | null }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -700,6 +732,58 @@ export async function requestAccountDeletion(): Promise<ProfileResult<{ requeste
   try {
     const res = await fetch(`${apiBase()}/api/me/delete-request`, {
       method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
+    }
+    return { ok: true, data: await res.json() };
+  } catch (e) {
+    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  }
+}
+
+export interface DeletionRequestState {
+  pending: boolean;
+  scheduledAt: string | null;
+}
+
+/** Whether this account has a pending deletion request, and when it runs. */
+export async function getAccountDeletionRequest(): Promise<ProfileResult<DeletionRequestState>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
+  const token = await freshToken();
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+
+  try {
+    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
+    }
+    const body = (await res.json()) as any;
+    return {
+      ok: true,
+      data: { pending: body?.pending === true, scheduledAt: typeof body?.scheduledAt === 'string' ? body.scheduledAt : null },
+    };
+  } catch (e) {
+    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  }
+}
+
+/** Cancels a pending deletion request; the server makes the account active again. */
+export async function cancelAccountDeletion(): Promise<ProfileResult<{ cancelled: boolean }>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
+  const token = await freshToken();
+  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+
+  try {
+    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
+      method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {

@@ -1,16 +1,20 @@
+import { RecordingStampBadge } from '../../src/features/capture-stamps/RecordingStamp.tsx';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
-  View, Text, ScrollView, Pressable, Modal, Share, StyleSheet,
+  View, Text, ScrollView, Pressable, Modal, Platform, StyleSheet, Alert,
   ActivityIndicator, useWindowDimensions,
   Keyboard,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { PostEngagementBar } from '../../src/components/PostEngagementBar.tsx';
+import { SaveButton } from '../../src/components/SaveButton.tsx';
+import { PostSharePreview, postShareTarget } from '../../src/components/PostReferenceCard.tsx';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { navigateToProfile } from '../../src/lib/navigateToProfile.ts';
-import * as Linking from 'expo-linking';
+import { ShareSheet } from '../../src/components/ShareSheet.tsx';
 import {
   MoreVertical, Flag, Flag as FlagFill,
-  MapPin, MessageCircle, Pencil, BookmarkPlus,
+  MapPin, MessageCircle, Pencil, BookmarkPlus, Trash2,
 } from 'lucide-react-native';
 import { StampIcon } from '../../src/components/stamps/StampIcon';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
@@ -21,8 +25,9 @@ import { PostWrongPlaceSheet } from '../../src/components/PostWrongPlaceSheet';
 import { CommentsSection } from '../../src/components/CommentsSheet';
 import { TranslatedContent } from '../../src/components/TranslatedContent.tsx';
 import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
+import { FullscreenPhoto } from '../../src/components/ui/FullscreenPhoto.tsx';
 import { SharedVideoPlayer } from '../../src/components/ui/SharedVideoPlayer';
-import { getPostById, type PostRow } from '../../src/services/posts';
+import { getPostById, type PostRow } from '../../src/services/posts'; import { deletePost } from '../../src/services/postEngagement'; // the feed's own delete
 import { useSession } from '../../src/context/SessionContext';
 import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 import { DisplayMediaImage, AvatarImage } from '../../src/components/ui/DisplayMediaImage.tsx';
@@ -43,38 +48,44 @@ function PostOverflowSheet({
   onShare,
   onReport,
   onEdit,
-  onWrongPlace, onSaveToMemory,
+  onWrongPlace, onSaveToMemory, onDelete,
 }: {
   visible: boolean;
   onClose: () => void;
   onShare: () => void;
   onReport?: () => void;
   onEdit?: () => void;
-  onWrongPlace?: () => void; /** MD385: own post with media, flag on. */ onSaveToMemory?: () => void;
+  onWrongPlace?: () => void; /** MD385: own post with media, flag on. */ onSaveToMemory?: () => void; /** Own post only. */ onDelete?: () => void;
 }) {
+  const pending = useRef<(() => void) | null>(null);
+  const dismissWith = (action: () => void) => {
+    if (Platform.OS === 'ios') pending.current = action;
+    onClose();
+    if (Platform.OS !== 'ios') action();
+  };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { const action = pending.current; pending.current = null; action?.(); }}>
       <View style={ov.overlay}>
         <Pressable style={{ flex: 1 }} onPress={onClose} />
         <View style={ov.sheet}>
           <View style={ov.handle} />
           {onEdit && (
             <>
-              <Pressable style={ov.row} onPress={() => { onClose(); onEdit(); }}>
+              <Pressable style={ov.row} onPress={() => dismissWith(onEdit)}>
                 <Pencil size={20} color={color.ink} />
                 <Text style={ov.rowLabel}>Edit post</Text>
               </Pressable>
               <View style={ov.divider} />
             </>
           )}
-          <Pressable style={ov.row} onPress={() => { onClose(); onShare(); }}>
+          <Pressable style={ov.row} onPress={() => dismissWith(onShare)}>
             <PortavaShareIcon size={20} color={color.ink} />
             <Text style={ov.rowLabel}>Share post</Text>
-          </Pressable>{onSaveToMemory && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => { onClose(); onSaveToMemory(); }} testID="overflow-save-to-memory" accessibilityRole="button"><BookmarkPlus size={20} color={color.ink} /><Text style={ov.rowLabel}>Save to a Memory</Text></Pressable></>)}
+          </Pressable>{onSaveToMemory && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onSaveToMemory)} testID="overflow-save-to-memory" accessibilityRole="button"><BookmarkPlus size={20} color={color.ink} /><Text style={ov.rowLabel}>Save to a Memory</Text></Pressable></>)}
           {onWrongPlace && (
             <>
               <View style={ov.divider} />
-              <Pressable style={ov.row} onPress={() => { onClose(); onWrongPlace(); }} testID="overflow-wrong-place">
+              <Pressable style={ov.row} onPress={() => dismissWith(onWrongPlace)} testID="overflow-wrong-place">
                 <MapPin size={20} color={color.mute} />
                 <Text style={ov.rowLabel}>Wrong place?</Text>
               </Pressable>
@@ -83,12 +94,12 @@ function PostOverflowSheet({
           {onReport && (
             <>
               <View style={ov.divider} />
-              <Pressable style={ov.row} onPress={() => { onClose(); onReport(); }}>
+              <Pressable style={ov.row} onPress={() => dismissWith(onReport)}>
                 <Flag size={20} color={color.signal} />
                 <Text style={[ov.rowLabel, { color: color.signal }]}>Report post</Text>
               </Pressable>
             </>
-          )}
+          )}{onDelete && (<><View style={ov.divider} /><Pressable style={ov.row} onPress={() => dismissWith(onDelete)} testID="overflow-delete-post" accessibilityRole="button"><Trash2 size={20} color={color.signal} /><Text style={[ov.rowLabel, { color: color.signal }]}>Delete post</Text></Pressable></>)}
         </View>
       </View>
     </Modal>
@@ -110,10 +121,10 @@ function ReportedBanner({
         <FlagFill size={28} color={color.signal} />
       </View>
       <Text style={rb.title}>You reported this post</Text>
-      <Text style={rb.sub}>Thank you — our team will review it shortly.</Text>
+      <Text style={rb.sub}>Thank you. A reviewer will look at it. Showing the post again does not withdraw your report.</Text>
       {undoAvailable && (
-        <Pressable style={rb.undoBtn} onPress={onUndo} hitSlop={8}>
-          <Text style={rb.undoLabel}>Undo</Text>
+        <Pressable style={rb.undoBtn} onPress={onUndo} hitSlop={8} accessibilityRole="button" accessibilityLabel="Show the post. Your report stays sent.">
+          <Text style={rb.undoLabel}>Show post</Text>{/* was "Undo": no route withdraws a report, so this only shows the post again */}
         </Pressable>
       )}
     </View>
@@ -132,15 +143,19 @@ function withRelayWidth(url: string | null, targetWidth: number): string | null 
   return url.includes('?') ? `${url}&width=${targetWidth}` : `${url}?width=${targetWidth}`;
 }
 
-function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: number }) {
-  const { width } = useWindowDimensions();
+type PlaybackOptions = Pick<import('../../src/components/PostTakeover.tsx').PostTakeoverProps, 'initialPositionMillis' | 'onPositionChange' | 'initialMediaUri' | 'authorizedMedia'>;
+function PostDetailCard({ post, commentCount, takeover, onCommentCountChange, initialMediaUri, authorizedMedia, initialPositionMillis, onPositionChange }: { post: PostRow; commentCount: number; takeover: boolean; onCommentCountChange: (n: number) => void } & PlaybackOptions) {
+  const { width } = useWindowDimensions(); const screenFocused = useScreenFocused(); // the video plays only while this screen is in front: a sound-on video kept talking under a profile opened from it
   const { userId: currentUserId } = useSession();
   const mediaHeight = Math.min(Math.round(width * (5 / 4)), 560);
-  const firstMediaItem = post.media?.[0] ?? null;
+  const share = postShareTarget(post.postReferenceId, post.content);
+  const firstMediaItem = post.media?.find(item => item.url === initialMediaUri) ?? post.media?.[0] ?? null;
   // Raw relay URL — used as-is for video so the relay issues a plain signed
   // URL rather than redirecting through Supabase's image transform endpoint
   // (which would break video playback).
-  const firstMedia = firstMediaItem?.url ?? post.mediaUrls[0] ?? null; const showsVideo = firstMediaItem ? firstMediaItem.media_type === 'video' : refPlaysAsVideo(firstMedia, post); // 2026-10-24: a post with no media item still plays its video file (PulseFeedCard's #776 rule, plus the post's own declared type)
+  const checkedMedia = authorizedMedia?.find(item => item.uri === initialMediaUri) ?? authorizedMedia?.[0];
+  const firstMedia = authorizedMedia ? checkedMedia?.uri ?? null : firstMediaItem?.url ?? post.mediaUrls.find(uri => uri === initialMediaUri) ?? post.mediaUrls[0] ?? null;
+  const showsVideo = authorizedMedia ? checkedMedia?.type === 'video' : firstMediaItem ? firstMediaItem.media_type === 'video' : refPlaysAsVideo(firstMedia, post); // 2026-10-24: a post with no media item still plays its video file (PulseFeedCard's #776 rule, plus the post's own declared type)
   const loc = post.locationName ?? post.locationCity ?? null;
   const authorName = primaryIdentityText(post.author ?? undefined);
   const authorAvatar = post.author?.avatarUrl ?? null;
@@ -181,13 +196,14 @@ function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: n
           {showsVideo ? (
             <SharedVideoPlayer
               uri={firstMedia}
-              poster={withRelayWidth(firstMediaItem ? (firstMediaItem.thumbnail_url ?? null) : (post.mediaThumbnailUrl ?? derivedVideoPosterRef(firstMedia)), 1200) ?? undefined}
-              autoplay={false}
-              muted
+              poster={withRelayWidth(authorizedMedia ? checkedMedia?.thumbnailUri ?? null : firstMediaItem ? (firstMediaItem.thumbnail_url ?? null) : (post.mediaThumbnailUrl ?? derivedVideoPosterRef(firstMedia)), 1200) ?? undefined}
+              autoplay={screenFocused} /* opening the post plays it (2026-11-04), with sound: SharedVideoPlayer starts it muted only on web, where browsers demand it; it pauses while another screen is on top and resumes on return */
+              muted={false}
+              initialPositionMillis={initialPositionMillis} onPositionChange={onPositionChange}
               style={StyleSheet.absoluteFill}
             />
           ) : (
-            <>
+            <FullscreenPhoto uri={firstMedia} photos={authorizedMedia ? authorizedMedia.filter(item => item.type === 'image').map(item => item.uri) : post.media?.filter(item => item.media_type !== 'video').map(item => item.url)} style={StyleSheet.absoluteFill}>
               <DisplayMediaImage
                 uri={withRelayWidth(firstMedia, 1200)}
                 width={width}
@@ -195,11 +211,11 @@ function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: n
                 resizeMode="cover"
                 style={StyleSheet.absoluteFill}
               />
-              <MediaStampOverlay raw={firstMediaItem?.stamp_overlay} />
-            </>
+              <MediaStampOverlay raw={authorizedMedia ? undefined : firstMediaItem?.stamp_overlay} />
+            </FullscreenPhoto>
           )}
         </View>
-      ) : (
+      ) : share ? null : (
         <View style={[card.media, { height: mediaHeight }, card.mediaPlaceholder]}>
           <MapPin size={28} color={color.onInk} />
           <Text style={card.mediaPlaceholderText} numberOfLines={1}>
@@ -208,7 +224,9 @@ function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: n
         </View>
       )}
 
-      {post.content ? (
+      {showsVideo && <RecordingStampBadge targetType="post" targetId={post.id} />}
+      {share && <PostSharePreview target={share} />}
+      {post.content && !share?.legacyPostId ? (
         <TranslatedContent entityType="post" entityId={post.id} field="content" original={post.content} style={card.content}>
           <Text style={card.content}>{post.content}</Text>
         </TranslatedContent>
@@ -221,7 +239,12 @@ function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: n
         </View>
       ) : null}
 
-      <View style={card.engRow}>
+      {takeover ? <PostEngagementBar postId={post.id} stampCount={post.stampCount ?? post.likeCount}
+        commentCount={commentCount} onCommentCountChange={onCommentCountChange}
+        isStampedByViewer={post.likedByMe} isOwner={currentUserId === post.authorId} saveCount={post.saveCount}
+        canStamp={post.canLike} canComment={post.canComment} canShare={post.canShare}
+        right={[{ key: 'save', node: <SaveButton entityType="post" entityId={post.id} initialSaved={post.savedByMe} /> }]} />
+        : <View style={card.engRow}>
         <View style={card.engItem}>
           <StampIcon size={14} active={false} />
            <Text style={card.engText}>{post.stampCount ?? post.likeCount}</Text>
@@ -230,7 +253,7 @@ function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: n
           <MessageCircle size={14} color={color.mute} />
           <Text style={card.engText}>{commentCount}</Text>
         </View>
-      </View>
+      </View>}
     </View>
   );
 }
@@ -240,6 +263,11 @@ function PostDetailCard({ post, commentCount }: { post: PostRow; commentCount: n
 export default function PostDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { userId } = useSession();
+  return <PostDetailContent key={JSON.stringify([id, userId])} id={id} />;
+}
+
+export function PostDetailContent({ id, onClose, ...playback }: { id: string; onClose?: () => void } & PlaybackOptions) {
+  const { userId } = useSession();
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const [post, setPost]             = useState<PostRow | null>(null);
@@ -247,6 +275,8 @@ export default function PostDetail() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [commentCount, setCommentCount] = useState(0);
 
+  const [shareMounted, setShareMounted] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [overflowOpen, setOverflowOpen]   = useState(false);
   const [reportOpen, setReportOpen]       = useState(false);
   const [wrongPlaceOpen, setWrongPlaceOpen] = useState(false);
@@ -264,10 +294,13 @@ export default function PostDetail() {
   useFocusEffect(
     useCallback(() => {
       if (!id) { setLoading(false); return; }
+      let current = true;
       setLoading(true);
+      setPost(null);
       setFetchError(null);
       getPostById(id)
         .then((result) => {
+          if (!current) return;
           if (result.ok && result.data) {
             setPost(result.data);
             setCommentCount(result.data.commentCount);
@@ -279,9 +312,10 @@ export default function PostDetail() {
             );
           }
         })
-        .catch(() => setFetchError('Could not load this post.'))
-        .finally(() => setLoading(false));
-    }, [id]),
+        .catch(() => { if (current) setFetchError('Could not load this post.'); })
+        .finally(() => { if (current) setLoading(false); });
+      return () => { current = false; };
+    }, [id, userId]),
   );
 
   useEffect(() => () => {
@@ -312,29 +346,39 @@ export default function PostDetail() {
     setUndoAvailable(false);
   }, []);
 
-  async function handleShare() {
+  // The owner had Edit here but no Delete, while the edit screen tells them to
+  // "delete this post and create a new one" to change its media. Called as the
+  // overflow sheet closes; the confirm waits out the dismissal, because an
+  // alert raised mid-dismissal can be lost on iOS (as in SafeReturnSetupSheet).
+  function confirmDelete() {
     if (!post) return;
-    const deepLink = Linking.createURL(`post/${post.id}`);
-    const preview = post.content ? `${post.content.slice(0, 120)}…\n\n` : '';
-    await Share.share({ message: `${preview}${deepLink}`, url: deepLink });
+    const postId = post.id;
+    const ask = () => Alert.alert('Delete post?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          const ok = await deletePost(postId);
+          if (!ok) {
+            Alert.alert('Error', 'Could not delete post. Please try again.');
+            return;
+          }
+          if (onClose) onClose();
+          else if (router.canGoBack()) router.back();
+          else router.replace('/(tabs)' as any);
+        },
+      },
+    ]);
+    setTimeout(ask, 400);
   }
-
-  const headerRight = post ? (
-    <Pressable
-      onPress={() => setOverflowOpen(true)}
-      hitSlop={8}
-      accessibilityLabel="More options"
-    >
-      <MoreVertical size={22} color={color.ink} />
-    </Pressable>
-  ) : undefined;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <AppHeader
-        variant="detail"
+        variant={onClose ? "modal" : "detail"}
         title="Post"
-        onBack={router.back}
+        onBack={onClose ?? router.back}
         rightActions={post ? [
           { icon: <MoreVertical size={22} color={color.ink} />, onPress: () => setOverflowOpen(true), accessibilityLabel: 'More options' },
         ] : []}
@@ -359,7 +403,7 @@ export default function PostDetail() {
               ? <ReportedBanner undoAvailable={undoAvailable} onUndo={handleUndo} />
               : (
                 <Pressable onPress={Keyboard.dismiss}>
-                  <PostDetailCard post={post} commentCount={commentCount} />
+                  <PostDetailCard post={post} commentCount={commentCount} takeover={!!onClose} onCommentCountChange={setCommentCount} {...playback} />
                 </Pressable>
               )
           ) : null}
@@ -378,7 +422,7 @@ export default function PostDetail() {
               />
             </View>
           )}
-          <NavBarFiller />
+          {!onClose && <NavBarFiller />}
         </ScrollView>
       </KeyboardSafeScrollView>
 
@@ -387,11 +431,13 @@ export default function PostDetail() {
           <PostOverflowSheet
             visible={overflowOpen}
             onClose={() => setOverflowOpen(false)}
-            onShare={handleShare}
+            onShare={() => { if (post.canShare) { setShareMounted(true); setShareOpen(true); } else Alert.alert('Sharing unavailable', 'The author has restricted sharing.'); }}
             onEdit={isOwnPost ? () => router.push(`/post/edit/${post.id}` as any) : undefined}
+            onDelete={isOwnPost ? confirmDelete : undefined}
             onReport={!isOwnPost ? () => setReportOpen(true) : undefined}
             onWrongPlace={!isOwnPost && !!post.locationName ? () => setWrongPlaceOpen(true) : undefined} onSaveToMemory={canSaveToMemory ? () => setSaveToMemoryOpen(true) : undefined}
           />{canSaveToMemory && userId ? <SaveOwnPostToMemorySheet visible={saveToMemoryOpen} post={post} viewerId={userId} onClose={() => setSaveToMemoryOpen(false)} /> : null}
+          {shareMounted && <ShareSheet visible={shareOpen} postId={post.id} onClose={() => setShareOpen(false)} />}
           {!isOwnPost && (
             <ReportSheet
               visible={reportOpen}
@@ -528,3 +574,4 @@ const ov = StyleSheet.create({
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze },
 });
 import { refPlaysAsVideo, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; // 2026-10-24 video playback: the one ref rule
+import { useScreenFocused } from '../../src/hooks/useScreenFocused.ts'; // 2026-11-04: autoplay stops while the post is covered

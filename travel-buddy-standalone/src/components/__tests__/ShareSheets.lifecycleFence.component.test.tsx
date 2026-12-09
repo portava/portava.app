@@ -17,6 +17,8 @@ const mockShareObject = jest.fn();
 const mockPressable = jest.fn();
 const mockTextInput = jest.fn();
 
+// NOTE: The capability endpoint owns room encryption state; these tests exercise the send decision after that read.
+jest.mock('../../features/telegraph/conversation/conversationProjection.ts', () => ({ fetchConversationProjection: jest.fn(async () => ({conversation: {isE2ee: false}})) }));
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
   const CapturedPressable = (props: any) => {
@@ -145,6 +147,16 @@ afterEach(async () => {
 });
 
 describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle fences', kind => {
+  it('searches the people service for a two-character recipient without creating or sending a chat', async () => {
+    await open(kind); await search('ru');
+    expect(searches).toHaveLength(1);
+    expect(searches[0].query).toBe('ru');
+    await act(async () => { searches[0].resolve(response([user('Ruby')])); });
+    expect(ui.getByText('Ruby')).toBeTruthy();
+    expect(mockOpenThread).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
   it('keeps the latest valid query when two edits arrive before a render commits', async () => {
     await open(kind);
     const change = [...mockTextInput.mock.calls].reverse().find(([props]) => props.placeholder === placeholder)?.[0].onChangeText;
@@ -370,5 +382,6 @@ it('ShareSheet does not use an old post preview after the source changes', async
   await fireEvent.press(ui.getByText('Send in a chat'));
   await act(async () => { pending.resolve({ ok: true, data: { content: 'Old preview' } }); });
   await fireEvent.press(ui.getByText('Current thread')); await fireEvent.press(ui.getByText('Send'));
-  expect(JSON.parse(mockSend.mock.calls[0][1])).toMatchObject({ postId: 'new-source', snippet: 'Current preview' });
+  expect(JSON.parse(mockSend.mock.calls[0][1])).toEqual({ postId: 'new-source' });
+  expect(mockPost).not.toHaveBeenCalled();
 });

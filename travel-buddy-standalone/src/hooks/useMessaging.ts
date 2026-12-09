@@ -1,3 +1,4 @@
+import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * Messaging hooks — same {data, loading, error, reload} shape as other hooks.
  * All reads/writes go through src/services/messaging.ts → API server.
@@ -8,6 +9,8 @@
  *   Both hooks pause polling when AppState leaves 'active' and resume on return.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
+import { mergePendingMessages } from '../features/telegraph/outbox/pendingMessages.ts';
 import { cursorOf, mergeResumed, resumeFromCursor } from '../features/telegraph/connection/sequenceResume.ts'; import { useCompactPlaybackSource, isAccessLoss } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62 — on this line so no cited line moves
 import { noteThreadCursor } from '../features/telegraph/connection/sequenceCursorStore.ts';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -23,11 +26,12 @@ import {
   markThreadRead,
   markHighlightsViewed,
   getThreadMessages, resumeThreadMessages,
-  sendMessage,
-  sendTyping,
+  sendMessage, cancelPendingMessage,
+
   retryTranslation,
   getMyLanguageSettings,
   updateMyLanguageSettings,
+  type MsgResult,
   type MessageVerdict,
   type MessagePermissionResult,
   type MessageRequest,
@@ -50,7 +54,7 @@ const INBOX_POLL_MS = 7_000;
 const UNREAD_POLL_MS = 15_000;
 
 /** How long a peer is shown as "typing" before we auto-clear it. */
-const TYPING_TTL_MS = 6_000;
+
 
 function makeClientId(): string {
   return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -271,14 +275,10 @@ export function useThreadMessages(threadId: string | null) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [typingUserIds, setTypingUserIds] = useState<string[]>([]); const [accessLost, setAccessLost] = useState(false); // §6.3 T62: the server refused this thread to the viewer (no longer a member)
+  const [accessLost, setAccessLost] = useState(false); // §6.3 T62: the server refused this thread to the viewer (no longer a member)
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const sendingRef = useRef(false);
-  const typingTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const lastTypingSentRef = useRef(0);
-  // What this device last TOLD the thread: a "stopped" is only worth a request
-  // when "typing" was said (re-verification R3).
-  const typingToldRef = useRef(false);
+  const { typingUserIds, notifyTyping } = useConversationTyping(accessLost ? null : threadId, userId);
   // True once the first network response has been applied for the current thread;
   // prevents the snapshot from overwriting fresher network data if AsyncStorage is slow.
   const networkFetchedRef = useRef(false);
@@ -287,6 +287,12 @@ export function useThreadMessages(threadId: string | null) {
   // thread can discard their results instead of interleaving two conversations.
   const activeThreadIdRef = useRef(threadId);
   activeThreadIdRef.current = threadId;
+  const activeOwnerIdRef = useRef(userId);
+  activeOwnerIdRef.current = userId;
+
+  const readScope = useRef({ key: `${userId}:${threadId}`, epoch: 0, issued: 0, applied: 0 });
+  if (readScope.current.key !== `${userId}:${threadId}`) readScope.current = { key: `${userId}:${threadId}`, epoch: readScope.current.epoch + 1, issued: 0, applied: 0 };
+  useEffect(() => () => { readScope.current.epoch += 1; }, []);
 
   // Reset per-thread tracking whenever the thread changes.
   useEffect(() => {
@@ -297,7 +303,8 @@ export function useThreadMessages(threadId: string | null) {
     setMessages([]);
     setLoading(true);
     setError(null); setAccessLost(false);
-  }, [threadId]);
+    sendingRef.current = false; setSending(false);
+  }, [threadId, userId]);
 
   // Paint snapshot immediately when AsyncStorage read completes (second open).
   useEffect(() => {
@@ -316,13 +323,16 @@ export function useThreadMessages(threadId: string | null) {
     if (!threadId) return;
     setLoading(true);
     setError(null);
+    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
     const res = await getThreadMessages(threadId);
+    if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
+    scope.applied = request;
     // Fence: the user switched threads while this fetch was in flight — the
     // result belongs to the old thread, so drop it.
-    if (activeThreadIdRef.current !== threadId) return;
+    if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
     if (res.ok && res.data) {
       const msgs = [...(res.data.messages ?? [])].reverse();
-      setMessages(msgs); setAccessLost(false);
+      setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
       // Only cache confirmed server messages — exclude optimistic entries.
       const toCache = msgs.filter(
         (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
@@ -333,14 +343,17 @@ export function useThreadMessages(threadId: string | null) {
     }
     networkFetchedRef.current = true;
     setLoading(false);
-  }, [threadId, saveSnapshot]);
+  }, [threadId, userId, saveSnapshot]);
 
   const silentPoll = useCallback(async () => {
     if (!threadId || appStateRef.current !== 'active' || sendingRef.current) return;
+    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
     const res = await getThreadMessages(threadId);
+    if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     // Fence: discard results that arrive after the user switched threads.
-    if (activeThreadIdRef.current !== threadId) return;
+    if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
     if (!res.ok || !res.data) { if (isAccessLoss(res)) setAccessLost(true); return; } // §6.3 T62: a refused poll is an access loss, not silence
+    scope.applied = request; networkFetchedRef.current = true; setLoading(false);
     const incoming = [...(res.data.messages ?? [])].reverse();
     if (incoming.length === 0) return;
     setMessages((prev) => {
@@ -352,7 +365,8 @@ export function useThreadMessages(threadId: string | null) {
       // since the last render (pending → translated/failed/skipped).
       // Only replace the entry when status actually changes to avoid flicker.
       let hasTranslationUpdate = false;
-      const updated = prev.map((m) => {
+      const confirmedClients = new Set(incoming.map((message) => message.clientId).filter(Boolean));
+      const updated = prev.filter((message) => !(message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed') || !confirmedClients.has(message.clientId)).map((m) => {
         const edited = incomingById.get(m.id); if (edited && (edited.editedAt !== m.editedAt || edited.deleted !== m.deleted)) { hasTranslationUpdate = true; return edited; } // WP-08 TEL-F07: an edit or delete replaces the stale copy
         if (m.translationStatus === 'pending') { const refreshed = incomingById.get(m.id);
           if (refreshed && refreshed.translationStatus !== 'pending') {
@@ -367,7 +381,9 @@ export function useThreadMessages(threadId: string | null) {
       if (fresh.length === 0) return updated;
       return [...updated, ...fresh];
     });
-  }, [threadId]);
+  }, [threadId, userId]);
+
+  useThreadOutbox(threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError);
 
   // T233 (§17.2): catch up from the last acknowledged sequence before the ordinary poll, so a gap longer
   // than one page is closed instead of skipped. No cursor (server capability OFF) ⇒ no request at all.
@@ -375,15 +391,17 @@ export function useThreadMessages(threadId: string | null) {
   useEffect(() => { noteThreadCursor(threadId, cursorOf(messages)); }, [threadId, messages]); // §71: the stream's reconnect replays from here
   const resumeThenPoll = useCallback(async () => {
     if (!threadId || appStateRef.current !== 'active' || sendingRef.current) return;
+    const scope = readScope.current; const epoch = scope.epoch;
     const outcome = await resumeFromCursor(cursorOf(messagesRef.current), async (after) => {
       const r = await resumeThreadMessages(threadId, after);
       return { ok: r.ok, status: r.errorKind === 'rate_limited' ? 429 : undefined, retryAfterSeconds: r.retryAfterSeconds ?? null, messages: r.data?.messages, resume: r.data?.resume ?? null };
     });
-    if (activeThreadIdRef.current !== threadId) return;
+    if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
+    if (readScope.current !== scope || scope.epoch !== epoch) return;
     if (outcome.messages.length > 0) setMessages((prev) => mergeResumed(prev, outcome.messages));
     if (outcome.kind === 'fallback' && outcome.reason === 'backpressure') return; // the server is shedding: the interval poll comes back
     void silentPoll();
-  }, [threadId, silentPoll]);
+  }, [threadId, userId, silentPoll]);
 
   useEffect(() => {
     reload();
@@ -403,14 +421,8 @@ export function useThreadMessages(threadId: string | null) {
   // Realtime: react to events scoped to this thread.
   useEffect(() => {
     if (!threadId) return;
-    const clearTyping = (uid: string) => {
-      const t = typingTimers.current.get(uid);
-      if (t) { clearTimeout(t); typingTimers.current.delete(uid); }
-      setTypingUserIds((prev) => prev.filter((id) => id !== uid));
-    };
-
     const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
-      if (evt.threadId && evt.threadId !== threadId) return;
+      if (evt.type !== 'stream.resumed' && evt.threadId !== threadId) return;
 
       switch (evt.type) {
         case 'message.created':
@@ -422,39 +434,19 @@ export function useThreadMessages(threadId: string | null) {
         case 'stream.resumed': // T233: every (re)connection — catch up from the sequence cursor
           void resumeThenPoll();
           break;
-        case 'typing.started': {
-          const uid = (evt.payload?.userId as string) ?? '';
-          if (!uid) break;
-          const existing = typingTimers.current.get(uid);
-          if (existing) clearTimeout(existing);
-          typingTimers.current.set(uid, setTimeout(() => clearTyping(uid), TYPING_TTL_MS));
-          setTypingUserIds((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
-          break;
-        }
-        case 'typing.stopped': {
-          const uid = (evt.payload?.userId as string) ?? '';
-          if (uid) clearTyping(uid);
-          break;
-        }
         default:
           break;
       }
     });
 
-    const timers = typingTimers.current;
-    return () => {
-      unsub();
-      timers.forEach((t) => clearTimeout(t));
-      timers.clear();
-      setTypingUserIds([]);
-    };
+    return unsub;
   }, [threadId, silentPoll, resumeThenPoll]);
 
   /** Optimistically append a message, then reconcile with the server response. */
   const send = useCallback(
-    async (body: string, opts?: { msgType?: string; subtype?: string; replyToId?: string; replyToBody?: string | null; replyToSenderName?: string | null }) => {
+    async (body: string, opts?: { msgType?: string; subtype?: string; replyToId?: string; replyToBody?: string | null; replyToSenderName?: string | null; isE2ee?: boolean }) => {
       const trimmed = body.trim();
-      if (!threadId || !trimmed) return;
+      if (!threadId || !trimmed || sendingRef.current) return;
       const clientId = makeClientId();
       const optimistic: Message = {
         id: clientId,
@@ -481,13 +473,17 @@ export function useThreadMessages(threadId: string | null) {
         replyToBody: opts?.replyToBody ?? null,
         replyToSenderName: opts?.replyToSenderName ?? null,
         deliveryStatus: 'sending',
+        pendingIsE2ee: opts?.isE2ee === true,
       };
 
       sendingRef.current = true;
       setSending(true);
       setMessages((prev) => [...prev, optimistic]);
 
-      const res = await sendMessage(threadId, trimmed, { ...opts, clientId });
+      let res: MsgResult<Message>;
+      try { res = await sendMessage(threadId, trimmed, { ...opts, clientId }); }
+      catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
+      if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
       if (res.ok && res.data) {
         const server = res.data as Message;
         setMessages((prev) => {
@@ -514,21 +510,30 @@ export function useThreadMessages(threadId: string | null) {
   );
 
   /** Resend a previously-failed optimistic message (matched by its clientId). */
+  const cancelSend = useCallback(async (clientId: string) => {
+    await cancelPendingMessage(clientId);
+    if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
+    setMessages((previous) => previous.filter((message) => message.clientId !== clientId || message.deliveryStatus === 'sent'));
+  }, [threadId, userId]);
+
   const retrySend = useCallback(
     async (clientId: string) => {
-      if (!threadId) return;
+      if (!threadId || sendingRef.current) return;
       const failed = messages.find((m) => m.clientId === clientId);
-      if (!failed || !failed.body) return;
+      if (!failed || !failed.body || failed.deliveryStatus !== 'failed') return;
+      sendingRef.current = true; setSending(true);
       setMessages((prev) =>
         prev.map((m) =>
           m.clientId === clientId ? { ...m, deliveryStatus: 'sending' as const, sendFailure: null } : m,
         ),
       );
-      const res = await sendMessage(threadId, failed.body, {
-        msgType: failed.msgType,
-        subtype: failed.subtype ?? undefined,
-        clientId,
-      });
+      let res: MsgResult<Message>;
+      try { res = await sendMessage(threadId, failed.body, {
+        msgType: failed.msgType, subtype: failed.subtype ?? undefined,
+        clientId, replyToId: failed.replyToId ?? undefined, isE2ee: failed.pendingIsE2ee === true,
+      }); } catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
+      if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
+      sendingRef.current = false; setSending(false);
       if (res.ok && res.data) {
         const server = res.data as Message;
         setMessages((prev) => {
@@ -545,34 +550,7 @@ export function useThreadMessages(threadId: string | null) {
       }
       return res;
     },
-    [threadId, messages],
-  );
-
-  /**
-   * Relay a typing indicator: "typing" at most once per 2 s, "stopped" only as
-   * a TRANSITION — when "typing" was the last thing said. A constrained
-   * connection makes the screen call this with `false` on every keystroke
-   * (typing notifications follow the data-saver ladder), and each of those used
-   * to be a POST saying what the last one said. Since a "stopped" can only
-   * follow a sent "typing", and "typing" is throttled — the throttle is NOT
-   * reset by a stop — neither edge exceeds one request per 2 s window.
-   */
-  const notifyTyping = useCallback(
-    (isTyping: boolean) => {
-      if (!threadId) return;
-      if (!isTyping) {
-        if (!typingToldRef.current) return;
-        typingToldRef.current = false;
-        void sendTyping(threadId, false);
-        return;
-      }
-      const now = Date.now();
-      if (now - lastTypingSentRef.current < 2_000) return;
-      lastTypingSentRef.current = now;
-      typingToldRef.current = true;
-      void sendTyping(threadId, true);
-    },
-    [threadId],
+    [threadId, messages, userId],
   );
 
   const retry = useCallback(
@@ -602,12 +580,15 @@ export function useThreadMessages(threadId: string | null) {
     networkFetchedRef.current = false;
     setLoading(true);
     setError(null);
+    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
     const res = await getThreadMessages(threadId);
+    if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
+    scope.applied = request;
     // Fence: discard results that arrive after the user switched threads.
-    if (activeThreadIdRef.current !== threadId) return;
+    if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
     if (res.ok && res.data) {
       const msgs = [...(res.data.messages ?? [])].reverse();
-      setMessages(msgs); setAccessLost(false);
+      setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
       const toCache = msgs.filter(
         (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
       );
@@ -617,7 +598,7 @@ export function useThreadMessages(threadId: string | null) {
     }
     networkFetchedRef.current = true;
     setLoading(false);
-  }, [threadId, clearSnapshot, saveSnapshot]);
+  }, [threadId, userId, clearSnapshot, saveSnapshot]);
 
   return {
     messages,
@@ -628,7 +609,7 @@ export function useThreadMessages(threadId: string | null) {
     reload,
     refresh,
     send,
-    retrySend,
+    retrySend, cancelSend,
     notifyTyping,
     retry,
   };
