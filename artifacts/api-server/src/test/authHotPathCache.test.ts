@@ -531,7 +531,9 @@ describe("invalidation on this instance — the next request is answered fresh",
     const secondInvalidate = src.indexOf("invalidateUserAuthCache(userId)", authDelete);
     assert.ok(anonymise > 0 && authDelete > anonymise, "the two steps are where this pin expects them");
     assert.ok(firstInvalidate > anonymise && firstInvalidate < authDelete, "invalidated after the tombstone, before the auth step");
-    assert.ok(secondInvalidate > authDelete && secondInvalidate < src.indexOf('"mark_account_state"'), "invalidated again after the auth user is deleted");
+    // #826 writes account state BEFORE the fenced auth dispatch, so the step that follows the
+    // auth deletion is the request's completion, not mark_account_state.
+    assert.ok(secondInvalidate > authDelete && secondInvalidate < src.indexOf('"mark_request_completed"'), "invalidated again after the auth user is deleted");
   });
 
   it("bounded: past MAX_VERIFIED_TOKENS the OLDEST verification is evicted first", () => {

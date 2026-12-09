@@ -164,6 +164,9 @@ function rootIdent(e: ts.Expression): string | null {
 function compliant(e0: ts.Expression, consts: Map<string, ts.Expression[]>, seen = new Set<string>()): boolean {
   const e = strip(e0);
   if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && DOORS.has(e.expression.text)) return true;
+  // hydratedMediaSource(uri, sources) returns a source whose uri IS its first argument, or null
+  // (src/services/mediaRequestSource.ts): it carries the reference, never substitutes one.
+  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'hydratedMediaSource' && e.arguments.length >= 1) return compliant(e.arguments[0]!, consts, seen);
   if (e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === 'undefined')) return true;
   if (ts.isStringLiteral(e) && e.text === '') return true;
   if (ts.isBinaryExpression(e) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(e.operatorToken.kind)) {
@@ -257,11 +260,13 @@ test('SELF-TEST: raw avatar bindings are findings; the doors and a const from a 
   assert.equal(analyze('src/x.tsx', `${head}export const X = ({ rawAvatar }: any) => <Image source={{ uri: rawAvatar ?? avatarImageUri(u) }} />;\n`).findings.length, 1);
   // a let, or a parameter, named like an avatar is not a door
   assert.equal(analyze('src/x.tsx', `${head}let a = avatarImageUri(u); a = u; export const X = () => <Image source={{ uri: a.avatar }} />;\n`).findings.length, 1);
+  assert.equal(analyze('src/x.tsx', `${head}export const X = ({ rawAvatarUrl, sources }: any) => <Image source={hydratedMediaSource(rawAvatarUrl, sources) ?? undefined} />;\n`).findings.length, 1);
   assert.equal(analyze('src/x.tsx', `${head}export const X = ({ avatar }: any) => <Image source={{ uri: avatar }} />;\n`).findings.length, 1);
   const green = [
     'const X = () => <Image source={{ uri: avatarImageUri(user.avatarUrl) ?? undefined }} />;',
     'const X = () => <CachedImage source={{ uri: resolveAvatarUrl(p.avatarUrl) ?? undefined }} />;',
     'const X = (p: any) => { const avatarSrc = avatarImageUri(p.avatarUrl); return <CachedImage source={{ uri: avatarSrc ?? undefined }} />; };',
+    'const X = (p: any) => { const safeAvatarUrl = avatarImageUri(p.a); const { resolved, sources } = p; const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl; return <Image source={hydratedMediaSource(hydratedAvatarUrl, sources) ?? undefined} />; };',
     'const X = (p: any) => { const safe = avatarImageUri(p.avatarUrl); const hydratedAvatar = safe ?? null; return <Image source={{ uri: hydratedAvatar as string }} />; };',
     'const X = (p: any) => { const safeAvatarUrl = avatarImageUri(p.a); const { resolved } = p; const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl; return <Image source={{ uri: hydratedAvatarUrl as string }} />; };',
     'const X = () => <Image source={{ uri: photoUrl }} />;',

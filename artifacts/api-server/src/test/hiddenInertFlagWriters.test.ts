@@ -115,11 +115,11 @@ async function call(method: string, path: string, body?: unknown): Promise<{ sta
 
 describe("F9 — the one list", () => {
   it("names the retired KYC override with every flag retired before it", () => {
-    for (const f of [RETIRED, "freeze_city", "freeze_booking", "intel_sensing_credentials_enabled", "COMPASS_FRONTLOAD_ENABLED", "notifications_enabled"]) {
+    for (const f of [RETIRED, "freeze_city", "freeze_booking", "intel_sensing_credentials_enabled", "COMPASS_FRONTLOAD_ENABLED", "notifications_enabled", "account_deletion_worker_enabled"]) {
       assert.equal(isHiddenInertFlag(f), true, f);
     }
     assert.equal(isHiddenInertFlag("rent_buddy_enabled"), false, "a real flag is not hidden");
-    assert.equal(HIDDEN_INERT_FLAGS.size, 17);
+    assert.equal(HIDDEN_INERT_FLAGS.size, 18); // 18th: account_deletion_worker_enabled, retired by #826 (only an explicit admin command may purge)
   });
 });
 

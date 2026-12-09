@@ -20,6 +20,7 @@
 import "../lib/ciSupabaseGuard.mjs";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { purgeFixtureUsers, fixtureEmail, fixtureLabel } from "./liveFixtureUsers.js";
 
@@ -75,11 +76,36 @@ before(async () => {
   if (error) throw new Error(`fixture: could not seed media: ${error.message}`);
   mediaId = (data as any).id;
 });
+/** Erase one fixture user's media and posts through the path retention allows.
+ * Since 4038 a `ready` source is never erased by a plain service DELETE (the
+ * last test marks the fixture ready); only an executing account-deletion
+ * receipt for its owner permits it. Open one, erase, then close it. A refusal
+ * is reported, not dropped: a silent one left a published broken-image row on
+ * the CI project that failed check:media-objects on every later run. */
+async function eraseFixtureContent(sc: SupabaseClient, userId: string, posts: string[]): Promise<void> {
+  const now = Date.now();
+  const { data: receipt, error: rErr } = await sc.from("user_deletion_requests").insert({
+    user_id: userId, status: "executing", execution_token: randomUUID(),
+    execution_started_at: new Date(now).toISOString(), execution_lease_expires_at: new Date(now + 600_000).toISOString(),
+  }).select("deletion_request_id").single();
+  if (rErr) console.error(`[postMediaModerationBoundary] CLEANUP: could not open deletion receipt for ${userId}: ${rErr.message}`);
+  try {
+    const { error: mErr } = await sc.from(TABLE).delete().eq("user_id", userId);
+    if (mErr) console.error(`[postMediaModerationBoundary] CLEANUP FAILED: post_media of ${userId}: ${mErr.message}`);
+    for (const p of posts) {
+      const { error: pErr } = await sc.from("posts").delete().eq("id", p);
+      if (pErr) console.error(`[postMediaModerationBoundary] CLEANUP FAILED: post ${p}: ${pErr.message}`);
+    }
+  } finally {
+    if (receipt) await sc.from("user_deletion_requests").delete().eq("deletion_request_id", (receipt as any).deletion_request_id);
+  }
+}
+
 after(async () => {
   if (!CREDS_AVAILABLE) return;
   const sc = adminClient();
-  for (const u of [ownerId, strangerId]) if (u) await sc.from(TABLE).delete().eq("user_id", u);
-  for (const p of [postId, strangerPostId]) if (p) await sc.from("posts").delete().eq("id", p);
+  if (ownerId) await eraseFixtureContent(sc, ownerId, postId ? [postId] : []);
+  if (strangerId) await eraseFixtureContent(sc, strangerId, strangerPostId ? [strangerPostId] : []);
   await purgeFixtureUsers(sc, [fixtureEmail(`${PREFIX}owner@example.com`), fixtureEmail(`${PREFIX}stranger@example.com`)]);
 });
 
