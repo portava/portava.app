@@ -94,7 +94,9 @@ describe('canonical upload retries preserve one immutable receipt', { skip: proc
   it('a retry refuses a retired receipt without clearing its tombstone or purge state', async () => {
     const path = `${owner}/${randomUUID()}.jpg`;
     const created = await recordMediaAssetDetailed(db.client, input(path)); assert.ok(created.assetId);
-    await db.exec(`UPDATE media_assets SET processing_status='removed', moderation_status='owner_deleted', deleted_at=now(), purge_status='pending' WHERE id=${lit(created.assetId)}`);
+    // Retire through the canonical path (4037/4041): a hand-forged purge state is refused by
+    // retained_media_purge_guard, and the receipt a retry meets in production is this one.
+    await db.exec(`SELECT public.retire_media_asset(${lit(created.assetId)}, ${lit(owner)})`);
     const snapshot = await db.query(`SELECT * FROM media_assets WHERE id=${lit(created.assetId)}`);
     const retry = await recordMediaAssetDetailed(db.client, input(path));
     assert.equal(retry.outcome, 'failed'); assert.equal(retry.assetId, null);

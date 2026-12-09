@@ -45,14 +45,14 @@ describe('atomic canonical asset retirement', {skip: process.env.LOCAL_DB_URL ? 
       assert.deepEqual(await snapshot(id),before);assert.deepEqual(await events(id),[]);
     } finally { await db.exec('DROP TRIGGER test_refuse_retirement_audit ON public.media_asset_lifecycle_events; DROP FUNCTION public.test_refuse_retirement_audit()'); }
   });
-  it('independent competing retirements commit one tombstone, one audit and one purge request', async () => {
+  it('independent competing retirements commit one tombstone, one audit and one recoverable retention (4041)', async () => {
     const id=await asset();assert.ok(db.databaseUrl);
     const a=new Client({connectionString:db.databaseUrl}),b=new Client({connectionString:db.databaseUrl});
     await a.connect();sessions.push(a);await b.connect();sessions.push(b);
     const firstPid=Number((await a.query('SELECT pg_backend_pid() AS pid')).rows[0].pid),secondPid=Number((await b.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
     await a.query('BEGIN; SET LOCAL ROLE service_role');
     const first=(await a.query('SELECT public.retire_media_asset($1,$2) AS result',[id,owner])).rows[0].result;
-    assert.deepEqual(first,{ok:true,alreadyDeleted:false,purgeScheduled:true});
+    assert.deepEqual(first,{ok:true,alreadyDeleted:false,purgeScheduled:false}); // 4041: retirement retains for recovery; the purge worker no longer gets a request here
     await b.query('SET ROLE service_role');
     const competing=b.query('SELECT public.retire_media_asset($1,$2) AS result',[id,owner]);
     try {
@@ -63,7 +63,7 @@ describe('atomic canonical asset retirement', {skip: process.env.LOCAL_DB_URL ? 
       assert.deepEqual((await competing).rows[0].result,{ok:true,alreadyDeleted:true,purgeScheduled:false});
     } finally { await a.query('ROLLBACK'); await competing.catch(()=>{}); }
     const rows=await snapshot(id),audit=await events(id);
-    assert.equal(rows[0].processing_status,'removed');assert.equal(rows[0].moderation_status,'owner_deleted');assert.equal(rows[0].purge_status,'pending');assert.ok(rows[0].deleted_at);assert.ok(rows[0].purge_requested_at);
+    assert.equal(rows[0].processing_status,'removed');assert.equal(rows[0].moderation_status,'owner_deleted');assert.equal(rows[0].purge_status,'retained');assert.ok(rows[0].deleted_at);assert.equal(rows[0].purge_requested_at,null);
     assert.equal(audit.length,1);assert.equal(audit[0].event_type,'soft_deleted');assert.equal(audit[0].actor_user_id,owner);
     const repeated=await softDeleteMediaAsset(db.client,id,owner);assert.deepEqual(repeated,{ok:true,alreadyDeleted:true,purgeScheduled:false});
     assert.deepEqual(await snapshot(id),rows);assert.deepEqual(await events(id),audit);

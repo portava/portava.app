@@ -80,7 +80,7 @@ import postsRouter from "../routes/posts.js";
 import postcardsRouter from "../routes/postcards.js";
 import profileRouter from "../routes/profile.js";
 import postcardTransportRouter from "../routes/postcardMediaTransport.js";
-import videoPosterRouter, { _setPosterAssetRetryDelay } from "../routes/mediaVideoPoster.js";
+import videoPosterRouter, { _setPosterAssetRetryDelay } from "../routes/mediaVideoPoster.js"; import { activeMediaAccountRead } from "./helpers/mediaAccountReadFixture.js"; // #826: uploads need an active account (account_recovery_status)
 import {
   fixtureCarries,
   geotagged,
@@ -194,6 +194,7 @@ function productionFiles(dir: string): string[] {
 /** Every production importer of sharp, and why its output needs no producer entry. */
 const SHARP_IMPORTERS: Record<string, string> = {
   "lib/mediaProcessing.ts": "the user-upload producers — every one is in PRODUCERS (B, D)",
+  "lib/media/generation/service.ts": "#826 private generation: the provider's generated still (not the user's upload) is decoded and re-encoded to WebP with no withMetadata/keepExif, so no EXIF or GPS is carried into storage",
   "lib/visuals/derivatives.ts": "place visuals from an image provider, not user bytes; plain re-encode, nothing kept",
   "lib/stamps/composition/rasterize.ts": "server-composed stamp SVG, not user bytes",
   "scripts/backfillFeedVariants.ts": "reads metadata only; its variants come from makeFeedVariant",
@@ -303,7 +304,7 @@ function makeFake() {
 
   const client: any = {
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string, args: any) => (name === "account_recovery_status" ? activeMediaAccountRead(name, args) : { data: null, error: null }),
     auth: {
       getUser: async (t: string) => (t === TOKEN
         ? { data: { user: { id: USER, app_metadata: {}, user_metadata: {} } }, error: null }

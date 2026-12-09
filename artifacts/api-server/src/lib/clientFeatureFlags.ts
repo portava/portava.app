@@ -34,9 +34,11 @@
  */
 export const CLIENT_FEATURE_FLAGS: readonly string[] = [
   // Read by screens that reached main after this list was derived (merge of main, 2026-12-09):
-  // admin deletion requests, Explore local guides, group DMs/controls/forwarding, Discovery trail open.
-  "account_deletion_worker_enabled",
+  // Explore local guides, group DMs/controls/forwarding, Discovery trail open; and #826's media
+  // analytics (PostcardComposer) and ranking (useWatchViewReporting).
   "discovery_trail_open_telemetry_enabled",
+  "MEDIA_ANALYTICS_ENABLED",
+  "MEDIA_RANKING_ENABLED",
   "local_guides_enabled",
   "telegraph_dm_group_formation_enabled",
   "telegraph_forwarding_enabled",
