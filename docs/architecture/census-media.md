@@ -15223,7 +15223,7 @@ kept everywhere, as mapPublicPost keeps them.
   (`artifacts/api-server/src/lib/places/placeCollections.ts:60#return isPostPublished(row) && canReadPost(row, PLACE_RAIL_STRANGER, false, false) && !postPlaceWithheld(`).
   Both readers SELECT it
   (`artifacts/api-server/src/lib/places/placeCollections.ts:159#"like_count, save_count, share_count, post_status, location_privacy_mode",`,
-  `artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:494#"post_buckets, like_count, save_count, share_count, location_privacy_mode",`).
+  `artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:516#"post_buckets, like_count, save_count, share_count, location_privacy_mode",`).
   The rails have no viewer by design ("the only posts that belong on a public
   rail are the ones a STRANGER may read"), so there is no owner bypass.
 - **The shared predicate is left alone.** `isEligiblePlaceDayPost`

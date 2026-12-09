@@ -9522,10 +9522,10 @@ only), so no row moves.
 
 **What changed, with no migration.** The sweep now reads activity from posts. It uses the predicate the worker
 already counts a place's posts by (`canonical_place_id`, `status = 'active'`) and reads at most 21 ids per place
-(`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:817#.limit(POST_COUNT_THRESHOLD + 1);`). It examines
+(`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:839#.limit(POST_COUNT_THRESHOLD + 1);`). It examines
 the 200 most recently stale rows (superseded by the owner's ruling: see the next correction). A quiet place gets no invalidation and so stays stale; most-recent-first means such
 places cannot fill every slot. A place whose activity cannot be read is skipped and counted, and is never re-queued
-on a guess (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:835#export async function runStaleSweep(`).
+on a guess (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:857#export async function runStaleSweep(`).
 The cited lines above the sweep do not move.
 
 **Tests.** `artifacts/api-server/src/test/placeCollectionsStaleSweep.test.ts:63#it("re-queues every overdue place, busy and quiet, as pending; a fresh one is not examined"`
@@ -9551,7 +9551,7 @@ and capacity that scales with the backlog.
 **What the sweep measured on, and why that changed.** A refresh is `processPlace`, reached through the queue. It
 rebuilds `place_best_of` and `place_top_contributors`. It never rebuilds `place_living_cache`. Its step C asks
 `routes/placeLiving.ts` for `assembleLivingPage`
-(`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:546#const living = await mod.assembleLivingPage`).
+(`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:568#const living = await mod.assembleLivingPage`).
 That module exports no such function; its assembler is module-private
 (`artifacts/api-server/src/routes/placeLiving.ts:103#async function assembleLivingPayload(`). So `living` is always
 undefined and the write never happens. The route rebuilds the living cache itself when a page is viewed. The old
@@ -9564,18 +9564,18 @@ would spend a paid AI-summary call on pages nobody is viewing; that is a cost de
 **What changed (worker tail; every cited line above line 607 is unmoved).**
 - *Oldest first, keyset pages.* The sweep walks overdue rows on `(updated_at, place_id)` in pages of 100. It reads
   the rest of the last instant past its id, then later instants, and never uses OFFSET
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:787#.eq("updated_at", after.updated_at)`).
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:809#.eq("updated_at", after.updated_at)`).
 - *Resume point.* It is derived from the data, not stored. Production has no table for a cursor:
   `scheduler_watermarks` is 3505, unapplied. A re-queued place is refreshed by the drain and leaves the set, so the
   next run's first page is the head of what is left.
 - *In-flight places.* A place already pending or processing in the queue is counted and skipped, never re-queued
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:910#if (waiting.has(row.place_id))`). Before,
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:932#if (waiting.has(row.place_id))`). Before,
   re-asserting `pending` over a processing row changed its `queued_at`, failed its mark-done, and refreshed it twice.
 - *Lanes.* Half of each run (the aging lane) goes to the longest-waiting places whatever their traffic
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:685#export const STALE_SWEEP_AGING_SHARE = 0.5;`).
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:707#export const STALE_SWEEP_AGING_SHARE = 0.5;`).
   The traffic lane takes busy places (more than 20 active posts, read as before) further along the walk. Unused
   traffic slots go to the quiet places the walk passed, oldest first
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:930#while (trafficLeft > 0 && filled < held.length)`).
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:952#while (trafficLeft > 0 && filled < held.length)`).
   Quiet places are now refreshed too; the ruling says less-active places must not be starved. A place whose
   activity cannot be read is ranked with the quiet ones and never promoted on a guess.
 - *The bound.* Overdue order is first-in-first-out. In a run that reads and writes cleanly, the aging lane re-queues
@@ -9583,20 +9583,20 @@ would spend a paid AI-summary call on pages nobody is viewing; that is a cost de
   floor(k / R) + 1 runs. When the backlog fits one budget, every eligible place is re-queued in the run that sees it.
 - *Capacity.* The budget is pages = clamp(ceil(backlog / 100), 2, 6): 200 to 600 places per run, and the walk
   scans at most twice that
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:711#export function staleSweepBudget(`). The 15-minute
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:733#export function staleSweepBudget(`). The 15-minute
   tick claims only 20 rows, which is 80 an hour. So each run drains what it queued itself
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:982#export async function runCollectionsDrain(`),
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:1004#export async function runCollectionsDrain(`),
   with at most 61 passes. While backlog remains, a follow-up run is armed 15 minutes later, at most 3 times between
-  hourly runs (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:1162#export function staleSweepFollowUpDelayMs(`).
+  hourly runs (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:1184#export function staleSweepFollowUpDelayMs(`).
   That caps the sweep at 4 runs and 2 400 re-queued places an hour.
 - *Tracked.* Each run records the backlog (an exact count), the maximum wait, the budget, lane counts, the in-flight
   count, the drain's claimed/processed/errors, and five kinds of sweep failure. One structured
   `place_collections.stale_sweep_complete` line is logged per run. A status getter in the house shape exposes
   attempt, success, consecutive failures, failure strings, the last run and total refresh failures
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:1024#export function getPlaceCollectionsSweepStatus(`).
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:1046#export function getPlaceCollectionsSweepStatus(`).
   It is not yet registered in `routes/health.ts` or `lib/schedulerCoverage.ts`; another lane holds both files. A
   tick pass that cannot read or lock its queue now returns `errors: 1`, so the drain counts it
-  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:380#return { ...result, errors: 1 };`). This edit
+  (`artifacts/api-server/src/lib/places/placeCollectionsWorker.ts:402#return { ...result, errors: 1 };`). This edit
   is line-neutral.
 - *Not done.* `place_best_of` has no index on `updated_at`, so the count and each page scan a table with one row
   per precomputed place. No migration number is available to add one.
