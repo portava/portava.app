@@ -57,9 +57,17 @@ BEGIN
   IF v_ok <> 3 THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4076): % of 3 place_contributor tier definitions are active and repeatable', v_ok;
   END IF;
-  IF EXISTS (SELECT 1 FROM public.stamp_definitions
-              WHERE slug LIKE 'place_contributor_%' AND evidences_presence) THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4076): a place_contributor tier evidences presence; a post count is not presence';
+  -- evidences_presence is added by 2970, which cannot replay on a database that lacks
+  -- the stamp slugs it preconditions on (the throwaway replay lists it as known
+  -- unreplayable). Where the column is absent there is no presence flag to check.
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'stamp_definitions'
+                AND column_name = 'evidences_presence') THEN
+    IF EXISTS (SELECT 1 FROM public.stamp_definitions s
+                WHERE s.slug LIKE 'place_contributor_%'
+                  AND (to_jsonb(s) ->> 'evidences_presence')::boolean) THEN
+      RAISE EXCEPTION 'POSTCONDITION FAILED (4076): a place_contributor tier evidences presence; a post count is not presence';
+    END IF;
   END IF;
 END
 $post$;
