@@ -506,6 +506,16 @@
       "fingerprint": "46030374019124ea",
       "closedBy": "denies",
       "why": "A throw anywhere in the try, the pair block read included, lands here and answers false: no like, comment, reply, follow or friend-request notification is written or pushed. readPairExclusion itself never rejects (every block-read failure is `ok: false`, which isExcluded treats as excluded and returns false before any write), so this catch only meets other throws, and it too sends nothing. Judged 2026-11-04 (PR #816, the social activity notifier)."
+    },
+    {
+      "key": "services/memory/memorySearchService.ts::viewerPeopleWithholder::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readBlockExclusions"
+      ],
+      "fingerprint": "454c4b0e55d05878",
+      "closedBy": "answers-unreadable",
+      "why": "The people withholder for Memory search: the owner's own \"mine\" search (census-highlights-memories §BU, #748) and every member's slice of the crew search (§BQ, #739). readBlockExclusions never rejects, so this catch is only a backstop; a throw here becomes exclusionsUnavailable(err), the same `ok: false` answer a failed read gives. That marks blockState.unreadable, so the response says people_complete: false (and union_complete: false for the crew search), and isExcluded answers true for every person but the viewer, so no other person is named while the block state is unknown. Judged 2026-11-04 when #739 and #748 were brought onto main in #817."
     }
   ]
 }
