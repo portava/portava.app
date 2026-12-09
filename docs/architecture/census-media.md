@@ -18045,11 +18045,11 @@ route; verifier V-739 found this half as an adjacent defect.
    `checkPostAccess`: the author, or `visibility = 'public'`, or any `trip_members` row for a trip_only post. Its
    `posts` read excluded only `status = 'deleted'` and bound no error. The like route refuses a pair blocked in
    EITHER direction with the post's own 404
-   (`artifacts/api-server/src/routes/posts.ts:2493#// Bidirectional block check — matches /stamps access control.`).
+   (`artifacts/api-server/src/routes/posts.ts:2557#// Bidirectional block check — matches /stamps access control.`).
    Executed on main (§57.3): a viewer the author blocked, a viewer who blocked the author, and a mutual block all
    got 200 and the roster, for the post, its reactions and every comment on it.
 2. **The gate was cruder than the post's own read.** GET /posts/:postId
-   (`artifacts/api-server/src/routes/posts.ts:1886#router.get("/posts/:postId", async (req, res) => {`) reads
+   (`artifacts/api-server/src/routes/posts.ts:1950#router.get("/posts/:postId", async (req, res) => {`) reads
    `status = 'active'` only, refuses a non-author an unpublished post, and decides visibility with
    `artifacts/api-server/src/lib/postVisibility.ts:83#export function decidePostReadable(`. The likers gate served
    anyone the likers of an ARCHIVED public post (`status = 'hidden'`) and of a public post not yet published
@@ -18192,13 +18192,13 @@ Lane MEM-RENDITIONS reported that `photoCeilingExifStrip.test.ts` (line 100 on m
 EXIF block whose IFD0 has **no 0x8825 pointer**, so the fixture carried no GPS. Four more fixtures had the same
 defect, each now fixed in place:
 - `artifacts/api-server/src/test/mediaLib.test.ts:22#IFD3: { GPSLatitudeRef: "N"`;
-- `artifacts/api-server/src/test/mediaUploadHardening.test.ts:240#.withExif({ IFD0: { Copyright: "x" }, IFD3:`;
-- `artifacts/api-server/src/test/mediaVideoPosterGeneral.test.ts:355#.withExif({ IFD0: { Copyright: "x" }, IFD3:`;
-- `artifacts/api-server/src/test/mediaVideoTransport.test.ts:405#.withExif({ IFD0: { Copyright: "x" }, IFD3:`.
+- `artifacts/api-server/src/test/mediaUploadHardening.test.ts:244#.withExif({ IFD0: { Copyright: "x" }, IFD3:`;
+- `artifacts/api-server/src/test/mediaVideoPosterGeneral.test.ts:357#.withExif({ IFD0: { Copyright: "x" }, IFD3:`;
+- `artifacts/api-server/src/test/mediaVideoTransport.test.ts:419#.withExif({ IFD0: { Copyright: "x" }, IFD3:`.
 
  The last three carried `as any`, which is how TypeScript's refusal of the key was
 silenced. No suite had ever passed a GPS IFD through the pipeline. Their EXIF-block assertions were real, because IFD0
-was planted. Their GPS claim was not. `artifacts/api-server/src/test/messageMediaTransport.test.ts:153#IFD3: { GPSLatitudeRef: "N"` used `IFD3` and was the
+was planted. Their GPS claim was not. `artifacts/api-server/src/test/messageMediaTransport.test.ts:154#IFD3: { GPSLatitudeRef: "N"` used `IFD3` and was the
 one exception.
 
 ### 58.1 Is there a live GPS leak? No. Measured on main `3c214ca80`, not argued
@@ -18228,10 +18228,10 @@ cases were green on main).
 
 | Entry point | Producer | Objects stored | Location carriers left |
 | --- | --- | --- | --- |
-| `POST /media/upload`: memories, stories, Telegraph media, and the message-media assemble (`artifacts/api-server/src/routes/messageMediaTransport.ts:200#await storeVerifiedMediaUpload(`) | `processImage`, `makeThumbnail`, `makeFeedVariant` (`artifacts/api-server/src/routes/posts.ts:166#const img = await processImage(rawBody, sniffed);`) | original, `.thumb.jpg`, `.feed.jpg` | none |
-| `POST /postcards/:id/media/:mediaId/complete`, over the bytes the signed-URL PUT or the resumable assemble left | `processImage` (`artifacts/api-server/src/routes/postcards.ts:734#img = await processImage(rawBuf, sniffed);`), re-stored in place (`artifacts/api-server/src/routes/postcards.ts:741#.upload(storagePath, img.buffer`), then `makeFeedVariant` | original (replaced), `.feed.jpg` | none |
+| `POST /media/upload`: memories, stories, Telegraph media, and the message-media assemble (`artifacts/api-server/src/routes/messageMediaTransport.ts:200#await storeVerifiedMediaUpload(`) | `processImage`, `makeThumbnail`, `makeFeedVariant` (`artifacts/api-server/src/routes/posts.ts:169#const img = await processImage(rawBody, sniffed);`) | original, `.thumb.jpg`, `.feed.jpg` | none |
+| `POST /postcards/:id/media/:mediaId/complete`, over the bytes the signed-URL PUT or the resumable assemble left | `processImage` (`artifacts/api-server/src/routes/postcards.ts:765#img = await processImage(rawBuf, sniffed);`), re-stored in place (`artifacts/api-server/src/routes/postcards.ts:786#.upload(storagePath, img.buffer`), then `makeFeedVariant` | original (replaced), `.feed.jpg` | none |
 | `POST /me/avatar/upload` and `POST /me/cover/upload` | `processImage` at 1024 / 2048 (`artifacts/api-server/src/routes/profile.ts:36#return { img: await processImage(rawBody, sniffed, maxDim) };`) | one each | none |
-| `POST /postcards/:id/media/:mediaId/poster` | `makeVideoPoster` (`artifacts/api-server/src/routes/postcardMediaTransport.ts:193#poster = await makeVideoPoster(`) | `.poster.jpg` | none |
+| `POST /postcards/:id/media/:mediaId/poster` | `makeVideoPoster` (`artifacts/api-server/src/routes/postcardMediaTransport.ts:199#poster = await makeVideoPoster(`) | `.poster.jpg` | none |
 | `POST /media/upload/poster` | `makeVideoPoster` (`artifacts/api-server/src/routes/mediaVideoPoster.ts:92#poster = await makeVideoPoster(`) | `.poster.jpg` | none |
 | The public OG card from a stored cover | `renderOgImagePng` (`artifacts/api-server/src/lib/ogImage.ts:141#return await sharp(bytes)`) | served, not stored | none |
 | Place-visual derivatives (provider imagery) | `buildDerivatives` | five WebP sizes | none |
@@ -18241,10 +18241,10 @@ cases were green on main).
 - **A pending postcard slot holds the raw bytes until `/complete`.** This is the signed-URL transport by design. If
   `/complete` refuses the content, the raw object stays until the pending-upload sweep. Only its owner can be signed
   for it: a row that is not `ready` is never served to anyone else
-  (`artifacts/api-server/src/lib/mediaAccess.ts:511#if (pmRows.length >= POST_MEDIA_ATTACHMENT_CAP) return false;`).
+  (`artifacts/api-server/src/lib/mediaAccess.ts:563#if (pmRows.length >= POST_MEDIA_ATTACHMENT_CAP) return false;`).
   This is the owner's own photograph, held for the owner. It is not a disclosure.
 - **HEIC is refused, not stripped.** This libvips has no HEVC decoder, and both transports fail closed
-  (`artifacts/api-server/src/routes/posts.ts:188#FAIL-CLOSED FOR EVERY IMAGE, HEIC INCLUDED.`). No HEIC fixture could be built here, so the claim is the refusal, not a strip.
+  (`artifacts/api-server/src/routes/posts.ts:191#FAIL-CLOSED FOR EVERY IMAGE, HEIC INCLUDED.`). No HEIC fixture could be built here, so the claim is the refusal, not a strip.
 - **Admin stamp artwork is stored as sent.** `POST /admin/stamps/catalog/:id/upload` stores the admin's bytes unchanged
   in the public `stamp-artwork` bucket (`artifacts/api-server/src/routes/stampCatalog.ts:1053#.upload(path, buffer, { contentType: mimeType, upsert: false });`).
   The route claims no strip, and no Media row covers it. A phone photo uploaded there would publish the admin's
@@ -18283,7 +18283,7 @@ that sharp itself writes with EXIF has that header. Two consequences followed:
 The header is now skipped, line-neutrally:
 - `artifacts/api-server/src/lib/exifFacts.ts:87#if (type === "EXIF") return withoutExifHeader(`;
 - the PNG `eXIf` branch at `artifacts/api-server/src/lib/exifFacts.ts:70#if (type === "eXIf") return withoutExifHeader(`;
-- the helper, appended at `artifacts/api-server/src/lib/exifFacts.ts:180#function withoutExifHeader(`.
+- the helper, appended at `artifacts/api-server/src/lib/exifFacts.ts:187#function withoutExifHeader(`.
 
 No pipeline output carries EXIF at all (58.1), so no stored WebP was affected through these routes. The hole was in
 the second line of defence. A side effect: `capturedAtFromImageBytes` now reads a WebP upload's DateTimeOriginal, so

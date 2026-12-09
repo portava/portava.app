@@ -15990,9 +15990,9 @@ applied to NO database; nothing is flag-gated.
 - **The app's rule.** `travel-buddy-standalone/src/lib/avatarImageUri.ts:66#export function avatarImageUri(` is
   storage-or-nothing — the same rule as TM-1's `storageImageOrNull` and TM-2's `telegraphMediaUri` — applied to the
   stored value BEFORE hydration, so signed URLs and offline copies are untouched. It is in the primitives
-  (`travel-buddy-standalone/src/components/ui/Avatar.tsx:78#const uri = avatarImageUri(rawUri);`,
-  `travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:415#resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)])`,
-  `travel-buddy-standalone/src/components/telegraph/TelegraphPrimitives.tsx:36#const uri = avatarImageUri(rawUri);`,
+  (`travel-buddy-standalone/src/components/ui/Avatar.tsx:81#const uri = avatarImageUri(rawUri);`,
+  `travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:404#resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)])`,
+  `travel-buddy-standalone/src/components/telegraph/TelegraphPrimitives.tsx:37#const uri = avatarImageUri(rawUri);`,
   `travel-buddy-standalone/src/utils/identity.ts:62#return avatarImageUri(url);`), in the reader chips' faces
   (`travel-buddy-standalone/src/features/telegraph/lifecycle/useReaderAvatars.ts:22#avatarImageUri(readerFace(userId))`)
   and at every raw sink that binds an avatar. Every edit is line-neutral. In the message tree the sink expressions
