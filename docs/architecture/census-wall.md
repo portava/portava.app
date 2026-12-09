@@ -2580,3 +2580,23 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 Discovery and social Wall items open source media over their current surface. Quick-media and mounted Wall tests cover selected posts, playback lifetimes and user navigation. No production p95, physical scroll frame rate, or first-use comprehension result is inferred from these tests.
+
+## §27 — 2026-10-14 (lane PRIV-FIX-3): the byline and the quick-media row draw a person's avatar only from Portava storage. NO ROW MOVES
+
+*Branch `claude/fix-priv-avatar-mine-blocks` from origin/main `3c214ca80`. `head_commit` is not re-declared. The full
+account is census-telegraph §97.*
+
+A person could point `profiles.avatar_url` at any host, and every Wall viewer's device fetched it. That covered the
+`ActorByline` on every object and the quick-media row's rings, and it told the host who looked and when. The server now
+accepts only the person's own upload (PATCH /api/me/profile; migration 3942, unapplied). The Wall draws an avatar only
+when it is Portava storage, and initials otherwise:
+- `travel-buddy-standalone/src/features/wall/components/objects/wallItemShared.tsx:397#avatarImageUri(actor?.avatarUrl)`;
+- `travel-buddy-standalone/src/features/wall/components/QuickMediaRow.tsx:64#avatarImageUri(entry.avatarUrl)`.
+
+Both edits are line-neutral. W31 (the creator is visually primary) and W72 (the quick-media row) are unchanged: the
+byline and the ring still render first and in place, and only the source an outside host could supply is withheld.
+
+| ID | Was | Now | Why |
+|---|---|---|---|
+| W31 | C | C | `ActorByline` still renders first; its avatar is Portava storage or initials. |
+| W72 | C | C | The row is unchanged; a ring's avatar is Portava storage or initials. |

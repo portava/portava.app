@@ -1537,7 +1537,7 @@ async function executeAccountDeletionSteps(
         .eq("id", userId),
       "anonymise profile",
     );
-  });
+  }); invalidateUserAuthCache(userId); // account_status is now (or may be) "deleted": this instance forgets the account (lib/hotPathCache.ts)
 
   if (!profileOk) {
     logger.error({ userId, steps }, "executeAccountDeletion: profile anonymisation failed — aborting");
@@ -1586,6 +1586,7 @@ async function executeAccountDeletionSteps(
     const result = await sc.auth.admin.deleteUser(userId);
     if (result?.error) throw new Error(result.error.message ?? String(result.error));
   });
+  invalidateUserAuthCache(userId); // the auth user is gone (or may be): this instance forgets its verified tokens (lib/hotPathCache.ts)
   // An error may describe a lost response after Auth committed. Only current
   // database identity absence plus the bound receipt can settle the outcome.
   const markedOk = await step(steps, "mark_request_completed", async () => {
@@ -1731,3 +1732,10 @@ function collectOwnedUpload(
   return true;
 }
 import { posterPathFor } from "../../lib/mediaPosterPath.js";
+
+// lib/hotPathCache.ts: deletion ends what THIS instance remembers about the
+// account — after the tombstone (an optional-auth route then answers the token
+// as anonymous) and after the auth user is deleted (the token then stops
+// verifying) — so neither waits out a cached admission here; another instance
+// sees both within the cache's 30s bound. Appended at the foot so no cited line moves.
+import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";

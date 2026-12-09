@@ -30,7 +30,7 @@ import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
 import { type IdentityInput, fallbackInitials } from '../../utils/identity.ts';
-import { resolveDisplayMedia } from '../../lib/displayMedia.ts';
+import { resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
 import { hydrateMediaUrls, useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import { resolveMediaRequestSources, type MediaRequestSource } from '../../services/mediaRequestSource.ts';
@@ -395,13 +395,13 @@ export interface AvatarImageProps {
  */
 export function AvatarImage(props: AvatarImageProps) {
   const scope = useMediaScopeKey();
-  const uri = resolveDisplayMedia([props.uri, props.user?.avatarUrl ?? undefined]);
+  const uri = resolveDisplayMedia([avatarImageUri(props.uri), avatarImageUri(props.user?.avatarUrl)]);
   return <ScopedAvatar key={JSON.stringify([scope, uri])} {...props} />;
 }
 
 function ScopedAvatar({ uri, user, size, style, bg, testID }: AvatarImageProps) {
   const { current, retired } = useMediaAttempt();
-  const resolvedUri = resolveDisplayMedia([uri, user?.avatarUrl ?? undefined]);
+  const resolvedUri = resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)]); // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing (initials)
   const initials = user ? fallbackInitials(user) : (uri ? '?' : '?');
   const [imgError, setImgError] = useState(false);
   const reHydrated = useRef(false);
