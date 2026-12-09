@@ -806,6 +806,18 @@ jobs:
           set -euo pipefail
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:trip-nearby-native 2>&1 | tee "$RUNNER_TEMP/trip-nearby-native.log"
 
+      - name: Require native Discovery underexposure classifier suite
+        # Fakes cannot see an enum-typed column, which is how the classifier's
+        # writers shipped assigning a label the column did not have.
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PORTAVA_TEST_POSTGRES_BIN: ${{ steps.memory-postgres.outputs.bin }}
+          TMPDIR: /tmp
+        run: |
+          set -euo pipefail
+          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:distribution-stats-native 2>&1 | tee "$RUNNER_TEMP/distribution-stats-native.log"
+
       - name: Require native official post media transaction suite
         timeout-minutes: 5
         shell: bash
