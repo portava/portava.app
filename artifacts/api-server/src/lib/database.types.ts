@@ -24213,6 +24213,7 @@ export type Database = {
         | "boosting"
         | "evaluated"
         | "suppressed"
+        | "normal"
       verification_method:
         | "gps_current_location"
         | "manual_only"
@@ -24671,6 +24672,7 @@ export const Constants = {
         "boosting",
         "evaluated",
         "suppressed",
+        "normal",
       ],
       verification_method: [
         "gps_current_location",
