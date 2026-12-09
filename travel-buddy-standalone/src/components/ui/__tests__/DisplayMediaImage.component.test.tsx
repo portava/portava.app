@@ -288,14 +288,20 @@ describe('AvatarImage', () => {
     expect(textContent(tr.root)).toContain('?');
   });
 
-  it('renders expo-image (not initials) for a valid URL', () => {
-    const tr = create(
-      <AvatarImage
-        uri="profile-media/avatars/u/avatar.jpg" // PRIV-FIX-3: an avatar is Portava storage or nothing
-        user={{ displayName: 'Maria Santos' }}
-        size={40}
-      />,
-    );
+  it('renders expo-image (not initials) for a valid URL', async () => {
+    let tr!: TestRenderer.ReactTestRenderer;
+    // A private storage reference (PRIV-FIX-3: an avatar is Portava storage or nothing) is shown
+    // once the signed-URL layer answers, so let useHydratedMedia's promise settle first.
+    await act(async () => {
+      tr = trackedCreate(
+        <AvatarImage
+          uri="profile-media/avatars/u/avatar.jpg"
+          user={{ displayName: 'Maria Santos' }}
+          size={40}
+        />,
+      );
+      await Promise.resolve();
+    });
     expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
     // Initials not shown while image is present
     expect(textContent(tr.root)).not.toContain('MS');

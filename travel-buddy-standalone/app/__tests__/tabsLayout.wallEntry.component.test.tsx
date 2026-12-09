@@ -131,15 +131,15 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
 
   for (const desktop of [false, true]) it(`uses the viewer's profile photo for Passport and retains its destination (desktop=${desktop})`, async () => {
     mockDesktop = desktop;
-    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'https://example.com/maya.jpg' } });
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'avatars/maya.jpg' } });
     await render(<TabLayout />);
-    expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'https://example.com/maya.jpg' });
+    expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'avatars/maya.jpg' });
     await fireEvent.press(screen.getByLabelText('Passport'));
     expect(router.push).toHaveBeenCalledWith('/(tabs)/passport');
   });
 
   it('refreshes after profile editing and uses initials when the photo is removed', async () => {
-    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'https://example.com/maya.jpg' } });
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'avatars/maya.jpg' } });
     const view = await render(<TabLayout />);
     mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } });
     mockPathname = '/passport';
@@ -153,9 +153,9 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } });
     await render(<TabLayout />);
     expect(screen.getByText('MC')).toBeTruthy();
-    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'https://example.com/new-photo.jpg' } });
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'avatars/new-photo.jpg' } });
     await act(async () => mockProfileChanged?.());
-    expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'https://example.com/new-photo.jpg' });
+    expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'avatars/new-photo.jpg' });
   });
 
   it('withholds the old account photo and ignores a late profile response after account switching', async () => {
@@ -165,7 +165,7 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     mockUserId = 'viewer-b';
     mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Sam Lee', username: 'sam', avatarUrl: null } });
     await view.rerender(<TabLayout />);
-    await act(async () => finishOld({ ok: true, data: { id: 'viewer-a', displayName: 'Maya Chen', username: 'maya', avatarUrl: 'https://example.com/maya.jpg' } }));
+    await act(async () => finishOld({ ok: true, data: { id: 'viewer-a', displayName: 'Maya Chen', username: 'maya', avatarUrl: 'avatars/maya.jpg' } }));
     expect(screen.getByText('SL')).toBeTruthy();
     expect(screen.queryByText('MC')).toBeNull();
     expect(screen.getByTestId('passport-menu-avatar').props.source).toBeUndefined();
