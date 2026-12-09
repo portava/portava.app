@@ -14125,7 +14125,7 @@ The search was the one §44.2 ran for posts, repeated for `pulse_geo_tags`,
 | The API: Pulse's embedded `pulse_geo_tags(…)`, passport, postcards, the Wall, media | service_role | all, including `stamp_overlay` (`artifacts/api-server/src/routes/pulse.ts:112#stamp_overlay:     m.stamp_overlay ?? null,`) | yes, and it keeps them | unaffected (G3-4) |
 | Scripts that hold the anon key | anon | none. `auditPostMediaPublicRead` probes the storage bucket over `/storage/v1`; the others sign in or call the API. | no | unaffected |
 | `scripts/src/backfill-stamps.ts` (it reads postcards' `location_city` and `location_country`), and the archived copies under `files/` and `passport-backend/` | service_role | as service_role, not as a client role | not as a client role | unaffected |
-| The live-DB suites' client-role statements: postMediaModerationBoundary, passportPostcardLocationVerification, passportPostcardStatusModeration | authenticated, anon | UPDATEs and INSERTs filtered on `id`. One owner INSERT reads back `id`, `moderation_status` and `processing_status` (`artifacts/api-server/src/test/postMediaModerationBoundary.test.ts:117#const { data, error } = await uc.from(TABLE).insert`). | no; all are granted | readable. G3-3 runs that exact read-back. |
+| The live-DB suites' client-role statements: postMediaModerationBoundary, passportPostcardLocationVerification, passportPostcardStatusModeration | authenticated, anon | UPDATEs and INSERTs filtered on `id`. One owner INSERT reads back `id`, `moderation_status` and `processing_status` (`artifacts/api-server/src/test/postMediaModerationBoundary.test.ts:143#const { data, error } = await uc.from(TABLE).insert`). | no; all are granted | readable. G3-3 runs that exact read-back. |
 | The three tables' own policies (`pgt_*`, `postcards_*`, `post_media_*`) | anon, authenticated | their own columns | — | A policy on its own table needs no column privilege. The rows are unchanged (G3-2). |
 | Policies on other tables | — | **None** depends on a column of the three. Storage's four policies name only buckets. | — | — |
 | Functions a client role may EXECUTE | — | `can_see_postcard(uuid)` is SECURITY DEFINER and returns a boolean. `post_media_path_is_owned` reads no table. | no | unaffected |
@@ -17362,10 +17362,10 @@ verdict does not move: the migration it needs is written and applied nowhere, so
   hold on the source should also withdraw the copy is an open owner question, **MD385-Q1**.
 
 **TESTED:** `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts`, 11/11, runs 3999 in PGlite and the
-route over it (`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:251#the database accepts a link only to the Memory owner's own live post`,
-`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:318#someone else's post is refused, as not_found`,
-`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:308#incomplete deployment refuses own-post creation with kernel`,
-`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:338#flag ON over a database without 3999`).
+route over it (`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:258#the database accepts a link only to the Memory owner's own live post`,
+`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:325#someone else's post is refused, as not_found`,
+`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:315#incomplete deployment refuses own-post creation with kernel`,
+`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:345#flag ON over a database without 3999`).
 Sixteen mutants were run, each restored byte-identically and checked by sha256. Fifteen were killed. They
 cover: dropping the storage probe, the author check, the live-post check, the trigger's author, status and
 media clauses, the cascade, the kernel-path link, the undo, `.strict()`, the flag seed, the EXECUTE revoke,
@@ -17543,10 +17543,10 @@ once, the full check applies. No cited line moved, and §54.1's five anchors hol
 
 **TESTED:** `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts`, now 18/18. A second suite applies
 3676 after 3999 in PGlite and drives its real `memory_graph_kernel_execute`
-(`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:490#3676 SPLIT_MEMORY moves a linked item whose source post was soft-deleted`,
-`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:501#3676 MERGE_MEMORY absorbs a Memory holding a linked item whose source post is held`,
-`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:450#re-parenting into another owner's Memory is still refused`,
-`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:460#a new or re-pointed link still needs the owner's own live post and its own media`).
+(`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:497#3676 SPLIT_MEMORY moves a linked item whose source post was soft-deleted`,
+`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:508#3676 MERGE_MEMORY absorbs a Memory holding a linked item whose source post is held`,
+`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:457#re-parenting into another owner's Memory is still refused`,
+`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:467#a new or re-pointed link still needs the owner's own live post and its own media`).
 Twelve trigger mutants were run, each restored and checked by sha256, and eleven were killed. The survivor drops
 the `TG_OP = 'UPDATE'` guard, which is equivalent by construction: OLD is NULL on INSERT. These are local PGlite runs
 over a schema subset, not evidence about a hosted database.

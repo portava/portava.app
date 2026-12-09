@@ -15,6 +15,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import memoriesRouter from "../routes/memories.js";
 import { gateMemoryFromOwnMedia, resolveOwnPostMedia } from "../services/memory/memoryFromOwnMedia.js";
+import { activeMediaAccountRead } from "./helpers/mediaAccountReadFixture.js";
 
 const reusableTarget = process.env.LOCAL_DB_URL;
 const migration = readFileSync(new URL("../migrations/3999_memory_items_source_post.sql", import.meta.url), "utf8");
@@ -71,6 +72,7 @@ function pgClient(db: Database) {
         neq(c: string, v: unknown) { values.push(v); where.push(`${ident(c)}::text <> $${values.length}::text`); return q; },
         in(c: string, vs: unknown[]) { values.push(vs.map(String)); where.push(`${ident(c)}::text = ANY($${values.length}::text[])`); return q; },
         is(c: string, v: unknown) { assert.equal(v, null); where.push(`${ident(c)} IS NULL`); return q; },
+        contains(c: string, v: unknown) { values.push(JSON.stringify(v)); where.push(`${ident(c)} @> $${values.length}::jsonb`); return q; },
         order() { return q; }, limit() { return q; },
         maybeSingle() { single = true; return run(); },
         single() { single = true; return run(); },
@@ -99,6 +101,9 @@ function pgClient(db: Database) {
       return q;
     },
     async rpc(name: string, args: Record<string, unknown>) {
+      // Media reads first check the viewer's current account authority (4040).
+      // This historical schema has no account tables; model the active viewer.
+      if (name === "account_recovery_status") return activeMediaAccountRead(name, args);
       try {
         return await asService(async () => {
           const r = await db.query(`SELECT public.${ident(name)}($1::jsonb) AS result`, [JSON.stringify(args.p_command)]);
@@ -115,10 +120,12 @@ const BASE_SCHEMA = `
     visibility text NOT NULL DEFAULT 'only_me', trip_id uuid, allowed_user_ids uuid[] NOT NULL DEFAULT '{}',
     updated_at timestamptz NOT NULL DEFAULT now(), place_id text, canonical_location_id text);
   CREATE TABLE public.posts (id uuid PRIMARY KEY, author_id uuid NOT NULL, status text NOT NULL DEFAULT 'active',
-    deleted_at timestamptz, media_urls text[] NOT NULL DEFAULT '{}', media_type text);
+    deleted_at timestamptz, media_urls text[] NOT NULL DEFAULT '{}', media_type text, postcard_draft_state text);
   CREATE TABLE public.media_assets (id uuid PRIMARY KEY, owner_user_id uuid, storage_bucket text, storage_path text, moderation_status text, deleted_at timestamptz);
-  CREATE TABLE public.post_media (post_id uuid, storage_path text, moderation_status text, processing_status text, deleted_at timestamptz);
+  CREATE TABLE public.post_media (id uuid DEFAULT gen_random_uuid(), post_id uuid, storage_path text, moderation_status text, processing_status text, deleted_at timestamptz);
   CREATE TABLE public.post_media_moderation_ledger (storage_path text, verdict text);
+  -- 4038/4041 retention receipts: post-media reads refuse a path held by retention or restoration.
+  CREATE TABLE public.media_asset_lifecycle_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_type text NOT NULL, details jsonb NOT NULL DEFAULT '{}');
   CREATE TABLE public.stories (owner_id uuid, media_url text, state text, expires_at timestamptz, deleted_at timestamptz, saved_to_highlight_id uuid);
   CREATE TABLE public.memory_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), memory_id uuid NOT NULL REFERENCES public.memories(id) ON DELETE CASCADE,
     media_url text NOT NULL, media_type text NOT NULL DEFAULT 'image/jpeg', caption text, position integer NOT NULL DEFAULT 0,
