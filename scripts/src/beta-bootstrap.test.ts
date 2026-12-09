@@ -92,6 +92,7 @@ import {
   otherUniqueKeysInSql,
   plainLiteralValue,
   scanSeedsInSql,
+  uniqueKeyColumnsInSql,
   type SeedTableSpec,
 } from "./beta-chain-seeds.js";
 import { preBaselineFlagDefinitions, seededFlagPopulation } from "./beta-config-core.js";
@@ -805,6 +806,25 @@ describe("the chain-seed parser (beta-chain-seeds.ts): which reference rows the 
     assert.deepEqual(otherUniqueKeysInSql("CREATE UNIQUE INDEX o ON public.other_table (flag);\n-- CREATE UNIQUE INDEX x ON feature_flags (flag);", FF), []);
   });
 
+  it("splits other unique keys into single plain columns (excludable by value) and the rest", () => {
+    const u = (sql: string) => uniqueKeyColumnsInSql(sql, FF);
+    assert.deepEqual(u("ALTER TABLE ONLY public.feature_flags\n    ADD CONSTRAINT x UNIQUE (description);"), { columns: ["description"], unsupported: [] });
+    assert.deepEqual(u("CREATE UNIQUE INDEX i ON public.feature_flags USING btree (description);"), { columns: ["description"], unsupported: [] });
+    assert.deepEqual(u('CREATE UNIQUE INDEX IF NOT EXISTS i ON feature_flags ("Description");').columns, ["Description"]);
+    assert.deepEqual(u("ALTER TABLE feature_flags ADD CONSTRAINT a UNIQUE (c1), ADD CONSTRAINT b UNIQUE (c2);").columns, ["c1", "c2"]);
+    assert.equal(u("CREATE UNIQUE INDEX i ON feature_flags (lower(description));").unsupported.length, 1, "an expression");
+    assert.equal(u("CREATE UNIQUE INDEX i ON feature_flags (description) WHERE enabled;").unsupported.length, 1, "a partial index");
+    assert.equal(u("CREATE UNIQUE INDEX i ON feature_flags (description) INCLUDE (note);").unsupported.length, 1, "INCLUDE");
+    assert.equal(u("CREATE UNIQUE INDEX i ON feature_flags (a, b);").unsupported.length, 1, "two columns");
+    assert.equal(u("ALTER TABLE feature_flags ADD CONSTRAINT x UNIQUE (a, b);").unsupported.length, 1, "two columns");
+    assert.equal(u("ALTER TABLE feature_flags ADD CONSTRAINT x UNIQUE (a) DEFERRABLE;").unsupported.length, 1, "deferrable");
+    assert.equal(u("ALTER TABLE feature_flags ADD CONSTRAINT x UNIQUE USING INDEX ix;").unsupported.length, 1, "USING INDEX");
+    assert.equal(u("ALTER TABLE feature_flags ADD CONSTRAINT x EXCLUDE USING gist (a WITH =);").unsupported.length, 1, "EXCLUDE");
+    assert.equal(u("ALTER TABLE ONLY public.feature_flags ADD CONSTRAINT y PRIMARY KEY (flag, enabled);").unsupported.length, 1, "another primary key");
+    assert.deepEqual(u("ALTER TABLE ONLY public.feature_flags ADD CONSTRAINT feature_flags_pkey PRIMARY KEY (flag);"), { columns: [], unsupported: [] });
+    assert.deepEqual(u("CREATE UNIQUE INDEX o ON public.other_table (flag);\n-- CREATE UNIQUE INDEX x ON feature_flags (flag);"), { columns: [], unsupported: [] });
+  });
+
   it("the planner: chain-seeded keys per table, first seed in apply order; refuses an unkeyable seed, another unique key, a non-text key", () => {
     const fx = buildBaselineModel(FIXTURE);
     const chainOf = (files: Record<string, string>): ChainSource => ({ files: Object.keys(files), read: (f) => files[f] });
@@ -823,10 +843,83 @@ describe("the chain-seed parser (beta-chain-seeds.ts): which reference rows the 
       () => plansFor({ "2100_a.sql": "INSERT INTO feature_flags (flag, enabled) VALUES ('x', true) ON CONFLICT (flag) DO NOTHING;", "2101_b.sql": "CREATE UNIQUE INDEX ff_l ON public.feature_flags (lower(flag));" }),
       /unique key besides its primary key \(2101_b\.sql: CREATE UNIQUE INDEX/,
     );
+    // A uuid key compares exactly as text only in its canonical lower-case spelling.
+    const rollout = plansFor({ "2100_a.sql": "INSERT INTO rent_buddy_city_rollouts (id, city) VALUES ('00000000-0000-0000-0000-000000000001', 'x');" });
+    assert.deepEqual(rollout.find((x) => x.table === "rent_buddy_city_rollouts")!.chainSeeded, { "00000000-0000-0000-0000-000000000001": "2100_a.sql:1" });
     assert.throws(
-      () => plansFor({ "2100_a.sql": "INSERT INTO rent_buddy_city_rollouts (id, city) VALUES ('00000000-0000-0000-0000-000000000001', 'x');" }),
-      /primary-key column id is uuid, not text/,
+      () => plansFor({ "2100_a.sql": "INSERT INTO rent_buddy_city_rollouts (id, city) VALUES ('0000000A-0000-0000-0000-000000000001', 'x');" }),
+      /canonical lower case/,
     );
+    assert.throws(
+      () => planReferenceTables(buildBaselineModel(FIXTURE.replace("flag text NOT NULL", "flag bigint NOT NULL")), ["feature_flags"], chainOf({ "2100_a.sql": "INSERT INTO feature_flags (flag, enabled) VALUES (1, true);" })),
+      /primary-key column flag is bigint, not text or uuid/,
+    );
+  });
+
+  // 4076 seeds public.stamp_definitions, which has a uuid primary key and a unique slug.
+  describe("a seeded table with another single-column unique key (stamp_definitions: id + slug)", () => {
+    const STAMPS_FIXTURE = FIXTURE
+      .replace("CREATE TABLE public.stamp_definitions (\n    id uuid NOT NULL,\n    place_id uuid\n);", "CREATE TABLE public.stamp_definitions (\n    id uuid NOT NULL,\n    slug text NOT NULL,\n    place_id uuid\n);")
+      .replace("ALTER TABLE ONLY public.stamp_definitions\n    ADD CONSTRAINT stamp_definitions_place_id_fkey FOREIGN KEY (place_id) REFERENCES public.places(id);", "")
+      + "\nALTER TABLE ONLY public.stamp_definitions\n    ADD CONSTRAINT stamp_definitions_slug_key UNIQUE (slug);\n";
+    const fx = buildBaselineModel(STAMPS_FIXTURE);
+    const chainOf = (files: Record<string, string>): ChainSource => ({ files: Object.keys(files), read: (f) => files[f] });
+    const plansFor = (files: Record<string, string>, base = fx) => planReferenceTables(base, ["stamp_definitions"], chainOf(files));
+    const ID_A = "11111111-1111-4111-8111-111111111111";
+    const ID_B = "22222222-2222-4222-8222-222222222222";
+    const SEED = `INSERT INTO public.stamp_definitions (id, slug) VALUES ('${ID_A}', 'tier_a'), ('${ID_B}', 'tier_b') ON CONFLICT (slug) DO NOTHING;`;
+    const planOf = (files: Record<string, string>, base = fx) => plansFor(files, base).find((x) => x.table === "stamp_definitions")!;
+
+    it("plans the seeded ids AND the seeded slugs", () => {
+      const p = planOf({ "4076_a.sql": SEED });
+      assert.deepEqual(p.chainSeeded, { [ID_A]: "4076_a.sql:1", [ID_B]: "4076_a.sql:1" });
+      assert.deepEqual(p.chainSeededAlt, { slug: { tier_a: "4076_a.sql:1", tier_b: "4076_a.sql:1" } });
+      assert.deepEqual(planOf({}).chainSeededAlt, {}, "nothing seeded, nothing excluded");
+      assert.deepEqual(planOf({ "4076_a.sql": SEED, "4077_b.sql": `INSERT INTO stamp_definitions (id, slug) VALUES ('${ID_A}', 'tier_a2') ON CONFLICT (id) DO NOTHING;` }).chainSeededAlt.slug.tier_a2, "4077_b.sql:1");
+    });
+
+    it("drops a copied row that carries a seeded id OR a seeded slug (the slug under another id is the collision), keeps the rest", () => {
+      const p = planOf({ "4076_a.sql": SEED });
+      const rows = [
+        { id: ID_A, slug: "renamed", place_id: null },
+        { id: "33333333-3333-4333-8333-333333333333", slug: "tier_b", place_id: null },
+        { id: "44444444-4444-4444-8444-444444444444", slug: "unrelated", place_id: null },
+      ];
+      const r = withoutChainSeededRows(p, rows);
+      assert.deepEqual(r.rows.map((x) => x.slug), ["unrelated"]);
+      assert.deepEqual(r.dropped.map((d) => d.key), [ID_A, "slug=tier_b"]);
+      assert.throws(() => buildReferenceImportSql(p, rows), /refusing to import/);
+      assert.doesNotThrow(() => buildReferenceImportSql(p, r.rows));
+    });
+
+    it("validateSnapshot refuses a row carrying a seeded slug, and a snapshot whose alt keys are another tree's", () => {
+      const all = plansFor({ "4076_a.sql": SEED });
+      const p = all.find((x) => x.table === "stamp_definitions")!;
+      const snap = (rows: unknown[], alt = p.chainSeededAlt): ReferenceSnapshot => ({
+        format: SNAPSHOT_FORMAT, takenAt: "2026-12-09T00:00:00.000Z", sourceProjectRef: "hwokxgbmezheskbzskfr", baselineSha256: "x", rowCap: REFERENCE_ROW_CAP,
+        tables: all.map((t) => (t === p ? { ...t, chainSeededAlt: alt, rowCount: rows.length, rows } : { ...t, rowCount: 0, rows: [] })) as ReferenceSnapshot["tables"],
+      });
+      const row = { id: "33333333-3333-4333-8333-333333333333", slug: "tier_a", place_id: null };
+      assert.throws(() => validateSnapshot(snap([row]), all, "x"), /carries slug=tier_a, which the chain seeds itself/);
+      assert.throws(() => validateSnapshot(snap([], {}), all, "x"), /chain-seeded keys differ from the plan/);
+      assert.doesNotThrow(() => validateSnapshot(snap([{ ...row, slug: "other" }]), all, "x"));
+    });
+
+    it("refuses a unique key it cannot exclude by value, and a seed that does not pin the key", () => {
+      const tryIt = (extraSql: string, seed = SEED) => () => plansFor({ "4076_a.sql": seed, "4077_b.sql": extraSql });
+      assert.throws(tryIt("CREATE UNIQUE INDEX s ON public.stamp_definitions (lower(slug));"), /unique key besides its primary key \(4077_b\.sql: CREATE UNIQUE INDEX at line 1\) that cannot be excluded by value/);
+      assert.throws(tryIt("CREATE UNIQUE INDEX s ON public.stamp_definitions (slug) WHERE id IS NOT NULL;"), /cannot be excluded by value/);
+      assert.throws(tryIt("ALTER TABLE public.stamp_definitions ADD CONSTRAINT m UNIQUE (slug, place_id);"), /cannot be excluded by value/);
+      assert.throws(tryIt("ALTER TABLE public.stamp_definitions ADD CONSTRAINT m UNIQUE (place_id);"), /unique key on place_id \(uuid\)|a plain literal/);
+      assert.throws(tryIt("-- ok", `INSERT INTO public.stamp_definitions (id) VALUES ('${ID_A}');`), /unique key on slug, so the seed must give slug a plain literal \(it is not in the column list\)/);
+      assert.throws(tryIt("-- ok", `INSERT INTO public.stamp_definitions (id, slug) VALUES ('${ID_A}', lower('X'));`), /must give slug a plain literal/);
+      assert.throws(tryIt("-- ok", `INSERT INTO public.stamp_definitions (id, slug) VALUES ('${ID_A}', 'a') ON CONFLICT (place_id) DO NOTHING;`), /is not the primary key \(id\)/);
+      assert.throws(plansFor.bind(null, { "4076_a.sql": SEED }, buildBaselineModel(STAMPS_FIXTURE.replace("slug text NOT NULL", "slug citext NOT NULL"))), /unique key on slug \(citext\), which is not compared exactly/);
+    });
+
+    it("an ON CONFLICT on a column that is NOT a unique key is still refused, with or without other unique keys", () => {
+      assert.throws(() => plansFor({ "4076_a.sql": `INSERT INTO stamp_definitions (id, slug) VALUES ('${ID_A}', 'a') ON CONFLICT (slug, id) DO NOTHING;` }), /is not the primary key/);
+    });
   });
 
   it("the chain is read in APPLY order from CHAIN_START_PREFIX on: files before it and skipped files are not in it", () => {
@@ -857,9 +950,21 @@ describe("the chain-seed parser (beta-chain-seeds.ts): which reference rows the 
 
   it("no other allowlisted table, and not storage.buckets, is seeded by the chain today — a chain file that starts to turns this red", () => {
     const plans = planReferenceTables(model);
-    const others = plans.filter((p) => p.table !== "feature_flags");
-    assert.equal(others.length, REFERENCE_PUBLIC_TABLES.length);
-    for (const p of others) assert.deepEqual(p.chainSeeded, {}, `${p.schema}.${p.table}: the chain seeds rows the snapshot copies; check their postconditions and keys`);
+    const others = plans.filter((p) => p.table !== "feature_flags" && p.table !== "stamp_definitions");
+    assert.equal(others.length, REFERENCE_PUBLIC_TABLES.length - 1);
+    for (const p of others) {
+      assert.deepEqual(p.chainSeeded, {}, `${p.schema}.${p.table}: the chain seeds rows the snapshot copies; check their postconditions and keys`);
+      assert.deepEqual(p.chainSeededAlt, {}, `${p.schema}.${p.table}: the chain seeds values of another unique key`);
+    }
+  });
+
+  it("stamp_definitions is seeded by the chain only by 4076's three place-contributor tiers, keyed by id and by slug", () => {
+    const p = planReferenceTables(model).find((x) => x.table === "stamp_definitions")!;
+    const ids = Object.keys(p.chainSeeded);
+    assert.equal(ids.length, 3, "pinned (2026-12-09): a migration that seeds a stamp definition moves this; read what it seeds, then update");
+    for (const at of Object.values(p.chainSeeded)) assert.match(at, /^4076_place_contributor_stamp_tiers\.sql:\d+$/);
+    assert.deepEqual(Object.keys(p.chainSeededAlt), ["slug"]);
+    assert.deepEqual(Object.keys(p.chainSeededAlt.slug), ["place_contributor_bronze", "place_contributor_gold", "place_contributor_silver"]);
   });
 });
 

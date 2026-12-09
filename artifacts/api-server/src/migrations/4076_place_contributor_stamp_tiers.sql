@@ -26,20 +26,22 @@
 --     and putting an unrelated shape in `criteria` could be misread by the
 --     criteria engine.
 --
--- Idempotent; an existing row with one of these slugs is left untouched.
+-- Idempotent; an existing row with one of these slugs is left untouched. The rows
+-- carry fixed ids (uuid v5 of the slug) so the beta bootstrap can key this seed
+-- exactly (scripts/src/beta-chain-seeds.ts reads the id literal and the unique slug).
 BEGIN;
 
 INSERT INTO public.stamp_definitions
-  (slug, name, description, stamp_type, category, rarity, is_active, is_repeatable,
+  (id, slug, name, description, stamp_type, category, rarity, is_active, is_repeatable,
    max_awards_per_user, criteria_type, visibility_default, source_system)
 VALUES
-  ('place_contributor_bronze', 'Local Contributor — Bronze',
+  ('78961566-4fac-5089-b986-2fdf9ac5449c', 'place_contributor_bronze', 'Local Contributor — Bronze',
    'Posted 10 pieces of content at this destination.',
    'place_contributor', 'location', 'common', true, true, NULL, 'manual', 'private', 'place_collections'),
-  ('place_contributor_silver', 'Local Contributor — Silver',
+  ('9136899e-ac88-58ee-949c-96d80932201d', 'place_contributor_silver', 'Local Contributor — Silver',
    'Posted 50 pieces of content at this destination.',
    'place_contributor', 'location', 'uncommon', true, true, NULL, 'manual', 'private', 'place_collections'),
-  ('place_contributor_gold', 'Local Contributor — Gold',
+  ('ca3f62df-9588-5dea-a1a9-fc587ff78a9c', 'place_contributor_gold', 'Local Contributor — Gold',
    'Posted 100 pieces of content at this destination.',
    'place_contributor', 'location', 'rare', true, true, NULL, 'manual', 'private', 'place_collections')
 ON CONFLICT (slug) DO NOTHING;

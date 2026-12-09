@@ -42,7 +42,7 @@ import {
   maskForKeywordScan, maskNonCode, orderMigrations, readOrderOverrides, type OrderOverride,
 } from "./apply-migrations.js";
 import {
-  keyText, otherUniqueKeysInSql, scanChainSeeds,
+  keyText, plainLiteralValue, scanChainSeeds, uniqueKeyColumnsInSql,
   type ChainSeed,
   type SeedTableSpec,
 } from "./beta-chain-seeds.js";
@@ -1106,9 +1106,11 @@ export function diffMultiset(
  * snapshot (withoutChainSeededRows), refused by validateSnapshot, and refused
  * again by buildReferenceImportSql. Each chain file then seeds its own row
  * exactly as on portava-ci and in CI's local-db replay. Measured 2026-10-14:
- * only feature_flags is seeded by the chain; no chain file INSERTs into any
- * other allowlisted table (2970 UPDATEs stamp_definitions rows, which is why
- * those rows are copied). A seed the parser cannot key exactly refuses the plan.
+ * only feature_flags was seeded by the chain; since 2026-12-09 stamp_definitions
+ * is too (4076 seeds the place-contributor tiers, keyed by id and by the unique
+ * slug: chainSeededAlt drops a copied row that carries a seeded slug). 2970
+ * UPDATEs stamp_definitions rows, which is why the others are still copied. A
+ * seed the parser cannot key exactly refuses the plan.
  */
 export const REFERENCE_PUBLIC_TABLES = [
   "feature_flags",
@@ -1169,10 +1171,21 @@ export interface ReferenceTablePlan {
    * seeds it after the import. Sorted by key.
    */
   chainSeeded: Record<string, string>;
+  /**
+   * Values of the table's OTHER single-column unique keys that the chain seeds
+   * itself: column -> value -> "<file>:<line>" of the first seed in apply order.
+   * A snapshot row carrying one is dropped exactly like a chain-seeded primary
+   * key, because the chain's own row would collide with it on that key (a slug
+   * under a different id). Empty for a table with no other unique key.
+   */
+  chainSeededAlt: Record<string, Record<string, string>>;
 }
 
-/** v2 (2026-10-14): plans carry chainSeeded, and no row may carry a chain-seeded key. */
-export const SNAPSHOT_FORMAT = "portava-beta-reference-snapshot/2";
+/**
+ * v2 (2026-10-14): plans carry chainSeeded, and no row may carry a chain-seeded key.
+ * v3 (2026-12-09): plans also carry chainSeededAlt (the seeded values of other unique keys).
+ */
+export const SNAPSHOT_FORMAT = "portava-beta-reference-snapshot/3";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // THE CHAIN'S OWN SEEDS
@@ -1209,23 +1222,59 @@ export function loadChainSource(): ChainSource {
 }
 
 const TEXT_KEY_TYPE_RE = /^(?:text|citext|character varying(?:\(\d+\))?|varchar(?:\(\d+\))?)$/i;
+/** A unique key compared by value as text: not citext, whose equality is case-insensitive. */
+const EXACT_TEXT_TYPE_RE = /^(?:text|character varying(?:\(\d+\))?|varchar(?:\(\d+\))?)$/i;
+const UUID_TYPE_RE = /^uuid$/i;
+/** The one spelling the snapshot's `::text` read and a migration literal both give a uuid. */
+const CANONICAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** What the chain seeds into the planned tables: the rows, and the values of their other unique keys. */
+interface ChainSeedScanResult {
+  byTable: Map<string, ChainSeed[]>;
+  /** "schema.table" -> column -> value -> "<file>:<line>" (first seed in apply order). */
+  alt: Map<string, Record<string, Record<string, string>>>;
+}
 
 /**
  * The chain's seeds of the planned tables, grouped by "schema.table", after the
- * checks that make keying them by primary key exact. Throws on anything else:
- * a seed the parser cannot key, a seeded table with a unique key besides its
- * primary key (in the baseline or the chain), or a non-text primary key (the
- * snapshot reads keys as `::text`, the migrations write literals; only text
- * compares exactly).
+ * checks that make excluding them from the snapshot exact. Throws on anything else:
+ * a seed the parser cannot key, a seeded table with a unique key the planner cannot
+ * exclude by value (an expression or partial index, a multi-column key, EXCLUDE, a
+ * different primary key, in the baseline or the chain), or a key column that is not
+ * compared exactly as text (text/varchar, or a uuid written in canonical lower case;
+ * the snapshot reads keys as `::text`, the migrations write literals).
+ *
+ * A seeded table MAY have other single-column unique keys (stamp_definitions: slug):
+ * each seed must then give a plain literal for every one of them, and the plan
+ * records those values (chainSeededAlt) so the snapshot drops a row that carries one.
  */
 function chainSeedsByTable(
   model: BaselineModel,
   plans: ReadonlyArray<Pick<ReferenceTablePlan, "schema" | "table" | "primaryKey">>,
   chain: ChainSource,
-): Map<string, ChainSeed[]> {
-  const specs: SeedTableSpec[] = plans.map((p) => ({ schema: p.schema, table: p.table, primaryKey: p.primaryKey }));
+): ChainSeedScanResult {
   // A cheap pre-filter only; unquoted identifiers fold to lower case, so compare that way.
-  const relevant = chain.files.filter((f) => specs.some((s) => chain.read(f).toLowerCase().includes(s.table)));
+  const relevant = chain.files.filter((f) => plans.some((p) => chain.read(f).toLowerCase().includes(p.table)));
+  const baselineFor = (table: string) =>
+    model.statements.filter((st) => st.code.toLowerCase().includes(table)).map((st) => st.code).join(";\n");
+
+  // Every table's other unique keys, read before the scan because an ON CONFLICT may target one.
+  const keysOf = new Map<string, { columns: string[]; unsupported: string[] }>();
+  const specs: SeedTableSpec[] = plans.map((p) => {
+    const base: SeedTableSpec = { schema: p.schema, table: p.table, primaryKey: p.primaryKey };
+    const found = [
+      { where: "baseline", ...uniqueKeyColumnsInSql(baselineFor(p.table), base) },
+      ...relevant.map((f) => ({ where: f, ...uniqueKeyColumnsInSql(chain.read(f), base) })),
+    ];
+    const pkSingle = p.primaryKey.length === 1 ? p.primaryKey[0] : null;
+    const columns = [...new Set(found.flatMap((x) => x.columns))].filter((c) => c !== pkSingle).sort();
+    const unsupported = found.flatMap((x) => x.unsupported.map((w) => `${x.where}: ${w}`));
+    keysOf.set(`${p.schema}.${p.table}`, { columns, unsupported });
+    // Passed even when `unsupported` is non-empty: a seeded table with one is refused below with that
+    // reason, which is more useful than a bare "ON CONFLICT is not the primary key".
+    return { ...base, uniqueKeys: columns.map((c) => [c]) };
+  });
+
   const scan = scanChainSeeds(relevant, chain.read, specs);
   if (scan.problems.length > 0) {
     throw new Error(
@@ -1234,40 +1283,82 @@ function chainSeedsByTable(
     );
   }
   const byTable = new Map<string, ChainSeed[]>();
-  for (const s of scan.seeds) {
-    const id = `${s.schema}.${s.table}`;
-    byTable.set(id, [...(byTable.get(id) ?? []), s]);
+  for (const sd of scan.seeds) {
+    const id = `${sd.schema}.${sd.table}`;
+    byTable.set(id, [...(byTable.get(id) ?? []), sd]);
   }
+  const alt = new Map<string, Record<string, Record<string, string>>>();
   for (const [id, seeds] of byTable) {
-    const spec = specs.find((s) => `${s.schema}.${s.table}` === id)!;
-    const baselineText = model.statements.filter((s) => s.code.toLowerCase().includes(spec.table)).map((s) => s.code).join(";\n");
-    const other = [
-      ...otherUniqueKeysInSql(baselineText, spec).map((w) => `baseline: ${w.replace(/ at line \d+$/, "")}`),
-      ...relevant.flatMap((f) => otherUniqueKeysInSql(chain.read(f), spec).map((w) => `${f}: ${w}`)),
-    ];
-    if (other.length > 0) {
+    const spec = specs.find((sp) => `${sp.schema}.${sp.table}` === id)!;
+    const keys = keysOf.get(id)!;
+    if (keys.unsupported.length > 0) {
       throw new Error(
         `${id} is seeded by the chain (${seeds[0].file}:${seeds[0].line}) and has a unique key besides its primary key ` +
-          `(${other.join("; ")}): excluding snapshot rows by primary key cannot rule out the chain's seed colliding ` +
-          "with an imported row on that key.",
+          `(${keys.unsupported.join("; ")}) that cannot be excluded by value: excluding snapshot rows by primary key ` +
+          "cannot rule out the chain's seed colliding with an imported row on that key.",
       );
     }
     const table = model.tables.get(id);
+    const typeOf = (c: string) => table?.columns.find((x) => x.name === c)?.type ?? "";
     for (const c of spec.primaryKey) {
-      const type = table?.columns.find((x) => x.name === c)?.type ?? "";
-      if (!TEXT_KEY_TYPE_RE.test(type)) {
-        throw new Error(`${id} is seeded by the chain but its primary-key column ${c} is ${type || "unknown"}, not text; chain-seeded keys are compared as text.`);
+      const type = typeOf(c);
+      if (!TEXT_KEY_TYPE_RE.test(type) && !UUID_TYPE_RE.test(type)) {
+        throw new Error(`${id} is seeded by the chain but its primary-key column ${c} is ${type || "unknown"}, not text or uuid; chain-seeded keys are compared as text.`);
+      }
+      if (UUID_TYPE_RE.test(type)) {
+        for (const sd of seeds) {
+          const v = sd.key[spec.primaryKey.indexOf(c)];
+          if (!CANONICAL_UUID_RE.test(v)) throw new Error(`${sd.file}:${sd.line} ${id}.${c} is the uuid '${v}'; a seeded uuid key must be written in canonical lower case so it compares exactly as text.`);
+        }
       }
     }
+    const altValues: Record<string, Record<string, string>> = {};
+    for (const c of keys.columns) {
+      const type = typeOf(c);
+      if (!EXACT_TEXT_TYPE_RE.test(type) && !UUID_TYPE_RE.test(type)) {
+        throw new Error(`${id} is seeded by the chain and has a unique key on ${c} (${type || "unknown"}), which is not compared exactly as text or uuid.`);
+      }
+      const seen: Record<string, string> = {};
+      for (const sd of seeds) {
+        const raw = sd.values[c];
+        const v = raw === undefined ? null : plainLiteralValue(raw);
+        if (v === null) {
+          throw new Error(`${sd.file}:${sd.line} ${id} has a unique key on ${c}, so the seed must give ${c} a plain literal${raw === undefined ? " (it is not in the column list)" : ` (${raw.slice(0, 60)})`}.`);
+        }
+        if (UUID_TYPE_RE.test(type) && !CANONICAL_UUID_RE.test(v)) {
+          throw new Error(`${sd.file}:${sd.line} ${id}.${c} is the uuid '${v}'; a seeded uuid key must be written in canonical lower case.`);
+        }
+        if (!(v in seen)) seen[v] = `${sd.file}:${sd.line}`;
+      }
+      altValues[c] = Object.fromEntries(Object.entries(seen).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    }
+    alt.set(id, altValues);
   }
-  return byTable;
+  return { byTable, alt };
 }
 
 /** Is this row's primary key one the chain seeds itself? */
 export function isChainSeededRow(plan: ReferenceTablePlan, row: SnapshotRow): boolean {
-  const key = plan.primaryKey.map((c) => row[c]);
-  if (key.some((v) => typeof v !== "string")) return false;
-  return Object.prototype.hasOwnProperty.call(plan.chainSeeded, keyText(key as string[]));
+  return chainSeedingOf(plan, row) !== null;
+}
+
+/**
+ * Why the chain seeds this row itself, if it does: its primary key is one the chain
+ * seeds, or it carries a value the chain seeds into another unique key (a slug under
+ * a different id would make the chain's own insert collide with the copy).
+ * `key` names the match for messages; `seededIn` is "<file>:<line>".
+ */
+export function chainSeedingOf(plan: ReferenceTablePlan, row: SnapshotRow): { key: string; seededIn: string } | null {
+  const pk = plan.primaryKey.map((c) => row[c]);
+  if (pk.every((v) => typeof v === "string")) {
+    const k = keyText(pk as string[]);
+    if (Object.prototype.hasOwnProperty.call(plan.chainSeeded, k)) return { key: k, seededIn: plan.chainSeeded[k] };
+  }
+  for (const [col, values] of Object.entries(plan.chainSeededAlt ?? {})) {
+    const v = row[col];
+    if (typeof v === "string" && Object.prototype.hasOwnProperty.call(values, v)) return { key: `${col}=${v}`, seededIn: values[v] };
+  }
+  return null;
 }
 
 /**
@@ -1282,10 +1373,9 @@ export function withoutChainSeededRows(
   const kept: SnapshotRow[] = [];
   const dropped: Array<{ key: string; seededIn: string }> = [];
   for (const r of rows) {
-    if (isChainSeededRow(plan, r)) {
-      const key = keyText(plan.primaryKey.map((c) => r[c] as string));
-      dropped.push({ key, seededIn: plan.chainSeeded[key] });
-    } else kept.push(r);
+    const seeding = chainSeedingOf(plan, r);
+    if (seeding) dropped.push(seeding);
+    else kept.push(r);
   }
   return { rows: kept, dropped };
 }
@@ -1386,6 +1476,7 @@ export function planReferenceTables(
       nulledColumns,
       forcedValues,
       chainSeeded: {},
+      chainSeededAlt: {},
     });
   }
   const buckets = model.tables.get("storage.buckets");
@@ -1403,10 +1494,12 @@ export function planReferenceTables(
     nulledColumns: {},
     forcedValues: {},
     chainSeeded: {},
+    chainSeededAlt: {},
   });
   // The rows the chain seeds itself: dropped by the snapshot, refused by the import (see REFERENCE_PUBLIC_TABLES).
-  const seeds = chainSeedsByTable(model, plans, chain);
+  const { byTable: seeds, alt } = chainSeedsByTable(model, plans, chain);
   for (const p of plans) {
+    p.chainSeededAlt = alt.get(`${p.schema}.${p.table}`) ?? {};
     const first = new Map<string, string>();
     for (const s of seeds.get(`${p.schema}.${p.table}`) ?? []) {
       const k = keyText(s.key);
@@ -1588,7 +1681,10 @@ export function validateSnapshot(
     if (!isRecord(t.forcedValues) || JSON.stringify(t.forcedValues) !== JSON.stringify(plan.forcedValues)) {
       throw new Error(`snapshot: ${id} forced values differ from the plan`);
     }
-    if (!isRecord(t.chainSeeded) || JSON.stringify(t.chainSeeded) !== JSON.stringify(plan.chainSeeded)) {
+    if (
+      !isRecord(t.chainSeeded) || JSON.stringify(t.chainSeeded) !== JSON.stringify(plan.chainSeeded) ||
+      !isRecord(t.chainSeededAlt) || JSON.stringify(t.chainSeededAlt) !== JSON.stringify(plan.chainSeededAlt)
+    ) {
       throw new Error(
         `snapshot: ${id} chain-seeded keys differ from the plan: it was taken against another migration tree; take a new snapshot`,
       );
@@ -1616,10 +1712,10 @@ export function validateSnapshot(
       for (const c of plan.primaryKey) {
         if (row[c] === null) throw new Error(`snapshot: ${id} has a row with a NULL primary-key column ${c}`);
       }
-      if (isChainSeededRow(plan, row)) {
-        const key = keyText(plan.primaryKey.map((c) => row[c] as string));
+      const seeding = chainSeedingOf(plan, row);
+      if (seeding) {
         throw new Error(
-          `snapshot: ${id} carries ${key}, which the chain seeds itself (${plan.chainSeeded[key]}). Imported before the ` +
+          `snapshot: ${id} carries ${seeding.key}, which the chain seeds itself (${seeding.seededIn}). Imported before the ` +
             "chain, it would pre-empt that seed and the file's postcondition would judge the copy (run 38070135058, 3513). " +
             "The snapshot drops such rows; take a new one.",
         );
@@ -1651,10 +1747,9 @@ export function validateSnapshot(
  */
 export function buildReferenceImportSql(plan: ReferenceTablePlan, rows: readonly SnapshotRow[]): string {
   const target = qualified(plan);
-  const seeded = rows.find((r) => isChainSeededRow(plan, r));
-  if (seeded) {
-    const key = keyText(plan.primaryKey.map((c) => seeded[c] as string));
-    throw new Error(`${plan.schema}.${plan.table}: refusing to import ${key}, which the chain seeds itself (${plan.chainSeeded[key]}).`);
+  for (const r of rows) {
+    const seeding = chainSeedingOf(plan, r);
+    if (seeding) throw new Error(`${plan.schema}.${plan.table}: refusing to import ${seeding.key}, which the chain seeds itself (${seeding.seededIn}).`);
   }
   const payload = JSON.stringify(rows);
   const tag = chooseDollarTag([payload], "ref");
