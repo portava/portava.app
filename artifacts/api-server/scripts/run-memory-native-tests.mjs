@@ -79,6 +79,12 @@ const manifests = {
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
     expectedTests: 16,
   },
+  "place-contributor-seed": {
+    file: "src/test/placeContributorSeed.native.test.ts",
+    suite: "Place contributor stamp tiers: real PostgreSQL 17",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 3,
+  },
   "trip-nearby": {
     file: "src/test/tripNearby.native.test.ts",
     suite: "Trip nearby checkpoints: real PostgreSQL 17",

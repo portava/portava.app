@@ -794,6 +794,18 @@ jobs:
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:post-destinations-native 2>&1 | tee "$RUNNER_TEMP/post-destinations-native.log"
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:recording-capture-native 2>&1 | tee "$RUNNER_TEMP/recording-capture-native.log"
 
+      - name: Require native place contributor stamp seed suite
+        # The tiers were once seeded with a column the table lacks; only a real
+        # table shows that.
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PORTAVA_TEST_POSTGRES_BIN: ${{ steps.memory-postgres.outputs.bin }}
+          TMPDIR: /tmp
+        run: |
+          set -euo pipefail
+          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:place-contributor-seed-native 2>&1 | tee "$RUNNER_TEMP/place-contributor-seed-native.log"
+
       - name: Require native trip nearby checkpoint transaction suite
         # Radio behavior is separately device-certified; this gate covers the
         # real SQL consent, membership, expiry and revocation boundary.

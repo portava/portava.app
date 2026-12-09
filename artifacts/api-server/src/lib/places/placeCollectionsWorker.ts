@@ -61,11 +61,29 @@ const LIMIT_EXPERIENCES = 10;
 // ── Contributor thresholds for place_contributor stamp ────────────────────────
 const STAMP_THRESHOLDS = [10, 50, 100] as const;
 
+/**
+ * The seeded definition each threshold awards (migration 4076). The worker used
+ * to award a single slug, `place_contributor`, that no migration seeds, so every
+ * award returned `definition_not_found` and was swallowed below. The tiers are
+ * separate definitions so reaching 50 posts is not "already earned" at 10.
+ */
+export const PLACE_CONTRIBUTOR_TIER_SLUG: Record<(typeof STAMP_THRESHOLDS)[number], string> = {
+  10: "place_contributor_bronze",
+  50: "place_contributor_silver",
+  100: "place_contributor_gold",
+};
+
 // ── Test injection hooks ──────────────────────────────────────────────────────
 
 type AwardStampFn = (
   sc: any,
-  input: { userId: string; definitionSlug: string; metadata?: Record<string, unknown> },
+  input: {
+    userId: string;
+    definitionSlug: string;
+    sourceType?: string;
+    sourceId?: string;
+    metadata?: Record<string, unknown>;
+  },
 ) => Promise<{ awarded: boolean; reason: string }>;
 
 let _testAwardStamp: AwardStampFn | null = null;
@@ -161,7 +179,7 @@ async function tryAwardStamp(
   sc: any,
   userId: string,
   placeId: string,
-  threshold: number,
+  threshold: (typeof STAMP_THRESHOLDS)[number],
 ): Promise<void> {
   try {
     const awardFn = _testAwardStamp
@@ -169,7 +187,11 @@ async function tryAwardStamp(
 
     await awardFn(sc, {
       userId,
-      definitionSlug: "place_contributor",
+      definitionSlug: PLACE_CONTRIBUTOR_TIER_SLUG[threshold],
+      // One stamp per (tier, place): the engine's idempotency key and its
+      // repeatable-definition rule both read the source.
+      sourceType: "place",
+      sourceId: placeId,
       metadata: { placeId, threshold },
     });
   } catch {
