@@ -36,6 +36,7 @@ import {
 } from "../services/passport/StampAwardEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
+import { isTableAbsentError } from "../lib/tableAbsence.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
 const router = Router();
@@ -126,6 +127,36 @@ async function isBlocked(
 }
 
 /**
+ * Owners (among `ownerIds`) who switched "Show stamps" off in Privacy
+ * (`profile_privacy_settings.show_stamps = false`). The toggle is documented to
+ * hide an account's stamps from everyone but the owner, but until now only
+ * `GET /users/:username/stamps` (routes/profileTabs.ts), which no client calls,
+ * honoured it; every route the app uses to show someone else's stamps ignored it.
+ *
+ * Returns `null` when the setting cannot be read, and callers must then expose
+ * nothing: an unread opt-out is not "no opt-out". The one benign failure is an
+ * absent table (a tree without the privacy-settings migration), where no opt-out
+ * can exist. No row means the default, which is to show.
+ */
+async function readStampsHiddenOwners(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  ownerIds: string[],
+): Promise<Set<string> | null> {
+  if (ownerIds.length === 0) return new Set();
+  try {
+    const { data, error } = await sc
+      .from("profile_privacy_settings")
+      .select("user_id, show_stamps")
+      .in("user_id", ownerIds)
+      .eq("show_stamps", false);
+    if (error) return isTableAbsentError(error) ? new Set() : null;
+    return new Set(((data ?? []) as any[]).map((r) => r.user_id as string));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Filter an aggregate stamp feed (recent / city / country) so it never exposes a
  * stamp whose owner has a PRIVATE passport, nor one owned by someone in a block
  * relationship with the caller. Per-stamp `visibility` defaults to 'public', so
@@ -161,8 +192,12 @@ async function filterFeedByOwnerPrivacy(
   if (!blocks.ok) return []; // fail closed — an unreadable blocks table denies
   const blockedSet = blocks.ids;
 
+  const hiddenStamps = await readStampsHiddenOwners(sc, ownerIds);
+  if (!hiddenStamps) return []; // fail closed — an unread "Show stamps" opt-out exposes nothing
+
   return rows.filter(
-    (r) => r.user_id === callerId || (!privateSet.has(r.user_id) && !blockedSet.has(r.user_id)),
+    (r) => r.user_id === callerId
+      || (!privateSet.has(r.user_id) && !blockedSet.has(r.user_id) && !hiddenStamps.has(r.user_id)),
   );
 }
 
@@ -418,6 +453,10 @@ router.get("/stamps/user/:userId", async (req, res) => {
     const { data: prof } = await sc
       .from("profiles").select("passport_visibility").eq("id", userId).maybeSingle();
     if ((prof as any)?.passport_visibility === "private") { res.json({ stamps: [] }); return; }
+
+    // "Show stamps" off in Privacy hides them from everyone but the owner.
+    const hiddenStamps = await readStampsHiddenOwners(sc, [userId]);
+    if (!hiddenStamps || hiddenStamps.has(userId)) { res.json({ stamps: [] }); return; }
   }
 
   if (isSelf) {
@@ -511,6 +550,13 @@ router.get("/stamps/profile/:username", async (req, res) => {
 
       if (friendRow) callerCtx = "circle";
     }
+  }
+
+  // "Show stamps" off in Privacy hides them from everyone but the owner (an
+  // unreadable setting hides them too: an unread opt-out is not "no opt-out").
+  if (callerCtx !== "owner") {
+    const hiddenStamps = await readStampsHiddenOwners(sc, [targetUserId]);
+    if (!hiddenStamps || hiddenStamps.has(targetUserId)) { res.json({ stamps: [] }); return; }
   }
 
   // Load stamps — use OWNER_STAMP_COLS for owner (includes metadata), PUBLIC for others
@@ -656,6 +702,10 @@ router.get("/stamps/:stampId", async (req, res) => {
   // Block check
   const blocked = await isBlocked(sc, callerId, stamp.user_id);
   if (blocked) { sendError(res, "not_found", "Stamp not found"); return; }
+
+  // "Show stamps" off in Privacy hides them from everyone but the owner.
+  const hiddenStamps = await readStampsHiddenOwners(sc, [stamp.user_id]);
+  if (!hiddenStamps || hiddenStamps.has(stamp.user_id)) { sendError(res, "not_found", "Stamp not found"); return; }
 
   // friends_only — require friendship
   if (stamp.visibility === "friends_only") {
