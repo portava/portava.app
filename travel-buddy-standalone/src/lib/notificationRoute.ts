@@ -36,6 +36,9 @@ export function normalizeNotificationRoute(actionUrl: string | null | undefined)
     return `/circle-presence?contextType=${encodeURIComponent(circle[1])}&contextId=${encodeURIComponent(decodeSafe(circle[2]))}`;
   }
 
+  const buddyBooking = /^\/rent-a-buddy\/bookings?\/([a-zA-Z0-9_-]+)\/?$/.exec(url);
+  if (buddyBooking) return `/(rent-a-buddy)/booking/${buddyBooking[1]}`;
+
   const session = AIRPORT_SESSION.exec(url);
   if (session) return `/layover/${session[1]}`;
 

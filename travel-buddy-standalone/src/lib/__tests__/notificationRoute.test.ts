@@ -36,6 +36,12 @@ describe('normalizeNotificationRoute', () => {
     }
   });
 
+  it('opens handoff and appointment notices on the booking detail screen', () => {
+    for (const shape of ['booking', 'bookings']) {
+      assert.equal(normalizeNotificationRoute(`/rent-a-buddy/${shape}/booking-42`), '/(rent-a-buddy)/booking/booking-42');
+    }
+  });
+
   it('answers null for no URL', () => {
     assert.equal(normalizeNotificationRoute(undefined), null);
     assert.equal(normalizeNotificationRoute(null), null);
