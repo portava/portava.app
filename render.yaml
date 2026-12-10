@@ -54,11 +54,11 @@ services:
     runtime: static
     branch: codex/render-free-staging
     rootDir: public-tour
-    buildCommand: test -s index.html && test -s tour.css && test -s castillo.jpg && test -s bridge.jpg
+    buildCommand: test -s index.html && test -s styles.css && test -s main.js && test -s globe.js && test -s assets/vendor/cobe-0.6.3.mjs && test -s st-augustine/index.html && test -s tour.css && test -s castillo.jpg && test -s bridge.jpg
     staticPublishPath: .
     domains:
       - rumazi.com
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        value: "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"

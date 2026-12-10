@@ -2,36 +2,288 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f5ef">
-  <title>St. Augustine Waterfront Walk · Rumazi</title>
-  <meta name="description" content="Preview two landmarks on a Rent-a-Buddy walk along the St. Augustine waterfront.">
-  <link rel="stylesheet" href="/tour.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rumazi · Coming soon</title>
+  <meta name="description" content="Rumazi gets you off the feed and into the city, with locals who know it and travelers you can trust. Coming soon.">
+  <meta name="theme-color" content="#0a0b09">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Rumazi · Look up.">
+  <meta property="og:description" content="Off the feed and into the city. Coming soon.">
+  <meta property="og:image" content="assets/brand/RS8.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="assets/brand/CUT0.svg">
+  <link rel="apple-touch-icon" href="assets/brand/RS8.png">
+
+  <!-- Everything is served from this site. -->
+  <link rel="stylesheet" href="assets/fonts.css">
+  <link rel="stylesheet" href="assets/phosphor/regular/style.css">
+  <link rel="stylesheet" href="assets/phosphor/fill/style.css">
+  <link rel="preload" as="image" href="assets/img/1920px-Omoide_Yokocho_53149989529.jpg" imagesrcset="assets/img/960px-Omoide_Yokocho_53149989529.jpg 960w, assets/img/1280px-Omoide_Yokocho_53149989529.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53149989529.jpg 1920w" imagesizes="100vw" media="(min-width: 768px)" fetchpriority="high">
+  <link rel="preload" as="image" href="assets/img/960px-Omoide_Yokocho_53136555278.jpg" imagesrcset="assets/img/960px-Omoide_Yokocho_53136555278.jpg 960w, assets/img/1280px-Omoide_Yokocho_53136555278.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53136555278.jpg 1920w" imagesizes="100vw" media="(max-width: 767px)" fetchpriority="high">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="main.js"></script>
+  <script type="module" src="globe.js"></script>
 </head>
 <body>
-  <header><a class="wordmark" href="/">Rumazi</a><span>Rent-a-Buddy</span></header>
-  <main>
-    <section class="introduction" aria-labelledby="tour-title">
-      <p class="location">St. Augustine, Florida</p>
-      <h1 id="tour-title">Waterfront<br><em>Walk</em></h1>
-      <p class="summary">A preview of two landmarks along the bay, from the stone walls of the Castillo to the Bridge of Lions.</p>
+  <a class="skip" href="#join">Skip to the waitlist</a>
+
+  <!-- Brand mark, defined once. Geometry: "Square + portrait R" stamp pair, ~/rumazi-logo/stamp-play/final/RS8.svg -->
+  <svg width="0" height="0" class="defs" aria-hidden="true" focusable="false">
+    <defs>
+      <path id="mk-cream" d="M-100 -100L-83.2 -100A15 15 0 0 0 -53.2 -100L-15 -100A15 15 0 0 0 15 -100L53.2 -100A15 15 0 0 0 83.2 -100L100 -100L100 -83.2A15 15 0 0 0 100 -53.2L100 -15A15 15 0 0 0 100 15L100 53.2A15 15 0 0 0 100 83.2L100 100L83.2 100A15 15 0 0 0 53.2 100L15 100A15 15 0 0 0 -15 100L-53.2 100A15 15 0 0 0 -83.2 100L-100 100L-100 83.2A15 15 0 0 0 -100 53.2L-100 15A15 15 0 0 0 -100 -15L-100 -53.2A15 15 0 0 0 -100 -83.2Z"/>
+      <path id="mk-gold" d="M-75 -93.8L-58.2 -93.8A15 15 0 0 0 -28.2 -93.8L28.2 -93.8A15 15 0 0 0 58.2 -93.8L75 -93.8L75 -76.9A15 15 0 0 0 75 -46.9L75 -15A15 15 0 0 0 75 15L75 46.9A15 15 0 0 0 75 76.9L75 93.8L58.2 93.8A15 15 0 0 0 28.2 93.8L-28.2 93.8A15 15 0 0 0 -58.2 93.8L-75 93.8L-75 76.9A15 15 0 0 0 -75 46.9L-75 15A15 15 0 0 0 -75 -15L-75 -46.9A15 15 0 0 0 -75 -76.9Z"/>
+      <path id="mk-r" d="M-22 -36V36M-22 -36H8A21 21 0 0 1 8 6H-22M2 8L28 36"/>
+      <path id="mk-cream-cut" d="M-100 -100H100V100H-100Z"/>
+      <path id="mk-gold-cut" d="M-75 -93.8H75V93.8H-75Z"/>
+      <symbol id="icon-cut" viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><use href="#mk-cream-cut" class="mk-cream"/><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold-cut" class="mk-gap"/><use href="#mk-gold-cut" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></symbol>
+    </defs>
+  </svg>
+
+  <header class="nav" data-nav>
+    <div class="nav__inner">
+      <a class="brand" href="#top" aria-label="Rumazi, back to top">
+        <span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span>
+        <span class="wordmark">rumazi</span>
+      </a>
+      <button class="btn btn--primary btn--sm" type="button" data-join-jump>
+        <span data-join-label>Join the waitlist</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 1. HERO -->
+    <section class="hero" aria-labelledby="hero-title" data-hero>
+      <picture class="hero__media graded">
+        <source media="(max-width: 767px)" srcset="assets/img/960px-Omoide_Yokocho_53136555278.jpg 960w, assets/img/1280px-Omoide_Yokocho_53136555278.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53136555278.jpg 1920w" sizes="100vw">
+        <img src="assets/img/1920px-Omoide_Yokocho_53149989529.jpg" srcset="assets/img/960px-Omoide_Yokocho_53149989529.jpg 960w, assets/img/1280px-Omoide_Yokocho_53149989529.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53149989529.jpg 1920w" sizes="100vw" alt="Friends shoulder to shoulder at a tiny counter bar in Omoide Yokocho, Tokyo, at night." fetchpriority="high" decoding="async">
+      </picture>
+      <div class="hero__inner container">
+        <p class="eyebrow load d-_2">Coming soon</p>
+        <h1 id="hero-title" class="hero__title" aria-label="Look up.">
+          <span class="mask"><span class="rise d-_3">Look</span></span>
+          <span class="mask"><span class="rise d-_42">up.</span></span>
+        </h1>
+        <div class="hero__foot">
+          <p class="hero__sub load d-_7">Rumazi gets you off the feed and into the city, with locals who know it and travelers you can trust.</p>
+          <div class="hero__form load d-_85" data-waitlist-root>
+            <form class="waitlist" data-waitlist novalidate>
+              <div class="waitlist__row">
+                <div class="field">
+                  <input class="field__input" id="email-hero" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-hero-msg">
+                  <label class="field__label" for="email-hero">Email address</label>
+                </div>
+                <button class="btn btn--primary btn--lg" type="submit">
+                  <span class="btn__label">Join the waitlist</span>
+                  <span class="btn__busy" aria-hidden="true"></span>
+                </button>
+              </div>
+              <p class="waitlist__msg" id="email-hero-msg" aria-live="polite"></p>
+            </form>
+            <div class="done" data-done hidden>
+              <p class="done__title" tabindex="-1"><i class="ph ph-check-circle" aria-hidden="true"></i> You’re on the list.</p>
+              <p class="done__body" data-done-body>Which city should we open for you first?</p>
+              <div class="chips" role="group" aria-label="Choose your first city">
+                <button type="button" class="chip" data-city="Tokyo" aria-pressed="false">Tokyo</button><button type="button" class="chip" data-city="Bangkok" aria-pressed="false">Bangkok</button><button type="button" class="chip" data-city="Manila" aria-pressed="false">Manila</button><button type="button" class="chip" data-city="Da Nang" aria-pressed="false">Da Nang</button><button type="button" class="chip" data-city="Miami" aria-pressed="false">Miami</button><button type="button" class="chip" data-city="Fort Lauderdale" aria-pressed="false">Fort Lauderdale</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="hero__place load d-1_2">Omoide Yokocho, Tokyo</p>
     </section>
-    <fieldset class="preview">
-      <legend>Explore the landmarks</legend>
-      <input id="fort" type="radio" name="landmark" checked>
-      <label for="fort"><span aria-hidden="true">01</span> Castillo de San Marcos</label>
-      <input id="bridge" type="radio" name="landmark">
-      <label for="bridge"><span aria-hidden="true">02</span> Bridge of Lions</label>
-      <article class="landmark fort" aria-labelledby="fort-title">
-        <img src="/castillo.jpg" width="640" height="480" alt="Stone walls of Castillo de San Marcos beside the water">
-        <div class="caption"><div><h2 id="fort-title">Castillo de San Marcos</h2><p>Walk along the stone walls and look out across the bay.</p></div><a href="https://www.google.com/maps/search/?api=1&amp;query=Castillo+de+San+Marcos+St+Augustine+Florida" aria-label="View Castillo de San Marcos in Maps">View in Maps <span aria-hidden="true">↗</span></a></div>
-      </article>
-      <article class="landmark bridge" aria-labelledby="bridge-title">
-        <img src="/bridge.jpg" width="640" height="448" alt="Waterfront view near the Bridge of Lions in St. Augustine">
-        <div class="caption"><div><h2 id="bridge-title">Bridge of Lions</h2><p>Stop at the waterfront to watch the boats pass.</p></div><a href="https://www.google.com/maps/search/?api=1&amp;query=Bridge+of+Lions+St+Augustine+Florida" aria-label="View Bridge of Lions in Maps">View in Maps <span aria-hidden="true">↗</span></a></div>
-      </article>
-    </fieldset>
+
+    <!-- 2. SCREEN TO STREET -->
+    <section class="reveal" data-reveal aria-label="From a screen to the street">
+      <div class="reveal__sticky">
+        <div class="reveal__media graded">
+          <img src="assets/img/1920px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" srcset="assets/img/960px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg 960w, assets/img/1280px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg 1280w, assets/img/1920px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg 1920w" sizes="(max-width: 767px) 260vw, 100vw" alt="Shibuya Crossing in Tokyo at blue hour, crowds crossing in every direction." loading="lazy" decoding="async">
+          <div class="reveal__scrim"></div>
+        </div>
+        <p class="reveal__before"><span>You’ve seen it</span><span>a thousand times.</span></p>
+        <h2 class="reveal__after">Now go see it once.</h2>
+        <p class="reveal__place">Shibuya Crossing, Tokyo</p>
+      </div>
+    </section>
+
+    <!-- 3. MANIFESTO -->
+    <section class="manifesto container" aria-label="Why Rumazi exists">
+      <p class="manifesto__text" data-manifesto>We built an app that wants you to put it down. It finds the people and places worth leaving the hotel for, then gets out of the way.</p>
+    </section>
+
+    <!-- 4. PRODUCT -->
+    <section class="product" aria-labelledby="product-title" data-product>
+      <div class="container">
+        <h2 id="product-title" class="sr-only">What you can do with Rumazi</h2>
+        <div class="product__grid">
+          <div class="product__stage">
+            <div class="phone" aria-hidden="true">
+              <div class="phone__frame">
+                <div class="phone__screen">
+                  <div class="phone__island"></div>
+
+                  <!-- Screen 1: a local -->
+                  <div class="scr is-on" data-screen="0">
+                    <div class="sb"><span>21:04</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
+                    <div class="s-head"><span class="s-kicker">Tonight in</span><span class="s-title">Shinjuku</span></div>
+                    <div class="s1-photo graded"><img src="assets/img/960px-Omoide_Yokocho_53136554958.jpg" alt="" loading="lazy" decoding="async"></div>
+                    <div class="s1-card">
+                      <div class="s1-who">
+                        <span class="avatar">AK</span>
+                        <span class="s1-id"><span class="s1-name">Aiko <i class="ph-fill ph-seal-check"></i></span><span class="s1-sub">Local buddy, Shinjuku</span></span>
+                      </div>
+                      <p class="s1-quote">I’ll take you to the counter bars I actually eat at.</p>
+                      <div class="s1-tags"><span>Food</span><span>Night walks</span><span>English, 日本語</span></div>
+                      <span class="s-btn">Ask Aiko to meet</span>
+                    </div>
+                  </div>
+
+                  <!-- Screen 2: a plan -->
+                  <div class="scr" data-screen="1">
+                    <div class="sb"><span>16:52</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
+                    <div class="s-head"><span class="s-kicker">Saturday plan</span><span class="s-title">Bangkok</span></div>
+                    <div class="s2-people"><span class="avatar avatar--sm">You</span><span class="avatar avatar--sm avatar--b">MS</span><span class="avatar avatar--sm avatar--c">JL</span><span class="s2-going">3 going</span></div>
+                    <ol class="s2-stops">
+                      <li><span class="s2-time">17:40</span><span class="s2-dot"><i class="ph ph-boat"></i></span><span class="s2-what"><b>Ferry at sunset</b><small>Chao Phraya, Tha Tien pier</small></span></li>
+                      <li class="s2-feature"><span class="s2-time">19:15</span><span class="s2-dot"><i class="ph ph-bowl-food"></i></span><span class="s2-what"><b>Dinner on Yaowarat</b><small>Mali’s pick</small><span class="s2-img graded"><img src="assets/img/500px-_E0_B8_95_E0_B8_A3_E0_B8_B8_E0_B8_A9_E0_B8_88_E0_B8_B5_E0_B8_99_E0_B8_97_E0_B8_B5_E0_B9_88_E0_B8_96_E0_B8_99_E0_B8_99_E0_B9_80_E0_B8_A2_E0_B8_B2_E0_B8_A7_E0_B8_A3_E0_B8_B2_E0_B8_8A_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" alt="" loading="lazy" decoding="async"></span></span></li>
+                      <li><span class="s2-time">21:30</span><span class="s2-dot"><i class="ph ph-music-notes"></i></span><span class="s2-what"><b>Live jazz</b><small>Ten minutes on foot</small></span></li>
+                    </ol>
+                    <div class="s2-toast"><span class="avatar avatar--xs avatar--c">JL</span>Jun joined the plan</div>
+                  </div>
+
+                  <!-- Screen 3: the passport -->
+                  <div class="scr" data-screen="2">
+                    <div class="sb"><span>23:18</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
+                    <div class="s-head"><span class="s-kicker">Your passport</span><span class="s-title">Stamps</span></div>
+                    <div class="s3-new">
+                      <div class="pstamp pstamp--lg graded"><img src="assets/img/500px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" alt="" loading="lazy" decoding="async"></div>
+                      <div class="s3-ink" aria-hidden="true"><span>Rumazi</span><b>Visited</b><span>Tokyo</span></div>
+                      <div class="s3-newtext"><b>Shibuya Crossing</b><small>Stamped just now</small></div>
+                    </div>
+                    <div class="s3-grid">
+                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Colorful_neon_street_signs_in_Kabukich_C5_8D_Shinjuku_Tokyo.jpg" alt="" loading="lazy" decoding="async"></div><small>Kabukichō</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-_E0_B8_95_E0_B8_A3_E0_B8_B8_E0_B8_A9_E0_B8_88_E0_B8_B5_E0_B8_99_E0_B8_97_E0_B8_B5_E0_B9_88_E0_B8_96_E0_B8_99_E0_B8_99_E0_B9_80_E0_B8_A2_E0_B8_B2_E0_B8_A7_E0_B8_A3_E0_B8_B2_E0_B8_8A_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" alt="" loading="lazy" decoding="async"></div><small>Yaowarat</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Lifeguard_stand_Miami_Beach.jpg" alt="" loading="lazy" decoding="async"></div><small>Miami Beach</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-2024-11-30_Da_Nang_Tho_Quang_Beach.jpg" alt="" loading="lazy" decoding="async"></div><small>Tho Quang</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Intramuros_Manila_CNE_02.jpg" alt="" loading="lazy" decoding="async"></div><small>Intramuros</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Beach_at_Fort_Lauderdale.jpg" alt="" loading="lazy" decoding="async"></div><small>Fort Lauderdale</small></div>
+                    </div>
+                  </div>
+
+                  <div class="s-tabbar"><i class="ph-fill ph-compass"></i><i class="ph ph-users-three"></i><i class="ph ph-calendar-blank"></i><i class="ph ph-seal"></i></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="product__chapters">
+            <article class="chap is-on" data-chapter="0">
+              <h3>A local who knows the way.</h3>
+              <p>Book someone who lives there for an evening. They know the places that never make a list.</p>
+            </article>
+            <article class="chap" data-chapter="1">
+              <h3>Plans you make with people.</h3>
+              <p>Build the night together, see who’s coming, and meet at the first stop.</p>
+            </article>
+            <article class="chap" data-chapter="2">
+              <h3>Proof you were there.</h3>
+              <p>Every place you visit becomes a stamp in your passport. You can’t earn one from the sofa.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. CITIES -->
+    <section class="cities" aria-labelledby="cities-title" data-cities>
+      <div class="container cities__grid">
+        <div class="cities__copy">
+          <h2 id="cities-title" class="h-section in-view">Opening first in six cities.</h2>
+          <ol class="cities__list" role="list">
+            <li><button type="button" class="city" data-city-index="0" data-lat="35.68" data-lng="139.69" aria-pressed="true"><span class="city__name">Tokyo</span><span class="city__meta"><span>Japan</span><span class="city__time" data-tz="Asia/Tokyo"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="1" data-lat="13.75" data-lng="100.5" aria-pressed="false"><span class="city__name">Bangkok</span><span class="city__meta"><span>Thailand</span><span class="city__time" data-tz="Asia/Bangkok"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="2" data-lat="14.6" data-lng="120.98" aria-pressed="false"><span class="city__name">Manila</span><span class="city__meta"><span>Philippines</span><span class="city__time" data-tz="Asia/Manila"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="3" data-lat="16.05" data-lng="108.2" aria-pressed="false"><span class="city__name">Da Nang</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="4" data-lat="25.76" data-lng="-80.19" aria-pressed="false"><span class="city__name">Miami</span><span class="city__meta"><span>United States</span><span class="city__time" data-tz="America/New_York"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="5" data-lat="26.12" data-lng="-80.14" aria-pressed="false"><span class="city__name">Fort Lauderdale</span><span class="city__meta"><span>United States</span><span class="city__time" data-tz="America/New_York"></span></span></button></li>
+          </ol>
+        </div>
+        <div class="globe" data-globe>
+          <canvas class="globe__canvas" role="img" aria-label="A globe marking Rumazi’s six launch cities"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. CLOSE -->
+    <section class="close" id="join" aria-labelledby="close-title">
+      <div class="container close__inner">
+        <span class="appicon appicon--lg in-view" aria-hidden="true">
+          <svg viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><use href="#mk-cream" class="mk-cream"/><g class="mk-roll"><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold" class="mk-gap"/><use href="#mk-gold" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></g></svg>
+        </span>
+        <h2 id="close-title" class="close__title in-view d-_1">Some things only happen in person.</h2>
+        <p class="close__sub in-view d-_18">Be first in when Rumazi opens in your city.</p>
+        <div class="close__form in-view d-_26" data-waitlist-root>
+          <form class="waitlist" data-waitlist novalidate>
+              <div class="waitlist__row">
+                <div class="field">
+                  <input class="field__input" id="email-close" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-close-msg">
+                  <label class="field__label" for="email-close">Email address</label>
+                </div>
+                <button class="btn btn--primary btn--lg" type="submit">
+                  <span class="btn__label">Join the waitlist</span>
+                  <span class="btn__busy" aria-hidden="true"></span>
+                </button>
+              </div>
+              <p class="waitlist__msg" id="email-close-msg" aria-live="polite"></p>
+            </form>
+            <div class="done" data-done hidden>
+              <p class="done__title" tabindex="-1"><i class="ph ph-check-circle" aria-hidden="true"></i> You’re on the list.</p>
+              <p class="done__body" data-done-body>Which city should we open for you first?</p>
+              <div class="chips" role="group" aria-label="Choose your first city">
+                <button type="button" class="chip" data-city="Tokyo" aria-pressed="false">Tokyo</button><button type="button" class="chip" data-city="Bangkok" aria-pressed="false">Bangkok</button><button type="button" class="chip" data-city="Manila" aria-pressed="false">Manila</button><button type="button" class="chip" data-city="Da Nang" aria-pressed="false">Da Nang</button><button type="button" class="chip" data-city="Miami" aria-pressed="false">Miami</button><button type="button" class="chip" data-city="Fort Lauderdale" aria-pressed="false">Fort Lauderdale</button>
+              </div>
+            </div>
+        </div>
+      </div>
+    </section>
   </main>
-  <footer><span>Rumazi LLC</span><small>Photographs by Carol M. Highsmith, Library of Congress. <a href="https://www.loc.gov/resource/highsm.62508/">Castillo</a> · <a href="https://www.loc.gov/item/2020720811/">Waterfront</a></small></footer>
+
+  <footer class="foot">
+    <div class="container foot__inner">
+      <a class="brand" href="#top" aria-label="Rumazi, back to top">
+        <span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span>
+        <span class="wordmark">rumazi</span>
+      </a>
+      <nav class="foot__links" aria-label="Footer">
+        <a href="#" data-todo="privacy">Privacy</a>
+        <a href="#" data-todo="terms">Terms</a>
+        <button type="button" class="linklike" data-credits-open>Photo credits</button>
+      </nav>
+      <p class="foot__legal">© 2026 Rumazi</p>
+    </div>
+  </footer>
+
+  <dialog class="credits" data-credits aria-labelledby="credits-title">
+    <div class="credits__head">
+      <h2 id="credits-title">Photo credits</h2>
+      <button type="button" class="iconbtn" data-credits-close aria-label="Close photo credits"><i class="ph ph-x" aria-hidden="true"></i></button>
+    </div>
+    <p class="credits__note">Photographs from Wikimedia Commons, used under the licences shown, cropped and colour graded. App screens on this page are illustrative.</p>
+    <ul class="credits__list" role="list">
+      <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53149989529).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136555278).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (mobile)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" target="_blank" rel="noopener">Shibuya Crossing, Tokyo</a><span>Benh LIEU SONG (Flickr), <a href="https://creativecommons.org/licenses/by-sa/2.0/" rel="license noopener" target="_blank">CC BY-SA 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136554958).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (app screen)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Colorful_neon_street_signs_in_Kabukichō,_Shinjuku,_Tokyo.jpg" target="_blank" rel="noopener">Kabukichō, Tokyo</a><span>Basile Morin, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:ตรุษจีนที่ถนนเยาวราช_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" target="_blank" rel="noopener">Yaowarat Road, Bangkok</a><span>Ra, <a href="https://creativecommons.org/publicdomain/zero/1.0/" rel="license noopener" target="_blank">CC0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Intramuros_Manila_CNE_02.jpg" target="_blank" rel="noopener">Intramuros, Manila</a><span>CNEcija12345, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:2024-11-30_Da_Nang,_Tho_Quang_Beach.jpg" target="_blank" rel="noopener">Tho Quang Beach, Da Nang</a><span>Alexkom000, <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener" target="_blank">CC BY 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Lifeguard_stand,_Miami_Beach.jpg" target="_blank" rel="noopener">Miami Beach</a><span>Radomianin, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Beach_at_Fort_Lauderdale.jpg" target="_blank" rel="noopener">Fort Lauderdale Beach</a><span>Daniel Dudek, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+    </ul>
+  </dialog>
+
+  <div class="grain" aria-hidden="true"></div>
 </body>
 </html>
