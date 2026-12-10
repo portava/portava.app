@@ -22,6 +22,7 @@ import {
   archiveSharedMoment, getSharedMomentPreview, leaveSharedMoment, loadSharedMoment,
   type SharedMomentDetail, type SharedMomentPreview,
 } from '../../src/services/sharedMoments.ts';
+import { RoamOutingsPanel } from '../../src/features/sharedMoments/RoamOutingsPanel.tsx';
 import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMomentJoinPanel.tsx';
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
@@ -102,6 +103,7 @@ export default function SharedMomentDetailScreen() {
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
         <Text style={styles.member}>{detail.members.length} people joined by choice</Text>
         <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
+        {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
         {active ? <ContributePanel momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
         <PendingContributionsPanel momentId={detail.moment.id} canManage={canManage} reloadKey={pendingKey} onApproved={() => setFeedKey((k) => k + 1)} />

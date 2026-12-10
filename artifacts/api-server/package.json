@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "qualify:roam-seats": "python3 ../../docs/qualification/roam/verify_seats.py",
     "qualify:roam-availability": "node --import tsx/esm src/scripts/qualifyRoamAvailability.ts",
     "qualify:roam-feed": "node --import tsx/esm src/scripts/qualifyRoamFeed.ts",
     "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",

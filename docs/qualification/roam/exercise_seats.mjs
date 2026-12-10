@@ -1,0 +1,541 @@
+import { writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { spawnSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { once } from "node:events";
+
+const f = JSON.parse(process.env.ROAM_FIXTURE);
+assert.match(process.env.PGDATABASE, /^roam_seats_[0-9a-f]{12}$/);
+assert.equal(new URL(f.origin).hostname, "127.0.0.1");
+const require = createRequire(path.join(process.cwd(), "package.json"));
+const src = (p) => import(pathToFileURL(path.resolve("src", p)).href);
+const client = require("@supabase/supabase-js").createClient(
+  f.origin,
+  f.service,
+  {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, opts) =>
+        fetch(String(input).replace("/rest/v1/", "/"), opts),
+    },
+  },
+);
+// Only identity verification is synthetic. The production account check, feature
+// flags, RPC client, database permissions and capacity transactions run unchanged.
+client.auth.getUser = async (tok) => {
+  const role = Object.keys(f.tokens).find((k) => f.tokens[k] === tok);
+  return {
+    data: {
+      user: role
+        ? { id: f.users[role], app_metadata: {}, user_metadata: {} }
+        : null,
+    },
+    error: null,
+  };
+};
+(await src("lib/http.ts"))._setTestClient(client, true);
+(await src("lib/supabase.ts"))._setTestServiceClient(client);
+const express = require("express");
+const app = express();
+app.use(express.json());
+app.use((req, res, next) => {
+  req.log = { warn() {}, error() {}, info() {}, debug() {} };
+  next();
+});
+app.use("/api", (await src("routes/roamOutings.ts")).default);
+const server = app.listen(0, "127.0.0.1");
+await once(server, "listening");
+const base = "http://127.0.0.1:" + server.address().port + "/api";
+async function call(role, url, body, status = 200) {
+  const res = await fetch(base + url, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: "Bearer " + (f.tokens[role] || "invalid"),
+      "Content-Type": "application/json",
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json();
+  assert.equal(res.status, status, JSON.stringify(data));
+  return data;
+}
+const path1 = "/shared-moments/" + f.moment + "/outings";
+const id = randomUUID();
+const ahead = (ms) => new Date(Date.now() + ms).toISOString();
+const terms = {
+  allowLate: true,
+  waitlistEnabled: true,
+  id,
+  capacity: 3,
+  holdSeconds: 6,
+  reconfirmSeconds: 10,
+  meeting: "Museum entrance",
+  startsAt: ahead(3600000),
+  endsAt: ahead(7200000),
+  requestUntil: ahead(4000000),
+  decisionUntil: ahead(5000000),
+  meetUntil: ahead(6000000),
+  cohosts: [f.users.cohost],
+};
+const action = (role, cmd, code, outing = id) =>
+  call(role, "/roam/outings/" + outing + "/actions", cmd, code);
+const cmd = (action, more = {}) => ({
+  action,
+  checkpoint: 1,
+  key: randomUUID(),
+  ...more,
+});
+const view = async (role, outing = id) =>
+  (await call(role, path1)).outings.find((o) => o.id === outing);
+const log = (scenario, data) =>
+  console.log(JSON.stringify({ scenario, ...data }));
+function sql(s) {
+  const r = spawnSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-c", s], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+}
+try {
+  await call("bad", path1, null, 401);
+  await call("outsider", path1, null, 404);
+  await call("a", path1, terms, 403);
+  assert.deepEqual(
+    await call("host", path1, terms),
+    await call("host", path1, terms),
+  );
+  await call("host", path1, { ...terms, capacity: 5 }, 409);
+  assert.equal((await view("a")).remaining, 3);
+  assert.deepEqual(
+    (await view("a")).approvers.map((p) => p.id),
+    [f.users.host, f.users.cohost],
+  );
+  assert.equal((await call("a", path1)).eligibleCohosts.length, 0);
+  assert.ok(
+    (await call("host", path1)).eligibleCohosts.some(
+      (p) => p.id === f.users.cohost,
+    ),
+  );
+  const first = cmd("request", { party: 2 }),
+    second = cmd("request", { party: 2 });
+  const a = await action("a", first),
+    b = await action("b", second);
+  assert.equal(a.outcome, "pending");
+  assert.equal(b.outcome, "pending");
+  assert.deepEqual(await action("a", first), a);
+  const review = (role, key) =>
+    cmd("approve", { bookerId: f.users[role], requestId: key, party: 2 });
+  const approveA = review("a", first.key),
+    approveB = review("b", second.key);
+  await action("manager", approveA, 403);
+  await action("a", { ...approveA, actor: f.users.host }, 400);
+  await action("outsider", approveA, 404);
+  assert.equal((await view("a")).queue, null);
+  assert.equal((await view("host")).queue.length, 2);
+  assert.equal((await view("host")).remaining, 3);
+  log("read, two pending parties and a wrong host allocate zero seats", {
+    free: 3,
+  });
+  const barrier = spawn("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const ready = once(barrier.stdout, "data");
+  barrier.stdin.write(
+    `begin; select id from roam_occurrences where id='${id}' for update;\n`,
+  );
+  await ready;
+  const approvals = Promise.all([
+    action("host", approveA),
+    action("cohost", approveB),
+  ]);
+  let blockedSessions = 0;
+  try {
+    const limit = Date.now() + 10000;
+    do {
+      blockedSessions = Number(
+        sql(
+          "select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and backend_type='client backend'",
+        ),
+      );
+      if (blockedSessions >= 2) break;
+      await new Promise((done) => setTimeout(done, 30));
+    } while (Date.now() < limit);
+  } finally {
+    const released = once(barrier, "exit");
+    barrier.stdin.end("commit;\n");
+    await released;
+  }
+  const outcomes = await approvals;
+  assert.ok(
+    blockedSessions >= 2,
+    "both approvals must be waiting in separate database sessions",
+  );
+  log("database contention witnessed before release", {
+    blockedApprovalSessions: blockedSessions,
+  });
+  assert.deepEqual(outcomes.map((x) => x.outcome).sort(), ["approved", "full"]);
+  const i = outcomes.findIndex((x) => x.outcome === "approved"),
+    winner = ["a", "b"][i],
+    loser = ["b", "a"][i];
+  const approver = ["host", "cohost"][i],
+    approved = [approveA, approveB][i];
+  const winningKey = [first, second][i].key;
+  assert.equal((await view(winner)).mine.party, 2);
+  assert.equal((await view(winner)).remaining, 1);
+  assert.deepEqual(await action(approver, approved), outcomes[i]);
+  await action(approver, { ...approved, party: 1 }, 409);
+  log("competing host and cohost approvals; lost-response replay", {
+    outcomes,
+    remaining: 1,
+  });
+  const receiptPath = "/roam/outings/" + id + "/receipts/" + approved.key;
+  assert.deepEqual((await call(approver, receiptPath)).receipt, outcomes[i]);
+  assert.equal((await call(winner, receiptPath)).receipt, null);
+  assert.equal(
+    (await call(winner, "/roam/outings/" + id)).mine.state,
+    "approved",
+  );
+  await call("outsider", "/roam/outings/" + id, null, 404);
+  const withdraw = cmd("withdraw", { requestId: winningKey });
+  assert.equal((await action(winner, withdraw)).outcome, "withdrawn");
+  assert.deepEqual(await action(approver, approved), outcomes[i]);
+  assert.equal((await view(winner)).mine.state, "withdrawn");
+  assert.equal((await view(winner)).remaining, 3);
+
+  assert.deepEqual((await call(approver, receiptPath)).receipt, outcomes[i]);
+  assert.equal(
+    (await call(winner, "/roam/outings/" + id)).mine.state,
+    "withdrawn",
+  );
+  log("effect-free native reconciliation after withdrawal", {
+    historical: "approved",
+    current: "withdrawn",
+  });
+  const again = cmd("request", { party: 2 });
+  await action(winner, again);
+  assert.equal(
+    (await action(approver, { ...approved, key: randomUUID() })).outcome,
+    "request_changed",
+  );
+  const resize = cmd("resize", {
+    party: 3,
+    expectedParty: 2,
+    requestId: again.key,
+  });
+  assert.equal((await action(winner, resize)).outcome, "pending");
+  assert.equal(
+    (await action(winner, { ...resize, key: randomUUID() })).outcome,
+    "party_mismatch",
+  );
+  assert.equal(
+    (await action(approver, review(winner, again.key))).outcome,
+    "party_mismatch",
+  );
+  const changed = { ...review(winner, again.key), party: 3 };
+  assert.equal((await action(approver, changed)).outcome, "approved");
+  assert.equal((await view(winner)).remaining, 0);
+  log("withdrawal, superseded request and reviewed party size", {
+    currentParty: 3,
+    remaining: 0,
+  });
+
+  const other = randomUUID(),
+    otherTerms = { ...terms, id: other, capacity: 1, cohosts: [] };
+  await call("manager", path1, otherTerms);
+  const single = cmd("request", { party: 1 });
+  await action(winner, single, 200, other);
+  const singleApproval = cmd("approve", {
+    requestId: single.key,
+    bookerId: f.users[winner],
+    party: 1,
+  });
+  await action("host", singleApproval, 403, other);
+  assert.equal(
+    (await action("manager", singleApproval, 200, other)).outcome,
+    "approved",
+  );
+  assert.equal((await view(winner, other)).mine.party, 1);
+  assert.equal((await view(winner)).mine.party, 3);
+  log("two stops, distinct parties and distinct real hosts", {
+    parties: [3, 1],
+  });
+
+  // Use a distinct occurrence for the waitlist. A held party occupies all
+  // places exactly once when the guest accepts the host's time-limited offer.
+  const standby = randomUUID();
+  await call("host", path1, { ...terms, id: standby, capacity: 2 });
+  const a1 = cmd("request", { party: 2 });
+  await action("a", a1, 200, standby);
+  const aReview = review("a", a1.key);
+  await action("host", aReview, 200, standby);
+  const b1 = cmd("waitlist", { party: 2 });
+  assert.equal((await action("b", b1, 200, standby)).outcome, "waitlisted");
+  const offer = cmd("offer", {
+    bookerId: f.users.b,
+    requestId: b1.key,
+    party: 2,
+  });
+  assert.equal((await action("cohost", offer, 200, standby)).outcome, "full");
+  await action("a", cmd("withdraw", { requestId: a1.key }), 200, standby);
+  const liveOffer = { ...offer, key: randomUUID() };
+  assert.equal(
+    (await action("cohost", liveOffer, 200, standby)).outcome,
+    "held",
+  );
+  assert.equal((await view("b", standby)).remaining, 0);
+  const take = cmd("take_offer", { requestId: b1.key, party: 2 });
+  const pair = await Promise.all([
+    action("b", take, 200, standby),
+    action("b", take, 200, standby),
+  ]);
+  assert.deepEqual(pair[0], pair[1]);
+  assert.equal(pair[0].outcome, "approved");
+  assert.equal((await view("b", standby)).remaining, 0);
+  await action(
+    "host",
+    cmd("revoke_cohost", { cohostId: f.users.cohost }),
+    200,
+    standby,
+  );
+  await action("cohost", liveOffer, 403, standby);
+  await call(
+    "cohost",
+    "/roam/outings/" + standby + "/receipts/" + liveOffer.key,
+    null,
+    403,
+  );
+  assert.equal((await view("cohost", standby)).queue, null);
+  assert.equal((await view("cohost", standby)).myRole, "guest");
+  assert.equal((await view("cohost", id)).myRole, "cohost");
+  log(
+    "waitlist, single offer under concurrent acceptance, and outing-scoped host revocation",
+    { remaining: 0 },
+  );
+
+  const shortHold = cmd("move", {
+    meeting: "New meeting",
+    meetUntil: ahead(6000000),
+  });
+  await action("host", shortHold, 200, standby);
+  // Advance only the disposable fixture's stored deadline; the owner still reads real database time.
+  sql(
+    `update roam_parties set deadline=clock_timestamp() where outing_id='${standby}' and booker_id='${f.users.b}'`,
+  );
+  const late = cmd("accept_move", { requestId: b1.key, checkpoint: 2 });
+  assert.equal(
+    (await action("b", late, 200, standby)).outcome,
+    "no_active_change",
+  );
+  assert.equal((await view("b", standby)).remaining, 2);
+  assert.equal((await view("b", standby)).mine.state, "expired");
+  const afterExpiry = cmd("request", { party: 2, checkpoint: 2 });
+  await action("a", afterExpiry, 200, standby);
+  await action(
+    "host",
+    { ...review("a", afterExpiry.key), checkpoint: 2 },
+    200,
+    standby,
+  );
+  assert.equal((await view("a", standby)).remaining, 0);
+  assert.equal(
+    (await action("host", cmd("end", { checkpoint: 2 }), 200, standby)).outcome,
+    "ended",
+  );
+  assert.equal(
+    sql(`select roam_seats_used('${standby}',clock_timestamp())`),
+    "0",
+  );
+  log(
+    "expired reconfirmation releases the whole party and ending closes its replacement",
+    {},
+  );
+
+  // Replay the actual server decision time and submitted input through the native
+  // owner's ordinary occurrence implementation. Keep the corresponding app result.
+  const tid = randomUUID();
+  const tterms = {
+    ...terms,
+    id: tid,
+    capacity: 3,
+    startsAt: ahead(-3600000),
+    allowLate: false,
+  };
+  await call("host", path1, tterms);
+  const trace = { terms: tterms, host: f.users.host, steps: [] };
+  async function traceStep(role, c) {
+    const receipt = await action(role, c, 200, tid);
+    const detail = await call(role, "/roam/outings/" + tid);
+    const recordedAt = sql(
+      `select recorded_at from roam_admission_receipts where outing_id='${tid}' and actor_id='${f.users[role]}' and action_key='${c.key}'`,
+    );
+    trace.steps.push({
+      actor: f.users[role],
+      command: c,
+      recordedAt,
+      app: {
+        outcome: receipt.outcome,
+        remaining: detail.remaining,
+        checkpoint: detail.checkpoint,
+      },
+    });
+  }
+  const trA = cmd("request", { party: 2 }),
+    trB = cmd("request", { party: 2 });
+  await traceStep("a", trA);
+  await traceStep("b", trB);
+  await traceStep("host", review("a", trA.key));
+  await traceStep("cohost", review("b", trB.key));
+  await traceStep(
+    "b",
+    cmd("resize", { requestId: trB.key, party: 3, expectedParty: 2 }),
+  );
+  await traceStep("a", cmd("withdraw", { requestId: trA.key }));
+  await traceStep(
+    "b",
+    cmd("resize", { requestId: trB.key, party: 3, expectedParty: 2 }),
+  );
+  await traceStep("host", cmd("pause"));
+  await traceStep("host", { ...review("b", trB.key), party: 3 });
+  await traceStep("host", cmd("open"));
+  await traceStep("cohost", { ...review("b", trB.key), party: 3 });
+  await traceStep("host", cmd("disable_waitlist"));
+  await traceStep("a", cmd("request", { party: 2 }));
+  await traceStep("a", cmd("waitlist", { party: 2 }));
+  await traceStep("cohost", cmd("enable_waitlist"));
+  await traceStep("a", cmd("request", { party: 2 }));
+  const waiting = cmd("waitlist", { party: 2 });
+  await traceStep("a", waiting);
+  await traceStep("b", cmd("withdraw", { requestId: trB.key }));
+  await traceStep(
+    "host",
+    cmd("offer", { party: 2, bookerId: f.users.a, requestId: waiting.key }),
+  );
+  await traceStep("a", cmd("take_offer", { party: 2, requestId: waiting.key }));
+  await traceStep(
+    "host",
+    cmd("move", { meeting: "Museum side entrance", meetUntil: ahead(5900000) }),
+  );
+  await traceStep(
+    "a",
+    cmd("accept_move", { requestId: waiting.key, checkpoint: 2 }),
+  );
+  const preStart = cmd("checkin", { requestId: waiting.key, checkpoint: 2 });
+  await traceStep("a", preStart);
+  await traceStep("host", cmd("start", { checkpoint: 2 }));
+  await traceStep("b", cmd("request", { party: 1, checkpoint: 2 }));
+  await traceStep(
+    "a",
+    cmd("checkin", { requestId: waiting.key, checkpoint: 2 }),
+  );
+  await traceStep(
+    "host",
+    cmd("move", {
+      checkpoint: 2,
+      meeting: "Checked-in stop",
+      meetUntil: ahead(5800000),
+    }),
+  );
+  assert.equal((await view("a", tid)).mine.state, "checked_in");
+  assert.equal((await view("a", tid)).remaining, 1);
+  await traceStep("host", cmd("end", { checkpoint: 3 }));
+  writeFileSync(process.env.ROAM_TRACE, JSON.stringify(trace, null, 2));
+  const move = cmd("move", {
+    meeting: "West entrance",
+    meetUntil: ahead(6000000),
+  });
+  assert.equal((await action("host", move)).outcome, "moved");
+  assert.equal((await view(winner)).mine.state, "reconfirm");
+  assert.equal((await view(winner)).remaining, 0);
+  assert.equal(
+    (await action(loser, cmd("request", { party: 2 }))).outcome,
+    "refresh_checkpoint",
+  );
+  assert.equal(
+    (
+      await action(
+        winner,
+        cmd("accept_move", { requestId: again.key, checkpoint: 2 }),
+      )
+    ).outcome,
+    "approved",
+  );
+  assert.equal(
+    (
+      await action(
+        winner,
+        cmd("withdraw", { requestId: again.key, checkpoint: 2 }),
+      )
+    ).outcome,
+    "withdrawn",
+  );
+  const current = await view(loser);
+  assert.equal(
+    (
+      await action(
+        loser,
+        cmd("accept_move", {
+          requestId: current.mine.requestId,
+          checkpoint: 2,
+        }),
+      )
+    ).outcome,
+    "pending",
+  );
+  const hostReview = cmd("approve", {
+    bookerId: f.users[loser],
+    requestId: current.mine.requestId,
+    party: 2,
+    checkpoint: 2,
+  });
+  await action("host", cmd("pause", { checkpoint: 2 }));
+  assert.equal((await action("host", hostReview)).outcome, "approval_closed");
+  await action("host", cmd("open", { checkpoint: 2 }));
+  log("changed checkpoint, protected seats and paused approval", {
+    remaining: (await view(loser)).remaining,
+  });
+
+  sql(
+    `insert into blocks(blocker_id,blocked_id) values ('${f.users.host}','${f.users[loser]}')`,
+  );
+  await action("host", hostReview, 404);
+  await action(loser, [second, first][i], 404);
+  sql(
+    `delete from blocks where blocker_id='${f.users.host}' and blocked_id='${f.users[loser]}'`,
+  );
+  sql(
+    `update shared_moment_memberships set status='removed' where moment_id='${f.moment}' and user_id='${f.users.cohost}'`,
+  );
+  await action("cohost", approveB, 404);
+  log(
+    "current block and revoked cohost membership enforced before receipt replay",
+    {},
+  );
+
+  // Hold the real occurrence lock and move the cutoff into the near future.
+  // Server time sampled before this wait would incorrectly allocate on release.
+  const lock = spawn("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  lock.stdin.write(
+    `begin; update roam_occurrences set decision_until=clock_timestamp()+interval '2 seconds',request_until=clock_timestamp() where id='${id}';\n\\echo locked\n`,
+  );
+  await once(lock.stdout, "data");
+  const pending = action("host", { ...hostReview, key: randomUUID() });
+  const finished = once(lock, "exit");
+  lock.stdin.end("select pg_sleep(2.2); commit;\n");
+  assert.equal((await pending).outcome, "approval_closed");
+  await finished;
+  assert.equal((await view(loser)).remaining, 3);
+  log("approval blocked on row lock through exclusive cutoff", {
+    remaining: 3,
+  });
+  console.log(
+    "PASS mounted local admission API, durable receipts and PostgreSQL allocation",
+  );
+} finally {
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+}

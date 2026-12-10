@@ -1,5 +1,7 @@
 # Roam v8 · first implementation checkpoint
 
+The subsequent [seat-allocation qualification](seat-allocation.md) records the native owner, mobile controls, mounted API races and current release scope. The findings below describe the earlier read-only checkpoint.
+
 December 10, 2026. The Roam branch starts from the RAB payment follow-up `1c9b85ca8`. RAB release decisions remain with their respective owners. Roam has local implementation evidence for discovery privacy, ranking and the whole-party availability read. Admission writes, live retrieval and deployed qualification are open.
 
 ## What the app now does

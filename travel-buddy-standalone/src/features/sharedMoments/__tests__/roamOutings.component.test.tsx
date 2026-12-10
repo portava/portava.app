@@ -1,0 +1,125 @@
+import React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { RoamOutingsPanel } from "../RoamOutingsPanel.tsx";
+import {
+  actOnOuting,
+  listOutings,
+  type RoamOuting,
+} from "../../../services/roamOutings.ts";
+
+jest.mock("../../../context/SessionContext.tsx", () => ({
+  useSession: () => ({ userId: "actor" }),
+}));
+jest.mock("../../../services/roamOutings.ts", () => ({
+  listOutings: jest.fn(),
+  actOnOuting: jest.fn(),
+  createOuting: jest.fn(),
+}));
+const list = jest.mocked(listOutings),
+  submit = jest.mocked(actOnOuting);
+const stop: RoamOuting = {
+  id: "outing",
+  meeting: "Museum",
+  capacity: 3,
+  remaining: 3,
+  started: false,
+  allowLate: true,
+  waitlistEnabled: true,
+  active: true,
+  open: true,
+  canRequest: true,
+  checkpoint: 2,
+  startsAt: "2040-01-01T10:00:00Z",
+  endsAt: "2040-01-01T12:00:00Z",
+  requestUntil: "2040-01-01T10:05:00Z",
+  decisionUntil: "2040-01-01T10:10:00Z",
+  meetUntil: "2040-01-01T10:15:00Z",
+  host: false,
+  myRole: "guest",
+  hostId: "host",
+  cohosts: null,
+  holdSeconds: 6,
+  reconfirmSeconds: 10,
+  mine: null,
+  queue: null,
+};
+const party = {
+  requestId: "party-request",
+  checkpoint: 2,
+  party: 2,
+  state: "pending" as const,
+  deadline: stop.decisionUntil,
+};
+async function open() {
+  await render(<RoamOutingsPanel momentId="moment" canSchedule={false} />);
+  expect(submit).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.press(screen.getByText("View dated outings"));
+  });
+}
+beforeEach(() => {
+  jest.resetAllMocks();
+});
+
+it("sends the reviewed party and renders the current pending entry after a request", async () => {
+  list
+    .mockResolvedValueOnce({ outings: [stop] })
+    .mockResolvedValue({ outings: [{ ...stop, mine: party }] });
+  submit.mockResolvedValue({ outcome: "pending" });
+  await open();
+  await act(async () => {
+    fireEvent.changeText(screen.getByLabelText("Party size"), "2");
+  });
+  await act(async () => {
+    fireEvent.press(screen.getByText("Request places"));
+  });
+  expect(submit).toHaveBeenCalledWith(stop, expect.any(String), {
+    action: "request",
+    party: 2,
+  });
+  expect(await screen.findByText("Pending for 2")).toBeTruthy();
+  expect(screen.queryByText("Approved for 2")).toBeNull();
+});
+
+it("sends the host-reviewed request identity and party for this occurrence", async () => {
+  const hosted = {
+    ...stop,
+    host: true,
+    myRole: "cohost" as const,
+    queue: [{ ...party, bookerId: "traveler", bookerHandle: "traveler" }],
+  };
+  list
+    .mockResolvedValueOnce({ outings: [hosted] })
+    .mockResolvedValue({ outings: [{ ...hosted, remaining: 1, queue: [] }] });
+  submit.mockResolvedValue({ outcome: "approved" });
+  await open();
+  await act(async () => {
+    fireEvent.press(screen.getByText("Approve party of 2"));
+  });
+  expect(submit).toHaveBeenCalledWith(hosted, expect.any(String), {
+    action: "approve",
+    party: 2,
+    bookerId: "traveler",
+    requestId: party.requestId,
+  });
+  expect(screen.queryByText("Approve party of 2")).toBeNull();
+});
+
+it("reuses the command key after an uncertain response and refresh", async () => {
+  list.mockResolvedValue({ outings: [stop] });
+  submit
+    .mockRejectedValueOnce(new Error("Connection interrupted"))
+    .mockResolvedValueOnce({ outcome: "pending" });
+  await open();
+  await act(async () => {
+    fireEvent.press(screen.getByText("Request places"));
+  });
+  expect(await screen.findByText("Connection interrupted")).toBeTruthy();
+  await act(async () => {
+    fireEvent.press(screen.getByText("Refresh outings"));
+  });
+  await act(async () => {
+    fireEvent.press(screen.getByText("Request places"));
+  });
+  expect(submit.mock.calls[0]![1]).toBe(submit.mock.calls[1]![1]);
+});

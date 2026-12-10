@@ -1,0 +1,572 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSession } from "../../context/SessionContext.tsx";
+import { uuid } from "expo-modules-core";
+import {
+  actOnOuting,
+  createOuting,
+  listOutings,
+  type DatedOuting,
+  type OutingMember,
+  type RoamOuting,
+  type SeatCommand,
+} from "../../services/roamOutings.ts";
+import {
+  color,
+  radius,
+  space,
+  typography,
+  type as typeStyle,
+} from "../../theme/tokens.ts";
+
+function Button({
+  label,
+  run,
+  disabled = false,
+}: {
+  label: string;
+  run: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={run}
+      style={s.button}
+    >
+      <Text style={s.link}>{label}</Text>
+    </Pressable>
+  );
+}
+function Input({
+  label,
+  value,
+  set,
+  number = false,
+}: {
+  label: string;
+  value: string;
+  set: (v: string) => void;
+  number?: boolean;
+}) {
+  return (
+    <View>
+      <Text style={s.body}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={set}
+        autoCapitalize="none"
+        keyboardType={number ? "number-pad" : "default"}
+        style={s.input}
+      />
+    </View>
+  );
+}
+const initial = {
+  meeting: "",
+  capacity: "",
+  holdSeconds: "",
+  reconfirmSeconds: "",
+  startsAt: "",
+  endsAt: "",
+  requestUntil: "",
+  decisionUntil: "",
+  meetUntil: "",
+};
+const dateLabels = {
+  startsAt: "Start",
+  endsAt: "End",
+  requestUntil: "Requests close",
+  decisionUntil: "Host decisions close",
+  meetUntil: "Meeting deadline",
+};
+const display = (time: string) => new Date(time).toLocaleString();
+
+function Schedule({
+  save,
+  busy,
+  members,
+}: {
+  save: (terms: DatedOuting) => void;
+  busy: boolean;
+  members: OutingMember[];
+}) {
+  const [form, setForm] = useState(initial);
+  const [error, setError] = useState("");
+  const [allowLate, setAllowLate] = useState(true),
+    [waitlistEnabled, setWaitlistEnabled] = useState(true);
+  const [cohosts, setCohosts] = useState<string[]>([]);
+  function submit() {
+    const capacity = Number(form.capacity);
+    const times = Object.fromEntries(
+      Object.keys(dateLabels).map((k) => {
+        const text = form[k as keyof typeof dateLabels].trim();
+        const time = /(?:Z|[+-]\d\d:\d\d)$/i.test(text)
+          ? Date.parse(text)
+          : NaN;
+        return [k, Number.isFinite(time) ? new Date(time).toISOString() : ""];
+      }),
+    ) as Record<keyof typeof dateLabels, string>;
+    const holdSeconds = Number(form.holdSeconds),
+      reconfirmSeconds = Number(form.reconfirmSeconds);
+    if (
+      !form.meeting.trim() ||
+      [capacity, holdSeconds, reconfirmSeconds].some(
+        (v) => !Number.isSafeInteger(v) || v < 1 || v > 2147483647,
+      ) ||
+      Object.values(times).some((t) => !t) ||
+      times.startsAt >= times.endsAt ||
+      times.requestUntil > times.decisionUntil ||
+      times.decisionUntil > times.endsAt ||
+      times.meetUntil > times.endsAt ||
+      Date.parse(times.endsAt) <= Date.now()
+    ) {
+      setError(
+        "Enter a meeting, positive guest capacity and hold durations, and ordered dates with a time zone.",
+      );
+      return;
+    }
+    setError("");
+    save({
+      meeting: form.meeting.trim(),
+      capacity,
+      holdSeconds,
+      reconfirmSeconds,
+      ...times,
+      cohosts,
+      allowLate,
+      waitlistEnabled,
+    });
+  }
+  return (
+    <View style={s.group}>
+      <Input
+        label="Meeting point"
+        value={form.meeting}
+        set={(meeting) => setForm({ ...form, meeting })}
+      />
+      <Input
+        label="Guest places"
+        value={form.capacity}
+        set={(capacity) => setForm({ ...form, capacity })}
+        number
+      />
+      <Input
+        label="Waitlist offer hold (seconds)"
+        number
+        value={form.holdSeconds}
+        set={(holdSeconds) => setForm({ ...form, holdSeconds })}
+      />
+      <Input
+        label="Changed meeting hold (seconds)"
+        number
+        value={form.reconfirmSeconds}
+        set={(reconfirmSeconds) => setForm({ ...form, reconfirmSeconds })}
+      />
+      <Button
+        label={
+          allowLate
+            ? "Late admission allowed · Turn off"
+            : "Late admission closed · Turn on"
+        }
+        run={() => setAllowLate(!allowLate)}
+      />
+      <Button
+        label={
+          waitlistEnabled
+            ? "Waitlist enabled · Turn off"
+            : "Waitlist closed · Turn on"
+        }
+        run={() => setWaitlistEnabled(!waitlistEnabled)}
+      />
+      {!!members.length && (
+        <Text style={s.body}>Choose any cohosts who may approve parties.</Text>
+      )}
+      {members.map(({ id, handle }) => (
+        <Button
+          key={id}
+          label={`${cohosts.includes(id) ? "Remove" : "Add"} cohost ${handle ? "@" + handle : id}`}
+          run={() =>
+            setCohosts((prior) =>
+              prior.includes(id)
+                ? prior.filter((v) => v !== id)
+                : [...prior, id],
+            )
+          }
+        />
+      ))}
+      <Text style={s.body}>
+        Use a date and time with its UTC offset, for example
+        2027-01-20T14:00-05:00.
+      </Text>
+      {(Object.keys(dateLabels) as Array<keyof typeof dateLabels>).map((k) => (
+        <Input
+          key={k}
+          label={dateLabels[k]}
+          value={form[k]}
+          set={(v) => setForm({ ...form, [k]: v })}
+        />
+      ))}
+      {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+      <Button label="Schedule outing" run={submit} disabled={busy} />
+    </View>
+  );
+}
+
+const receiptMessage: Record<string, string> = {
+  checked_in: "Your party checked in.",
+  started: "The outing started.",
+  paused: "Admissions are paused.",
+  open: "Admissions are open.",
+  waitlist_enabled: "New waitlist requests are open.",
+  waitlist_disabled: "New waitlist requests are closed.",
+  pending: "The host received the party request.",
+  approved: "The approval was recorded.",
+  withdrawn: "The withdrawal was recorded.",
+  waitlisted: "The party joined the waitlist.",
+  held: "The places are held until the offer expires.",
+  waitlist:
+    "There are too few places for this party. You can join the waitlist.",
+  request: "Places are available. You can request them now.",
+  full: "There are too few places for the whole party.",
+  party_mismatch: "The party size changed. Review the current request.",
+  request_changed: "This request changed. Review its current state.",
+  refresh_checkpoint: "The meeting changed. Review the new meeting point.",
+  traveler_must_confirm_change:
+    "The traveler must accept the changed meeting first.",
+  approval_closed: "Approval is closed for this request.",
+  joining_closed: "The outing is closed to new requests.",
+  no_active_change: "The meeting confirmation window has closed.",
+  cohost_removed: "Cohost approval access has been removed.",
+};
+
+function Outing({
+  row,
+  submit,
+  busy,
+}: {
+  row: RoamOuting;
+  submit: (row: RoamOuting, cmd: SeatCommand) => void;
+  busy: boolean;
+}) {
+  const [size, setSize] = useState("1");
+  const qty = Number(size),
+    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
+    mine = row.mine;
+  const current =
+    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
+  const apply = (label: string, cmd: SeatCommand, disabled = false) => (
+    <Button
+      label={label}
+      disabled={busy || disabled}
+      run={() => submit(row, cmd)}
+    />
+  );
+  return (
+    <View style={s.card}>
+      <Text style={s.title}>{row.meeting}</Text>
+      <Text style={s.body}>
+        {display(row.startsAt)} – {display(row.endsAt)}
+      </Text>
+      <Text style={s.body}>
+        {row.active
+          ? `${row.remaining} of ${row.capacity} guest places available`
+          : "Outing ended"}{" "}
+        · Meeting revision {row.checkpoint}
+      </Text>
+      {row.active && (
+        <Text style={s.body}>
+          Requests close {display(row.requestUntil)}. Host decisions close{" "}
+          {display(row.decisionUntil)}. Meet by {display(row.meetUntil)}.
+        </Text>
+      )}
+      {mine && ["held", "reconfirm"].includes(mine.state) && (
+        <Text style={s.body}>Places held until {display(mine.deadline)}.</Text>
+      )}
+      {row.approvers?.map((a) => (
+        <Text key={a.id} style={s.body}>
+          {a.role === "host" ? "Host" : "Cohost"} ·{" "}
+          {a.handle ? "@" + a.handle : a.id}
+        </Text>
+      ))}
+      {row.host && (
+        <Text style={s.body}>
+          {row.myRole === "host"
+            ? "You host this outing."
+            : "You cohost this outing."}
+        </Text>
+      )}
+      {row.host && row.active && (
+        <View>
+          {!row.started &&
+            apply(
+              "Start outing",
+              { action: "start" },
+              Date.now() < Date.parse(row.startsAt),
+            )}
+          {apply(row.open ? "Pause admissions" : "Reopen admissions", {
+            action: row.open ? "pause" : "open",
+          })}
+          {apply(
+            row.waitlistEnabled
+              ? "Close new waitlisting"
+              : "Allow new waitlisting",
+            {
+              action: row.waitlistEnabled
+                ? "disable_waitlist"
+                : "enable_waitlist",
+            },
+          )}
+        </View>
+      )}
+      {current &&
+        mine.state === "approved" &&
+        row.started &&
+        Date.now() < Date.parse(row.meetUntil) &&
+        apply("Check in party", {
+          action: "checkin",
+          requestId: mine.requestId,
+        })}
+      {row.cohosts?.map((id) => (
+        <View key={id}>
+          {apply(
+            `Remove cohost ${row.approvers?.find((p) => p.id === id)?.handle ?? id}`,
+            {
+              action: "revoke_cohost",
+              cohostId: id,
+            },
+          )}
+        </View>
+      ))}
+      {mine && (
+        <Text style={s.title}>
+          {mine.state === "checked_in"
+            ? "Checked in"
+            : mine.state.charAt(0).toUpperCase() + mine.state.slice(1)}{" "}
+          for {mine.party}
+        </Text>
+      )}
+      {row.active && !row.host && (
+        <>
+          {row.canRequest && (!current || mine?.state === "pending") && (
+            <Input label="Party size" number value={size} set={setSize} />
+          )}
+          {row.canRequest &&
+            !current &&
+            apply(
+              qty <= row.remaining
+                ? "Request places"
+                : row.waitlistEnabled
+                  ? "Join waitlist"
+                  : "Full for this party",
+              {
+                action: qty <= row.remaining ? "request" : "waitlist",
+                party: qty,
+              },
+              !valid || (qty > row.remaining && !row.waitlistEnabled),
+            )}
+          {current &&
+            mine.checkpoint !== row.checkpoint &&
+            apply("Accept changed meeting", {
+              action: "accept_move",
+              requestId: mine.requestId,
+            })}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "pending" &&
+            row.canRequest &&
+            apply(
+              "Change pending party size",
+              {
+                action: "resize",
+                party: qty,
+                expectedParty: mine.party,
+                requestId: mine.requestId,
+              },
+              !valid || qty === mine.party,
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "held" &&
+            apply(`Take offer for ${mine.party}`, {
+              action: "take_offer",
+              party: mine.party,
+              requestId: mine.requestId,
+            })}
+          {current &&
+            apply("Withdraw party", {
+              action: "withdraw",
+              requestId: mine.requestId,
+            })}
+        </>
+      )}
+      {row.queue?.map((q) => (
+        <View key={q.requestId}>
+          <Text style={s.body}>
+            {q.bookerHandle
+              ? "@" + q.bookerHandle
+              : "Request " + q.requestId.slice(0, 8)}{" "}
+            · {q.party} guests · {q.state}
+          </Text>
+          {apply(
+            q.state === "waitlisted"
+              ? `Offer ${q.party} places`
+              : `Approve party of ${q.party}`,
+            {
+              action: q.state === "waitlisted" ? "offer" : "approve",
+              requestId: q.requestId,
+              bookerId: q.bookerId,
+              party: q.party,
+            },
+            !row.open ||
+              (row.started && !row.allowLate) ||
+              q.checkpoint !== row.checkpoint ||
+              q.party > row.remaining,
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+type PanelProps = { momentId: string; canSchedule: boolean };
+export function RoamOutingsPanel(props: PanelProps) {
+  const { userId } = useSession();
+  if (!userId) return null;
+  return <OutingsForMember key={userId + props.momentId} {...props} />;
+}
+function OutingsForMember({ momentId, canSchedule }: PanelProps) {
+  const [members, setMembers] = useState<OutingMember[]>([]);
+  const [open, setOpen] = useState(false),
+    [schedule, setSchedule] = useState(false),
+    [rows, setRows] = useState<RoamOuting[]>([]);
+  const [message, setMessage] = useState(""),
+    [busy, setBusy] = useState(false);
+  const pending = useRef(false),
+    alive = useRef(true);
+  const intent = useRef<{ fingerprint: string; key: string } | null>(null);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  async function run(task?: () => Promise<string>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = task ? await task() : "";
+      if (task) intent.current = null;
+      const reply = await listOutings(momentId);
+      if (alive.current) {
+        setRows(reply.outings);
+        setMembers(reply.eligibleCohosts ?? []);
+        setMessage(result);
+      }
+    } catch (err) {
+      if (alive.current) {
+        setRows([]);
+        setMembers([]);
+        setMessage(
+          err instanceof Error ? err.message : "Refresh to check this outing.",
+        );
+      }
+    } finally {
+      pending.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+  function keyFor(fingerprint: string) {
+    if (intent.current?.fingerprint !== fingerprint)
+      intent.current = { fingerprint, key: uuid.v4() };
+    return intent.current.key;
+  }
+  function act(row: RoamOuting, cmd: SeatCommand) {
+    const key = keyFor(JSON.stringify([row.id, row.checkpoint, cmd]));
+    void run(async () => {
+      const r = await actOnOuting(row, key, cmd);
+      return (
+        receiptMessage[r.outcome] ??
+        "Refresh the outing to review its current status."
+      );
+    });
+  }
+  function save(terms: DatedOuting) {
+    const id = keyFor(JSON.stringify([momentId, terms]));
+    void run(async () => {
+      await createOuting(momentId, id, terms);
+      if (alive.current) setSchedule(false);
+      return "Outing scheduled.";
+    });
+  }
+  if (!open)
+    return (
+      <Button
+        label="View dated outings"
+        run={() => {
+          setOpen(true);
+          void run();
+        }}
+      />
+    );
+  return (
+    <View style={s.group}>
+      <Text style={s.title}>Dated outings</Text>
+      {busy && <ActivityIndicator />}
+      {!!message && (
+        <Text accessibilityLiveRegion="polite" style={s.body}>
+          {message}
+        </Text>
+      )}
+      {!busy && !message && !rows.length && (
+        <Text style={s.body}>No outings scheduled.</Text>
+      )}
+      {rows.map((row) => (
+        <Outing key={row.id} row={row} submit={act} busy={busy} />
+      ))}
+      <Button label="Refresh outings" run={() => void run()} disabled={busy} />
+      {canSchedule && (
+        <Button
+          label={schedule ? "Close scheduling" : "Schedule a dated outing"}
+          run={() => setSchedule(!schedule)}
+          disabled={busy}
+        />
+      )}
+      {canSchedule && schedule && (
+        <Schedule save={save} busy={busy} members={members} />
+      )}
+    </View>
+  );
+}
+const s = StyleSheet.create({
+  group: { gap: space.sm },
+  card: {
+    gap: space.xs,
+    padding: space.md,
+    borderWidth: 1,
+    borderColor: color.haze,
+    borderRadius: radius.md,
+  },
+  title: { ...typeStyle.bodyStrong, color: color.ink },
+  body: { ...typography.body, color: color.ink },
+  link: { ...typeStyle.bodyStrong, color: color.deep },
+  button: { alignSelf: "flex-start", paddingVertical: space.sm },
+  input: {
+    color: color.ink,
+    borderWidth: 1,
+    borderColor: color.haze,
+    borderRadius: radius.md,
+    padding: space.sm,
+  },
+});
