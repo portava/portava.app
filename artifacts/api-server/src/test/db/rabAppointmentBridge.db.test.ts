@@ -65,6 +65,25 @@ it(
       VALUES ('${id}','${buddy}','${viewer}','${trip}','fixture-market','fixture-service',to_timestamp(${t})::date,to_timestamp(${t})::time,${hours},1,${hours * 40},0,${hours * 40},'requested',
        ${hours * 4000},to_timestamp(${t}),'UTC','Station','${digest}',1,1,1,public.rab_read_party_fence('${viewer}','${buddy}'),${start},to_timestamp(${expiry}),
        ${rescueRevision ? "'" + late + "'," + rescueRevision : "NULL,NULL"});`;
+    const successor = randomUUID();
+    const [handOld, handNew, handPlan, series, dayOne, dayTwo, dayThree, conflict] = Array.from(
+      { length: 8 },
+      () => randomUUID(),
+    );
+    const publishSlot = (digit: string, buddy: string, t: string, hours: number) =>
+      `PERFORM rab_ingest_inventory('${viewer}','${digit.repeat(64)}',1,1,${start},base||jsonb_build_object('start',${t},'end',${t}+${hours * 3600}),
+        '[{"id":"${buddy}","time_zone":"UTC"}]');`;
+    const proof = (buddy: string) =>
+      `jsonb_build_object('version',1,'validUntil',${start},'provider',1,'party',rab_read_party_fence('${viewer}','${buddy}'))`;
+    const capture = (
+      id: string,
+      price: number,
+      key: string,
+    ) => `INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,
+          recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
+          commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
+          SELECT gen_random_uuid(),'${id}',1,'stripe','${key}','fixture',id,'direct','succeeded','USD',${price},${price},0,0,0,
+           ${price / 10},0,0,1000,'fixture','none','PT','PT',${price} FROM public.payment_parties WHERE profile_id='${provider}' LIMIT 1;`;
     const result = psql(`BEGIN;
     SET LOCAL TIME ZONE 'UTC';
     INSERT INTO auth.users(id,email) VALUES ${[viewer, provider, other].map((id) => `('${id}','${id}@example.invalid')`).join(",")};
@@ -76,7 +95,7 @@ it(
     -- Test-only replacements are transactional. Production reads the database clock
     -- and the approved policy table and has no test-clock or fixture lookup.
     CREATE TEMP TABLE rescue_fixture_policy(market text,service text,version bigint,wait_seconds integer);
-    GRANT SELECT,INSERT ON rescue_fixture_policy TO service_role;
+    GRANT SELECT,INSERT,DELETE ON rescue_fixture_policy TO service_role;
     CREATE OR REPLACE FUNCTION public.rab_rescue_now() RETURNS timestamptz LANGUAGE sql VOLATILE AS
       'SELECT current_setting(''test.rab_clock'')::timestamptz';
     SET LOCAL test.rab_clock='2040-05-01 10:00:00Z';
@@ -331,6 +350,180 @@ it(
       PERFORM public.rab_repair_trip_projection('${late}');
       IF NOT EXISTS(SELECT FROM trip_plan_items WHERE id=plan AND starts_at=to_timestamp(later) AND ends_at=to_timestamp(later+3600))
         THEN RAISE EXCEPTION 'changed itinerary identity or duration'; END IF;
+    END $$;
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-07-01 10:00Z');
+      base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
+      v jsonb; decision jsonb; otp jsonb; saved jsonb; token text; item uuid; checks integer;
+    BEGIN
+      PERFORM set_config('test.rab_clock',to_timestamp(t)::text,true);
+      ${publishSlot("c",first,"t",2)}
+      ${publishSlot("d",second,"t+1800",1)}
+      ${seedOffer(handOld,first,"c".repeat(64),"t",2)}
+      ${act(handOld,first,provider,"accept",1,0)}
+      ${act(handOld,first,viewer,"confirm",1,0)}
+      PERFORM rab_repair_trip_projection('${handOld}');
+      SELECT plan_item_id INTO STRICT item FROM rab_trip_projections WHERE request_id='${handOld}';
+      DELETE FROM pg_temp.rescue_fixture_policy;
+      otp:=rab_meetup_terms('${viewer}','${handOld}',1,0,7200,8000,NULL);
+      PERFORM rab_meetup_terms('${provider}','${handOld}',1,0,7200,8000,otp->>'code');
+      INSERT INTO message_threads(id,created_by) VALUES('${handOld}','${viewer}');
+      INSERT INTO message_thread_members(thread_id,user_id) VALUES('${handOld}','${provider}');
+      UPDATE rent_buddy_bookings SET telegraph_thread_id='${handOld}' WHERE id='${handOld}';
+      ${seedOffer(handNew,second,"d".repeat(64),"t+1800",1)}
+      PERFORM rab_plan_create('${viewer}','${handPlan}','handoff','${handOld}',ARRAY['${handNew}'::uuid],2000);
+      PERFORM rab_plan_create('${viewer}','${handPlan}','handoff','${handOld}',ARRAY['${handNew}'::uuid],2000);
+      IF (SELECT count(*) FROM rab_appointment_notices WHERE action='handoff/${handPlan}/review')<>2 THEN RAISE EXCEPTION 'participants did not each get one review link'; END IF;
+      IF NOT EXISTS(SELECT FROM rab_claim_appointment_notices('${handOld}') n WHERE n.action='handoff_review' AND n.current AND n.recipient='${provider}') THEN RAISE EXCEPTION 'missing outgoing notice'; END IF;
+      IF rab_plan_view(gen_random_uuid(),'${handPlan}') IS NOT NULL THEN RAISE EXCEPTION 'plan leaked'; END IF;
+      BEGIN
+        ${act(handNew,second,other,"accept",1,0)}
+        RAISE EXCEPTION 'generic incoming consent';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'handoff_review_required' THEN RAISE; END IF; END;
+      v:=rab_plan_view('${provider}','${handPlan}');
+      PERFORM rab_plan_outgoing_agree('${provider}','${handPlan}',v->>'token');
+      v:=rab_plan_view('${other}','${handPlan}');
+      PERFORM rab_plan_accept('${other}','${handPlan}',v->>'token',${proof(second)});
+      IF (rab_plan_accept('${other}','${handPlan}',v->>'token','{}')->>'replayed') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'incoming duplicate lost receipt'; END IF;
+      BEGIN
+        ${act(handNew,second,viewer,"confirm",1,0)}
+        RAISE EXCEPTION 'generic handoff confirm';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'plan_consent_required' THEN RAISE; END IF; END;
+      IF NOT EXISTS(SELECT FROM rab_claim_appointment_notices('${handNew}') n WHERE n.action='handoff_review' AND n.current AND n.recipient='${viewer}')
+        THEN RAISE EXCEPTION 'missing decision notice'; END IF;
+      token:=rab_plan_view('${viewer}','${handPlan}')->>'token';
+      decision:=rab_plan_confirm('${viewer}','${handPlan}',token,ARRAY['${handNew}'::uuid],6000,jsonb_build_object('${handNew}',${proof(second)}));
+      IF decision<>rab_plan_confirm('${viewer}','${handPlan}',token,ARRAY['${handNew}'::uuid],6000,'{}') THEN RAISE EXCEPTION 'handoff replay changed'; END IF;
+      IF NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handOld}' AND status='in_progress') THEN RAISE EXCEPTION 'outgoing ended early'; END IF;
+      IF NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handNew}' AND rab_settlement_hold AND status='scheduled') THEN RAISE EXCEPTION 'incoming not reserved'; END IF;
+      PERFORM public.payment_account_ensure('{"owner_kind":"user","profile_id":"${provider}","account_type":"user_payable","currency":"USD"}');
+      ${capture(handOld,8000,"original-capture")}
+      BEGIN
+        ${capture(handNew,4000,"reserved-capture")}
+        RAISE EXCEPTION 'charged unverified incoming';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'segment_payment_review_required' THEN RAISE; END IF; END;
+      PERFORM set_config('test.rab_clock',to_timestamp(t+1800)::text,true);
+      BEGIN
+        UPDATE rent_buddy_bookings SET started_at=to_timestamp(t+1800),status='in_progress' WHERE id='${handNew}';
+        RAISE EXCEPTION 'unverified transfer';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT IN ('handoff_meetup_required','meetup_review_required') THEN RAISE; END IF; END;
+      -- The old credential belongs to the prior booking. Safety exit remains available even after all three agreements.
+      otp:=rab_meetup_terms('${viewer}','${handNew}',1,0,3600,4000,NULL);
+      IF rab_meetup_terms('${other}','${handNew}',1,0,3600,4000,'not-the-code')->>'error' IS DISTINCT FROM 'invalid_meetup_code' THEN RAISE EXCEPTION 'wrong credential'; END IF;
+      BEGIN
+        UPDATE rent_buddy_bookings SET status='completed_pending_traveler_confirmation',safety_status='emergency',completed_at=to_timestamp(t+1800) WHERE id='${handOld}';
+        IF (SELECT state FROM rab_service_plans WHERE id='${handPlan}')<>'void' OR
+          NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handNew}' AND status='cancelled' AND started_at IS NULL) OR
+          NOT EXISTS(SELECT FROM rab_served_segments WHERE booking_id='${handOld}' AND reason='early_exit' AND agreed_minor IS NULL) THEN RAISE EXCEPTION 'unsafe exit lost or successor active'; END IF;
+        IF NOT EXISTS(SELECT FROM message_thread_members WHERE thread_id='${handOld}' AND user_id='${provider}' AND left_at=to_timestamp(t+1800)) THEN RAISE EXCEPTION 'thread not revoked on exit'; END IF;
+        BEGIN
+          PERFORM rab_meetup_terms('${other}','${handNew}',1,0,3600,4000,otp->>'code');
+          RAISE EXCEPTION 'exit credential replay started work';
+        EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rescue_changed' THEN RAISE; END IF; END;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
+      BEGIN
+        PERFORM set_config('test.rab_clock',to_timestamp(t+5400)::text,true);
+        IF rab_expire_service_plans()<>1 THEN RAISE EXCEPTION 'missed handoff did not close'; END IF;
+        IF rab_expire_service_plans()<>0 THEN RAISE EXCEPTION 'missed handoff repeated'; END IF;
+        IF NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handOld}' AND status='in_progress') THEN RAISE EXCEPTION 'missed handoff ended incumbent'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
+      PERFORM rab_meetup_terms('${other}','${handNew}',1,0,3600,4000,otp->>'code');
+      PERFORM rab_meetup_terms('${other}','${handNew}',1,0,3600,4000,otp->>'code');
+      IF NOT EXISTS(SELECT FROM rab_served_segments WHERE booking_id='${handOld}' AND buddy_id='${first}' AND began_at=to_timestamp(t) AND ended_at=to_timestamp(t+1800) AND agreed_minor=2000) OR
+        NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handNew}' AND buddy_id='${second}' AND status='in_progress' AND started_at=to_timestamp(t+1800) AND NOT rab_settlement_hold) OR
+        NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handOld}' AND status='completed' AND rab_settlement_hold AND reviewed_total_minor=8000) THEN RAISE EXCEPTION 'segment ownership, clock or money wrong'; END IF;
+      IF NOT EXISTS(SELECT FROM message_thread_members WHERE thread_id='${handOld}' AND user_id='${provider}' AND left_at=to_timestamp(t+1800)) THEN RAISE EXCEPTION 'thread not revoked on transfer'; END IF;
+      BEGIN
+        UPDATE rent_buddy_bookings SET cash_balance_confirmed_by_buddy=true WHERE id='${handOld}';
+        RAISE EXCEPTION 'cash assumed after transfer';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'segment_payment_review_required' THEN RAISE; END IF; END;
+      IF NOT EXISTS(SELECT FROM rent_buddy_booking_payments WHERE booking_id='${handOld}' AND state='succeeded' AND amount_captured_minor=8000)
+        OR EXISTS(SELECT FROM rent_buddy_booking_payments WHERE booking_id='${handNew}') THEN RAISE EXCEPTION 'settlement history corrupted'; END IF;
+      IF jsonb_array_length(rab_plan_view('${provider}','${handPlan}')->'occurrences')<>1 THEN RAISE EXCEPTION 'outgoing still sees successor activity'; END IF;
+      PERFORM rab_repair_trip_projection('${handOld}');
+      IF NOT EXISTS(SELECT FROM trip_plan_items WHERE id=item AND ends_at=to_timestamp(t+1800)) THEN RAISE EXCEPTION 'old Trips item still includes remaining service'; END IF;
+      BEGIN
+        PERFORM set_config('test.rab_clock',to_timestamp(t+2700)::text,true);
+        UPDATE rent_buddy_bookings SET status='completed',completed_at=rab_rescue_now() WHERE id='${handNew}';
+        IF NOT EXISTS(SELECT FROM rab_served_segments WHERE booking_id='${handNew}' AND reason='early_exit' AND agreed_minor IS NULL AND ended_at-began_at=interval '15 minutes')
+          OR NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${handNew}' AND rab_settlement_hold) THEN RAISE EXCEPTION 'short service settled at full price'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
+      PERFORM set_config('test.rab_clock',to_timestamp(t+5400)::text,true);
+      UPDATE rent_buddy_bookings SET status='completed',completed_at=rab_rescue_now() WHERE id='${handNew}';
+      IF NOT EXISTS(SELECT FROM rab_served_segments WHERE booking_id='${handNew}' AND buddy_id='${second}' AND agreed_minor=4000) THEN RAISE EXCEPTION 'incoming segment missing'; END IF;
+
+      -- Three exact dates. The middle date becomes unavailable after review.
+      ${publishSlot("1",first,"t+86400",1)}
+      ${publishSlot("2",second,"t+172800",1)}
+      ${publishSlot("3",first,"t+259200",1)}
+      ${seedOffer(dayOne,first,"1".repeat(64),"t+86400",1)}
+      ${seedOffer(dayTwo,second,"2".repeat(64),"t+172800",1)}
+      ${seedOffer(dayThree,first,"3".repeat(64),"t+259200",1)}
+      ${act(dayOne,first,provider,"accept",1,0)}
+      ${act(dayTwo,second,other,"accept",1,0)}
+      ${act(dayThree,first,provider,"accept",1,0)}
+      ${act(dayThree,first,viewer,"confirm",1,0)}
+      PERFORM rab_repair_trip_projection('${dayThree}');
+      SELECT plan_item_id INTO STRICT item FROM rab_trip_projections WHERE request_id='${dayThree}';
+      PERFORM rab_plan_create('${viewer}','${series}','series','${dayOne}',ARRAY['${dayTwo}'::uuid,'${dayThree}'::uuid],NULL);
+      token:=rab_plan_view('${viewer}','${series}')->>'token';
+      IF rab_plan_view('${other}','${series}') IS NOT NULL THEN RAISE EXCEPTION 'provider saw multi-date itinerary'; END IF;
+      BEGIN
+        ${seedOffer(successor,first,"1".repeat(64),"t+86400",1).replace("rab_rescue_of,rab_rescue_revision","rab_supersedes,rab_expected_quote,rab_expected_generation").replace("NULL,NULL);", "'"+dayOne+"',1,0);")}
+        ${act(successor,first,provider,"accept",2,0)}
+        BEGIN
+          ${act(successor,first,viewer,"confirm",2,0)}
+          RAISE EXCEPTION 'reissued date escaped plan';
+        EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'plan_consent_required' THEN RAISE; END IF; END;
+        v:=rab_plan_view('${viewer}','${series}');
+        PERFORM rab_plan_confirm('${viewer}','${series}',v->>'token',ARRAY['${successor}'::uuid,'${dayThree}'::uuid],8000,jsonb_build_object('${successor}',${proof(first)}));
+        IF (SELECT status FROM rent_buddy_bookings WHERE id='${successor}')<>'scheduled' THEN RAISE EXCEPTION 'reissued date could not be approved'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
+      ${seedOffer(conflict,second,"2".repeat(64),"t+172800",1)}
+      ${act(conflict,second,other,"accept",1,0)}
+      ${act(conflict,second,viewer,"confirm",1,0)}
+      v:=rab_plan_view('${viewer}','${series}');
+      IF v->>'token'=token OR NOT EXISTS(SELECT FROM jsonb_array_elements(v->'occurrences') r WHERE r->>'id'='${dayTwo}' AND r->>'reason'='schedule_or_inventory_changed') THEN RAISE EXCEPTION 'conflict absent %',v; END IF;
+      BEGIN
+        PERFORM rab_plan_confirm('${viewer}','${series}',token,ARRAY['${dayOne}'::uuid,'${dayThree}'::uuid],8000,'{}');
+        RAISE EXCEPTION 'stale series accepted';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'plan_changed' THEN RAISE; END IF; END;
+      token:=v->>'token';
+      BEGIN
+        PERFORM rab_plan_confirm('${viewer}','${series}',token,ARRAY['${dayOne}'::uuid,'${dayThree}'::uuid],12000,'{}');
+        RAISE EXCEPTION 'wrong partial price';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'plan_price_changed' THEN RAISE; END IF; END;
+      BEGIN
+        PERFORM rab_plan_confirm('${viewer}','${series}',token,ARRAY['${dayOne}'::uuid,'${dayThree}'::uuid],8000,'{}');
+        RAISE EXCEPTION 'partial without proof';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'inventory_refresh_required' THEN RAISE; END IF; END;
+      IF EXISTS(SELECT FROM rab_plan_receipts WHERE plan_id='${series}') OR (SELECT status FROM rent_buddy_bookings WHERE id='${dayTwo}')<>'requested' THEN RAISE EXCEPTION 'partial failure mutated other date'; END IF;
+      saved:=rab_plan_confirm('${viewer}','${series}',token,ARRAY['${dayOne}'::uuid,'${dayThree}'::uuid],8000,jsonb_build_object('${dayOne}',${proof(first)}));
+      IF EXISTS(SELECT FROM rab_action_receipts WHERE booking_id='${dayTwo}' AND action='confirm') OR
+        NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${dayTwo}' AND status='cancelled_by_traveler') OR
+        NOT EXISTS(SELECT FROM trip_plan_items WHERE id=item AND starts_at=to_timestamp(t+259200)) THEN RAISE EXCEPTION 'unaccepted date billed or third date altered'; END IF;
+      BEGIN
+        ${capture(dayTwo,4000,"omitted-date")}
+        RAISE EXCEPTION 'charged omitted date';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'appointment_payment_review_required' THEN RAISE; END IF; END;
+      ${act(dayOne,first,provider,"release",1,1)}
+      v:=rab_plan_view('${viewer}','${series}');
+      PERFORM rab_plan_confirm('${viewer}','${series}',v->>'token',ARRAY['${dayThree}'::uuid],4000,'{}');
+      IF saved<>rab_plan_confirm('${viewer}','${series}',token,ARRAY['${dayOne}'::uuid,'${dayThree}'::uuid],8000,'{}')
+        OR (SELECT count(*) FROM rab_plan_receipts WHERE plan_id='${series}')<>2 THEN RAISE EXCEPTION 'historical partial receipt overwritten'; END IF;
+      IF jsonb_array_length(rab_plan_view('${viewer}','${series}')->'history')<>2 THEN RAISE EXCEPTION 'decision history unavailable'; END IF;
+      PERFORM set_config('test.rab_clock',to_timestamp(t+259200)::text,true);
+      otp:=rab_meetup_terms('${viewer}','${dayThree}',1,0,3600,4000,NULL);
+      PERFORM rab_meetup_terms('${provider}','${dayThree}',1,0,3600,4000,otp->>'code');
+      PERFORM set_config('test.rab_clock',to_timestamp(t+260280)::text,true);
+      UPDATE rent_buddy_bookings SET status='completed_pending_traveler_confirmation',safety_status='emergency',completed_at=rab_rescue_now() WHERE id='${dayThree}';
+      v:=rab_plan_view('${viewer}','${series}');
+      decision:=rab_plan_confirm('${viewer}','${series}',v->>'token',ARRAY['${dayThree}'::uuid],0,'{}');
+      IF decision->'pendingSettlement'<>jsonb_build_array('${dayThree}'::text) OR NOT EXISTS(SELECT FROM rab_served_segments WHERE booking_id='${dayThree}' AND ended_at-began_at=interval '18 minutes' AND agreed_minor IS NULL) THEN RAISE EXCEPTION 'uncertain delivered amount treated as settled'; END IF;
+      IF EXISTS(SELECT FROM rab_rescue_policies) THEN RAISE EXCEPTION 'live policy configured'; END IF;
     END $$;
     ROLLBACK;`);
     assert.equal(result.status, 0, result.stderr);

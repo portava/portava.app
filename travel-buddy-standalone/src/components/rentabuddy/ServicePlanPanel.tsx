@@ -1,0 +1,390 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, TextInput, Pressable, Alert } from 'react-native';
+import { router } from 'expo-router';
+import {
+  bookingServicePlans,
+  createServicePlan,
+  decideServicePlan,
+  listMyBookings,
+  type BuddyBooking,
+  type ServicePlan,
+  type ServiceOccurrence,
+} from '../../services/rentABuddy.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts';
+
+const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
+const dateTime = (value: string, zone?: string) =>
+  new Date(value).toLocaleString(undefined, {
+    timeZone: zone || 'UTC',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+function Action({
+  label,
+  onPress,
+  disabled = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ paddingVertical: space.sm }}
+    >
+      <Text style={{ ...typography.bodyStrong, color: disabled ? color.ink : color.deep }}>{label}</Text>
+    </Pressable>
+  );
+}
+function Decision({
+  plan,
+  zone,
+  run,
+  busy,
+}: {
+  plan: ServicePlan;
+  zone?: string;
+  busy: boolean;
+  run: (fn: () => Promise<{ ok: boolean }>) => Promise<void>;
+}) {
+  const [keep, setKeep] = useState<string[]>(() =>
+    plan.occurrences
+      .filter(
+        (x) =>
+          x.role !== 'outgoing' &&
+          (x.servedUntil || (!x.failed && ((x.ready && !x.replaces) || x.status !== 'requested'))),
+      )
+      .map((x) => x.id),
+  );
+  const selected = plan.occurrences.filter((x) => keep.includes(x.id));
+  const total = selected.reduce(
+    (v, x) => v + (x.servedUntil ? (x.agreedMinor ?? 0) : x.price),
+    plan.outgoingMinor ?? 0,
+  );
+  const original = plan.originalMinor ?? plan.occurrences
+    .filter((x) => x.role !== 'incoming' && !x.replaces)
+    .reduce((v, x) => v + x.price, 0);
+  const handoff = plan.kind === 'handoff';
+  const canRevise =
+    plan.state === 'applied' &&
+    !handoff &&
+    plan.occurrences.some((x) => x.failed && plan.decision?.selected.includes(x.id));
+  const reviewing = plan.state === 'review' || canRevise;
+  function toggle(date: ServiceOccurrence) {
+    setKeep((ids) => {
+      if (ids.includes(date.id)) {
+        const remaining = ids.filter((id) => id !== date.id);
+        const original = plan.occurrences.find((row) => row.id === date.replaces);
+        return original && !original.failed && original.status !== 'requested'
+          ? [...remaining, original.id]
+          : remaining;
+      }
+      const alternatives = plan.occurrences.filter(
+        (row) => date.replaces && (row.id === date.replaces || row.replaces === date.replaces),
+      );
+      return [...ids.filter((id) => !alternatives.some((row) => row.id === id)), date.id];
+    });
+  }
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text style={typography.bodyStrong}>
+        {handoff ? 'In-service handoff' : 'Multi-day service'} · {plan.state}
+      </Text>
+      {plan.occurrences.map((x) => (
+        <View key={x.id}>
+          <Text>
+            {dateTime(x.start, x.zone ?? zone)} – {dateTime(x.end, x.zone ?? zone)} · {x.buddy || x.buddyId} ·{' '}
+            {x.service}
+          </Text>
+          <Text>
+            {x.place} · {money(x.price)} ·{' '}
+            {x.role === 'date' ? 'Occurrence' : x.role === 'outgoing' ? 'Outgoing Buddy' : 'Incoming Buddy'} ·{' '}
+            {x.failed
+              ? x.reason === 'schedule_or_inventory_changed'
+                ? 'Schedule or eligibility changed'
+                : 'Unavailable'
+              : x.ready
+                ? 'Buddy accepted'
+                : x.status.replaceAll('_', ' ')}
+          </Text>
+          {x.replaces && <Text>Replacement offer for this occurrence</Text>}
+          {x.servedUntil && (
+            <Text>
+              Served {dateTime(x.servedFrom!, x.zone ?? zone)} – {dateTime(x.servedUntil, x.zone ?? zone)}
+              {x.agreedMinor != null ? ' · ' + money(x.agreedMinor) : ' · Amount pending Finance review'}
+            </Text>
+          )}
+          {x.financeHold && <Text>Settlement on hold</Text>}
+          {reviewing && plan.traveler && !handoff && x.ready && (
+            <Action
+              label={(keep.includes(x.id) ? 'Remove ' : 'Include ') + x.date}
+              disabled={busy}
+              onPress={() => toggle(x)}
+            />
+          )}
+        </View>
+      ))}
+      {handoff && (
+        <Text>
+          Agreed amount for outgoing service · {money(plan.outgoingMinor!)}. The incoming Buddy starts after a
+          new in-person verification.
+        </Text>
+      )}
+      {plan.traveler && reviewing && (
+        <>
+          <Text>
+            Original {money(original)} · selected known total {money(total)}
+          </Text>
+          <Action
+            label={handoff ? 'Approve handoff terms' : 'Confirm selected dates and total'}
+            disabled={busy || !keep.length || (handoff && !plan.outgoingAgreed)}
+            onPress={() => void run(() => decideServicePlan(plan, 'confirm', keep, total))}
+          />
+        </>
+      )}
+      {plan.traveler && ['review', 'reserved'].includes(plan.state) && (
+        <Action
+          label="Decline proposed plan"
+          disabled={busy}
+          onPress={() =>
+            Alert.alert(
+              'Decline this plan?',
+              'Unstarted proposals will close. Existing service and previously booked dates stay on your itinerary.',
+              [
+                { text: 'Keep reviewing' },
+                { text: 'Decline plan', onPress: () => void run(() => decideServicePlan(plan, 'discard')) },
+              ],
+            )
+          }
+        />
+      )}
+      {!plan.traveler &&
+        handoff &&
+        plan.state === 'review' &&
+        plan.occurrences.some((x) => x.mine && x.role === 'outgoing') &&
+        !plan.outgoingAgreed && (
+          <Action
+            label="Agree to outgoing segment and amount"
+            disabled={busy}
+            onPress={() => void run(() => decideServicePlan(plan, 'agreeOutgoing'))}
+          />
+        )}
+      {!plan.traveler &&
+        handoff &&
+        plan.state === 'review' &&
+        plan.occurrences.some((x) => x.mine && x.role === 'incoming' && !x.ready) && (
+          <Action
+            label="Accept remaining service and price"
+            disabled={busy}
+            onPress={() => void run(() => decideServicePlan(plan, 'acceptRemainder'))}
+          />
+        )}
+      {handoff && plan.state === 'reserved' && plan.traveler && (
+        <Action
+          label="Open incoming booking for meetup"
+          onPress={() =>
+            router.push({
+              pathname: '/(rent-a-buddy)/booking/[id]',
+              params: { id: plan.occurrences.find((x) => x.role === 'incoming')!.id },
+            })
+          }
+        />
+      )}
+      {plan.traveler &&
+        plan.history?.slice(0, -1).map((h) => (
+          <Text key={h.recordedAt}>
+            Earlier agreement · {h.selected.length} dates · {money(h.totalMinor)}
+          </Text>
+        ))}
+      {plan.decision && (
+        <Text>
+          Accepted plan · {money(plan.decision.totalMinor)}
+          {plan.decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
+          {plan.id}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+export function ServicePlanPanel({
+  booking,
+  reload,
+  onManaged,
+}: {
+  booking: BuddyBooking;
+  reload: () => Promise<void>;
+  onManaged?: (id: string | null) => void;
+}) {
+  const [plans, setPlans] = useState<ServicePlan[]>([]),
+    [choices, setChoices] = useState<BuddyBooking[] | null>(null);
+  const [kind, setKind] = useState<ServicePlan['kind']>('series'),
+    [picked, setPicked] = useState<string[]>([]),
+    [share, setShare] = useState('');
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const lock = useRef(false),
+    seq = useRef(0);
+  const read = useCallback(async () => {
+    const n = ++seq.current;
+    const r = await bookingServicePlans(booking.id);
+    if (n !== seq.current) return;
+    if (r.ok) {
+      setPlans(r.data);
+      setError('');
+      onManaged?.(
+        r.data.some(
+          (p) =>
+            p.state !== 'void' && p.occurrences.some((x) => x.id === booking.id && x.role !== 'outgoing'),
+        )
+          ? booking.id
+          : null,
+      );
+    } else setError('Service plans could not be loaded.');
+  }, [booking.id, onManaged]);
+  useEffect(() => {
+    void read();
+    return () => {
+      seq.current++;
+    };
+  }, [read]);
+  async function run(fn: () => Promise<{ ok: boolean }>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await fn();
+      await read();
+      if (r.ok) {
+        setChoices(null);
+        await reload();
+      } else setError('The plan could not be applied. Review the current dates, terms and consent.');
+    } catch {
+      setError('Could not update the service plan. Refresh to check its status.');
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  async function choose(mode: ServicePlan['kind']) {
+    setKind(mode);
+    setPicked([]);
+    setShare('');
+    setChoices(null);
+    setError('');
+    const result = await listMyBookings();
+    if (!result.ok) {
+      setError('Could not load your other bookings.');
+      return;
+    }
+    setChoices(
+      result.data.bookings.filter(
+        (b) =>
+          b.id !== booking.id &&
+          b.quoteVersion &&
+          b.travelerId === booking.travelerId &&
+          b.tripId === booking.tripId &&
+          b.city === booking.city &&
+          b.groupSize === booking.groupSize &&
+          (mode === 'series'
+            ? b.bookingDate !== booking.bookingDate
+            : b.status === 'requested' &&
+              !b.buddyAccepted &&
+              b.buddyId !== booking.buddyId &&
+              b.category === booking.category &&
+              Date.parse(b.startsAt!) > Date.now() &&
+              Date.parse(b.startsAt!) + b.durationH * 3600000 <=
+                Date.parse(booking.startsAt!) + booking.durationH * 3600000),
+      ),
+    );
+  }
+  const retained = /^\d+(\.\d{1,2})?$/.test(share) ? Math.round(Number(share) * 100) : null;
+  return (
+    <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
+      {plans.map((plan) => (
+        <Decision key={plan.id + plan.token} plan={plan} zone={booking.timeZone} run={run} busy={busy} />
+      ))}
+      {booking.viewerIsTraveler && !plans.some((p) => p.kind === 'series') && (
+        <Action label="Review multiple booking dates" onPress={() => void choose('series')} />
+      )}
+      {booking.viewerIsTraveler &&
+        booking.status === 'in_progress' &&
+        !plans.some((p) => p.kind === 'handoff' && ['reserved', 'review'].includes(p.state)) && (
+          <Action label="Arrange a Buddy handoff" onPress={() => void choose('handoff')} />
+        )}
+      {choices !== null && (
+        <>
+          {choices.length === 0 && (
+            <Text>
+              {kind === 'handoff'
+                ? 'Request a new exact offer from the incoming Buddy for the remaining time.'
+                : 'Request exact offers for the dates you want to review together.'}
+            </Text>
+          )}
+          {choices.length === 0 && (
+            <Action
+              label="Find a Buddy"
+              onPress={() =>
+                router.push({
+                  pathname: '/(rent-a-buddy)/search',
+                  params: { city: booking.city, tripId: booking.tripId ?? undefined },
+                })
+              }
+            />
+          )}
+          {choices.map((b) => (
+            <Action
+              key={b.id}
+              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${b.bookingDate} ${b.startTime ?? ''} · ${b.category} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
+              onPress={() =>
+                setPicked((ids) =>
+                  ids.includes(b.id)
+                    ? ids.filter((x) => x !== b.id)
+                    : kind === 'handoff'
+                      ? [b.id]
+                      : [...ids, b.id],
+                )
+              }
+            />
+          ))}
+          {kind === 'handoff' && choices.length > 0 && (
+            <TextInput
+              accessibilityLabel="Amount for outgoing service in USD"
+              placeholder="Outgoing service amount in USD"
+              keyboardType="decimal-pad"
+              value={share}
+              onChangeText={setShare}
+            />
+          )}
+          {picked.length > 0 && (
+            <Action
+              label="Prepare plan for review"
+              disabled={
+                busy ||
+                (kind === 'handoff' &&
+                  (retained === null || retained > (booking.totalMinor ?? booking.totalUsd * 100)))
+              }
+              onPress={() =>
+                void run(() =>
+                  createServicePlan(kind, booking.id, picked, kind === 'handoff' ? retained : null),
+                )
+              }
+            />
+          )}
+        </>
+      )}
+      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {(plans.length > 0 || !!error) && (
+        <Action label="Refresh service plan" disabled={busy} onPress={() => void read()} />
+      )}
+    </View>
+  );
+}

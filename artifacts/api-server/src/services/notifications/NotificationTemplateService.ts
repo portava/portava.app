@@ -1028,6 +1028,12 @@ export const TEMPLATES: NotificationTemplate[] = [
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
+    eventType: 'rent_buddy.handoff_review', category: 'rent_buddy', defaultPriority: 'important',
+    defaultChannels: ['in_app', 'push'], title: () => 'Review a Buddy handoff',
+    body: () => 'Open your booking to review the proposed change to your appointment.',
+    actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
+  }),
+  tpl({
     eventType: 'rent_buddy.offer_accepted', category: 'rent_buddy', defaultPriority: 'important',
     defaultChannels: ['in_app','push'], title: () => 'Your Buddy accepted the offer',
     body: () => 'Review the offer and confirm your appointment.',

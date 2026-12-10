@@ -71,6 +71,7 @@ export function periodBounds(period: string): { start: Date; endExclusive: Date 
 }
 
 export type IneligibleReason =
+  | "segment_settlement_review"
   | "not_completed"
   | "completed_after_period"
   | "dispute_window_open"
@@ -142,6 +143,7 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     const b = await deps.store.loadBooking(p.bookingId);
     if (!b.ok || !b.value) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     const booking = b.value;
+    if (booking.settlementHold) { ineligible.push({ paymentId: p.id, reason: "segment_settlement_review" }); continue; }
     if (!booking.completedAt) { ineligible.push({ paymentId: p.id, reason: "not_completed" }); continue; }
     if (Date.parse(booking.completedAt) >= bounds.endExclusive.getTime()) { ineligible.push({ paymentId: p.id, reason: "completed_after_period" }); continue; }
     if (!booking.disputeWindowExpiresAt) { ineligible.push({ paymentId: p.id, reason: "finalisation_unknown" }); continue; }

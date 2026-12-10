@@ -118,6 +118,7 @@ export interface BuddyAvailability {
 }
 
 export interface BuddyBooking {
+  settlementHold?: boolean;
   cashBalanceUsd?: number;
   cashBalanceConfirmedByBuddy?: boolean;
   cashBalanceConfirmedByTraveler?: boolean;
@@ -722,6 +723,68 @@ export interface RecoveryOptions {
   mode?: 'preview' | 'review';
   options: RecoveryOption[];
 }
+export interface ServiceOccurrence {
+  zone?: string;
+  replaces?: string | null;
+  id: string;
+  role: 'date' | 'outgoing' | 'incoming';
+  buddyId: string;
+  buddy: string | null;
+  service: string;
+  date: string;
+  start: string;
+  end: string;
+  place: string;
+  price: number;
+  status: string;
+  quote: number;
+  generation: number;
+  ready: boolean;
+  failed: boolean;
+  mine: boolean;
+  reason?: string;
+  servedFrom: string | null;
+  servedUntil: string | null;
+  agreedMinor: number | null;
+  financeHold: boolean;
+}
+export interface ServicePlan {
+  id: string;
+  kind: 'series' | 'handoff';
+  state: 'review' | 'reserved' | 'applied' | 'void';
+  traveler: boolean;
+  token: string;
+  occurrences: ServiceOccurrence[];
+  originalMinor?: number | null;
+  outgoingMinor: number | null;
+  outgoingAgreed: boolean;
+  transferredAt: string | null;
+  history?: { selected: string[]; totalMinor: number; recordedAt: string }[] | null;
+  decision: { selected: string[]; totalMinor: number; currency: string; pendingSettlement?: string[] } | null;
+}
+export const bookingServicePlans = (id: string) =>
+  apiFetch<ServicePlan[]>(`/api/rent-a-buddy/bookings/${id}/service-plans`);
+export const createServicePlan = (
+  kind: ServicePlan['kind'],
+  anchor: string,
+  others: string[],
+  retainedMinor: number | null,
+) =>
+  apiFetch<string>('/api/rent-a-buddy/service-plans', {
+    method: 'POST',
+    body: JSON.stringify({ kind, anchor, others, retainedMinor }),
+  });
+export const decideServicePlan = (
+  plan: ServicePlan,
+  action: 'agreeOutgoing' | 'acceptRemainder' | 'confirm' | 'discard',
+  keep?: string[],
+  totalMinor?: number,
+) =>
+  apiFetch<unknown>(`/api/rent-a-buddy/service-plans/${plan.id}/decisions`, {
+    method: 'POST',
+    body: JSON.stringify({ action, token: plan.token, keep, totalMinor }),
+  });
+
 export interface LateRescue {
   outcome: 'unreported' | 'waiting' | 'closing' | 'closed' | 'replaced' | 'met';
   meetup?: {

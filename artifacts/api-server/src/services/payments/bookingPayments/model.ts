@@ -48,6 +48,8 @@ export const PAYABLE_BOOKING_STATUSES: readonly string[] = ["confirmed", "schedu
 
 /** What this slice reads about a booking. */
 export interface BookingForPayment {
+  readonly settlementHold?: boolean;
+  readonly handoffVerified?: boolean;
   readonly bookingId: string;
   readonly status: string;
   /** rent_buddy_bookings.payment_status (rent_buddy_payment_status enum). */

@@ -563,6 +563,8 @@ async function tickOnce(): Promise<void> {
     const db = getServiceClient();
     if (db) {
       try {
+        const missedHandoffs = await db.rpc("rab_expire_service_plans");
+        if (missedHandoffs.error) logger.warn({err:missedHandoffs.error},"RAB handoff expiry awaits retry");
         const expired = await db.rpc("rab_expire_late_rescues");
         if (expired.error) throw expired.error;
         for (let i = 0; i < 50; i++) {

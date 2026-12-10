@@ -109,7 +109,8 @@ async function readyRecipient(deps: PaymentSliceDeps, booking: BookingForPayment
 const isRecipient = (v: SliceOutcome | RecipientRecord): v is RecipientRecord => "recipientRef" in v;
 
 function payableNow(booking: BookingForPayment): boolean {
-  return PAYABLE_BOOKING_STATUSES.includes(booking.status);
+  return !booking.settlementHold && (PAYABLE_BOOKING_STATUSES.includes(booking.status) ||
+    booking.status === "in_progress" && booking.handoffVerified === true);
 }
 
 export interface QuoteRequest {
@@ -351,6 +352,7 @@ export async function confirmBookingPayment(deps: PaymentSliceDeps, req: Confirm
   }
   const loaded = await loadForTraveller(deps, req.bookingId, req.actorUserId);
   if (isOutcome(loaded)) return loaded;
+  if (loaded.booking.settlementHold) return refusal(409, "segment_settlement_review", "Payment is on hold while Finance reviews the served segment.");
   const open = loaded.payments.find((p) => p.state === "awaiting_payment" && p.intentRef);
   if (!open || !open.intentRef) return refusal(409, "no_open_payment", "There is no payment waiting to be confirmed for this booking.");
   const r = await deps.provider.confirmPaymentIntent({

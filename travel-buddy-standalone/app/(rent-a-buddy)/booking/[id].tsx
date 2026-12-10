@@ -12,6 +12,7 @@ import {
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
+import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlanPanel';
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
@@ -385,6 +386,7 @@ export default function BookingDetail() {
   const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
   const { id, fromCheckout } = useLocalSearchParams<{ id: string; fromCheckout?: string }>();
+  const [planManagedBooking, setPlanManagedBooking] = useState<string|null>(null);
   const [confirmingOffer, setConfirmingOffer] = useState(false);
   const [booking, setBooking] = useState<BuddyBooking | null>(null);
   const [loading, setLoading] = useState(true);
@@ -481,7 +483,7 @@ export default function BookingDetail() {
   const isCompleted = booking.status === 'completed';
   const isCancellable = booking.status === 'requested' || booking.status === 'scheduled';
   const cashBalance = booking.cashBalanceUsd ?? 0;
-  const cashReminder = cashBalance > 0 && ['scheduled', 'confirmed', 'in_progress'].includes(booking.status)
+  const cashReminder = !booking.settlementHold && cashBalance > 0 && ['scheduled', 'confirmed', 'in_progress'].includes(booking.status)
     && !booking.cashBalanceConfirmedByBuddy && !booking.cashBalanceConfirmedByTraveler;
 
   return (
@@ -547,7 +549,7 @@ export default function BookingDetail() {
             <Text>{booking.bookingDate} · {booking.startTime} {booking.timeZone} · {booking.groupSize} travelers · USD {booking.totalUsd.toFixed(2)}</Text>
             {booking.startsAt && <Text>{new Date(booking.startsAt).toUTCString()}</Text>}
             {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {new Date(booking.quoteExpiresAt).toLocaleString()}</Text>}
-            {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && (
+            {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && planManagedBooking!==booking.id && (
               <Pressable accessibilityRole="button" disabled={confirmingOffer} style={styles.actionBtn}
                 onPress={async () => {
                   if (confirmingOffer) return;
@@ -573,6 +575,9 @@ export default function BookingDetail() {
           <LateRescuePanel key={booking.id + '/' + booking.generation + '/' + booking.status} booking={booking} reload={load} />
         )}
 
+        {booking.quoteVersion && <ServicePlanPanel key={booking.id+'/'+booking.status} booking={booking} reload={load} onManaged={setPlanManagedBooking}/>}
+        {booking.settlementHold && <Text style={{paddingHorizontal:space.lg}}>Payment is on hold. The original quote and any collected amount remain on your receipt.</Text>}
+
         {/* Cash balance reminder */}
         {cashReminder && (
           <View style={[styles.cashBanner, { marginHorizontal: space.lg, marginTop: space.md }]}>
@@ -594,7 +599,7 @@ export default function BookingDetail() {
               <Text style={styles.priceKey}>Booking total</Text>
               <Text style={styles.priceVal}>USD {booking.totalUsd.toFixed(2)}</Text>
             </View>
-            {cashBalance > 0 && (
+            {!booking.settlementHold && cashBalance > 0 && (
               <View style={styles.priceRow}>
                 <Text style={[styles.priceKey, { color: color.warn }]}>Cash portion of total</Text>
                 <Text style={[styles.priceVal, { color: color.warn }]}>USD {cashBalance.toFixed(2)}</Text>

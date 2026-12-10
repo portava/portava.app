@@ -4,6 +4,7 @@ import { NotificationRouter } from "../notifications/NotificationRouter.js";
 
 const events: Record<string, string> = {
   accept: "rent_buddy.offer_accepted",
+  handoff_review: "rent_buddy.handoff_review",
   confirm: "rent_buddy.appointment_confirmed",
   withdraw: "rent_buddy.booking_declined",
   release: "rent_buddy.booking_cancelled_by_buddy",

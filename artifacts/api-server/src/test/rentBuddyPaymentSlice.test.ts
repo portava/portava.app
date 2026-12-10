@@ -312,6 +312,43 @@ describe("checkout -> confirm -> signed webhook -> ledger -> booking state", () 
   });
 });
 
+describe("handoff payment and payout timing", () => {
+  it("opens a new intent only after the incoming booking has verified its meetup", async () => {
+    await onboardBuddy(w);
+    const checkout = () => startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    seedBooking(w, { status: "scheduled", settlementHold: true });
+    assert.equal((await checkout()).httpStatus, 409);
+    seedBooking(w, { status: "in_progress" });
+    assert.equal((await checkout()).httpStatus, 409);
+    assert.equal(w.store.payments.size, 0);
+    seedBooking(w, { status: "in_progress", handoffVerified: true });
+    assert.equal((await checkout()).httpStatus, 201);
+    seedBooking(w, { status: "completed", settlementHold: true });
+    const blocked = await confirmBookingPayment(w.deps, {
+      bookingId: BOOKING,
+      actorUserId: TRAVELER,
+      paymentMethodRef: "fake_pm_card",
+      returnUrl: null,
+    });
+    assert.equal(blocked.httpStatus, 409);
+    assert.equal(blocked.body["error"], "segment_settlement_review");
+  });
+  it("preserves an outgoing capture and holds it out of the monthly payout", async () => {
+    const id = await paidBooking(w);
+    const payment = { ...w.store.payments.get(id)! };
+    seedBooking(w, {
+      status: "completed",
+      settlementHold: true,
+      completedAt: "2026-08-20T18:00:00Z",
+      disputeWindowExpiresAt: "2026-08-23T18:00:00Z",
+    });
+    w.clock.now = new Date("2026-09-03T00:00:00Z");
+    const result = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08");
+    assert.equal(rows(result.body["ineligible"])[0]?.reason, "segment_settlement_review");
+    assert.deepEqual(w.store.payments.get(id), payment);
+  });
+});
+
 describe("checkout refusals — every one creates nothing", () => {
   it("payments not operational -> 503, no row, no provider call", async () => {
     seedBooking(w);

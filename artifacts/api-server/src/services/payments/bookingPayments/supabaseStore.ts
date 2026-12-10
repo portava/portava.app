@@ -45,7 +45,7 @@ export const T_PAYOUTS = "rent_buddy_monthly_payouts";
 export const T_EVENTS = "payment_webhook_events";
 
 export const BOOKING_COLUMNS =
-  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, booking_date, start_time, rab_starts_at, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
+  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, booking_date, start_time, rab_starts_at, rab_settlement_hold, rab_handoff_started_at, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
 export const RECIPIENT_COLUMNS =
   "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, requirements_due, provider_updated_at";
 export const PAYMENT_COLUMNS =
@@ -340,6 +340,8 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         if (bpErr) return readFail("buddy read failed");
         const booking: BookingForPayment = {
           bookingId: String(b["id"]),
+          settlementHold: b["rab_settlement_hold"] === true,
+          handoffVerified: b["rab_handoff_started_at"] != null,
           status: String(b["status"]),
           paymentStatus: String(b["payment_status"]),
           travelerId: String(b["traveler_id"]),

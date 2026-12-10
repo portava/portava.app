@@ -5390,6 +5390,82 @@ describe("ordinary exact appointment checkout", () => {
     current.currentOfferId = buddyId;
     assert.deepEqual((await req("GET", path)).body, { currentOfferId: buddyId, options: [] });
   });
+  it("binds series creation and outgoing consent to the authenticated parties", async () => {
+    const date = "00000000-0000-4000-8000-000000001011";
+    const extra = "00000000-0000-4000-8000-000000001012";
+    const path = "/api/rent-a-buddy/service-plans";
+    const token = "a".repeat(64);
+    let plan: unknown;
+    setupState({}, async (name, args) => {
+      if (name === "rab_plan_create") {
+        assert.equal(args.p_actor, USER_ID);
+        assert.equal(args.p_retained, null);
+        if (plan) assert.equal(args.p_id, plan);
+        plan = args.p_id;
+        return { data: plan, error: null };
+      }
+      if (name === "rab_plan_list") {
+        assert.equal(args.p_booking, buddyId);
+        return { data: args.p_actor === USER_ID ? [{ id: plan }] : [], error: null };
+      }
+      assert.equal(name, "rab_plan_outgoing_agree");
+      assert.deepEqual(args, { p_id: plan, p_actor: BUDDY_USER, p_token: token });
+      return { data: null, error: null };
+    });
+    for (const others of [
+      [date, extra],
+      [extra, date],
+    ]) {
+      const result = await req("POST", path, {
+        kind: "series",
+        anchor: buddyId,
+        others,
+        p_actor: BUDDY_USER,
+      });
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+    }
+    const list = "/api/rent-a-buddy/bookings/" + buddyId + "/service-plans";
+    assert.deepEqual((await req("GET", list)).body, [{ id: plan }]);
+    assert.deepEqual((await req("GET", list, undefined, ADMIN_TOKEN)).body, []);
+    assert.equal(
+      (
+        await req(
+          "POST",
+          path + "/" + plan + "/decisions",
+          { action: "agreeOutgoing", token, p_actor: USER_ID },
+          BUDDY_TOKEN,
+        )
+      ).status,
+      200,
+    );
+  });
+
+  it("fences stale group decisions and refuses a traveler acting as the incoming Buddy", async () => {
+    const path = "/api/rent-a-buddy/service-plans/" + buddyId + "/decisions";
+    const token = "a".repeat(64);
+    setupState({}, async (name, args) => {
+      if (name === "rab_plan_view")
+        return {
+          data: { traveler: args.p_actor === USER_ID, token: "b".repeat(64), occurrences: [] },
+          error: null,
+        };
+      assert.equal(name, "rab_plan_confirm");
+      assert.deepEqual(args.p_proofs, {});
+      assert.deepEqual(args.p_keep, [buddyId]);
+      return { data: null, error: { code: "P0001", message: "plan_changed" } };
+    });
+    const body = {
+      action: "confirm",
+      token,
+      keep: [buddyId],
+      totalMinor: 4000,
+      p_proofs: { injected: true },
+    };
+    assert.equal((await req("POST", path, body)).status, 409);
+    assert.equal((await req("POST", path, body, BUDDY_TOKEN)).status, 403);
+    assert.equal((await req("POST", path, { action: "acceptRemainder", token })).status, 403);
+  });
+
   it("compares revised windows privately and fences a stale delay report", async () => {
     const id = "00000000-0000-4000-8000-000000001010";
     const previousBuddy = "00000000-0000-4000-8000-000000008199";

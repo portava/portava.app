@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
  * the buddy profile id.
  */
 
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
 import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { appointmentProof, checkoutIntent, checkoutOptions, recoveryOffers, lateRescueView } from "../services/rentBuddy/AppointmentInventory.js";
@@ -739,7 +739,8 @@ function mapBooking(row: any) {
     confirmedAt: row.confirmed_at,
     startedAt: row.started_at,
     completedAt: row.completed_at,
-    telegraphThreadId: row.telegraph_thread_id,
+    settlementHold: row.rab_settlement_hold === true,
+    telegraphThreadId: row.rab_assignment_ended_at ? null : row.telegraph_thread_id,
     stayConnectedTraveler: !!row.stay_connected_traveler,
     stayConnectedBuddy: !!row.stay_connected_buddy,
     isTest: !!row.is_test_booking,
@@ -2739,6 +2740,206 @@ router.get("/rent-a-buddy/bookings/:bookingId/recovery", async (req, res) => {
   }
 });
 
+async function positiveAppointmentProof(db: ReturnType<typeof sc>, b: any, buddyId: string, res: Response) {
+  let currentFence = null;
+  let version: number | null = null,
+    validUntil: number | null = null,
+    providerVersion: number | null = null;
+
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const fence = await db.rpc("rab_read_party_fence", { p_viewer: b.traveler_id, p_buddy: buddyId });
+  if (fence.error || !fence.data)
+    return void sendError(res, "degraded_unavailable", "Appointment eligibility could not be checked.");
+  currentFence = fence.data;
+  const { data: bp, error } = await db
+    .from("rent_buddy_profiles")
+    .select("*")
+    .eq("id", buddyId)
+    .maybeSingle();
+  if (error || !bp || bp.id !== b.buddy_id) return void res.status(409).json({ error: "buddy_unavailable" });
+  if (!(await requireBookingKyc(db, res, b.country_code))) return;
+  if (
+    !(await enforceBookingCreationGates({
+      sc: db,
+      res,
+      userId: b.traveler_id,
+      buddyProfile: bp,
+      city: b.city,
+      countryCode: b.country_code,
+      category: b.category,
+      meetupLocation: b.rab_meeting_label,
+      paymentMode: b.payment_mode,
+      groupSize: b.group_size,
+      applyRollout: true,
+      applyKillSwitch: true,
+      applyLimits: true,
+    }))
+  )
+    return;
+  if (await findBlockingAvailabilityException(db, buddyId, b.booking_date))
+    return void sendBuddyUnavailable(res, "unavailable");
+  if (b.trip_id) {
+    const fit = await readSlotFit(db, {
+      tripId: b.trip_id,
+      viewerId: b.traveler_id,
+      date: b.booking_date,
+      startTime: b.start_time,
+      appointmentStartsAt: b.rab_starts_at,
+      durationHours: Number(b.duration_h),
+    });
+    if (fit.verdict !== "FITS") return void res.status(409).json({ error: "trip_fit_unverified" });
+  }
+  if (b.rab_terms_digest) {
+    const proof = await appointmentProof(db, b.traveler_id, b.rab_terms_digest, buddyId);
+    if (
+      !proof ||
+      proof.match.currency !== "USD" ||
+      proof.match.quoteMinor !== Number(b.reviewed_total_minor)
+    ) {
+      return void res.status(409).json({ error: "inventory_refresh_required" });
+    }
+    version = proof.sourceVersion;
+    validUntil = proof.validUntil;
+    providerVersion = proof.providerVersion;
+  }
+
+  return { version, validUntil, provider: providerVersion, party: currentFence };
+}
+
+function planReply(res: Response, result: { data: any; error: any }) {
+  res.set("Cache-Control", "private, no-store");
+  if (!result.error) return res.json(result.data);
+  const { message, code } = result.error;
+  if (message === "plan_unavailable") return res.status(404).json({ error: message });
+  if (code === "23P01") return res.status(409).json({ error: "schedule_conflict" });
+  if (code === "23505" || code === "55P03" || code === "40P01")
+    return res.status(409).json({ error: "plan_changed" });
+  if (code === "P0001") return res.status(409).json({ error: message });
+  return sendError(res, "degraded_unavailable", "The service plan could not be checked.");
+}
+
+router.get("/rent-a-buddy/bookings/:bookingId/service-plans", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  if (!UUID_RE.test(String(req.params.bookingId))) return res.status(400).json({ error: "invalid_plan" });
+  return planReply(
+    res,
+    await sc(auth.client).rpc("rab_plan_list", { p_actor: auth.user.id, p_booking: req.params.bookingId }),
+  );
+});
+router.post("/rent-a-buddy/service-plans", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc(auth.client);
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const { kind, anchor, others, retainedMinor } = req.body ?? {};
+  if (
+    !["series", "handoff"].includes(kind) ||
+    !UUID_RE.test(String(anchor)) ||
+    !Array.isArray(others) ||
+    !others.length ||
+    others.length > 31 ||
+    !others.every((v) => typeof v === "string" && UUID_RE.test(v)) ||
+    (kind === "handoff" && (!Number.isSafeInteger(retainedMinor) || retainedMinor < 0 || others.length !== 1))
+  )
+    return res.status(400).json({ error: "invalid_plan" });
+  const hash = createHash("sha256")
+    .update(
+      JSON.stringify([
+        auth.user.id,
+        kind,
+        anchor,
+        [...others].sort(),
+        kind === "series" ? null : retainedMinor,
+      ]),
+    )
+    .digest("hex");
+  const id = [
+    hash.slice(0, 8),
+    hash.slice(8, 12),
+    "5" + hash.slice(13, 16),
+    "a" + hash.slice(17, 20),
+    hash.slice(20, 32),
+  ].join("-");
+  return planReply(
+    res,
+    await db.rpc("rab_plan_create", {
+      p_actor: auth.user.id,
+      p_id: id,
+      p_kind: kind,
+      p_anchor: anchor,
+      p_others: others,
+      p_retained: kind === "series" ? null : retainedMinor,
+    }),
+  );
+});
+
+router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc(auth.client),
+    id = String(req.params.planId);
+  const { action, token, keep, totalMinor } = req.body ?? {};
+  if (
+    !UUID_RE.test(id) ||
+    !["agreeOutgoing", "acceptRemainder", "confirm", "discard"].includes(action) ||
+    typeof token !== "string" ||
+    !/^[a-f0-9]{64}$/.test(token)
+  )
+    return res.status(400).json({ error: "invalid_plan" });
+  const args = { p_actor: auth.user.id, p_id: id, p_token: token };
+  if (action === "discard") return planReply(res, await db.rpc("rab_plan_discard", args));
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  if (action === "agreeOutgoing") return planReply(res, await db.rpc("rab_plan_outgoing_agree", args));
+  const view = await db.rpc("rab_plan_view", { p_actor: auth.user.id, p_id: id });
+  if (view.error) return planReply(res, view);
+  if (!view.data) return res.status(404).json({ error: "plan_unavailable" });
+  type Member = { id: string; role: string; mine: boolean; status: string; ready: boolean };
+  const members: Member[] = view.data.occurrences;
+  let targets: Member[];
+  if (action === "confirm") {
+    if (!view.data.traveler) return res.status(403).json({ error: "traveler_required" });
+    if (
+      !Array.isArray(keep) ||
+      keep.length > 32 ||
+      !keep.every((v) => typeof v === "string" && UUID_RE.test(v)) ||
+      !Number.isSafeInteger(totalMinor) ||
+      totalMinor < 0
+    )
+      return res.status(400).json({ error: "invalid_selection" });
+    if (view.data.token !== token) {
+      // Only an existing receipt may succeed with an old token. An empty proof
+      // cannot open a new decision in the booking authority.
+      return planReply(
+        res,
+        await db.rpc("rab_plan_confirm", { ...args, p_keep: keep, p_total: totalMinor, p_proofs: {} }),
+      );
+    }
+    targets = members.filter((m) => keep.includes(m.id) && m.status === "requested");
+  } else {
+    targets = members.filter((m) => m.mine && m.role === "incoming");
+    if (targets.length !== 1) return res.status(403).json({ error: "incoming_buddy_required" });
+    if (view.data.token !== token)
+      return planReply(res, await db.rpc("rab_plan_accept", { ...args, p_proof: {} }));
+  }
+  const proofs: Record<string, NonNullable<Awaited<ReturnType<typeof positiveAppointmentProof>>>> = {};
+  for (const target of targets) {
+    const row = await db.from("rent_buddy_bookings").select("*").eq("id", target.id).maybeSingle();
+    if (row.error || !row.data)
+      return sendError(res, "degraded_unavailable", "An occurrence could not be checked.");
+    const proof = await positiveAppointmentProof(db, row.data, row.data.buddy_id, res);
+    if (!proof) return;
+    proofs[target.id] = proof;
+  }
+  const result =
+    action === "acceptRemainder"
+      ? await db.rpc("rab_plan_accept", { ...args, p_proof: proofs[targets[0]!.id] })
+      : await db.rpc("rab_plan_confirm", { ...args, p_keep: keep, p_total: totalMinor, p_proofs: proofs });
+  if (!result.error)
+    for (const target of targets) await deliverAppointmentNotices(db, target.id).catch(() => {});
+  return planReply(res, result);
+});
+
 router.post("/rent-a-buddy/bookings/:bookingId/appointment-actions", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -2785,74 +2986,15 @@ router.post("/rent-a-buddy/bookings/:bookingId/appointment-actions", async (req,
   if (!party) return;
   if (action === "confirm" ? !party.isTraveler : !party.isBuddy)
     return res.status(403).json({ error: "booking_party_required" });
-  let currentFence = null;
-  let version: number | null = null,
-    validUntil: number | null = null,
-    providerVersion: number | null = null;
-  if (action === "accept" || action === "confirm") {
-    if (!(await requireRentBuddyEnabled(db, res))) return;
-    const fence = await db.rpc("rab_read_party_fence", { p_viewer: b.traveler_id, p_buddy: buddyId });
-    if (fence.error || !fence.data)
-      return sendError(res, "degraded_unavailable", "Appointment eligibility could not be checked.");
-    currentFence = fence.data;
-    const { data: bp, error } = await db
-      .from("rent_buddy_profiles")
-      .select("*")
-      .eq("id", buddyId)
-      .maybeSingle();
-    if (error || !bp || bp.id !== b.buddy_id) return res.status(409).json({ error: "buddy_unavailable" });
-    if (!(await requireBookingKyc(db, res, b.country_code))) return;
-    if (
-      !(await enforceBookingCreationGates({
-        sc: db,
-        res,
-        userId: b.traveler_id,
-        buddyProfile: bp,
-        city: b.city,
-        countryCode: b.country_code,
-        category: b.category,
-        meetupLocation: b.rab_meeting_label,
-        paymentMode: b.payment_mode,
-        groupSize: b.group_size,
-        applyRollout: true,
-        applyKillSwitch: true,
-        applyLimits: true,
-      }))
-    )
-      return;
-    if (await findBlockingAvailabilityException(db, buddyId, b.booking_date))
-      return sendBuddyUnavailable(res, "unavailable");
-    if (b.trip_id) {
-      const fit = await readSlotFit(db, {
-        tripId: b.trip_id,
-        viewerId: b.traveler_id,
-        date: b.booking_date,
-        startTime: b.start_time,
-        appointmentStartsAt: b.rab_starts_at,
-        durationHours: Number(b.duration_h),
-      });
-      if (fit.verdict !== "FITS") return res.status(409).json({ error: "trip_fit_unverified" });
-    }
-    if (b.rab_terms_digest) {
-      const proof = await appointmentProof(db, b.traveler_id, b.rab_terms_digest, buddyId);
-      if (
-        !proof ||
-        proof.match.currency !== "USD" ||
-        proof.match.quoteMinor !== Number(b.reviewed_total_minor)
-      ) {
-        return res.status(409).json({ error: "inventory_refresh_required" });
-      }
-      version = proof.sourceVersion;
-      validUntil = proof.validUntil;
-      providerVersion = proof.providerVersion;
-    }
-  }
+  const positive = action === "accept" || action === "confirm";
+  const proof = positive ? await positiveAppointmentProof(db,b,buddyId,res) : null;
+  if (positive && !proof) return;
   const { data, error } = await db.rpc("rab_quote_action", {
     ...command,
-    p_version: version,
-    p_valid_until: validUntil,
-    p_provider: providerVersion,
-    p_party: currentFence,
+    p_version: proof?.version ?? null,
+    p_valid_until: proof?.validUntil ?? null,
+    p_provider: proof?.provider ?? null,
+    p_party: proof?.party ?? null,
   });
   if (error) {
     if (error.code === "23P01") return res.status(409).json({ error: "schedule_conflict" });
@@ -3654,7 +3796,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   // Fetch the booking — user must be the traveler or the buddy's user
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, telegraph_thread_id, status")
+    .select("id, traveler_id, buddy_id, telegraph_thread_id, status, rab_assignment_ended_at")
     .eq("id", bookingId)
     .maybeSingle();
 
@@ -3674,6 +3816,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   if (!isTraveler && !isBuddy) {
     return res.status(403).json({ error: "forbidden" });
   }
+
+  if ((booking as any).rab_assignment_ended_at) return res.status(409).json({error:'assignment_ended'});
 
   // An existing thread is returned BEFORE the lifecycle guard.
   //
