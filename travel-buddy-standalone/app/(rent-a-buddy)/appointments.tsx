@@ -5,12 +5,53 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import {
+  appointmentCriteria,
   findExactBuddies,
   getPublishedAppointments,
   type PublishedAppointment,
   type ExactBuddyMatch,
   type AppointmentSort,
 } from '../../src/services/rentABuddy';
+
+const factorLabels = {
+  expertise: 'Expertise fit',
+  language: 'Language fit',
+  other: 'Other preference fit',
+  arrival: 'Arrival margin',
+  reliability: 'Service reliability estimate',
+} as const;
+
+function MatchExplanation({ match }: { match: ExactBuddyMatch }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded(!expanded)}
+        style={styles.button}
+      >
+        <Text style={styles.label}>{expanded ? 'Hide match details' : 'Why this match?'}</Text>
+      </Pressable>
+      {expanded && (
+        <View style={styles.card}>
+          {Object.entries(factorLabels).map(([key, label]) => {
+            const points = match.features[key];
+            if (points === undefined) return null;
+            if (key === 'arrival' && !match.arrivalKnown)
+              return <Text key={key}>Arrival margin unknown · scored at {(points / 100).toFixed(2)}%.</Text>;
+            return (
+              <Text key={key}>
+                {label} · {(points / 100).toFixed(2)}%
+              </Text>
+            );
+          })}
+          <Text>Price does not affect the match score.</Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 function Button({ label, onPress }: { label: string; onPress: () => void }) {
   return (
@@ -46,6 +87,19 @@ export default function BuddyAppointments() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const sequence = useRef(0);
+  const [criterionLabels, setCriterionLabels] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let mounted = true;
+    void appointmentCriteria()
+      .then((r) => {
+        if (mounted && r.ok)
+          setCriterionLabels(Object.fromEntries(r.data.criteria.map((c) => [c.key, c.label])));
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const loadRequests = useCallback(async () => {
     const seq = ++sequence.current;
     setCurrent(null);
@@ -164,7 +218,11 @@ export default function BuddyAppointments() {
                   !(k.startsWith('transport:') && current.appointment.required[k]),
               )
               .map(([k]) => (
-                <Button key={k} label={`Prioritize ${k}`} onPress={() => void rank(current, 'priority', k)} />
+                <Button
+                  key={k}
+                  label={`Prioritize ${criterionLabels[k] ?? k}`}
+                  onPress={() => void rank(current, 'priority', k)}
+                />
               ))}
           </View>
           {!loading && !error && !matches.length && <Text>No eligible Buddies at this time.</Text>}
@@ -187,7 +245,8 @@ export default function BuddyAppointments() {
                       ? `USD ${(m.quoteMinor / 100).toFixed(2)}`
                       : `${m.quoteMinor} minor units (${m.currency ?? 'currency unknown'})`}
                 </Text>
-                {m.currency === 'USD' && m.quoteMinor !== null && (
+                <MatchExplanation match={m} />
+                {a.currency === 'USD' && m.currency === a.currency && m.quoteMinor !== null && (
                   <Button
                     label="Review offer"
                     onPress={() =>

@@ -4,8 +4,12 @@ import { router } from 'expo-router';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { getRecoveryOptions, type BuddyBooking } from '../../../src/services/rentABuddy';
 
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn() } }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: jest.fn(), replace: jest.fn() },
+}));
 jest.mock('../../../src/services/rentABuddy', () => ({
+  ...jest.requireActual('../../../src/services/rentABuddy'),
   getRecoveryOptions: jest.fn(),
   bookingErrorCopy: (s: string) => s,
 }));
