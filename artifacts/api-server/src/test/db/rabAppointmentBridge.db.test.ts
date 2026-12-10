@@ -9,8 +9,8 @@ it(
     skip: !HAVE_DB && "requires a disposable schema from scripts/local-db",
   },
   () => {
-    const [viewer, provider, other, first, second, trip, booking, offer, retired] = Array.from(
-      { length: 9 },
+    const [viewer, provider, other, first, second, trip, booking, offer, retired, oldCatalogOffer] = Array.from(
+      { length: 10 },
       () => randomUUID(),
     );
     const key = "e".repeat(64);
@@ -61,7 +61,7 @@ it(
       PERFORM public.rab_publish_provider('${first}',1,1,${start},'${JSON.stringify(facts)}');
       PERFORM public.rab_publish_provider('${second}',1,1,${start},'${JSON.stringify(facts)}');
       PERFORM public.rab_ingest_inventory('${viewer}','${key}',1,1,${start},
-        '{"market":"Lisbon","service":"city","start":${start},"end":${start + 3600},"required":{},"preferred":{}}',
+        '{"market":"Lisbon","service":"city","start":${start},"end":${start + 3600},"required":{},"preferred":{"lang:en":1}}',
         '${JSON.stringify([first, second].map((id) => ({ id, time_zone: "UTC" })))}');
       ${insert(retired, first, false)}
       ${act(retired, first, provider, "accept", 1, 0)}
@@ -84,6 +84,13 @@ it(
       EXCEPTION WHEN raise_exception THEN
         IF SQLERRM<>'stale_appointment_quote' THEN RAISE; END IF;
       END;
+      ${insert(oldCatalogOffer, first, false)}
+      ${act(oldCatalogOffer, first, provider, "accept", 1, 0)}
+      UPDATE public.rab_criteria_catalog SET active=false WHERE key='lang:en';
+      IF public.rab_read_inventory('${viewer}','${key}') IS NOT NULL THEN RAISE EXCEPTION 'retired criterion remained searchable'; END IF;
+      UPDATE public.rab_criteria_catalog SET active=true WHERE key='lang:en';
+      IF NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${oldCatalogOffer}' AND rab_quote_retired AND rab_accepted_version IS NULL)
+        THEN RAISE EXCEPTION 'catalog restoration revived retired consent'; END IF;
       ${insert(booking, first, false)}
       IF public.rab_read_party_fence('${viewer}','${first}') IS NULL THEN RAISE EXCEPTION 'missing identity fence'; END IF;
       ${act(booking, first, provider, "accept", 1, 0)}

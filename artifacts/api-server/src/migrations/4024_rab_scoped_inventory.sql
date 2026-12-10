@@ -16,11 +16,19 @@ CREATE TABLE public.rab_inventory_requests (
 ALTER TABLE public.rab_inventory_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rab_inventory_requests FROM PUBLIC,anon,authenticated;
 GRANT SELECT,INSERT ON public.rab_inventory_requests TO service_role;
+CREATE FUNCTION public.rab_criteria_approved(terms jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT NOT EXISTS (
+    SELECT FROM jsonb_object_keys(coalesce(terms->'required','{}') || coalesce(terms->'preferred','{}')) k
+    WHERE NOT EXISTS (SELECT FROM public.rab_criteria_catalog WHERE key=k AND active)
+  );
+$$;
+REVOKE ALL ON FUNCTION public.rab_criteria_approved(jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rab_criteria_approved(jsonb) TO service_role;
+
 CREATE FUNCTION public.rab_check_criteria() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
-  IF EXISTS(SELECT FROM jsonb_object_keys(coalesce(NEW.terms->'required','{}') || coalesce(NEW.terms->'preferred','{}')) k
-    WHERE NOT EXISTS(SELECT FROM public.rab_criteria_catalog WHERE key=k AND active))
-    THEN RAISE EXCEPTION 'unapproved_criterion'; END IF;
+  IF NOT public.rab_criteria_approved(NEW.terms) THEN RAISE EXCEPTION 'unapproved_criterion'; END IF;
   RETURN NEW;
 END;
 $$;

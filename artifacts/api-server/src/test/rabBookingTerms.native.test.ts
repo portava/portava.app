@@ -339,6 +339,10 @@ describe(
       assert.equal(await appointmentProof(db, traveler, key, buddy), null);
       await profile(12, 2);
       assert.equal((await appointmentProof(db, traveler, key, buddy))?.match.quoteMinor, 2500);
+      await query("UPDATE rab_criteria_catalog SET active=false WHERE key='transport:car';");
+      assert.equal(await appointmentProof(db, traveler, key, buddy), null);
+      assert.equal((await exactMatches(db, traveler, { appointment: request })).status, 409);
+      await query("UPDATE rab_criteria_catalog SET active=true WHERE key='transport:car';");
       for (let trial = 0; trial < 8; trial++) {
         const source = 12 + 2 * trial;
         const offer =

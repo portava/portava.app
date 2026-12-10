@@ -112,6 +112,7 @@ BEGIN
       RAISE EXCEPTION 'invalid_appointment_quote';
     END IF;
     IF NEW.rab_quote_version IS NOT NULL THEN
+      PERFORM pg_advisory_xact_lock_shared(4025,1);
       PERFORM public.rab_assert_party_fence(NEW.traveler_id,NEW.buddy_id,NEW.rab_party_fence);
       PERFORM pg_advisory_xact_lock(hashtextextended(NEW.buddy_id::text,4023));
       PERFORM pg_advisory_xact_lock(hashtextextended(NEW.traveler_id::text || NEW.rab_terms_digest,4024));
@@ -187,6 +188,28 @@ $$;
 REVOKE ALL ON FUNCTION public.rab_apply_quote_guard() FROM PUBLIC;
 CREATE TRIGGER rab_apply_quote_guard BEFORE INSERT OR UPDATE ON public.rent_buddy_bookings
 FOR EACH ROW EXECUTE FUNCTION public.rab_apply_quote_guard();
+
+-- Catalog publication is rare. Order it against the three positive booking
+-- decisions before either writer locks an offer. Ordinary searches stay read-only.
+CREATE FUNCTION public.rab_lock_criteria_update() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN PERFORM pg_advisory_xact_lock(4025,1); RETURN NULL; END;
+$$;
+CREATE TRIGGER rab_lock_criteria_update BEFORE UPDATE OR DELETE ON public.rab_criteria_catalog
+  FOR EACH STATEMENT EXECUTE FUNCTION public.rab_lock_criteria_update();
+CREATE FUNCTION public.rab_retire_criterion() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  IF OLD.active AND (TG_OP='DELETE' OR NOT NEW.active OR NEW.key<>OLD.key) THEN
+    UPDATE public.rent_buddy_bookings b SET rab_quote_retired=true,rab_accepted_version=NULL
+    FROM public.rab_inventory_batches s WHERE b.traveler_id=s.viewer_id AND b.rab_terms_digest=s.terms_digest
+      AND b.status='requested' AND NOT b.rab_quote_retired
+      AND (s.terms->'required' ? OLD.key OR s.terms->'preferred' ? OLD.key);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.rab_lock_criteria_update(),public.rab_retire_criterion() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER rab_retire_criterion AFTER UPDATE OR DELETE ON public.rab_criteria_catalog
+  FOR EACH ROW EXECUTE FUNCTION public.rab_retire_criterion();
 
 -- A definitive revocation is durable even if the next snapshot restores eligibility.
 CREATE FUNCTION public.rab_retire_inventory_offers() RETURNS trigger
@@ -345,6 +368,7 @@ BEGIN
   -- so a revocation and a confirmation serialize without waiting on each other.
   SELECT * INTO STRICT b FROM public.rent_buddy_bookings WHERE id=p_booking;
   IF p_action IN ('accept','confirm') THEN
+    PERFORM pg_advisory_xact_lock_shared(4025,1);
     PERFORM public.rab_assert_party_fence(b.traveler_id,b.buddy_id,p_party);
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(b.buddy_id::text,4023));
@@ -444,7 +468,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog,public AS $$
             tstzrange(to_timestamp((s.terms->>'start')::bigint)-p.rab_setup_seconds*interval '1 second',
               to_timestamp((s.terms->>'end')::bigint)+coalesce(p.rab_turnover_seconds,greatest(0,p.buffer_minutes)*60)*interval '1 second','[)'))
     ),'[]'::jsonb)) FROM public.rab_inventory_batches s
-    WHERE s.viewer_id=p_viewer AND s.terms_digest=p_digest;
+    WHERE s.viewer_id=p_viewer AND s.terms_digest=p_digest AND public.rab_criteria_approved(s.terms);
 $$;
 REVOKE ALL ON FUNCTION public.rab_read_inventory(uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.rab_read_inventory(uuid,text) TO service_role;
