@@ -164,6 +164,8 @@ export interface SlotQuery {
   /** HH:MM (seconds tolerated), local; null when the caller has only a day. */
   startTime: string | null;
   durationHours: number;
+  /** A reviewed instant from the booking authority, including its chosen DST occurrence. */
+  appointmentStartsAt?: string;
 }
 
 /**
@@ -175,8 +177,12 @@ export async function readSlotFit(sc: any, q: SlotQuery, opts: { now?: Date } = 
   const read = await readTripWindows(sc, q.tripId, q.viewerId, opts);
   if (!read.ok) return notConsulted(q.tripId, read.info);
   const p = read.projection;
-  if (!q.startTime) return unplaced(p, "the booking has no start time; a whole day cannot be fitted to a window");
   if (!Number.isFinite(q.durationHours) || q.durationHours <= 0) return unplaced(p, "the booking has no usable duration");
+  if (q.appointmentStartsAt !== undefined) {
+    const start = Date.parse(q.appointmentStartsAt);
+    return fitSlotToWindows(p, { beginsAt: new Date(start), endsAt: new Date(start + q.durationHours * 3_600_000) });
+  }
+  if (!q.startTime) return unplaced(p, "the booking has no start time; a whole day cannot be fitted to a window");
   // SWALLOWED READ, AND THE SENTENCE IS THE HARM. `error` was discarded, so an
   // unreadable `trips` row produced the identical `tzAssumed = true` as a trip
   // that genuinely declares no timezone — and the caller was then told, in

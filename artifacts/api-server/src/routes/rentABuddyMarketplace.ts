@@ -73,6 +73,9 @@
  */
 
 import { Router } from "express";
+import { exactMatches, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
+import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
+import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
@@ -372,12 +375,192 @@ router.post("/rent-a-buddy/match/preferences", async (req, res) => {
 
 // ── Run match ─────────────────────────────────────────────────────────────────
 
+router.post("/rent-a-buddy/admin/turnover-policy", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const { buddyId, sourceVersion, beforeSeconds, afterSeconds } = req.body ?? {};
+  if (
+    typeof buddyId !== "string" ||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(buddyId) ||
+    !Number.isSafeInteger(sourceVersion) ||
+    sourceVersion < 1 ||
+    ![beforeSeconds, afterSeconds].every(
+      (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647,
+    )
+  )
+    return res.status(400).json({ error: "invalid_turnover" });
+  const { error } = await admin.sc.rpc("rab_set_turnover", {
+    p_buddy: buddyId,
+    p_version: sourceVersion,
+    p_before: beforeSeconds,
+    p_after: afterSeconds,
+  });
+  if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "The turnover policy could not be saved.");
+  return res.json({ sourceVersion });
+});
+
+router.post("/rent-a-buddy/admin/provider-evidence", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const parsed = providerPublication.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid_provider_evidence" });
+  const s = parsed.data;
+  const { error } = await admin.sc.rpc("rab_publish_provider", {
+    p_buddy: s.buddyId,
+    p_version: s.sourceVersion,
+    p_issued: s.issuedAt,
+    p_expires: s.expiresAt,
+    p_facts: s.facts,
+  });
+  if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "Provider evidence could not be recorded.");
+  return res.json({ sourceVersion: s.sourceVersion });
+});
+
+router.post("/rent-a-buddy/admin/appointment-inventory", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const parsed = inventoryPublication.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid_inventory" });
+  const s = parsed.data;
+  const digest = requestDigest(s.appointment);
+  const { error } = await admin.sc.rpc("rab_ingest_inventory", {
+    p_viewer: s.viewerId,
+    p_digest: digest,
+    p_version: s.sourceVersion,
+    p_issued: s.issuedAt,
+    p_expires: s.expiresAt,
+    p_terms: s.appointment,
+    p_candidates: s.candidates,
+  });
+  if (error?.message === "unapproved_criterion") return res.status(400).json({ error: error.message });
+  if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "Inventory could not be recorded.");
+  return res.json({ termsDigest: digest, sourceVersion: s.sourceVersion });
+});
+
+router.get("/rent-a-buddy/appointment-criteria", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const { data, error } = await db
+    .from("rab_criteria_catalog")
+    .select("key,label")
+    .eq("active", true)
+    .order("key");
+  if (error) return sendError(res, "degraded_unavailable", "The appointment criteria could not be read.");
+  return res.json({ criteria: data ?? [] });
+});
+
+router.post("/rent-a-buddy/appointment-requests", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const { bookingDate, startTime, timeZone, fold, durationSeconds, meetingPlace, appointment } =
+    req.body ?? {};
+  if (
+    typeof timeZone !== "string" ||
+    (fold !== undefined && fold !== 0 && fold !== 1) ||
+    typeof meetingPlace !== "string" ||
+    !meetingPlace.trim() ||
+    meetingPlace.length > 160 ||
+    !Number.isSafeInteger(durationSeconds) ||
+    durationSeconds <= 0
+  )
+    return res.status(400).json({ error: "invalid_appointment" });
+  const instant = civilAppointment(bookingDate, startTime, timeZone, fold);
+  if (!instant || Date.parse(instant) < Date.now())
+    return res.status(409).json({ error: "invalid_appointment_time" });
+  const start = Date.parse(instant) / 1000;
+  const parsed = appointmentTerms.safeParse({ ...appointment, start, end: start + durationSeconds });
+  if (!parsed.success) return res.status(400).json({ error: "invalid_appointment" });
+  const digest = requestDigest(parsed.data);
+  const { error } = await db
+    .from("rab_inventory_requests")
+    .insert({
+      viewer_id: auth.user.id,
+      terms_digest: digest,
+      terms: parsed.data,
+      zone: timeZone,
+      meeting_label: meetingPlace.trim(),
+    });
+  if (error?.message === "unapproved_criterion") return res.status(400).json({ error: error.message });
+  if (error?.code === "23505") {
+    const previous = await db
+      .from("rab_inventory_requests")
+      .select("zone,meeting_label")
+      .eq("viewer_id", auth.user.id)
+      .eq("terms_digest", digest)
+      .maybeSingle();
+    if (previous.error || !previous.data)
+      return sendError(res, "degraded_unavailable", "The appointment request could not be read.");
+    if (previous.data.zone !== timeZone || previous.data.meeting_label !== meetingPlace.trim())
+      return res.status(409).json({ error: "meeting_details_changed" });
+    return res.json({ termsDigest: digest });
+  }
+  if (error) return sendError(res, "degraded_unavailable", "The appointment request could not be saved.");
+  return res.status(201).json({ termsDigest: digest });
+});
+
+router.get("/rent-a-buddy/admin/appointment-requests", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const { data, error } = await admin.sc.rpc("rab_pending_inventory", {
+    p_after: req.query.after ?? "",
+    p_limit: 100,
+  });
+  if (error) return sendError(res, "degraded_unavailable", "Pending appointment requests could not be read.");
+  return res.json({ requests: data ?? [] });
+});
+
+router.get("/rent-a-buddy/appointments", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const after = req.query.after;
+  if (after !== undefined && (typeof after !== "string" || !/^[a-f0-9]{64}$/.test(after)))
+    return res.status(400).json({ error: "invalid_cursor" });
+  const now = Math.floor(Date.now() / 1000);
+  let q = db
+    .from("rab_inventory_batches")
+    .select("terms_digest,terms,source_version")
+    .eq("viewer_id", auth.user.id)
+    .lte("issued_at", now)
+    .gt("expires_at", now)
+    .gt("terms_digest", after ?? "")
+    .order("terms_digest")
+    .limit(51);
+  if (typeof req.query.market === "string" && req.query.market) q = q.eq("terms->>market", req.query.market);
+  const { data, error } = await q;
+  if (error) return sendError(res, "degraded_unavailable", "Appointment requests could not be read.");
+  const rows = data ?? [];
+  return res.json({
+    appointments: rows
+      .slice(0, 50)
+      .map((row) => ({
+        termsDigest: row.terms_digest,
+        appointment: row.terms,
+        sourceVersion: row.source_version,
+      })),
+    next: rows.length > 50 ? rows[49].terms_digest : null,
+  });
+});
+
 router.post("/rent-a-buddy/match", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const svc = sc() ?? auth.client;
   if (!await requireRentBuddyEnabled(svc, res)) return;
+
+  if (req.body && typeof req.body === "object" && "appointment" in req.body) {
+    const result = await exactMatches(svc, user.id, req.body);
+    return res.status(result.status).json(result.body);
+  }
 
   const { city, preferences: prefOverride, limit = 20 } = req.body ?? {};
 

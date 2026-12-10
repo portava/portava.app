@@ -79,6 +79,14 @@ describe("readSlotFit — a Buddy booking against the real freedom projection", 
     assert.deepEqual(r.slot, { beginsAt: "2026-09-13T11:00:00.000Z", endsAt: "2026-09-13T12:00:00.000Z" });
     assert.ok(r.decisionId);
   });
+  it("fits the absolute appointment across zones and preserves its seconds", async () => {
+    const r = await readSlotFit(makeClient(base()) as any, {
+      tripId: TRIP_ID, viewerId: OWNER_ID, date: "2026-09-13", startTime: "07:00:27",
+      appointmentStartsAt: "2026-09-13T07:00:27-04:00", durationHours: 1,
+    }, { now: NOW });
+    assert.equal(r.verdict, "FITS", r.info);
+    assert.deepEqual(r.slot, { beginsAt: "2026-09-13T11:00:27.000Z", endsAt: "2026-09-13T12:00:27.000Z" });
+  });
   it("11:30 local for an hour crosses A's 10:00Z start: CONFLICT naming A; 17:30 local runs into B's reserved travel: CONFLICT naming B", async () => {
     let r = await readSlotFit(makeClient(base()) as any, { tripId: TRIP_ID, viewerId: OWNER_ID, date: "2026-09-13", startTime: "11:30", durationHours: 1 }, { now: NOW });
     assert.equal(r.verdict, "CONFLICT", r.info); assert.deepEqual(r.conflictingCommitmentIds, ["A"]); assert.equal(r.reason, "TRIP_TEMPORAL_CONFLICT");

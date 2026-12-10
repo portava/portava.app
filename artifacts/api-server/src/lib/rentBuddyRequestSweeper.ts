@@ -46,6 +46,7 @@
  *   RAB_REQUEST_SWEEP_STARTUP_DELAY_MS  — delay before first run (default: 60 000)
  */
 
+import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { notifyBookingParty } from "./bookingNotify.js";
@@ -559,6 +560,15 @@ async function tickOnce(): Promise<void> {
   try {
     const r = await runBuddyRequestSweep();
     if (r.unavailable) return; // no service client yet — try again next tick
+    const db=getServiceClient();
+    if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry"));
+    if(db) {
+      for(let i=0;i<50;i++) {
+        const repair=await db.rpc("rab_repair_trip_projection",{p_request:null});
+        if (repair.error || repair.data==="retry") logger.warn({err:repair.error},"RAB itinerary repair pending");
+        if (repair.error || !["applied","released_before_projection"].includes(repair.data)) break;
+      }
+    }
     _status.lastRunAt = new Date().toISOString();
     _status.lastExpired = r.expired;
     _status.lastAutoCompleted = r.autoCompleted;

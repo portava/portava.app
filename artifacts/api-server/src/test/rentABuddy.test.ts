@@ -16,6 +16,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -244,6 +245,9 @@ function makeClient(userId: string, role = "user") {
             const r = { id: `gen-${Math.random().toString(36).slice(2)}`, ...row };
             generatedRows.push(r);
             inserted.push({ table: t, row: r });
+            if (t === "rent_buddy_bookings" && r.rab_open_key) {
+              (state.bookings ??= {})[r.id] = r;
+            }
             if (t === "trust_events") {
               if (!state.trustEvents) state.trustEvents = [];
               state.trustEvents.push(r);
@@ -781,7 +785,7 @@ after(() => {
   _setTestServiceClient(null);
 });
 
-function setupState(extra: Partial<FakeState> = {}) {
+function setupState(extra: Partial<FakeState> = {}, rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown>) {
   const { featureFlags: extraFlags, ...restExtra } = extra;
   state = {
     featureFlags: {
@@ -842,7 +846,7 @@ function setupState(extra: Partial<FakeState> = {}) {
     ...restExtra,
   };
 
-  const client = withVerifiedBookingParties(makeClient(USER_ID), "everyone");
+  const client = withVerifiedBookingParties(Object.assign(makeClient(USER_ID), rpc ? { rpc } : {}), "everyone");
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
 }
@@ -5311,5 +5315,94 @@ describe("ordinary checkout package terms", () => {
     const r = await req("POST", "/api/rent-a-buddy/bookings", { ...body, packageId: undefined, reviewedTotalMinor: 5000 });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.booking.totalUsd, 50);
+  });
+});
+
+describe("ordinary exact appointment checkout", () => {
+  const buddyId = "00000000-0000-4000-8000-000000008152";
+  const start = Date.parse("2030-12-10T13:00:00Z") / 1000;
+  const terms = appointmentTerms.parse({
+    market: "Tokyo", service: "city", place_id: "station", start, end: start + 7200,
+    party: 1, radius_m: 500, currency: "USD",
+  });
+  const digest = requestDigest(terms);
+  const body = {
+    buddyId, bookingDate: "2030-12-10", startTime: "13:00", durationH: 2, groupSize: 1,
+    city: "Tokyo", category: "city", meetupLocation: "Station", placeId: "station", reviewedTotalMinor: 5000,
+    appointmentProtocol: 1, timeZone: "UTC", termsDigest: digest, sourceVersion: 4, openKey: "checkout-1",
+  };
+  function setupOffer(onDecision?: (args: Record<string, unknown>) => void) {
+    const calls: string[] = [];
+    setupState({ feeRules: { new: { buddy_level: "new", platform_fee_basis_points: 1000, traveler_service_fee_usd: 0, traveler_service_fee_pct: 0 } } }, async (name, args) => {
+      calls.push(name);
+      if (name === "rab_replay_quote_action") return { data: null, error: null };
+      if (name === "rab_claim_appointment_notices") return { data: [], error: null };
+      if (name === "rab_quote_action" && onDecision) {
+        onDecision(args);
+        return { data: { receipt: { action: args.p_action }, replayed: false }, error: null };
+      }
+      if (name === "rab_read_party_fence" && args.p_viewer === USER_ID && args.p_buddy === buddyId)
+        return { data: [0, 0], error: null };
+      if (name === "rab_read_inventory" && args.p_digest === digest && args.p_viewer === USER_ID) {
+        return { data: { terms, sourceVersion: 4, issuedAt: 1, expiresAt: start, candidates: [{
+          id: buddyId, provider_version: 3, provider_expires: start, market: "Tokyo", services: ["city"],
+          place_label: "Station", time_zone: "UTC", place_id: "station", market_open: true, account_ok: true,
+          pair_ok: true, verified: true, covers_place: true, capacity: 2, distance_m: 500,
+          availability_layers: [[[start, start + 7200]]], busy: [], quote_minor: 5000, currency: "USD",
+        }] }, error: null };
+      }
+      return { data: null, error: { message: "unavailable" } };
+    });
+    buddyProfiles()[buddyId] = { ...buddyProfiles()[BUDDY_PROF], id: buddyId, verified: true };
+    return calls;
+  }
+  it("opens the reviewed offer, replays its receipt, and detects conflicting key reuse", async () => {
+    const calls = setupOffer();
+    const path = "/api/rent-a-buddy/bookings";
+    const opened = await req("POST", path, body);
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const id = opened.body.booking.id;
+    assert.equal(state.bookings?.[id]?.rab_terms_digest, digest);
+    assert.equal(state.bookings?.[id]?.rab_provider_version, 3);
+    const before = calls.length;
+    const same = await req("POST", path, body);
+    assert.equal(same.status, 200, JSON.stringify(same.body));
+    assert.equal(same.body.booking.id, id);
+    assert.equal(same.body.replayed, true);
+    const changed = await req("POST", path, { ...body, groupSize: 2 });
+    assert.equal(changed.status, 409);
+    assert.equal(changed.body.error, "action_key_conflict");
+    assert.equal(calls.length, before);
+  });
+  it("refreshes evidence for Buddy acceptance and traveler confirmation and refuses a swapped actor", async () => {
+    const writes: Record<string, unknown>[] = [];
+    const calls = setupOffer(args => writes.push(args));
+    const opened = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const id = "00000000-0000-4000-8000-000000008153";
+    state.bookings![id] = { ...state.bookings![opened.body.booking.id], id, rab_request_id: id, rab_generation: 0 };
+    const path = "/api/rent-a-buddy/bookings/" + id + "/appointment-actions";
+    const command = (action: string) => ({ action, actionKey: "key-" + action, buddyId, quoteVersion: 1, generation: 0 });
+    assert.equal((await req("POST", path, command("accept"))).status, 403);
+    const accepted = await req("POST", path, command("accept"), BUDDY_TOKEN);
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    const confirmed = await req("POST", path, command("confirm"));
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    assert.deepEqual(writes.map(r => [r.p_actor, r.p_action, r.p_version, r.p_provider, r.p_party]), [
+      [BUDDY_USER, "accept", 4, 3, [0, 0]], [USER_ID, "confirm", 4, 3, [0, 0]],
+    ]);
+    assert.equal(calls.filter(name => name === "rab_read_inventory").length, 3);
+  });
+  it("rejects missing proof, changed source revision and a different meeting-place identity", async () => {
+    setupOffer();
+    for (const [override, status] of [
+      [{ termsDigest: undefined }, 400],
+      [{ sourceVersion: 3 }, 409],
+      [{ placeId: "different-station" }, 409],
+    ] as const) {
+      const result = await req("POST", "/api/rent-a-buddy/bookings", { ...body, ...override });
+      assert.equal(result.status, status, JSON.stringify(result.body));
+    }
+    assert.ok(!Object.values(state.bookings ?? {}).some(r => r.rab_open_key));
   });
 });

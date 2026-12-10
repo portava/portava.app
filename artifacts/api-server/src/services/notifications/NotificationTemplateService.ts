@@ -1028,6 +1028,18 @@ export const TEMPLATES: NotificationTemplate[] = [
     actionUrl: ({ bookingId }) => `/rent-a-buddy/bookings/${bookingId}`,
   }),
   tpl({
+    eventType: 'rent_buddy.offer_accepted', category: 'rent_buddy', defaultPriority: 'important',
+    defaultChannels: ['in_app','push'], title: () => 'Your Buddy accepted the offer',
+    body: () => 'Review the offer and confirm your appointment.',
+    actionUrl: ({bookingId}) => `/rent-a-buddy/bookings/${bookingId}`,
+  }),
+  tpl({
+    eventType: 'rent_buddy.appointment_confirmed', category: 'rent_buddy', defaultPriority: 'important',
+    defaultChannels: ['in_app','push'], title: () => 'Appointment confirmed',
+    body: () => 'The traveler confirmed the agreed offer. View the meeting details.',
+    actionUrl: ({bookingId}) => `/rent-a-buddy/bookings/${bookingId}`,
+  }),
+  tpl({
     eventType: 'rent_buddy.booking_accepted',
     category: 'rent_buddy',
     defaultPriority: 'important',

@@ -49,6 +49,8 @@ describe("every column the store names exists", () => {
   it("rent_buddy_bookings / rent_buddy_profiles columns exist in the baseline (country_code via 2212)", () => {
     const booking = columnsOf(baseline, "rent_buddy_bookings");
     if (/ADD COLUMN IF NOT EXISTS country_code/.test(m2212)) booking.add("country_code");
+    const m4025 = readFileSync(join(here, "../migrations/4025_rab_quote_consent.sql"), "utf8");
+    if (/ADD COLUMN rab_starts_at timestamptz/.test(m4025)) booking.add("rab_starts_at");
     for (const c of list(BOOKING_COLUMNS)) assert.ok(booking.has(c), `rent_buddy_bookings.${c}`);
     assert.ok(booking.has("payment_status"), "the one booking column the slice writes");
     assert.ok(columnsOf(baseline, "rent_buddy_profiles").has("user_id"));
