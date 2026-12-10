@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import {
+  type Candidate,
   appointmentTerms,
   candidateFacts,
   baseDistanceMetres,
@@ -82,6 +83,21 @@ const envelope = z.object({
   candidates: inventory,
 });
 
+// The database can commit only while the evidence used for this decision
+// is still current. A future ETA switches from unknown to known at eta_as_of.
+function decisionExpiresAt(candidate: Candidate, asOf: number, start: number, eligible: boolean) {
+  const { provider_expires, eta_s, eta_as_of } = candidate;
+  let deadline = Math.min(start + 1, provider_expires ?? Infinity);
+  if (eta_s === null || eta_as_of === null) return deadline;
+  if (eta_as_of > asOf) return Math.min(deadline, eta_as_of);
+  if (asOf - eta_as_of <= 900) {
+    // Even an excluded late arrival may become eligible when an optional ETA goes stale.
+    deadline = Math.min(deadline, eta_as_of + 901);
+    if (eligible) deadline = Math.min(deadline, start - eta_s + 1);
+  }
+  return deadline;
+}
+
 export async function exactMatches(db: SupabaseClient, viewer: string, body: unknown) {
   const parsed = search.safeParse(body);
   if (!parsed.success) return { status: 400, body: { error: "invalid_appointment" } };
@@ -108,15 +124,7 @@ export async function exactMatches(db: SupabaseClient, viewer: string, body: unk
     const ids = new Set(ranked.map((match) => match.buddyId));
     let expiresAt = Math.min(source.data.expiresAt, q.appointment.start + 1);
     for (const c of source.data.candidates) {
-      if (c.provider_expires) expiresAt = Math.min(expiresAt, c.provider_expires);
-      if (c.eta_s === null || c.eta_as_of === null) continue;
-      if (c.eta_as_of > asOf) expiresAt = Math.min(expiresAt, c.eta_as_of);
-      else if (asOf - c.eta_as_of <= 900) {
-        // Optional stale ETA can even turn a previously late candidate into
-        // an eligible candidate with unknown arrival. Pin the whole pool.
-        expiresAt = Math.min(expiresAt, c.eta_as_of + 901);
-        if (ids.has(c.id)) expiresAt = Math.min(expiresAt, q.appointment.start - c.eta_s + 1);
-      }
+      expiresAt = Math.min(expiresAt, decisionExpiresAt(c, asOf, q.appointment.start, ids.has(c.id)));
     }
     if (now >= expiresAt) return { status: 409, body: { error: "inventory_refresh_required" } };
     const signature = createHash("sha256")
@@ -164,14 +172,13 @@ export async function appointmentProof(db: SupabaseClient, viewer: string, diges
   if (!candidate?.provider_version || !candidate.provider_expires) return null;
   const [match] = rankAppointment(terms, [candidate], now);
   if (!match || match.currency !== terms.currency || match.quoteMinor === null) return null;
-  const validUntil = match.arrivalKnown
-    ? Math.min(src.data.expiresAt, candidate.eta_as_of! + 901, terms.start - candidate.eta_s! + 1)
-    : Math.min(src.data.expiresAt, terms.start + 1);
+  const validUntil = Math.min(src.data.expiresAt, decisionExpiresAt(candidate, now, terms.start, true));
+  if (validUntil <= now) return null;
   return {
     terms,
     match,
     sourceVersion: src.data.sourceVersion,
-    validUntil: Math.min(validUntil, candidate.provider_expires),
+    validUntil,
     providerVersion: candidate.provider_version,
     zone: candidate.time_zone,
     meetingLabel: candidate.place_label,

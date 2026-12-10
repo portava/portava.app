@@ -128,17 +128,40 @@ describe(
       await query(publish(2));
       await assert.rejects(query(publish(1)), /inventory_revision_conflict/);
       await assert.rejects(query(publish(2, "[]")), /inventory_revision_conflict/);
-      const newOffer = () =>
+      const newOffer = (proofExpires = start) =>
         query(`INSERT INTO rent_buddy_bookings(buddy_id,booking_date,start_time,duration_h,status,
       total_usd,reviewed_total_minor,package_id,category,group_size,rab_quote_version,rab_starts_at,rab_zone,
       rab_meeting_label,rab_terms_digest,rab_source_version,rab_proof_expires,rab_provider_version,rab_party_fence)
       VALUES ('${buddy}','2030-12-12','10:00',2,'requested',80,8000,'${pkg}','city',1,1,
-      to_timestamp(${start}),'UTC','Station','${digest}',2,${start},1,'[0,0]') RETURNING id;`);
+      to_timestamp(${start}),'UTC','Station','${digest}',2,${proofExpires},1,'[0,0]') RETURNING id;`);
+      const expired = Number(await query("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint;"));
+      await assert.rejects(newOffer(expired), /inventory_refresh_required/);
       const ids = [await newOffer(), await newOffer()];
-      const action = (id: string, kind: string, key: string, generation = 0, version = 1) =>
-        `SELECT rab_quote_action('${kind === "confirm" ? traveler : provider}','${id}','${buddy}',${version},${generation},'${kind}','${key}',2,${start},1,'[0,0]');`;
+      const action = (
+        id: string,
+        kind: string,
+        key: string,
+        generation = 0,
+        version = 1,
+        proofExpires = start,
+      ) =>
+        `SELECT rab_quote_action('${kind === "confirm" ? traveler : provider}','${id}','${buddy}',${version},${generation},'${kind}','${key}',2,${proofExpires},1,'[0,0]');`;
       await assert.rejects(query(action(ids[0], "confirm", "early")), /buddy_consent_required/);
+      await assert.rejects(
+        query(action(ids[0], "accept", "expired-accept", 0, 1, expired)),
+        /inventory_refresh_required/,
+      );
       for (const id of ids) await query(action(id, "accept", id));
+      await assert.rejects(
+        query(action(ids[0], "confirm", "expired-confirm", 0, 1, expired)),
+        /inventory_refresh_required/,
+      );
+      assert.equal(
+        await query(
+          "SELECT count(*) FROM rab_action_receipts WHERE action_key IN ('expired-accept','expired-confirm');",
+        ),
+        "0",
+      );
       const interrupted = cluster!.session();
       try {
         await interrupted.query("BEGIN;");

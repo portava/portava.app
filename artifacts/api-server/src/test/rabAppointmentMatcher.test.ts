@@ -226,3 +226,26 @@ it("applies both transport scopes to discovery and checkout across clearances an
     }
   }
 });
+
+it("expires checkout proof when a future ETA becomes known and excludes a late arrival", async (t) => {
+  let now = 1000;
+  t.mock.method(Date, "now", () => now * 1000);
+  const candidate = { ...linh, provider_version: 1, provider_expires: 6000, eta_as_of: 1010, eta_s: 3600 };
+  const db = {
+    rpc: async () => ({
+      data: { sourceVersion: 1, issuedAt: 900, expiresAt: 6000, terms, candidates: [candidate] },
+      error: null,
+    }),
+  } as unknown as SupabaseClient;
+  const proof = () => appointmentProof(db, minh.id, requestDigest(terms), candidate.id);
+  const before = await proof();
+  assert.ok(before);
+  assert.equal(before.match.arrivalKnown, false);
+  assert.equal(before.validUntil, 1010);
+  now = 1010;
+  assert.equal(await proof(), null);
+  candidate.eta_s = 30;
+  assert.equal((await proof())?.match.arrivalKnown, true);
+  candidate.provider_expires = now;
+  assert.equal(await proof(), null);
+});
