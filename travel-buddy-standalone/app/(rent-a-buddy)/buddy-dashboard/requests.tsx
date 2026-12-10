@@ -292,7 +292,7 @@ function RequestCard({
           { label: 'Date', value: dateStr },
           { label: 'Duration', value: `${booking.durationH}h` },
           { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
-          { label: 'Location', value: booking.city },
+          { label: 'Location', value: booking.meetingPlace ?? booking.city },
           ...(booking.startTime ? [{ label: 'Start time', value: booking.startTime }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
@@ -340,13 +340,13 @@ function RequestCard({
           onPress={() => onDecline(booking.id)}
           full
         />
-        <TravelButton
+        {!booking.quoteVersion && <TravelButton
           label="Suggest changes"
           variant="ghost"
           onPress={() => onSuggest(booking)}
           full
           icon={<Edit2 size={13} color={color.ink} />}
-        />
+        />}
         <TravelButton
           label="Accept"
           variant="primary"
@@ -378,7 +378,7 @@ export default function BuddyRequests() {
     const res = await rentABuddy.getDashboardRequests();
     if (!silent) setLoading(false);
     if (res.ok) {
-      setRequests(res.data.requests.filter((r) => r.status === 'requested'));
+      setRequests(res.data.requests.filter((r) => r.status === 'requested' && !r.buddyAccepted && !r.quoteRetired));
     } else {
       setError(res.error);
     }
@@ -397,18 +397,20 @@ export default function BuddyRequests() {
     actingLockRef.current = true;
     setActing(id);
     try {
-      const res = await rentABuddy.acceptBooking(id);
+      const booking = requests.find(row => row.id === id);
+      const res = booking?.quoteVersion ? await rentABuddy.appointmentAction(booking, 'accept') : await rentABuddy.acceptBooking(id);
       if (!res.ok) {
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not accept booking.'));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      Alert.alert('Booking accepted!', 'The traveller has been notified. Check upcoming bookings in your dashboard.');
+      if (booking?.quoteVersion) Alert.alert('Offer accepted', 'The traveler can now confirm this appointment.');
+      else Alert.alert('Booking accepted!', 'The traveller has been notified. Check upcoming bookings in your dashboard.');
     } finally {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, []);
+  }, [requests]);
 
   const handleDecline = useCallback(async (reason: string) => {
     if (!declineId) return;
@@ -418,7 +420,8 @@ export default function BuddyRequests() {
     setDeclineId(null);
     setActing(id);
     try {
-      const res = await rentABuddy.declineBooking(id, reason || undefined);
+      const booking = requests.find(row=>row.id===id);
+      const res = booking?.quoteVersion ? await rentABuddy.appointmentAction(booking,'withdraw') : await rentABuddy.declineBooking(id, reason || undefined);
       if (!res.ok) {
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not decline booking.'));
         return;
@@ -428,7 +431,7 @@ export default function BuddyRequests() {
       actingLockRef.current = false;
       setActing(null);
     }
-  }, [declineId]);
+  }, [declineId, requests]);
 
   const handleSuggest = useCallback(async (payload: {
     proposedDate?: string;

@@ -477,6 +477,7 @@ function TripDetailScreen() {
               onPress={() => {
                 // Buddy search reads city/category/bookingDate — pass what it consumes.
                 const params = new URLSearchParams();
+                if (realTrip?.id) params.set('tripId', realTrip.id);
                 if (trip.destinationCity) params.set('city', trip.destinationCity);
                 if (realTrip?.startDate) params.set('bookingDate', realTrip.startDate);
                 router.push(`/(rent-a-buddy)/search?${params.toString()}` as any);
@@ -926,7 +927,7 @@ function NeedSomeoneLocalSection({
   function handleCategoryPress(category: string) {
     // Buddy search consumes city / category / bookingDate — map the trip's
     // start date onto bookingDate so results match the trip window.
-    const params = new URLSearchParams({ city: city ?? '', category });
+    const params = new URLSearchParams({ city: city ?? '', category, tripId });
     if (startDate) params.set('bookingDate', startDate);
     router.push(`/(rent-a-buddy)/search?${params.toString()}` as any);
   }

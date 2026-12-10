@@ -118,6 +118,20 @@ export interface BuddyAvailability {
 }
 
 export interface BuddyBooking {
+  cashBalanceUsd?: number;
+  cashBalanceConfirmedByBuddy?: boolean;
+  cashBalanceConfirmedByTraveler?: boolean;
+  quoteVersion?: number;
+  generation?: number;
+  buddyAccepted?: boolean;
+  viewerIsTraveler?: boolean;
+  quoteRetired?: boolean;
+  quoteExpiresAt?:string;
+  requestId?: string;
+  meetingPlace?: string;
+  timeZone?: string;
+  startsAt?: string;
+  totalMinor?: number;
   id: string;
   buddyId: string;
   travelerId: string;
@@ -339,10 +353,107 @@ export async function getBuddyReviews(
 
 // ── Bookings ──────────────────────────────────────────────────────────────────
 
+export interface ExactAppointment {
+  market: string;
+  service: string;
+  place_id: string;
+  start: number;
+  end: number;
+  party: number;
+  radius_m: number;
+  currency: string;
+  required: Record<string, number>;
+  preferred: Record<string, number>;
+  budget_minor: number | null;
+  require_eta: boolean;
+}
+export interface PublishedAppointment {
+  termsDigest: string;
+  appointment: ExactAppointment;
+  sourceVersion: number;
+}
+export type AppointmentSort = 'compatibility' | 'price_asc' | 'price_desc' | 'priority';
+export interface ExactBuddyMatch {
+  buddyId: string;
+  displayName: string | null;
+  scoreBp: number;
+  quoteMinor: number | null;
+  currency: string | null;
+  timeZone: string;
+  meetingPlace: string;
+  arrivalKnown: boolean;
+  features: Record<string, number>;
+}
+export function getPublishedAppointments(market: string, after = '') {
+  return apiFetch<{ appointments: PublishedAppointment[]; next: string | null }>(
+    `/api/rent-a-buddy/appointments?market=${encodeURIComponent(market)}${after ? '&after=' + after : ''}`,
+  );
+}
+export function findExactBuddies(
+  request: PublishedAppointment,
+  sort: AppointmentSort,
+  priorityKey?: string,
+  offset = 0,
+  snapshot?: string,
+) {
+  return apiFetch<{ results: ExactBuddyMatch[]; total: number; snapshot: string }>(
+    '/api/rent-a-buddy/match',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        appointment: request.appointment,
+        sourceVersion: request.sourceVersion,
+        sort,
+        priorityKey,
+        offset,
+        snapshot,
+      }),
+    },
+  );
+}
+export interface AppointmentOption {
+  startsAt: string;
+  termsDigest: string;
+  sourceVersion: number;
+  placeId: string;
+  meetingPlace: string;
+  required: Record<string, number>;
+  preferred: Record<string, number>;
+  budgetMinor: number | null;
+  radiusM: number;
+  requireEta: boolean;
+}
+export function checkoutAppointmentOptions(intent: {
+  buddyId: string;
+  market: string;
+  service: string;
+  meetingPlace: string;
+  totalMinor: number;
+  bookingDate: string;
+  startTime: string;
+  timeZone: string;
+  fold?: 0 | 1;
+  durationH: number;
+  party: number;
+}) {
+  return apiFetch<{ options: AppointmentOption[] }>('/api/rent-a-buddy/appointment-options', {
+    method: 'POST',
+    body: JSON.stringify(intent),
+  });
+}
+
 export async function createBooking(payload: {
   buddyId: string;
   packageId?: string;
   reviewedTotalMinor?: number;
+  replaces?: { offerId:string; quoteVersion:number; generation:number };
+  openKey?:string;
+  appointmentProtocol?: 1;
+  timeZone?: string;
+  fold?: 0 | 1;
+  termsDigest?: string;
+  sourceVersion?: number;
+  placeId?: string;
   tripId?: string;
   bookingDate: string;
   startTime?: string;
@@ -600,6 +711,32 @@ export async function getDashboardEarnings(): Promise<ApiResult<BuddyEarnings>> 
 }
 
 // ── Booking lifecycle — Buddy side ────────────────────────────────────────────
+
+export interface RecoveryOption { buddyId:string; name:string; totalMinor:number; scoreBp:number }
+export function getRecoveryOptions(offerId:string) {
+  return apiFetch<{currentOfferId:string;termsDigest?:string;options:RecoveryOption[]}>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
+}
+
+export function appointmentAction(
+  booking: BuddyBooking,
+  action: 'accept' | 'confirm' | 'withdraw' | 'release',
+) {
+  // One logical decision on one generation reuses its identity across retries and restarts.
+  const actionKey = [booking.id, booking.buddyId, booking.quoteVersion, booking.generation, action].join('/');
+  return apiFetch<{ receipt: { action: string; generation: number }; replayed: boolean }>(
+    `/api/rent-a-buddy/bookings/${booking.id}/appointment-actions`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action,
+        actionKey,
+        buddyId: booking.buddyId,
+        quoteVersion: booking.quoteVersion,
+        generation: booking.generation,
+      }),
+    },
+  );
+}
 
 export async function acceptBooking(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/accept`, { method: 'POST' });
@@ -1861,4 +1998,14 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
   out.sort((a, b) =>
     `${a.bookingDate} ${a.startTime ?? ''}`.localeCompare(`${b.bookingDate} ${b.startTime ?? ''}`));
   return { ok: true, data: out };
+}
+
+export function appointmentCriteria() {
+  return apiFetch<{criteria:Array<{key:string;label:string}>}>('/api/rent-a-buddy/appointment-criteria');
+}
+export function requestAppointmentInventory(intent:{
+  appointment:Omit<ExactAppointment,'start'|'end'>; bookingDate:string; startTime:string;
+  timeZone:string; fold?:0|1; durationSeconds:number; meetingPlace:string;
+}) {
+  return apiFetch<{termsDigest:string}>('/api/rent-a-buddy/appointment-requests',{method:'POST',body:JSON.stringify(intent)});
 }

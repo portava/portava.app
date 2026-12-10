@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
 } from 'react-native';
+import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Shield, CheckCircle, Info, ChevronDown, ChevronUp,
@@ -12,9 +14,9 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../s
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
 import {
-  getBuddyProfile, createBooking, getBuddyBlockedDates,
+  getBuddyProfile, getBooking, createBooking, checkoutAppointmentOptions, type AppointmentOption, getBuddyBlockedDates,
   classifyBookingRefusal,
-  type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
+  type BuddyBooking, type BuddyProfile, type BuddyPackage, type BuddyCategory, type BuddyBlockedRange,
   type BookingRefusalAction,
 } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -135,7 +137,7 @@ function PolicyAccordion() {
       </View>
       {open && (
         <Text style={pol.body}>
-          Cancel up to 24 hours before your booking start time for a full deposit refund. Cancellations within 24 hours forfeit the deposit. Buddy no-shows are fully refunded.
+          If you cancel before the service starts, any payment collected through the app qualifies for a full refund. If the service has started or a direct payment is disputed, contact support.
         </Text>
       )}
     </Pressable>
@@ -145,27 +147,33 @@ function PolicyAccordion() {
 export default function RentABuddyCheckout() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const params = useLocalSearchParams<{ buddyId?: string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
+  const params = useLocalSearchParams<{ buddyId?: string; tripId?:string; replacesId?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
   const buddyId = params.buddyId ?? '';
 
+  const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
   const [buddy, setBuddy] = useState<BuddyProfile | null>(null);
   const [selectedPackage, setSelectedPackage] = useState<BuddyPackage | null>(null);
   const [packages, setPackages] = useState<BuddyPackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pendingKeys=useRef(new Map<string,string>());
+  const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const [category, setCategory] = useState<BuddyCategory>(params.layoverSessionId ? 'layover' : 'city');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [duration, setDuration] = useState(2 * 3600);
+  const [category, setCategory] = useState<BuddyCategory>(params.layoverSessionId ? 'layover' : (params.exactService as BuddyCategory ?? 'city'));
+  const [date, setDate] = useState(params.exactDate ?? '');
+  const [time, setTime] = useState(params.exactTime ?? '');
+  const [timeZone, setTimeZone] = useState(params.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [fold, setFold] = useState<0 | 1 | undefined>(params.exactFold === '1' ? 1 : params.exactFold === '0' ? 0 : undefined);
+  const [duration, setDuration] = useState(Number(params.exactDuration) || 2 * 3600);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
-  const [groupSize, setGroupSize] = useState(1);
+  const [groupSize, setGroupSize] = useState(Number(params.exactParty) || 1);
   const [zoneIndex, setZoneIndex] = useState<number | null>(null);
-  const [customZone, setCustomZone] = useState('');
+  const [customZone, setCustomZone] = useState(params.publicPlace ?? '');
   const [notes, setNotes] = useState('');
+  const [linkTrip,setLinkTrip]=useState(false);
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [safetyPrefs, setSafetyPrefs] = useState<Record<string, boolean>>({
     safeReturn: true, shareLocation: false, publicOnly: true,
@@ -193,6 +201,18 @@ export default function RentABuddyCheckout() {
     setLoading(true);
     setError(null);
     const res = await getBuddyProfile(buddyId);
+    if (params.replacesId) {
+      const previous=await getBooking(params.replacesId);
+      if (!previous.ok || !previous.data.booking?.viewerIsTraveler || !previous.data.booking.quoteVersion) {
+        setLoading(false); setError('The original appointment could not be read.'); return;
+      }
+      const b=previous.data.booking;
+      const civil = b.startsAt && b.timeZone ? appointmentCivilTime(Date.parse(b.startsAt) / 1000, b.timeZone) : null;
+      setPriorOffer(b); setDate(civil?.date ?? b.bookingDate); setTime(civil?.time ?? b.startTime ?? '');
+      setFold(civil?.fold);
+      setTimeZone(b.timeZone ?? ''); setDuration(b.durationH*3600); setGroupSize(b.groupSize);
+      setCategory(b.category as BuddyCategory); setCustomZone(b.meetingPlace ?? ''); setZoneIndex(null);
+    }
     setLoading(false);
     if (!res.ok) { setError(res.error); return; }
     setBuddy(res.data.buddy);
@@ -205,7 +225,7 @@ export default function RentABuddyCheckout() {
       setDuration(pkg.durationH * 3600);
       setCategory(pkg.category as BuddyCategory);
     }
-  }, [buddyId, params.packageId]);
+  }, [buddyId, params.packageId, params.replacesId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -241,18 +261,47 @@ export default function RentABuddyCheckout() {
   const totalUsd = bookingPackage?.priceUsd ?? (hourlyRate == null ? null : hourlyRate * durationH);
   const reviewedTotalMinor = totalUsd == null ? null : Math.round(totalUsd * 100);
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
-  const submitBooking = async (acceptSafety = false) => {
+  const submitBooking = async (acceptSafety = false, offer?: AppointmentOption) => {
     if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;
     setSubmitting(true); setActionableRefusal(null);
+    if (time && !params.layoverSessionId && !offer) {
+      const result = await checkoutAppointmentOptions({ buddyId: buddy.id, market: buddy.city,
+        service: category, meetingPlace: location.trim(), totalMinor: reviewedTotalMinor,
+        bookingDate: date, startTime: time, timeZone, fold, durationH, party: groupSize });
+      setSubmitting(false);
+      const options = result.ok ? result.data.options.filter(o => !params.exactDigest || o.termsDigest === params.exactDigest) : [];
+      if (!result.ok || !options.length) {
+        Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
+          ? 'Check the local time and choose an occurrence if the hour repeats.'
+          : 'There is no verified offer for this meeting place, time, party and price.');
+        return;
+      }
+      setOffers({ options, acceptSafety });
+      return;
+    }
+    setOffers(null);
+    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold]) : null;
+    const storage=getStorage();
+    const storageKey='rab-open-'+(material ?? '');
+    let openKey:string|undefined;
+    if(material) {
+      openKey=pendingKeys.current.get(material) || (await storage?.getItem(storageKey).catch(()=>null)) || makeIdempotencyKey('rab');
+      pendingKeys.current.set(material,openKey);
+      await storage?.setItem(storageKey,openKey).catch(()=>{});
+    }
     const res = await createBooking({
       buddyId: buddy.id,
       packageId: bookingPackage?.id,
+      ...(params.tripId && linkTrip ? {tripId:params.tripId} : {}),
+      ...(priorOffer ? {replaces:{offerId:priorOffer.id,quoteVersion:priorOffer.quoteVersion!,generation:priorOffer.generation!},
+        tripId:priorOffer.tripId ?? undefined} : {}),
       layoverSessionId: params.layoverSessionId,
       bookingDate: date,
       startTime: time || undefined,
       durationH,
       groupSize,
       reviewedTotalMinor,
+      ...(!params.layoverSessionId && time ? { appointmentProtocol: 1 as const, openKey, timeZone, fold, termsDigest: offer?.termsDigest, sourceVersion: offer?.sourceVersion, placeId: offer?.placeId } : {}),
       city: buddy.city,
       countryCode: (buddy as any).country_code ?? (buddy as any).country ?? undefined,
       meetupLocation: location || undefined,
@@ -263,6 +312,10 @@ export default function RentABuddyCheckout() {
     setSubmitting(false);
 
     if (!res.ok) {
+      if (res.error === 'invalid_appointment_time') {
+        Alert.alert('Check the meeting time', 'Choose a future time in the meeting time zone. For a repeated clock hour, select the first or second occurrence.');
+        return;
+      }
       if (res.error === 'booking_terms_changed') {
         await load(selectedPackage?.id);
         Alert.alert('Review updated booking', 'The booking details changed. Check the current terms before sending a new request.');
@@ -290,6 +343,7 @@ export default function RentABuddyCheckout() {
     }
     const bookingId = res.data.booking?.id;
     if (bookingId) {
+      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});}
       router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, fromCheckout: '1' } });
     }
   };
@@ -461,6 +515,27 @@ export default function RentABuddyCheckout() {
           </View>
         </Section>
 
+        {!!time && !params.layoverSessionId && (
+          <Section title="Meeting time zone">
+            <TextInput style={styles.input} accessibilityLabel="Meeting time zone" value={timeZone}
+              autoCapitalize="none" autoCorrect={false} onChangeText={setTimeZone} />
+            <Text style={styles.inputLabel}>For a repeated hour when clocks change</Text>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              {(['First occurrence', 'Second occurrence'] as const).map((label, i) => (
+                <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: fold === i }}
+                  style={[styles.pkgOption, fold === i && styles.pkgOptionActive]} onPress={() => setFold(i as 0 | 1)}>
+                  <Text style={styles.pkgOptionText}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Section>
+        )}
+
+        {params.tripId && time && !priorOffer && <Pressable style={styles.pkgOption} accessibilityRole="checkbox"
+          accessibilityState={{checked:linkTrip}} onPress={()=>setLinkTrip(v=>!v)}>
+          <Text>{linkTrip?'✓ ':''}Link the service time and booking status to my trip after confirmation</Text>
+        </Pressable>}
+
         {/* Duration */}
         {!selectedPackage && (
           <Section title="Duration">
@@ -558,7 +633,7 @@ export default function RentABuddyCheckout() {
         <View style={[styles.paymentNotice, { marginHorizontal: space.lg, marginTop: space.xl }]}>
           <Info size={13} color={color.deep} />
           <Text style={styles.paymentNoticeText}>
-            No payment is charged through the app. You and your Buddy agree on payment directly after they confirm your booking.
+            Sending a booking request does not collect payment. Review the full party price before you confirm.
           </Text>
         </View>
 
@@ -566,7 +641,7 @@ export default function RentABuddyCheckout() {
         <View style={styles.confirmNotice}>
           <AlertTriangle size={14} color={color.warn} />
           <Text style={styles.confirmNoticeText}>
-            Your request is sent to the Buddy for review. Booking is confirmed only after they accept.
+            {time && !params.layoverSessionId ? 'Your Buddy reviews the offer first. Return to this booking to confirm the appointment after they accept.' : 'Your request is sent to the Buddy for review. Booking is confirmed only after they accept.'}
           </Text>
         </View>
 
@@ -644,6 +719,27 @@ export default function RentABuddyCheckout() {
         title="Select start time"
       />
 
+      <Modal visible={offers !== null} onRequestClose={() => setOffers(null)} animationType="slide">
+        <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg }}>
+          <Text style={styles.headerTitle}>Review appointment offer</Text>
+          {(offers?.options ?? []).map(option => (
+            <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
+              <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
+              <Text>{option.startsAt ? new Date(option.startsAt).toUTCString() : null}</Text>
+              <Text>{durationH} hours · {groupSize} travelers · USD {totalUsd?.toFixed(2)}</Text>
+              <Text>Service radius {option.radiusM} m{option.requireEta ? ' · Verified arrival required' : ''}</Text>
+              {option.budgetMinor !== null && <Text>Budget USD {(option.budgetMinor/100).toFixed(2)}</Text>}
+              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}
+              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred {key} · {level}/5</Text>)}
+              <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
+                onPress={() => submitBooking(offers!.acceptSafety,option)}>
+                <Text style={styles.pkgOptionText}>Request this offer</Text>
+              </Pressable>
+            </View>
+          ))}
+          <Pressable accessibilityRole="button" style={styles.pkgOption} onPress={() => setOffers(null)}><Text>Edit appointment</Text></Pressable>
+        </ScrollView>
+      </Modal>
       <SafetyTutorialModal
         visible={tutorialVisible}
         onAcknowledge={async () => {

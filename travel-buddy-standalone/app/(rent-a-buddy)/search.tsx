@@ -74,24 +74,9 @@ const QUIZ_STEPS = [
   },
 ];
 
-function computeCompatibility(answers: string[], buddy: BuddyProfile): { score: number; why: string } {
-  let score = 60;
-  const budgetAns = answers[1];
-  if (budgetAns === 'Under $20/hr' && buddy.hourlyRateUsd != null && buddy.hourlyRateUsd < 20) score += 15;
-  else if (budgetAns === '$20–$40/hr' && buddy.hourlyRateUsd != null && buddy.hourlyRateUsd >= 20 && buddy.hourlyRateUsd <= 40) score += 15;
-  else if (budgetAns === '$40–$70/hr' && buddy.hourlyRateUsd != null && buddy.hourlyRateUsd > 40) score += 15;
-  if (buddy.verified) score += 15;
-  if (buddy.averageRating != null && buddy.averageRating >= 4.5) score += 10;
-  score = Math.min(score, 99);
-  const why = buddy.verified
-    ? `Verified Buddy within your budget who matches your ${answers[3]?.toLowerCase() ?? 'vibe'} preference`
-    : `Good match for your group size and budget range`;
-  return { score, why };
-}
-
 export default function RentABuddySearch() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ city?: string; category?: string; mode?: string; bookingDate?: string; lat?: string; lng?: string }>();
+  const params = useLocalSearchParams<{ tripId?: string; city?: string; category?: string; mode?: string; bookingDate?: string; lat?: string; lng?: string }>();
   const { resolvedLocation } = useLocationContext();
   // Same city resolution CompassBuddyRow uses (canonical location, not a
   // blank manual field) — so this screen's "All" tab never contradicts the
@@ -130,7 +115,6 @@ export default function RentABuddySearch() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
-  const [withScores, setWithScores] = useState(false);
 
   // "Buddies elsewhere" fallback — shown instead of a bare dead end when the
   // resolved/typed city genuinely has none, so a real (honestly city-labeled)
@@ -241,7 +225,6 @@ export default function RentABuddySearch() {
       setCityPickerOpen(true);
       return;
     }
-    setWithScores(true);
     setMode('quizResults');
     runQuizMatch(next);
   };
@@ -267,12 +250,6 @@ export default function RentABuddySearch() {
       else router.push('/(rent-a-buddy)/' as any);
     }
   };
-
-  const getScoredBuddies = () =>
-    withScores
-      ? buddies.map(b => ({ buddy: b, ...computeCompatibility(quizAnswers, b) }))
-        .sort((a, b) => b.score - a.score)
-      : buddies.map(b => ({ buddy: b, score: undefined as any, why: undefined as any }));
 
   const quizPrefsSummary = quizAnswers.length === QUIZ_STEPS.length ? buildPreferencesFromQuiz(quizAnswers) : null;
 
@@ -327,6 +304,14 @@ export default function RentABuddySearch() {
           </Pressable>
         )}
       </View>
+
+      <Pressable style={styles.quizBtn} accessibilityRole="button" onPress={()=>
+        router.push({ pathname: '/(rent-a-buddy)/appointments' as any, params: {
+          market: city, tripId: params.tripId, bookingDate, service: selectedCategory,
+          party: mode === 'quizResults' ? (quizAnswers[2] === 'Just me' ? '1' : quizAnswers[2] === '2 people' ? '2' : '') : undefined,
+        } })}>
+        <Text style={styles.filterChipText}>Match a fixed appointment</Text>
+      </Pressable>
 
       {/* Category filter row in results mode */}
       {mode === 'results' && (
@@ -488,31 +473,26 @@ export default function RentABuddySearch() {
             </ScrollView>
           ) : (
             <FlatList
-              data={getScoredBuddies()}
-              keyExtractor={item => item.buddy.id}
+              data={buddies}
+              keyExtractor={item => item.id}
               contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 40 + insets.bottom }}
               ListHeaderComponent={
                 <View style={styles.resultsHeader}>
                   <Text style={styles.resultsCount}>
                     {total} verified Buddies {city ? `in ${city}` : ''}
                   </Text>
-                  {withScores && (
-                    <View style={styles.matchedBadge}>
-                      <CheckCircle size={11} color={color.success} />
-                      <Text style={styles.matchedText}>Ranked by compatibility</Text>
-                    </View>
-                  )}
+
                 </View>
               }
               renderItem={({ item }) => (
                 <ProfileCard
-                  id={item.buddy.id}
-                  displayName={item.buddy.displayName ?? 'Buddy'}
-                  avatarUrl={item.buddy.coverPhotoUrl}
-                  trustScore={item.buddy.trustScore}
-                  isVerified={item.buddy.verified}
-                  bio={item.why ?? item.buddy.tagline ?? item.buddy.bio}
-                  onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: item.buddy.id } })}
+                  id={item.id}
+                  displayName={item.displayName ?? 'Buddy'}
+                  avatarUrl={item.coverPhotoUrl}
+                  trustScore={item.trustScore}
+                  isVerified={item.verified}
+                  bio={item.tagline ?? item.bio}
+                  onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: item.id } })}
                 />
               )}
               refreshControl={

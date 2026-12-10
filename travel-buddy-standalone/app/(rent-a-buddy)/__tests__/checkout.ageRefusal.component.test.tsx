@@ -68,6 +68,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   getBuddyProfile: jest.fn(),
   getBuddyBlockedDates: jest.fn(),
   createBooking: jest.fn(),
+  checkoutAppointmentOptions: jest.fn(),
   classifyBookingRefusal: jest.requireActual('../../../src/services/rentABuddyBookingErrors').classifyBookingRefusal,
 }));
 
@@ -76,7 +77,7 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
   freshToken: jest.fn().mockResolvedValue(null),
 }));
 
-import { getBuddyProfile, getBuddyBlockedDates, createBooking, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
 import RentABuddyCheckout from '../checkout';
 
 const BUDDY = {
@@ -357,4 +358,36 @@ it('layover checkout shows airport time, keeps its specialism, and sends the ses
  await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Asia\/Singapore/);expect(screen.queryByText('Type of experience')).toBeNull();
  await fireEvent.press(screen.getByText('Select (optional)'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
  await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside your certified layover window/i)));expect(router.replace).not.toHaveBeenCalled();
+});
+
+describe('fixed appointment consent',()=>{
+  it('shows the scoped offer before creating it and reuses the open key after a lost response',async()=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
+    const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Zócalo, by the flagpole',
+      required:{'transport:car':5},preferred:{},budgetMinor:null,radiusM:5000,requireEta:false};
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[option]}});
+    (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
+    jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    await fillForm();
+    for(let attempt=0;attempt<2;attempt++){
+      await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+      await waitFor(()=>expect(screen.getByText('Request this offer')).toBeTruthy());
+      expect(createBooking).toHaveBeenCalledTimes(attempt);
+      await fireEvent.press(screen.getByText('Request this offer'));
+      await waitFor(()=>expect(createBooking).toHaveBeenCalledTimes(attempt+1));
+    }
+    const [first,second]=(createBooking as jest.Mock).mock.calls;
+    expect(first[0]).toMatchObject({appointmentProtocol:1,termsDigest:option.termsDigest,sourceVersion:7,placeId:'station',reviewedTotalMinor:4400});
+    expect(first[0].openKey).toBeTruthy();
+    expect(second[0].openKey).toBe(first[0].openKey);
+  });
+  it('refuses a timed booking when there is no verified offer',async()=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[]}});
+    const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    await fillForm();
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(()=>expect(alert).toHaveBeenCalledWith('Appointment unavailable',expect.any(String)));
+    expect(createBooking).not.toHaveBeenCalled();
+  });
 });

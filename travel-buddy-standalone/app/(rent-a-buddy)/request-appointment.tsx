@@ -1,0 +1,271 @@
+import React, { useEffect, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
+import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
+import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
+import type { Place } from '../../src/lib/location/placeTypes';
+import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
+import { color, space, radius, type as typography } from '../../src/theme/tokens';
+
+const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
+function Choice({
+  label,
+  onPress,
+  selected = false,
+}: {
+  label: string;
+  onPress: () => void;
+  selected?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[s.choice, selected && { borderColor: color.deep }]}
+    >
+      <Text style={s.label}>{label}</Text>
+    </Pressable>
+  );
+}
+export default function RequestAppointment() {
+  const insets = useSafeAreaInsets();
+  const {
+    market: initialMarket = '',
+    tripId,
+    bookingDate,
+    service: initialService,
+    party: initialParty,
+  } = useLocalSearchParams<{
+    market?: string;
+    tripId?: string;
+    bookingDate?: string;
+    service?: string;
+    party?: string;
+  }>();
+  const [market, setMarket] = useState(initialMarket),
+    [place, setPlace] = useState<Place | null>(null);
+  const [dialog, setDialog] = useState<'place' | 'date' | 'time' | null>(null);
+  const [date, setDate] = useState(bookingDate ?? ''),
+    [time, setTime] = useState(''),
+    [zone, setZone] = useState('');
+  const [fold, setFold] = useState<0 | 1>(),
+    [showFold, setShowFold] = useState(false);
+  const [duration, setDuration] = useState('2'),
+    [party, setParty] = useState(initialParty ?? '1'),
+    [radiusM, setRadius] = useState('5000');
+  const [budget, setBudget] = useState(''),
+    [service, setService] = useState(
+      initialService && categories.includes(initialService) ? initialService : 'city',
+    ),
+    [requireEta, setEta] = useState(false);
+  const [catalog, setCatalog] = useState<Array<{ key: string; label: string }>>([]);
+  const [required, setRequired] = useState<Record<string, number>>({}),
+    [preferred, setPreferred] = useState<Record<string, number>>({});
+  const [message, setMessage] = useState(''),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    appointmentCriteria().then((r) => {
+      if (mounted && r.ok) setCatalog(r.data.criteria);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const numericFields: Array<[string, string, (v: string) => void]> = [
+    ['Duration in hours', duration, setDuration],
+    ['Travelers', party, setParty],
+    ['Service radius in metres', radiusM, setRadius],
+    ['Maximum party total in USD (optional)', budget, setBudget],
+  ];
+  async function submit() {
+    if (busy) return;
+    if (
+      !place?.canonicalId ||
+      !date ||
+      !time ||
+      !zone ||
+      !market.trim() ||
+      !/^\d+(\.\d)?$/.test(duration) ||
+      Number(duration) <= 0 ||
+      !/^[1-9]\d*$/.test(party) ||
+      !/^\d+$/.test(radiusM) ||
+      (budget !== '' && !/^\d+(\.\d{1,2})?$/.test(budget))
+    ) {
+      setMessage('Choose a verified public place, local date and time, and check the appointment amounts.');
+      return;
+    }
+    setBusy(true);
+    const r = await requestAppointmentInventory({
+      appointment: {
+        market: market.trim(),
+        service,
+        place_id: place.canonicalId,
+        party: Number(party),
+        radius_m: Number(radiusM),
+        currency: 'USD',
+        required,
+        preferred,
+        budget_minor: budget === '' ? null : Math.round(Number(budget) * 100),
+        require_eta: requireEta,
+      },
+      bookingDate: date,
+      startTime: time,
+      timeZone: zone,
+      fold,
+      durationSeconds: Math.round(Number(duration) * 3600),
+      meetingPlace: place.name,
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setShowFold(r.error === 'invalid_appointment_time');
+      setMessage(
+        r.error === 'invalid_appointment_time'
+          ? 'Check the date and local time. If this hour repeats, choose the intended occurrence.'
+          : 'The request could not be recorded. Check the details and try again.',
+      );
+      return;
+    }
+    router.replace({
+      pathname: '/(rent-a-buddy)/appointments' as any,
+      params: { market, tripId, requested: '1' },
+    });
+  }
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      style={{ backgroundColor: color.paper }}
+      contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
+    >
+      <Choice label="Back" onPress={() => router.back()} />
+      <Text style={typography.heading}>Request a fixed appointment</Text>
+      <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
+      <Text>Market</Text>
+      <TextInput style={s.choice} accessibilityLabel="Market" value={market} onChangeText={setMarket} />
+      <Text>Service</Text>
+      <View style={s.row}>
+        {categories.map((c) => (
+          <Choice key={c} label={c} selected={c === service} onPress={() => setService(c)} />
+        ))}
+      </View>
+      <Choice label={date || 'Select date'} onPress={() => setDialog('date')} />
+      <Choice label={time || 'Select local time'} onPress={() => setDialog('time')} />
+      <Text>Meeting time zone</Text>
+      <TextInput
+        style={s.choice}
+        accessibilityLabel="Meeting time zone"
+        value={zone}
+        onChangeText={setZone}
+        autoCapitalize="none"
+      />
+      {showFold && (
+        <View style={s.row}>
+          {([0, 1] as const).map((v) => (
+            <Choice
+              key={v}
+              selected={fold === v}
+              label={v ? 'Second occurrence' : 'First occurrence'}
+              onPress={() => setFold(v)}
+            />
+          ))}
+        </View>
+      )}
+      {numericFields.map(([label, value, set]) => (
+        <View key={label}>
+          <Text>{label}</Text>
+          <TextInput
+            accessibilityLabel={label}
+            style={s.choice}
+            keyboardType="decimal-pad"
+            value={value}
+            onChangeText={set}
+          />
+        </View>
+      ))}
+      <Choice
+        selected={requireEta}
+        label={requireEta ? 'Arrival estimate required' : 'Require a fresh arrival estimate'}
+        onPress={() => setEta(!requireEta)}
+      />
+      {catalog.map(({ key, label }) => (
+        <View key={key}>
+          <Text>{label}</Text>
+          <View style={s.row}>
+            {[
+              ['Required', required, setRequired],
+              ['Preferred', preferred, setPreferred],
+            ].map((entry) => {
+              const [title, levels, setLevels] = entry as [
+                string,
+                Record<string, number>,
+                React.Dispatch<React.SetStateAction<Record<string, number>>>,
+              ];
+              const value = levels[key] ?? 0;
+              return (
+                <Choice
+                  key={title}
+                  label={`${title} · ${value ? value + '/5' : 'off'}`}
+                  selected={value > 0}
+                  onPress={() =>
+                    setLevels((old) => {
+                      const next = { ...old };
+                      const level = key.startsWith('transport:') ? (value ? 0 : 5) : (value + 1) % 6;
+                      if (level) next[key] = level;
+                      else delete next[key];
+                      return next;
+                    })
+                  }
+                />
+              );
+            })}
+          </View>
+        </View>
+      ))}
+      {!!message && <Text accessibilityRole="alert">{message}</Text>}
+      <Choice label={busy ? 'Sending…' : 'Request matching offers'} onPress={submit} />
+      <GlobalPlacePicker
+        visible={dialog === 'place'}
+        usedFor="buddy_meeting"
+        allowGPS={false}
+        title="Public meeting place"
+        onClose={() => setDialog(null)}
+        onSelect={(p) => {
+          setPlace(p);
+          setMarket(p.city ?? market);
+          setZone(p.timezone ?? zone);
+          setDialog(null);
+        }}
+      />
+      <GlobalCalendarPicker
+        visible={dialog === 'date'}
+        mode="single"
+        value={date || null}
+        allowPast={false}
+        onConfirm={(v) => {
+          setDate(v ?? '');
+          setDialog(null);
+        }}
+        onCancel={() => setDialog(null)}
+        title="Appointment date"
+      />
+      <GlobalTimePicker
+        visible={dialog === 'time'}
+        value={time || null}
+        onChange={(v) => {
+          setTime(v ?? '');
+          setDialog(null);
+        }}
+        onClose={() => setDialog(null)}
+        title="Meeting time"
+      />
+    </ScrollView>
+  );
+}
+const s = StyleSheet.create({
+  label: { ...typography.bodyStrong, color: color.ink },
+  choice: { borderWidth: 1, borderColor: color.haze, padding: space.sm, borderRadius: radius.md },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+});
