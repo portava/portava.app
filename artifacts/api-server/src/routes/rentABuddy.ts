@@ -1,3 +1,4 @@
+import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { createHash } from "node:crypto";
 /**
  * Rent a Buddy — full implementation
@@ -718,6 +719,7 @@ function mapBooking(row: any) {
       buddyAccepted: row.rab_accepted_version === row.rab_quote_version, meetingPlace: row.rab_meeting_label,
       timeZone: row.rab_zone, startsAt: row.rab_starts_at, totalMinor: row.reviewed_total_minor } : {}),
     packageId: row.package_id,
+    experienceReceipt:row.rab_experience_receipt??null, gapReceipt:row.rab_gap_receipt??null,
     tripId: row.trip_id,
     bookingDate: row.booking_date,
     startTime: row.start_time,
@@ -1360,6 +1362,8 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
         .select("*")
         .eq("reviewee_id", buddyUserIdForReviews)
         .eq("is_public", true)
+        .eq("role", "traveler")
+        .lte("blind_until", new Date().toISOString())
         .in("moderation_status", ["approved", "auto_approved"])
         .order("created_at", { ascending: false })
         .limit(5)
@@ -1419,7 +1423,7 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
     packages: (packagesRes.data ?? []).map((p: any) => ({
       id: p.id, buddyId: p.buddy_id, title: p.title, description: p.description,
       category: p.category, durationH: Number(p.duration_h), priceUsd: Number(p.price_usd),
-      maxGroup: p.max_group, isActive: p.is_active,
+      maxGroup: p.max_group, isActive: p.is_active, studioEdition:p.rab_studio_edition,studioContent:p.rab_studio_content,
     })),
     addons: (addonsRes.data ?? []).map((a: any) => ({
       id: a.id, buddyId: a.buddy_id, title: a.title, description: a.description,
@@ -1558,6 +1562,8 @@ router.get("/rent-a-buddy/buddies/:buddyId/reviews", async (req, res) => {
     .select("*", { count: "exact" })
     .eq("reviewee_id", buddyUserId)
     .eq("is_public", true)
+        .eq("role", "traveler")
+        .lte("blind_until", new Date().toISOString())
     .in("moderation_status", ["approved", "auto_approved"])
     .order("created_at", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
@@ -2044,7 +2050,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   const openDigest=openKey ? createHash("sha256").update(JSON.stringify([body.buddyId,body.packageId,body.termsDigest,body.placeId,
     body.bookingDate,body.startTime,body.durationH,body.groupSize,body.category,body.city,body.meetupLocation,
     body.timeZone,body.fold,body.reviewedTotalMinor,body.paymentMode,body.tripId,body.notes,!!body.is_test_booking,body.replaces?.offerId,
-    body.replaces?.quoteVersion,body.replaces?.generation,...(body.lateRescue ? [body.lateRescue.offerId,body.lateRescue.revision] : [])])).digest("hex") : null;
+    body.replaces?.quoteVersion,body.replaces?.generation,...(body.lateRescue ? [body.lateRescue.offerId,body.lateRescue.revision] : []),...(body.marketOffer ? [body.marketOffer.id,body.marketOffer.version] : [])])).digest("hex") : null;
   const replayOpen=async()=>{
     const previous=await serviceClient.from("rent_buddy_bookings").select("*").eq("traveler_id",user.id).eq("rab_open_key",openKey).maybeSingle();
     if(previous.error) { sendError(res,"degraded_unavailable","The appointment receipt could not be read."); return true; }
@@ -2154,6 +2160,22 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     return res.status(400).json({ error: "buddy_unavailable", message: "This Buddy is not accepting bookings." });
   }
 
+  let marketTerms=null;
+  if(body.marketOffer!==undefined){
+    const proposal=body.marketOffer;
+    if(!openKey || !proposal || !UUID_RE.test(String(proposal.id)) || !/^[a-f0-9]{64}$/.test(String(proposal.version))
+        || packageId || body.replaces || body.lateRescue || body.layoverSessionId)
+      return res.status(400).json({error:"invalid_market_offer"});
+    try {
+      const current=await readMarketOffer(serviceClient,user.id,proposal.id);
+      if(!current || current.version!==proposal.version || current.terms.buddy!==buddyId || current.terms.city!==city ||
+        current.terms.category!==category || current.terms.paymentMode!==paymentMode)
+        return res.status(409).json({error:"market_offer_changed"});
+      marketTerms=current.terms;
+    }catch {return sendError(res,"degraded_unavailable","The proposal could not be checked.");}
+    const access=await checkRentBuddyAccess({sc:serviceClient,userId:user.id,city,category,action:"offer-accept"});
+    if(!access.allowed)return res.status(access.httpStatus).json({error:access.code,message:access.message});
+  }
   const buddyUserId = (buddyProfile as any).user_id;
 
   // Service country is derived from the buddy's registered location — the buddy
@@ -2161,7 +2183,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   // value (never the client body) both drives the gate and is snapshotted onto
   // the booking below so later buddy-location edits can't change the rules that
   // applied at creation time.
-  const serviceCountry = deriveServiceCountry(buddyProfile); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; let layoverContext: LayoverBuddyBookingContext | null = null; if (category === 'layover' || req.body?.layoverSessionId) { if (category !== 'layover') return res.status(400).json({ error: 'layover_specialist_required' }); if (typeof meetupLocation !== 'string' || !meetupLocation.trim() || isPrivateLocation(meetupLocation) || /\b(private|apartment|bedroom|home|residence)\b/i.test(meetupLocation)) return res.status(400).json({ error: 'layover_public_meetup_required' }); const prepared = await prepareLayoverBuddyBooking(serviceClient, { userId: user.id, sessionId: req.body?.layoverSessionId, buddy: buddyProfile, bookingDate, startTime, durationH }); if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.reason }); layoverContext = prepared; }
+  const serviceCountry = marketTerms?.country ?? deriveServiceCountry(buddyProfile); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; let layoverContext: LayoverBuddyBookingContext | null = null; if (category === 'layover' || req.body?.layoverSessionId) { if (category !== 'layover') return res.status(400).json({ error: 'layover_specialist_required' }); if (typeof meetupLocation !== 'string' || !meetupLocation.trim() || isPrivateLocation(meetupLocation) || /\b(private|apartment|bedroom|home|residence)\b/i.test(meetupLocation)) return res.status(400).json({ error: 'layover_public_meetup_required' }); const prepared = await prepareLayoverBuddyBooking(serviceClient, { userId: user.id, sessionId: req.body?.layoverSessionId, buddy: buddyProfile, bookingDate, startTime, durationH }); if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.reason }); layoverContext = prepared; }
 
   // Launch controls (age/DOB/ID/phone), blocks, self-booking, nightlife
   // category-approval + admin-approval + public-meetup, and high-risk two-sided
@@ -2257,7 +2279,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   }
 
   const rateUsd = buddyProfile.hourly_rate_usd ? Number(buddyProfile.hourly_rate_usd) : 0;
-  const totalUsd = packagePriceUsd ?? Math.round(rateUsd * durationH * 100) / 100;
+  const totalUsd = marketTerms ? marketTerms.totalMinor/100 : packagePriceUsd ?? Math.round(rateUsd * durationH * 100) / 100;
   const reviewedMinor = req.body?.reviewedTotalMinor;
   if ((packageId != null || reviewedMinor !== undefined) &&
       (!Number.isSafeInteger(reviewedMinor) || reviewedMinor !== Math.round(totalUsd * 100))) {
@@ -2365,6 +2387,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       traveler_id: user.id,
       package_id: packageId ?? null,
       ...appointmentColumns,
+      ...(marketTerms ? {offer_id:marketTerms.offer,request_id:marketTerms.request,rab_market_offer_terms:marketTerms} : {}),
       ...(reviewedMinor !== undefined ? { reviewed_total_minor: reviewedMinor } : {}),
       ...(packagePriceUsd !== undefined ? { pricing_type: "package" } : {}),
       trip_id: tripId ?? null,
@@ -2389,6 +2412,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     };
   const { data: booking, error } = layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await serviceClient.from("rent_buddy_bookings").insert(bookingPayload).select().maybeSingle();
   if (openKey && error?.code==="23505" && await replayOpen()) return;
+  if(marketTerms && (error?.message==="market_offer_changed" || error?.code==="23505"))return res.status(409).json({error:"market_offer_changed"});
   if (replaces && error?.code === "23505") {
     const {data:successor} = await serviceClient.from("rent_buddy_bookings").select("*")
       .eq("traveler_id",user.id).eq("rab_supersedes",replaces.offerId).maybeSingle();
@@ -2466,8 +2490,13 @@ router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   // Strip private fields: traveler details hidden from buddy until booking is confirmed;
   // buddy details stripped if not confirmed (first meetup/pending)
   const isConfirmed = ["confirmed", "scheduled", "in_progress", "completed"].includes((data as any).status);
+  let pilotFeedbackEligible=false;
+  if(party.isTraveler&&data.status==="completed"&&data.rab_quote_version){
+    const pilot=await serviceClient.from("rab_trial_booking_outcomes").select("booking_id").eq("booking_id",data.id).eq("traveler_id",auth.user.id).limit(1);
+    pilotFeedbackEligible=!pilot.error&&!!pilot.data?.length;
+  }
   return res.json({
-    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler },
+    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler,pilotFeedbackEligible },
     buddyPrivateVisible: isConfirmed,
     policyText: POLICY_TEXT,
   });
@@ -2693,11 +2722,37 @@ router.post("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) =>
   return res.json({ ok: true });
 });
 
+function rabDevice(request: {get:(name:string)=>string|undefined}) {
+  const device=request.get("x-portava-device-id"), key=request.get("x-rab-device-key");
+  if(!device||!UUID_RE.test(device)||!key||!(/^[0-9a-f]{64}$/).test(key)) return null;
+  return {p_device:device,p_key:createHash("sha256").update(key).digest("hex")};
+}
+
+router.post("/rent-a-buddy/bookings/:bookingId/approach",async(req,res)=>{
+  const auth=await requireUser(req,res); if(!auth)return;
+  const id=String(req.params.bookingId),{action,data}=req.body??{};
+  if(!UUID_RE.test(id)||!["offer","accept","publish","read","stop"].includes(action)||!data||typeof data!=="object"||Array.isArray(data))
+    return res.status(400).json({error:"invalid_grant"});
+  const validTime=(value:unknown)=>typeof value==="string" && value.length<=40 && Number.isFinite(Date.parse(value));
+  const validNumber=(value:unknown,min:number,max:number)=>typeof value==="number" && Number.isFinite(value) && value>=min && value<=max;
+  if((action==="offer" && (!UUID_RE.test(String(data.viewer)) || data.purpose!=="meetup" || !validTime(data.expiresAt) ||
+      !Number.isInteger(data.staleSeconds) || data.staleSeconds<1 || data.staleSeconds>900 || (data.grant!=null && !UUID_RE.test(String(data.grant))))) ||
+    (["stop","accept","publish"].includes(action) && !UUID_RE.test(String(data.grant))) ||
+    (action==="publish" && (!validTime(data.measuredAt) || !validNumber(data.latitude,-90,90) || !validNumber(data.longitude,-180,180) ||
+      !validNumber(data.accuracy,0,100000) || (data.eta!=null && !validTime(data.eta)))))
+    return res.status(400).json({error:"invalid_grant"});
+  const device=rabDevice(req);
+  if(!device&&action!=="stop")return res.status(409).json({error:"registered_device_required"});
+  return planReply(res,await sc(auth.client).rpc("rab_approach",{p_actor:auth.user.id,...(device??{p_device:null,p_key:null}),p_booking:id,p_action:action,p_data:data}));
+});
+
 router.post("/rent-a-buddy/bookings/:bookingId/rescue-meetup", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const id = String(req.params.bookingId);
   if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
+  const device=rabDevice(req);
+  if(!device)return res.status(409).json({error:"registered_device_required"});
   const { generation, revision, seconds, totalMinor, code } = req.body ?? {};
   if (
     ![generation, revision, seconds, totalMinor].every((x) => Number.isSafeInteger(x) && x >= 0) ||
@@ -2707,7 +2762,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/rescue-meetup", async (req, res) 
   )
     return res.status(400).json({ error: "invalid_payload" });
   res.set("Cache-Control", "private, no-store");
-  const { data, error } = await sc(auth.client).rpc("rab_meetup_terms", {
+  const { data, error } = await sc(auth.client).rpc("rab_device_meetup", {
+    ...device,p_prepare:req.body?.prepare===true,
     p_actor: auth.user.id,
     p_offer: id,
     p_generation: generation,
@@ -2787,7 +2843,7 @@ async function positiveAppointmentProof(db: ReturnType<typeof sc>, b: any, buddy
       appointmentStartsAt: b.rab_starts_at,
       durationHours: Number(b.duration_h),
     });
-    if (fit.verdict !== "FITS") return void res.status(409).json({ error: "trip_fit_unverified" });
+    if (fit.verdict !== "FITS" || (b.rab_market_offer_terms?.gap && fit.windowId!==b.rab_market_offer_terms.gap.windowId)) return void res.status(409).json({ error: "trip_fit_unverified" });
   }
   if (b.rab_terms_digest) {
     const proof = await appointmentProof(db, b.traveler_id, b.rab_terms_digest, buddyId);
@@ -2818,6 +2874,39 @@ function planReply(res: Response, result: { data: any; error: any }) {
   return sendError(res, "degraded_unavailable", "The service plan could not be checked.");
 }
 
+// Authenticated coordinator principal. Scope and exclusive external reservation
+// are checked again under the same database lock that confirms the RAB booking.
+router.post("/rent-a-buddy/coordination/:bookingId",async(req,res)=>{
+  const auth=await requireUser(req,res);
+  if(!auth)return;
+  const db=sc(auth.client), bookingId=String(req.params.bookingId), body=req.body??{};
+  const action=body.action;
+  if(!UUID_RE.test(bookingId)||!["review","reserve","execute","read","fence"].includes(action) ||
+    (action!=="review" && !UUID_RE.test(String(body.operation))))return res.status(400).json({error:"invalid_operation"});
+  const base={p_issuer:auth.user.id,p_booking:bookingId};
+  const view=await db.rpc("rab_owner_review",base);
+  if(view.error?.message==="source_not_authorized")return res.status(403).json({error:"source_not_authorized"});
+  if(view.error||action==="review")return planReply(res,view);
+  if(action==="reserve"){
+    if(![body.effect,body.approval,body.reservation].every(v=>typeof v==="string" && v.trim() && v.length<=160) ||
+      typeof body.review!=="string" || !/^[a-f0-9]{64}$/.test(body.review) || !Number.isSafeInteger(body.amountMinor)||body.amountMinor<0 ||
+      body.currency!=="USD"||typeof body.validUntil!=="string"||!Number.isFinite(Date.parse(body.validUntil)))return res.status(400).json({error:"invalid_reservation"});
+    return planReply(res,await db.rpc("rab_owner_reserve",{...base,p_id:body.operation,p_effect:body.effect,p_review:body.review,
+      p_reservation:body.reservation,p_approval:body.approval,p_amount:body.amountMinor,p_currency:body.currency,p_until:body.validUntil}));
+  }
+  const op={...base,p_id:body.operation,p_action:action,p_proof:null};
+  if(action!=="execute")return planReply(res,await db.rpc("rab_owner_action",op));
+  const current=await db.rpc("rab_owner_action",{...op,p_action:"read"});
+  if(current.error||current.data?.state!=="held")return planReply(res,current);
+  const row=await db.from("rent_buddy_bookings").select("*").eq("id",bookingId).maybeSingle();
+  if(row.error||!row.data)return sendPreconditionUnavailable(res,"The current assignment could not be checked.");
+  const proof=await positiveAppointmentProof(db,row.data,row.data.buddy_id,res);
+  if(!proof)return;
+  const result=await db.rpc("rab_owner_action",{...op,p_proof:proof});
+  if(!result.error && result.data?.state==="confirmed")await deliverAppointmentNotices(db,bookingId).catch(()=>{});
+  return planReply(res,result);
+});
+
 router.get("/rent-a-buddy/bookings/:bookingId/service-plans", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -2832,9 +2921,9 @@ router.post("/rent-a-buddy/service-plans", async (req, res) => {
   if (!auth) return;
   const db = sc(auth.client);
   if (!(await requireRentBuddyEnabled(db, res))) return;
-  const { kind, anchor, others, retainedMinor } = req.body ?? {};
+  const { kind, anchor, others, retainedMinor,roles } = req.body ?? {};
   if (
-    !["series", "handoff"].includes(kind) ||
+    !["series", "handoff","team"].includes(kind) ||
     !UUID_RE.test(String(anchor)) ||
     !Array.isArray(others) ||
     !others.length ||
@@ -2843,6 +2932,14 @@ router.post("/rent-a-buddy/service-plans", async (req, res) => {
     (kind === "handoff" && (!Number.isSafeInteger(retainedMinor) || retainedMinor < 0 || others.length !== 1))
   )
     return res.status(400).json({ error: "invalid_plan" });
+  let positions: Record<string,{name:string;essential:boolean}>|null=null;
+  if(kind==="team" || roles!==undefined){
+    const ids=[anchor,...others].sort();
+    if(kind==="handoff" || !roles || typeof roles!=="object" || Object.keys(roles).length!==ids.length ||
+        ids.some(id=>typeof roles[id]?.name!=="string" || !roles[id].name.trim() || roles[id].name.length>80 || typeof roles[id].essential!=="boolean"))
+      return res.status(400).json({error:"invalid_roles"});
+    positions=Object.fromEntries(ids.map(id=>[id,{name:roles[id].name.trim(),essential:roles[id].essential}]));
+  }
   const hash = createHash("sha256")
     .update(
       JSON.stringify([
@@ -2850,7 +2947,8 @@ router.post("/rent-a-buddy/service-plans", async (req, res) => {
         kind,
         anchor,
         [...others].sort(),
-        kind === "series" ? null : retainedMinor,
+        kind === "handoff" ? retainedMinor : null,
+        ...(positions?[positions]:[]),
       ]),
     )
     .digest("hex");
@@ -2863,13 +2961,14 @@ router.post("/rent-a-buddy/service-plans", async (req, res) => {
   ].join("-");
   return planReply(
     res,
-    await db.rpc("rab_plan_create", {
+    await db.rpc(positions?"rab_plan_create_roles":"rab_plan_create", {
+      ...(positions?{p_roles:positions}:{}),
       p_actor: auth.user.id,
       p_id: id,
       p_kind: kind,
       p_anchor: anchor,
       p_others: others,
-      p_retained: kind === "series" ? null : retainedMinor,
+      p_retained: kind === "handoff" ? retainedMinor : null,
     }),
   );
 });
@@ -2882,7 +2981,7 @@ router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) =>
   const { action, token, keep, totalMinor } = req.body ?? {};
   if (
     !UUID_RE.test(id) ||
-    !["agreeOutgoing", "acceptRemainder", "confirm", "discard"].includes(action) ||
+    !["agreeOutgoing", "acceptRemainder", "acceptTeamRole","confirm", "discard"].includes(action) ||
     typeof token !== "string" ||
     !/^[a-f0-9]{64}$/.test(token)
   )
@@ -2890,6 +2989,12 @@ router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) =>
   const args = { p_actor: auth.user.id, p_id: id, p_token: token };
   if (action === "discard") return planReply(res, await db.rpc("rab_plan_discard", args));
   if (!(await requireRentBuddyEnabled(db, res))) return;
+  if(action==="acceptTeamRole"){
+    const b=req.body?.bookingId;
+    if(!UUID_RE.test(String(b)))return res.status(400).json({error:"invalid_booking"});
+    return planReply(res,await db.rpc("rab_accept_team_role",{p_actor:auth.user.id,p_plan:id,p_booking:b,p_token:token}));
+  }
+  const partial=req.body?.partialConsent===true;
   if (action === "agreeOutgoing") return planReply(res, await db.rpc("rab_plan_outgoing_agree", args));
   const view = await db.rpc("rab_plan_view", { p_actor: auth.user.id, p_id: id });
   if (view.error) return planReply(res, view);
@@ -2912,7 +3017,7 @@ router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) =>
       // cannot open a new decision in the booking authority.
       return planReply(
         res,
-        await db.rpc("rab_plan_confirm", { ...args, p_keep: keep, p_total: totalMinor, p_proofs: {} }),
+        await db.rpc(partial?"rab_plan_confirm_selection":"rab_plan_confirm", { ...args,...(partial?{p_partial:true}:{}), p_keep: keep, p_total: totalMinor, p_proofs: {} }),
       );
     }
     targets = members.filter((m) => keep.includes(m.id) && m.status === "requested");
@@ -2934,7 +3039,7 @@ router.post("/rent-a-buddy/service-plans/:planId/decisions", async (req, res) =>
   const result =
     action === "acceptRemainder"
       ? await db.rpc("rab_plan_accept", { ...args, p_proof: proofs[targets[0]!.id] })
-      : await db.rpc("rab_plan_confirm", { ...args, p_keep: keep, p_total: totalMinor, p_proofs: proofs });
+      : await db.rpc(partial?"rab_plan_confirm_selection":"rab_plan_confirm", { ...args,...(partial?{p_partial:true}:{}), p_keep: keep, p_total: totalMinor, p_proofs: proofs });
   if (!result.error)
     for (const target of targets) await deliverAppointmentNotices(db, target.id).catch(() => {});
   return planReply(res, result);
@@ -3917,6 +4022,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/confirm-cash", async (req, res) =
     claimedAmountUsd = n;
   }
 
+  if(confirmed){
+    const current=await serviceClient.from("rent_buddy_bookings").select("id,rab_quote_version,buddy_id,traveler_id").eq("id",bookingId).maybeSingle();
+    if(current.error)return sendPreconditionUnavailable(res,"The booking could not be checked.");
+    if(current.data?.rab_quote_version){
+      if(!await requireBookingParty(serviceClient,current.data,auth.user.id,res))return;
+      return res.status(409).json({error:"cash_report_required",message:"Record the amount, currency and direction on the booking receipt."});
+    }
+  }
   const result = await confirmBookingCash(serviceClient, bookingId, auth.user.id, confirmed, claimedAmountUsd);
 
   if (result.outcome === "not_found") return res.status(404).json({ error: "not_found" });
@@ -4217,6 +4330,111 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change/:changeId/decline", 
 
 // ── Bookings — Reviews ────────────────────────────────────────────────────────
 
+router.get("/rent-a-buddy/bookings/:bookingId/segment-settlement",async(req,res)=>{
+  const auth=await requireUser(req,res); if(!auth)return;
+  const db=sc(auth.client), id=String(req.params.bookingId);
+  if(!UUID_RE.test(id)) return res.status(400).json({error:"invalid_booking"});
+  const row=await db.from("rent_buddy_bookings").select("id,buddy_id,traveler_id").eq("id",id).maybeSingle();
+  if(row.error) return sendPreconditionUnavailable(res,"Settlement could not be read.");
+  if(!row.data) return res.status(404).json({error:"not_found"});
+  if(!await requireBookingParty(db,row.data,auth.user.id,res)) return;
+  const result=await db.rpc("rab_party_segment_status",{p_booking:id});
+  if(result.error)return planReply(res,result);
+  // The internal Finance reference is only visible to staff.
+  const {reference,...statement}=result.data??{};
+  const reports=await db.from("rab_cash_reports").select("transfer_id,revision,actor,amount_minor,currency,direction").eq("booking_id",id).order("revision",{ascending:false});
+  if(reports.error)return planReply(res,reports);
+  res.set("Cache-Control","private, no-store");
+  const transfers = new Map<string, {transferId:string; mine:Record<string,unknown>|null}>();
+  for (const report of reports.data ?? []) {
+    const transfer = transfers.get(report.transfer_id) ?? {transferId:report.transfer_id,mine:null};
+    if (report.actor===auth.user.id && !transfer.mine) {
+      transfer.mine={revision:report.revision,amountMinor:report.amount_minor,currency:report.currency,direction:report.direction};
+    }
+    transfers.set(report.transfer_id,transfer);
+  }
+  return res.json({statement:result.data?statement:null,transfers:[...transfers.values()]});
+});
+router.post("/rent-a-buddy/bookings/:bookingId/cash-reports",async(req,res)=>{
+  const auth=await requireUser(req,res); if(!auth)return;
+  const {transferId,revision,amountMinor,currency,direction}=req.body??{};
+  if(!UUID_RE.test(String(req.params.bookingId))||!UUID_RE.test(String(transferId))||!Number.isSafeInteger(revision)||revision<1||
+    !Number.isSafeInteger(amountMinor)||amountMinor<0||typeof currency!=="string"||!(/^[A-Z]{3}$/).test(currency)||!["to_buddy","to_traveler"].includes(direction))
+    return res.status(400).json({error:"invalid_cash_report"});
+  return planReply(res,await sc(auth.client).rpc("rab_record_cash",{p_actor:auth.user.id,p_booking:req.params.bookingId,p_transfer:transferId,p_revision:revision,
+    p_amount:amountMinor,p_currency:currency,p_direction:direction}));
+});
+router.get("/rent-a-buddy/admin/segment-settlements",async(req,res)=>{
+  const admin=await requireAdmin(req,res); if(!admin)return;
+  return planReply(res,await admin.sc.rpc("rab_finance_queue"));
+});
+router.post("/rent-a-buddy/admin/segment-settlements/:id/followup",async(req,res)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const id=String(req.params.id),{nextUpdate,transactionId}=req.body??{};
+  if(!UUID_RE.test(id)||(transactionId!=null&&!UUID_RE.test(String(transactionId)))||
+    (transactionId==null&&(typeof nextUpdate!=="string"||!Number.isFinite(Date.parse(nextUpdate)))))return res.status(400).json({error:"invalid_finance_followup"});
+  return planReply(res,await admin.sc.rpc("rab_finance_followup",{p_actor:admin.userId,p_booking:id,p_next:transactionId?null:nextUpdate,p_transaction:transactionId??null}));
+});
+router.get("/rent-a-buddy/admin/segment-settlements/:id/evidence",async(req,res)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  if(!UUID_RE.test(String(req.params.id)))return res.status(400).json({error:"invalid_booking"});
+  return planReply(res,await admin.sc.rpc("rab_payment_case_evidence",{p_booking:req.params.id}));
+});
+router.post("/rent-a-buddy/admin/segment-settlements/:id",async(req,res)=>{
+  const admin=await requireAdmin(req,res); if(!admin)return;
+  const id=String(req.params.id),{dueMinor,reference}=req.body??{};
+  if(!UUID_RE.test(id)||!Number.isSafeInteger(dueMinor)||dueMinor<0||typeof reference!=="string"||!reference.trim()||reference.length>500)
+    return res.status(400).json({error:"invalid_segment_decision"});
+  const args={p_admin:admin.userId,p_booking:id,p_due:dueMinor,p_reference:reference.trim()};
+  const decision=await admin.sc.rpc("rab_decide_segment",args);
+  if(decision.error||decision.data?.state!=="refund_due")return planReply(res,decision);
+  if(!await requireRentBuddyEnabled(admin.sc,res))return;
+  const {productionPaymentDeps}=await import("./rentABuddyPayments.js");
+  const {requestBookingRefund}=await import("../services/payments/bookingPayments/refunds.js");
+  const refund=await requestBookingRefund(productionPaymentDeps(admin.sc),{bookingId:id,actorUserId:admin.userId,actorIsAdmin:true,
+    trigger:"support_decision",amountMinor:decision.data.refundDueMinor,requestKey:"segment/"+id});
+  if(refund.httpStatus>=400)return res.status(refund.httpStatus).json(refund.body);
+  return planReply(res,await admin.sc.rpc("rab_decide_segment",args));
+});
+
+router.get("/rent-a-buddy/bookings/:bookingId/review-right", async (req,res) => {
+  const auth=await requireUser(req,res);
+  if(!auth) return;
+  const db=sc(auth.client);
+  const id=String(req.params.bookingId);
+  if(!UUID_RE.test(id)) return res.status(400).json({error:"invalid_booking"});
+  const right=await db.rpc("rab_review_right",{p_actor:auth.user.id,p_booking:id});
+  if(right.error) return sendPreconditionUnavailable(res,"Review eligibility could not be checked.");
+  res.set("Cache-Control","private, no-store");
+  const receipts = await db.rpc("rab_review_receipts", {p_actor:auth.user.id,p_booking:id});
+  if (receipts.error) return sendPreconditionUnavailable(res,"Review receipts could not be read.");
+  return res.json({eligible:!!right.data?.length && !receipts.data?.some((r:{authored:boolean})=>r.authored), reviews:receipts.data??[]});
+});
+
+router.post("/rent-a-buddy/reviews/:reviewId/appeal", async(req,res)=>{
+  const auth=await requireUser(req,res);
+  if(!auth) return;
+  const {reason}=req.body??{};
+  if(!UUID_RE.test(String(req.params.reviewId))||typeof reason!=="string"||!reason.trim()||reason.length>2000)
+    return res.status(400).json({error:"invalid_appeal"});
+  const out=await sc(auth.client).rpc("rab_appeal_review",{p_actor:auth.user.id,p_review:req.params.reviewId,p_reason:reason.trim()});
+  if(out.error) return planReply(res,out);
+  return res.json({id:out.data});
+});
+
+router.get("/rent-a-buddy/admin/review-appeals",async(req,res)=>{
+  const admin=await requireAdmin(req,res); if(!admin) return;
+  return planReply(res, await admin.sc.from("rab_review_appeals").select("id,review_id,reason,opened_at").is("decided_at",null).order("opened_at").limit(100));
+});
+
+router.post("/rent-a-buddy/admin/review-appeals/:id",async(req,res)=>{
+  const admin=await requireAdmin(req,res); if(!admin) return;
+  const {uphold,reason}=req.body??{};
+  if(!UUID_RE.test(String(req.params.id))||typeof uphold!=="boolean"||typeof reason!=="string"||!reason.trim()||reason.length>2000)
+    return res.status(400).json({error:"invalid_decision"});
+  return planReply(res,await admin.sc.rpc("rab_decide_review_appeal",{p_actor:admin.userId,p_appeal:req.params.id,p_keep:uphold,p_reason:reason.trim()}));
+});
+
 router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -4225,7 +4443,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
 
   const { bookingId } = req.params;
   const { rating, body: reviewBody, safetyScore, communicationScore, punctualityScore, photos = [], categoryRatings, privateNote } = req.body ?? {};
-  if (!rating) return res.status(400).json({ error: "invalid_payload", message: "rating required." });
+  if (typeof rating !== "number" || !Number.isFinite(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "invalid_payload", message: "Choose a rating from one to five." });
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
@@ -4236,7 +4454,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
   if (!party) return;
-  if ((booking as any).status !== "completed") return res.status(400).json({ error: "invalid_payload", message: "Reviews can only be submitted for completed bookings." });
+  if (!["completed","completed_pending_traveler_confirmation","disputed"].includes(booking.status)) return res.status(400).json({error:"invalid_payload",message:"A verified served segment is required."});
 
   const b = booking as any;
   const { isTraveler, buddyUserId } = party;
@@ -4266,10 +4484,6 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
     return res.status(409).json({ error: "already_reviewed", message: "You have already submitted a review for this booking." });
   }
 
-  // Double-blind: blind until 7 days after booking date
-  const blindUntil = new Date(b.booking_date);
-  blindUntil.setDate(blindUntil.getDate() + 7);
-
   const { data: review, error } = await serviceClient
     .from("rent_buddy_reviews")
     .insert({
@@ -4285,16 +4499,17 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
       body: reviewBody ?? null,
       photos,
       is_public: false,
-      blind_until: blindUntil.toISOString(),
+      // The database binds the actual segment and effective disclosure policy.
       moderation_status: "pending_moderation",
       updated_at: new Date().toISOString(),
     })
     .select()
     .maybeSingle();
 
+  if(error?.message==="verified_segment_required") return res.status(409).json({error:"verified_segment_required"});
+  if(error?.code==="23505") return res.status(409).json({error:"already_reviewed"});
   if (error) return sendError(res, "db_error", error.message);
 
-  // Compass activity ingestion — reviewer earns review_posted credit
   if (typeof privateNote === "string" && privateNote.trim()) {
     // Fire-and-forget, but ISSUED: a bare `void …insert(…)` on a PostgrestBuilder
     // never calls `then()`, so the request was built and discarded and the
@@ -4330,85 +4545,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
 
   recordActivityEvent(serviceClient, auth.user.id, "review_posted", { category: "buddy_session" });
 
-  // Unblind if both sides have submitted — lift the inter-party blind only.
-  // Do NOT set is_public here: reviews stay private until admin approves them.
-  // Only the admin approve route sets is_public=true.
-  const { count } = await serviceClient
-    .from("rent_buddy_reviews")
-    .select("id", { count: "exact" })
-    .eq("booking_id", bookingId);
-
-  let unblinded = false;
-  if ((count ?? 0) >= 2) {
-    await serviceClient.from("rent_buddy_reviews")
-      .update({ blind_until: new Date().toISOString() })
-      .eq("booking_id", bookingId);
-    unblinded = true;
-
-    void recordTrustEvent(serviceClient, {
-      userId: auth.user.id,
-      eventType: "rent_buddy_positive_review",
-      category: "community_value",
-      delta: Number(rating) >= 4 ? 4 : 2,
-      severity: "minor",
-      sourceType: "review",
-      sourceId: (review as any)?.id,
-      // The reviewer earns; the reviewee is the counterpart. Two people who
-      // review each other and almost nobody else are the exact shape the
-      // mutual-ring scan looks for.
-      counterpartyUserId: revieweeId,
-    });
-  }
-
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_review_requested", "Review submitted — helping build trust in the community.");
-
-  // Fire-and-forget: award top_rated_buddy when buddy's average rating hits 4.8+
-  // Only check when the reviewer is the traveler (rating is for the buddy).
-  if (isTraveler && buddyUserId) {
-    void (async () => {
-      try {
-        const { awardStamp: _awardStamp } = await import("../services/passport/StampAwardEngine.js");
-        const { NotificationService: NS } = await import("../services/notifications/NotificationService.js");
-        const { NotificationRouter: NR }  = await import("../services/notifications/NotificationRouter.js");
-        const stampSc = getServiceClient();
-        if (!stampSc) return;
-
-        // Read fresh average_rating from the profile (may be updated by a DB trigger)
-        const { data: profileRow } = await stampSc
-          .from("rent_buddy_profiles")
-          .select("average_rating, review_count")
-          .eq("user_id", buddyUserId)
-          .maybeSingle();
-
-        const avgRating = Number((profileRow as any)?.average_rating ?? 0);
-        const reviewCount = Number((profileRow as any)?.review_count ?? 0);
-
-        // Require at least 3 reviews to be eligible to avoid gaming with 1 review
-        if (avgRating >= 4.8 && reviewCount >= 3) {
-          const result = await _awardStamp(stampSc, {
-            userId:         buddyUserId,
-            definitionSlug: "top_rated_buddy",
-            sourceType:     "rent_buddy",
-            sourceId:       bookingId,
-          });
-          if (result.awarded) {
-            const notifSvc    = new NS(stampSc);
-            const notifRouter = new NR(stampSc);
-            const row = await notifSvc.create({
-              userId:     buddyUserId,
-              eventType:  "passport.stamp_earned",
-              sourceType: "rent_buddy",
-              sourceId:   bookingId,
-              params:     { stamps: "top_rated_buddy", count: "1" },
-            });
-            if (row) await notifRouter.route(row);
-          }
-        }
-      } catch {}
-    })();
-  }
-
-  return res.status(201).json({ review, unblinded });
+  // Publication and subject reputation are derived from moderated, released reviews.
+  return res.status(201).json({review,unblinded:review?.is_public===true});
 });
 
 // ── Bookings — Report (no immediate trust penalty; admin reviews) ─────────────
@@ -5731,7 +5869,8 @@ router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => 
   if (body.stops !== undefined)       patch.stops       = Array.isArray(body.stops) ? body.stops.filter((s: unknown) => typeof s === "string" && s).slice(0, 20) : [];
   if (body.meetupRules !== undefined) patch.meetup_rules = typeof body.meetupRules === "string" && body.meetupRules ? body.meetupRules.slice(0, 2000) : null;
 
-  await serviceClient.from("rent_buddy_packages").update(patch).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id);
+  const write=await serviceClient.from("rent_buddy_packages").update(patch).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id);
+  if(write.error)return res.status(write.error.message==="purchased_edition_immutable"?409:503).json({error:write.error.message==="purchased_edition_immutable"?"edit_in_experience_studio":"package_write_unavailable"});
   return res.json({ ok: true });
 });
 
@@ -5743,7 +5882,8 @@ router.delete("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) =>
 
   const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
   if (!bp) return res.status(404).json({ error: "profile_not_found" });
-  await serviceClient.from("rent_buddy_packages").delete().eq("id", req.params.packageId).eq("buddy_id", (bp as any).id);
+  const write=await serviceClient.from("rent_buddy_packages").delete().eq("id", req.params.packageId).eq("buddy_id", (bp as any).id);
+  if(write.error)return res.status(write.error.message==="purchased_edition_immutable"?409:503).json({error:write.error.message==="purchased_edition_immutable"?"edit_in_experience_studio":"package_write_unavailable"});
   return res.json({ ok: true });
 });
 
@@ -6116,43 +6256,9 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
 
   const { error: approveErr } = await serviceClient
     .from("rent_buddy_reviews")
-    .update({ is_public: true, moderation_status: "approved", updated_at: new Date().toISOString() })
+    .update({ moderation_status: "approved", updated_at: new Date().toISOString() })
     .eq("id", reviewId);
   if (approveErr) return sendError(res, "db_error", approveErr.message);
-  // Recalculate average_rating and review_count on the buddy's profile using
-  // only approved (public) reviews where the reviewer is the traveler role
-  const revieweeId = (review as any).reviewee_id as string;
-  const { data: approvedRows } = await serviceClient
-    .from("rent_buddy_reviews")
-    .select("rating")
-    .eq("reviewee_id", revieweeId)
-    .eq("role", "traveler")
-    .in("moderation_status", ["approved", "auto_approved"]);
-
-  // Recalculate even when count is zero (e.g. first ever approve after all were rejected)
-  const { data: buddyProfileForApprove } = await serviceClient
-    .from("rent_buddy_profiles")
-    .select("id")
-    .eq("user_id", revieweeId)
-    .maybeSingle();
-
-  if (buddyProfileForApprove) {
-    if (approvedRows && approvedRows.length > 0) {
-      const sum = approvedRows.reduce((acc: number, r: any) => acc + Number(r.rating), 0);
-      const avg = Math.round((sum / approvedRows.length) * 100) / 100;
-      await serviceClient
-        .from("rent_buddy_profiles")
-        .update({ average_rating: avg, review_count: approvedRows.length, updated_at: new Date().toISOString() })
-        .eq("id", (buddyProfileForApprove as any).id);
-    } else {
-      // Zero approved traveler reviews — reset aggregates
-      await serviceClient
-        .from("rent_buddy_profiles")
-        .update({ average_rating: 0, review_count: 0, updated_at: new Date().toISOString() })
-        .eq("id", (buddyProfileForApprove as any).id);
-    }
-  }
-
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId, target_type: "review", target_id: reviewId,
     action: "review_approved", notes: null,
@@ -6180,37 +6286,6 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/reject", async (req, res) => 
     .update({ is_public: false, moderation_status: "rejected", updated_at: new Date().toISOString() })
     .eq("id", reviewId);
   if (rejectErr) return sendError(res, "db_error", rejectErr.message);
-  // Recalculate buddy rating after rejection — the rejected review may have been public
-  const rejectedRevieweeId = (review as any).reviewee_id as string;
-  const { data: remainingRows } = await serviceClient
-    .from("rent_buddy_reviews")
-    .select("rating")
-    .eq("reviewee_id", rejectedRevieweeId)
-    .eq("role", "traveler")
-    .in("moderation_status", ["approved", "auto_approved"]);
-
-  const { data: buddyProfileForReject } = await serviceClient
-    .from("rent_buddy_profiles")
-    .select("id")
-    .eq("user_id", rejectedRevieweeId)
-    .maybeSingle();
-
-  if (buddyProfileForReject) {
-    if (remainingRows && remainingRows.length > 0) {
-      const sum = remainingRows.reduce((acc: number, r: any) => acc + Number(r.rating), 0);
-      const avg = Math.round((sum / remainingRows.length) * 100) / 100;
-      await serviceClient
-        .from("rent_buddy_profiles")
-        .update({ average_rating: avg, review_count: remainingRows.length, updated_at: new Date().toISOString() })
-        .eq("id", (buddyProfileForReject as any).id);
-    } else {
-      await serviceClient
-        .from("rent_buddy_profiles")
-        .update({ average_rating: 0, review_count: 0, updated_at: new Date().toISOString() })
-        .eq("id", (buddyProfileForReject as any).id);
-    }
-  }
-
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: userId, target_type: "review", target_id: reviewId,
     action: "review_rejected", notes: reason ?? null,

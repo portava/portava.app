@@ -88,3 +88,27 @@ it('requires the incoming Buddy to accept the remaining service explicitly', asy
   expect(decideServicePlan).toHaveBeenCalledWith(handoff, 'acceptRemainder');
   expect(screen.queryByText('Approve handoff terms')).toBeNull();
 });
+
+it('requires separate consent to omit an essential role from the reviewed total', async () => {
+  const team: ServicePlan = {
+    ...plan, kind: 'team', occurrences: [
+      member('guide',1,{origin:'guide',teamRole:'Guide',essential:true,roleAccepted:true}),
+      member('interpreter',1,{origin:'interpreter',teamRole:'Interpreter',essential:true,failed:true,ready:false}),
+    ],
+  };
+  jest.mocked(bookingServicePlans).mockResolvedValue({ok:true,data:[team]});
+  await render(<ServicePlanPanel booking={booking} reload={jest.fn()}/>);
+  const confirm=await screen.findByText('Confirm selected dates and total');
+  await fireEvent.press(confirm);
+  expect(decideServicePlan).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Agree to omit these requirements at USD 40.00'));
+  await fireEvent.press(confirm);
+  expect(decideServicePlan).toHaveBeenCalledWith(team,'confirm',['guide'],4000,true);
+});
+
+it('expands local calendar dates through a clock change and a leap day', () => {
+  const {recurringDates}=require('../../../src/lib/rentBuddyRecurrence');
+  expect(recurringDates('2026-03-01','week',3,1)).toEqual(['2026-03-01','2026-03-08','2026-03-15']);
+  expect(recurringDates('2028-02-28','day',3,1)).toEqual(['2028-02-28','2028-02-29','2028-03-01']);
+  expect(recurringDates('2026-02-29','week',3,1)).toEqual([]);
+});

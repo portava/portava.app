@@ -1,0 +1,241 @@
+import { bookingErrorCopy } from '../../services/rentABuddyBookingErrors.ts';
+import React, { useCallback, useState } from 'react';
+import { Alert, Button, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import {
+  appealServiceReview,
+  getReviewRight,
+  readSegmentSettlement,
+  reportSegmentCash,
+  type CashReport,
+  type CashTransfer,
+  type SegmentStatement,
+  type ServiceReviewReceipt,
+} from '../../services/rentABuddy.ts';
+import { color, radius, space } from '../../theme/tokens.ts';
+
+function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; refresh: () => void }) {
+  const [reason, setReason] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await appealServiceReview(receipt.id, reason.trim());
+      if (result.ok) refresh();
+      else Alert.alert('Appeal could not be filed', bookingErrorCopy(result.error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={s.card}>
+      <Text>
+        {receipt.authored ? 'Your review' : 'Review of your service'} · {receipt.rating}/5
+      </Text>
+      {receipt.body && <Text>{receipt.body}</Text>}
+      {receipt.appeal_state ? (
+        <Text>Appeal · {receipt.appeal_state}</Text>
+      ) : editing ? (
+        <>
+          <TextInput
+            style={s.input}
+            accessibilityLabel="Reason for appeal"
+            placeholder="Reason for appeal"
+            maxLength={2000}
+            multiline
+            value={reason}
+            onChangeText={setReason}
+          />
+          <Button title="Submit appeal" disabled={busy || !reason.trim()} onPress={send} />
+        </>
+      ) : (
+        <Button title="Appeal this review" onPress={() => setEditing(true)} />
+      )}
+    </View>
+  );
+}
+
+function CashEntry({
+  bookingId,
+  transfer,
+  currency,
+  refresh,
+}: {
+  bookingId: string;
+  transfer: CashTransfer;
+  currency: string;
+  refresh: () => void;
+}) {
+  const [amount, setAmount] = useState(transfer.mine ? String(transfer.mine.amountMinor) : '');
+  const [code, setCode] = useState(transfer.mine?.currency ?? currency);
+  const [direction, setDirection] = useState<CashReport['direction']>(transfer.mine?.direction ?? 'to_buddy');
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try {
+      const result = await reportSegmentCash(bookingId, transfer.transferId, {
+        amountMinor: Number(amount),
+        currency: code,
+        direction,
+        revision: (transfer.mine?.revision ?? 0) + 1,
+      });
+      if (result.ok) refresh();
+      else Alert.alert('Cash report could not be saved', bookingErrorCopy(result.error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={s.card}>
+      <Text>{transfer.mine ? 'Update your cash report' : 'Record the cash you exchanged'}</Text>
+      <TextInput
+        style={s.input}
+        accessibilityLabel="Cash currency"
+        value={code}
+        autoCapitalize="characters"
+        maxLength={3}
+        onChangeText={setCode}
+      />
+      <TextInput
+        style={s.input}
+        accessibilityLabel="Amount in minor units"
+        placeholder="Amount in minor units (USD cents)"
+        keyboardType="number-pad"
+        value={amount}
+        onChangeText={setAmount}
+      />
+      <Button
+        title={
+          direction === 'to_buddy'
+            ? 'Paid to Buddy · change direction'
+            : 'Returned to traveler · change direction'
+        }
+        onPress={() => setDirection(direction === 'to_buddy' ? 'to_traveler' : 'to_buddy')}
+      />
+      <Button
+        title="Save my cash report"
+        onPress={save}
+        disabled={busy || !/^\d{1,12}$/.test(amount) || !/^[A-Z]{3}$/.test(code)}
+      />
+    </View>
+  );
+}
+
+export function ServiceReceiptPanel({ bookingId }: { bookingId: string }) {
+  const [version, setVersion] = useState(0);
+  const refresh = () => setVersion((v) => v + 1);
+  const [review, setReview] = useState<{ eligible: boolean; reviews: ServiceReviewReceipt[] } | null>(null);
+  const [settlement, setSettlement] = useState<{
+    statement: SegmentStatement | null;
+    transfers: CashTransfer[];
+  } | null>(null);
+  const [error, setError] = useState(false);
+  const [extra, setExtra] = useState<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setError(false);
+      // Each read is independently authorized. A missing settlement does not hide review rights.
+      void Promise.allSettled([getReviewRight(bookingId), readSegmentSettlement(bookingId)]).then(
+        ([rights, finance]) => {
+          if (!active) return;
+          setReview(rights.status === 'fulfilled' && rights.value.ok ? rights.value.data : null);
+          setSettlement(finance.status === 'fulfilled' && finance.value.ok ? finance.value.data : null);
+          setError(
+            rights.status === 'rejected' ||
+              !rights.value.ok ||
+              finance.status === 'rejected' ||
+              !finance.value.ok,
+          );
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }, [bookingId, version]),
+  );
+  const statement = settlement?.statement;
+  const transfers = settlement?.transfers ?? [];
+  // Both parties reporting the first exchange independently use the same stable identity.
+  const entries = transfers.length ? transfers : [{ transferId: bookingId, mine: null }];
+  return (
+    <View style={s.section}>
+      {review?.eligible && (
+        <Button
+          title="Leave a review"
+          onPress={() => router.push({ pathname: '/(rent-a-buddy)/review', params: { bookingId } })}
+        />
+      )}
+      {review?.reviews?.map((r) => (
+        <ReviewReceipt key={r.id} receipt={r} refresh={refresh} />
+      ))}
+      {statement && (
+        <View style={s.card}>
+          <Text style={s.title}>Service settlement</Text>
+          <Text>{statement.state.replace(/_/g, ' ')}</Text>
+          {statement.currentPaymentState && statement.currentPaymentState !== 'current' && (
+            <Text>Current payment status · {statement.currentPaymentState.replace(/_/g, ' ')}</Text>
+          )}
+          {statement.dueMinor != null && (
+            <Text>
+              Service amount · {statement.dueMinor} {statement.currency} minor units
+            </Text>
+          )}
+          <Text>
+            Current card balance · {statement.currentCardNetMinor ?? statement.cardNetMinor}{' '}
+            {statement.currency} minor units
+          </Text>
+          <Text>
+            Agreed cash balance · {statement.cashNetMinor} {statement.currency} minor units
+          </Text>
+          {statement.nextUpdate && (
+            <Text>Next Finance update · {new Date(statement.nextUpdate).toLocaleString()}</Text>
+          )}
+          {!!statement.confirmedCorrectionCount && (
+            <Text>Linked payment corrections · {statement.confirmedCorrectionCount}</Text>
+          )}
+          {statement.state !== 'reconciled' && (
+            <>
+              {entries.map((t) => (
+                <CashEntry
+                  key={t.transferId + '/' + (t.mine?.revision ?? 0)}
+                  transfer={t}
+                  bookingId={bookingId}
+                  currency={statement.currency}
+                  refresh={refresh}
+                />
+              ))}
+              {extra && !entries.some((t) => t.transferId === extra) && (
+                <CashEntry
+                  key={extra}
+                  transfer={{ transferId: extra, mine: null }}
+                  bookingId={bookingId}
+                  currency={statement.currency}
+                  refresh={refresh}
+                />
+              )}
+              {transfers.length > 0 && (!extra || transfers.some((t) => t.transferId === extra)) && (
+                <Button
+                  title="Report another completed cash exchange"
+                  onPress={async () => {
+                    const { uuid } = await import('expo-modules-core');
+                    setExtra(uuid.v4());
+                  }}
+                />
+              )}
+            </>
+          )}
+          <Button title="Refresh settlement" onPress={refresh} />
+        </View>
+      )}
+      {error && <Button title="Retry service receipts" onPress={refresh} />}
+    </View>
+  );
+}
+const s = StyleSheet.create({
+  section: { gap: space.md },
+  card: { padding: space.md, gap: space.sm, backgroundColor: color.paper, borderRadius: radius.md },
+  input: { borderWidth: 1, borderColor: color.mute, borderRadius: radius.md, padding: space.sm },
+  title: { fontWeight: '600' },
+});

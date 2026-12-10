@@ -352,6 +352,13 @@ function makeClient() {
   }
 
   return {
+    async rpc(name:string,args:{p_offer:string;p_actor:string}){
+      if(name==="rab_radar_visible")return {data:[{id:"fixture-request"}],error:null};
+      if(name!=="rab_market_offer_terms")return {data:null,error:{message:"unknown RPC"}};
+      const o=state.offers[args.p_offer];
+      return {data:o && o.request?.traveler_id===args.p_actor ? {offer:o.id,buddy:o.buddy_profile_id,
+        country:o.request.country_code,city:o.request.city,totalMinor:Number(o.proposed_price_usd)*100,paymentMode:o.payment_mode} : null,error:null};
+    },
     from: (table: string) => fakeTable(table),
     auth: {
       getUser: async (token: string) => {
@@ -444,6 +451,7 @@ async function packageBook(): Promise<{ status: number; body: any }> {
 async function offerAccept(): Promise<{ status: number; body: any }> {
   const offer = seedOffer(currentCategory);
   return req("POST", `/api/rent-a-buddy/offers/${offer}/accept`, {
+    appointmentProtocol:1,
     // offer.payment_mode drives the cash/full-in-app restriction checks
   });
 }
@@ -470,7 +478,8 @@ describe("all creation paths seat a booking when every gate passes", () => {
       currentCategory = "city";
       const r = await p.run();
       assert.ok(r.status === 200 || r.status === 201, `expected success, got ${r.status}: ${JSON.stringify(r.body)}`);
-      assert.equal(state.insertedBookings.length, 1, "exactly one booking row should be created");
+      assert.equal(state.insertedBookings.length,p.name==="offer-accept"?0:1);
+      if(p.name==="offer-accept")assert.ok(r.body.version);
     });
   }
 });
@@ -597,9 +606,10 @@ describe("rent_buddy_city_restrictions changes booking-gate behaviour", () => {
     // Baseline: an offer priced with deposit_plus_cash is accepted with no restriction.
     const okOffer = seedOffer("city");
     state.offers[okOffer].payment_mode = "deposit_plus_cash";
-    const ok = await req("POST", `/api/rent-a-buddy/offers/${okOffer}/accept`, {});
+    const ok = await req("POST", `/api/rent-a-buddy/offers/${okOffer}/accept`, {appointmentProtocol:1});
     assert.ok(ok.status === 200 || ok.status === 201, `baseline should succeed, got ${ok.status}: ${JSON.stringify(ok.body)}`);
-    assert.equal(state.insertedBookings.length, 1);
+    assert.equal(state.insertedBookings.length, 0);
+    assert.equal(ok.body.terms.paymentMode,"deposit_plus_cash");
 
     // With disable_deposit_cash, the same offer acceptance is rejected.
     state.insertedBookings = [];
@@ -879,7 +889,7 @@ describe("N-1: every booking door refuses while identity verification is not ope
       state.flags[RETIRED_KYC_OVERRIDE] = true;
       const r = await d.run();
       assert.ok(r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.body)}`);
-      assert.equal(state.insertedBookings.length, 1);
+      assert.equal(state.insertedBookings.length,d.name==="offer-accept"?0:1);
     });
   }
 });
@@ -976,7 +986,7 @@ describe("P-1: every door asks identity coverage for the booking's service count
       currentCategory = "city";
       const r = await underCoverage(["US"], [], () => d.run());
       assert.ok(r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.body)}`);
-      assert.equal(state.insertedBookings.length, 1);
+      assert.equal(state.insertedBookings.length,d.name==="offer-accept"?0:1);
     });
   }
   for (const d of [
@@ -993,4 +1003,31 @@ describe("P-1: every door asks identity coverage for the booking's service count
       assert.equal(state.insertedBookings.length, 0);
     });
   }
+});
+
+describe("RAB marketplace product entry points",()=>{
+  const root="/api/rent-a-buddy/products";
+  it("refuses non-staff access to moderation, recruiting and pilot counts",async()=>{
+    for(const path of ["/studio/moderation","/staffing?month=2040-10-01","/trial-report"]){
+      assert.equal((await req("GET",root+path)).status,403);
+    }
+  });
+  it("rejects asserted staff approval and private itinerary fields before saving a draft",async()=>{
+    const body={series:"45454545-4545-4454-8454-454545454545",edition:0,action:"approve",content:{ticketNumber:"private"}};
+    assert.equal((await req("POST",root+"/studio",body)).status,400);
+    const gap={enrollment:body.series,startsAt:"2040-10-01T10:00:00Z",returnBy:"2040-10-01T11:00:00Z",approved:true,shared:{ticketNumber:"private"}};
+    assert.equal((await req("POST",root+"/gaps",gap)).status,400);
+  });
+  it("refuses a referral payload that attempts to choose another traveler or include their private details",async()=>{
+    const body={id:"45454545-4545-4454-8454-454545454545",action:"approve",traveler:"other",shared:{name:"Traveler",goal:"Museum",language:"English",address:"private"}};
+    assert.equal((await req("POST",root+"/introductions",body)).status,400);
+  });
+  it("binds a Studio draft to the signed-in actor and returns the version from the database",async()=>{
+    const calls:Array<[string,{p_series:string;p_actor:string;p_body:unknown}]>=[];
+    const db={...makeClient(),rpc:async(name:string,args:{p_series:string;p_actor:string;p_body:unknown})=>{calls.push([name,args]);return {data:{series:args.p_series,edition:1,state:"draft"},error:null};}};
+    _setTestServiceClient(db as any);
+    const content={title:"Museum walk",audience:"Visitors",market:"Fixture",service:"culture",hours:1,feeMinor:4000,capacity:2,itinerary:["Museum"],meeting:"Square",includes:[],excludes:["Admission"],addons:[],transport:"Walk",accessibility:"Lift",fallback:"Gallery"};
+    const r=await req("POST",root+"/studio",{series:"45454545-4545-4454-8454-454545454545",edition:0,action:"save",content});
+    assert.equal(r.status,200);assert.equal(r.body.data.edition,1);assert.equal(calls[0][1].p_actor,TRAVELER_ID);assert.deepEqual(calls[0][1].p_body,content);
+  });
 });

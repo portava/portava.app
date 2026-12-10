@@ -38,6 +38,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
   const [returnMinutes, setReturnMinutes] = useState('');
   const [minutes, setMinutes] = useState('');
   const [serviceMinutes, setServiceMinutes] = useState('');
+  const [devicePrepared,setDevicePrepared]=useState(false);
   const [enteredCode, setEnteredCode] = useState('');
   const [privateCode, setPrivateCode] = useState<{
     code: string;
@@ -308,6 +309,14 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
         ['waiting', 'unreported'].includes(state.outcome) && (
           <>
             <Text style={typography.bodyStrong}>Verify meetup in person</Text>
+            <Button label={devicePrepared?'Refresh this device for meetup':'Prepare this device for meetup'} disabled={busy} onPress={async()=>{
+              setBusy(true);
+              const r=await verifyRescueMeetup(booking.id,state.generation,state.revision,1,state.meetup!.totalMinor,null,true);
+              setDevicePrepared(r.ok);setPrivateCode(null);
+              setError(r.ok?'':'This device could not be prepared. Both parties need a registered device.');
+              setBusy(false);
+            }}/>
+            <Text>Both parties prepare their devices before the traveler requests a code. Switching devices requires a fresh code.</Text>
             <Text>
               The booked service was {booking.durationH * 60} minutes for USD{' '}
               {(state.meetup.totalMinor / 100).toFixed(2)}. The total stays the same if both of you agree to

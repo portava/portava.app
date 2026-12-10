@@ -1,3 +1,4 @@
+import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
@@ -12,6 +13,8 @@ import {
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
+import { ServiceReceiptPanel } from '../../../src/components/rentabuddy/ServiceReceiptPanel';
+import { ApproachPanel } from '../../../src/components/rentabuddy/ApproachPanel';
 import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlanPanel';
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
@@ -541,6 +544,7 @@ export default function BookingDetail() {
           <Stamp label={booking.category} tone="deep" rotate={0} />
         </View>
 
+        {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
         <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} />
         {booking.quoteVersion ? (
@@ -717,15 +721,15 @@ export default function BookingDetail() {
             </View>
           ) : null}
 
+          {booking.experienceReceipt&&<ProductTerms title="Purchased experience" value={booking.experienceReceipt}/>}
+          {booking.gapReceipt&&booking.viewerIsTraveler&&['cancelled','cancelled_by_buddy','cancelled_by_traveler'].includes(booking.status)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',recovery:booking.id}} as any)}><Text>Preview brief for a replacement outing</Text></Pressable>}
+          {booking.gapReceipt&&<ProductTerms title="Accepted outing" value={booking.gapReceipt}/>}
+          {booking.quoteVersion&&['scheduled','confirmed','in_progress','completed'].includes(booking.status)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'introductions',booking:booking.id}} as any)}><Text>{booking.viewerIsTraveler?'Request a Buddy recommendation':'Traveler-requested referrals'}</Text></Pressable>}
+          {booking.status==='completed'&&booking.viewerIsTraveler&&(booking.gapReceipt||booking.pilotFeedbackEligible)&&<Pressable style={styles.actionBtn} onPress={()=>router.push({pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'feedback',booking:booking.id}} as any)}><Text>Share optional outing feedback</Text></Pressable>}
+          {['completed','completed_pending_traveler_confirmation','disputed'].includes(booking.status) &&
+            <ServiceReceiptPanel key={booking.id} bookingId={booking.id}/>}
           {isCompleted && (
             <>
-              <Pressable
-                style={({ pressed }) => [styles.actionBtn, styles.actionBtnSignal, pressed && { opacity: layout.pressedOpacity }]}
-                onPress={() => router.push({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: id } })}
-              >
-                <Star size={16} color={color.onInk} />
-                <Text style={styles.actionBtnTextPrimary}>Leave a review</Text>
-              </Pressable>
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => setRebookVisible(true)}

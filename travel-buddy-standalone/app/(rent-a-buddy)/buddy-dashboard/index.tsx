@@ -324,6 +324,14 @@ export default function BuddyDashboard() {
       <TravelSectionHeader title="Manage" />
       <View style={s.cardList}>
         <NavTile
+          label="Experience Studio"
+          sub="Draft, preview and submit versioned experiences"
+          onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=studio' as any)}
+        />
+        <NavTile label="Nearby request Radar" sub="Choose your service radius, hours and alerts" onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=radar' as any)}/>
+        <NavTile label="Private insights" sub="Your offers, service time and local demand" onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=insights' as any)}/>
+        <NavTile label="Introductions" sub="Review traveler-approved introductions" onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}/>
+        <NavTile
           label="Booking requests"
           sub="Review and respond to incoming bookings"
           badge={summary?.pendingRequests ?? 0}

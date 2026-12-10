@@ -1732,7 +1732,13 @@ router.get("/passport/:userId/contributions", async (req, res) => {
       return;
     }
     const contributions = await buildReputationSummary(sc, targetId);
-    res.status(200).json({ contributions, viewerContext: resolution.context });
+    let verifiedBuddyReviews = null;
+    if (resolution.permissions.canViewFullProfile) {
+      const service = await sc.rpc("rab_passport_service_reviews",{p_subject:targetId});
+      if (service.error) throw service.error;
+      verifiedBuddyReviews = service.data;
+    }
+    res.status(200).json({ contributions, verifiedBuddyReviews, viewerContext: resolution.context });
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer, or an unreadable account state, is the gate's 403 / 503 (global handler) — it used to be caught here and answered 500 db_error
     req.log.error({ err: e }, "passport contributions failed");
     sendError(res, "db_error", e?.message ?? "Contributions failed");

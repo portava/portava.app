@@ -11,6 +11,16 @@ import { color, space, radius, type as t, shadow } from '../../../src/theme/toke
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 
 const SECTIONS = [
+  {icon:BarChart2,label:'Pilot outcomes',sub:'Assignment, delivery, feedback and provider effort',route:'/(rent-a-buddy)/marketplace-tools?mode=trials',accent:color.deep},
+  {icon:BookOpen,label:'Studio moderation',sub:'Review and publish an experience edition',route:'/(rent-a-buddy)/marketplace-tools?mode=moderation',accent:color.deep},
+  {icon:Users,label:'Staffing from unmet demand',sub:'Own and track market staffing actions',route:'/(rent-a-buddy)/marketplace-tools?mode=staffing',accent:color.deep},
+  {
+    icon: ClipboardList,
+    label: 'Service cases',
+    sub: 'Decide review appeals and reconcile served segments',
+    route: '/(rent-a-buddy)/admin/service-cases',
+    accent: color.deep,
+  },
   {
     icon: Globe,
     label: 'Rollout Dashboard',

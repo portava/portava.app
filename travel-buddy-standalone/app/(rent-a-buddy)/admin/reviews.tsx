@@ -107,7 +107,7 @@ export default function AdminReviews() {
                     style={[c.btn, c.btnPrimary]}
                     disabled={acting !== null}
                     testID={`review-approve-${item.id}`}
-                    onPress={() => { void act(item.id, () => approveReview(item.id), 'Approved — the review is public and the rating is recalculated.'); }}
+                    onPress={() => { void act(item.id, () => approveReview(item.id), 'Moderation approved. The disclosure policy controls publication.'); }}
                   >
                     {acting === item.id ? <ActivityIndicator color={color.onInk} /> : <Check size={15} color={color.onInk} />}
                     <Text style={c.btnTextPrimary}>Approve</Text>

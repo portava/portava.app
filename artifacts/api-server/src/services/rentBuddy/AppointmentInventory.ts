@@ -203,7 +203,7 @@ export const checkoutIntent = z
 export async function checkoutOptions(
   db: SupabaseClient,
   viewer: string,
-  intent: z.infer<typeof checkoutIntent>,
+  intent: Omit<z.infer<typeof checkoutIntent>, "zone"> & {zone:string|null},
 ) {
   const options = [];
   const perPage = 100;
@@ -227,7 +227,7 @@ export async function checkoutOptions(
       const proof = await appointmentProof(db, viewer, digest, intent.buddyId);
       if (
         proof &&
-        proof.zone === intent.zone &&
+        (intent.zone===null || proof.zone === intent.zone) &&
         proof.meetingLabel === intent.meetingPlace &&
         proof.terms.currency === "USD" &&
         proof.match.quoteMinor === intent.totalMinor
@@ -237,6 +237,7 @@ export async function checkoutOptions(
           sourceVersion: proof.sourceVersion,
           placeId: proof.terms.place_id,
           meetingPlace: proof.meetingLabel,
+          zone:proof.zone,
           startsAt: new Date(proof.terms.start * 1000).toISOString(),
           required: proof.terms.required,
           preferred: proof.terms.preferred,

@@ -1,3 +1,4 @@
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms";
 import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -147,7 +148,7 @@ function PolicyAccordion() {
 export default function RentABuddyCheckout() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const params = useLocalSearchParams<{ buddyId?: string; tripId?:string; replacesId?:string; rescueId?:string; rescueRevision?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
+  const params = useLocalSearchParams<{ buddyId?: string; marketOfferId?:string;previousOuting?:string;gapPreview?:string;marketVersion?:string;marketCity?:string;marketPrice?:string;marketPayment?:string;marketStartsAt?:string;marketServices?:string;marketAddons?:string;marketMessage?:string; tripId?:string; replacesId?:string; rescueId?:string; rescueRevision?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
   const buddyId = params.buddyId ?? '';
 
   const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
@@ -173,7 +174,7 @@ export default function RentABuddyCheckout() {
   const [zoneIndex, setZoneIndex] = useState<number | null>(null);
   const [customZone, setCustomZone] = useState(params.publicPlace ?? '');
   const [notes, setNotes] = useState('');
-  const [linkTrip,setLinkTrip]=useState(false);
+  const [linkTrip,setLinkTrip]=useState(!!params.gapPreview);
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [safetyPrefs, setSafetyPrefs] = useState<Record<string, boolean>>({
     safeReturn: true, shareLocation: false, publicOnly: true,
@@ -263,16 +264,17 @@ export default function RentABuddyCheckout() {
   }, [blockedRanges]);
 
   const hourlyRate = buddy?.hourlyRateUsd;
-  const bookingPackage = params.layoverSessionId ? null : selectedPackage;
+  const bookingPackage = params.layoverSessionId || params.marketOfferId ? null : selectedPackage;
   const durationH = bookingPackage?.durationH ?? duration / 3600;
-  const totalUsd = bookingPackage?.priceUsd ?? (hourlyRate == null ? null : hourlyRate * durationH);
+  const totalUsd = params.marketOfferId ? Number(params.marketPrice)/100 : bookingPackage?.priceUsd ?? (hourlyRate == null ? null : hourlyRate * durationH);
   const reviewedTotalMinor = totalUsd == null ? null : Math.round(totalUsd * 100);
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
   const submitBooking = async (acceptSafety = false, offer?: AppointmentOption) => {
     if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;
+    if(params.marketOfferId && !time){Alert.alert('Choose an exact appointment time');return;}
     setSubmitting(true); setActionableRefusal(null);
     if (time && !params.layoverSessionId && !offer) {
-      const result = await checkoutAppointmentOptions({ buddyId: buddy.id, market: buddy.city,
+      const result = await checkoutAppointmentOptions({ buddyId: buddy.id, market: params.marketCity ?? buddy.city,
         service: category, meetingPlace: location.trim(), totalMinor: reviewedTotalMinor,
         bookingDate: date, startTime: time, timeZone, fold, durationH, party: groupSize });
       setSubmitting(false);
@@ -287,7 +289,7 @@ export default function RentABuddyCheckout() {
       return;
     }
     setOffers(null);
-    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold,...(params.rescueId ? [params.rescueId,params.rescueRevision] : [])]) : null;
+    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold,...(params.marketOfferId?[params.marketOfferId,params.marketVersion]:[]),...(params.rescueId ? [params.rescueId,params.rescueRevision] : [])]) : null;
     const storage=getStorage();
     const storageKey='rab-open-'+(material ?? '');
     let openKey:string|undefined;
@@ -299,6 +301,7 @@ export default function RentABuddyCheckout() {
     const res = await createBooking({
       buddyId: buddy.id,
       packageId: bookingPackage?.id,
+      ...(params.marketOfferId && params.marketVersion ? {marketOffer:{id:params.marketOfferId,version:params.marketVersion},paymentMode:params.marketPayment} : {}),
       ...(params.tripId && linkTrip ? {tripId:params.tripId} : {}),
       ...(params.rescueId ? {lateRescue:{offerId:params.rescueId,revision:Number(params.rescueRevision)},tripId:params.tripId} : {}),
       ...(priorOffer ? {replaces:{offerId:priorOffer.id,quoteVersion:priorOffer.quoteVersion!,generation:priorOffer.generation!},
@@ -310,7 +313,7 @@ export default function RentABuddyCheckout() {
       groupSize,
       reviewedTotalMinor,
       ...(!params.layoverSessionId && time ? { appointmentProtocol: 1 as const, openKey, timeZone, fold, termsDigest: offer?.termsDigest, sourceVersion: offer?.sourceVersion, placeId: offer?.placeId } : {}),
-      city: buddy.city,
+      city: params.marketCity ?? buddy.city,
       countryCode: (buddy as any).country_code ?? (buddy as any).country ?? undefined,
       meetupLocation: location || undefined,
       category: params.layoverSessionId ? 'layover' : category,
@@ -493,7 +496,17 @@ export default function RentABuddyCheckout() {
           </Section>
         )}
 
+        {params.previousOuting && <ProductTerms title="Previously accepted outing" value={params.previousOuting}/>}
+        {params.gapPreview && <ProductTerms value={params.gapPreview} title="Outing and firm return" />}
+        {params.marketOfferId && <Section title="Marketplace proposal">
+          {!!params.marketStartsAt && <Text>Proposed start · {params.marketStartsAt}</Text>}
+          {!!params.marketMessage && <Text>{params.marketMessage}</Text>}
+          {!!params.marketServices && <ProductTerms value={params.marketServices} title="Included services" />}
+          {!!params.marketAddons && <ProductTerms value={params.marketAddons} title="Offered add-ons" />}
+          <Text>Payment · {params.marketPayment==='full_in_app'?'In app':'Cash balance'}</Text>
+        </Section>}
         {params.layoverSessionId ? <Section title="Layover specialist"><Text testID="layover-booking-window">{layoverBookingWindowCopy(params.bookingStartsAt, params.bookingEndsBy, params.timezone)} Your chosen slot will be checked again before booking. Choose a public meeting place.</Text></Section> : null}
+        {bookingPackage?.studioContent && <ProductTerms value={bookingPackage.studioContent} title={`Experience edition ${bookingPackage.studioEdition}`} />}
         <Section title="Date & time">
           <View style={styles.row}>
             <View style={[styles.inputWrap, { flex: 1 }]}>
@@ -540,7 +553,7 @@ export default function RentABuddyCheckout() {
         )}
 
         {params.tripId && time && !priorOffer && !params.rescueId && <Pressable style={styles.pkgOption} accessibilityRole="checkbox"
-          accessibilityState={{checked:linkTrip}} onPress={()=>setLinkTrip(v=>!v)}>
+          accessibilityState={{checked:linkTrip}} disabled={!!params.gapPreview} onPress={()=>setLinkTrip(v=>!v)}>
           <Text>{linkTrip?'✓ ':''}Link the service time and booking status to my trip after confirmation</Text>
         </Pressable>}
 

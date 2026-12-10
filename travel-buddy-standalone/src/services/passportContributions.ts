@@ -27,7 +27,9 @@
  */
 import { freshToken as freshApiToken } from './apiToken.ts';
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
+export interface VerifiedServiceReviews { asBuddy:number; asTraveler:number; averageAsBuddy:number|null; averageAsTraveler:number|null }
+
+export type ApiResult<T> = { ok: true; data: T; serviceReviews?: VerifiedServiceReviews } | { ok: false; message: string };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -197,7 +199,15 @@ export async function getPassportContributions(
     const json = await res.json().catch(() => null);
     const payload = (json as any)?.contributions ?? (json as any)?.reputation ?? json;
     if (!payload || typeof payload !== 'object') return { ok: true, data: null };
-    return { ok: true, data: normalizeContributions(payload) };
+    const result:ApiResult<ContributionProjection|null> = { ok:true, data:normalizeContributions(payload) };
+    const reviews=json?.verifiedBuddyReviews;
+    if(reviews && Number.isSafeInteger(reviews.asBuddy) && reviews.asBuddy>=0 &&
+        Number.isSafeInteger(reviews.asTraveler) && reviews.asTraveler>=0) {
+      const average=(value:unknown)=>typeof value==='number' && value>=1 && value<=5 ? value : null;
+      result.serviceReviews={asBuddy:reviews.asBuddy,asTraveler:reviews.asTraveler,
+        averageAsBuddy:average(reviews.averageAsBuddy),averageAsTraveler:average(reviews.averageAsTraveler)};
+    }
+    return result;
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
   }

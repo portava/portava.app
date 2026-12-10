@@ -1,3 +1,4 @@
+import {RecurringDatesPanel} from './RecurringDatesPanel.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable, Alert } from 'react-native';
 import { router } from 'expo-router';
@@ -72,12 +73,16 @@ function Decision({
     .filter((x) => x.role !== 'incoming' && !x.replaces)
     .reduce((v, x) => v + x.price, 0);
   const handoff = plan.kind === 'handoff';
+  const missing=plan.occurrences.filter(x=>x.essential && x.id===x.origin && !selected.some(k=>k.origin===x.origin));
+  const unaccepted=plan.kind==='team' && selected.some(x=>x.status==='requested' && !x.roleAccepted);
+  const [partial,setPartial]=useState(false);
   const canRevise =
     plan.state === 'applied' &&
     !handoff &&
     plan.occurrences.some((x) => x.failed && plan.decision?.selected.includes(x.id));
   const reviewing = plan.state === 'review' || canRevise;
   function toggle(date: ServiceOccurrence) {
+    setPartial(false);
     setKeep((ids) => {
       if (ids.includes(date.id)) {
         const remaining = ids.filter((id) => id !== date.id);
@@ -95,7 +100,7 @@ function Decision({
   return (
     <View style={{ gap: space.xs }}>
       <Text style={typography.bodyStrong}>
-        {handoff ? 'In-service handoff' : 'Multi-day service'} · {plan.state}
+        {handoff ? 'In-service handoff' : plan.kind==='team'?'Team service':'Multi-day service'} · {plan.state}
       </Text>
       {plan.occurrences.map((x) => (
         <View key={x.id}>
@@ -121,6 +126,9 @@ function Decision({
               {x.agreedMinor != null ? ' · ' + money(x.agreedMinor) : ' · Amount pending Finance review'}
             </Text>
           )}
+          {x.teamRole && <Text>{x.teamRole} · {x.essential?'Required':'Optional'}{plan.kind==='team'?(x.roleAccepted?' · Role accepted':' · Role acceptance pending'):''}</Text>}
+          {plan.kind==='team' && x.mine && !x.roleAccepted && x.status==='requested' && reviewing &&
+            <Action label={'Accept role · '+x.teamRole} disabled={busy} onPress={()=>void run(()=>decideServicePlan(plan,'acceptTeamRole',undefined,undefined,undefined,x.id))}/>}
           {x.financeHold && <Text>Settlement on hold</Text>}
           {reviewing && plan.traveler && !handoff && x.ready && (
             <Action
@@ -142,10 +150,14 @@ function Decision({
           <Text>
             Original {money(original)} · selected known total {money(total)}
           </Text>
+          {missing.length>0 && <>
+            <Text>Missing required service · {missing.map(x=>x.date+' '+x.teamRole).join(', ')}</Text>
+            <Action label={partial?'Withdraw partial-plan consent':'Agree to omit these requirements at '+money(total)} onPress={()=>setPartial(!partial)}/>
+          </>}
           <Action
-            label={handoff ? 'Approve handoff terms' : 'Confirm selected dates and total'}
-            disabled={busy || !keep.length || (handoff && !plan.outgoingAgreed)}
-            onPress={() => void run(() => decideServicePlan(plan, 'confirm', keep, total))}
+            label={handoff ? 'Approve handoff terms'  : 'Confirm selected dates and total'}
+            disabled={busy || !keep.length || unaccepted || (missing.length>0 && !partial) || (handoff && !plan.outgoingAgreed)}
+            onPress={() => void run(() => partial ? decideServicePlan(plan,'confirm',keep,total,true) : decideServicePlan(plan,'confirm',keep,total))}
           />
         </>
       )}
@@ -230,6 +242,8 @@ export function ServicePlanPanel({
     [share, setShare] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [recurring,setRecurring]=useState(false);
+  const [roles,setRoles]=useState<Record<string,{name:string;essential:boolean}>>({});
   const lock = useRef(false),
     seq = useRef(0);
   const read = useCallback(async () => {
@@ -274,8 +288,10 @@ export function ServicePlanPanel({
       setBusy(false);
     }
   }
-  async function choose(mode: ServicePlan['kind']) {
+  async function choose(mode: ServicePlan['kind'],expand=false) {
+    setRecurring(expand);
     setKind(mode);
+    setRoles({});
     setPicked([]);
     setShare('');
     setChoices(null);
@@ -294,8 +310,8 @@ export function ServicePlanPanel({
           b.tripId === booking.tripId &&
           b.city === booking.city &&
           b.groupSize === booking.groupSize &&
-          (mode === 'series'
-            ? b.bookingDate !== booking.bookingDate
+          (mode !== 'handoff'
+            ? (mode==='team'? b.status==='requested' && booking.status==='requested' : b.bookingDate !== booking.bookingDate)
             : b.status === 'requested' &&
               !b.buddyAccepted &&
               b.buddyId !== booking.buddyId &&
@@ -312,6 +328,8 @@ export function ServicePlanPanel({
       {plans.map((plan) => (
         <Decision key={plan.id + plan.token} plan={plan} zone={booking.timeZone} run={run} busy={busy} />
       ))}
+      {booking.viewerIsTraveler && booking.status==='requested' && !plans.some(p=>p.kind==='team'||p.kind==='series') &&
+        <Action label="Plan a team service" onPress={()=>void choose('team')}/>}
       {booking.viewerIsTraveler && !plans.some((p) => p.kind === 'series') && (
         <Action label="Review multiple booking dates" onPress={() => void choose('series')} />
       )}
@@ -322,6 +340,10 @@ export function ServicePlanPanel({
         )}
       {choices !== null && (
         <>
+          {kind==='series' && <Action label={recurring?'Choose dates individually':'Expand a recurring schedule'} onPress={()=>setRecurring(v=>!v)}/>}
+          {kind==='series' && recurring && <Action label="Refresh dated offers" onPress={()=>void choose('series',true)}/>}
+          {kind==='series' && recurring && <RecurringDatesPanel anchor={booking} choices={choices}
+            onSelect={ids=>{setPicked(ids);setRecurring(false);}}/>}
           {choices.length === 0 && (
             <Text>
               {kind === 'handoff'
@@ -355,6 +377,13 @@ export function ServicePlanPanel({
               }
             />
           ))}
+          {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
+            const position=roles[b.id]??{name:b.category,essential:true};
+            return <View key={b.id}><Text>{b.bookingDate} · {b.category} · {b.meetingPlace}</Text>
+              <TextInput accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
+              <Action label={position.essential?'Required · make optional':'Optional · make required'} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
+            </View>;
+          })}
           {kind === 'handoff' && choices.length > 0 && (
             <TextInput
               accessibilityLabel="Amount for outgoing service in USD"
@@ -374,7 +403,8 @@ export function ServicePlanPanel({
               }
               onPress={() =>
                 void run(() =>
-                  createServicePlan(kind, booking.id, picked, kind === 'handoff' ? retained : null),
+                  createServicePlan(kind, booking.id, picked, kind === 'handoff' ? retained : null,kind==='handoff'?undefined:
+                    Object.fromEntries([booking,...choices.filter(b=>picked.includes(b.id))].map(b=>[b.id,roles[b.id]??{name:b.category,essential:true}]))),
                 )
               }
             />

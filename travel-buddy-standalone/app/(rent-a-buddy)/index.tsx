@@ -305,6 +305,8 @@ export default function RentABuddyLanding() {
           Verified locals who help you navigate, explore, and experience your destination — safely.
         </Text>
 
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>Book into a Trips gap</Text></Pressable>
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
         <View style={styles.searchBox}>
           <Search size={16} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>

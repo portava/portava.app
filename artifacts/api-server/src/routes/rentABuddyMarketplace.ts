@@ -72,6 +72,8 @@
  *   POST   /admin/restrictions/city-category — disable deposit_plus_cash for city/category
  */
 
+import {checkoutOptions} from "../services/rentBuddy/AppointmentInventory.js";
+import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { Router } from "express";
 import { exactMatches, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
 import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
@@ -129,7 +131,10 @@ import { fetchBlockedSet } from "../lib/blocks.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
+import products from "./rentBuddyProducts.js";
+import {gapPlan} from "../services/rentBuddy/MarketplaceForms.js";
 const router = Router();
+router.use("/rent-a-buddy/products",products);
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -217,6 +222,7 @@ function mapOffer(row: any) {
     message: row.message,
     includedServices: row.included_services ?? [],
     addonsOffered: row.addons_offered ?? [],
+    gapPlan:row.rab_gap_plan??null,
     paymentMode: row.payment_mode,
     expiresAt: row.expires_at,
     status: row.status,
@@ -398,6 +404,22 @@ router.post("/rent-a-buddy/admin/turnover-policy", async (req, res) => {
   if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
   if (error) return sendError(res, "degraded_unavailable", "The turnover policy could not be saved.");
   return res.json({ sourceVersion });
+});
+
+router.post("/rent-a-buddy/sources/:kind/publications",async(req,res)=>{
+  const auth=await requireUser(req,res);
+  if(!auth)return;
+  const kind=String(req.params.kind);
+  if(kind!=="provider" && kind!=="inventory")return res.status(400).json({error:"invalid_source"});
+  const doc=kind==="provider"?providerPublication.safeParse(req.body):inventoryPublication.safeParse(req.body);
+  if(!doc.success)return res.status(400).json({error:"invalid_publication"});
+  const out=await (sc()??auth.client).rpc("rab_publish_from_source",{p_actor:auth.user.id,p_kind:kind,p_doc:doc.data,
+    p_digest:"appointment" in doc.data ? requestDigest(doc.data.appointment) : null});
+  res.set("Cache-Control","private, no-store");
+  if(out.error?.message==="source_not_authorized")return res.status(403).json({error:"source_not_authorized"});
+  if(out.error?.code==="P0001")return res.status(409).json({error:out.error.message});
+  if(out.error)return sendError(res,"degraded_unavailable","The publication could not be recorded.");
+  return res.json(out.data);
 });
 
 router.post("/rent-a-buddy/admin/provider-evidence", async (req, res) => {
@@ -1091,15 +1113,8 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
 
 /** Exported for testing. */
 export async function notifyEligibleBuddies(svc: any, request: any) {
-  const { data: buddies } = await svc
-    .from("rent_buddy_profiles")
-    .select("id, user_id, expo_push_token")
-    .eq("city", request.city)
-    .eq("status", "active")
-    .eq("admin_status", "active")
-    .contains("categories", [request.category]);
-
-  if (!buddies) return;
+  const {data:buddies,error}=await svc.rpc("rab_radar_claim",{p_request:request.id});
+  if(error||!buddies)return;
 
   // Never notify the traveler about their own request.
   const candidates = (buddies as any[]).filter((b: any) => b.user_id !== request.traveler_id);
@@ -1194,6 +1209,11 @@ export async function notifyEligibleBuddies(svc: any, request: any) {
   );
 }
 
+function radarCard(row:any) {
+  const {id,city,category,desiredDate,desiredTime,durationMinutes,groupSize,budgetMinUsd,budgetMaxUsd,languageNeeded,status,expiresAt}=mapRequest(row)!;
+  return {id,city,category,desiredDate,desiredTime,durationMinutes,groupSize,budgetMinUsd,budgetMaxUsd,languageNeeded,status,expiresAt};
+}
+
 router.get("/rent-a-buddy/requests/:requestId", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -1211,8 +1231,15 @@ router.get("/rent-a-buddy/requests/:requestId", async (req, res) => {
 
   const req_ = data as any;
   if (req_.traveler_id !== auth.user.id) {
-    // Non-owners can only see open requests
-    if (req_.status !== "open") return sendError(res, 'not_found', "Request not found.");
+    const buddy=await requireBuddyProfile(svc,auth.user.id);
+    if(!buddy)return sendError(res,'not_found',"Request unavailable.");
+    const visible=await svc.rpc("rab_radar_visible",{p_buddy:buddy.id,p_request:requestId});
+    if(visible.error)return sendError(res,'degraded_unavailable',"Radar unavailable.");
+    if(!visible.data?.length)return sendError(res,'not_found',"Request unavailable.");
+    const gap=await svc.from("rab_gap_briefs").select("shared,opens_at,return_by").eq("request_id",requestId).maybeSingle();
+    if(gap.error)return sendError(res,'degraded_unavailable',"Brief unavailable.");
+    return res.json({request:{...radarCard(data),gap:gap.data}});
+
   }
 
   res.json({ request: mapRequest(data) });
@@ -1225,18 +1252,9 @@ router.get("/rent-a-buddy/me/matching-requests", async (req, res) => {
   const buddyProfile = await requireBuddyProfile(svc, auth.user.id);
   if (!buddyProfile) return sendError(res, 'not_found', "Buddy profile not found.");
 
-  const { data, error } = await svc
-    .from("rent_buddy_requests")
-    .select("*")
-    .eq("city", buddyProfile.city)
-    .eq("status", "open")
-    .in("category", buddyProfile.categories ?? [])
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  if (error) return sendError(res, 'db_error', error.message);
-  res.json({ requests: (data ?? []).map(mapRequest) });
+  const {data,error}=await svc.rpc("rab_radar_visible",{p_buddy:buddyProfile.id,p_request:null}).limit(50);
+  if(error)return sendError(res,'degraded_unavailable',"Radar unavailable.");
+  res.set("Cache-Control","private, no-store").json({requests:(data??[]).map(radarCard)});
 });
 
 // ── Offers ────────────────────────────────────────────────────────────────────
@@ -1261,6 +1279,11 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
 
   if (!requestRow) return sendError(res, 'not_found', "Request not found or no longer open.");
 
+  const visible=await svc.rpc("rab_radar_visible",{p_buddy:buddyProfile.id,p_request:requestId});
+  if(visible.error)return sendError(res,'degraded_unavailable',"Request eligibility unavailable.");
+  if(!visible.data?.length)return sendError(res,'not_found',"Request unavailable.");
+  const pilot=req.body?.gapPlan==null?null:gapPlan.safeParse(req.body.gapPlan);
+  if(pilot&&!pilot.success)return sendError(res,'invalid_payload',"Invalid outing plan.");
   const req_ = requestRow as any;
   if (req_.traveler_id === user.id) return sendError(res, 'invalid_payload', "Cannot offer on your own request.");
 
@@ -1280,6 +1303,7 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
     .from("rent_buddy_offers")
     .insert({
       request_id: requestId,
+      rab_gap_plan:pilot?.data??null,
       buddy_profile_id: buddyProfile.id,
       buddy_user_id: user.id,
       proposed_price_usd: proposedPriceUsd,
@@ -1450,86 +1474,29 @@ router.post("/rent-a-buddy/offers/:offerId/accept", async (req, res) => {
     applyRollout: true,
   })) return;
 
-  const now = new Date().toISOString();
-  if (o.expires_at && new Date(o.expires_at) < new Date()) {
-    const { error: expireErr } = await svc.from("rent_buddy_offers").update({ status: "expired" }).eq("id", offerId);
-    if (expireErr) logger.error({ err: expireErr, offerId }, "offer expire status write failed (best-effort)");
-    return sendError(res, 'invalid_payload', "Offer has expired.");
+  if(req.body?.appointmentProtocol!==1)
+    return res.status(409).json({error:"appointment_review_required",message:"Open this proposal in appointment checkout to review its exact terms."});
+  try {
+    const proposal=await readMarketOffer(svc,user.id,String(offerId));
+    if(!proposal)return res.status(409).json({error:"market_offer_changed"});
+    res.set("Cache-Control","private, no-store");
+    const t=proposal.terms;
+    let zone=null;
+    if(t.startsAt && t.endsAt && t.meetingPlace){
+      const options=await checkoutOptions(svc,user.id,{buddyId:t.buddy,market:t.city,service:t.category,meetingPlace:t.meetingPlace.trim(),
+        party:t.party??1,start:Date.parse(t.startsAt)/1000,end:Date.parse(t.endsAt)/1000,totalMinor:t.totalMinor,zone:null});
+      const zones=new Set(options.map(o=>o.zone));
+      if(zones.size===1)zone=options[0].zone;
+    }
+    let previousOuting=null;
+    if(t.gap){const link=await svc.from("rab_gap_recovery_consents").select("booking_id").eq("request_id",t.request).eq("traveler",user.id).maybeSingle();
+      if(link.error)throw link.error;
+      if(link.data){const old=await svc.from("rent_buddy_bookings").select("rab_gap_receipt,reviewed_total_minor").eq("id",link.data.booking_id).eq("traveler_id",user.id).single();
+        if(old.error)throw old.error;previousOuting={...old.data.rab_gap_receipt,feeMinor:old.data.reviewed_total_minor};}}
+    return res.json({...proposal,zone,previousOuting});
+  } catch {
+    return sendError(res,"degraded_unavailable","The proposal could not be checked.");
   }
-
-  // Atomically CLAIM the offer (pending -> accepted) BEFORE creating the booking.
-  // The status read-check above is only a fast path; without this compare-and-set
-  // two concurrent accepts both passed the read-check and both INSERTed a booking
-  // from the one offer. A second accept now finds status already changed (0 rows
-  // updated) and is rejected.
-  const { data: claimed, error: claimErr } = await svc
-    .from("rent_buddy_offers")
-    .update({ status: "accepted", updated_at: now })
-    .eq("id", offerId)
-    .eq("status", "pending")
-    .select("id");
-  if (claimErr) return sendError(res, 'db_error', claimErr.message);
-  if (!claimed || (claimed as any[]).length === 0) {
-    return res.status(409).json({ error: "offer_already_processed", message: "This offer was already accepted or is no longer pending." });
-  }
-
-  // Create booking from offer
-  const { data: booking, error: bkErr } = await svc
-    .from("rent_buddy_bookings")
-    .insert({
-      buddy_id: o.buddy_profile_id,
-      traveler_id: user.id,
-      booking_date: o.proposed_start ? new Date(o.proposed_start).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
-      start_time: o.proposed_start ? new Date(o.proposed_start).toTimeString().slice(0, 5) : null,
-      duration_h: o.proposed_end && o.proposed_start
-        ? (new Date(o.proposed_end).getTime() - new Date(o.proposed_start).getTime()) / 3600000
-        : 2,
-      group_size: o.request.group_size ?? 1,
-      city: o.request.city,
-      country_code: acceptCountry,
-      category: o.request.category,
-      notes: o.message,
-      payment_mode: o.payment_mode,
-      total_usd: o.proposed_price_usd,
-      deposit_usd: o.deposit_amount_usd,
-      cash_balance_usd: o.cash_balance_usd,
-      status: "pending",
-      offer_id: offerId,
-      request_id: o.request_id,
-    })
-    .select()
-    .single();
-
-  if (bkErr) {
-    // The offer was already claimed (accepted) above; the booking insert failed,
-    // so release the claim back to pending rather than strand an accepted offer
-    // with no booking.
-    await svc.from("rent_buddy_offers").update({ status: "pending", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "accepted");
-    return sendError(res, 'db_error', bkErr.message);
-  }
-
-  const bk = booking as any;
-
-  // Offer is already status=accepted (claimed above); record the booking link + decline others.
-  const { error: acceptErr } = await svc.from("rent_buddy_offers").update({ accepted_booking_id: bk.id, updated_at: now }).eq("id", offerId);
-  if (acceptErr) return sendError(res, 'db_error', acceptErr.message);
-  // Best-effort cascades: the acceptance itself is committed — log, don't fail the response.
-  const { error: declineOthersErr } = await svc.from("rent_buddy_offers")
-    .update({ status: "declined", updated_at: now })
-    .eq("request_id", o.request_id)
-    .neq("id", offerId)
-    .eq("status", "pending");
-  if (declineOthersErr) logger.error({ err: declineOthersErr, offerId }, "declining sibling offers failed (best-effort)");
-
-  // Close request
-  const { error: closeReqErr } = await svc.from("rent_buddy_requests").update({ status: "matched", updated_at: now }).eq("id", o.request_id);
-  if (closeReqErr) logger.error({ err: closeReqErr, requestId: o.request_id }, "closing matched request failed (best-effort)");
-
-  // Create earnings ledger entry
-  await createEarningsLedgerEntry(svc, bk, o.buddy_profile_id).catch(() => {});
-  emitAnalyticsEvent(svc, "offer_accepted", { userId: user.id, buddyId: o.buddy_profile_id, city: o.request.city, category: o.request.category, amountUsd: Number(o.proposed_price_usd) });
-
-  res.json({ booking: bk, bookingId: bk.id });
 });
 
 router.post("/rent-a-buddy/offers/:offerId/decline", async (req, res) => {

@@ -12,15 +12,16 @@
  * (used by surfaces driven entirely by an injected override so no network or
  * post-unmount setState leaks into the test).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from '../../context/SessionContext.tsx';
 import {
   getPassportContributions,
-  type ContributionProjection,
+  type ContributionProjection, type VerifiedServiceReviews,
 } from '../../services/passportContributions.ts';
 
 export interface UseContributionsResult {
   contributions: ContributionProjection | null;
+  serviceReviews:VerifiedServiceReviews|null;
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -34,11 +35,16 @@ export function useContributions(
   const session = useSession();
   const targetId = userId ?? session.userId ?? null;
 
+  const generation=useRef(0);
+  const scope=JSON.stringify([session.userId,targetId]);
+  const [verified,setVerified]=useState<{scope:string;reviews:VerifiedServiceReviews}|null>(null);
   const [contributions, setContributions] = useState<ContributionProjection | null>(null);
   const [loading, setLoading] = useState(enabled && !!targetId);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const request=++generation.current;
+    setVerified(null);
     if (!enabled || !targetId) {
       setContributions(null);
       setError(null);
@@ -48,18 +54,21 @@ export function useContributions(
     setLoading(true);
     setError(null);
     const res = await getPassportContributions(targetId);
+    if(request!==generation.current)return;
     if (res.ok) {
+      if(res.serviceReviews)setVerified({scope,reviews:res.serviceReviews});
       setContributions(res.data);
     } else {
       setContributions(null);
       setError(res.message);
     }
     setLoading(false);
-  }, [enabled, targetId]);
+  }, [enabled, targetId, scope]);
 
   useEffect(() => {
-    load();
+    void load();
+    return ()=>{generation.current++;};
   }, [load]);
 
-  return { contributions, loading, error, reload: load };
+  return { contributions, serviceReviews:enabled && verified?.scope===scope ? verified.reviews : null, loading, error, reload: load };
 }

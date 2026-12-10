@@ -81,6 +81,7 @@ export interface BuddyProfile {
 }
 
 export interface BuddyPackage {
+  studioEdition?:number;studioContent?:Record<string,unknown>;
   id: string;
   buddyId: string;
   title: string;
@@ -118,6 +119,7 @@ export interface BuddyAvailability {
 }
 
 export interface BuddyBooking {
+  pilotFeedbackEligible?:boolean;experienceReceipt?:{edition:number;content:Record<string,unknown>};gapReceipt?:Record<string,unknown>;
   settlementHold?: boolean;
   cashBalanceUsd?: number;
   cashBalanceConfirmedByBuddy?: boolean;
@@ -447,6 +449,8 @@ export async function createBooking(payload: {
   buddyId: string;
   packageId?: string;
   reviewedTotalMinor?: number;
+  marketOffer?:{id:string;version:string};
+  paymentMode?:string;
   lateRescue?: { offerId:string; revision:number };
   replaces?: { offerId:string; quoteVersion:number; generation:number };
   openKey?:string;
@@ -724,6 +728,7 @@ export interface RecoveryOptions {
   options: RecoveryOption[];
 }
 export interface ServiceOccurrence {
+  origin?:string; teamRole?:string; essential?:boolean; roleAccepted?:boolean;
   zone?: string;
   replaces?: string | null;
   id: string;
@@ -750,7 +755,7 @@ export interface ServiceOccurrence {
 }
 export interface ServicePlan {
   id: string;
-  kind: 'series' | 'handoff';
+  kind: 'series' | 'handoff' | 'team';
   state: 'review' | 'reserved' | 'applied' | 'void';
   traveler: boolean;
   token: string;
@@ -769,20 +774,22 @@ export const createServicePlan = (
   anchor: string,
   others: string[],
   retainedMinor: number | null,
+  roles?:Record<string,{name:string;essential:boolean}>,
 ) =>
   apiFetch<string>('/api/rent-a-buddy/service-plans', {
     method: 'POST',
-    body: JSON.stringify({ kind, anchor, others, retainedMinor }),
+    body: JSON.stringify({ kind, anchor, others, retainedMinor,roles }),
   });
 export const decideServicePlan = (
   plan: ServicePlan,
-  action: 'agreeOutgoing' | 'acceptRemainder' | 'confirm' | 'discard',
+  action: 'agreeOutgoing' | 'acceptRemainder' | 'confirm' | 'discard' | 'acceptTeamRole',
   keep?: string[],
   totalMinor?: number,
+  partialConsent?:boolean, bookingId?:string,
 ) =>
   apiFetch<unknown>(`/api/rent-a-buddy/service-plans/${plan.id}/decisions`, {
     method: 'POST',
-    body: JSON.stringify({ action, token: plan.token, keep, totalMinor }),
+    body: JSON.stringify({ action, token: plan.token, keep, totalMinor,partialConsent,bookingId }),
   });
 
 export interface LateRescue {
@@ -845,18 +852,23 @@ export function changeLateRescue(
   });
 }
 
-export function verifyRescueMeetup(
-  id: string,
-  generation: number,
-  revision: number,
-  seconds: number,
-  totalMinor: number,
-  code: string | null,
-) {
-  return apiFetch<{ code?: string; expiresAt?: string; verifiedAt?: string }>(
-    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,
-    { method: 'POST', body: JSON.stringify({ generation, revision, seconds, totalMinor, code }) },
-  );
+async function rabDeviceRequest<T>(path:string,body:unknown):Promise<ApiResult<T>> {
+  try {
+    const {rabDeviceHeaders}=await import('./rabDevice.ts');
+    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body)});
+  } catch {return {ok:false,error:'registered_device_required'};}
+}
+export function verifyRescueMeetup(id:string,generation:number,revision:number,seconds:number,totalMinor:number,code:string|null,prepare=false){
+  return rabDeviceRequest<{code?:string;expiresAt?:string;verifiedAt?:string;error?:string;prepared?:boolean}>(
+    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,{generation,revision,seconds,totalMinor,code,prepare});
+}
+export interface ApproachGrant {
+  state:'off'|'closed'|'offered'|'current'|'stale'|'awaiting_position'|'new_device'|'stopped';
+  grant?:string; expiresAt?:string; validUntil?:string; measuredAt?:string; latitude?:number|null; longitude?:number|null; accuracy?:number|null; eta?:string|null;
+}
+export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
+  const path=`/api/rent-a-buddy/bookings/${id}/approach`;
+  return action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data})}):rabDeviceRequest<ApproachGrant>(path,{action,data});
 }
 export function getRecoveryOptions(offerId:string) {
   return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
@@ -1123,6 +1135,7 @@ export interface MatchPreferences {
 }
 
 export interface BuddyOffer {
+  gapPlan?:Record<string,unknown>;
   id: string;
   requestId: string;
   buddyProfileId: string;
@@ -1145,6 +1158,7 @@ export interface BuddyOffer {
 }
 
 export interface BuddyRequest {
+  gap?:{shared:Record<string,any>;opens_at:string;return_by:string};
   id: string;
   travelerId: string;
   city: string;
@@ -1368,7 +1382,7 @@ export async function getRequestOffers(requestId: string): Promise<ApiResult<{ o
 
 export async function submitOffer(requestId: string, payload: {
   proposedPriceUsd: number; depositAmountUsd?: number; cashBalanceDue?: number;
-  proposedStart?: string; proposedEnd?: string; meetupLocation?: string; message?: string;
+  gapPlan?:Record<string,unknown>;proposedStart?: string; proposedEnd?: string; meetupLocation?: string; message?: string;
   includedServices?: string[]; addonsOffered?: unknown[]; paymentMode?: string; expiresInHours?: number;
 }): Promise<ApiResult<{ offer: BuddyOffer }>> {
   return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`, { method: 'POST', body: JSON.stringify(payload) });
@@ -1378,8 +1392,15 @@ export async function getMyOffers(): Promise<ApiResult<{ offers: BuddyOffer[] }>
   return apiFetch('/api/rent-a-buddy/me/offers');
 }
 
-export async function acceptOffer(offerId: string): Promise<ApiResult<{ bookingId: string }>> {
-  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST' });
+export interface MarketCheckout {
+ previousOuting?:Record<string,unknown>;
+  version:string; zone:string|null;
+  terms:{offer:string;buddy:string;city:string;category:string;totalMinor:number;party:number|null;
+    desiredDate:string|null;desiredTime:string|null;durationMinutes:number|null;startsAt:string|null;endsAt:string|null;
+    gap?:{tripId:string;returnBy:string;brief:Record<string,unknown>;plan:Record<string,unknown>};meetingPlace:string|null;includedServices:string[];addonsOffered:unknown[];message:string|null;paymentMode:string};
+}
+export async function acceptOffer(offerId: string): Promise<ApiResult<MarketCheckout>> {
+  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST',body:JSON.stringify({appointmentProtocol:1}) });
 }
 
 export async function declineOffer(offerId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -2154,3 +2175,34 @@ export function requestAppointmentInventory(intent:{
 }) {
   return apiFetch<{termsDigest:string}>('/api/rent-a-buddy/appointment-requests',{method:'POST',body:JSON.stringify(intent)});
 }
+
+export interface ServiceReviewReceipt {
+  id:string; authored:boolean; rating:number; body:string|null; appeal_state:'pending'|'removed'|'upheld'|null;
+}
+export const getReviewRight=(id:string)=>apiFetch<{eligible:boolean;reviews:ServiceReviewReceipt[]}>(`/api/rent-a-buddy/bookings/${id}/review-right`);
+export const appealServiceReview=(id:string,reason:string)=>apiFetch<{id:string}>(`/api/rent-a-buddy/reviews/${id}/appeal`,{method:'POST',body:JSON.stringify({reason})});
+
+export interface SegmentStatement {nextUpdate?:string|null;confirmedCorrectionCount?:number;currentCardNetMinor?:number;currentPaymentState?:string;state:string; currency:string; originalMinor:number; dueMinor:number|null; cardNetMinor:number; cashNetMinor:number; refundDueMinor:number|null}
+export interface CashReport {revision:number;amountMinor:number;currency:string;direction:'to_buddy'|'to_traveler'}
+export interface CashTransfer {transferId:string;mine:CashReport|null}
+export const readSegmentSettlement=(id:string)=>apiFetch<{statement:SegmentStatement|null;transfers:CashTransfer[]}>(`/api/rent-a-buddy/bookings/${id}/segment-settlement`);
+export const reportSegmentCash=(booking:string,transferId:string,report:CashReport)=>apiFetch<null>(`/api/rent-a-buddy/bookings/${booking}/cash-reports`,{method:'POST',body:JSON.stringify({...report,transferId})});
+export interface ReviewAppealCase {id:string; review_id:string; reason:string; opened_at:string}
+export interface SegmentCase {id:string; booking_date:string; reviewed_total_minor:number; rab_served_segments:{agreed_minor:number|null;currency:string;began_at:string;ended_at:string}}
+export const listServiceAppeals=()=>apiFetch<ReviewAppealCase[]>('/api/rent-a-buddy/admin/review-appeals');
+export const decideServiceAppeal=(id:string,uphold:boolean,reason:string)=>apiFetch<null>(`/api/rent-a-buddy/admin/review-appeals/${id}`,{method:'POST',body:JSON.stringify({uphold,reason})});
+export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements');
+export const decideSegmentCase=(id:string,dueMinor:number,reference:string)=>apiFetch<SegmentStatement>(`/api/rent-a-buddy/admin/segment-settlements/${id}`,{method:'POST',body:JSON.stringify({dueMinor,reference})});
+
+export interface PaymentCaseEvidence {
+  followup?:{owner:string;nextUpdate:string};corrections?:string[];
+  payments:Array<{paymentId:string;attempt:number;state:string;currency:string;capturedMinor:number;refundedMinor:number;payoutId:string|null;payoutState:string|null;refunds:Array<{id:string;state:string;amountMinor:number}>}>;
+  ledger:Array<{id:string;kind:string;amountMinor:number;currency:string}>;
+}
+export const getPaymentCaseEvidence=(id:string)=>apiFetch<PaymentCaseEvidence>(`/api/rent-a-buddy/admin/segment-settlements/${id}/evidence`);
+
+export function rabProduct<T>(path:string,body?:unknown):Promise<ApiResult<{data:T}>>{
+  return apiFetch('/api/rent-a-buddy/products/'+path,body===undefined?undefined:{method:'POST',body:JSON.stringify(body)});
+}
+
+export const updateFinanceFollowup=(id:string,body:{nextUpdate:string}|{transactionId:string})=>apiFetch('/api/rent-a-buddy/admin/segment-settlements/'+id+'/followup',{method:'POST',body:JSON.stringify(body)});

@@ -1331,7 +1331,7 @@ describe("double-blind reviews", () => {
     assert.equal(r.body.unblinded, false, "Should not unblind after only first review");
   });
 
-  it("reveals both reviews after second side submits", async () => {
+  it("keeps submissions private until policy and moderation allow release", async () => {
     setupState({
       bookings: {
         [BOOKING_ID]: {
@@ -1352,7 +1352,7 @@ describe("double-blind reviews", () => {
       rating: 5, body: "Wonderful experience",
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal(r.body.unblinded, true, "Should unblind after both sides submit");
+    assert.equal(r.body.unblinded, false, "Submitting both reviews does not approve publication");
   });
 });
 

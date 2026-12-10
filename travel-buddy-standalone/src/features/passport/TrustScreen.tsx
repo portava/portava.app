@@ -432,6 +432,15 @@ export default function TrustScreen({
               <ContributionCard data={contributions} />
             ) : null}
 
+            {contribHook.serviceReviews && <>
+              <SectionTitle>Verified Buddy service</SectionTitle>
+              <View style={s.card}>
+                {([{role:'As Buddy',count:contribHook.serviceReviews.asBuddy,average:contribHook.serviceReviews.averageAsBuddy},
+                  {role:'As traveler',count:contribHook.serviceReviews.asTraveler,average:contribHook.serviceReviews.averageAsTraveler}]).map(row=>(
+                    <Text key={row.role} style={s.noteText}>{row.role} · {row.count ? row.count+' released '+(row.count===1?'review':'reviews')+(row.average===null?'':' · '+row.average+'/5') : 'Insufficient review history'}</Text>
+                  ))}
+              </View>
+            </>}
             {/* Positive capabilities (TABLE 14) */}
             {view.capabilityChips.length > 0 ? (
               <>

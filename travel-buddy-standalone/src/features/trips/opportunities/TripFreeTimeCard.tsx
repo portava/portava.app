@@ -16,6 +16,8 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import {router} from 'expo-router';
+import {rabProduct} from '../../../services/rentABuddy.ts';
 import { Clock, Sparkles } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
@@ -32,6 +34,7 @@ function hhmm(iso: string | null | undefined): string {
 }
 
 export function TripFreeTimeCard({ tripId }: { tripId: string }) {
+  const [pilot,setPilot]=useState<Record<string,string>>({});
   const [free, setFree] = useState<TripRead<FreedomView> | undefined>(undefined);
   const [opps, setOpps] = useState<TripRead<OpportunitiesView> | undefined>(undefined);
   const [bored, setBored] = useState<TripRead<BoredView> | null>(null);
@@ -45,6 +48,16 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
     setFree(f); setOpps(o);
   }, [tripId]);
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(()=>{
+    let current=true;setPilot({});
+    if(free?.state==='ok'&&free.value.windows.length&&opps?.state==='ok'&&!opps.value.suppressed){
+      void rabProduct<{windows:{id:string;assignment:{arm:string}}[]}>('gaps?trip='+tripId).then(r=>{
+        if(current&&r.ok)setPilot(Object.fromEntries(r.data.data.windows.map(w=>[w.id,w.assignment.arm])));
+      });
+    }
+    return()=>{current=false;};
+  },[tripId,free,opps]);
 
   const askBored = useCallback(async () => {
     setAsking(true);
@@ -96,6 +109,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
               const p = byWindow.get(w.id);
               return (
                 <View key={w.id} style={s.window} testID={`trip-window-${w.id}`}>
+                  {pilot[w.id]&&<Pressable accessibilityRole="button" onPress={()=>router.push(pilot[w.id]==='gap'?{pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',trip:tripId,window:w.id}} as any:'/(rent-a-buddy)/search' as any)}><Text style={s.action}>{pilot[w.id]==='gap'?'Plan a Buddy outing with a firm return':'Browse Buddies'}</Text></Pressable>}
                   <Text style={s.optTitle}>{hhmm(w.beginsAt)}–{hhmm(w.endsAt)} · {w.durationMinutes} min{w.certified ? '' : ' (estimate)'}</Text>
                   {w.requiredDestination ? <Text style={s.meta}>then be at your next commitment by {hhmm(w.requiredDestination.arriveBy)}</Text> : null}
                   {opps?.state === 'ok' && opps.value.suppressed ? null : p ? p.executable.slice(0, 2).map(option('window')) : null}

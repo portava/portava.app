@@ -1,3 +1,5 @@
+import {ProductTerms} from '../../src/components/rentabuddy/ProductTerms';
+import {appointmentCivilTime} from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
@@ -68,6 +70,7 @@ function OfferCard({ offer, onAccept, onDecline, accepting }: {
         </View>
       ) : null}
 
+      {offer.gapPlan&&<ProductTerms title="Proposed outing" value={offer.gapPlan}/>}
       {offer.message ? <Text style={card.message}>"{offer.message}"</Text> : null}
 
       {offer.includedServices.length > 0 && (
@@ -93,7 +96,7 @@ function OfferCard({ offer, onAccept, onDecline, accepting }: {
               : (
                 <>
                   <Check size={16} color="#fff" />
-                  <Text style={[card.btnLabel, { color: '#fff' }]}>Accept</Text>
+                  <Text style={[card.btnLabel, { color: '#fff' }]}>Review appointment</Text>
                 </>
               )}
           </Pressable>
@@ -136,36 +139,26 @@ export default function Offers() {
   useEffect(() => { load(); }, [load]);
 
   const handleAccept = useCallback(async (offer: BuddyOffer) => {
-    Alert.alert(
-      'Accept Offer',
-      `Accept offer from ${offer.buddy?.displayName ?? 'this Buddy'} for $${offer.proposedPriceUsd.toFixed(2)}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Accept',
-          onPress: async () => {
-            setAcceptingId(offer.id);
-            const res = await acceptOffer(offer.id);
-            setAcceptingId(null);
-            if (!res.ok) {
-              // Accepting an offer creates a booking, so it passes the same
-              // server-side KYC gate as checkout and can answer 503
-              // verification_unavailable. An Alert is fine here — unlike
-              // checkout there is no long form behind it — but the copy must
-              // never be the raw code.
-              Alert.alert(
-                isBookingUnavailable(res.error) ? 'Not available yet' : 'Error',
-                bookingErrorCopy(res.error),
-              );
-              return;
-            }
-            Alert.alert('Booking Created!', 'Your booking is confirmed.', [
-              { text: 'OK', onPress: () => router.back() },
-            ]);
-          },
-        },
-      ]
-    );
+    setAcceptingId(offer.id);
+    const result=await acceptOffer(offer.id);
+    setAcceptingId(null);
+    if(!result.ok){
+      Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
+      return;
+    }
+    const {terms,version,zone,previousOuting}=result.data;
+    const civil=terms.startsAt && zone ? appointmentCivilTime(Date.parse(terms.startsAt)/1000,zone) : null;
+    const seconds=terms.startsAt && terms.endsAt ? (Date.parse(terms.endsAt)-Date.parse(terms.startsAt))/1000 :
+      terms.durationMinutes ? terms.durationMinutes*60 : null;
+    router.push({pathname:'/(rent-a-buddy)/checkout',params:{
+      ...(terms.gap?{tripId:terms.gap.tripId,gapPreview:JSON.stringify({...terms.gap,feeMinor:terms.totalMinor}),previousOuting:previousOuting?JSON.stringify(previousOuting):undefined}:{}),
+      buddyId:terms.buddy,marketOfferId:terms.offer,marketVersion:version,marketPrice:String(terms.totalMinor),
+      marketCity:terms.city,marketPayment:terms.paymentMode,marketStartsAt:terms.startsAt??'',
+      marketServices:JSON.stringify(terms.includedServices??[]),marketAddons:JSON.stringify(terms.addonsOffered??[]),marketMessage:terms.message??'',
+      exactService:terms.category,exactParty:String(terms.party??1),publicPlace:terms.meetingPlace??'',
+      exactDate:civil?.date??terms.desiredDate??'',exactTime:civil?.time??terms.desiredTime?.slice(0,5)??'',
+      ...(zone?{timezone:zone}:{}),...(civil?.fold!=null?{exactFold:String(civil.fold)}:{}),...(seconds?{exactDuration:String(seconds)}:{}),
+    }});
   }, []);
 
   const handleDecline = useCallback(async (offer: BuddyOffer) => {
