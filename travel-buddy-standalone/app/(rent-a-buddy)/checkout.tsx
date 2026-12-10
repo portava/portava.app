@@ -188,17 +188,22 @@ export default function RentABuddyCheckout() {
   const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]);
   const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
   const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferredPackageId?: string) => {
     if (!buddyId) return;
     setLoading(true);
+    setError(null);
     const res = await getBuddyProfile(buddyId);
     setLoading(false);
     if (!res.ok) { setError(res.error); return; }
     setBuddy(res.data.buddy);
     setPackages(res.data.packages);
-    if (params.packageId) {
-      const pkg = res.data.packages.find(p => p.id === params.packageId);
-      if (pkg) { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }
+    const packageId = preferredPackageId ?? params.packageId;
+    if (packageId) {
+      const pkg = res.data.packages.find(p => p.id === packageId);
+      if (!pkg) { setSelectedPackage(null); setError("This package is no longer available."); return; }
+      setSelectedPackage(pkg);
+      setDuration(pkg.durationH * 3600);
+      setCategory(pkg.category as BuddyCategory);
     }
   }, [buddyId, params.packageId]);
 
@@ -230,19 +235,24 @@ export default function RentABuddyCheckout() {
     return out;
   }, [blockedRanges]);
 
-  const hourlyRate = buddy?.hourlyRateUsd ?? 0;
+  const hourlyRate = buddy?.hourlyRateUsd;
+  const bookingPackage = params.layoverSessionId ? null : selectedPackage;
+  const durationH = bookingPackage?.durationH ?? duration / 3600;
+  const totalUsd = bookingPackage?.priceUsd ?? (hourlyRate == null ? null : hourlyRate * durationH);
+  const reviewedTotalMinor = totalUsd == null ? null : Math.round(totalUsd * 100);
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
   const submitBooking = async (acceptSafety = false) => {
-    if (!buddy || submitting || unavailableReason || ineligibleReason) return;
-    const durationH = Math.max(1, Math.round(duration / 3600));
+    if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;
     setSubmitting(true); setActionableRefusal(null);
     const res = await createBooking({
       buddyId: buddy.id,
-      packageId: params.layoverSessionId ? undefined : selectedPackage?.id, layoverSessionId: params.layoverSessionId,
+      packageId: bookingPackage?.id,
+      layoverSessionId: params.layoverSessionId,
       bookingDate: date,
       startTime: time || undefined,
       durationH,
       groupSize,
+      reviewedTotalMinor,
       city: buddy.city,
       countryCode: (buddy as any).country_code ?? (buddy as any).country ?? undefined,
       meetupLocation: location || undefined,
@@ -253,6 +263,11 @@ export default function RentABuddyCheckout() {
     setSubmitting(false);
 
     if (!res.ok) {
+      if (res.error === 'booking_terms_changed') {
+        await load(selectedPackage?.id);
+        Alert.alert('Review updated booking', 'The booking details changed. Check the current terms before sending a new request.');
+        return;
+      }
       // The three-way decision lives in `rentABuddyBookingErrors.ts` and is
       // pinned there, because its ORDER is the behaviour: the ACTIONABLE class
       // has to beat both of the others, or the one refusal a person can do
@@ -301,7 +316,7 @@ export default function RentABuddyCheckout() {
   };
 
   if (loading) return <TravelLoadingState label="Loading…" />;
-  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={load} />;
+  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
 
   return (
     <KeyboardSafeScrollView style={styles.page}>
@@ -382,7 +397,7 @@ export default function RentABuddyCheckout() {
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
-                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>Hourly rate (${hourlyRate}/hr)</Text>
+                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate ($${hourlyRate}/hr)`}</Text>
               </Pressable>
               {packages.map(pkg => (
                 <Pressable
@@ -535,6 +550,10 @@ export default function RentABuddyCheckout() {
           />
         </Section>
 
+        <Section title="Booking total">
+          <Text style={styles.pkgOptionText}>{reviewedTotalMinor === null ? 'Price unavailable' : `USD ${(reviewedTotalMinor / 100).toFixed(2)} for your group`}</Text>
+        </Section>
+
         {/* Payment explanation */}
         <View style={[styles.paymentNotice, { marginHorizontal: space.lg, marginTop: space.xl }]}>
           <Info size={13} color={color.deep} />
@@ -593,7 +612,7 @@ export default function RentABuddyCheckout() {
             pressed && { opacity: layout.pressedOpacity },
           ]}
           onPress={handleBook}
-          disabled={!policyAccepted || submitting || !!unavailableReason || !!ineligibleReason}
+          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || !!unavailableReason || !!ineligibleReason}
           testID="checkout-confirm-btn"
         >
           <CalendarCheck size={16} color={color.onInk} />

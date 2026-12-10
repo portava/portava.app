@@ -723,6 +723,16 @@ jobs:
           set -euo pipefail
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:memory-native 2>&1 | tee "$RUNNER_TEMP/memory-native.log"
 
+      - name: Verify RAB booking prices and concurrent scheduling
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PORTAVA_TEST_POSTGRES_BIN: ${{ steps.memory-postgres.outputs.bin }}
+          TMPDIR: /tmp
+        run: |
+          set -euo pipefail
+          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:rab-booking-native
+
       - name: Require native reported-review removal suite
         timeout-minutes: 5
         shell: bash

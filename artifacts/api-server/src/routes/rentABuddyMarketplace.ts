@@ -428,38 +428,33 @@ router.post("/rent-a-buddy/match", async (req, res) => {
   // to false, and quietly make risk-held buddies matchable. That is a widening,
   // so the allow-list is not widened and the select is not narrowed; what is
   // fixed here is the EMISSION, which now strips before mapping.
-  const query = svc
-    .from("rent_buddy_profiles")
-    .select("*")
-    .eq("status", "active")
-    .eq("admin_status", "active");
-  if (city) query.eq("city", city);
-
-  const { data: buddyRows, error } = await query.limit(200);
-  if (error) return sendError(res, 'db_error', error.message);
-
-  const rows = withoutBlocked((buddyRows as any[]) ?? [], blockedSet, (r) => r.user_id);
-
-  // Load trust scores in batch, through the canonical seam (census-trust A17).
-  //
-  // The inline read this replaces bound no error, so an unreadable
-  // trust_profiles produced an EMPTY map — and the two `?? 50` fallbacks below
-  // then gave every buddy in the city the neutral score. That is
-  // census-passport P45's defect in the marketplace: a constant standing in for
-  // a measurement, and indistinguishable from a real one because 50 is a value a
-  // real profile can hold. Ranking a marketplace on a fabricated constant is
-  // worse than ranking it without the term.
-  const userIds = rows.map((r: any) => r.user_id);
-  const trustRead = await getDisplayTrustScores(svc, userIds);
-  if (trustRead.state === "unavailable") {
-    req.log?.error?.(
-      { reason: trustRead.reason, buddies: userIds.length },
-      "buddy marketplace: trust scores unavailable — refusing rather than ranking every buddy on the neutral 50",
-    );
-    sendError(res, "degraded_unavailable", "Buddy ranking is temporarily unavailable. Please try again.");
-    return;
+  // Read each active profile once in ID order. A response limit is meaningful
+  // only after every eligible candidate has been scored.
+  const rows: Record<string, any>[] = [];
+  const trustMap = new Map<string, number>();
+  const batchSize = 100;
+  let afterId: string | undefined;
+  for (;;) {
+    const query = svc.from("rent_buddy_profiles").select("*")
+      .eq("status", "active").eq("admin_status", "active").order("id", { ascending: true });
+    if (city) query.eq("city", city);
+    if (afterId) query.gt("id", afterId);
+    const { data: page, error } = await query.limit(batchSize);
+    if (error || !page) return sendError(res, "degraded_unavailable", "Buddy profiles could not be read.");
+    const visible = withoutBlocked(page, blockedSet, (row) => row.user_id);
+    const trustRead = await getDisplayTrustScores(svc, visible.map(row => row.user_id));
+    if (trustRead.state === "unavailable") {
+      return sendError(res, "degraded_unavailable", "Buddy ranking is temporarily unavailable. Please try again.");
+    }
+    for (const [userId, score] of trustRead.scores) trustMap.set(userId, score);
+    rows.push(...visible);
+    if (page.length < batchSize) break;
+    const nextId: string = page[page.length - 1].id;
+    if (!nextId || (afterId && nextId <= afterId)) {
+      return sendError(res, "degraded_unavailable", "Buddy profiles could not be read consistently.");
+    }
+    afterId = nextId;
   }
-  const trustMap = trustRead.scores;
 
   // Score + rank. `?? 50` is retained ONLY for a user the map genuinely lacks —
   // a buddy with no trust profile — which is a real state and not an outage.
@@ -471,7 +466,7 @@ router.post("/rent-a-buddy/match", async (req, res) => {
     calculateCompatibilityScore(bd, prefs, city ?? null)
   );
   const ranked = rankBuddies(scored, scoringMap);
-  const top = ranked.slice(0, limit);
+  const top = ranked.slice(0, Math.max(0, Math.min(Number.isSafeInteger(limit) ? limit : 20, 200)));
 
   // Persist scores for caching
   const scoreInserts = top.map((s) => ({
@@ -503,7 +498,7 @@ router.post("/rent-a-buddy/match", async (req, res) => {
 
   emitAnalyticsEvent(svc, "search", { userId: user.id, city, category: prefs.need ?? null, metadata: { resultCount: top.length } });
 
-  res.json({ results, total: top.length });
+  res.json({ results, total: ranked.length });
 });
 
 // ── Discovery sections ────────────────────────────────────────────────────────

@@ -460,6 +460,13 @@ function makeClient(userId: string, role = "user") {
           return { data: Object.values(profiles), error: null, count: Object.values(profiles).length };
         }
 
+        if (t === "rent_buddy_packages") {
+          const packages = (state.packages ?? []).filter(pkg => this._filters.every(
+            ([op, column, value]) => op !== "eq" || pkg[column] === value,
+          ));
+          return { data: this._maybeSingle ? packages[0] ?? null : packages, error: null };
+        }
+
         if (t === "rent_buddy_profiles") {
           const bps = state.buddyProfiles ?? {};
           const eqId   = this._filters.find(([op, col]) => op === "eq" && col === "id");
@@ -5272,5 +5279,37 @@ describe("D-B-RESNOTE: the support-report response never carries admin_notes", (
     const v = toPartySupportReport({ id: "s1", booking_id: "b", reporter_id: "u", category: "other", details: null, status: "open",
       admin_notes: MODERATOR_ONLY, template_id: null, resolved_at: null, created_at: "t", updated_at: "t", some_future_column: "x" });
     assert.deepEqual(Object.keys(v).sort(), ["booking_id", "category", "created_at", "details", "id", "reporter_id", "resolved_at", "status", "template_id", "updated_at"]);
+  });
+});
+
+describe("ordinary checkout package terms", () => {
+  const pkg = {
+    id: PACKAGE_ID, buddy_id: BUDDY_PROF, category: "city", duration_h: 2,
+    price_usd: 80, max_group: 4, is_active: true, admin_review_status: "approved",
+  };
+  const body = {
+    buddyId: BUDDY_PROF, packageId: PACKAGE_ID, bookingDate: "2030-12-10",
+    startTime: "13:00", durationH: 2, groupSize: 1, city: "Tokyo", category: "city",
+    meetupLocation: "Central station", reviewedTotalMinor: 8000,
+  };
+  it("returns the selected package price and appointment on the receipt", async () => {
+    setupState({ packages: [pkg] });
+    const r = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.booking.totalUsd, 80);
+    assert.equal(r.body.booking.packageId, PACKAGE_ID);
+    assert.equal(r.body.booking.startTime, "13:00");
+  });
+  it("requires review after a price change", async () => {
+    setupState({ packages: [{ ...pkg, price_usd: 85 }] });
+    const r = await req("POST", "/api/rent-a-buddy/bookings", body);
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "booking_terms_changed");
+  });
+  it("retains the two-hour hourly total for hourly checkout", async () => {
+    setupState();
+    const r = await req("POST", "/api/rent-a-buddy/bookings", { ...body, packageId: undefined, reviewedTotalMinor: 5000 });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.booking.totalUsd, 50);
   });
 });

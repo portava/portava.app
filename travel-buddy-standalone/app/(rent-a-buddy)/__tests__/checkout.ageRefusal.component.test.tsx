@@ -123,6 +123,25 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+describe('checkout package price review', () => {
+  it('refreshes changed terms and waits for another explicit booking request', async () => {
+    const packageRow = { ...PACKAGES[1], priceUsd: 80 };
+    const profile = (priceUsd: number) => ({ ok: true, data: {
+      buddy: BUDDY, packages: [{ ...packageRow, priceUsd }], addons: [], availability: [], reviews: [], savedByMe: false,
+    } });
+    (getBuddyProfile as jest.Mock).mockResolvedValueOnce(profile(80)).mockResolvedValue(profile(85));
+    (createBooking as jest.Mock).mockResolvedValue({ ok: false, error: 'booking_terms_changed' });
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fillAndBook(/City walk ·/);
+    expect(createBooking).toHaveBeenCalledWith(expect.objectContaining({ packageId: packageRow.id, reviewedTotalMinor: 8000 }));
+    await waitFor(() => expect(screen.getByText('USD 85.00 for your group')).toBeTruthy());
+    expect(createBooking).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(createBooking).toHaveBeenCalledTimes(2));
+    expect(createBooking).toHaveBeenLastCalledWith(expect.objectContaining({ reviewedTotalMinor: 8500 }));
+  });
+});
+
 describe('checkout — census-trust §31 (TV-5b): age refusals are named on the screen', () => {
   it('a VERIFIED MINOR (403 age_requirement) gets a persistent age banner, not "Booking failed … try again"', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});

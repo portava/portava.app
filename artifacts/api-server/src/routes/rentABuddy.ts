@@ -1306,7 +1306,7 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
 
   const [profileRes, packagesRes, addonsRes, availRes] = await Promise.all([
     serviceClient.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("id", buddyId).maybeSingle(),
-    serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", buddyId).eq("is_active", true),
+    serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", buddyId).eq("is_active", true).eq("admin_review_status", "approved"),
     serviceClient.from("rent_buddy_addons").select("*").eq("buddy_id", buddyId).eq("is_active", true),
     serviceClient.from("rent_buddy_availability")
       .select("*")
@@ -2156,6 +2156,34 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     }
   }
 
+  // A package selection is a different price agreement from an hourly booking.
+  // Use the catalog owned by this Buddy and compare the terms the traveler saw.
+  let packagePriceUsd: number | undefined;
+  if (packageId != null) {
+    const access = await checkRentBuddyAccess({
+      sc: serviceClient, userId: user.id, city: buddyProfile.city, category,
+      action: "package-book", groupSize,
+    });
+    if (!access.allowed) return res.status(access.httpStatus).json({ error: access.code, message: access.message });
+    const { data: pkg, error } = await serviceClient.from("rent_buddy_packages")
+      .select("id, category, duration_h, max_group, price_usd")
+      .eq("id", packageId).eq("buddy_id", buddyId)
+      .eq("is_active", true).eq("admin_review_status", "approved").maybeSingle();
+    if (error) return sendError(res, "degraded_unavailable", "Package details could not be read.");
+    if (!pkg || pkg.category !== category || Number(pkg.duration_h) !== durationH ||
+        city !== buddyProfile.city || layoverContext) {
+      return res.status(409).json({ error: "booking_terms_changed" });
+    }
+    if (!Number.isSafeInteger(groupSize) || groupSize < 1 || groupSize > (pkg.max_group ?? 1) ||
+        groupSize > buddyProfile.max_group_size || (groupSize > 1 && !buddyProfile.group_approved)) {
+      return res.status(400).json({ error: "invalid_group_size" });
+    }
+    packagePriceUsd = Number(pkg.price_usd);
+    if (pkg.price_usd == null || !Number.isFinite(packagePriceUsd) || packagePriceUsd < 0) {
+      return sendError(res, "degraded_unavailable", "Package pricing is unavailable.");
+    }
+  }
+
   // Policy scan on traveler notes
   if (notes) {
     const matches = await scanForPolicyViolations({
@@ -2172,7 +2200,12 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   }
 
   const rateUsd = buddyProfile.hourly_rate_usd ? Number(buddyProfile.hourly_rate_usd) : 0;
-  const totalUsd = Math.round(rateUsd * durationH * 100) / 100;
+  const totalUsd = packagePriceUsd ?? Math.round(rateUsd * durationH * 100) / 100;
+  const reviewedMinor = req.body?.reviewedTotalMinor;
+  if ((packageId != null || reviewedMinor !== undefined) &&
+      (!Number.isSafeInteger(reviewedMinor) || reviewedMinor !== Math.round(totalUsd * 100))) {
+    return res.status(409).json({ error: "booking_terms_changed" });
+  }
   // NO DEPOSIT. Owner decision 2026-10-04; the reasoning and the list of what
   // was deleted are in services/rentBuddy/PricingService.ts' header. This line
   // used to hold a hard-coded deposit fraction of the total that ignored every
@@ -2218,6 +2251,8 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       buddy_id: buddyId,
       traveler_id: user.id,
       package_id: packageId ?? null,
+      ...(reviewedMinor !== undefined ? { reviewed_total_minor: reviewedMinor } : {}),
+      ...(packagePriceUsd !== undefined ? { pricing_type: "package" } : {}),
       trip_id: tripId ?? null,
       booking_date: bookingDate,
       start_time: startTime ?? null,
@@ -2239,6 +2274,10 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       updated_at: new Date(nowMs).toISOString(),
     };
   const { data: booking, error } = layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await serviceClient.from("rent_buddy_bookings").insert(bookingPayload).select().maybeSingle();
+  // Recheck catalog terms under a database lock at insert.
+  if (error?.code === "P0001" && error.message === "booking_terms_changed") {
+    return res.status(409).json({ error: "booking_terms_changed" });
+  }
   // The private binding is never included in the booking wire response.
 
   if (error) return sendError(res, "db_error", error.message);
@@ -2521,13 +2560,16 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
   }
 
   if (!await requireBookingKyc(serviceClient, res, (booking as any).country_code ?? null)) return; if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: (booking as any).traveler_id, buddyUserId: auth.user.id })) return; if ((booking as any).category === 'layover') { const checked = await revalidateLayoverBuddyBooking(serviceClient, booking); if (!checked.ok) return res.status(checked.status).json({ error: checked.reason }); } // Acceptance must still fit the current certified layover.
-  const { data: existingBookings } = await serviceClient
+  const { data: existingBookings, error: calendarError } = await serviceClient
     .from("rent_buddy_bookings")
     .select("id, booking_date, start_time, duration_h")
     .eq("buddy_id", (bp as any).id)
     .in("status", ["scheduled", "confirmed", "in_progress"])
     .neq("id", bookingId);
 
+  if (calendarError || !existingBookings) {
+    return sendError(res, "degraded_unavailable", "The Buddy calendar could not be verified.");
+  }
   const newStart = new Date(`${(booking as any).booking_date}T${(booking as any).start_time ?? "00:00"}Z`);
   const newEnd   = new Date(newStart.getTime() + Number((booking as any).duration_h ?? 1) * 3600 * 1000);
   const hasConflict = (existingBookings ?? []).some((cb: any) => {
@@ -2560,6 +2602,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     .in("status", ["pending", "requested"])
     .select("id");
 
+  if (acceptErr?.code === "23P01") {
+    return res.status(409).json({ error: "schedule_conflict", message: "Another session occupies this time." });
+  }
   if (acceptErr) {
     req.log?.error?.({ err: acceptErr, bookingId }, "accept: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be accepted." });

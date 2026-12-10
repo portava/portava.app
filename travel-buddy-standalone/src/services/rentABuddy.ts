@@ -342,6 +342,7 @@ export async function getBuddyReviews(
 export async function createBooking(payload: {
   buddyId: string;
   packageId?: string;
+  reviewedTotalMinor?: number;
   tripId?: string;
   bookingDate: string;
   startTime?: string;
