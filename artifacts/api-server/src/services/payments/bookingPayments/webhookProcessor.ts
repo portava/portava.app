@@ -186,6 +186,7 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   const w = await deps.store.updatePaymentIfUnchanged(payment.id, payment, {
     intentState: snap.state,
     state,
+    ...(snap.state === "canceled" || next.capturedMinor > 0 ? { providerCancelOwed: false } : {}),
     amountCapturedMinor: next.capturedMinor,
     amountRefundedMinor: next.refundedMinor,
     platformFeeCollectedMinor: next.feeCollectedMinor,

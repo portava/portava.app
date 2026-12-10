@@ -977,6 +977,41 @@ describe("Step 5(b): a declined confirmation cancels the intent through the cont
     assert.equal(w.store.payments.size, 2);
   });
 
+  it("keeps a second checkout closed when the earlier intent captured before its webhook arrived", async () => {
+    w.fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
+    await declined();
+    const first = [...w.store.payments.values()][0]!;
+    const intent = { intentRef: first.intentRef!, chargeModel: first.chargeModel, recipientRef: first.recipientRef };
+    const captured = await w.deps.provider.confirmPaymentIntent({
+      intent, idempotencyKey: "fixture-late-confirm", paymentMethodRef: "fake_pm_good", returnUrl: null,
+    });
+    assert.equal(captured.status, "ok");
+    assert.equal(await intentOf(first), "succeeded");
+    const retry = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    assert.equal(retry.httpStatus, 503);
+    assert.equal(retry.body["reason"], "provider_cancel_owed");
+    assert.doesNotMatch(String(retry.body["message"]), /no charge/i);
+    assert.equal(w.store.payments.get(first.id)?.providerCancelOwed, true);
+    await deliverAll(w);
+    assert.equal(w.store.payments.get(first.id)?.providerCancelOwed, false);
+    const final = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    assert.equal(final.body["error"], "already_paid");
+    assert.equal(w.store.payments.size, 1);
+  });
+
+  it("can replace an intent independently confirmed canceled without capture", async () => {
+    w.fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
+    await declined();
+    const first = [...w.store.payments.values()][0]!;
+    const intent = { intentRef: first.intentRef!, chargeModel: first.chargeModel, recipientRef: first.recipientRef };
+    const result = await w.deps.provider.cancelPaymentIntent({ intent, idempotencyKey: "fixture-external-cancel", reason: "abandoned" });
+    assert.equal(result.status, "ok");
+    const retry = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    assert.equal(retry.httpStatus, 201);
+    assert.equal(w.store.payments.get(first.id)?.providerCancelOwed, false);
+    assert.equal(w.store.payments.size, 2);
+  });
+
   it("B4 while the provider still refuses the cancel, the next checkout does NOT open a second intent (one open intent per booking at most)", async () => {
     w.fake.control.script.failNextOperation("cancelPaymentIntent", "provider_unreachable");
     await declined();
