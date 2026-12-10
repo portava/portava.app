@@ -66,6 +66,7 @@ jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
 // classifier is the shipped one, so the class under test is the real class.
 jest.mock('../../../src/services/rentABuddy', () => ({
   getBuddyProfile: jest.fn(),
+  getBooking: jest.fn(),
   getBuddyBlockedDates: jest.fn(),
   createBooking: jest.fn(),
   checkoutAppointmentOptions: jest.fn(),
@@ -77,7 +78,7 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
   freshToken: jest.fn().mockResolvedValue(null),
 }));
 
-import { getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
 import RentABuddyCheckout from '../checkout';
 
 const BUDDY = {
@@ -390,4 +391,16 @@ describe('fixed appointment consent',()=>{
     await waitFor(()=>expect(alert).toHaveBeenCalledWith('Appointment unavailable',expect.any(String)));
     expect(createBooking).not.toHaveBeenCalled();
   });
+});
+
+it('requires another review when the original assignment changes before replacement checkout', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({
+    buddyId: BUDDY.id, replacesId: 'original', expectedQuote: '2', expectedGeneration: '1',
+  });
+  (getBooking as jest.Mock).mockResolvedValue({ ok: true, data: { booking: {
+    viewerIsTraveler: true, quoteVersion: 3, generation: 2, status: 'cancelled_by_buddy',
+  } } });
+  await render(<RentABuddyCheckout />);
+  await screen.findByText('The appointment changed. Return to the booking to review current offers.');
+  expect(createBooking).not.toHaveBeenCalled();
 });

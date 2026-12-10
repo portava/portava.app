@@ -5356,6 +5356,40 @@ describe("ordinary exact appointment checkout", () => {
     buddyProfiles()[buddyId] = { ...buddyProfiles()[BUDDY_PROF], id: buddyId, verified: true };
     return calls;
   }
+  it("returns only public replacement options for the traveler and detects stale inventory", async () => {
+    const id = "00000000-0000-4000-8000-000000001010";
+    const inventory = { terms, sourceVersion: 4, issuedAt: 1, expiresAt: start, candidates: [{
+          id: buddyId, provider_version: 3, provider_expires: start, market: "Tokyo", services: ["city"],
+          place_label: "Station", time_zone: "UTC", place_id: "station", market_open: true, account_ok: true,
+          pair_ok: true, verified: true, covers_place: true, capacity: 2, distance_m: 500,
+          availability_layers: [[[start, start + 7200]]], busy: [], quote_minor: 5000, currency: "USD",
+        }] };
+    const current = { currentOfferId: id, mode: "preview", termsDigest: digest, quoteVersion: 1,
+      generation: 1, zone: "UTC", meetingLabel: "Station", inventory };
+    setupState({}, async (name, args) => {
+      assert.equal(name, "rab_recovery_snapshot");
+      assert.equal(args.p_offer, id);
+      return { data: args.p_viewer === USER_ID ? current : null, error: null };
+    });
+    const path = "/api/rent-a-buddy/bookings/" + id + "/recovery";
+    assert.equal((await req("GET", path, undefined, BUDDY_TOKEN)).status, 404);
+    const preview = await req("GET", path);
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(preview.body, { currentOfferId: id, mode: "preview", termsDigest: digest, quoteVersion: 1,
+      generation: 1, options: [{ buddyId, name: "Buddy", totalMinor: 5000, scoreBp: preview.body.options[0].scoreBp }] });
+    inventory.expiresAt = 1;
+    assert.equal((await req("GET", path)).body.error, "inventory_refresh_required");
+    inventory.expiresAt = start;
+    current.mode = "review";
+    current.generation++;
+    const released = await req("GET", path);
+    assert.equal(released.body.mode, "review");
+    assert.equal(released.body.generation, 2);
+    current.mode = "closed";
+    assert.equal((await req("GET", path)).status, 409);
+    current.currentOfferId = buddyId;
+    assert.deepEqual((await req("GET", path)).body, { currentOfferId: buddyId, options: [] });
+  });
   it("opens the reviewed offer, replays its receipt, and detects conflicting key reuse", async () => {
     const calls = setupOffer();
     const path = "/api/rent-a-buddy/bookings";

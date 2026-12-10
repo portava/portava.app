@@ -70,6 +70,7 @@ describe(
         "4026_rab_trip_projection",
         "4027_rab_appointment_finance",
         "4028_rab_party_eligibility",
+        "4029_rab_recovery_preview",
       ]) {
         await query(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
       }

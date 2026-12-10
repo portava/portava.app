@@ -2639,32 +2639,11 @@ router.get("/rent-a-buddy/bookings/:bookingId/recovery", async (req, res) => {
   if (!auth) return;
   const db = sc(auth.client);
   if (!(await requireRentBuddyEnabled(db, res))) return;
-  const { data: b, error } = await db
-    .from("rent_buddy_bookings")
-    .select("*")
-    .eq("id", req.params.bookingId)
-    .eq("traveler_id", auth.user.id)
-    .maybeSingle();
-  if (error) return sendError(res, "degraded_unavailable", "The appointment could not be read.");
-  if (!b?.rab_request_id) return res.status(404).json({ error: "not_found" });
-  const current = await db
-    .from("rent_buddy_bookings")
-    .select("id")
-    .eq("rab_request_id", b.rab_request_id)
-    .order("rab_quote_version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (current.error || !current.data)
-    return sendError(res, "degraded_unavailable", "The current offer could not be read.");
-  if (current.data.id !== b.id) return res.json({ currentOfferId: current.data.id, options: [] });
-  if (!["requested", "declined", "expired", "cancelled_by_buddy"].includes(b.status))
-    return res.status(409).json({ error: "cannot_reissue_quote" });
+  const offerId = String(req.params.bookingId);
+  if (!UUID_RE.test(offerId)) return res.status(404).json({ error: "not_found" });
   try {
-    return res.json({
-      currentOfferId: b.id,
-      termsDigest: b.rab_terms_digest,
-      options: await recoveryOffers(db, auth.user.id, b),
-    });
+    const result = await recoveryOffers(db, auth.user.id, offerId);
+    return res.status(result.status).json(result.body);
   } catch {
     return sendError(res, "degraded_unavailable", "Replacement offers could not be read.");
   }

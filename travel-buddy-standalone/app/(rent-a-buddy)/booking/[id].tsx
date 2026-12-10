@@ -12,8 +12,9 @@ import {
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
+import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { getRecoveryOptions, type RecoveryOption, appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
@@ -383,7 +384,6 @@ export default function BookingDetail() {
   const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
   const { id, fromCheckout } = useLocalSearchParams<{ id: string; fromCheckout?: string }>();
-  const [recovery,setRecovery]=useState<{options:RecoveryOption[];digest?:string} | null>(null);
   const [confirmingOffer, setConfirmingOffer] = useState(false);
   const [booking, setBooking] = useState<BuddyBooking | null>(null);
   const [loading, setLoading] = useState(true);
@@ -563,24 +563,9 @@ export default function BookingDetail() {
           </View>
         ) : null}
 
-        {booking.quoteVersion && booking.viewerIsTraveler && ['requested','declined','expired','cancelled_by_buddy'].includes(booking.status) && (
-          <View style={{paddingHorizontal:space.lg}}>
-            <Pressable style={styles.actionBtn} accessibilityRole="button" onPress={async()=>{
-              const r=await getRecoveryOptions(booking.id);
-              if (!r.ok) { Alert.alert('Offers unavailable',bookingErrorCopy(r.error)); return; }
-              if (r.data.currentOfferId!==booking.id) {
-                router.replace({pathname:'/(rent-a-buddy)/booking/[id]' as any,params:{id:r.data.currentOfferId}}); return;
-              }
-              setRecovery({options:r.data.options,digest:r.data.termsDigest});
-            }}><Text style={styles.actionBtnText}>Review available offers for this appointment</Text></Pressable>
-            {recovery && !recovery.options.length && <Text>No eligible offers are available for these terms.</Text>}
-            {recovery?.options.map(o=>(
-              <Pressable style={styles.actionBtn} key={o.buddyId} accessibilityRole="button" onPress={()=>
-                router.push({pathname:'/(rent-a-buddy)/checkout' as any,params:{buddyId:o.buddyId,replacesId:booking.id,exactDigest:recovery.digest}})}>
-                <Text>{o.name} · USD {(o.totalMinor/100).toFixed(2)} · Review offer</Text>
-              </Pressable>
-            ))}
-          </View>
+        {booking.quoteVersion && booking.viewerIsTraveler && (
+          <BookingRecoveryOptions key={[booking.id, booking.status, booking.quoteVersion, booking.generation].join('/')}
+            booking={booking} reload={load} />
         )}
 
         {/* Cash balance reminder */}

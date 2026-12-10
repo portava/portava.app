@@ -147,7 +147,7 @@ function PolicyAccordion() {
 export default function RentABuddyCheckout() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const params = useLocalSearchParams<{ buddyId?: string; tripId?:string; replacesId?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
+  const params = useLocalSearchParams<{ buddyId?: string; tripId?:string; replacesId?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
   const buddyId = params.buddyId ?? '';
 
   const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
@@ -207,6 +207,13 @@ export default function RentABuddyCheckout() {
         setLoading(false); setError('The original appointment could not be read.'); return;
       }
       const b=previous.data.booking;
+      if (!['requested', 'declined', 'expired', 'cancelled_by_buddy'].includes(b.status) ||
+          (params.expectedQuote !== undefined && String(b.quoteVersion) !== params.expectedQuote) ||
+          (params.expectedGeneration !== undefined && String(b.generation) !== params.expectedGeneration)) {
+        setLoading(false);
+        setError('The appointment changed. Return to the booking to review current offers.');
+        return;
+      }
       const civil = b.startsAt && b.timeZone ? appointmentCivilTime(Date.parse(b.startsAt) / 1000, b.timeZone) : null;
       setPriorOffer(b); setDate(civil?.date ?? b.bookingDate); setTime(civil?.time ?? b.startTime ?? '');
       setFold(civil?.fold);
@@ -225,7 +232,7 @@ export default function RentABuddyCheckout() {
       setDuration(pkg.durationH * 3600);
       setCategory(pkg.category as BuddyCategory);
     }
-  }, [buddyId, params.packageId, params.replacesId]);
+  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration]);
 
   useEffect(() => { load(); }, [load]);
 

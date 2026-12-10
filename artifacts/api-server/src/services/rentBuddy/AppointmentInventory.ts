@@ -251,61 +251,50 @@ export async function checkoutOptions(
   }
 }
 
-export async function recoveryOffers(
-  db: SupabaseClient,
-  viewer: string,
-  booking: {
-    rab_request_id: string;
-    rab_terms_digest: string;
-    rab_zone: string;
-    rab_meeting_label: string;
-  },
-) {
-  const [{ data, error }, history] = await Promise.all([
-    db.rpc("rab_read_inventory", { p_viewer: viewer, p_digest: booking.rab_terms_digest }),
-    db
-      .from("rent_buddy_bookings")
-      .select("buddy_id")
-      .eq("rab_request_id", booking.rab_request_id)
-      .eq("traveler_id", viewer)
-      .not("confirmed_at", "is", null),
-  ]);
-  if (error || history.error) throw new Error("inventory_unavailable");
-  const src = envelope.safeParse(data);
+export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId: string) {
+  const { data, error } = await db.rpc("rab_recovery_snapshot", { p_viewer: viewer, p_offer: offerId });
+  if (error) throw error;
+  if (!data) return { status: 404, body: { error: "not_found" } };
+  if (data.currentOfferId !== offerId)
+    return { status: 200, body: { currentOfferId: data.currentOfferId, options: [] } };
+  if (data.mode === "closed") return { status: 409, body: { error: "cannot_reissue_quote" } };
+  const src = envelope.safeParse(data.inventory);
   const now = Math.floor(Date.now() / 1000);
   if (
     !src.success ||
-    requestDigest(src.data.terms) !== booking.rab_terms_digest ||
+    requestDigest(src.data.terms) !== data.termsDigest ||
     src.data.issuedAt > now ||
-    src.data.expiresAt <= now
-  )
-    return [];
-  const prior = new Set(history.data?.map((row) => row.buddy_id));
+    src.data.expiresAt <= now ||
+    now >= src.data.terms.start
+  ) {
+    return { status: 409, body: { error: "inventory_refresh_required" } };
+  }
   const candidates = src.data.candidates.filter(
     (c) =>
-      !prior.has(c.id) &&
-      c.time_zone === booking.rab_zone &&
-      c.place_label === booking.rab_meeting_label &&
+      c.provider_version &&
+      c.provider_expires &&
+      c.provider_expires > now &&
+      c.time_zone === data.zone &&
+      c.place_label === data.meetingLabel &&
       c.currency === "USD" &&
       c.quote_minor !== null,
   );
   const matches = rankAppointment(src.data.terms, candidates, now);
-  const names = new Map<string, string>();
-  for (let start = 0; start < matches.length; start += 100) {
-    const result = await db
-      .from("rent_buddy_profiles")
-      .select("id,display_name")
-      .in(
-        "id",
-        matches.slice(start, start + 100).map((m) => m.buddyId),
-      );
-    if (result.error) throw result.error;
-    for (const row of result.data ?? []) names.set(row.id, row.display_name);
-  }
-  return matches.map((m) => ({
+  const options = matches.map((m) => ({
     buddyId: m.buddyId,
-    name: names.get(m.buddyId) || "Buddy",
+    name: m.displayName || "Buddy",
     totalMinor: m.quoteMinor,
     scoreBp: m.scoreBp,
   }));
+  return {
+    status: 200,
+    body: {
+      currentOfferId: offerId,
+      mode: data.mode,
+      termsDigest: data.termsDigest,
+      quoteVersion: data.quoteVersion,
+      generation: data.generation,
+      options,
+    },
+  };
 }

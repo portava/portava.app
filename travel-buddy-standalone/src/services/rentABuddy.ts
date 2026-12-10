@@ -713,8 +713,16 @@ export async function getDashboardEarnings(): Promise<ApiResult<BuddyEarnings>> 
 // ── Booking lifecycle — Buddy side ────────────────────────────────────────────
 
 export interface RecoveryOption { buddyId:string; name:string; totalMinor:number; scoreBp:number }
+export interface RecoveryOptions {
+  currentOfferId: string;
+  termsDigest?: string;
+  quoteVersion?: number;
+  generation?: number;
+  mode?: 'preview' | 'review';
+  options: RecoveryOption[];
+}
 export function getRecoveryOptions(offerId:string) {
-  return apiFetch<{currentOfferId:string;termsDigest?:string;options:RecoveryOption[]}>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
+  return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
 }
 
 export function appointmentAction(
