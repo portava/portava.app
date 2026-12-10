@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -40,7 +41,8 @@ describe(
       CREATE TABLE rent_buddy_earnings_ledger(booking_id uuid,total_booking_usd numeric,addons_usd numeric,tip_usd numeric,
         platform_fee_amount numeric,traveler_service_fee_amount numeric,buddy_gross_amount numeric,buddy_net_estimated_amount numeric,
         deposit_amount numeric,cash_balance_due numeric,updated_at timestamptz,is_estimated boolean,in_app_amount_collected numeric,cash_balance_confirmed boolean);
-      CREATE TABLE rent_buddy_booking_payments(booking_id uuid,currency text,amount_minor bigint,tip_minor bigint,state text);
+      CREATE TABLE rent_buddy_payment_refunds(booking_payment_id uuid,state text);
+      CREATE TABLE rent_buddy_booking_payments(id uuid DEFAULT gen_random_uuid(),booking_id uuid,provider_cancel_owed boolean DEFAULT false,currency text,amount_minor bigint,tip_minor bigint,state text);
       CREATE TABLE message_thread_members(thread_id uuid, user_id uuid, left_at timestamptz);
       CREATE TABLE blocks(blocker_id uuid, blocked_id uuid);
       INSERT INTO profiles(id) VALUES ('${traveler}'),('${provider}'),('40000000-0000-4000-8000-000000000002');
@@ -53,7 +55,7 @@ describe(
       CREATE TABLE rent_buddy_bookings(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buddy_id uuid NOT NULL,
         booking_date date NOT NULL, start_time time, duration_h numeric(4,1) NOT NULL,
         cash_balance_confirmed_by_buddy boolean,cash_balance_confirmed_by_traveler boolean,payment_mode text,telegraph_thread_id uuid, trip_id uuid, country_code text, traveler_id uuid DEFAULT '${traveler}', city text DEFAULT 'Test',
-        expires_at timestamptz DEFAULT '2031-01-01', confirmed_at timestamptz, cancelled_at timestamptz,
+        expires_at timestamptz DEFAULT '2031-01-01', confirmed_at timestamptz, started_at timestamptz, cancelled_at timestamptz,
         status text NOT NULL, total_usd numeric(10,2) NOT NULL, package_id uuid, category text, group_size int);
       INSERT INTO rent_buddy_profiles VALUES ('${buddy}',25);
       INSERT INTO rent_buddy_packages VALUES ('${pkg}','${buddy}',true,'approved',80,2,'city',4);
@@ -71,6 +73,8 @@ describe(
         "4027_rab_appointment_finance",
         "4028_rab_party_eligibility",
         "4029_rab_recovery_preview",
+        "4030_rab_late_rescue",
+        "4031_rab_rescue_meetup",
       ]) {
         await query(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
       }
@@ -243,7 +247,9 @@ describe(
       to_timestamp(${start}),'UTC','Station','${digest}',5,${start},1,'[0,0]','${winner}',2,2) RETURNING id;`);
       await assert.rejects(reissue(buddy), /cannot_reissue_quote/);
       await assert.rejects(
-        query(`INSERT INTO rent_buddy_booking_payments VALUES ('${winner}','USD',8000,0,'creating');`),
+        query(
+          `INSERT INTO rent_buddy_booking_payments(booking_id,currency,amount_minor,tip_minor,state) VALUES ('${winner}','USD',8000,0,'creating');`,
+        ),
         /appointment_payment_review_required/,
       );
       const nextOffer = await reissue(replacement);
@@ -257,11 +263,13 @@ describe(
       assert.equal(secondReceipt.offerId, nextOffer);
       assert.equal(secondReceipt.generation, 3);
       await assert.rejects(
-        query(`INSERT INTO rent_buddy_booking_payments VALUES ('${nextOffer}','USD',9000,0,'creating');`),
+        query(
+          `INSERT INTO rent_buddy_booking_payments(booking_id,currency,amount_minor,tip_minor,state) VALUES ('${nextOffer}','USD',9000,0,'creating');`,
+        ),
         /appointment_payment_review_required/,
       );
       await query(
-        `INSERT INTO rent_buddy_booking_payments VALUES ('${nextOffer}','USD',8500,500,'creating');`,
+        `INSERT INTO rent_buddy_booking_payments(booking_id,currency,amount_minor,tip_minor,state) VALUES ('${nextOffer}','USD',8500,500,'creating');`,
       );
       assert.deepEqual(JSON.parse(await query(action(winner, "confirm", winner))), first);
     });
@@ -395,6 +403,105 @@ describe(
       }
       await query(`INSERT INTO blocks VALUES('${traveler}','${provider}');`);
       assert.equal(await appointmentProof(db, traveler, key, buddy), null);
+    });
+    it("serializes confirmation and the offline cutoff in both lock orders", async () => {
+      const fixtureMarket = "fixture-race-market";
+      const service = "fixture-race-service";
+      const [assignedOwner, replacementOwner] = [randomUUID(), randomUUID()];
+      const providers = [randomUUID(), randomUUID()];
+      const proofEnd = Date.parse("2041-01-01T00:00:00Z") / 1000;
+      const facts = JSON.stringify({
+        market: fixtureMarket,
+        services: [service],
+        account_ok: true,
+        verified: true,
+        market_open: true,
+        transport: { clearances: [], seats: {} },
+      });
+      // This entire cluster is disposable. The production policy table stays empty.
+      await query(`INSERT INTO profiles(id) VALUES ('${assignedOwner}'),('${replacementOwner}');
+        INSERT INTO identity_verifications(user_id,status,provider_mode,is_over_18) VALUES ('${assignedOwner}','verified','live',true),('${replacementOwner}','verified','live',true);
+        CREATE OR REPLACE FUNCTION rab_rescue_policy_at(p_market text,p_service text,p_at timestamptz)
+        RETURNS TABLE(version bigint,wait_seconds integer,approval_reference text) LANGUAGE sql STABLE AS
+        $$ SELECT 1::bigint,600,NULL::text WHERE p_market='${fixtureMarket}' AND p_service='${service}' $$;
+        CREATE OR REPLACE FUNCTION rab_rescue_now() RETURNS timestamptz LANGUAGE sql VOLATILE AS
+        $$ SELECT coalesce(nullif(current_setting('test.rab_clock',true),'' )::timestamptz,'2040-01-01Z'::timestamptz) $$;`);
+      for (const [index, id] of providers.entries()) {
+        await query(`INSERT INTO rent_buddy_profiles(id,hourly_rate_usd,user_id) VALUES ('${id}',25,'${index ? replacementOwner : assignedOwner}');
+          SELECT rab_publish_provider('${id}',1,1,${proofEnd},'${facts}');`);
+      }
+      const setClock = (t: number) =>
+        `SET TIME ZONE 'UTC'; SET test.rab_clock='${new Date(t * 1000).toISOString()}';`;
+      for (const [index, winner] of ["confirm", "expiry"].entries()) {
+        const t = Date.parse("2040-01-01T10:00Z") / 1000 + index * 86400;
+        const [original, replacement] = [randomUUID(), randomUUID()];
+        const action = (id: string, alt: boolean, kind: string) => {
+          const actor = kind === "confirm" ? traveler : alt ? replacementOwner : assignedOwner;
+          const candidate = providers[alt ? 1 : 0];
+          return `SELECT rab_quote_action('${actor}','${id}','${candidate}',${alt ? "2,2" : "1,0"},'${kind}','${id}-${kind}',1,${proofEnd},1,rab_read_party_fence('${traveler}','${candidate}'));`;
+        };
+        for (const [i, id] of [original, replacement].entries()) {
+          const when = t + i * 600,
+            hours = 2 - i,
+            candidate = providers[i],
+            key = id.replaceAll("-", "").repeat(2);
+          const terms = JSON.stringify({
+            market: fixtureMarket,
+            service,
+            start: when,
+            end: when + hours * 3600,
+            required: {},
+          });
+          await query(
+            setClock(t) +
+              `SELECT rab_ingest_inventory('${traveler}','${key}',1,1,${proofEnd},'${terms}','[{"id":"${candidate}","time_zone":"UTC"}]');
+            INSERT INTO rent_buddy_bookings(id,buddy_id,city,category,booking_date,start_time,duration_h,group_size,status,total_usd,
+              reviewed_total_minor,rab_quote_version,rab_starts_at,rab_zone,rab_meeting_label,rab_terms_digest,rab_source_version,
+              rab_proof_expires,rab_provider_version,rab_party_fence,expires_at,rab_rescue_of,rab_rescue_revision)
+            VALUES ('${id}','${candidate}','${fixtureMarket}','${service}',to_timestamp(${when})::date,to_timestamp(${when})::time,${hours},1,'requested',
+              ${hours * 25},${hours * 2500},1,to_timestamp(${when}),'UTC','Station','${key}',1,${proofEnd},1,
+              rab_read_party_fence('${traveler}','${candidate}'),to_timestamp(${proofEnd}),${i ? "'" + original + "',1" : "NULL,NULL"});` +
+              action(id, Boolean(i), "accept") +
+              (i
+                ? ""
+                : action(original, false, "confirm") +
+                  `SELECT rab_report_delay('${assignedOwner}','${original}',1,0,NULL);`),
+          );
+        }
+        const confirm = cluster!.session(),
+          worker = cluster!.session();
+        try {
+          await confirm.query("BEGIN;" + setClock(t + 599));
+          await worker.query("BEGIN;" + setClock(t + 600));
+          if (winner === "confirm") {
+            await confirm.query(action(replacement, true, "confirm"));
+            assert.equal(await worker.query("SELECT rab_expire_late_rescues();"), "0");
+            await confirm.query("COMMIT;");
+            await worker.query("COMMIT;");
+          } else {
+            assert.equal(await worker.query("SELECT rab_expire_late_rescues();"), "1");
+            const blocked = assert.rejects(
+              confirm.query(action(replacement, true, "confirm")),
+              /stale_appointment_quote|rescue_changed/,
+            );
+            await worker.query("COMMIT;");
+            await blocked;
+          }
+          assert.equal(await query(setClock(t + 601) + "SELECT rab_expire_late_rescues();"), "0");
+          assert.equal(
+            await query(`SELECT outcome FROM rab_late_rescues WHERE offer_id='${original}';`),
+            winner === "confirm" ? "replaced" : "closed",
+          );
+          assert.equal(
+            await query(
+              `SELECT count(*) FROM rent_buddy_bookings WHERE rab_request_id='${original}' AND status='scheduled';`,
+            ),
+            winner === "confirm" ? "1" : "0",
+          );
+        } finally {
+          await Promise.all([confirm.close(), worker.close()]);
+        }
+      }
     });
   },
 );

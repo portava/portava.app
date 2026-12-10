@@ -298,3 +298,77 @@ export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId
     },
   };
 }
+
+// Reads only candidate pools for the original traveler, criteria and firm finish.
+// Return the public comparison fields. Provider evidence and service history stay internal.
+export async function lateRescueView(db: SupabaseClient, viewer: string, offer: string) {
+  const { data, error } = await db.rpc("rab_late_rescue_view", { p_actor: viewer, p_offer: offer });
+  if (error) throw error;
+  if (!data) return null;
+  if (data.outcome === "unreported")
+    return { outcome: data.outcome, revision: 0, generation: data.generation, options: [] };
+  const now = Math.floor(Date.parse(data.asOf) / 1000);
+  if (!Number.isFinite(now)) throw new Error("inventory_refresh_required");
+  const served = new Set<string>(data.served);
+  const options = [];
+  for (const raw of data.pools) {
+    const parsed = envelope.safeParse(raw);
+    if (!parsed.success) throw new Error("inventory_refresh_required");
+    const source = parsed.data,
+      terms = source.terms;
+    if (source.issuedAt > now || source.expiresAt <= now || terms.start <= now || terms.currency !== "USD")
+      continue;
+    const candidates = source.candidates.filter(
+      (c) =>
+        !served.has(c.id) &&
+        c.provider_version &&
+        c.provider_expires &&
+        c.provider_expires > now &&
+        c.currency === terms.currency &&
+        c.quote_minor !== null &&
+        c.time_zone === data.zone &&
+        c.place_label === data.meetingLabel,
+    );
+    const evidenceExpiry = new Map(
+      candidates.map((c) => [
+        c.id,
+        Math.min(
+          source.expiresAt,
+          c.provider_expires!,
+          terms.start,
+          decisionExpiresAt(c, now, terms.start, true),
+        ),
+      ]),
+    );
+    for (const m of rankAppointment(terms, candidates, now))
+      options.push({
+        buddyId: m.buddyId,
+        name: m.displayName || "Buddy",
+        reviewBy: evidenceExpiry.get(m.buddyId)!,
+        totalMinor: m.quoteMinor!,
+        start: terms.start,
+        end: terms.end,
+        termsDigest: requestDigest(terms),
+        meetingPlace: m.meetingPlace,
+        timeZone: m.timeZone,
+        scoreBp: m.scoreBp,
+      });
+  }
+  options.sort((a, b) => a.start - b.start || b.scoreBp - a.scoreBp || a.buddyId.localeCompare(b.buddyId));
+  return {
+    outcome: data.outcome,
+    revision: data.revision,
+    generation: data.generation,
+    withdrawn: data.withdrawn,
+    reason: data.reason,
+    reportedAt: data.reportedAt,
+    eta: data.eta,
+    cutoff: data.cutoff,
+    finish: data.finish,
+    originalDurationH: data.originalDurationH,
+    successor: data.successor,
+    financeState: data.financeState,
+    cashReported: data.cashReported,
+    options,
+  };
+}

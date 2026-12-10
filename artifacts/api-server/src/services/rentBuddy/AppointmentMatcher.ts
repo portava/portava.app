@@ -14,7 +14,7 @@ export const passenger = z
   .object({
     clearances: z.array(z.enum(["car", "motorbike"])).nullable(),
     seats: z
-      .object({ car: integer.nonnegative().optional(), motorbike: integer.nonnegative().optional() })
+      .object({ car: integer.nonnegative().nullish(), motorbike: integer.nonnegative().nullish() })
       .strict(),
   })
   .strict();
@@ -51,19 +51,20 @@ export const candidateFacts = z
     provider_expires: seconds.optional(),
     place_label: name,
     id: z.string().uuid(),
-    market: name,
-    services: z.array(name),
-    place_id: name,
-    market_open: z.boolean(),
-    account_ok: z.boolean(),
-    pair_ok: z.boolean(),
-    verified: z.boolean(),
-    covers_place: z.boolean(),
-    capacity: integer.nonnegative(),
+    market: name.nullable(),
+    services: z.array(name).nullable(),
+    place_id: name.nullable(),
+    market_open: z.boolean().nullable(),
+    account_ok: z.boolean().nullable(),
+    pair_ok: z.boolean().nullable(),
+    verified: z.boolean().nullable(),
+    covers_place: z.boolean().nullable(),
+    capacity: integer.nonnegative().nullable(),
     distance_m: integer.nonnegative().nullable().default(null),
     availability_layers: z.array(z.array(interval)).default([]),
     busy: z.array(interval).nullable().default(null),
-    attributes: levels(0)
+    attributes: z
+      .record(criterion, integer.min(0).max(5).nullable())
       .nullish()
       .transform((value) => value ?? {}),
     global_transport: passenger.default({ clearances: null, seats: {} }),
@@ -120,14 +121,14 @@ function covers(windows: [number, number][], start: number, end: number) {
   return false;
 }
 function level(c: Candidate, key: string, party: number): number | undefined {
-  if (key !== "transport:car" && key !== "transport:motorbike") return c.attributes[key];
+  if (key !== "transport:car" && key !== "transport:motorbike") return c.attributes[key] ?? undefined;
   const mode = key === "transport:car" ? "car" : "motorbike";
   let unknown = false;
   for (const source of [c.global_transport, c.appointment_transport]) {
     const seats = source.seats[mode];
-    if ((source.clearances && !source.clearances.includes(mode)) || (seats !== undefined && seats < party))
+    if ((source.clearances && !source.clearances.includes(mode)) || (seats != null && seats < party))
       return 0;
-    if (!source.clearances || seats === undefined) unknown = true;
+    if (!source.clearances || seats == null) unknown = true;
   }
   return unknown ? undefined : 5;
 }
@@ -135,32 +136,48 @@ function active(terms: Appointment, key: string, target: number) {
   const required = terms.required[key] ?? 0;
   return target > required && !(key.startsWith("transport:") && required > 0);
 }
-function assess(terms: Appointment, c: Candidate, now: number, priorityKey?: string) {
+function arrivalSlack(terms: Appointment, c: Candidate, now: number) {
+  return c.eta_as_of !== null && c.eta_as_of <= now && now - c.eta_as_of <= 900 && c.eta_s !== null
+    ? terms.start - now - c.eta_s
+    : null;
+}
+
+// Internal diagnostics, in reference gate order. Public search returns eligible matches only.
+export function appointmentRejections(terms: Appointment, c: Candidate, now: number) {
+  const slack = arrivalSlack(terms, c, now);
+  const rejected: string[] = [];
+  if (!c.market_open || c.market !== terms.market) rejected.push("market");
+  if (!c.account_ok || !c.pair_ok) rejected.push("account");
+  if (!c.verified) rejected.push("verification");
+  if (!c.services?.includes(terms.service)) rejected.push("service");
+  if (c.capacity === null || c.capacity < terms.party) rejected.push("party");
+  if (!c.covers_place || c.place_id !== terms.place_id) rejected.push("meeting_place");
+  if (c.distance_m === null || c.distance_m > terms.radius_m) rejected.push("radius");
+  if (now > terms.start) rejected.push("start_elapsed");
   if (
-    now > terms.start ||
-    !c.market_open ||
-    !c.verified ||
-    !c.account_ok ||
-    !c.pair_ok ||
-    c.market !== terms.market ||
-    !c.services.includes(terms.service) ||
-    c.capacity < terms.party ||
-    c.place_id !== terms.place_id ||
-    !c.covers_place ||
-    c.distance_m === null ||
-    c.distance_m > terms.radius_m ||
-    !c.busy ||
-    c.busy.some(([a, b]) => a < terms.end && b > terms.start) ||
     !c.availability_layers.length ||
     !c.availability_layers.every((layer) => covers(layer, terms.start, terms.end))
   )
-    return null;
+    rejected.push("full_interval");
+  if (!c.busy) rejected.push("conflict_calendar");
+  if (c.busy?.some(([a, b]) => a < terms.end && b > terms.start)) rejected.push("conflict");
+  if (slack === null && terms.require_eta) rejected.push("arrival_unknown");
+  if (slack !== null && slack < 0) rejected.push("arrival_late");
+  if (
+    terms.budget_minor !== null &&
+    (c.currency !== terms.currency || c.quote_minor === null || c.quote_minor > terms.budget_minor)
+  )
+    rejected.push("budget");
+  for (const k of Object.keys(terms.required).sort()) {
+    if ((level(c, k, terms.party) ?? -1) < terms.required[k]) rejected.push("required:" + k);
+  }
+  return rejected;
+}
+function assess(terms: Appointment, c: Candidate, now: number, priorityKey?: string) {
+  if (appointmentRejections(terms, c, now).length) return null;
   const comparable = c.currency === terms.currency && c.quote_minor !== null;
-  if (terms.budget_minor !== null && (!comparable || c.quote_minor! > terms.budget_minor)) return null;
-  if (Object.entries(terms.required).some(([k, t]) => (level(c, k, terms.party) ?? -1) < t)) return null;
-  const fresh = c.eta_as_of !== null && c.eta_as_of <= now && now - c.eta_as_of <= 900 && c.eta_s !== null;
-  const slack = fresh ? terms.start - now - c.eta_s! : null;
-  if ((slack !== null && slack < 0) || (terms.require_eta && !fresh)) return null;
+  const slack = arrivalSlack(terms, c, now);
+  const fresh = slack !== null;
 
   // Every target is 1..5. Sixty is their common denominator and represents
   // the unknown half exactly, so even large preference groups round only once.
@@ -222,6 +239,8 @@ export function rankAppointment(
   sort: Sort = "compatibility",
   priorityKey?: string,
 ) {
+  if (sort !== "priority" && priorityKey !== undefined)
+    throw new RangeError("Priority key requires priority sort");
   if (
     sort === "priority" &&
     (!priorityKey || !active(terms, priorityKey, terms.preferred[priorityKey] ?? 0))

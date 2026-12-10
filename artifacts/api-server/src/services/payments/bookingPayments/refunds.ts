@@ -121,7 +121,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   const ps = await deps.store.listPaymentsForBooking(booking.bookingId);
   if (!ps.ok) return READ_FAILED;
   const captured = ps.value.find((p) => REFUNDABLE_STATES.includes(p.state));
-  const open = ps.value.find((p) => (p.state === "awaiting_payment" || p.state === "processing") && p.intentRef);
+  const open = ps.value.find((p) => (p.providerCancelOwed || p.state === "awaiting_payment" || p.state === "processing") && p.intentRef);
 
   if (!captured) {
     if (!open || !open.intentRef) return refusal(409, "nothing_to_refund", "No payment was taken for this booking.");
@@ -134,7 +134,10 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     if (r.status !== "ok") {
       return refusal(r.status === "unavailable" || (r.status === "failed" && r.retriable) ? 503 : 409, "cancel_failed", "The pending payment could not be cancelled. Please try again or contact support.", { reason: r.reason });
     }
-    const w = await deps.store.updatePayment(open.id, { state: "canceled", intentState: r.value.state, updatedAt: deps.now().toISOString() });
+    if (r.value.state !== "canceled") {
+      return refusal(409, "payment_reconciling", "The payment provider has not confirmed cancellation.");
+    }
+    const w = await deps.store.updatePayment(open.id, { state: "canceled", providerCancelOwed: false, intentState: r.value.state, updatedAt: deps.now().toISOString() });
     if (!w.ok) return READ_FAILED;
     const s = await deps.store.setBookingPaymentStatus(booking.bookingId, "failed");
     if (!s.ok) return READ_FAILED;

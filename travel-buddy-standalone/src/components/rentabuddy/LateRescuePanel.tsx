@@ -1,0 +1,417 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import {
+  changeLateRescue,
+  verifyRescueMeetup,
+  getLateRescue,
+  type BuddyBooking,
+  type LateRescue,
+} from '../../services/rentABuddy.ts';
+import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts';
+
+function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={{ paddingVertical: space.sm }}
+    >
+      <Text style={{ ...typography.bodyStrong, color: color.deep }}>{label}</Text>
+    </Pressable>
+  );
+}
+const settlement = {
+  released: 'The unpaid obligation was cleared.',
+  refunded: 'Finance confirmed the refund.',
+  reconcile: 'Finance is checking the payment and any refund due.',
+  requested: 'The payment reversal is being reconciled.',
+  cash_review: 'The reported cash payment is under review.',
+  payment_review: 'Finance is reviewing the payment dispute.',
+};
+export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; reload: () => Promise<void> }) {
+  const [state, setState] = useState<LateRescue | null>(null);
+  const [error, setError] = useState('');
+  const sequence = useRef(0);
+  const [returnMinutes, setReturnMinutes] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const [serviceMinutes, setServiceMinutes] = useState('');
+  const [enteredCode, setEnteredCode] = useState('');
+  const [privateCode, setPrivateCode] = useState<{
+    code: string;
+    expiresAt: string;
+    revision: number;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
+  const start = Date.parse(booking.startsAt ?? '');
+  const due = now >= start;
+  const read = useCallback(async () => {
+    const request = ++sequence.current;
+    const result = await getLateRescue(booking.id);
+    if (request !== sequence.current) return;
+    if (result.ok) {
+      setState(result.data);
+      setError('');
+    } else {
+      setState(null);
+      setError('Delay details could not be loaded.');
+    }
+  }, [booking.id]);
+  useEffect(() => {
+    if (!due) return;
+    void read();
+    const refresh = setInterval(() => void read(), 15000);
+    return () => {
+      clearInterval(refresh);
+      sequence.current++;
+    };
+  }, [due, read]);
+  if (!due) return null;
+  const traveler = booking.viewerIsTraveler === true;
+  const format = (v: string | number) =>
+    new Date(v).toLocaleString(undefined, {
+      timeZone: booking.timeZone || 'UTC',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
+  const estimatedMeetup = Math.max(now, state?.eta ? Date.parse(state.eta) : now);
+  const remainingMs = state?.finish ? Math.max(0, Date.parse(state.finish) - estimatedMeetup) : 0;
+  const fullDurationFits = remainingMs >= booking.durationH * 3600000;
+  const active = ['scheduled', 'confirmed'].includes(booking.status);
+  if (!active && (!state || state.outcome === 'unreported') && !state?.meetup?.verifiedAt) return null;
+  async function change(action: 'report' | 'close' | 'withdraw' | 'shorten') {
+    if (!state || busy) return;
+    const input = (action === 'shorten' ? returnMinutes : minutes).trim();
+    if (
+      action === 'shorten' &&
+      (!/^\d{1,4}$/.test(input) ||
+        Number(input) < 1 ||
+        Date.now() + Number(input) * 60000 >= Date.parse(state.finish!))
+    ) {
+      setError('Enter a return time earlier than the current finish.');
+      return;
+    }
+    if (action === 'report' && input && (!/^\d{1,4}$/.test(input) || Number(input) < 1)) {
+      setError('Enter the number of minutes until arrival, or leave it blank.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await changeLateRescue(
+        booking.id,
+        action,
+        state.generation,
+        state.revision,
+        (action === 'report' || action === 'shorten') && input
+          ? new Date(Date.now() + Number(input) * 60000).toISOString()
+          : null,
+      );
+      await read();
+      if (r.ok) await reload();
+      else
+        setError(
+          r.error === 'rescue_policy_unavailable'
+            ? 'This market has no approved recovery cutoff. Contact booking support.'
+            : 'The booking changed or could not be updated. Review its current status.',
+        );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function meetup() {
+    if (!state?.meetup || busy) return;
+    const seconds = traveler ? Number(serviceMinutes) * 60 : state.meetup.seconds;
+    if (!seconds || !Number.isSafeInteger(seconds) || seconds <= 0 || seconds > booking.durationH * 3600) {
+      setError('Choose a service duration that fits before the booked finish.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setPrivateCode(null);
+    try {
+      const r = await verifyRescueMeetup(
+        booking.id,
+        state.generation,
+        state.revision,
+        seconds,
+        state.meetup.totalMinor,
+        traveler ? null : enteredCode.trim().toUpperCase(),
+      );
+      if (!r.ok) {
+        await read();
+        setError(
+          r.error === 'duration_no_longer_fits'
+            ? 'That duration no longer fits before the finish. Review a shorter service together.'
+            : 'Meetup could not be verified. Refresh the terms and check the code.',
+        );
+        return;
+      }
+      if (r.data.code && r.data.expiresAt)
+        setPrivateCode({ code: r.data.code, expiresAt: r.data.expiresAt, revision: state.revision });
+      await read();
+      if (r.data.verifiedAt) await reload();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
+      <Text style={typography.bodyStrong}>Late meetup</Text>
+      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {state?.outcome === 'unreported' && traveler && <Text>Your Buddy has not reported a delay.</Text>}
+      {state?.outcome === 'closing' && (
+        <Text>The recovery cutoff has passed. Refresh to see closure and payment status.</Text>
+      )}
+      {state?.outcome === 'waiting' && (
+        <>
+          <Text>
+            {state.eta ? 'Buddy’s estimated arrival · ' + format(state.eta) : 'Arrival time unknown'}
+            {state.reportedAt ? ' · reported ' + format(state.reportedAt) : ''}
+          </Text>
+          <Text>
+            Booked start · {format(start)} · firm finish · {format(state.finish!)}
+          </Text>
+          <Text>
+            {state.eta ? 'At the reported arrival' : 'If you meet now'}, {Math.floor(remainingMs / 60000)}{' '}
+            minutes remain for the {booking.durationH * 60}-minute service.{' '}
+            {fullDurationFits ? 'The full service fits.' : 'The full service no longer fits.'}
+          </Text>
+          {state.withdrawn && <Text>The Buddy released this assignment before service.</Text>}
+          <Text>Recovery cutoff · {format(state.cutoff!)}</Text>
+          {traveler && (
+            <>
+              <Button
+                label={state.withdrawn ? 'Wait for revised offers' : 'Keep waiting'}
+                onPress={() => {
+                  setCompare(false);
+                  void read();
+                }}
+              />
+              <TextInput
+                accessibilityLabel="Minutes until required return"
+                placeholder="Minutes until required return"
+                value={returnMinutes}
+                onChangeText={setReturnMinutes}
+                keyboardType="number-pad"
+              />
+              <Button label="Set earlier return" disabled={busy} onPress={() => void change('shorten')} />
+              <Button
+                label="Compare revised offers"
+                onPress={() => {
+                  setCompare(true);
+                  void read();
+                }}
+              />
+              {compare && state.options.length === 0 && (
+                <Text>No verified revised offers are currently available.</Text>
+              )}
+              {compare &&
+                state.options.map((o) => {
+                  const civil = appointmentCivilTime(o.start, o.timeZone);
+                  return (
+                    <Button
+                      key={o.termsDigest + o.buddyId}
+                      label={
+                        o.name +
+                        ' · ' +
+                        format(o.start * 1000) +
+                        ' to ' +
+                        format(o.end * 1000) +
+                        ' · ' +
+                        (o.end - o.start) / 60 +
+                        ' min · USD ' +
+                        (o.totalMinor / 100).toFixed(2) +
+                        ' (original USD ' +
+                        booking.totalUsd.toFixed(2) +
+                        ') · Review by ' +
+                        format(o.reviewBy * 1000)
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(rent-a-buddy)/checkout' as any,
+                          params: {
+                            buddyId: o.buddyId,
+                            tripId: booking.tripId ?? undefined,
+                            rescueId: booking.id,
+                            rescueRevision: String(state.revision),
+                            exactDigest: o.termsDigest,
+                            publicPlace: o.meetingPlace,
+                            timezone: o.timeZone,
+                            exactDate: civil.date,
+                            exactTime: civil.time,
+                            exactFold: civil.fold === undefined ? undefined : String(civil.fold),
+                            exactDuration: String(o.end - o.start),
+                            exactParty: String(booking.groupSize),
+                            exactService: booking.category,
+                          },
+                        })
+                      }
+                    />
+                  );
+                })}
+              <Button
+                label="Close unstarted appointment"
+                disabled={busy}
+                onPress={() =>
+                  Alert.alert(
+                    'Close this appointment?',
+                    'This releases the assignment and sends any collected payment to Finance for a full refund.',
+                    [
+                      { text: 'Keep waiting', style: 'cancel' },
+                      { text: 'Close appointment', onPress: () => void change('close') },
+                    ],
+                  )
+                }
+              />
+            </>
+          )}
+        </>
+      )}
+      {!traveler && active && state && ['unreported', 'waiting'].includes(state.outcome) && (
+        <>
+          <TextInput
+            accessibilityLabel="Minutes until arrival"
+            value={minutes}
+            onChangeText={setMinutes}
+            keyboardType="number-pad"
+            placeholder="Arrival in minutes (optional)"
+          />
+          <Button label="Report updated arrival" disabled={busy} onPress={() => void change('report')} />
+        </>
+      )}
+      {!traveler && active && state?.outcome === 'waiting' && (
+        <Button
+          label="Release unstarted appointment"
+          disabled={busy}
+          onPress={() =>
+            Alert.alert('Release this assignment?', 'The traveler can continue reviewing replacements.', [
+              { text: 'Keep assignment', style: 'cancel' },
+              { text: 'Release assignment', onPress: () => void change('withdraw') },
+            ])
+          }
+        />
+      )}
+      {active &&
+        state?.meetup?.available &&
+        !state.withdrawn &&
+        ['waiting', 'unreported'].includes(state.outcome) && (
+          <>
+            <Text style={typography.bodyStrong}>Verify meetup in person</Text>
+            <Text>
+              The booked service was {booking.durationH * 60} minutes for USD{' '}
+              {(state.meetup.totalMinor / 100).toFixed(2)}. The total stays the same if both of you agree to
+              fewer minutes. Service begins when the Buddy verifies the code.
+            </Text>
+            {traveler ? (
+              <>
+                <TextInput
+                  accessibilityLabel="Agreed service minutes"
+                  placeholder="Agreed service minutes"
+                  value={serviceMinutes}
+                  onChangeText={(v) => {
+                    setServiceMinutes(v);
+                    setPrivateCode(null);
+                  }}
+                  keyboardType="number-pad"
+                />
+                <Button
+                  label="Agree to duration and show private code"
+                  disabled={busy}
+                  onPress={() => void meetup()}
+                />
+                {privateCode &&
+                  privateCode.revision === state.revision &&
+                  Date.parse(privateCode.expiresAt) > now && (
+                    <Text>
+                      Show your Buddy in person · {privateCode.code} · expires {format(privateCode.expiresAt)}
+                    </Text>
+                  )}
+              </>
+            ) : state.meetup.seconds ? (
+              <>
+                <Text>
+                  Traveler agreed to {state.meetup.seconds / 60} minutes for USD{' '}
+                  {(state.meetup.totalMinor / 100).toFixed(2)}.
+                </Text>
+                <TextInput
+                  accessibilityLabel="Traveler’s meetup code"
+                  value={enteredCode}
+                  onChangeText={setEnteredCode}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={12}
+                />
+                <Button label="Agree and start service" disabled={busy} onPress={() => void meetup()} />
+              </>
+            ) : (
+              <Text>
+                The traveler can show a private code when you meet. Refresh to see the agreed terms.
+              </Text>
+            )}
+          </>
+        )}
+      {state?.meetup?.verifiedAt && (
+        <Text>
+          Meetup verified {format(state.meetup.verifiedAt)} · agreed service{' '}
+          {(state.meetup.seconds ?? 0) / 60} minutes.
+        </Text>
+      )}
+      {state && ['closed', 'replaced'].includes(state.outcome) && (
+        <>
+          <Text>
+            {state.outcome === 'closed'
+              ? 'This unstarted appointment was closed.'
+              : 'A replacement was confirmed.'}
+            {state.financeState ? ' ' + settlement[state.financeState] : ''}
+          </Text>
+          {state.cashReported && state.financeState !== 'cash_review' && (
+            <Text>The reported cash payment is under review separately.</Text>
+          )}
+          {state.reason === 'cutoff_elapsed' && (
+            <Text>The recovery deadline passed before service began.</Text>
+          )}
+          <Text>Booking reference · {booking.id}</Text>
+          {traveler && state.successor && (
+            <Button
+              label="View confirmed replacement"
+              onPress={() =>
+                router.push({
+                  pathname: '/(rent-a-buddy)/booking/[id]' as any,
+                  params: { id: state.successor },
+                })
+              }
+            />
+          )}
+          {traveler && state.outcome === 'closed' && (
+            <Button
+              label="Request a new appointment"
+              onPress={() =>
+                router.push({
+                  pathname: '/(rent-a-buddy)/request-appointment' as any,
+                  params: {
+                    market: booking.city,
+                    service: booking.category,
+                    party: String(booking.groupSize),
+                    tripId: booking.tripId ?? undefined,
+                  },
+                })
+              }
+            />
+          )}
+        </>
+      )}
+      <Button label="Refresh delay details" disabled={busy} onPress={() => void read()} />
+    </View>
+  );
+}

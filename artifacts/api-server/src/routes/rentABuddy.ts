@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { Router } from "express";
 import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
 import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
-import { appointmentProof, checkoutIntent, checkoutOptions, recoveryOffers } from "../services/rentBuddy/AppointmentInventory.js";
+import { appointmentProof, checkoutIntent, checkoutOptions, recoveryOffers, lateRescueView } from "../services/rentBuddy/AppointmentInventory.js";
 import { requireUser, optionalUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled, isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
@@ -2043,7 +2043,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   const openDigest=openKey ? createHash("sha256").update(JSON.stringify([body.buddyId,body.packageId,body.termsDigest,body.placeId,
     body.bookingDate,body.startTime,body.durationH,body.groupSize,body.category,body.city,body.meetupLocation,
     body.timeZone,body.fold,body.reviewedTotalMinor,body.paymentMode,body.tripId,body.notes,!!body.is_test_booking,body.replaces?.offerId,
-    body.replaces?.quoteVersion,body.replaces?.generation])).digest("hex") : null;
+    body.replaces?.quoteVersion,body.replaces?.generation,...(body.lateRescue ? [body.lateRescue.offerId,body.lateRescue.revision] : [])])).digest("hex") : null;
   const replayOpen=async()=>{
     const previous=await serviceClient.from("rent_buddy_bookings").select("*").eq("traveler_id",user.id).eq("rab_open_key",openKey).maybeSingle();
     if(previous.error) { sendError(res,"degraded_unavailable","The appointment receipt could not be read."); return true; }
@@ -2338,6 +2338,12 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     }
   }
 
+  const rescue=req.body?.lateRescue;
+  if (rescue!==undefined) {
+    if (req.body.appointmentProtocol!==1 || req.body.replaces || !rescue || !UUID_RE.test(String(rescue.offerId)) ||
+      !Number.isSafeInteger(rescue.revision) || rescue.revision<1) return res.status(400).json({error:"invalid_appointment"});
+    Object.assign(appointmentColumns,{rab_rescue_of:rescue.offerId,rab_rescue_revision:rescue.revision});
+  }
   const replaces = req.body?.replaces;
   if (replaces !== undefined) {
     if (req.body.appointmentProtocol !== 1 || !replaces || typeof replaces.offerId !== "string" ||
@@ -2391,7 +2397,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       return res.json({booking:mapBooking(successor),replayed:true});
     return res.status(409).json({error:"offer_already_replaced"});
   }
-  if (error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
+  if (error?.message==="rescue_changed" || error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
   // Recheck catalog terms under a database lock at insert.
   if (error?.code === "P0001" && error.message === "inventory_refresh_required") return res.status(409).json({error:error.message});
   if (error?.code === "P0001" && error.message === "booking_terms_changed") {
@@ -2633,6 +2639,90 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
 });
 
 // ── Bookings — Buddy lifecycle (accept / decline / start / complete) ───────────
+
+router.get("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const id = String(req.params.bookingId);
+  if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
+  try {
+    const db = sc(auth.client);
+    const result = await lateRescueView(db, auth.user.id, id);
+    if (!result) return res.status(404).json({ error: "not_found" });
+    const meetup = await db.rpc("rab_meetup_summary", { p_actor: auth.user.id, p_offer: id });
+    if (meetup.error) throw meetup.error;
+    res.set("Cache-Control", "private, no-store");
+    return res.json({ ...result, meetup: meetup.data });
+  } catch {
+    return res.status(503).json({ error: "inventory_refresh_required" });
+  }
+});
+
+router.post("/rent-a-buddy/bookings/:bookingId/late-rescue", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const id = String(req.params.bookingId);
+  if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
+  const { action, generation, revision, eta, returnBy } = req.body ?? {};
+  if (
+    !["report", "close", "withdraw", "shorten"].includes(action) ||
+    !Number.isSafeInteger(generation) ||
+    generation < 0 ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0 ||
+    (action === "shorten" && (typeof returnBy !== "string" || !Number.isFinite(Date.parse(returnBy)))) ||
+    (action === "report" && eta !== null && (typeof eta !== "string" || !Number.isFinite(Date.parse(eta))))
+  )
+    return res.status(400).json({ error: "invalid_payload" });
+  const args = { p_actor: auth.user.id, p_offer: id, p_generation: generation, p_revision: revision };
+  const db = sc(auth.client);
+  const result =
+    action === "report"
+      ? await db.rpc("rab_report_delay", { ...args, p_eta: eta })
+      : action === "shorten"
+        ? await db.rpc("rab_shorten_rescue", { ...args, p_return: returnBy })
+        : await db.rpc(action === "withdraw" ? "rab_withdraw_unserved" : "rab_close_late_rescue", args);
+  if (result.error) {
+    const reason = result.error.message;
+    if (reason === "not_found") return res.status(404).json({ error: reason });
+    if (["rescue_changed", "invalid_eta", "rescue_policy_unavailable"].includes(reason))
+      return res.status(409).json({ error: reason });
+    return res.status(503).json({ error: "rescue_unavailable" });
+  }
+  return res.json({ ok: true });
+});
+
+router.post("/rent-a-buddy/bookings/:bookingId/rescue-meetup", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const id = String(req.params.bookingId);
+  if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
+  const { generation, revision, seconds, totalMinor, code } = req.body ?? {};
+  if (
+    ![generation, revision, seconds, totalMinor].every((x) => Number.isSafeInteger(x) && x >= 0) ||
+    seconds <= 0 ||
+    seconds > 2147483647 ||
+    (code !== null && (typeof code !== "string" || !/^[0-9A-F]{12}$/.test(code)))
+  )
+    return res.status(400).json({ error: "invalid_payload" });
+  res.set("Cache-Control", "private, no-store");
+  const { data, error } = await sc(auth.client).rpc("rab_meetup_terms", {
+    p_actor: auth.user.id,
+    p_offer: id,
+    p_generation: generation,
+    p_revision: revision,
+    p_seconds: seconds,
+    p_total: totalMinor,
+    p_code: code,
+  });
+  if (error) {
+    if (error.message === "not_found") return res.status(404).json({ error: "not_found" });
+    return error.code === "P0001"
+      ? res.status(409).json({ error: error.message })
+      : res.status(503).json({ error: "meetup_unavailable" });
+  }
+  return data.error ? res.status(409).json({ error: data.error }) : res.json(data);
+});
 
 router.get("/rent-a-buddy/bookings/:bookingId/recovery", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -3166,6 +3256,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/start", async (req, res) => {
     .select("id");
 
   if (startErr) {
+    if (["rescue_review_required","meetup_review_required"].includes(startErr.message))
+      return res.status(409).json({error:startErr.message,message:"Review the meetup terms and verify the traveler’s code to start service."});
     req.log?.error?.({ err: startErr, bookingId }, "start: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be started." });
   }

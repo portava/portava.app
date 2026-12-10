@@ -512,6 +512,25 @@ describe("refunds follow the owner's rules; fees come back with them", () => {
     assert.equal(w.store.refunds.size, 0);
   });
 
+  it("keeps an uncaptured obligation open until the provider confirms cancellation", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });
+    const original = [...w.store.payments.values()][0]!;
+    const provider = {
+      ...w.deps.provider,
+      cancelPaymentIntent: async (req: Parameters<typeof w.deps.provider.cancelPaymentIntent>[0]) =>
+        w.deps.provider.getPaymentIntent(req.intent),
+    };
+    const result = await requestBookingRefund({ ...w.deps, provider }, {
+      bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "service_unavailable",
+    });
+    assert.equal(result.httpStatus, 409);
+    assert.equal(result.body.error, "payment_reconciling");
+    assert.equal(w.store.payments.get(original.id)?.state, original.state);
+    assert.equal(w.store.refunds.size, 0);
+  });
+
   it("a stranger cannot refund someone else's booking", async () => {
     await paidBooking(w);
     const r = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: "someone-else", actorIsAdmin: false, trigger: "cancelled_before_service" });

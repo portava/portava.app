@@ -147,7 +147,7 @@ function PolicyAccordion() {
 export default function RentABuddyCheckout() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const params = useLocalSearchParams<{ buddyId?: string; tripId?:string; replacesId?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
+  const params = useLocalSearchParams<{ buddyId?: string; tripId?:string; replacesId?:string; rescueId?:string; rescueRevision?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
   const buddyId = params.buddyId ?? '';
 
   const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
@@ -287,7 +287,7 @@ export default function RentABuddyCheckout() {
       return;
     }
     setOffers(null);
-    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold]) : null;
+    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold,...(params.rescueId ? [params.rescueId,params.rescueRevision] : [])]) : null;
     const storage=getStorage();
     const storageKey='rab-open-'+(material ?? '');
     let openKey:string|undefined;
@@ -300,6 +300,7 @@ export default function RentABuddyCheckout() {
       buddyId: buddy.id,
       packageId: bookingPackage?.id,
       ...(params.tripId && linkTrip ? {tripId:params.tripId} : {}),
+      ...(params.rescueId ? {lateRescue:{offerId:params.rescueId,revision:Number(params.rescueRevision)},tripId:params.tripId} : {}),
       ...(priorOffer ? {replaces:{offerId:priorOffer.id,quoteVersion:priorOffer.quoteVersion!,generation:priorOffer.generation!},
         tripId:priorOffer.tripId ?? undefined} : {}),
       layoverSessionId: params.layoverSessionId,
@@ -538,7 +539,7 @@ export default function RentABuddyCheckout() {
           </Section>
         )}
 
-        {params.tripId && time && !priorOffer && <Pressable style={styles.pkgOption} accessibilityRole="checkbox"
+        {params.tripId && time && !priorOffer && !params.rescueId && <Pressable style={styles.pkgOption} accessibilityRole="checkbox"
           accessibilityState={{checked:linkTrip}} onPress={()=>setLinkTrip(v=>!v)}>
           <Text>{linkTrip?'✓ ':''}Link the service time and booking status to my trip after confirmation</Text>
         </Pressable>}

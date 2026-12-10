@@ -5390,6 +5390,87 @@ describe("ordinary exact appointment checkout", () => {
     current.currentOfferId = buddyId;
     assert.deepEqual((await req("GET", path)).body, { currentOfferId: buddyId, options: [] });
   });
+  it("compares revised windows privately and fences a stale delay report", async () => {
+    const id = "00000000-0000-4000-8000-000000001010";
+    const previousBuddy = "00000000-0000-4000-8000-000000008199";
+    const path = "/api/rent-a-buddy/bookings/" + id + "/late-rescue";
+    const candidate = {
+      id: buddyId,
+      display_name: "Maria",
+      provider_version: 1,
+      provider_expires: start,
+      market: "Tokyo",
+      services: ["city"],
+      place_label: "Station",
+      time_zone: "UTC",
+      place_id: "station",
+      market_open: true,
+      account_ok: true,
+      pair_ok: true,
+      verified: true,
+      covers_place: true,
+      capacity: 2,
+      distance_m: 10,
+      availability_layers: [[[start, start + 7200]]],
+      busy: [],
+      quote_minor: 5000,
+      currency: "USD",
+    };
+    setupState({}, async (name, args) => {
+      if (name === "rab_report_delay") return { data: null, error: { message: "rescue_changed" } };
+      if (name === "rab_meetup_summary") return { data: { available: true }, error: null };
+      assert.equal(name, "rab_late_rescue_view");
+      assert.equal(args.p_offer, id);
+      if (args.p_actor !== USER_ID) return { data: null, error: null };
+      return {
+        data: {
+          outcome: "waiting",
+          revision: 2,
+          generation: 1,
+          asOf: new Date((start - 300) * 1000).toISOString(),
+          zone: "UTC",
+          meetingLabel: "Station",
+          served: [previousBuddy],
+          pools: [
+            {
+              terms,
+              sourceVersion: 1,
+              issuedAt: 1,
+              expiresAt: start,
+              candidates: [candidate, { ...candidate, id: previousBuddy }],
+            },
+          ],
+        },
+        error: null,
+      };
+    });
+    assert.equal((await req("GET", path, undefined, BUDDY_TOKEN)).status, 404);
+    const preview = await req("GET", path);
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(
+      preview.body.options.map((o: { buddyId: string }) => o.buddyId),
+      [buddyId],
+    );
+    assert.equal(preview.body.options[0].totalMinor, 5000);
+    assert.equal(preview.body.pools, undefined);
+    assert.equal(preview.body.served, undefined);
+    assert.equal(
+      (await req("POST", path, { action: "report", generation: 1, revision: 1, eta: null }, BUDDY_TOKEN))
+        .status,
+      409,
+    );
+    assert.equal(
+      (
+        await req(
+          "POST",
+          path,
+          { action: "report", generation: 1, revision: 2, eta: "tomorrow" },
+          BUDDY_TOKEN,
+        )
+      ).status,
+      400,
+    );
+  });
   it("opens the reviewed offer, replays its receipt, and detects conflicting key reuse", async () => {
     const calls = setupOffer();
     const path = "/api/rent-a-buddy/bookings";
@@ -5410,22 +5491,37 @@ describe("ordinary exact appointment checkout", () => {
   });
   it("refreshes evidence for Buddy acceptance and traveler confirmation and refuses a swapped actor", async () => {
     const writes: Record<string, unknown>[] = [];
-    const calls = setupOffer(args => writes.push(args));
+    const calls = setupOffer((args) => writes.push(args));
     const opened = await req("POST", "/api/rent-a-buddy/bookings", body);
     assert.equal(opened.status, 201, JSON.stringify(opened.body));
     const id = "00000000-0000-4000-8000-000000008153";
-    state.bookings![id] = { ...state.bookings![opened.body.booking.id], id, rab_request_id: id, rab_generation: 0 };
+    state.bookings![id] = {
+      ...state.bookings![opened.body.booking.id],
+      id,
+      rab_request_id: id,
+      rab_generation: 0,
+    };
     const path = "/api/rent-a-buddy/bookings/" + id + "/appointment-actions";
-    const command = (action: string) => ({ action, actionKey: "key-" + action, buddyId, quoteVersion: 1, generation: 0 });
+    const command = (action: string) => ({
+      action,
+      actionKey: "key-" + action,
+      buddyId,
+      quoteVersion: 1,
+      generation: 0,
+    });
     assert.equal((await req("POST", path, command("accept"))).status, 403);
     const accepted = await req("POST", path, command("accept"), BUDDY_TOKEN);
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     const confirmed = await req("POST", path, command("confirm"));
     assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
-    assert.deepEqual(writes.map(r => [r.p_actor, r.p_action, r.p_version, r.p_provider, r.p_party]), [
-      [BUDDY_USER, "accept", 4, 3, [0, 0]], [USER_ID, "confirm", 4, 3, [0, 0]],
-    ]);
-    assert.equal(calls.filter(name => name === "rab_read_inventory").length, 3);
+    assert.deepEqual(
+      writes.map((r) => [r.p_actor, r.p_action, r.p_version, r.p_provider, r.p_party]),
+      [
+        [BUDDY_USER, "accept", 4, 3, [0, 0]],
+        [USER_ID, "confirm", 4, 3, [0, 0]],
+      ],
+    );
+    assert.equal(calls.filter((name) => name === "rab_read_inventory").length, 3);
   });
   it("rejects missing proof, changed source revision and a different meeting-place identity", async () => {
     setupOffer();

@@ -446,6 +446,7 @@ export async function createBooking(payload: {
   buddyId: string;
   packageId?: string;
   reviewedTotalMinor?: number;
+  lateRescue?: { offerId:string; revision:number };
   replaces?: { offerId:string; quoteVersion:number; generation:number };
   openKey?:string;
   appointmentProtocol?: 1;
@@ -720,6 +721,79 @@ export interface RecoveryOptions {
   generation?: number;
   mode?: 'preview' | 'review';
   options: RecoveryOption[];
+}
+export interface LateRescue {
+  outcome: 'unreported' | 'waiting' | 'closing' | 'closed' | 'replaced' | 'met';
+  meetup?: {
+    available: boolean;
+    seconds?: number | null;
+    totalMinor: number;
+    expiresAt?: string | null;
+    verifiedAt?: string | null;
+  };
+  withdrawn?: boolean;
+  reason?: string;
+  revision: number;
+  generation: number;
+  reportedAt?: string;
+  eta?: string | null;
+  cutoff?: string;
+  finish?: string;
+  originalDurationH?: number;
+  successor?: string | null;
+  cashReported?: boolean;
+  financeState?:
+    | 'released'
+    | 'refunded'
+    | 'reconcile'
+    | 'requested'
+    | 'cash_review'
+    | 'payment_review'
+    | null;
+  options: Array<
+    RecoveryOption & {
+      start: number;
+      end: number;
+      reviewBy: number;
+      termsDigest: string;
+      meetingPlace: string;
+      timeZone: string;
+    }
+  >;
+}
+export function getLateRescue(id: string) {
+  return apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`);
+}
+export function changeLateRescue(
+  id: string,
+  action: 'report' | 'close' | 'withdraw' | 'shorten',
+  generation: number,
+  revision: number,
+  instant?: string | null,
+) {
+  return apiFetch<{ ok: true }>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      generation,
+      revision,
+      ...(action === 'shorten' ? { returnBy: instant } : { eta: instant }),
+    }),
+  });
+}
+
+export function verifyRescueMeetup(
+  id: string,
+  generation: number,
+  revision: number,
+  seconds: number,
+  totalMinor: number,
+  code: string | null,
+) {
+  return apiFetch<{ code?: string; expiresAt?: string; verifiedAt?: string }>(
+    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,
+    { method: 'POST', body: JSON.stringify({ generation, revision, seconds, totalMinor, code }) },
+  );
 }
 export function getRecoveryOptions(offerId:string) {
   return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);

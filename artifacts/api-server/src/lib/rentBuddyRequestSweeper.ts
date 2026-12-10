@@ -560,7 +560,37 @@ async function tickOnce(): Promise<void> {
   try {
     const r = await runBuddyRequestSweep();
     if (r.unavailable) return; // no service client yet — try again next tick
-    const db=getServiceClient();
+    const db = getServiceClient();
+    if (db) {
+      try {
+        const expired = await db.rpc("rab_expire_late_rescues");
+        if (expired.error) throw expired.error;
+        for (let i = 0; i < 50; i++) {
+          const claim = await db.rpc("rab_claim_rescue_finance");
+          if (claim.error) throw claim.error;
+          if (!claim.data) break;
+          if (!["reconcile", "requested"].includes(claim.data.state)) continue;
+          const { productionPaymentDeps } = await import("../routes/rentABuddyPayments.js");
+          const { requestBookingRefund } = await import("../services/payments/bookingPayments/refunds.js");
+          const result = await requestBookingRefund(productionPaymentDeps(db), {
+            bookingId: claim.data.offerId,
+            actorUserId: claim.data.traveler,
+            actorIsAdmin: true,
+            trigger: "service_unavailable",
+            requestKey: "rab-rescue/" + claim.data.offerId,
+          });
+          // Finance persists its request before contacting the provider. The next claim
+          // reads that record and the reconciled payment, including an owed cancellation.
+          if (result.httpStatus !== 200 && result.httpStatus !== 202)
+            logger.warn(
+              { offerId: claim.data.offerId, status: result.httpStatus },
+              "RAB rescue payment awaits reconciliation",
+            );
+        }
+      } catch (err) {
+        logger.warn({ err }, "RAB late rescue awaits retry");
+      }
+    }
     if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry"));
     if(db) {
       for(let i=0;i<50;i++) {
