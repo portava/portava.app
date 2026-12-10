@@ -760,7 +760,7 @@ router.get(
       rows
         .filter(
           (r: any) =>
-            r.user_id !== book.traveler_id && r.user_id !== actor && !a.has(r.user_id) && !t.has(r.user_id),
+            r.display_name?.trim() && r.user_id !== book.traveler_id && r.user_id !== actor && !a.has(r.user_id) && !t.has(r.user_id),
         )
         .map(async (r: any) =>
           (await read(db.rpc('rab_provider_scope', { p_buddy: r.id, p_market: market, p_service: service })))
@@ -791,14 +791,19 @@ router.post(
       (x.action === 'approve' && !x.shared)
     )
       throw new Error('intro_unavailable');
+    if (x.action === 'suggest') {
+      const target = await read(db.from('rent_buddy_profiles').select('display_name').eq('id', x.recipient).maybeSingle());
+      if (!target?.display_name?.trim()) throw new Error('intro_unavailable');
+    }
     if (x.action === 'accept' || x.action === 'approve') {
       const i =
         (await read(
           db.from('rab_introductions').select('traveler,recipient').eq('id', x.id).maybeSingle(),
         )) ?? noResource();
       const target = await read(
-        db.from('rent_buddy_profiles').select('user_id').eq('id', i.recipient).single(),
+        db.from('rent_buddy_profiles').select('user_id,display_name').eq('id', i.recipient).single(),
       );
+      if (x.action === 'approve' && !target?.display_name?.trim()) throw new Error('intro_unavailable');
       if (actor !== (x.action === 'approve' ? i.traveler : target.user_id)) noResource();
       if (!(await introductionMessagingAllowed(db, i.traveler, target.user_id)))
         throw new Error('intro_unavailable');

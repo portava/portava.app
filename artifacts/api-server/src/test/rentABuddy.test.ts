@@ -241,6 +241,7 @@ function makeClient(userId: string, role = "user") {
 
           const data = Array.isArray(this._insertData) ? this._insertData : [this._insertData];
           const generatedRows: any[] = [];
+          observedInserts.push({table:t});
           for (const row of data) {
             const r = { id: `gen-${Math.random().toString(36).slice(2)}`, ...row };
             generatedRows.push(r);
@@ -785,7 +786,9 @@ after(() => {
   _setTestServiceClient(null);
 });
 
+const observedInserts: {table:string}[] = [];
 function setupState(extra: Partial<FakeState> = {}, rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown>) {
+  observedInserts.length = 0;
   const { featureFlags: extraFlags, ...restExtra } = extra;
   state = {
     featureFlags: {
@@ -1328,6 +1331,9 @@ describe("double-blind reviews", () => {
       rating: 5, body: "Great Buddy!",
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual((state as any).notifications ?? [], [], "blind submission must not alert its subject");
+    assert.ok(!observedInserts.some(({table}) => ["compass_active_user_events","notifications","user_notifications","push_notifications"].includes(table)), "blind review generated a visible activity or notification");
     assert.equal(r.body.unblinded, false, "Should not unblind after only first review");
   });
 

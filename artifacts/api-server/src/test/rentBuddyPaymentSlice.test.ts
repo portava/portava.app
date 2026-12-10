@@ -1129,6 +1129,45 @@ describe("F10: the booking reads pending only while a payment attempt is open", 
     assert.equal(w.store.bookingStatusWrites.length, 0);
   });
 
+  it("refuses a new charge when the total exceeds the payer's reviewed terms", async () => {
+    await ready();
+    const deps = {...w.deps, store: {...w.store, insertPayment: async () =>
+      ({ok: false as const, conflict: false, detail: "fresh_payer_approval_required"})}};
+    const result = await startBookingCheckout(deps, {bookingId: BOOKING, actorUserId: TRAVELER});
+    assert.equal(result.httpStatus, 409);
+    assert.equal(result.body.error, "fresh_payer_approval_required");
+    assert.equal(w.store.payments.size, 0);
+    assert.equal(w.fake.control.webhooks.pending().filter((e) => e.providerEventType.startsWith("payment_intent")).length, 0);
+  });
+
+  it("an uncertain confirmation is readable and cannot close or replace its payment attempt", async () => {
+    await ready();
+    await startBookingCheckout(w.deps,{bookingId:BOOKING,actorUserId:TRAVELER});
+    w.fake.control.script.failNextOperation("confirmPaymentIntent","provider_unreachable");
+    const result=await confirmBookingPayment(w.deps,{bookingId:BOOKING,actorUserId:TRAVELER,paymentMethodRef:"fake_pm",returnUrl:null});
+    assert.equal(result.body.error,"payment_reconciliation_pending");
+    assert.ok(!String(result.body.message).includes("No charge"));
+    const retry=await startBookingCheckout(w.deps,{bookingId:BOOKING,actorUserId:TRAVELER});
+    assert.equal(retry.body.paymentId,result.body.paymentId);
+    assert.equal(w.store.payments.size,1);
+  });
+
+  it("a webhook that settles during confirmation retains the capture and its ledger entry", async () => {
+    await ready();
+    await startBookingCheckout(w.deps,{bookingId:BOOKING,actorUserId:TRAVELER});
+    const base=w.deps.provider;
+    const deps={...w.deps,provider:{...base,async confirmPaymentIntent(req:Parameters<typeof base.confirmPaymentIntent>[0]){
+      const receipt=await base.confirmPaymentIntent(req);
+      await deliverAll(w);
+      return receipt;
+    }}};
+    await confirmBookingPayment(deps,{bookingId:BOOKING,actorUserId:TRAVELER,paymentMethodRef:"fake_pm",returnUrl:null});
+    const [payment]=w.store.payments.values();
+    assert.equal(payment?.state,"succeeded");
+    assert.ok((payment?.amountCapturedMinor??0)>0);
+    assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus,"captured");
+  });
+
   it("control: an opened intent reads pending", async () => {
     await ready();
     const c = await startBookingCheckout(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER });

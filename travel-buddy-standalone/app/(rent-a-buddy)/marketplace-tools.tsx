@@ -669,10 +669,10 @@ export default function MarketplaceTools() {
           {(data ?? []).map((r: Row) => (
             <View key={r.id} style={{ gap: space.sm }}>
               <Text>
-                {r.buddyName} · {r.market} · {r.service} · {r.state}
+                {[r.buddyName, r.market, r.service, r.state].filter(Boolean).join(' · ')}
               </Text>
               {r.shared && <ProductTerms title="Approved introduction" value={r.shared} />}
-              {r.role === 'traveler' && r.state === 'suggested' && (
+              {r.role === 'traveler' && !!r.buddyName?.trim() && r.state === 'suggested' && (
                 <>
                   {fields({ name: 'Name to share', goal: 'Goal to share', language: 'Language to share' })}
                   <Action
@@ -701,7 +701,7 @@ export default function MarketplaceTools() {
                 action('Withdraw introduction', () => introAct(r, 'withdraw'))}
               {r.role === 'recipient' && r.state === 'requested' && (
                 <>
-                  {action('Accept introduction and open chat', () => introAct(r, 'accept'))}
+                  {action('Accept introduction', () => introAct(r, 'accept'))}
                   {action('Decline introduction', () => introAct(r, 'decline'))}
                 </>
               )}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { it } from "node:test";
 import { command, HAVE_DB, psql } from "./localDb.ts";
@@ -12,6 +13,10 @@ it(
     const [viewer, provider, other, first, second, trip, booking, offer, retired, oldCatalogOffer] =
       Array.from({ length: 10 }, () => randomUUID());
     const key = "e".repeat(64);
+    const policy = JSON.parse(readFileSync(new URL("../../../../../docs/qualification/rab/policy-fixtures.json", import.meta.url), "utf8"));
+    assert.equal(policy.tier, "fixture-only");
+    assert.equal(policy.approval, null);
+    assert.equal(policy.review.releaseOnPair, false);
     const start = Date.parse("2041-05-01T10:00:00Z") / 1000;
     const facts = {
       market: "fixture-market",
@@ -86,10 +91,11 @@ it(
       id: string,
       price: number,
       key: string,
+      tip = 0,
     ) => `INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,recipient_ref,
           recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,
           commission_minor,platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,amount_captured_minor)
-          SELECT gen_random_uuid(),'${id}',1,'stripe','${key}','fixture',id,'direct','succeeded','USD',${price},${price},0,0,0,
+          SELECT gen_random_uuid(),'${id}',1,'stripe','${key}','fixture',id,'direct','succeeded','USD',${price+tip},${price},0,${tip},0,
            ${price / 10},0,0,1000,'fixture','none','PT','PT',${price} FROM public.payment_parties WHERE profile_id='${provider}' LIMIT 1;`;
     const studioBooking=randomUUID(), gapBooking=randomUUID();
     const demandTravelers=Array.from({length:5},()=>randomUUID());
@@ -226,7 +232,7 @@ it(
         RAISE EXCEPTION 'unconfigured market opened case';
       EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rescue_policy_unavailable' THEN RAISE; END IF; END;
       IF EXISTS(SELECT FROM rab_rescue_policies) THEN RAISE EXCEPTION 'unexpected configured policy in disposable schema'; END IF;
-      INSERT INTO pg_temp.rescue_fixture_policy VALUES ('fixture-market','fixture-service',1,1800);
+      INSERT INTO pg_temp.rescue_fixture_policy VALUES ('fixture-market','fixture-service',1,${policy.rescue.waitSeconds});
       PERFORM public.rab_report_delay('${provider}','${late}',1,0,NULL);
       IF public.rab_late_rescue_view('${other}','${late}') IS NOT NULL THEN RAISE EXCEPTION 'private rescue leaked'; END IF;
       r:=public.rab_late_rescue_view('${viewer}','${late}');
@@ -579,6 +585,29 @@ it(
       IF EXISTS(SELECT FROM rent_buddy_reviews WHERE id=r AND is_public) THEN RAISE EXCEPTION 'unconfigured policy disclosed review'; END IF;
     END $$;
     RESET ROLE;
+    DO $$ DECLARE review_id uuid; BEGIN
+      BEGIN
+        INSERT INTO rab_review_policies(market,service,version,approval_reference,effective_from,effective_until,release_on_pair,delay_seconds)
+        VALUES ('fixture-market','fixture-service','${policy.review.version}','fixture only','${policy.effectiveFrom}','${policy.effectiveUntil}',false,${policy.review.delaySeconds});
+        SELECT id INTO STRICT review_id FROM rent_buddy_reviews WHERE booking_id='${handOld}';
+        PERFORM rab_release_due_reviews();
+        IF NOT EXISTS(SELECT FROM rent_buddy_reviews WHERE id=review_id AND blind_until=rab_served_until+interval '7 days'
+          AND NOT is_public) THEN RAISE EXCEPTION 'incorrect review blind origin'; END IF;
+        -- The transaction clock is stable. Move this one fixture deadline around it.
+        UPDATE rent_buddy_reviews SET blind_until=now()+interval '1 second' WHERE id=review_id;
+        PERFORM rab_release_due_reviews();
+        IF EXISTS(SELECT FROM rent_buddy_reviews WHERE id=review_id AND is_public)
+          OR (rab_passport_service_reviews('${provider}')->>'asBuddy')::int<>0 THEN RAISE EXCEPTION 'early timed release'; END IF;
+        UPDATE rent_buddy_reviews SET blind_until=now() WHERE id=review_id;
+        PERFORM rab_release_due_reviews();
+        IF NOT EXISTS(SELECT FROM rent_buddy_reviews WHERE id=review_id AND is_public) THEN RAISE EXCEPTION 'exact timed release missed'; END IF;
+        UPDATE rent_buddy_reviews SET blind_until=now()-interval '1 second' WHERE id=review_id;
+        PERFORM rab_release_due_reviews();
+        IF NOT EXISTS(SELECT FROM rent_buddy_profiles WHERE user_id='${provider}' AND review_count=1 AND average_rating=5)
+          OR (rab_passport_service_reviews('${provider}')->>'asBuddy')::int<>1 THEN RAISE EXCEPTION 'invalid released totals'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
+    END $$;
     INSERT INTO rab_review_policies(market,service,version,approval_reference,effective_from,release_on_pair)
       VALUES('fixture-market','fixture-service','fixture-only','local synthetic policy','2040-01-01Z',true);
     SET LOCAL ROLE service_role;
@@ -586,6 +615,10 @@ it(
       SELECT id INTO STRICT r FROM rent_buddy_reviews WHERE booking_id='${handOld}';
       PERFORM rab_release_due_reviews();
       IF EXISTS(SELECT FROM rent_buddy_reviews WHERE id=r AND is_public) THEN RAISE EXCEPTION 'unpaired review leaked'; END IF;
+      IF EXISTS(SELECT FROM rent_buddy_profiles WHERE user_id='${provider}' AND (review_count>0 OR average_rating>0))
+        OR (rab_passport_service_reviews('${provider}')->>'asBuddy')::int<>0
+        OR EXISTS(SELECT FROM rab_review_receipts('${provider}','${handOld}'))
+      THEN RAISE EXCEPTION 'unpaired review changed public stars, counts, trust or recipient receipt'; END IF;
       INSERT INTO rent_buddy_reviews(booking_id,reviewer_id,reviewee_id,role,rating) VALUES('${handOld}','${provider}','${viewer}','buddy',4);
       IF (rab_passport_service_reviews('${provider}')->>'asBuddy')::int<>1 OR (rab_passport_service_reviews('${viewer}')->>'asTraveler')::int<>0 THEN RAISE EXCEPTION 'blind Passport exposure'; END IF;
       a:=rab_appeal_review('${provider}',r,'fixture challenge');
@@ -719,6 +752,7 @@ it(
     INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference) VALUES
       ('provider','${first}','${other}','fixture-market',ARRAY['fixture-service'],'transactional test only'),
       ('inventory','${viewer}','${other}','fixture-market',ARRAY['fixture-service'],'transactional test only'),
+      ('central_payer','${viewer}','${provider}','fixture-market',ARRAY['fixture-service'],'fixture treasury only'),
       ('coordinator','${viewer}','${other}','fixture-market',ARRAY['fixture-service'],'transactional test only');
     SET LOCAL ROLE service_role;
     DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-10-01 10:00Z'); op uuid:=gen_random_uuid(); late uuid:=gen_random_uuid();
@@ -745,6 +779,20 @@ it(
       IF rab_owner_action('${other}','${coordinated}',late,'read',NULL)->>'state'<>'unknown' THEN RAISE EXCEPTION 'timeout treated as absence'; END IF;
       IF rab_owner_action('${other}','${coordinated}',late,'fence',NULL)->>'state'<>'no_effect'
         OR rab_owner_reserve('${other}',late,'${coordinated}','late',material,'late-hold','fixture-only',4000,'USD',to_timestamp(t))<>'no_effect' THEN RAISE EXCEPTION 'late execution was not fenced'; END IF;
+      BEGIN
+        PERFORM rab_owner_reserve('${other}',op,'${coordinated}','logical-effect',material,'made-up','made-up',4000,'USD',to_timestamp(t));
+        RAISE EXCEPTION 'owner accepted an unverified allowance';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'payer_evidence_required' THEN RAISE; END IF; END;
+      BEGIN
+        PERFORM rab_attest_payer_reservation('${other}','${coordinated}',op,'${other}','${viewer}','logical-effect',material,'exclusive-fixture-hold','fixture-approval',4000,'USD',to_timestamp(t));
+        RAISE EXCEPTION 'coordinator attested its own exclusive funds';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'payer_source_not_authorized' THEN RAISE; END IF; END;
+      PERFORM rab_attest_payer_reservation('${provider}','${coordinated}',op,'${other}','${viewer}','logical-effect',material,'exclusive-fixture-hold','fixture-approval',4000,'USD',to_timestamp(t));
+      PERFORM rab_attest_payer_reservation('${provider}','${coordinated}',op,'${other}','${viewer}','logical-effect',material,'exclusive-fixture-hold','fixture-approval',4000,'USD',to_timestamp(t));
+      BEGIN
+        PERFORM rab_attest_payer_reservation('${provider}','${coordinated}',op,'${other}','${viewer}','logical-effect',material,'exclusive-fixture-hold','fixture-approval',3999,'USD',to_timestamp(t));
+        RAISE EXCEPTION 'payer receipt replayed with different amount';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'operation_key_conflict' THEN RAISE; END IF; END;
       PERFORM rab_owner_reserve('${other}',op,'${coordinated}','logical-effect',material,'exclusive-fixture-hold','fixture-approval',4000,'USD',to_timestamp(t));
       BEGIN
         ${act(coordinated,first,viewer,"confirm",1,0)}
@@ -754,6 +802,20 @@ it(
       replay:=rab_owner_action('${other}','${coordinated}',op,'execute',NULL);
       IF replay IS DISTINCT FROM v OR v->>'state' IS DISTINCT FROM 'confirmed' OR v->>'currentlyActive' IS DISTINCT FROM 'true'
         OR v->'receipt'->>'offerId' IS DISTINCT FROM '${coordinated}' THEN RAISE EXCEPTION 'owner replay not bound to RAB receipt: %',v; END IF;
+      v:=rab_reconcile_owner_operation('${other}','${coordinated}',op);
+      IF v->'receipt' IS DISTINCT FROM replay->'receipt' OR v->'attempts' IS DISTINCT FROM '[]'::jsonb OR v->>'paymentStatus'='paid'
+      THEN RAISE EXCEPTION 'booking confirmation fabricated collection'; END IF;
+      BEGIN
+        ${capture(coordinated,4000,'fixture-unapproved-change',500)}
+        RAISE EXCEPTION 'centrally approved payer charged extra';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'fresh_payer_approval_required' THEN RAISE; END IF; END;
+      BEGIN
+        ${capture(coordinated,4000,'fixture-reconciled')}
+        v:=rab_reconcile_owner_operation('${other}','${coordinated}',op);
+        IF v->'attempts'->0->>'capturedMinor' IS DISTINCT FROM '4000' OR v->'receipt' IS DISTINCT FROM replay->'receipt'
+        THEN RAISE EXCEPTION 'reconciliation lost the booking or collection'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
       ${act(coordinated,first,provider,"release",1,1)}
       v:=rab_owner_action('${other}','${coordinated}',op,'fence',NULL);
       IF v->>'state'<>'confirmed' OR v->>'currentlyActive'<>'false' OR v->'receipt' IS DISTINCT FROM replay->'receipt' THEN RAISE EXCEPTION 'history or current assignment lost'; END IF;

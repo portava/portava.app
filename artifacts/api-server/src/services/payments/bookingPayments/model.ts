@@ -250,7 +250,7 @@ export interface WebhookEventReceipt {
 export interface BookingPaymentStore {
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
   /** The only booking write this slice makes: the `payment_status` projection. */
-  setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed"): Promise<Write>;
+  setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed", expectedStatus?: string): Promise<Write>;
 
   /** The payment party of a profile, or null when it has none yet. Never creates one. */
   partyForProfile(profileId: string): Promise<Read<string | null>>;

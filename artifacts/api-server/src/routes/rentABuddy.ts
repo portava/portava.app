@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { createHash } from "node:crypto";
 /**
@@ -2874,6 +2875,30 @@ function planReply(res: Response, result: { data: any; error: any }) {
   return sendError(res, "degraded_unavailable", "The service plan could not be checked.");
 }
 
+const payerReservation = z.object({
+  operation: z.string().uuid(), coordinator: z.string().uuid(), payer: z.string().uuid(),
+  effect: z.string().trim().min(1).max(160), review: z.string().regex(/^[a-f0-9]{64}$/),
+  reservation: z.string().trim().min(1).max(160), approval: z.string().trim().min(1).max(160),
+  amountMinor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), currency: z.literal("USD"),
+  validUntil: z.string().datetime({offset: true}), collectionOwner: z.literal("rab_booking_payments"),
+}).strict();
+
+router.post("/rent-a-buddy/coordination/:bookingId/payer-reservation", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const bookingId = String(req.params.bookingId);
+  const parsed = payerReservation.safeParse(req.body);
+  if (!UUID_RE.test(bookingId) || !parsed.success) return res.status(400).json({error: "invalid_reservation"});
+  const r = parsed.data;
+  const result = await sc(auth.client).rpc("rab_attest_payer_reservation", {
+    p_actor: auth.user.id, p_booking: bookingId, p_operation: r.operation, p_coordinator: r.coordinator,
+    p_payer: r.payer, p_effect: r.effect, p_review: r.review, p_reservation: r.reservation, p_approval: r.approval,
+    p_amount: r.amountMinor, p_currency: r.currency, p_until: r.validUntil,
+  });
+  if (result.error?.message === "payer_source_not_authorized") return res.status(403).json({error: result.error.message});
+  return planReply(res, result);
+});
+
 // Authenticated coordinator principal. Scope and exclusive external reservation
 // are checked again under the same database lock that confirms the RAB booking.
 router.post("/rent-a-buddy/coordination/:bookingId",async(req,res)=>{
@@ -2881,7 +2906,7 @@ router.post("/rent-a-buddy/coordination/:bookingId",async(req,res)=>{
   if(!auth)return;
   const db=sc(auth.client), bookingId=String(req.params.bookingId), body=req.body??{};
   const action=body.action;
-  if(!UUID_RE.test(bookingId)||!["review","reserve","execute","read","fence"].includes(action) ||
+  if(!UUID_RE.test(bookingId)||!["review","reserve","execute","read","fence","reconcile"].includes(action) ||
     (action!=="review" && !UUID_RE.test(String(body.operation))))return res.status(400).json({error:"invalid_operation"});
   const base={p_issuer:auth.user.id,p_booking:bookingId};
   const view=await db.rpc("rab_owner_review",base);
@@ -2894,6 +2919,9 @@ router.post("/rent-a-buddy/coordination/:bookingId",async(req,res)=>{
     return planReply(res,await db.rpc("rab_owner_reserve",{...base,p_id:body.operation,p_effect:body.effect,p_review:body.review,
       p_reservation:body.reservation,p_approval:body.approval,p_amount:body.amountMinor,p_currency:body.currency,p_until:body.validUntil}));
   }
+  if (action === "reconcile") return planReply(res, await db.rpc("rab_reconcile_owner_operation", {
+    ...base, p_operation: body.operation,
+  }));
   const op={...base,p_id:body.operation,p_action:action,p_proof:null};
   if(action!=="execute")return planReply(res,await db.rpc("rab_owner_action",op));
   const current=await db.rpc("rab_owner_action",{...op,p_action:"read"});
@@ -4543,7 +4571,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/review", async (req, res) => {
       );
   }
 
-  recordActivityEvent(serviceClient, auth.user.id, "review_posted", { category: "buddy_session" });
+  // The authored review receipt records participation. Blind submissions must not change a public activity badge.
 
   // Publication and subject reputation are derived from moderated, released reviews.
   return res.status(201).json({review,unblinded:review?.is_public===true});

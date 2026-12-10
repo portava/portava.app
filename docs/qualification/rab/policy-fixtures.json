@@ -1,0 +1,10 @@
+{
+  "tier": "fixture-only",
+  "market": "fixture-market",
+  "service": "fixture-service",
+  "effectiveFrom": "2040-01-01T00:00:00Z",
+  "effectiveUntil": "2041-01-01T00:00:00Z",
+  "rescue": {"version": 1, "waitSeconds": 1800, "boundary": "exclusive"},
+  "review": {"version": "fixture-blind-week-v1", "releaseOnPair": false, "delaySeconds": 604800},
+  "approval": null
+}

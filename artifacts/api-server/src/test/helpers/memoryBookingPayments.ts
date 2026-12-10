@@ -90,9 +90,10 @@ export function createMemoryStore(): MemoryStore {
     }),
 
     loadBooking: (id) => r("loadBooking", () => clone(bookings.get(id) ?? null)),
-    setBookingPaymentStatus: (id, status) => w("setBookingPaymentStatus", () => {
+    setBookingPaymentStatus: (id, status, expectedStatus) => w("setBookingPaymentStatus", () => {
       const b = bookings.get(id);
       if (!b) return { ok: false, conflict: false, detail: "no booking" };
+      if (expectedStatus !== undefined && b.paymentStatus !== expectedStatus) return {ok:false,conflict:true,detail:"booking status changed"};
       bookings.set(id, { ...b, paymentStatus: status });
       bookingStatusWrites.push({ bookingId: id, status });
       return ok;

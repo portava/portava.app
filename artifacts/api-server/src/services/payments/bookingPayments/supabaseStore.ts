@@ -321,7 +321,11 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
   const touched = async (q: PromiseLike<{ data: unknown; error: unknown }>, zeroIsConflict = false): Promise<Write> => {
     try {
       const { data, error } = await q;
-      if (error) return writeFail("write failed", isUnique(error as { code?: string }));
+      if (error) {
+        const dbError = error as {code?: string; message?: string};
+        if (dbError.code === "P0001" && dbError.message === "fresh_payer_approval_required") return writeFail(dbError.message);
+        return writeFail("write failed", isUnique(dbError));
+      }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);
       return writeOk;
     } catch {
@@ -371,8 +375,10 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         return readFail("booking read threw");
       }
     },
-    setBookingPaymentStatus: (bookingId, status) =>
-      touched(sc.from("rent_buddy_bookings").update({ payment_status: status, updated_at: new Date().toISOString() }).eq("id", bookingId).select("id")),
+    setBookingPaymentStatus: (bookingId, status, expectedStatus) => {
+      const update = sc.from("rent_buddy_bookings").update({payment_status:status, updated_at:new Date().toISOString()}).eq("id",bookingId);
+      return touched((expectedStatus == null ? update : update.eq("payment_status",expectedStatus)).select("id"), true);
+    },
 
     partyForProfile: async (profileId) => {
       const r = await one(sc.from("payment_parties").select("id").eq("profile_id", profileId).maybeSingle(), (x) => String(x["id"]));
