@@ -227,6 +227,17 @@ it(
         UPDATE rent_buddy_bookings SET status='in_progress',started_at=now() WHERE id='${late}';
         RAISE EXCEPTION 'unilateral service start';
       EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rescue_review_required' THEN RAISE; END IF; END;
+      BEGIN
+        PERFORM set_config('test.rab_clock',to_timestamp(t+1800)::text,true);
+        BEGIN
+          PERFORM rab_withdraw_unserved('${provider}','${late}',1,2);
+          RAISE EXCEPTION 'late withdrawal changed the case';
+        EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rescue_changed' THEN RAISE; END IF; END;
+        PERFORM rab_close_late_rescue('${viewer}','${late}',1,2);
+        IF (SELECT close_reason FROM rab_late_rescues WHERE offer_id='${late}') IS DISTINCT FROM 'cutoff_elapsed'
+          THEN RAISE EXCEPTION 'cutoff misattributed to traveler'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
       -- Exercise expiry and its retry in a savepoint, then test replacement on the same fixture.
       BEGIN
         PERFORM set_config('test.rab_clock',to_timestamp(t+1799)::text,true);

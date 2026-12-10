@@ -118,7 +118,8 @@ BEGIN
   IF NOT FOUND OR (c.generation,c.revision) IS DISTINCT FROM (p_generation,p_revision) THEN RAISE EXCEPTION 'rescue_changed'; END IF;
   IF c.outcome='closed' THEN RETURN 'closed'; END IF;
   IF b.rab_generation<>c.generation THEN RAISE EXCEPTION 'rescue_changed'; END IF;
-  PERFORM public.rab_end_unserved(b,'closed',NULL,'traveler_closed');
+  PERFORM public.rab_end_unserved(b,'closed',NULL,
+    CASE WHEN public.rab_rescue_now()>=c.cutoff THEN 'cutoff_elapsed' ELSE 'traveler_closed' END);
   RETURN 'closed';
 END $$;
 
@@ -173,7 +174,7 @@ BEGIN
   SELECT * INTO c FROM public.rab_late_rescues WHERE offer_id=b.id FOR UPDATE;
   IF FOUND AND c.withdrawn AND c.revision=p_revision+1 AND b.rab_generation=p_generation+1 THEN RETURN; END IF;
   IF b.started_at IS NOT NULL OR b.status NOT IN ('scheduled','confirmed') OR b.rab_generation<>p_generation
-    OR NOT FOUND OR c.revision<>p_revision OR c.outcome<>'waiting' THEN RAISE EXCEPTION 'rescue_changed'; END IF;
+    OR NOT FOUND OR c.revision<>p_revision OR c.outcome<>'waiting' OR public.rab_rescue_now()>=c.cutoff THEN RAISE EXCEPTION 'rescue_changed'; END IF;
   UPDATE public.rab_late_rescues SET withdrawn=true,eta=NULL,revision=revision+1,generation=generation+1 WHERE offer_id=b.id;
   UPDATE public.rent_buddy_bookings SET status='cancelled',cancelled_at=public.rab_rescue_now(),rab_quote_retired=true,
     rab_generation=rab_generation+1 WHERE id=b.id;
