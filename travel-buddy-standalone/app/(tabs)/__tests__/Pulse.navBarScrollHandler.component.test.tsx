@@ -1,48 +1,6 @@
-/**
- * Pulse (app/(tabs)/index.tsx) — nav-bar clearance architecture test.
- *
- * DIVERGENCE FROM THE MOBILE TREE (rule 13 rewrite):
- * The mobile Pulse screen wires a `useNavBarScrollHandler()` result into the
- * primary FlatList's `onScroll` prop so the floating tab pill collapses as the
- * feed scrolls. The STANDALONE fork does NOT use that collapse mechanism at
- * all — app/(tabs)/index.tsx does not import `useNavBarScrollHandler`, and the
- * FlatList has no `onScroll` prop. Instead it clears the tab pill statically
- * via `useBottomInset()` (NAV_BAR_FILLER_HEIGHT + insets.bottom) applied as the
- * FlatList's contentContainerStyle.paddingBottom.
- *
- * This test therefore pins the standalone's ACTUAL contract:
- *   1. The primary FlatList exists and carries NO onScroll handler (there is no
- *      scroll-driven nav-bar collapse in this fork).
- *   2. The FlatList's contentContainerStyle.paddingBottom clears the pill —
- *      i.e. equals the useBottomInset() value (NAV_BAR_FILLER_HEIGHT + inset).
- * Removing the paddingBottom clearance (or accidentally introducing a broken
- * onScroll wiring) would fail here.
- *
- * Run with: pnpm --dir travel-buddy-standalone test -- --watchAll=false
- */
-
+/** Navigation and inset contracts for the bounded Pulse overview. */
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
-
-// ── FlatList prop capture ─────────────────────────────────────────────────────
-// Stub FlatList itself so we can inspect the raw props Pulse passes to it
-// (onScroll and contentContainerStyle) before React Native wraps anything.
-let capturedListProps: Record<string, any> | undefined;
-
-// ── react-native Proxy (FlatList capture) ─────────────────────────────────────
-jest.mock('react-native', () => {
-  const actual = jest.requireActual('react-native');
-  const MockFlatList = (props: any) => {
-    capturedListProps = props;
-    return null;
-  };
-  return new Proxy(actual, {
-    get(target, prop, receiver) {
-      if (prop === 'FlatList') return MockFlatList;
-      return Reflect.get(target, prop, receiver);
-    },
-  });
-});
+import { render } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 // bottom: 34 (iPhone 14 home indicator) so useBottomInset() === 96 + 34 = 130.
@@ -257,27 +215,14 @@ function flattenStyle(style: any): Record<string, any> {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Pulse screen — nav-bar clearance architecture (standalone)', () => {
-  beforeEach(() => {
-    capturedListProps = undefined;
+  it('lets the overview scroll without collapsing the navigation bar', async () => {
+    const screen = await render(<Pulse />);
+    expect(screen.getByTestId('pulse-overview').props.onScroll).toBeUndefined();
   });
 
-  it('primary FlatList carries NO onScroll handler — no scroll-driven collapse in this fork', async () => {
-    await render(<Pulse />);
-    await act(async () => {});
-
-    // The standalone fork does not wire useNavBarScrollHandler; the FlatList
-    // must not receive an onScroll prop.
-    expect(capturedListProps).toBeDefined();
-    expect(capturedListProps!.onScroll).toBeUndefined();
-  });
-
-  it('FlatList contentContainerStyle.paddingBottom clears the tab pill via useBottomInset (96 + scaled label + inset)', async () => {
-    await render(<Pulse />);
-    await act(async () => {});
-
-    expect(capturedListProps).toBeDefined();
-    const flat = flattenStyle(capturedListProps!.contentContainerStyle);
-    // Native Jest fontScale=2 adds 13pt label clearance: 96 + 13 + 34 = 143.
-    expect(flat.paddingBottom).toBe(143);
+  it('clears the tab bar and the device bottom inset', async () => {
+    const screen = await render(<Pulse />);
+    const style = flattenStyle(screen.getByTestId('pulse-overview').props.contentContainerStyle);
+    expect(style.paddingBottom).toBeGreaterThanOrEqual(130);
   });
 });

@@ -1388,7 +1388,7 @@ router.get("/pulse/live", async (req, res) => {
             ends_at:           (trip.end_date as string | null) ?? null,
             people_count:      null,
             user_relationship: isHost ? 'host' : 'joined',
-            primary_action:    { label: 'View Trip', type: 'navigate_trip' },
+            primary_action:    { label: 'View plan', type: 'navigate_trip' },
             secondary_action:  isHost ? { label: 'Invite', type: 'invite_to_trip' } : null,
             reason_labels:     [isHost ? 'Your trip' : 'Trip member'],
             expires_at:        tripExpiryInstant(trip.end_date, trip.timezone),
@@ -1948,14 +1948,20 @@ router.get("/pulse/live", async (req, res) => {
     }
   } catch { /* non-fatal */ }
 
-  // ── Sort by urgency, then by starts_at ascending ───────────────────────────
+  // Undated cards follow dated peers at the same urgency. Canonical IDs break
+  // ties so different database row orders produce the same serve positions.
+  const startOrder = (value: string | null) => {
+    const ms = value == null ? NaN : Date.parse(value);
+    return Number.isFinite(ms) ? ms : Infinity;
+  };
   items.sort((a, b) => {
     const ua = urgency(a);
     const ub = urgency(b);
     if (ua !== ub) return ua - ub;
-    const aStart = a.starts_at ? new Date(a.starts_at).getTime() : Infinity;
-    const bStart = b.starts_at ? new Date(b.starts_at).getTime() : Infinity;
-    return aStart - bStart;
+    const aStart = startOrder(a.starts_at);
+    const bStart = startOrder(b.starts_at);
+    if (aStart !== bStart) return aStart - bStart;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
 
   const responseItems: LivePulseItem[] = items.map(

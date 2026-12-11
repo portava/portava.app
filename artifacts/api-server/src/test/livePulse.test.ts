@@ -269,6 +269,23 @@ describe("GET /api/pulse/live", () => {
     const trip = items.find((i: any) => i.item_type === "trip");
     assert.ok(trip, "trip item present");
     assert.equal(trip.title, "Palawan Adventure");
+    assert.deepEqual(trip.primary_action, { label: "View plan", type: "navigate_trip" });
+  });
+
+  it("serves tied itinerary cards in canonical order across differently ordered input", async () => {
+    for (const ids of [["trip-b", "trip-a"], ["trip-a", "trip-b"]]) {
+      _setTestClient(makeClient({
+        trip_members: ids.map(trip_id => ({ trip_id, user_id: ALICE_ID, role: "member" })),
+        trips: ids.map(id => ({
+          id, owner_id: BOB_ID, title: id, destination_city: "Cebu",
+          start_date: in3days, end_date: in20days, status: "planning", visibility: "private",
+        })),
+      }), true);
+      const { status, body } = await req(app, "/api/pulse/live");
+      assert.equal(status, 200);
+      assert.deepEqual(body.items.filter((i: any) => i.item_type === "trip").map((i: any) => i.item_id),
+        ["trip-a", "trip-b"]);
+    }
   });
 
   it("A — returns pending buddy booking as item_type=buddy_request", async () => {

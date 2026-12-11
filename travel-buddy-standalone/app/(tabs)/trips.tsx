@@ -239,24 +239,30 @@ function TripsScreen() {
     }
   }, [addEventId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const addingEvent = React.useRef(false);
   const handlePickTripForEvent = useCallback(async (tripId: string) => {
-    if (!addTarget || addBusy) return;
+    if (!addTarget || addingEvent.current) return;
+    addingEvent.current = true;
     setAddBusy(true);
     try {
       const res = await addEventToTrip(addTarget.id, tripId);
-      if (res.ok) {
+      if (res.ok && res.data?.tripId === tripId && res.data.planItemId) {
         const title = addTarget.title || 'Event';
+        const message = res.data.alreadyAdded
+          ? `“${title}” is already on this trip’s plan.`
+          : `“${title}” was added to this trip’s plan.`;
+        const viewPlan = () => router.push(`/plan/${encodeURIComponent(tripId)}`);
         setAddTarget(null);
         // react-native-web's Alert.alert is a no-op — without this branch the
         // add silently succeeds with zero visible feedback (looks "broken")
         // on web. window.confirm gives the same View trip / Done choice.
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          if (window.confirm(`“${title}” is now on this trip's plan.\n\nView trip now?`)) {
-            router.push(`/trip/${tripId}` as any);
+          if (window.confirm(`${message}\n\nView plan?`)) {
+            viewPlan();
           }
         } else {
-          Alert.alert('Added to trip', `“${title}” is now on this trip's plan.`, [
-            { text: 'View trip', onPress: () => router.push(`/trip/${tripId}` as any) },
+          Alert.alert('Trip plan', message, [
+            { text: 'View plan', onPress: viewPlan },
             { text: 'Done', style: 'cancel' },
           ]);
         }
@@ -269,9 +275,10 @@ function TripsScreen() {
         }
       }
     } finally {
+      addingEvent.current = false;
       setAddBusy(false);
     }
-  }, [addTarget, addBusy]);
+  }, [addTarget]);
   const insets = useSafeAreaInsets();
   const bottomInset = useLayoverAwareBottomInset();
   const navScrollHandler = useNavBarScrollHandler();

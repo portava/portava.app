@@ -21,6 +21,7 @@ import { TripHeartbeatCard } from '../../src/components/compass/TripHeartbeatCar
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
 import { MissedCheckinPrompt } from '../../src/components/safeReturn/MissedCheckinPrompt';
 import { getActiveSession, type SafeReturnSession } from '../../src/services/safeReturn';
+import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
 import { TripPlanSection } from '../../src/features/trips/planning/TripPlanSection';
 import { NeighborhoodMatchSection } from '../../src/components/trip/NeighborhoodMatchSection';
 import { TripAvailabilitySection } from '../../src/components/TripAvailabilitySection';
@@ -170,22 +171,15 @@ function TripDetailScreen() {
     setTimeout(() => { commandBarRef.current?.focus(); }, 350);
   }, []);
 
-  // ── ?focus=plan — scroll the plan section into view once, after load ────────
-  // Same mechanism as handleGapDayChipPress: the section records its y offset
-  // via onLayout and we scroll the page ScrollView to it. Gated on realTrip so
-  // the offset is measured against the fully rendered page, and latched so a
-  // re-render (or the user scrolling away) does not yank them back.
-  const planSectionY = useRef<number>(0);
-  const focusHandled = useRef(false); const sectionY = useRef<Record<string, number>>({}); const { isEnabled: flagOn } = useFeatureFlags(); const readinessFix = (category: string) => { const y = category === 'plan' || category === 'stay' || category === 'transport' ? planSectionY.current : sectionY.current[category]; if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true }); }; // a readiness row scrolls to the section where that category is added (stay / transport: the plan's Add)
-  const scrollToPlan = useCallback(() => { pageScrollRef.current?.scrollTo({ y: Math.max(0, planSectionY.current - 16), animated: true }); }, []); // Today / Next Up's "View Plan": the plan is a section of this page (it used to push the Trips tab and leave the trip)
-  useEffect(() => {
-    if (focus !== 'plan' || !realTrip || focusHandled.current) return;
-    focusHandled.current = true;
-    const t = setTimeout(() => {
-      pageScrollRef.current?.scrollTo({ y: Math.max(0, planSectionY.current - 16), animated: true });
-    }, 250);
-    return () => clearTimeout(t);
-  }, [focus, realTrip]);
+  const { measurePlan, scrollToPlan, planY } = useTripPlanFocus(
+    realTrip?.id === id ? id : undefined, focus, pageScrollRef,
+  );
+  const sectionY = useRef<Record<string, number>>({});
+  const { isEnabled: flagOn } = useFeatureFlags();
+  const readinessFix = (category: string) => {
+    const y = ['plan', 'stay', 'transport'].includes(category) ? planY : sectionY.current[category];
+    if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+  };
 
   const handleSafeReturnClose = useCallback(() => setSafeReturnSetupOpen(false), []);
 
@@ -676,7 +670,7 @@ function TripDetailScreen() {
           </View>
         ) : null}
 
-        <View onLayout={(e: LayoutChangeEvent) => { planSectionY.current = e.nativeEvent.layout.y; }}>
+        <View key={trip.id} onLayout={measurePlan}>
           <TripPlanSection
             tripId={trip.id}
             currentUserId={userId ?? ''}

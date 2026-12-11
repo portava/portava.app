@@ -7,16 +7,18 @@
  *  - Exposes refresh(), dismiss(id), and changeContext(ctx).
  *  - Post-action refresh trigger via triggerRefresh().
  */
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   getLivePulseItems,
   dismissLivePulseItem,
   isLivePulseDismissed,
   type LivePulseItem,
   type LivePulseContext,
-  type GetLivePulseParams,
 } from '../services/livePulse.ts';
 
+import { useTripWindowClock } from './useTripWindowClock.ts';
+
+const EMPTY_ITEMS: LivePulseItem[] = [];
 const AUTO_REFRESH_MS = 3 * 60 * 1000; // 3 minutes
 
 export interface UseLivePulseOptions {
@@ -66,52 +68,39 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
   const [internalContext, setInternalContext] = useState<LivePulseContext>(opts.context ?? 'myPlans');
   const context: LivePulseContext = opts.context ?? internalContext;
 
-  const [allItems, setAllItems] = useState<LivePulseItem[]>([]);
-  // Serve session for whatever is in `allItems`. Written only where allItems is
-  // written, so an outcome can never be tagged with a session that served a
-  // different batch of cards.
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [dismissedVersion, setDismissedVersion] = useState(0);
+  const scope = JSON.stringify([context, citySlug, lat, lng]);
+  const [batch, setBatch] = useState<{
+    scope: string; items: LivePulseItem[]; sessionId: string | null;
+  }>();
+  const [request, setRequest] = useState<{ scope: string; loading: boolean; error: string | null }>();
+  const sequence = useRef(0);
+  const [, setDismissedVersion] = useState(0);
 
-  // Use a ref to avoid stale closure in the timer callback
-  const fetchRef = useRef<() => void>(() => { /* noop */ });
-
-  const doFetch = useCallback(async () => {
+  const refresh = useCallback(async () => {
     if (paused) return;
-    setLoading(true);
-    setError(null);
-    const params: GetLivePulseParams = { context, citySlug, lat, lng };
-    const result = await getLivePulseItems(params);
-    setLoading(false);
-    if (result.ok) {
-      setAllItems(result.items);
-      setSessionId(result.sessionId);
-    } else {
-      // Leave items AND sessionId untouched: on a failed refresh the previously
-      // served cards stay on screen, so they keep the session that served them.
-      setError(result.error);
+    const id = ++sequence.current;
+    setRequest({ scope, loading: true, error: null });
+    try {
+      const result = await getLivePulseItems({ context, citySlug, lat, lng });
+      if (sequence.current !== id) return;
+      if (result.ok) {
+        setBatch({ scope, items: result.items, sessionId: result.sessionId });
+      }
+      setRequest({ scope, loading: false, error: result.ok ? null : result.error });
+    } catch {
+      if (sequence.current === id) setRequest({ scope, loading: false, error: 'Live plans unavailable' });
     }
-  }, [context, citySlug, lat, lng, paused]);
+  }, [paused, scope, context, citySlug, lat, lng]);
 
-  fetchRef.current = doFetch;
-
-  // Fetch on mount and whenever effective context or location changes
-  useEffect(() => {
-    fetchRef.current();
-  }, [context, citySlug, lat, lng]);
-
-  // Auto-refresh every 3 minutes while not paused
   useEffect(() => {
     if (paused) return;
-    const timer = setInterval(() => fetchRef.current(), AUTO_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [paused]);
-
-  const refresh = useCallback(() => {
-    doFetch();
-  }, [doFetch]);
+    void refresh();
+    const timer = setInterval(refresh, AUTO_REFRESH_MS);
+    return () => {
+      sequence.current++;
+      clearInterval(timer);
+    };
+  }, [paused, refresh]);
 
   const dismiss = useCallback((id: string) => {
     dismissLivePulseItem(id);
@@ -126,10 +115,16 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
     setInternalContext(ctx);
   }, []);
 
-  // Filter dismissed items (reactive on dismissedVersion)
-  const items = allItems.filter((item) => !isLivePulseDismissed(item.id));
-  // Silence the unused var warning — dismissedVersion drives re-render
-  void dismissedVersion;
-
-  return { items, loading, error, sessionId, refresh, dismiss, changeContext };
+  const current = batch?.scope === scope ? batch : undefined;
+  const allItems = current?.items ?? EMPTY_ITEMS;
+  const windows = useMemo(() => allItems.map(item => ({ expiresAt: item.expires_at })), [allItems]);
+  const now = useTripWindowClock(windows);
+  const items = allItems.filter(item =>
+    !isLivePulseDismissed(item.id) && (item.expires_at == null || Date.parse(item.expires_at) > now)
+  );
+  return {
+    items, sessionId: current?.sessionId ?? null, refresh, dismiss, changeContext,
+    loading: !paused && (request?.scope !== scope || request.loading),
+    error: request?.scope === scope ? request.error : null,
+  };
 }

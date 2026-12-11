@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
 import { router } from 'expo-router';
-import { MapPin, ChevronRight } from 'lucide-react-native';
+import { MapPin } from 'lucide-react-native';
 import type { CityEvent } from '../types/models.ts';
 import { color, space, radius, type as t, shadow, icon } from '../theme/tokens.ts';
 import { HighlightRing } from './HighlightRing.tsx';
@@ -70,12 +70,11 @@ export function FitsCard({
   sessionId?: string | null;
 }) {
   const time = new Date(ev.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const joinLabel = (ev.attendeeCount ?? 0) >= (ev.capacity ?? 99) ? 'Full' : ev.kind === 'meetup' ? 'Request to Join' : 'Join Plan';
+  const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
   return (
     <Pressable style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId) as any)}>
       <View style={styles.media}>
         <View style={styles.timePill}><Text style={styles.timeText}>{time}</Text></View>
-        <View style={styles.matchPill}><Text style={styles.matchText}>Great match</Text></View>
       </View>
       <View style={styles.body}>
         <View style={styles.locRow}>
@@ -108,38 +107,13 @@ export function FitsCard({
   );
 }
 
-/** Horizontal "When you're flexible" buckets (Tonight/Tomorrow/...). */
-export function FlexibleStrip({ events }: { events: CityEvent[] }) {
-  const [open, setOpen] = useState(true);
+export function FlexibleStrip({ events, sessionId }: { events: CityEvent[]; sessionId?: string | null }) {
   if (!events.length) return null;
-  const buckets = [
-    { label: 'Tonight', n: events.filter((e) => e.block === 'evening' || e.block === 'late').length },
-    { label: 'Tomorrow', n: Math.min(2, events.length) },
-    { label: 'This Week', n: events.length },
-    { label: 'This Weekend', n: Math.max(1, events.length - 1) },
-  ].filter((b) => b.n > 0);
-
   return (
     <View style={fx.wrap}>
-      <View style={fx.head}>
-        <Text style={fx.title}>When you're flexible</Text>
-        <View style={fx.badge}><Text style={fx.badgeText}>Outside your availability</Text></View>
-        <View style={{ flex: 1 }} />
-        <Pressable onPress={() => router.push('/(tabs)/trips')} style={fx.viewAll}>
-          <Text style={fx.viewAllText}>View all ({events.length})</Text>
-          <ChevronRight size={14} color={color.deep} />
-        </Pressable>
-      </View>
+      <View style={fx.head}><Text style={fx.title}>When you’re flexible</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fx.strip}>
-        {buckets.map((b) => (
-          <Pressable key={b.label} style={fx.bucket} onPress={() => router.push('/(tabs)/trips')}>
-            <View style={fx.bucketThumb} />
-            <View>
-              <Text style={fx.bucketLabel}>{b.label}</Text>
-              <Text style={fx.bucketCount}>{b.n} plans</Text>
-            </View>
-          </Pressable>
-        ))}
+        {events.map(event => <FitsCard key={event.id} ev={event} sessionId={sessionId} />)}
       </ScrollView>
     </View>
   );
@@ -147,11 +121,9 @@ export function FlexibleStrip({ events }: { events: CityEvent[] }) {
 
 const styles = StyleSheet.create({
   card: { width: 240, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, overflow: 'hidden', ...shadow.card },
-  media: { height: 130, backgroundColor: color.deep, justifyContent: 'space-between', flexDirection: 'row', padding: space.sm },
+  media: { minHeight: 40, backgroundColor: color.deep, justifyContent: 'space-between', flexDirection: 'row', padding: space.sm },
   timePill: { alignSelf: 'flex-start', backgroundColor: 'rgba(17,17,15,0.6)', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
   timeText: { ...t.stamp, fontFamily: 'Courier', color: color.onInk },
-  matchPill: { alignSelf: 'flex-start', backgroundColor: color.success, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  matchText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
   body: { padding: space.md, gap: 6 },
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   loc: { ...t.small, color: color.mute },
@@ -177,13 +149,5 @@ const fx = StyleSheet.create({
   wrap: { marginTop: space.xl },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, marginBottom: space.md, flexWrap: 'wrap' },
   title: { ...t.title, color: color.ink, fontSize: 20 },
-  badge: { backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 },
-  badgeText: { ...t.small, color: color.mute, fontSize: 11 },
-  viewAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  viewAllText: { ...t.small, color: color.deep, fontWeight: '700' },
   strip: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  bucket: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.sm, paddingRight: space.lg },
-  bucketThumb: { width: 40, height: 40, borderRadius: radius.sm, backgroundColor: color.deep },
-  bucketLabel: { ...t.bodyStrong, color: color.ink },
-  bucketCount: { ...t.small, color: color.mute },
 });

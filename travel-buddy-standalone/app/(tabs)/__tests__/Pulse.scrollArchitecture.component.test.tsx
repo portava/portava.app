@@ -1,20 +1,6 @@
-/**
- * Pulse (app/(tabs)/index.tsx) — scroll-architecture regression test.
- *
- * Confirms the collapsing-header layout introduced by the collapsible-header task:
- *   - AppHeader is rendered INSIDE the FlatList's ListHeaderComponent so it
- *     scrolls away with the feed content (large-title pattern).
- *   - A compact Animated.View overlay at root fades in when the large header
- *     has scrolled off screen.
- *   - The FlatList/ScrollView exists as the primary scroll container.
- *   - The FlatList's ListHeaderComponent (containing AppHeader, LivePulseRail,
- *     fits, etc.) is rendered INSIDE the ScrollView subtree.
- *
- * Run with: pnpm --dir travel-buddy-standalone run test:component
- */
-
+/** Landing page scroll and data ownership. */
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { render, fireEvent } from '@testing-library/react-native';
 
 // ── Reanimated ────────────────────────────────────────────────────────────────
 jest.mock('react-native-reanimated', () => {
@@ -86,32 +72,20 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
 // ── Feed / city-pulse hooks ───────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useCityPulse', () => ({
-  useCityPulse: () => ({
+  useCityPulse: jest.fn(() => ({
     buckets: { fitsAvailability: [], openNearby: [], flexible: [] },
     events: [],
     status: 'not_set',
-  }),
+  })),
 }));
 
-// usePulseFeed replaced useGlobalFeed as the primary Pulse feed hook.
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/hooks/usePulseFeed', () => ({
-  usePulseFeed: () => ({
-    items: [], placeCards: [], loading: false, loadingMore: false,
-    hasMore: false, error: null, reload: jest.fn(), loadMore: jest.fn(),
-    markDeleted: jest.fn(), sessionId: null,
-  }),
-}));
+// A wall feed read is a regression even when its cards are hidden.
+const mockWallFeed = jest.fn();
+const mockFollowingFeed = jest.fn();
+// NOTE: intentional stubs — detect any request to mount either post feed.
+jest.mock('../../../src/hooks/usePulseFeed', () => ({ usePulseFeed: () => mockWallFeed() }));
+jest.mock('../../../src/hooks/usePosts', () => ({ useFollowingFeed: () => mockFollowingFeed() }));
 
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/hooks/usePosts', () => ({
-  useFollowingFeed: () => ({
-    data: [], loading: false, loadingMore: false, error: null,
-    markDeleted: jest.fn(), reload: jest.fn(), loadMore: jest.fn(),
-  }),
-}));
-
-// NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({
   useRentABuddyFlag: () => ({ enabled: false }),
 }));
@@ -217,60 +191,42 @@ function subtreeHasText(node: any, text: string): boolean {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-describe('Pulse screen — scroll architecture', () => {
-  it('AppHeader scrolls with content — sentinel is inside the FlatList scroll container (collapsing-header design)', async () => {
-    const Pulse = require('../index.tsx').default;
+it('keeps the header and Live Pulse rail in the overview scroll container', async () => {
+  const Pulse = require('../index.tsx').default;
+  const screen = await render(<Pulse />);
+  const views = findScrollViews(screen.toJSON());
+  expect(views.some(view => subtreeHasText(view, '__AppHeaderSentinel__') &&
+    subtreeHasText(view, '__LivePulseRailSentinel__'))).toBe(true);
+});
 
-    const { toJSON } = await render(<Pulse />);
-    await act(async () => {});
+it('opens Pulse without rendering or loading a post wall', async () => {
+  const Pulse = require('../index.tsx').default;
+  const screen = await render(<Pulse />);
+  expect(screen.getByText('__LivePulseRailSentinel__')).toBeTruthy();
+  expect(screen.queryByText('Pulse Wall')).toBeNull();
+  expect(mockWallFeed).not.toHaveBeenCalled();
+  expect(mockFollowingFeed).not.toHaveBeenCalled();
+});
 
-    const tree = toJSON() as any;
 
-    // Collapsing-header design: AppHeader lives inside ListHeaderComponent so
-    // it scrolls away with the feed. The sentinel must appear INSIDE a ScrollView
-    // (i.e. the FlatList's scroll container), not at root as a fixed sibling.
-    const scrollViews = findScrollViews(tree);
-    const headerInScroll = scrollViews.some((sv) =>
-      subtreeHasText(sv, '__AppHeaderSentinel__'),
-    );
-    expect(headerInScroll).toBe(true);
-  });
+it('opens Trips from the landing page even when there are no live cards', async () => {
+  const Pulse = require('../index.tsx').default;
+  const { router } = require('expo-router');
+  const screen = await render(<Pulse />);
+  await fireEvent.press(screen.getByText('Trips and plans'));
+  expect(router.push).toHaveBeenCalledWith('/(tabs)/trips');
+});
 
-  it('FlatList exists and its ListHeaderComponent renders inside the scroll container', async () => {
-    const Pulse = require('../index.tsx').default;
 
-    const { toJSON } = await render(<Pulse />);
-    await act(async () => {});
-
-    const tree = toJSON() as any;
-
-    // The primary scroll container (FlatList→ScrollView) must exist.
-    const scrollViews = findScrollViews(tree);
-    expect(scrollViews.length).toBeGreaterThan(0);
-
-    // LivePulseRailSentinel appears inside the ListHeaderComponent which is
-    // rendered inside the FlatList's ScrollView subtree.
-    const railInScroll = scrollViews.some((sv) =>
-      subtreeHasText(sv, '__LivePulseRailSentinel__'),
-    );
-    expect(railInScroll).toBe(true);
-  });
-
-  it('AppHeader sentinel IS inside the FlatList scroll container — it scrolls with content, not fixed at root', async () => {
-    const Pulse = require('../index.tsx').default;
-
-    const { toJSON } = await render(<Pulse />);
-    await act(async () => {});
-
-    const tree = toJSON() as any;
-
-    // Verify the collapsing-header architecture: AppHeader scrolls WITH the list
-    // (lives in ListHeaderComponent). A compact overlay bar at root takes the
-    // "fixed" role when the large header has scrolled off screen.
-    const scrollViews = findScrollViews(tree);
-    const headerInScroll = scrollViews.some((sv) =>
-      subtreeHasText(sv, '__AppHeaderSentinel__'),
-    );
-    expect(headerInScroll).toBe(true);
-  });
+it('uses the explicit interests returned by the preference owner', async () => {
+  const Pulse = require('../index.tsx').default;
+  const { fetchPreferences } = require('../../../src/services/intelligence');
+  const { useCityPulse } = require('../../../src/hooks/useCityPulse');
+  fetchPreferences.mockResolvedValueOnce({ ok: true, data: {
+    explicit: { interests: [' Culture ', 'Food'] }, inferred: { categoryAffinities: { nightlife: 5 } },
+  } });
+  await render(<Pulse />);
+  const options = useCityPulse.mock.lastCall[0];
+  expect(options.interests).toEqual(['culture', 'food']);
+  expect(options.categoryAffinities).toBeUndefined();
 });

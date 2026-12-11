@@ -41,6 +41,9 @@
  *     --testPathPattern="trips.headerDeduplication.component.test"
  */
 
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { addEventToTrip } from '../../../src/services/events';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -95,8 +98,9 @@ jest.mock('../../../src/context/SessionContext', () => ({
 }));
 
 // NOTE: intentional stub — not under test here.
+const mockAvailableTrips: { id: string; title: string }[] = [];
 jest.mock('../../../src/hooks/useBackend', () => ({
-  useMyTrips:            () => ({ data: [], loading: false, error: null, reload: jest.fn() }),
+  useMyTrips:            () => ({ data: mockAvailableTrips, loading: false, error: null, reload: jest.fn() }),
   usePendingTripInvites: () => ({ invites: [], reload: jest.fn() }),
 }));
 
@@ -160,7 +164,12 @@ jest.mock('../../../src/components/NotificationBell',         () => ({ Notificat
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet:  () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/cards/TripCard',           () => ({ TripCard:          () => null }));
+jest.mock('../../../src/components/cards/TripCard',           () => ({
+  TripCard: ({ title, onPress }: { title: string; onPress: () => void }) => {
+    const { Text } = require('react-native');
+    return <Text onPress={onPress}>{title}</Text>;
+  },
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/loading/TripCardSkeleton', () => ({ TripCardSkeleton:  () => null }));
 // NOTE: intentional stub — not under test here.
@@ -360,3 +369,44 @@ describe('Trips screen — exactly one header after notification-dismiss mid-swi
 //
 // This makes `screen.queryAllByTestId('app-header-primary')` return 2 elements
 // and the first three tests fail. Restoring the original code → green.
+
+describe('adding a selected event to a trip plan', () => {
+  beforeEach(() => {
+    mockAvailableTrips.push({ id: 'chosen-trip', title: 'Chosen trip' });
+    jest.clearAllMocks();
+  });
+  afterEach(() => {
+    mockAvailableTrips.length = 0;
+    jest.restoreAllMocks();
+  });
+
+  it('waits for the selected trip receipt and handles a duplicate add once', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    let resolve!: (r: Awaited<ReturnType<typeof addEventToTrip>>) => void;
+    jest.mocked(addEventToTrip).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await render(<Trips />);
+    expect(addEventToTrip).not.toHaveBeenCalled();
+    const row = screen.getByText('Chosen trip');
+    await act(async () => { row.props.onPress(); row.props.onPress(); });
+    expect(addEventToTrip).toHaveBeenCalledTimes(1);
+    expect(addEventToTrip).toHaveBeenCalledWith('evt-001', 'chosen-trip');
+    expect(alert).not.toHaveBeenCalled();
+    await act(async () => resolve({ ok: true, data: { tripId: 'chosen-trip', planItemId: 'item', alreadyAdded: true } }));
+    const [title, message, actions] = alert.mock.calls[0];
+    expect(title).toBe('Trip plan');
+    expect(message).toContain('already on this trip');
+    expect(router.push).not.toHaveBeenCalled();
+    actions?.find(button => button.text === 'View plan')?.onPress?.();
+    expect(router.push).toHaveBeenCalledWith('/plan/chosen-trip');
+  });
+
+  it('keeps the picker available if a response cannot confirm the chosen trip', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.mocked(addEventToTrip).mockResolvedValueOnce({ ok: true, data: { tripId: 'other', planItemId: 'item' } });
+    await render(<Trips />);
+    await fireEvent.press(screen.getByText('Chosen trip'));
+    expect(alert.mock.calls[0][0]).toBe('Could not add event');
+    expect(screen.getByLabelText('Cancel adding event')).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});

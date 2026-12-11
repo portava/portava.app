@@ -1,27 +1,13 @@
-/**
- * useAvailability + useCityPulse — data seams.
- * Availability reads from the session store (editable); events fetch from
- * /api/events?city=... with empty-state fallback (mockEvents in __DEV__ only).
- *
- * Pure fetch/map helpers live in ./cityPulseUtils so they can be unit-tested
- * without pulling in React, Expo, or Supabase.
- *
- * City-switching behaviour:
- *   • Stale events are cleared immediately when the city slug changes.
- *   • A 150 ms debounce absorbs rapid city-switch taps before fetching.
- *   • After a successful fetch a TTL timer fires a background re-fetch so
- *     events stay fresh without the user pulling to refresh.
- */
-import { useMemo, useState, useEffect } from 'react';
-import type { CityEvent, PulseBuckets, Interest } from '../types/models.ts';
-import { mockEvents } from '../data/events.ts';
+/** City-scoped events and availability for the Pulse landing page. */
+import { useMemo, useState, useEffect, useCallback } from 'react';
+import type { CityEvent, PulseBuckets } from '../types/models.ts';
 import { filterPulse } from '../lib/recommend.ts';
 import { resolveStatus } from '../lib/availability.ts';
 import { useAvailabilityStore } from '../context/AvailabilityStore.tsx';
 import { freshToken } from '../services/apiToken.ts';
 export { mapApiEvent, fetchCityEvents, resolveEventsOnSuccess, resolveEventsOnError, sortEventsByStartTime } from './cityPulseUtils.ts';
 export type { FetchCityEventsResult } from './cityPulseUtils.ts';
-import { fetchCityEvents, resolveEventsOnSuccess, resolveEventsOnError } from './cityPulseUtils.ts';
+import { fetchCityEvents } from './cityPulseUtils.ts';
 
 /** How long fetched events are considered fresh before a background re-fetch fires. */
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -30,6 +16,7 @@ const TTL_MS = 5 * 60 * 1000; // 5 minutes
  * Absorbs rapid picker changes without hammering the API. */
 const DEBOUNCE_MS = 150;
 
+const EMPTY_EVENTS: CityEvent[] = [];
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 
@@ -43,9 +30,10 @@ export function useCityPulse({
   interests,
   categoryAffinities,
   ttlMs = TTL_MS,
+  paused = false,
 }: {
   currentCitySlug?: string;
-  interests?: Interest[];
+  interests?: string[];
   /**
    * Learned category affinities from the Telegraph preference engine.
    * Pass the `inferred.categoryAffinities` value from GET /api/me/preferences.
@@ -60,73 +48,45 @@ export function useCityPulse({
    * when events are unlikely to change (e.g. late-night hours).
    */
   ttlMs?: number;
+  paused?: boolean;
 }) {
   const { availability } = useAvailability();
-  // Production: start with empty list and show real events only.
-  // Dev only: fall back to mockEvents so the screen isn't blank during development.
-  const [events, setEvents] = useState<CityEvent[]>([]);
-  // sessionId is the UUID the server stamped on the impression batch for this
-  // fetch — consumers must forward it to recordOutcome() so impressions and
-  // outcomes can be joined in rank_events.
-  const [sessionId, setSessionId] = useState<string | undefined>(undefined);
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+  const [batch, setBatch] = useState<{
+    city: string; events: CityEvent[]; sessionId?: string; error?: string;
+  }>();
+  const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
-    const city = currentCitySlug?.replace(/-/g, ' ') ?? '';
-    if (!city) {
-      // Clear stale sessionId so consumers don't see a value from the previous
-      // city when the slug is unset (e.g. the user closes the city picker).
-      setSessionId(undefined);
-      return;
-    }
-    const base = apiBase();
-    if (!base) {
-      if (__DEV__) setEvents(mockEvents);
-      return;
-    }
-
-    // Clear stale events and sessionId immediately so the previous city's data
-    // is never shown under the new city's name while the debounce or fetch is
-    // in flight.
-    setEvents([]);
-    setSessionId(undefined);
-
+    if (!currentCitySlug || paused) return;
+    const slug = currentCitySlug;
     let cancelled = false;
-    let ttlTimer: ReturnType<typeof setTimeout>;
-
-    function doFetch() {
-      freshToken().then((token) => {
-        if (!token || cancelled) {
-          if (__DEV__) setEvents(mockEvents);
-          return;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      setFetching(true);
+      try {
+        const base = apiBase();
+        const token = base && await freshToken();
+        if (cancelled) return;
+        if (!token) throw new Error('City events unavailable');
+        const result = await fetchCityEvents(base, token, slug.replace(/-/g, ' '), slug);
+        if (!cancelled) setBatch({ city: slug, ...result });
+      } catch {
+        if (!cancelled) setBatch({ city: slug, events: [], error: 'City events unavailable' });
+      } finally {
+        if (!cancelled) {
+          setFetching(false);
+          timer = setTimeout(load, ttlMs);
         }
-        fetchCityEvents(base, token, city, currentCitySlug ?? '')
-          .then(({ events: fetched, sessionId: sid }) => {
-            if (cancelled) return;
-            setSessionId(sid);
-            setEvents(resolveEventsOnSuccess(fetched));
-            // Schedule a background re-fetch once the TTL expires so events
-            // stay fresh without requiring the user to pull-to-refresh.
-            ttlTimer = setTimeout(doFetch, ttlMs);
-          })
-          .catch(() => {
-            if (cancelled) return;
-            setEvents(resolveEventsOnError(__DEV__, mockEvents));
-          });
-      });
+      }
     }
+    timer = setTimeout(load, DEBOUNCE_MS);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [currentCitySlug, revision, ttlMs, paused]);
 
-    // Debounce: wait before triggering the fetch so rapid city-slug changes
-    // (e.g. scrolling through a city picker) only trigger one request for the
-    // final settled value.
-    const debounceTimer = setTimeout(doFetch, DEBOUNCE_MS);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(debounceTimer);
-      clearTimeout(ttlTimer);
-    };
-  }, [currentCitySlug, ttlMs]);
-
+  const current = currentCitySlug && batch?.city === currentCitySlug ? batch : undefined;
+  const events = current?.events ?? EMPTY_EVENTS;
   const buckets: PulseBuckets = useMemo(
     () => filterPulse(events, {
       availability,
@@ -141,5 +101,6 @@ export function useCityPulse({
   // `events` is the raw fetched list before bucket filtering. Expose it so
   // consumers like ExploreTodaySection can do their own time-band grouping
   // without re-fetching or pulling in the full filterPulse machinery.
-  return { buckets, events, availability, status, sessionId, loading: false, error: null };
+  return { buckets, events, availability, status, sessionId: current?.sessionId, refresh,
+    loading: Boolean(!paused && currentCitySlug && (!current || fetching)), error: current?.error ?? null };
 }

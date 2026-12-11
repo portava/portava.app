@@ -4,6 +4,7 @@
  * Session-scoped dismiss list is stored in module-level memory (not persisted
  * to DB for beta) so dismissed cards don't reappear within the same session.
  */
+import { onDiscoveryScopeChange } from './discoveryViewerScope.ts';
 import { freshToken } from './apiToken.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -116,6 +117,8 @@ export function isLivePulseDismissible(item: LivePulseItem): boolean {
 export function clearDismissedItems(): void {
   _dismissed.clear();
 }
+
+onDiscoveryScopeChange(clearDismissedItems);
 
 // ── API call ──────────────────────────────────────────────────────────────────
 

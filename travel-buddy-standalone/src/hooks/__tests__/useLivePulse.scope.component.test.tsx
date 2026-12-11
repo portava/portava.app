@@ -1,0 +1,56 @@
+import { act, renderHook } from '@testing-library/react-native';
+import { getLivePulseItems, type LivePulseItem } from '../../services/livePulse.ts';
+import { useLivePulse } from '../useLivePulse.ts';
+
+jest.mock('../../services/livePulse.ts', () => ({
+  ...jest.requireActual('../../services/livePulse.ts'), getLivePulseItems: jest.fn(),
+}));
+
+const fetchItems = jest.mocked(getLivePulseItems);
+type Batch = Awaited<ReturnType<typeof getLivePulseItems>>;
+const card = (id: string, expires_at: string | null = null): LivePulseItem => ({
+  id, item_type: 'trip', item_id: id, title: id, city: null, expires_at,
+  starts_at: null, ends_at: null, status_label: 'My Plan', user_relationship: 'joined',
+  is_joinable: false, people_count: null, subtitle: null, reason_labels: [],
+  primary_action: null, secondary_action: null,
+});
+const batch = (id: string, ...items: LivePulseItem[]): Batch => ({ ok: true, items, sessionId: id });
+
+beforeEach(() => { jest.useFakeTimers(); fetchItems.mockReset(); });
+afterEach(() => { jest.useRealTimers(); });
+
+it('hides the previous city immediately and discards a late refresh from that city', async () => {
+  const replies: ((value: Batch) => void)[] = [];
+  fetchItems.mockImplementation(() => new Promise(resolve => replies.push(resolve)));
+  const screen = await renderHook(({ city }: { city: string }) => useLivePulse({ citySlug: city }),
+    { initialProps: { city: 'rome' } });
+  await act(async () => replies[0](batch('first', card('Rome trip'))));
+  await act(async () => { screen.result.current.refresh(); });
+  await screen.rerender({ city: 'cebu' });
+  expect(screen.result.current.items).toEqual([]);
+  expect(screen.result.current.sessionId).toBeNull();
+  await act(async () => replies[2](batch('second', card('Cebu trip'))));
+  await act(async () => replies[1](batch('late', card('Old trip'))));
+  expect(screen.result.current.items.map(item => item.id)).toEqual(['Cebu trip']);
+  expect(screen.result.current.sessionId).toBe('second');
+});
+
+it('keeps the served order and removes a card exactly at its owner expiry', async () => {
+  const start = new Date('2026-12-11T12:00:00Z');
+  jest.setSystemTime(start);
+  fetchItems.mockResolvedValue(batch('serve', card('short', new Date(+start + 1000).toISOString()), card('open'), card('bad', 'invalid')));
+  const screen = await renderHook(() => useLivePulse());
+  await act(async () => jest.advanceTimersByTime(999));
+  expect(screen.result.current.items.map(i => i.id)).toEqual(['short', 'open']);
+  await act(async () => jest.advanceTimersByTime(1));
+  expect(screen.result.current.items.map(i => i.id)).toEqual(['open']);
+  expect(fetchItems).toHaveBeenCalledTimes(1);
+});
+
+it('waits while paused and fetches on return', async () => {
+  fetchItems.mockResolvedValue(batch('resume', card('current')));
+  const screen = await renderHook(({ paused }: { paused: boolean }) => useLivePulse({ paused }), { initialProps: { paused: true } });
+  expect(fetchItems).not.toHaveBeenCalled();
+  await screen.rerender({ paused: false });
+  expect(screen.result.current.sessionId).toBe('resume');
+});

@@ -127,7 +127,9 @@ async function handleAction(
       router.push(`/event/${item.item_id}` as any);
       break;
     case 'navigate_trip':
-      router.push(`/trip/${item.item_id}` as any);
+      router.push(item.item_type === 'trip'
+        ? `/plan/${encodeURIComponent(item.item_id)}`
+        : `/trip/${encodeURIComponent(item.item_id)}`);
       break;
     case 'navigate_buddy_booking':
       router.push(`/(rent-a-buddy)/booking/${item.item_id}` as any);
