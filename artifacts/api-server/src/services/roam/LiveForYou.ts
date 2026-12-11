@@ -10,14 +10,20 @@ export async function orderLiveForYou<T extends { id: string }>(
   trip: string | null = null,
 ) {
   if (candidates.length < 2) return candidates;
-  const { data, error } = await Promise.resolve(
-    client.rpc("roam_current_feed_facts", {
-      actor: viewer,
-      ids: candidates.map((c) => c.id),
-    }),
-  ).catch(() => ({ data: null, error: true }));
-  if (error || !Array.isArray(data) || data.length !== candidates.length)
-    return candidates;
+  const data = [];
+  for (let start = 0; start < candidates.length; start += 64) {
+    const ids = candidates.slice(start, start + 64).map((c) => c.id);
+    const result = await Promise.resolve(
+      client.rpc("roam_current_feed_facts", { actor: viewer, ids }),
+    ).catch(() => ({ data: null, error: true }));
+    if (
+      result.error ||
+      !Array.isArray(result.data) ||
+      result.data.length !== ids.length
+    )
+      return candidates;
+    data.push(...result.data);
+  }
   const choice = session
     ? await Promise.resolve(
         client.rpc("roam_watch_trip_choice", {

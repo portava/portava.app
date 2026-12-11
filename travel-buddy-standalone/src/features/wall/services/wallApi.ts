@@ -90,6 +90,7 @@ function normalizeWallResponse(mode: WallMode, body: Partial<WallResponse>): Wal
     sessionIntent: body.sessionIntent,
     liveForYou: Array.isArray(body.liveForYou) ? body.liveForYou : [],
     items: Array.isArray(body.items) ? (body.items as WallProjection[]) : [],
+    resumeCursor: typeof body.resumeCursor === 'string' ? body.resumeCursor : undefined,
     nextCursor: typeof body.nextCursor === 'string' ? body.nextCursor : undefined,
     caughtUp: body.caughtUp === true,
     // census-wall §19: the one member that tells an outage from a quiet feed.

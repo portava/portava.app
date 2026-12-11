@@ -165,6 +165,7 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
       }
 
       const data = await resp.json() as { items: GemsFeedItem[]; nextCursor: string | null; sessionId: string };
+      if (controller.signal.aborted || abortRef.current !== controller) return;
       const newItems = data.items ?? [];
 
       setItems((prev) => reset ? newItems : [...prev, ...newItems]);
@@ -174,7 +175,7 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
       // Persist session id and cursor to store
       setGemsModeState({ sessionId: data.sessionId, cursor: data.nextCursor });
     } catch (e: any) {
-      if (e?.name === 'AbortError') return; // expected cancellation
+      if (e?.name === 'AbortError' || controller.signal.aborted || abortRef.current !== controller) return; // expected cancellation
       const status = (e as any)?.status as number | undefined;
       setErrorKind(status === 401 || status === 403 ? 'unauthenticated' : 'other');
       setError(e.message ?? 'Failed to load gems');

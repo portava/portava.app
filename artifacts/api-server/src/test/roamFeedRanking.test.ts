@@ -79,3 +79,24 @@ test("feedback smoothing preserves its prior at zero observations and rejects in
   assert.throws(() => feedbackValue(3, 2, 0.5));
   assert.throws(() => feedbackValue(1, 2, NaN));
 });
+
+
+test("a sparse one-page discovery catalog rechecks its first source after scanning the tail", async () => {
+  const { discoveryPage } = await import("../services/roam/WatchPage.js");
+  const ids = Array.from({ length: 97 }, (_, i) => String(i));
+  let reads = 0;
+  const result = await discoveryPage(
+    {} as never,
+    "viewer",
+    { surface: "home_following", city: null },
+    null,
+    12,
+    async () => ids,
+    async (batch) => {
+      reads++;
+      return reads === 1 && batch.includes("0") ? [{ id: "0" }] : [];
+    },
+  );
+  assert.deepEqual(result.page, []);
+  assert.equal(reads, 4);
+});

@@ -82,6 +82,8 @@ export interface MediaProjection {
   height?: number | null;
   durationMs?: number | null;
   capturedAt?: string | null;
+  observedAt?: string | null;
+  publishedAt?: string | null;
   observationClass: ObservationClass;
   freshness: FreshnessClass;
   /** Minutes since capture/update when the server computes it (for freshness copy). */

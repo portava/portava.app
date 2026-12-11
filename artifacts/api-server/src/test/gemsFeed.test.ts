@@ -30,7 +30,7 @@ let base: string;
 const FAKE_TOKEN = "gems-feed-token";
 const USER_ID    = "user-gems-feed-1";
 const OTHER_ID   = "user-gems-feed-2";
-const TRIP_ID    = "trip-0000-0000-0000-000000000001";
+const TRIP_ID    = "d0030000-0000-4000-8000-000000000001";
 const PLACE_ID_A = "place-aaa";
 
 // ── Fake client ───────────────────────────────────────────────────────────────
@@ -332,6 +332,7 @@ function makeGem(id: string, overrides: Partial<any> = {}): any {
     best_time_to_go: "Morning",
     layover_safe: false,
     minimum_layover_minutes: null,
+    visibility: "public",
     sensitivity_level: "public",
     verification_level: "community",
     status: "active",

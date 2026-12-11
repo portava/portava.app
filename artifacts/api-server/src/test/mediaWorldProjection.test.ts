@@ -347,7 +347,8 @@ describe("toMediaProjection — coarse, mutation-proof", () => {
     // Coarse labels survive.
     assert.equal(projection!.placeId, PLACE_1);
     assert.equal(projection!.city, "Da Nang");
-    assert.equal(projection!.freshness, "fresh"); // 10 min old
+    assert.equal(projection!.observedAt, null);
+    assert.equal(projection!.freshness, "historical"); // a new upload has no verified capture time
   });
 
   it("returns null when there is no renderable media", () => {
@@ -1593,7 +1594,7 @@ function canonicalData(): Dataset {
       { id: TRIP_MINE, title: "Vietnam beach week", owner_id: AUTHOR_A, visibility: "members", start_date: null, end_date: null },
       { id: TRIP_THEIRS, title: "Secret beach retreat", owner_id: AUTHOR_B, visibility: "members", start_date: null, end_date: null },
     ],
-    trip_members: [{ trip_id: TRIP_MINE, user_id: VIEWER, role: "member" }],
+    trip_members: [{ trip_id: TRIP_MINE, user_id: VIEWER, role: "member", status:"accepted" }],
   });
 }
 
@@ -1703,6 +1704,7 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
   it("'Show festival media from my Vietnam Trip' returns ONLY that trip's matching media", async () => {
     const sc = makeSc(
       baseData({
+        trips: [{id:TRIP_VN, owner_id:VIEWER, visibility:"private"}],
         posts: [
           makePost({ id: "vn-fest", content: "festival lanterns", tripId: TRIP_VN }),
           makePost({ id: "vn-beach", content: "beach day", tripId: TRIP_VN }),
@@ -1719,6 +1721,7 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
   it("a trip scope does not open a gate: a private account's post in that trip still never appears", async () => {
     const sc = makeSc(
       baseData({
+        trips: [{id:TRIP_VN, owner_id:VIEWER, visibility:"private"}],
         posts: [
           makePost({ id: "vn-open", content: "festival", tripId: TRIP_VN }),
           makePost({ id: "vn-private", author_id: AUTHOR_B, content: "festival", tripId: TRIP_VN, authorIsPrivate: true }),

@@ -61,7 +61,7 @@ try:
                    for r,u in users.items() if r != "outsider"))
     assert query("SELECT count(*) FROM feature_flags WHERE flag IN ('roam_public_live_plans_enabled','roam_assisted_offers_enabled') AND NOT enabled") == "2"
     query("INSERT INTO feature_flags(flag,enabled) VALUES " +
-          ",".join(f"('{flag}',true)" for flag in ["roam_assisted_offers_enabled","roam_public_live_plans_enabled","shared_moments_enabled","external_places_enabled","live_places_enabled","place_days_enabled"]) +
+          ",".join(f"('{flag}',true)" for flag in ["roam_activity_enabled","roam_assisted_offers_enabled","roam_public_live_plans_enabled","shared_moments_enabled","external_places_enabled","live_places_enabled","place_days_enabled"]) +
           " ON CONFLICT(flag) DO UPDATE SET enabled=true")
     assert query("select bool_and(not has_table_privilege(r,t,'INSERT,UPDATE,DELETE,SELECT')) "
                  "from unnest(array['anon','authenticated','service_role']) r, "
@@ -94,6 +94,7 @@ try:
             subprocess.run(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs"))],
                            env=os.environ | {"ROAM_FIXTURE":json.dumps(fixture),"PGDATABASE":db,"ROAM_TRACE":str(trace)},
                            cwd=api, check=True)
+            subprocess.run([sys.executable, str(Path(__file__).with_name("compare_discovery.py")), str(args.reference), str(trace.parent / "discovery-comparison.json")], check=True)
             subprocess.run([sys.executable, str(Path(__file__).with_name("replay_native_seats.py")), str(args.reference), str(trace)], check=True)
         finally:
             gateway.terminate()

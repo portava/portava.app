@@ -35,7 +35,7 @@ import {
   MEDIA_PROJECTION_POST_COLUMNS,
   MEDIA_PROJECTION_POST_MEDIA_COLUMNS,
   MEDIA_PROJECTION_PROFILE_COLUMNS,
-  applyLocationDisclosure,
+  applyLocationDisclosure, comparePlaceObservations,
   toMediaProjection, placeholderProjectionLayers,
   type MediaCandidateRow,
   type MediaProjection,
@@ -55,6 +55,8 @@ import {
   type MediaTimeBands,
 } from "../../lib/media/mediaTimeBands.js";
 import { resolveGateAge, ageForFailClosedFilter } from "../../lib/gateAge.js";
+import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { readWholeColumn } from "../../lib/feedReads.js";
 import { logger } from "../../lib/logger.js";
 import { excludePrivateAuthorPosts } from "../../lib/privacyFilter.js";
 import {
@@ -133,13 +135,11 @@ export async function resolveViewer(
     (async () => {
       if (!opts.needFollows) return;
       try {
-        const { data } = await sc
-          .from("user_follows")
-          .select("following_id")
-          .eq("follower_id", viewerId);
-        for (const r of (data as any[]) ?? []) followedCreatorIds.add(r.following_id as string);
-      } catch {
-        /* non-fatal */
+        const follows = await readWholeColumn(sc, "user_follows", "following_id", q => q.eq("follower_id", viewerId));
+        if (!follows.ok) throw new MediaCandidatesUnavailableError("eligibility", "Follow graph unavailable.");
+        for (const id of follows.value) followedCreatorIds.add(id);
+      } catch (err) {
+        throw new MediaCandidatesUnavailableError("eligibility", String(err));
       }
     })(),
     (async () => {
@@ -178,6 +178,8 @@ export interface CandidateFilter {
    */
   category?: string | null;
   limit?: number;
+  catalog?: boolean;
+  followedPublicPostIds?: ReadonlySet<string>;
   /**
    * The clock the DELAYED-PUBLISH gate is judged on. Optional, and defaulted to
    * the wall clock inside `filterEligibleMediaCandidates`, so a caller that
@@ -264,13 +266,70 @@ export async function loadEligibleCandidatesOrRefuse(
   viewer: ViewerResolved,
   filter: CandidateFilter,
 ): Promise<MediaCandidateRow[]> {
+  if (filter.postIds?.length === 0) return [];
+  if (filter.catalog && (await isFlagEnabled(sc, "roam_v2_for_you_enabled"))) {
+    let ids = filter.postIds;
+    if (!ids) {
+      const { data, error } = await sc.rpc("roam_world_ids", {
+        actor: viewer.viewerId,
+        following: filter.feedType === "following",
+        author_key: filter.authorId ?? null,
+        place_key: filter.placeId ?? null,
+        trip_key: filter.tripId ?? null,
+        city_hint: filter.city ?? null,
+        category_hint: filter.category ?? null,
+        authors: filter.authorIds ?? null,
+      });
+      if (error || !Array.isArray(data))
+        throw new MediaCandidatesUnavailableError(
+          "posts",
+          "Catalog unavailable.",
+        );
+      ids = data as string[];
+    }
+    const result: MediaCandidateRow[] = [];
+    for (let start = 0; start < ids.length; start += 64) {
+      const batch = ids.slice(start, start + 64);
+      let followedPublicPostIds: Set<string> | undefined;
+      if (filter.feedType === "following" && !filter.authorId) {
+        const result = await sc.rpc("roam_discovery_ids", {
+          actor: viewer.viewerId,
+          facet: "following",
+          video_only: false,
+          latitude: null,
+          longitude: null,
+          wanted: batch,
+        });
+        if (result.error || !Array.isArray(result.data))
+          throw new MediaCandidatesUnavailableError(
+            "eligibility",
+            "Following catalog unavailable.",
+          );
+        followedPublicPostIds = new Set(result.data);
+      }
+      const current = await loadEligibleCandidatesOrRefuse(sc, viewer, {
+        ...filter,
+        catalog: false,
+        authorIds: filter.postIds ? filter.authorIds : undefined,
+        followedPublicPostIds,
+        postIds: batch,
+        limit: batch.length,
+      });
+      const byId = new Map(current.map((row) => [row.id, row]));
+      for (const id of batch) {
+        const row = byId.get(id);
+        if (row) result.push(row);
+      }
+    }
+    return result;
+  }
   const limit = Math.min(filter.limit ?? DEFAULT_CANDIDATE_LIMIT, DEFAULT_CANDIDATE_LIMIT);
 
   // Following feed with an empty follow graph can never yield anyone else's
   // content; short-circuit to empty (matches mediaFeed.ts).
   if (
     filter.feedType === "following" &&
-    !filter.authorId &&
+    !filter.authorId && !filter.followedPublicPostIds?.size &&
     viewer.followedCreatorIds.size === 0
   ) {
     return [];
@@ -287,7 +346,7 @@ export async function loadEligibleCandidatesOrRefuse(
     query = query.eq("author_id", filter.authorId);
   } else if (filter.feedType === "for_you") {
     query = query.eq("visibility", "public");
-  } else if (filter.feedType === "following") {
+  } else if (filter.feedType === "following" && !filter.postIds?.length) {
     query = query.in("author_id", [...viewer.followedCreatorIds]);
   }
 
@@ -346,12 +405,13 @@ export async function loadEligibleCandidatesOrRefuse(
     viewerUserId: viewer.viewerId,
     feedType: filter.feedType,
     followedCreatorIds: viewer.followedCreatorIds,
+    followedPublicPostIds: filter.followedPublicPostIds,
     viewerCountry: viewer.viewerCountry,
     viewerAge: viewer.viewerAge,
     viewerTripIds: viewer.viewerTripIds,
   };
 
-  const { eligible, blockFetchFailed } = await filterEligibleMediaCandidates(
+  const { eligible, blockFetchFailed, softFailedSources } = await filterEligibleMediaCandidates(
     rows as MediaCandidate[],
     viewerCtx,
     sc,
@@ -364,7 +424,7 @@ export async function loadEligibleCandidatesOrRefuse(
   // the report: the viewer was told the world is empty when in fact the block
   // list could not be read. Refuse — which withholds exactly as much content as
   // the empty list did, and says so.
-  if (blockFetchFailed) {
+  if (blockFetchFailed || softFailedSources?.length) {
     throw new MediaCandidatesUnavailableError("eligibility", "viewer block/mute list could not be read");
   }
 
@@ -677,6 +737,13 @@ export async function projectCandidatesProtected(
   rows: MediaCandidateRow[],
   nowMs: number,
 ): Promise<MediaProjection[]> {
+  if (rows.length > 64) {
+    const projected: MediaProjection[] = [];
+    for (let start = 0; start < rows.length; start += 64) {
+      projected.push(...await projectCandidatesProtected(sc, viewer, rows.slice(start, start + 64), nowMs));
+    }
+    return projected;
+  }
   rows = await filterMediaByCurrentPlace(sc, rows);
   if (rows.length === 0) return []; rows = await prepareCanonicalRows(sc, viewer, rows); if (rows.length === 0) return []; const vantages = await loadPerspectiveVantages(sc, rows); // §12 vantage — no read while media_perspective_vantage_enabled is off (census-media §36)
   // Two independent batch reads, one round trip's worth of latency. The gem
@@ -797,10 +864,10 @@ export async function buildWorldProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     city: city ?? undefined,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
-  const scores = new Map<string, MediaRankingScore>(); const media = await rankAndProject(sc, viewer, candidates, nowMs, scores);
+  const scores = new Map<string, MediaRankingScore>(); const media = (await rankAndProject(sc, viewer, candidates, nowMs, scores)).filter(m => matchesDisclosedCity(m, city));
 
   const forYouNow = buildCategoryBuckets(media, nowMs);
 
@@ -933,10 +1000,10 @@ export async function buildPlaceProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     placeId,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
-  const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), placeId); // census-media §36: a place page lists only what may be SAID to be at this place
+  const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), placeId).sort(comparePlaceObservations); // census-media §36: a place page lists only what may be SAID to be at this place
   if (!placeCity) placeCity = media.find((m) => m.city)?.city ?? null;
   if (!placeName) placeName = media.find((m) => m.placeLabel)?.placeLabel ?? null;
 
@@ -946,6 +1013,7 @@ export async function buildPlaceProjection(
   // an input — it is never written onto a projection, because `MediaProjection`
   // is a privacy whitelist and trip membership is not on it.
   const perspectives = buildPerspectiveSummary(media, nowMs, {
+    sortByObservation: true,
     groupKeyById: partyTokensByPostId(candidates),
   });
 
@@ -1011,6 +1079,20 @@ export async function loadPeopleAffinities(
   sc: SupabaseClient,
   viewerId: string,
 ): Promise<PeopleAffinities> {
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_people_peers", {
+      actor: viewerId,
+    });
+    if (error || !Array.isArray(data?.trips) || !Array.isArray(data?.moments))
+      throw new MediaCandidatesUnavailableError(
+        "eligibility",
+        "People membership unavailable.",
+      );
+    return {
+      tripCrewIds: new Set<string>(data.trips),
+      sharedMomentIds: new Set<string>(data.moments),
+    };
+  }
   const tripCrewIds = new Set<string>();
   const sharedMomentIds = new Set<string>();
 
@@ -1143,7 +1225,7 @@ export async function buildPeopleProjection(
   const [followed, affinity] = await Promise.all([
     loadEligibleCandidatesOrRefuse(sc, viewer, {
       feedType: "following",
-      limit: DEFAULT_CANDIDATE_LIMIT,
+      catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
       nowMs,
     }),
     affinityIds.length === 0
@@ -1151,7 +1233,7 @@ export async function buildPeopleProjection(
       : loadEligibleCandidatesOrRefuse(sc, viewer, {
           feedType: "for_you",
           authorIds: affinityIds,
-          limit: DEFAULT_CANDIDATE_LIMIT,
+          catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
           nowMs,
         }),
   ]);
@@ -1254,40 +1336,69 @@ export async function buildMyWorldProjection(
 ): Promise<MyWorldProjection> {
   const generatedAt = new Date(nowMs).toISOString();
 
-  // THE OWNER'S OWN LIBRARY. This read did not even DESTRUCTURE `error`, so an
-  // unreadable `posts` table rendered My World as an empty library — a person
-  // being shown "you have no media" when in fact the database did not answer.
-  // Of every surface this loader feeds, this is the one where the empty reading
-  // is least survivable: the viewer knows it is false and has no way to tell
-  // whether their uploads are gone. Refuse.
-  //
-  // My World does NOT go through the shared loader (it is owner-scoped, so the
-  // blocks/mutes/private-account gates that loader exists to apply are all
-  // no-ops against your own rows). It therefore needs the same refusal spelled
-  // out here rather than inherited.
-  let rows: MediaCandidateRow[] = [];
-  {
-    let settled: { data: unknown; error: unknown };
-    try {
-      settled = (await (sc as any)
-        .from("posts")
-        .select(SELECT)
-        .eq("author_id", viewer.viewerId)
-        .order("created_at", { ascending: false })
-        .limit(DEFAULT_CANDIDATE_LIMIT)) as { data: unknown; error: unknown };
-    } catch (err) {
-      throw new MediaCandidatesUnavailableError("posts", String((err as any)?.message ?? err));
-    }
-    if (settled.error) {
+  let catalog: string[] | undefined;
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_library_ids", {
+      actor: viewer.viewerId,
+      country: viewer.viewerCountry,
+      age_years: viewer.viewerAge,
+    });
+    if (error || !Array.isArray(data))
       throw new MediaCandidatesUnavailableError(
         "posts",
-        String((settled.error as any)?.message ?? (settled.error as any)?.code ?? "db_error"),
+        "Owner library unavailable.",
+      );
+    catalog = data;
+  }
+  const rows: MediaCandidateRow[] = [];
+  // Repeat the owner check on hydration. Drafts do not need to pass a public
+  // feed's publication gate, but a share still needs its current source.
+  for (let start = 0; start < (catalog?.length ?? 1); start += 64) {
+    const batch = catalog?.slice(start, start + 64);
+    let query = (sc as any)
+      .from("posts")
+      .select(SELECT)
+      .eq("author_id", viewer.viewerId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(batch?.length ?? DEFAULT_CANDIDATE_LIMIT);
+    if (batch) query = query.in("id", batch);
+    try {
+      const { data, error } = await query;
+      if (error || !Array.isArray(data))
+        throw Error(error?.message ?? "Malformed owner library.");
+      const candidates = data.filter(
+        (row) =>
+          !row.deleted_at &&
+          !row.tombstoned_at &&
+          ["active", "archived"].includes(row.status ?? "active"),
+      );
+      const refs = candidates
+        .filter((row) => row.post_reference_id)
+        .map((row) => row.id);
+      let current: Set<string> | undefined;
+      if (refs.length) {
+        const parents = await sc.rpc("roam_media_parents", {
+          viewer: viewer.viewerId,
+          ids: refs,
+          country: viewer.viewerCountry,
+          age_years: viewer.viewerAge,
+        });
+        if (parents.error || !Array.isArray(parents.data))
+          throw Error("Required source unavailable.");
+        current = new Set(parents.data);
+      }
+      rows.push(
+        ...candidates.filter(
+          (row) => !row.post_reference_id || current?.has(row.id),
+        ),
+      );
+    } catch (err) {
+      throw new MediaCandidatesUnavailableError(
+        "posts",
+        String((err as Error)?.message ?? err),
       );
     }
-    if (!Array.isArray(settled.data)) {
-      throw new MediaCandidatesUnavailableError("posts", "owner library read returned a non-array payload");
-    }
-    rows = settled.data as MediaCandidateRow[];
   }
 
   const published: MediaProjection[] = [];
@@ -1438,6 +1549,7 @@ export async function loadTaggedPostIds(
       // viewer and looked exactly like "you have no tags".
       .select("source_id, created_at")
       .eq("tagged_user_id", viewerId)
+      .eq("suppressed", false)
       .eq("source_type", "post")
       .eq("status", "approved")
       .order("created_at", { ascending: false })
@@ -1480,12 +1592,23 @@ export async function loadTaggedMedia(
   viewer: ViewerResolved,
   nowMs: number,
 ): Promise<MediaProjection[]> {
-  const ids = await loadTaggedPostIds(sc, viewer.viewerId);
+  let ids: string[];
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_tagged_ids", {
+      actor: viewer.viewerId,
+    });
+    if (error || !Array.isArray(data))
+      throw new MediaCandidatesUnavailableError(
+        "eligibility",
+        "Tags unavailable.",
+      );
+    ids = data;
+  } else ids = await loadTaggedPostIds(sc, viewer.viewerId);
   if (ids.length === 0) return [];
   const rows = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     postIds: ids,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
   if (rows.length === 0) return [];
@@ -1555,11 +1678,11 @@ export async function buildTimelineProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: opts.placeId ? "for_you" : "following",
     placeId: opts.placeId ?? undefined,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
   const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), opts.placeId ?? null).sort( // census-media §36, as the place page
-    (a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime(),
+    opts.placeId ? comparePlaceObservations : (a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime(),
   );
 
   const now: MediaProjection[] = [];
@@ -1567,7 +1690,8 @@ export async function buildTimelineProjection(
   const historical: MediaProjection[] = [];
   for (const m of media) {
     const ageMs = nowMs - new Date(m.capturedAt).getTime();
-    if (ageMs < 60 * 60 * 1000) now.push(m);
+    if (opts.placeId && !m.observedAt) historical.push(m);
+    else if (ageMs < 60 * 60 * 1000) now.push(m);
     else if (ageMs < 24 * 60 * 60 * 1000) earlier.push(m);
     else historical.push(m);
   }
@@ -1638,10 +1762,10 @@ export async function buildMediaMapProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     city: city ?? undefined,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
-  const media = await rankAndProject(sc, viewer, candidates, nowMs);
+  const media = (await rankAndProject(sc, viewer, candidates, nowMs)).filter(m => matchesDisclosedCity(m, city));
 
   const zoneMap = groupZones(media);
   const clusters: MapCluster[] = [...zoneMap.values()]
@@ -1906,6 +2030,10 @@ async function attachClusterCovers(
  * from its owner), and with no placeId the read is not place-scoped and nothing
  * is filtered. Narrowing only: this returns a subset of its input.
  */
+export function matchesDisclosedCity(media: MediaProjection, city?: string | null) {
+  return !city || media.city?.trim().toLowerCase() === city.trim().toLowerCase();
+}
+
 export function keepDisclosedAtPlace(media: MediaProjection[], placeId: string | null): MediaProjection[] {
   if (!placeId) return media;
   return media.filter((m) => m.placeId === placeId);

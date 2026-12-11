@@ -115,6 +115,8 @@ export interface ViewerCtx {
   feedType: FeedType;
   /** IDs the viewer follows — required when feedType='following'. */
   followedCreatorIds: Set<string>;
+  /** Verified public community publications in this request. Never author-wide. */
+  followedPublicPostIds?: ReadonlySet<string>;
   /**
    * Viewer's ISO-3166-1 alpha-2 country code — used for geo-restriction
    * enforcement. Omit when unknown; items with geo_restriction will be
@@ -168,6 +170,7 @@ export interface MediaCandidate {
   expires_at?: string | null;
   /** Scheduled publish time — when set and in the future, item is suppressed. */
   publish_at?: string | null;
+  published_at?: string | null;
   created_at: string;
   /** post_media child rows (pre-fetched). */
   post_media?: any[];
@@ -393,16 +396,16 @@ export async function filterEligibleMediaCandidates(
     if (postStatus && postStatus !== "published") return false;
 
     // publish_at gate: if set, must be <= now (delayed post not yet due)
-    if (c.publish_at) {
-      const publishAt = new Date(c.publish_at).getTime();
-      if (publishAt > now) return false;
+    for (const release of [c.publish_at, c.published_at]) {
+      if (release != null && !(Date.parse(release) <= now)) return false;
     }
 
     // Visibility gate
     const visibility = c.visibility ?? "public";
     if (viewerCtx.feedType === "following") {
       // Following feed: creator must be followed OR be the viewer themselves
-      if (authorId !== viewerCtx.viewerUserId && !viewerCtx.followedCreatorIds.has(authorId)) {
+      if (authorId !== viewerCtx.viewerUserId && !viewerCtx.followedCreatorIds.has(authorId) &&
+          !(visibility === "public" && viewerCtx.followedPublicPostIds?.has(c.id))) {
         return false;
       }
       // A follow is NOT consent to private posts and is NOT membership of the
@@ -549,10 +552,18 @@ export async function loadViewerTripIds(
   sc: SupabaseClient,
   viewerUserId: string,
 ): Promise<Set<string>> {
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_viewer_trips", {
+      actor: viewerUserId,
+    });
+    if (error || !Array.isArray(data))
+      throw Error("Trip membership unavailable.");
+    return new Set(data);
+  }
   const tripIds = new Set<string>();
 
   const [memberOutcome, ownerOutcome] = await Promise.allSettled([
-    sc.from("trip_members").select("trip_id").eq("user_id", viewerUserId).in("role", ACCEPTED_TRIP_ROLES),
+    sc.from("trip_members").select("trip_id").eq("user_id", viewerUserId).eq("status","accepted").in("role", ACCEPTED_TRIP_ROLES),
     sc.from("trips").select("id").eq("owner_id", viewerUserId),
   ]);
 

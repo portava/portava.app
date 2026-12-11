@@ -4,6 +4,9 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
+import { watchSlate, pageFromSlate } from "../services/roam/WatchPage.js";
+import { ageForFailClosedFilter, resolveGateAge } from "../lib/gateAge.js";
+import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { areSharedMomentsEnabled } from "../lib/places/sharedMoments.js";
 
@@ -171,6 +174,188 @@ function respond(res: Response, { data, error }: RpcResult) {
 }
 
 const router = Router();
+router.get(
+  "/roam/activity",
+  asyncHandler(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { client, user } = auth;
+    if (!(await isFlagEnabled(client, "roam_activity_enabled"))) {
+      sendError(res, "feature_disabled");
+      return;
+    }
+    const query = z
+      .object({
+        notice: uuid.optional(),
+        cursor: z.string().min(1).optional(),
+        limit: z.coerce.number().int().min(1).max(50).default(25),
+      })
+      .safeParse(req.query);
+    if (!query.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const { cursor, limit } = query.data;
+    const scope = { surface: "activity" } as const;
+    const frozen = cursor
+      ? await watchSlate(client, user.id, scope, cursor, null)
+      : null;
+    if (cursor && !frozen) {
+      sendError(res, "invalid_payload", "Invalid activity cursor.");
+      return;
+    }
+    const [age, profile] = await Promise.all([
+      resolveGateAge(client, user.id),
+      client
+        .from("profiles")
+        .select("location_country")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ]);
+    const args = {
+      actor: user.id,
+      country: profile.data?.location_country ?? null,
+      age_years: ageForFailClosedFilter(age),
+    };
+    res.setHeader("Cache-Control", "private, no-store");
+    if (query.data.notice) {
+      respond(
+        res,
+        await client.rpc("roam_open_activity", {
+          ...args,
+          notice: query.data.notice,
+        }),
+      );
+      return;
+    }
+    const { data, error } = await client.rpc("roam_activity", args);
+    if (error || !Array.isArray(data)) {
+      sendError(res, "degraded_unavailable", "Activity could not be checked.");
+      return;
+    }
+    const snapshot =
+      frozen ??
+      (data.length > limit
+        ? await watchSlate(
+            client,
+            user.id,
+            scope,
+            null,
+            data.map((row) => row.id),
+          )
+        : null);
+    const result = snapshot
+      ? pageFromSlate(snapshot.slate, snapshot.offset, data, limit)
+      : { page: data, nextCursor: null };
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ items: result.page, nextCursor: result.nextCursor });
+  }),
+);
+async function communityViewer(
+  client: NonNullable<ReturnType<typeof getServiceClient>>,
+  actor: string,
+) {
+  const [age, profile] = await Promise.all([
+    resolveGateAge(client, actor),
+    client
+      .from("profiles")
+      .select("location_country")
+      .eq("id", actor)
+      .maybeSingle(),
+  ]);
+  return {
+    actor,
+    country: profile.data?.location_country ?? null,
+    age_years: ageForFailClosedFilter(age),
+  };
+}
+const communityChange = z.discriminatedUnion("action", [
+  z
+    .object({ action: z.enum(["enable", "disable", "follow", "unfollow"]) })
+    .strict(),
+  z.object({ action: z.enum(["attach", "remove"]), post: uuid }).strict(),
+]);
+router.get(
+  "/roam/communities",
+  asyncHandler(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    if (!(await isFlagEnabled(auth.client, "roam_v2_for_you_enabled"))) {
+      sendError(res, "feature_disabled");
+      return;
+    }
+    const after = uuid.optional().safeParse(req.query.after);
+    if (!after.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    res.setHeader("Cache-Control", "private, no-store");
+    respond(
+      res,
+      await auth.client.rpc("roam_communities", {
+        actor: auth.user.id,
+        op: "list",
+        target: after.data ?? null,
+        source_post: null,
+      }),
+    );
+  }),
+);
+router.get(
+  "/roam/communities/:id/posts",
+  asyncHandler(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    if (!(await isFlagEnabled(auth.client, "roam_v2_for_you_enabled"))) {
+      sendError(res, "feature_disabled");
+      return;
+    }
+    const id = uuid.safeParse(req.params.id),
+      after = uuid.optional().safeParse(req.query.after);
+    if (!id.success || !after.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    res.setHeader("Cache-Control", "private, no-store");
+    respond(
+      res,
+      await auth.client.rpc("roam_communities", {
+        ...(await communityViewer(auth.client, auth.user.id)),
+        op: "sources",
+        target: id.data,
+        source_post: after.data ?? null,
+      }),
+    );
+  }),
+);
+router.post(
+  "/roam/communities/:id",
+  asyncHandler(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    if (!(await isFlagEnabled(auth.client, "roam_v2_for_you_enabled"))) {
+      sendError(res, "feature_disabled");
+      return;
+    }
+    const id = uuid.safeParse(req.params.id),
+      change = communityChange.safeParse(req.body);
+    if (!id.success || !change.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await auth.client.rpc("roam_communities", {
+        ...(change.data.action === "attach"
+          ? await communityViewer(auth.client, auth.user.id)
+          : { actor: auth.user.id }),
+        target: id.data,
+        op: change.data.action,
+        source_post: "post" in change.data ? change.data.post : null,
+      }),
+    );
+  }),
+);
 router.post(
   "/roam/outings/:id/receipts/:key/resolve",
   asyncHandler(async (req, res) => {

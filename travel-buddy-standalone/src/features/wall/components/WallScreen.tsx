@@ -19,7 +19,7 @@
  */
 
 import React from 'react';
-import { AppState, View, StyleSheet } from 'react-native';
+import { AppState, Pressable, Text, View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { color } from '../../../theme/tokens.ts';
 import { WallHeader } from './WallHeader.tsx';
@@ -51,6 +51,8 @@ export interface WallScreenProps {
   topInset?: number;
   /** Live For You feature gate — the strip idles when false (spec §4/§34). */
   liveEnabled?: boolean;
+  communitiesEnabled?: boolean;
+  activityEnabled?: boolean;
   /**
    * Optional quick-media (stories) OVERRIDE. When omitted the row is fed by
    * useQuickMedia (GET /wall/quick-media, spec §18); empty renders nothing.
@@ -68,6 +70,8 @@ function WallScreenForAccount({
   city,
   topInset = 0,
   liveEnabled = true,
+  communitiesEnabled = false,
+  activityEnabled = false,
   quickMedia,
   openPlanPicker,
 }: WallScreenProps) {
@@ -80,7 +84,7 @@ function WallScreenForAccount({
 
   React.useEffect(() => { if (!visible) setQuickPostId(null); }, [visible]);
   const intent = useWallSessionIntent();
-  const feed = useWallFeed(mode, intent.intentText);
+  const feed = useWallFeed(mode, intent.intentText, communitiesEnabled ? visible : undefined);
   const live = useLiveForYou({ enabled: liveEnabled && visible });
   const quick = useQuickMedia({ enabled: visible && quickMedia === undefined });
   const quickEntries = quickMedia ?? quick.entries;
@@ -137,7 +141,11 @@ function WallScreenForAccount({
         onOpenNotifications={() => router.push('/notifications' as never)}
         onOpenTelegraph={() => router.push('/messages' as never)}
       />
+      {activityEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/activity' as never)}><Text style={{color:color.onInkMute,padding:8}}>Roam activity</Text></Pressable>}
       <FeedModeSwitcher mode={mode} onChange={handleMode} />
+      {mode === 'following' && communitiesEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/communities' as never)}><Text style={{color:color.onInkMute,padding:8}}>Manage community follows</Text></Pressable>}
+      {feed.restoring && visible && <Text accessibilityRole="alert">Checking your feed…</Text>}
+      <View style={{flex:1,opacity:feed.restoring ? 0 : 1}} accessibilityElementsHidden={feed.restoring} importantForAccessibility={feed.restoring ? "no-hide-descendants" : "auto"} pointerEvents={feed.restoring ? "none" : "auto"}>
       <WallFeed
         items={feed.items}
         mode={feed.mode}
@@ -154,6 +162,7 @@ function WallScreenForAccount({
         onHide={feed.hide}
         ListHeaderComponent={header}
       />
+      </View>
       {quickPostId && visible && <PostTakeover postId={quickPostId} onClose={() => setQuickPostId(null)} />}
     </View></WallActionContext.Provider>
   );

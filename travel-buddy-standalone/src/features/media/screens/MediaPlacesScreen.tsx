@@ -265,6 +265,10 @@ function PlaceDetail({
 
           {view.heroMedia[0] ? (
             <View style={styles.heroStripBlock}>
+              {view.heroMedia[0].publishedAt && <Text style={styles.coverage}>
+                {view.heroMedia[0].observedAt ? "Observed " + new Date(view.heroMedia[0].observedAt).toLocaleString() : "Observation time unknown"}
+                {" · Published " + new Date(view.heroMedia[0].publishedAt).toLocaleString()}
+              </Text>}
               <IntelligenceStrip
                 observationClass={view.heroMedia[0].observationClass}
                 freshness={view.heroMedia[0].freshness}

@@ -24,7 +24,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { CalendarDays, Camera, Gem, Globe } from 'lucide-react-native';
+import { CalendarDays, Camera, Gem, Globe, Users } from 'lucide-react-native';
 
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import {
@@ -127,6 +127,7 @@ function MediaScreenInner() {
       {isImmersive && selectedMode !== 'world' && (
         <AppHeader
           variant="overlay" overlayTint="rgba(17,17,15,0.58)" rightActions={[
+            ...(isEnabled('roam_v2_for_you_enabled') ? [{ icon: <Users size={20} color="#fff" />, onPress: () => router.push('/roam/communities' as never), accessibilityLabel: 'Manage community follows' }] : []),
             ...(isEnabled('shared_moments_enabled') && isEnabled('roam_public_live_plans_enabled') ? [{ icon: <CalendarDays size={20} color="#fff" />, onPress: () => router.push('/roam/live-plans' as any), accessibilityLabel: 'Open public Live Plans' }] : []),
             ...(isEnabled('MEDIA_WORLD_SHELL_ENABLED') && !enabledModes.some(({ key }) => key === 'world') ? [{ icon: <Globe size={20} color="#fff" strokeWidth={2.2} />, onPress: () => router.push('/media-world'), accessibilityLabel: 'Open the World media shell' }] : []),
           ]}

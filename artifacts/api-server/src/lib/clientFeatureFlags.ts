@@ -85,6 +85,8 @@ export const CLIENT_FEATURE_FLAGS: readonly string[] = [
   "shared_moments_enabled",
   "roam_public_live_plans_enabled",
   "roam_watch_planning_enabled",
+  "roam_v2_for_you_enabled",
+  "roam_activity_enabled",
   "roam_assisted_offers_enabled",
   // Map and intel
   "intel_capture_quick_signal",

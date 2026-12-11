@@ -283,12 +283,11 @@ async function resolveEvent(
   };
 }
 
-async function resolveTrip(
+export async function readVisibleMediaTrip(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   tripId: string,
-  nowMs: number,
-): Promise<MediaExperienceProjection | null> {
+) {
   let trip: any = null;
   try {
     const { data } = await (sc as any)
@@ -312,18 +311,29 @@ async function resolveTrip(
         .eq("trip_id", tripId)
         .eq("user_id", viewer.viewerId)
         .in("role", TRIP_MEMBER_ROLES)
+        .eq("status", "accepted")
         .maybeSingle();
       mayView = Boolean(member);
     } catch {
       mayView = false;
     }
   }
-  if (!mayView) return null;
+  return mayView ? trip : null;
+}
+
+async function resolveTrip(
+  sc: SupabaseClient,
+  viewer: ViewerResolved,
+  tripId: string,
+  nowMs: number,
+): Promise<MediaExperienceProjection | null> {
+  const trip = await readVisibleMediaTrip(sc,viewer,tripId);
+  if (!trip) return null;
 
   // Hero media: the viewer's-eligible posts attached to this trip.
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
-    tripId,
+    tripId, catalog:true,
     limit: 200,
     nowMs,
   });

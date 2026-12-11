@@ -48,6 +48,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use("/api", (await src("routes/roamOutings.ts")).default);
+app.use("/api", (await src("routes/wall.ts")).default);
+app.use("/api", (await src("routes/mediaWorld.ts")).default);
 app.use("/api", (await src("routes/mediaFeed.ts")).default);
 const server = app.listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -450,6 +452,11 @@ try {
     meetUntil: ahead(6000000),
   });
   assert.equal((await action("host", move)).outcome, "moved");
+  const notices=async role=>(await call(role,"/roam/activity")).items.filter(item=>item.object===id);
+  const liveNotices=await notices(winner);
+  assert.ok(liveNotices.some(n=>n.topic==="meeting_point" && n.revision===2));
+  assert.equal(liveNotices.filter(n=>n.topic==="join_decision").length,1);
+  assert.ok(!(await notices("outsider")).length);
   assert.equal((await view(winner)).mine.state, "reconfirm");
   assert.equal((await view(winner)).remaining, 0);
   assert.equal(
@@ -474,6 +481,8 @@ try {
     ).outcome,
     "withdrawn",
   );
+  assert.deepEqual(await notices(winner),[]);
+  log('Activity rechecked current party and meeting revision after withdrawal',{prior:liveNotices.length,after:0});
   const current = await view(loser);
   assert.equal(
     (

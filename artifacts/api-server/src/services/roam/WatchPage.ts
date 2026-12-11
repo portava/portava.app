@@ -12,6 +12,17 @@ export type WatchScope =
       trip: string | null;
       selection: number | null;
     }
+  | { surface: "activity" }
+  | { surface: "gems"; query: string }
+  | { surface: "search"; query: string }
+  | {
+      surface: "home_for_you";
+      city: string | null;
+      discovery: boolean;
+      opportunities: boolean;
+      intent: string;
+    }
+  | { surface: "home_following"; city: string | null }
   | { surface: "grid"; session: string; filter: string; nearby: string | null };
 export function signPage(s: WatchSlate, offset: number) {
   const head = "rw1." + s.id + "." + offset;
@@ -27,7 +38,7 @@ export async function watchSlate(
   ids: string[] | null,
 ) {
   const match = token?.match(
-    /^rw1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(0|[1-9]\d{0,2})\.([\w-]{43})$/,
+    /^rw1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(0|[1-9]\d{0,9})\.([\w-]{43})$/,
   );
   if (token && !match) return null;
   const { data, error } = await sc.rpc("roam_watch_slate", {
@@ -48,6 +59,83 @@ export async function watchSlate(
     return null;
   return { slate: s, offset };
 }
+/** Capture eligible membership on refresh. On resume, fill past withdrawn
+ * rows without advancing past any unserved eligible ID. */
+export async function discoveryPage<T extends { id: string }>(
+  sc: Client,
+  actor: string,
+  scope: WatchScope,
+  frozen: { slate: WatchSlate; offset: number } | null,
+  limit: number,
+  candidates: () => Promise<string[]>,
+  readCurrent: (ids: string[]) => Promise<T[]>,
+): Promise<{ page: T[]; nextCursor: string | null; resumeCursor?: string }> {
+  const ids = frozen?.slate.ids ?? (await candidates());
+  const eligibleIds: string[] = [];
+  const page: T[] = [];
+  let offset = frozen?.offset ?? 0;
+  while (offset < ids.length) {
+    const batch = ids.slice(offset, offset + 48);
+    const current = new Map(
+      (await readCurrent(batch)).map((row) => [row.id, row]),
+    );
+    for (const id of batch) {
+      offset++;
+      const row = current.get(id);
+      if (!row) continue;
+      if (!frozen) eligibleIds.push(id);
+      if (page.length < limit) page.push(row);
+      if (frozen && page.length === limit) {
+        return {
+          page,
+          resumeCursor: signPage(frozen.slate, 0),
+          nextCursor:
+            offset < ids.length ? signPage(frozen.slate, offset) : null,
+        };
+      }
+    }
+  }
+  // A sparse catalog can spend several reads finding that it has just one
+  // page. Refresh that page as well before returning any earlier payload.
+  if (
+    !frozen &&
+    Number.isFinite(limit) &&
+    eligibleIds.length <= limit &&
+    ids.length > 48
+  ) {
+    const current = new Map<string, T>();
+    for (let i = 0; i < eligibleIds.length; i += 48) {
+      for (const row of await readCurrent(eligibleIds.slice(i, i + 48)))
+        current.set(row.id, row);
+    }
+    return {
+      page: eligibleIds.flatMap((id) => current.get(id) ?? []),
+      nextCursor: null,
+    };
+  }
+  if (frozen || eligibleIds.length <= limit)
+    return {
+      page,
+      nextCursor: null,
+      resumeCursor: frozen?.slate.ids.length
+        ? signPage(frozen.slate, 0)
+        : undefined,
+    };
+  const snapshot = await watchSlate(sc, actor, scope, null, eligibleIds);
+  if (!snapshot) throw Error("Discovery snapshot unavailable.");
+  // Some initial scans span many source reads. Reauthorize the actual first
+  // page at delivery, using exactly the same path as a continuation.
+  return discoveryPage(
+    sc,
+    actor,
+    scope,
+    snapshot,
+    limit,
+    candidates,
+    readCurrent,
+  );
+}
+
 export function pageFromSlate<T extends { id: string }>(
   s: WatchSlate,
   offset: number,

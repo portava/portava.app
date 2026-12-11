@@ -1,3 +1,4 @@
+import { exerciseDiscovery } from "./exercise_discovery.mjs";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,6 +74,8 @@ export async function exerciseExtensions({
     (await call("recover", group, { action: "list" })).items.map((r) => r.id),
     [saved.id],
   );
+  const albumNotices=async()=>(await call("recover","/roam/activity")).items.filter(n=>n.object===live && n.topic==="album");
+  assert.equal((await albumNotices()).length,1);
   // Only the storage byte transport is synthetic. Both reads run through the real group ACL.
   const blob = Buffer.from("fixture-photo"),
     fileServer = createServer((req, res) => {
@@ -125,6 +128,7 @@ export async function exerciseExtensions({
     200,
     live,
   );
+  assert.deepEqual(await albumNotices(),[]);
   await call("recover", group, { action: "list" }, 404);
   await call("recover", group + "/" + saved.id, null, 404);
   await call(
@@ -748,6 +752,7 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
     await order(client, f.users.a, candidates, Date.now()),
     candidates,
   );
+  await exerciseDiscovery({ sql, f, call, log, src, client });
   const empty = cmd("request", { party: 2 }),
     resolve = "/roam/outings/" + live + "/receipts/" + empty.key + "/resolve";
   assert.equal(

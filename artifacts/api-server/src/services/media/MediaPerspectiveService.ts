@@ -78,7 +78,10 @@ function bucketKey(p: MediaProjection): string {
   return c.length > 0 ? c : "general";
 }
 
+import { comparePlaceObservations } from "../../lib/media/mediaProjection.js";
+
 export interface PerspectiveSummaryOptions {
+  sortByObservation?: boolean;
   samplePerGroup?: number;
   /**
    * §18 ACTOR-RELATIONSHIP side channel: projection id → party token
@@ -173,7 +176,7 @@ export function buildPerspectiveSummary(
       freshCount: countFresh(capturedAts, nowMs),
       freshness: aggregateFreshness(capturedAts, nowMs),
       contributorCount: contributors.size,
-      media: items.slice(0, samplePerGroup).sort((a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()),
+      media: opts.sortByObservation ? [...items].sort(comparePlaceObservations).slice(0,samplePerGroup) : items.slice(0, samplePerGroup).sort((a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()),
     });
   }
 

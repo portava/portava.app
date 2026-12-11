@@ -279,6 +279,8 @@ export interface WallResponse {
   liveForYou: LiveForYouItem[];
   items: WallProjection[];
   nextCursor?: string;
+  /** Signed start of the current Roam session, for restoring a detail return. */
+  resumeCursor?: string;
   /** Following only: true when the viewer has reached the end of eligible content. */
   caughtUp?: boolean;
   /**

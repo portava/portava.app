@@ -34,6 +34,7 @@ import type { MediaPlaceDisclosure } from "../mediaLocationVisibility.js"; impor
  */
 export const MEDIA_PROJECTION_POST_COLUMNS =
   "id, author_id, trip_id, content, media_urls, visibility, status, post_status, published_at, " + // published_at: census-media MD79, the released place window — read for the choke point, never projected
+  "post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, " +
   "created_at, category, " +
   // `location_privacy_mode` is the OWNER's own coarseness choice. It is a coarse
   // enum, NOT a coordinate — reading it is what lets the projection HONOUR the
@@ -106,6 +107,8 @@ export interface MediaProjection extends MediaProjectionLayers {
   height: number | null;
   durationSeconds: number | null;
   capturedAt: string;
+  observedAt?: string | null;
+  publishedAt?: string | null;
   /** Opaque canonical place id — safe to expose; the client resolves geometry via the Map gateway. */
   placeId: string | null;
   /** Coarse human labels — no coordinates. */
@@ -329,9 +332,11 @@ export function toMediaProjection(row: MediaCandidateRow, nowMs: number): MediaP
   // CAPTURE time; `posts.created_at` is the PUBLISH time. Prefer the former
   // when the canonical branch supplied one — that is the whole reason the
   // canonical store is worth preferring, beyond having one row per file.
-  const capturedAt =
-    media.capturedAt ??
-    (typeof row.created_at === "string" ? row.created_at : new Date(nowMs).toISOString());
+  const observedAt = media.capturedAt && Date.parse(media.capturedAt) <= nowMs ? media.capturedAt : null;
+  // The delayed-until-exit release instant is private.
+  const release = row.location_privacy_mode === "delayed_until_exit" ? null : row.published_at ?? row.publish_at ?? row.created_at;
+  const publishedAt = typeof release === "string" ? release : null;
+  const capturedAt = observedAt ?? (typeof row.created_at === "string" ? row.created_at : new Date(nowMs).toISOString());
 
   return {
     id: row.id,
@@ -341,14 +346,14 @@ export function toMediaProjection(row: MediaCandidateRow, nowMs: number): MediaP
     width: media.width,
     height: media.height,
     durationSeconds: media.durationSeconds,
-    capturedAt,
+    capturedAt, observedAt, publishedAt,
     placeId: typeof row.canonical_place_id === "string" ? row.canonical_place_id : null,
     placeLabel: typeof row.location_name === "string" ? row.location_name : null,
     neighborhood: null,
     city: typeof row.location_city === "string" ? row.location_city : null,
     country: typeof row.location_country === "string" ? row.location_country : null,
     category: typeof row.category === "string" ? row.category : null,
-    freshness: classifyFreshness(capturedAt, nowMs),
+    freshness: observedAt ? classifyFreshness(observedAt, nowMs) : "historical",
     contributor: projectContributor(row), ...projectionLayers(row, media, nowMs),
   };
 }
@@ -502,4 +507,10 @@ export function placeholderProjectionLayers(row: MediaCandidateRow): MediaProjec
 function postMediaFeedVariant(m: any): string | null {
   if (!m || m.media_type === "video") return null;
   return typeof m.feed_url === "string" && m.feed_url.trim().length > 0 ? m.feed_url.trim() : null;
+}
+
+export function comparePlaceObservations(a: MediaProjection, b: MediaProjection) {
+  const observed = (m: MediaProjection) => m.observedAt ? Date.parse(m.observedAt) : -Infinity;
+  const released = (m: MediaProjection) => m.publishedAt ? Date.parse(m.publishedAt) : -Infinity;
+  return observed(b) - observed(a) || released(b) - released(a) || a.id.localeCompare(b.id);
 }

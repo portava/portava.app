@@ -36,12 +36,8 @@
  *     mediaDedupWorker) but it is a NEAR-DUPLICATE collapser over one place's
  *     own uploads, not a cross-place similarity index, and pretending otherwise
  *     would be the worst kind of half-build.
- *   • RECALL IS BOUNDED BY THE SHARED LOADER'S PAGE. Structural criteria (city,
- *     category, place, trip, author) are pushed into the DB query; free text is
- *     applied in memory over the page that comes back. A caption word on the
- *     201st most recent matching post is not found. Widening that needs either a
- *     text index on `posts` or a search-side query — and a search-side query is
- *     exactly the fork this file refuses to make. Stated, not hidden.
+ *   • With Roam v2 enabled, every matching catalog batch crosses the same
+ *     eligibility and projection gates before caption matching.
  *
  * ── EMPTY MEANS EMPTY ────────────────────────────────────────────────────────
  * A search with NO criteria returns nothing. It must never degrade into "show
@@ -53,10 +49,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { visibleMediaPlaceIds } from "../../lib/media/mediaPlaceGovernance.js";
 import {
   loadEligibleCandidatesOrRefuse,
-  projectCandidatesProtected,
+  projectCandidatesProtected, matchesDisclosedCity,
   type ViewerResolved,
 } from "./MediaProjectionService.js";
-import { resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
+import { readVisibleMediaTrip, resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import type { MediaCandidateRow, MediaProjection } from "../../lib/media/mediaProjection.js";
 import {
@@ -79,10 +75,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_EXPERIENCES = 5;
 const DEFAULT_LIMIT = 40;
 const MAX_LIMIT = 60;
+export const mediaSearchPageSize = (limit?: number) => Math.min(MAX_LIMIT,Math.max(1,limit ?? DEFAULT_LIMIT));
 
 export type MediaSearchScope = "all" | "me" | "trip";
 
 export interface MediaSearchQuery {
+  /** Internal frozen membership. Set only after validating a signed search cursor. */
+  frozenIds?: string[];
+  onMatches?: (items: MediaProjection[]) => void;
   /** Free text. Matched post-projection; see the header. */
   q?: string | null;
   city?: string | null;
@@ -126,6 +126,7 @@ export interface MediaSearchGemResult {
 }
 
 export interface MediaSearchResults {
+  nextCursor?: string | null;
   generatedAt: string;
   /** The criteria that were actually applied. Empty ⇒ every result list is empty. */
   criteriaUsed: string[];
@@ -350,7 +351,8 @@ export async function searchMedia(
   // EMPTY MEANS EMPTY — a criteria-free search is not a browse surface.
   if (criteriaUsed.length === 0) return answer(emptyResults(nowMs));
   // `scope=trip` without a trip is not a criterion, it is a mistake.
-  if (scope === "trip" && !tripId) return answer(emptyResults(nowMs, criteriaUsed));
+  if ((scope === "trip" && !tripId) || (tripId && !await readVisibleMediaTrip(sc,viewer,tripId)))
+    return answer(emptyResults(nowMs, criteriaUsed));
   // §38 "near X" (census-media §24, MD288): the center is resolved BEFORE any media read.
   if (query.near) nearCtx = await openNearContext(sc, query.near);
   if (nearCtx?.report.refusal) return answer(emptyResults(nowMs, criteriaUsed));
@@ -365,8 +367,8 @@ export async function searchMedia(
     category,
     placeId,
     tripId,
-    postIds: mediaId ? [mediaId] : null,
-    limit: 200,
+    postIds: mediaId ? [mediaId] : query.frozenIds,
+    catalog: true, limit: 200,
     nowMs,
   });
   if (candidates.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
@@ -374,7 +376,7 @@ export async function searchMedia(
   const captions = captionsById(candidates);
   const projected = await projectCandidatesProtected(sc, viewer, candidates, nowMs);
 
-  let matched = projected;
+  let matched = projected.filter(p => matchesDisclosedCity(p, city) && (!placeId || p.placeId === placeId));
   if (q) {
     const needle = q.toLowerCase();
     matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
@@ -385,6 +387,7 @@ export async function searchMedia(
   if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
   if (matched.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
 
+  query.onMatches?.(matched);
   const media = matched.slice(0, limit);
   const places = rollUpPlaces(matched, nowMs);
   const people = rollUpPeople(matched);
@@ -966,6 +969,9 @@ export async function searchMediaVisual(
 
   const stageOn = await (deps.stageEnabled ?? isMediaVisionStageEnabled)(sc);
   if (!stageOn) return refuse("stage_off", null);
+  if (query.tripId && !await readVisibleMediaTrip(sc,viewer,query.tripId)) {
+    return {...emptyResults(nowMs,declaredCriteria(query)),near:null,visual:null};
+  }
   const provider = deps.provider ?? getMediaVisionProvider();
 
   if (seed) return searchLookingLike(sc, viewer, query, seed, criteria, provider, nowMs, refuse);
@@ -1040,11 +1046,11 @@ async function searchLookingLike(
     placeId: typeof query.placeId === "string" && UUID_RE.test(query.placeId) ? query.placeId : null,
     tripId,
     postIds: similar.value.ids,
-    limit: 200,
+    catalog: true, limit: 200,
     nowMs,
   });
   const captions = captionsById(candidates);
-  let matched = await projectCandidatesProtected(sc, viewer, candidates, nowMs);
+  let matched = (await projectCandidatesProtected(sc, viewer, candidates, nowMs)).filter(p => matchesDisclosedCity(p, query.city) && (!query.placeId || p.placeId === query.placeId));
   const q = normalizeSearchTerm(query.q);
   if (q) {
     const needle = q.toLowerCase();
