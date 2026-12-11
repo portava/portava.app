@@ -12,6 +12,9 @@ import {
   tripOutingPanel,
   tripPartyAction,
 } from "../../../services/roamOutings.ts";
+jest.mock("../InterruptedRoamActions.tsx", () => ({
+  InterruptedRoamActions: () => null,
+}));
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ token: "private-offer" }),
@@ -71,7 +74,6 @@ it("clears a public card on party edit and requires a second tap on a newly revi
   await tap("Request 2 places");
   expect(actOnOuting).toHaveBeenCalledWith(
     expect.objectContaining({ id: "public", checkpoint: 2 }),
-    expect.any(String),
     { action: "request", party: 2, card: "second" },
   );
   expect(
@@ -100,34 +102,30 @@ it("requires the recipient to review and apply to a named offer on separate taps
   });
 });
 it("submits the selected Trips roster as a proposal and leaves each person's consent outstanding", async () => {
-  jest
-    .mocked(tripOutingPanel)
-    .mockResolvedValue({
-      choices: [
-        {
-          stop: "s",
-          title: "Shared stop",
-          version: 3,
-          outing: "o",
-          activity: "Walk",
-          meeting: "Arch",
-          checkpoint: 4,
-          starts_at: "2040-05-01T01:00:00Z",
-          ends_at: "2040-05-01T03:00:00Z",
-        },
-      ],
-      links: [],
-    });
-  jest
-    .mocked(getTripMembers)
-    .mockResolvedValue({
-      ok: true,
-      data: {
-        members: [
-          { id: "friend", name: "Alex", handle: "alex", avatarUrl: null },
-        ],
+  jest.mocked(tripOutingPanel).mockResolvedValue({
+    choices: [
+      {
+        stop: "s",
+        title: "Shared stop",
+        version: 3,
+        outing: "o",
+        activity: "Walk",
+        meeting: "Arch",
+        checkpoint: 4,
+        starts_at: "2040-05-01T01:00:00Z",
+        ends_at: "2040-05-01T03:00:00Z",
       },
-    });
+    ],
+    links: [],
+  });
+  jest.mocked(getTripMembers).mockResolvedValue({
+    ok: true,
+    data: {
+      members: [
+        { id: "friend", name: "Alex", handle: "alex", avatarUrl: null },
+      ],
+    },
+  });
   await render(<TripRoamPanel trip="trip" viewer="me" />);
   await tap("Review Roam outings for this trip");
   await tap("Include Alex");

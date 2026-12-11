@@ -46,7 +46,7 @@ moment, place = str(uuid.uuid4()), str(uuid.uuid4())
 subprocess.run(["createdb", "-T", args.template, db], check=True)
 try:
     print("Local fixture", db, query("select version()"), flush=True)
-    for migration in sorted((api/"src/migrations").glob("405[6-9]_roam_*.sql")):
+    for migration in sorted((api/"src/migrations").glob("4*_roam_*.sql")):
         query(migration.read_text())
     query("CREATE ROLE " + login + " LOGIN NOINHERIT; GRANT service_role, anon TO " + login)
     query("INSERT INTO auth.users(id,email) VALUES " +
@@ -65,10 +65,10 @@ try:
           " ON CONFLICT(flag) DO UPDATE SET enabled=true")
     assert query("select bool_and(not has_table_privilege(r,t,'INSERT,UPDATE,DELETE,SELECT')) "
                  "from unnest(array['anon','authenticated','service_role']) r, "
-                 "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts','roam_reviewed_cards','roam_trip_links','roam_assistance_grants','roam_assistance_consent','roam_assisted_offers','roam_delivery_jobs','roam_entry_bulletins','roam_final_applications']) t") == 't'
+                 "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts','roam_reviewed_cards','roam_trip_links','roam_assistance_grants','roam_assistance_consent','roam_assisted_offers','roam_delivery_jobs','roam_entry_bulletins','roam_final_applications','roam_signal_publishers','roam_public_signals','roam_feed_facts','roam_watch_selections','roam_city_models','roam_first_displays','roam_trip_coordinators','roam_delegations','roam_coord_operations','roam_outing_media','roam_bulletin_owners','roam_bulletin_versions','roam_inbox_receipts']) t") == 't'
     assert query("select not has_function_privilege('authenticated','roam_admission_command(uuid,uuid,uuid,jsonb)','EXECUTE')") == 't'
     assert query("select bool_and(not has_function_privilege(r,f,'EXECUTE')) from unnest(array['anon','authenticated']) r, "
-                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)']) f") == 't'
+                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)','roam_ranked_city_panel(uuid,text,integer,uuid,boolean)','roam_receive_bulletin(uuid,uuid,jsonb)','roam_receive_signals(uuid,uuid,jsonb)','roam_coordinate(uuid,uuid,text,jsonb)','roam_inbox_delivery(text,uuid,uuid)','roam_watch_selection(uuid,text,text,text)']) f") == 't'
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

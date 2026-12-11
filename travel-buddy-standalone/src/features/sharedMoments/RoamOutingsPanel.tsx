@@ -1,3 +1,5 @@
+import { router } from "expo-router";
+import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -366,6 +368,10 @@ export function Outing({
   return (
     <View style={s.card}>
       <Text style={s.title}>{row.meeting}</Text>
+      <Button
+        label="Outing recap"
+        run={() => router.push(("/roam/recap/" + row.id) as any)}
+      />
       <Text style={s.body}>
         {display(row.startsAt)} – {display(row.endsAt)}
       </Text>
@@ -601,9 +607,8 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
     return intent.current.key;
   }
   function act(row: RoamOuting, cmd: SeatCommand) {
-    const key = keyFor(JSON.stringify([row.id, row.checkpoint, cmd]));
     void run(async () => {
-      const r = await actOnOuting(row, key, cmd);
+      const r = await actOnOuting(row, cmd);
       return (
         receiptMessage[r.outcome] ??
         "Refresh the outing to review its current status."
@@ -630,6 +635,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
     );
   return (
     <View style={s.group}>
+      <InterruptedRoamActions />
       <Text style={s.title}>Dated outings</Text>
       {busy && <ActivityIndicator />}
       {!!message && (

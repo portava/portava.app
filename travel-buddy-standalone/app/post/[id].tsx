@@ -1,3 +1,4 @@
+import { PostRoamOutings } from "../../src/features/roam/PostRoamOutings.tsx";
 import { RecordingStampBadge } from '../../src/features/capture-stamps/RecordingStamp.tsx';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
@@ -408,6 +409,9 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
               )
           ) : null}
 
+          {post && userId && !reported && post.visibility === 'public' && isEnabled('roam_public_live_plans_enabled') && (
+            <PostRoamOutings key={userId+post.id} id={post.id} own={isOwnPost} />
+          )}
           {post && !reported && (
             <View style={{ gap: space.md }}>
               <Text style={{ ...t.heading, color: color.ink }}>

@@ -1,8 +1,12 @@
+import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
 import { getTripMembers, type FriendUser } from "../../services/friends.ts";
 import {
+  delegateTripOuting,
+  reviewTripCoordinator,
+  type CoordinatorProposal,
   actOnOuting,
   tripOutingPanel,
   tripPartyAction,
@@ -24,6 +28,9 @@ export function TripRoamPanel({
     [selected, setSelected] = useState<string[]>([viewer]);
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  const [proposal, setProposal] = useState<
+    (CoordinatorProposal & { link: string }) | null
+  >(null);
   const pending = useRef(false),
     intent = useRef({ key: "", id: "" });
   async function refresh(task?: () => Promise<unknown>) {
@@ -31,6 +38,7 @@ export function TripRoamPanel({
     pending.current = true;
     setBusy(true);
     setMessage("");
+    setProposal(null);
     try {
       if (task) await task();
       const [panel, crew] = await Promise.all([
@@ -75,6 +83,7 @@ export function TripRoamPanel({
   }
   return (
     <View>
+      <InterruptedRoamActions />
       <Button
         label="Review Roam outings for this trip"
         run={() => void refresh()}
@@ -177,13 +186,63 @@ export function TripRoamPanel({
                   void refresh(() =>
                     actOnOuting(
                       { id: l.outing, checkpoint: l.checkpoint },
-                      uuid.v4(),
                       { action: "accept_move", requestId: l.id },
                     ),
                   )
                 }
               />
             )}
+          {viewer === l.booker && (
+            <>
+              {proposal?.link === l.id ? (
+                <>
+                  <Text>
+                    {proposal.handle || proposal.principal} can submit for{" "}
+                    {proposal.attendees.length} travelers at {proposal.meeting},
+                    revision {proposal.checkpoint}. Permission expires{" "}
+                    {new Date(proposal.expiresAt).toLocaleString()}.
+                  </Text>
+                  <Button
+                    label="Authorize this coordinator"
+                    disabled={
+                      busy ||
+                      proposal.checkpoint !== l.checkpoint ||
+                      l.consentCount !== l.attendees.length
+                    }
+                    run={() =>
+                      void refresh(() =>
+                        delegateTripOuting(
+                          l.id,
+                          proposal.checkpoint,
+                          proposal.scope,
+                        ),
+                      )
+                    }
+                  />
+                </>
+              ) : (
+                <Button
+                  label="Review coordinator permission"
+                  disabled={busy || l.consentCount !== l.attendees.length}
+                  run={() =>
+                    void refresh(async () => {
+                      const terms = await reviewTripCoordinator(l.id);
+                      setProposal({ ...terms, link: l.id });
+                    })
+                  }
+                />
+              )}
+              <Button
+                label="Withdraw coordinator permission"
+                disabled={busy}
+                run={() =>
+                  void refresh(() =>
+                    delegateTripOuting(l.id, l.checkpoint, null),
+                  )
+                }
+              />
+            </>
+          )}
           {viewer === l.booker && !l.receipt && (
             <Button
               label="Request places for this party"

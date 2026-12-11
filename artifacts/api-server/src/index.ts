@@ -63,6 +63,7 @@ import { registerScopedTrustApplier } from "./lib/intelScopedTrustApply.js";
 import { startMemoryProjectionScheduler } from "./lib/memoryProjectionScheduler.js"; import { startMemoryDeletionRedriveScheduler } from "./lib/memoryDeletionRedriveScheduler.js"; // one line: this file is cited by line
 import { startMemoryOutboxScheduler } from "./services/memoryProjections/outboxDrainRunner.js"; import { startHighlightExpiryEventScheduler } from "./lib/highlightExpiryEventScheduler.js"; import { startTelegraphOutboxDrainScheduler } from "./lib/telegraphOutboxDrainScheduler.js"; // census H157 (3677), one line so no cited line moves; census-telegraph T154 (3655)
 // §61 (census-trips TR440): the Trips outbox loop and the trip projection workers, each started as one thing.
+import { startRoamDeliveryWorker } from "./services/roam/InboxDelivery.js";
 import { startTripOutboxWorker } from "./server/trips/outboxWorker.js";
 import { startTripProjectionWorkers } from "./server/trips/projectionWorkers/index.js";
 import { startPlaceDayLifecycleWorker } from "./lib/places/placeDaysWorker.js";
@@ -206,6 +207,7 @@ app.listen(port, (err) => {
   // aggregate_version. Flag-gated on trip_map_projection_worker_enabled,
   // fail-closed; a no-op (one flag read a minute) until enabled. Production
   // has no outbox yet, so it has no input there until 2334→2337→2420→2520 apply.
+  startRoamDeliveryWorker();
   startTripOutboxWorker(); // drains trip_outbox for every registered consumer — server/trips/outboxWorker
   // Trips spec §5.3 / §21.3 retention: calls 2789's trip_activity_log_prune()
   // and 2791's trip_reservations_forget_raw_text() every six hours while

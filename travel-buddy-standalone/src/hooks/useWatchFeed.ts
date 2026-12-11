@@ -11,13 +11,15 @@
  * base URL on all platforms.
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { fetchWatchFeed } from '../services/mediaFeed.ts';
 import type { MediaFeedItem, WatchFeedType } from '../types/media.ts';
 
 // ── Per-feed state ────────────────────────────────────────────────────────────
 
+type PlanningChoice = {city:string;expiresAt:number};
 interface FeedSlot {
+  planning?: PlanningChoice;
   items: MediaFeedItem[];
   nextCursor: string | null;
   sessionId: string;
@@ -43,6 +45,8 @@ function genSessionId(): string {
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export interface WatchFeedState {
+  planning?: PlanningChoice;
+  selectPlanningCity: (city:string|null)=>Promise<void>;
   feedType: WatchFeedType;
   setFeedType: (t: WatchFeedType) => void;
 
@@ -90,8 +94,10 @@ export function useWatchFeed(): WatchFeedState {
         feedType: type,           // 'for_you' | 'following' — matches API contract
         cursor: cursor ?? undefined,
         sessionId: s.sessionId,
+        ...(s.planning && {planningCity:s.planning.city}),
       });
 
+      if (slotsRef.current[type].sessionId !== s.sessionId) return;
       if (result.ok && result.data) {
         const data = result.data;
         slotsRef.current[type] = {
@@ -118,6 +124,38 @@ export function useWatchFeed(): WatchFeedState {
     [rerender],
   );
 
+  const change = useRef(0);
+  useEffect(() => () => { change.current++; }, []);
+  const selectPlanningCity = useCallback(async (city:string|null) => {
+    const revision=++change.current;
+    const current=slotsRef.current.for_you;
+    const session=genSessionId();
+    if (!city) {
+      slotsRef.current.for_you=newSlot(session);
+      rerender();
+      void fetchPage("for_you",null);
+      if(current.planning) {
+        const {watchPlanningChoice}=await import("../services/roamOutings.ts");
+        if(revision===change.current)await watchPlanningChoice("clear",current.sessionId,current.planning.city);
+      }
+      return;
+    }
+    const {watchPlanningChoice}=await import("../services/roamOutings.ts");
+    if(revision!==change.current)return;
+    const {selection}=await watchPlanningChoice("choose",session,city);
+    if(revision!==change.current)return;
+    if(!selection)throw new Error("The city selection could not be confirmed.");
+    slotsRef.current.for_you={...newSlot(session),planning:selection};
+    rerender();
+    await fetchPage("for_you",null);
+  },[fetchPage,rerender]);
+  const planning=slotsRef.current.for_you.planning;
+  useEffect(()=>{
+    if(!planning)return;
+    const timer=setTimeout(()=>{void selectPlanningCity(null).catch(()=>{});},Math.max(0,planning.expiresAt*1000-Date.now()));
+    return ()=>clearTimeout(timer);
+  },[planning,selectPlanningCity]);
+
   // ── Public API ──────────────────────────────────────────────────────────────
 
   const setFeedType = useCallback(
@@ -125,7 +163,7 @@ export function useWatchFeed(): WatchFeedState {
       setFeedTypeState(t);
       // Load immediately on first visit to a feed type.
       if (slotsRef.current[t].items.length === 0 && !slotsRef.current[t].loading) {
-        slotsRef.current[t] = newSlot(genSessionId());
+        if (!slotsRef.current[t].planning) slotsRef.current[t] = newSlot(genSessionId());
         rerender();
         fetchPage(t, null);
       }
@@ -135,7 +173,9 @@ export function useWatchFeed(): WatchFeedState {
 
   const loadFeed = useCallback(async () => {
     // Reset cursor + session when explicitly refreshing.
-    slotsRef.current[feedType] = newSlot(genSessionId());
+    const current=slotsRef.current[feedType];
+    if(current.planning && current.loading)return;
+    slotsRef.current[feedType] = current.planning ? {...newSlot(current.sessionId),planning:current.planning} : newSlot(genSessionId());
     rerender();
     await fetchPage(feedType, null);
   }, [feedType, fetchPage, rerender]);
@@ -176,6 +216,7 @@ export function useWatchFeed(): WatchFeedState {
   );
 
   return {
+    planning, selectPlanningCity,
     feedType,
     setFeedType,
     items: slot.items,

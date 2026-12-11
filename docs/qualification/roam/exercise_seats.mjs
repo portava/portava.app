@@ -1,3 +1,4 @@
+import { exerciseExtensions } from "./exercise_extensions.mjs";
 import { exerciseAssistance } from "./exercise_assistance.mjs";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -524,6 +525,7 @@ try {
   const publication = {
     ...terms,
     id: live,
+    publicMedia: true,
     startsAt: ahead(-10000),
     postId: post,
     placeId: f.place,
@@ -549,6 +551,21 @@ try {
     "started",
   );
   assert.deepEqual((await picker("a", { placeId: randomUUID() })).cards, []);
+  await exerciseExtensions({
+    sql,
+    f,
+    call,
+    picker,
+    publication,
+    live,
+    city,
+    post,
+    cmd,
+    action,
+    src,
+    client,
+    log,
+  });
   const picked = (await picker("a")).cards;
   assert.equal(picked.length, 1);
   assert.equal(picked[0].remaining, 3);
@@ -636,7 +653,59 @@ try {
   await linkAct("booker", "consent");
   await linkAct("attendee", "consent");
   await linkAct("attendee", "submit", 403);
-  const linked = await linkAct("booker", "submit");
+  const coordinate = (role, body, status) =>
+    call(role, "/roam/coordination/" + link, body, status);
+  await coordinate("booker", { action: "proposal" }, 403);
+  sql(
+    `insert into roam_trip_coordinators values ('${trip}','${f.users.manager}',now()+interval '1 hour')`,
+  );
+  const grantScope = await coordinate("booker", { action: "proposal" });
+  assert.equal(grantScope.principal, f.users.manager);
+  await coordinate(
+    "booker",
+    { action: "delegate", checkpoint: 1, scope: "0".repeat(64) },
+    409,
+  );
+  await coordinate("booker", {
+    action: "delegate",
+    checkpoint: 1,
+    scope: grantScope.scope,
+  });
+  const { review: reviewDigest } = await coordinate("manager", {
+    action: "review",
+  });
+  const canceled = { operation: randomUUID(), review: reviewDigest };
+  await coordinate("outsider", { action: "reserve", ...canceled }, 403);
+  await coordinate("manager", { action: "reserve", ...canceled });
+  await coordinate("booker", { action: "undelegate" });
+  await coordinate("booker", {
+    action: "delegate",
+    checkpoint: 1,
+    scope: grantScope.scope,
+  });
+  await coordinate("manager", { action: "execute", ...canceled }, 409);
+  const owner = (
+    await src("services/roam/TripsCoordination.ts")
+  ).roamTripsOwner(base, async () => f.tokens.manager);
+  const op = {
+    operation: randomUUID(),
+    review: (await owner.review(link)).review,
+  };
+  assert.notEqual(op.review, reviewDigest);
+  const fenced = { operation: randomUUID(), review: op.review };
+  assert.equal((await owner.command(link, "fence", fenced)).state, "fenced");
+  assert.equal((await owner.command(link, "reserve", fenced)).state, "fenced");
+  await coordinate("manager", { action: "execute", ...fenced }, 409);
+  assert.equal((await owner.command(link, "reserve", op)).state, "reserved");
+  assert.equal((await owner.command(link, "reconcile", op)).active, false);
+  await linkAct("attendee", "revoke");
+  await coordinate("manager", { action: "execute", ...op }, 409);
+  await linkAct("attendee", "consent");
+  const linked = await owner.command(link, "execute", op);
+  assert.equal(
+    (await owner.command(link, "execute", op)).receipt.actionKey,
+    linked.receipt.actionKey,
+  );
   assert.equal(linked.currentState, "pending");
   assert.deepEqual((await linkAct("booker", "submit")).receipt, linked.receipt);
   const approval = cmd("approve", {
@@ -652,6 +721,7 @@ try {
     "approved",
   );
   assert.equal((await linkAct("attendee", "read")).wholePartyApproved, true);
+  assert.equal((await owner.command(link, "reconcile", op)).active, true);
   const attendeeCard = (await picker("attendee", { party: 1 })).cards.find(
     (c) => c.id === live,
   );
@@ -669,6 +739,7 @@ try {
     future,
   );
   assert.equal(moved.checkpoint, 2);
+  assert.equal((await owner.command(link, "reconcile", op)).active, false);
   assert.equal((await linkAct("booker", "read")).wholePartyApproved, false);
   await call("attendee", linkPath, { action: "consent", checkpoint: 1 }, 409);
   await call("attendee", linkPath, { action: "consent", checkpoint: 2 });
@@ -685,6 +756,11 @@ try {
   );
   // Isolate the city picker from preceding synthetic outings.
   await action("host", cmd("end"), 200, live);
+  assert.ok(
+    (await call("b", "/roam/posts/" + post + "/recaps")).outings.some(
+      (o) => o.id === live,
+    ),
+  );
   await exerciseAssistance({
     f,
     call,
@@ -694,11 +770,18 @@ try {
     publication,
     sql,
     client,
+    startWorker: (await src("services/roam/InboxDelivery.ts"))
+      .startRoamDeliveryWorker,
+    inbox: (await src("services/roam/InboxDelivery.ts")).inboxDelivery(client),
     dispatch: (await src("services/roam/AssistedDelivery.ts"))
       .dispatchRoamOffer,
     log,
   });
   sql(`update posts set sharing_disabled=true where id='${post}'`);
+  assert.deepEqual(
+    (await call("b", "/roam/posts/" + post + "/recaps")).outings,
+    [],
+  );
   await action("a", apply, 404, live);
   assert.deepEqual((await picker("b", { party: 1 })).cards, []);
   log(

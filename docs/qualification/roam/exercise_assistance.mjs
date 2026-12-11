@@ -11,6 +11,8 @@ export async function exerciseAssistance({
   sql,
   client,
   dispatch,
+  inbox,
+  startWorker,
   log,
 }) {
   const run = (user, body, code) => call(user, "/roam/assistance", body, code);
@@ -145,9 +147,24 @@ export async function exerciseAssistance({
   const last = await grant("last");
   assert.deepEqual((await open("last")).cards, []);
   await consent("last", true);
+  const bulletin = (role, terms, status) =>
+    call(role, "/roam/venues/" + f.place + "/entry-bulletin", terms, status);
+  const terms = {
+    action: "publish",
+    revision: 1,
+    city: "Fixture City",
+    minimumSeconds: 1000,
+    allRoutes: true,
+    bindingEnd: now(3600000),
+  };
+  await bulletin("manager", terms, 403);
   sql(
-    `insert into roam_entry_bulletins values ('${f.place}','Fixture City',now(),now()+interval '1 hour',true,1000)`,
+    `insert into roam_bulletin_owners values('${f.place}','${f.users.manager}','Fixture City',now()+interval '1 hour')`,
   );
+  await bulletin("manager", { ...terms, city: "Other City" }, 403);
+  const ack = await bulletin("manager", terms);
+  assert.deepEqual(await bulletin("manager", terms), ack);
+  await bulletin("manager", { ...terms, minimumSeconds: 0 }, 409);
   assert.deepEqual((await open("last")).cards, []);
   sql(
     `update roam_assistance_grants set cutoff=release_at+interval '360 seconds' where id='${last}'`,
@@ -183,25 +200,41 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
     "same arrival inputs against v2 can_reach and PostgreSQL, one second before, at and after the exclusive cutoff",
     { bounds, actual },
   );
-  sql("update roam_entry_bulletins set all_routes=false");
+  await bulletin("manager", {
+    action: "retract",
+    city: terms.city,
+    revision: 2,
+  });
+  await bulletin("manager", terms, 409);
   const named = (await open("last")).cards[0];
   assert.equal(named.party, 2);
   assert.equal((await open("last")).cards[0].token, named.token);
   assert.equal(sql("select count(*) from roam_delivery_jobs"), "1");
   assert.equal(await dispatch(client, null), "unconfigured");
-  const accepted = new Map();
+  let acceptedReceipt;
   let attempts = 0;
   const provider = {
-    lookup: async (k) => accepted.get(k) ?? null,
+    lookup: inbox.lookup,
     settle: async (k, u, auth) => {
       assert.equal(u, f.users.recover);
       assert.equal(await auth(), true);
+      // Roll back the fixture-only preference change after observing the real
+      // provider refuse a fresh effect in the same transaction.
+      const suppressed =
+        sql(`begin;insert into notification_preferences(user_id,in_app_enabled) values('${u}',false) on conflict(user_id) do update set in_app_enabled=false;
+        select roam_inbox_delivery('settle','${k}','${u}')->'receipt';select count(*) from notifications where action_url='/roam/offer/${k}';rollback;`);
+      assert.equal(suppressed, "null\n0");
       attempts++;
-      accepted.set(k, "fixture-accept");
+      const result = await inbox.settle(k, u, auth);
+      assert.equal(result.state, "accepted");
+      acceptedReceipt = result.receipt;
       throw new Error("fixture response lost");
     },
   };
-  await assert.rejects(dispatch(client, provider), /response lost/);
+  await assert.rejects(
+    dispatch(client, provider, "app_inbox"),
+    /response lost/,
+  );
   assert.equal((await call("recover", "/roam/outings/" + target)).remaining, 5);
   assert.equal(
     (await run("recover", { action: "inspect", token: named.token }))
@@ -272,14 +305,44 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   );
   await consent("last", false);
   sql("update roam_delivery_jobs set lease_until=now()-interval '1 second'");
-  assert.equal(await dispatch(client, provider), "accepted");
+  assert.equal(await dispatch(client, provider), "idle");
+  const savedChannel = process.env.ROAM_DELIVERY_CHANNEL;
+  delete process.env.ROAM_DELIVERY_CHANNEL;
+  assert.equal(startWorker(), undefined);
+  process.env.ROAM_DELIVERY_CHANNEL = "app_inbox";
+  const stopWorker = startWorker();
+  try {
+    for (
+      let i = 0;
+      i < 80 && sql("select state from roam_delivery_jobs") !== "accepted";
+      i++
+    )
+      await new Promise((r) => setTimeout(r, 50));
+    assert.equal(sql("select state from roam_delivery_jobs"), "accepted");
+  } finally {
+    stopWorker();
+    if (savedChannel === undefined) delete process.env.ROAM_DELIVERY_CHANNEL;
+    else process.env.ROAM_DELIVERY_CHANNEL = savedChannel;
+  }
   assert.equal(attempts, 1);
   assert.equal(
     sql("select state||'/'||provider_receipt from roam_delivery_jobs"),
-    "accepted/fixture-accept",
+    "accepted/" + acceptedReceipt,
+  );
+  assert.equal(
+    sql(
+      `select count(*) from notifications where id='${acceptedReceipt}' and user_id='${f.users.recover}' and action_url='/roam/offer/${named.token}'`,
+    ),
+    "1",
   );
   log(
     "early protected seats and FIFO host release; last-call universal bulletin, separate consent, explicit request, delayed approval and lost provider receipt",
-    { effects: attempts, party: 2, fixtureProvider: true },
+    {
+      effects: attempts,
+      party: 2,
+      channel: "app_inbox",
+      supervisedTakeover: true,
+      simulatedLostReply: true,
+    },
   );
 }

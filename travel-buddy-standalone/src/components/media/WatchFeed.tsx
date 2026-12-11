@@ -20,6 +20,7 @@ import {
   Frown,
   Film,
 } from 'lucide-react-native';
+import { WatchPlanningChoice } from '../../features/roam/WatchPlanningChoice.tsx';
 import { useWatchFeed } from '../../hooks/useWatchFeed.ts';
 import { useMediaSave } from '../../hooks/useMediaSave.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -158,7 +159,9 @@ function WatchFeedForViewer() {
   // refused with feature_disabled, and the error screen had no way back to
   // For You. With the flag off there is nothing to toggle between, so no
   // toggle; a selection left on Following is moved back to For You.
-  const followingOn = useFeatureFlags().isEnabled('MEDIA_FOLLOWING_ENABLED');
+  const {isEnabled} = useFeatureFlags();
+  const followingOn = isEnabled('MEDIA_FOLLOWING_ENABLED');
+  const planningOn = isEnabled('roam_watch_planning_enabled') && feed.feedType === 'for_you';
   useEffect(() => {
     if (!followingOn && feed.feedType === 'following') feed.setFeedType('for_you');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -211,13 +214,14 @@ function WatchFeedForViewer() {
   // The toggle sits below the media tab's overlay header and its mode selector
   // (app/(tabs)/media.tsx), cleared the way GemsFeed clears its filter bar. At
   // `top: 0` it sat at 12–44pt: behind the Dynamic Island and under the header.
-  const toggleBar = followingOn ? (
+  const toggleBar = followingOn || planningOn ? (
     <View
       style={[s.toggleBar, { top: getOverlayHeaderTotalHeight(insets.top) + 4 + MODE_SELECTOR_HEIGHT + TOGGLE_GAP }]}
       pointerEvents="box-none"
       testID="watch-feed-toggle-bar"
     >
-      <FeedToggle feedType={feed.feedType} onChange={handleFeedTypeChange} />
+      {followingOn && <FeedToggle feedType={feed.feedType} onChange={handleFeedTypeChange} />}
+      {planningOn && <WatchPlanningChoice city={feed.planning?.city} select={feed.selectPlanningCity} />}
     </View>
   ) : null;
 

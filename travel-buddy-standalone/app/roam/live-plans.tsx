@@ -1,6 +1,7 @@
+import { InterruptedRoamActions } from "../../src/features/roam/InterruptedRoamActions.tsx";
 import React, { useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { uuid } from "expo-modules-core";
 import { useSession } from "../../src/context/SessionContext";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
@@ -11,6 +12,8 @@ import {
   Schedule,
 } from "../../src/features/sharedMoments/RoamOutingsPanel";
 import {
+  ownedRoamSources,
+  type PublicationSource,
   actOnOuting,
   myLivePlans,
   openLivePlans,
@@ -39,6 +42,11 @@ export default function LivePlans() {
   );
 }
 function Panel({ assisted }: { assisted: boolean }) {
+  const { source } = useLocalSearchParams<{ source?: string }>();
+  const [sources, setSources] = useState<PublicationSource[]>([]),
+    [publicMedia, setPublicMedia] = useState(false);
+  const [prefer, setPrefer] = useState(false),
+    [allow, setAllow] = useState(false);
   const [city, setCity] = useState(""),
     [qty, setQty] = useState("1"),
     [place, setPlace] = useState("");
@@ -89,11 +97,7 @@ function Panel({ assisted }: { assisted: boolean }) {
     command: SeatCommand,
   ) {
     void run(async () => {
-      const receipt = await actOnOuting(
-        row,
-        key([row.id, row.checkpoint, command]),
-        command,
-      );
+      const receipt = await actOnOuting(row, command);
       setCards(null);
       await refresh();
       setMessage(
@@ -106,12 +110,14 @@ function Panel({ assisted }: { assisted: boolean }) {
   function publish(terms: DatedOuting) {
     void run(async () => {
       await publishLivePlan(
-        key([post, venue, activity, zone, terms]),
+        key([post, venue, activity, zone, terms, allow, publicMedia]),
         post.trim(),
         venue.trim(),
         activity.trim(),
         zone.trim(),
         terms,
+        allow,
+        publicMedia,
       );
       setPublishing(false);
       await refresh();
@@ -121,6 +127,7 @@ function Panel({ assisted }: { assisted: boolean }) {
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
+      <InterruptedRoamActions />
       <Input label="City" value={city} set={(v) => edit(setCity, v)} />
       <Input
         label="Party size"
@@ -132,6 +139,14 @@ function Panel({ assisted }: { assisted: boolean }) {
         label="Venue ID (optional)"
         value={place}
         set={(v) => edit(setPlace, v)}
+      />
+      <Button
+        label={prefer ? "Availability sort on" : "Prefer available outings"}
+        run={() => {
+          revision.current++;
+          setCards(null);
+          setPrefer(!prefer);
+        }}
       />
       <Button
         label="Show outings happening now"
@@ -148,6 +163,7 @@ function Panel({ assisted }: { assisted: boolean }) {
               city,
               Number(qty),
               place.trim() || undefined,
+              prefer,
             );
             if (stamp === revision.current) setCards(panel.cards);
           })
@@ -165,6 +181,10 @@ function Panel({ assisted }: { assisted: boolean }) {
             {c.remaining} places available. Meet at {c.meeting} before{" "}
             {new Date(c.meetUntil).toLocaleString()}.
           </Text>
+          <Button
+            label="Open outing recap"
+            run={() => router.push(("/roam/recap/" + c.id) as any)}
+          />
           <Button
             label={`Request ${c.party} places`}
             disabled={busy}
@@ -196,14 +216,56 @@ function Panel({ assisted }: { assisted: boolean }) {
       <Button
         label={publishing ? "Close publishing" : "Publish a Live Plan"}
         disabled={busy}
-        run={() => setPublishing(!publishing)}
+        run={() =>
+          void run(async () => {
+            if (publishing) {
+              setPublishing(false);
+              return;
+            }
+            const data = await ownedRoamSources(
+              typeof source === "string" ? source : undefined,
+            );
+            setSources(data.sources);
+            const pick = data.sources.length === 1 ? data.sources[0] : null;
+            setPost(pick?.id ?? "");
+            setVenue(pick?.venue ?? "");
+            setPublishing(true);
+          })
+        }
       />
       {publishing && (
         <>
-          <Input label="Your public post ID" value={post} set={setPost} />
-          <Input label="Post’s venue ID" value={venue} set={setVenue} />
+          {!sources.length && (
+            <Text>No eligible public posts with a canonical venue.</Text>
+          )}
+          {sources.map((s) => (
+            <Button
+              key={s.id}
+              label={`${post === s.id ? "Selected · " : ""}${s.title || "Public post"} · ${s.place}`}
+              run={() => {
+                setPost(s.id);
+                setVenue(s.venue);
+              }}
+            />
+          ))}
+          <Button
+            label={
+              publicMedia
+                ? "Public contributions allowed"
+                : "Allow public contributions"
+            }
+            run={() => setPublicMedia(!publicMedia)}
+          />
           <Input label="Activity" value={activity} set={setActivity} />
           <Input label="Venue time zone" value={zone} set={setZone} />
+          <Button
+            label={
+              allow
+                ? "Availability ranking allowed"
+                : "Allow inventory in availability ranking"
+            }
+            run={() => setAllow(!allow)}
+          />
           <Schedule
             save={publish}
             members={[]}

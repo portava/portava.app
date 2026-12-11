@@ -1,3 +1,4 @@
+import { orderLiveForYou } from "../services/roam/LiveForYou.js";
 /**
  * mediaFeed — Watch mode (fullscreen vertical media) feed routes.
  *
@@ -469,6 +470,7 @@ async function resolveLinkedEntities(
 
 const feedQuerySchema = z.object({
   mode: z.literal("fullscreen"),
+  planningCity: z.string().trim().min(1).max(120).optional(),
   feedType: z.enum(["for_you", "following"]).optional().default("for_you"),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT),
@@ -1589,7 +1591,11 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // Correct contract: nextCursor points to the DB position of the last
   // candidate fetched. The next page query starts after that position,
   // ensuring zero overlap with any item fetched in this round.
-  const page = cappedSafe.slice(0, limit);
+  const useRoamOrder = feedType === "for_you" && !watchStage24 && await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+  const ordered = useRoamOrder
+    ? await orderLiveForYou(sc, user.id, cappedSafe, nowMs, sessionId, parsed.data.planningCity ?? null)
+    : cappedSafe;
+  const page = ordered.slice(0, limit);
   // Use the last RAW CANDIDATE (by DB order) as the cursor anchor so the
   // next page begins after all candidates evaluated this round.
   const lastFetched = candidates[candidates.length - 1];

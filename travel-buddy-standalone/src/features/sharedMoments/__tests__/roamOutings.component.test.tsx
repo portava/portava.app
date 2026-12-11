@@ -7,6 +7,9 @@ import {
   type RoamOuting,
 } from "../../../services/roamOutings.ts";
 
+jest.mock("../../roam/InterruptedRoamActions.tsx", () => ({
+  InterruptedRoamActions: () => null,
+}));
 jest.mock("../../../context/SessionContext.tsx", () => ({
   useSession: () => ({ userId: "actor" }),
 }));
@@ -73,7 +76,7 @@ it("sends the reviewed party and renders the current pending entry after a reque
   await act(async () => {
     fireEvent.press(screen.getByText("Request places"));
   });
-  expect(submit).toHaveBeenCalledWith(stop, expect.any(String), {
+  expect(submit).toHaveBeenCalledWith(stop, {
     action: "request",
     party: 2,
   });
@@ -96,7 +99,7 @@ it("sends the host-reviewed request identity and party for this occurrence", asy
   await act(async () => {
     fireEvent.press(screen.getByText("Approve party of 2"));
   });
-  expect(submit).toHaveBeenCalledWith(hosted, expect.any(String), {
+  expect(submit).toHaveBeenCalledWith(hosted, {
     action: "approve",
     party: 2,
     bookerId: "traveler",
@@ -105,7 +108,7 @@ it("sends the host-reviewed request identity and party for this occurrence", asy
   expect(screen.queryByText("Approve party of 2")).toBeNull();
 });
 
-it("reuses the command key after an uncertain response and refresh", async () => {
+it("requires an explicit tap after an uncertain response and refresh", async () => {
   list.mockResolvedValue({ outings: [stop] });
   submit
     .mockRejectedValueOnce(new Error("Connection interrupted"))
@@ -121,27 +124,29 @@ it("reuses the command key after an uncertain response and refresh", async () =>
   await act(async () => {
     fireEvent.press(screen.getByText("Request places"));
   });
-  expect(submit.mock.calls[0]![1]).toBe(submit.mock.calls[1]![1]);
+  expect(submit.mock.calls[0]![1]).toEqual(submit.mock.calls[1]![1]);
 });
 
 it("moves the reviewed checkpoint and reloads the revised meeting", async () => {
   const host = { ...stop, host: true, myRole: "host" as const };
-  list
-    .mockResolvedValueOnce({ outings: [host] })
-    .mockResolvedValue({
-      outings: [{ ...host, meeting: "East entry", checkpoint: 3 }],
-    });
+  list.mockResolvedValueOnce({ outings: [host] }).mockResolvedValue({
+    outings: [{ ...host, meeting: "East entry", checkpoint: 3 }],
+  });
   submit.mockResolvedValue({ outcome: "moved" });
   await open();
-  await act(async()=>{fireEvent.press(screen.getByText("Move meeting"));});
-  await act(async()=>{  fireEvent.changeText(
-    screen.getByLabelText("New meeting point"),
-    "East entry",
-  );});
+  await act(async () => {
+    fireEvent.press(screen.getByText("Move meeting"));
+  });
+  await act(async () => {
+    fireEvent.changeText(
+      screen.getByLabelText("New meeting point"),
+      "East entry",
+    );
+  });
   await act(async () => {
     fireEvent.press(screen.getByText("Confirm meeting change"));
   });
-  expect(submit).toHaveBeenCalledWith(host, expect.any(String), {
+  expect(submit).toHaveBeenCalledWith(host, {
     action: "move",
     meeting: "East entry",
     meetUntil: new Date(stop.meetUntil).toISOString(),
@@ -156,14 +161,20 @@ it("requires a separate host confirmation to end an outing", async () => {
     .mockResolvedValue({ outings: [{ ...host, active: false }] });
   submit.mockResolvedValue({ outcome: "ended" });
   await open();
-  await act(async()=>{fireEvent.press(screen.getByText("End outing"));});
-  await act(async()=>{fireEvent.press(screen.getByText("Cancel"));});
+  await act(async () => {
+    fireEvent.press(screen.getByText("End outing"));
+  });
+  await act(async () => {
+    fireEvent.press(screen.getByText("Cancel"));
+  });
   expect(submit).not.toHaveBeenCalled();
-  await act(async()=>{fireEvent.press(screen.getByText("End outing"));});
+  await act(async () => {
+    fireEvent.press(screen.getByText("End outing"));
+  });
   await act(async () => {
     fireEvent.press(screen.getByText("Confirm end outing"));
   });
-  expect(submit).toHaveBeenCalledWith(host, expect.any(String), {
+  expect(submit).toHaveBeenCalledWith(host, {
     action: "end",
   });
   expect(screen.queryByText("End outing")).toBeNull();

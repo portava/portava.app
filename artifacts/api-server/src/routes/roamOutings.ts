@@ -40,6 +40,8 @@ const validDates = (t: z.infer<typeof dated>) =>
 const create = dated.refine(validDates);
 const publication = dated
   .extend({
+    publicMedia: z.boolean().default(false),
+    allowAvailabilitySort: z.boolean().default(false),
     postId: uuid,
     placeId: uuid,
     activity: z.union([meeting, z.number().int().safe()]),
@@ -49,6 +51,7 @@ const publication = dated
 const picker = z
   .object({
     opened: z.literal(true),
+    preferAvailable: z.boolean().default(false),
     city: z.string().trim().min(1).max(120),
     party: positive,
     placeId: uuid.optional(),
@@ -162,6 +165,26 @@ function respond(res: Response, { data, error }: RpcResult) {
 
 const router = Router();
 router.post(
+  "/roam/outings/:id/receipts/:key/resolve",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const key = uuid.safeParse(req.params.key);
+    if (!key.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_resolve_interruption", {
+        p_outing: ctx.id,
+        p_actor: ctx.actor,
+        p_key: key.data,
+      }),
+    );
+  }),
+);
+router.post(
   "/roam/live-plans",
   asyncHandler(async (req, res) => {
     const ctx = await session(req, res);
@@ -174,7 +197,8 @@ router.post(
     const { city, party, placeId } = parsed.data;
     respond(
       res,
-      await ctx.client.rpc("roam_city_panel", {
+      await ctx.client.rpc("roam_ranked_city_panel", {
+        prefer_available: parsed.data.preferAvailable,
         actor: ctx.actor,
         city_key: city,
         qty: party,
@@ -193,7 +217,20 @@ router.post(
       sendError(res, "invalid_payload");
       return;
     }
-    const { id, postId, placeId, ...terms } = parsed.data;
+    const {
+      id,
+      postId,
+      placeId,
+      publicMedia,
+      allowAvailabilitySort,
+      ...datedTerms
+    } = parsed.data;
+    // The original publication signature omitted optional grants when disabled.
+    const terms = {
+      ...datedTerms,
+      ...(publicMedia && { publicMedia }),
+      ...(allowAvailabilitySort && { allowAvailabilitySort }),
+    };
     respond(
       res,
       await ctx.client.rpc("roam_publish_plan", {
@@ -426,6 +463,251 @@ router.post(
         actor: ctx.actor,
         op: action,
         args,
+      }),
+    );
+  }),
+);
+router.get(
+  "/roam/publication-sources",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const id = uuid.optional().safeParse(req.query.post);
+    if (!id.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_owned_sources", {
+        actor: ctx.actor,
+        selected: id.data ?? null,
+      }),
+    );
+  }),
+);
+router.get(
+  "/roam/outings/:id/recap",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_media_action", {
+          actor: ctx.actor,
+          outing_id: ctx.id,
+          op: "read",
+          terms: {},
+        }),
+      );
+  }),
+);
+router.post(
+  "/roam/outings/:id/recap",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const args = z
+      .object({
+        intent: uuid,
+        asset: uuid,
+        audience: z.enum(["public", "group"]).default("group"),
+      })
+      .strict()
+      .safeParse(req.body);
+    if (!args.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_media_action", {
+        actor: ctx.actor,
+        outing_id: ctx.id,
+        op: "attach",
+        terms: args.data,
+      }),
+    );
+  }),
+);
+router.post(
+  "/roam/coordination/:id",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const body = z
+      .union([
+        z
+          .object({
+            action: z.literal("delegate"),
+            checkpoint: positive,
+            scope: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+        z
+          .object({ action: z.enum(["proposal", "undelegate", "review"]) })
+          .strict(),
+        z
+          .object({
+            action: z.enum(["reserve", "execute", "reconcile", "fence"]),
+            operation: uuid,
+            review: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+      ])
+      .safeParse(req.body);
+    if (!body.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const { action, ...args } = body.data;
+    respond(
+      res,
+      await ctx.client.rpc("roam_coordinate", {
+        actor: ctx.actor,
+        link_key: ctx.id,
+        op: action,
+        args,
+      }),
+    );
+  }),
+);
+const bulletinScope = z.object({
+  revision: z.number().int().positive().safe(),
+  city: z.string().trim().min(1).max(120),
+});
+router.post(
+  "/roam/venues/:id/entry-bulletin",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const terms = z
+      .union([
+        bulletinScope.extend({ action: z.literal("retract") }).strict(),
+        bulletinScope
+          .extend({
+            action: z.literal("publish"),
+            allRoutes: z.boolean(),
+            minimumSeconds: z.number().int().min(0).max(86400),
+            bindingEnd: instant,
+          })
+          .strict(),
+      ])
+      .safeParse(req.body);
+    if (!terms.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_receive_bulletin", {
+        actor: ctx.actor,
+        venue_id: ctx.id,
+        terms: terms.data,
+      }),
+    );
+  }),
+);
+const unit = z.number().finite().min(0).max(1);
+const snapshot = z.object({
+  viewer: uuid,
+  sourceRevision: z.string().datetime({ offset: true }),
+  startsAt: instant,
+  expiresAt: instant,
+});
+router.post(
+  "/roam/posts/:id/signals",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const parsed = z
+      .discriminatedUnion("kind", [
+        snapshot
+          .extend({
+            kind: z.literal("city"),
+            scores: z
+              .object({
+                semantic: unit,
+                moment: unit,
+                evidence: unit,
+                alignment: unit.nullable(),
+              })
+              .strict(),
+          })
+          .strict(),
+        snapshot
+          .extend({
+            kind: z.literal("feed"),
+            scopeCity: z.string().trim().min(1).max(120).optional(),
+            newContributor: z.boolean().optional(),
+            explorePriority: z.number().finite().optional(),
+            outing: uuid.nullable(),
+            scores: z
+              .object({
+                interest: unit,
+                value: unit,
+                affinity: unit,
+                destination: unit,
+                freshness: unit,
+                hide: unit,
+              })
+              .strict(),
+          })
+          .strict(),
+      ])
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_receive_signals", {
+        actor: ctx.actor,
+        post_key: ctx.id,
+        terms: parsed.data,
+      }),
+    );
+  }),
+);
+router.get(
+  "/roam/posts/:id/recaps",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_source_recaps", {
+          actor: ctx.actor,
+          source: ctx.id,
+        }),
+      );
+  }),
+);
+router.post(
+  "/roam/watch-planning",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const parsed = z
+      .object({
+        action: z.enum(["choose", "clear"]),
+        session: z.string().min(1).max(160),
+        city: z.string().trim().min(1).max(120),
+      })
+      .strict()
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_watch_selection", {
+        actor: ctx.actor,
+        watch_session: parsed.data.session,
+        op: parsed.data.action,
+        chosen_city: parsed.data.city,
       }),
     );
   }),

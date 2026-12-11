@@ -25,6 +25,7 @@ interface DeliveryStore {
 export async function dispatchRoamOffer(
   store: DeliveryStore,
   provider: RoamDeliveryProvider | null,
+  channel: "external" | "app_inbox" = "external",
 ) {
   if (!provider) return "unconfigured";
   const worker = randomUUID();
@@ -43,7 +44,10 @@ export async function dispatchRoamOffer(
       throw new Error("Roam delivery state could not be confirmed");
     return data;
   }
-  const job = await step("claim", null);
+  const job = await step(
+    channel === "app_inbox" ? "claim_app_inbox" : "claim",
+    null,
+  );
   if (!job.token) return "idle";
   const receipt = await provider.lookup(job.token);
   const outcome = receipt
