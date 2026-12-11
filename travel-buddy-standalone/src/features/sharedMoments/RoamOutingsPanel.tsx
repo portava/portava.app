@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { readRoamDraft, saveRoamDraft } from "../../services/roamRecovery.ts";
 import { router } from "expo-router";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import React, { useEffect, useRef, useState } from "react";
@@ -93,11 +95,44 @@ const dateLabels = {
 };
 const display = (time: string) => new Date(time).toLocaleString();
 
+const scheduleDraft = z.object({
+  form: z.object({
+    meeting: z.string(),
+    capacity: z.string(),
+    holdSeconds: z.string(),
+    reconfirmSeconds: z.string(),
+    startsAt: z.string(),
+    endsAt: z.string(),
+    requestUntil: z.string(),
+    decisionUntil: z.string(),
+    meetUntil: z.string(),
+  }),
+  allowLate: z.boolean(),
+  waitlistEnabled: z.boolean(),
+  cohosts: z.array(z.string()),
+  publication: z
+    .object({
+      activity: z.string(),
+      zone: z.string(),
+      allow: z.boolean(),
+      publicMedia: z.boolean(),
+    })
+    .optional(),
+});
+type PublicationDraft = NonNullable<
+  z.infer<typeof scheduleDraft>["publication"]
+>;
 export function Schedule({
   save,
   busy,
   members,
+  draftScope,
+  publication,
+  restorePublication,
 }: {
+  draftScope?: string;
+  publication?: PublicationDraft;
+  restorePublication?: (saved: PublicationDraft) => void;
   save: (terms: DatedOuting) => void;
   busy: boolean;
   members: OutingMember[];
@@ -107,6 +142,46 @@ export function Schedule({
   const [allowLate, setAllowLate] = useState(true),
     [waitlistEnabled, setWaitlistEnabled] = useState(true);
   const [cohosts, setCohosts] = useState<string[]>([]);
+  const { userId } = useSession();
+  const [draftMessage, setDraftMessage] = useState("");
+  async function draft(op: "save" | "restore") {
+    if (!draftScope || !userId) return;
+    try {
+      if (op === "save") {
+        await saveRoamDraft(userId, draftScope, {
+          form,
+          allowLate,
+          waitlistEnabled,
+          cohosts,
+          publication,
+        });
+        setDraftMessage("Draft saved on this device.");
+        return;
+      }
+      const result = scheduleDraft.safeParse(
+        await readRoamDraft(userId, draftScope),
+      );
+      if (!result.success) {
+        setDraftMessage("No saved draft for this outing.");
+        return;
+      }
+      const saved = result.data;
+      setForm(saved.form);
+      setAllowLate(saved.allowLate);
+      setWaitlistEnabled(saved.waitlistEnabled);
+      setCohosts(
+        saved.cohosts.filter((id) =>
+          members.some((member) => member.id === id),
+        ),
+      );
+      if (saved.publication) restorePublication?.(saved.publication);
+      setDraftMessage(
+        "Draft restored. Review the meeting, audience and dates before submitting.",
+      );
+    } catch {
+      setDraftMessage("The local draft could not be read or saved.");
+    }
+  }
   function submit() {
     const capacity = Number(form.capacity);
     const times = Object.fromEntries(
@@ -219,6 +294,21 @@ export function Schedule({
         />
       ))}
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+      {!!draftScope && (
+        <>
+          <Button
+            label="Save draft on this device"
+            run={() => void draft("save")}
+          />
+          <Button
+            label="Restore saved draft"
+            run={() => void draft("restore")}
+          />
+        </>
+      )}
+      {!!draftMessage && (
+        <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
+      )}
       <Button label="Schedule outing" run={submit} disabled={busy} />
     </View>
   );
@@ -658,7 +748,12 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         />
       )}
       {canSchedule && schedule && (
-        <Schedule save={save} busy={busy} members={members} />
+        <Schedule
+          draftScope={"schedule/" + momentId}
+          save={save}
+          busy={busy}
+          members={members}
+        />
       )}
     </View>
   );

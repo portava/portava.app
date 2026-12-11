@@ -61,6 +61,53 @@ it("restores only the initiating owner's intent and resolves the original key on
   expect(send).toHaveBeenCalledTimes(1);
   expect(await next.pendingRoamOutings("traveler")).toEqual([]);
 });
+it.each(["schedule", "publish", "attach", "group"] as const)(
+  "restores the original %s terms after a lost response and process restart",
+  async (kind) => {
+    const original = {
+      kind,
+      parent: "parent",
+      body: { id: "first", audience: "group", checkpoint: 2 },
+    };
+    const service = boot();
+    await expect(
+      service.submitReviewed(original, false, async () => {
+        throw Error("lost");
+      }),
+    ).rejects.toThrow("lost");
+    jest.resetModules();
+    const next = boot();
+    mockUser = "other";
+    expect(await next.pendingSubmissions("other")).toEqual([]);
+    mockUser = "traveler";
+    expect(await next.pendingSubmissions("traveler")).toEqual([original]);
+    await expect(
+      next.submitReviewed(
+        { ...original, body: { id: "new" } },
+        false,
+        jest.fn(),
+      ),
+    ).rejects.toThrow("interrupted");
+    const send = jest.fn(async () => ({ outcome: "acknowledged" }));
+    await next.submitReviewed(
+      (await next.pendingSubmissions("traveler"))[0]!,
+      true,
+      send,
+      "traveler",
+    );
+    expect(send.mock.calls).toHaveLength(1);
+    expect(await next.pendingSubmissions("traveler")).toEqual([]);
+  },
+);
+it("restores an editable draft only for its original owner and source after restart", async () => {
+  const draft = { meeting: "South gate", capacity: "", publicMedia: false };
+  await boot().saveRoamDraft("traveler", "publish/post", draft);
+  jest.resetModules();
+  expect(await boot().readRoamDraft("traveler", "publish/post")).toEqual(draft);
+  expect(await boot().readRoamDraft("traveler", "publish/other")).toBeNull();
+  mockUser = "other";
+  expect(await boot().readRoamDraft("other", "publish/post")).toBeNull();
+});
 it("sends no request when durable storage is unavailable", async () => {
   mockSet.mockRejectedValueOnce(new Error("storage full"));
   const send = jest.fn();

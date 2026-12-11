@@ -17,7 +17,7 @@ import type { MediaFeedItem, WatchFeedType } from '../types/media.ts';
 
 // ── Per-feed state ────────────────────────────────────────────────────────────
 
-type PlanningChoice = {city:string;expiresAt:number};
+type PlanningChoice = {city:string;trip?:string|null;expiresAt:number};
 interface FeedSlot {
   planning?: PlanningChoice;
   items: MediaFeedItem[];
@@ -46,7 +46,7 @@ function genSessionId(): string {
 
 export interface WatchFeedState {
   planning?: PlanningChoice;
-  selectPlanningCity: (city:string|null)=>Promise<void>;
+  selectPlanningCity: (city:string|null,trip?:string)=>Promise<void>;
   feedType: WatchFeedType;
   setFeedType: (t: WatchFeedType) => void;
 
@@ -94,7 +94,7 @@ export function useWatchFeed(): WatchFeedState {
         feedType: type,           // 'for_you' | 'following' — matches API contract
         cursor: cursor ?? undefined,
         sessionId: s.sessionId,
-        ...(s.planning && {planningCity:s.planning.city}),
+        ...(s.planning && {planningCity:s.planning.city,planningTrip:s.planning.trip??undefined}),
       });
 
       if (slotsRef.current[type].sessionId !== s.sessionId) return;
@@ -126,7 +126,7 @@ export function useWatchFeed(): WatchFeedState {
 
   const change = useRef(0);
   useEffect(() => () => { change.current++; }, []);
-  const selectPlanningCity = useCallback(async (city:string|null) => {
+  const selectPlanningCity = useCallback(async (city:string|null,trip?:string) => {
     const revision=++change.current;
     const current=slotsRef.current.for_you;
     const session=genSessionId();
@@ -142,7 +142,7 @@ export function useWatchFeed(): WatchFeedState {
     }
     const {watchPlanningChoice}=await import("../services/roamOutings.ts");
     if(revision!==change.current)return;
-    const {selection}=await watchPlanningChoice("choose",session,city);
+    const {selection}=await watchPlanningChoice("choose",session,city,trip);
     if(revision!==change.current)return;
     if(!selection)throw new Error("The city selection could not be confirmed.");
     slotsRef.current.for_you={...newSlot(session),planning:selection};

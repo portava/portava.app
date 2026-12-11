@@ -10,6 +10,7 @@ const status = z.object({
   checkpoint: z.number().int().nullable(),
   memberCheckpoint: z.number().int().nullable(),
 });
+export class RoamOwnerRefusal extends Error {}
 export function roamTripsOwner(
   base: string,
   accessToken: () => Promise<string>,
@@ -39,6 +40,8 @@ export function roamTripsOwner(
         body: JSON.stringify(body),
       },
     );
+    if ([403, 404, 409].includes(res.status))
+      throw new RoamOwnerRefusal("Roam owner requires a fresh review");
     if (!res.ok) throw new Error("Roam owner returned " + res.status);
     return res.json();
   }

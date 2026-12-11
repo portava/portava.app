@@ -1,3 +1,4 @@
+import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
 import { Button, Modal, Text, TextInput, View } from "react-native";
 export function WatchPlanningChoice({
@@ -5,17 +6,20 @@ export function WatchPlanningChoice({
   select,
 }: {
   city?: string;
-  select: (city: string | null) => Promise<void>;
+  select: (city: string | null, trip?: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false),
     [value, setValue] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  async function apply(chosen: string | null) {
+  const [trips, setTrips] = useState<
+    Awaited<ReturnType<typeof watchTrips>>["trips"]
+  >([]);
+  async function apply(chosen: string | null, trip?: string) {
     setBusy(true);
     setError("");
     try {
-      await select(chosen);
+      await select(chosen, trip);
       setOpen(false);
     } catch {
       setError("The city preference could not be confirmed.");
@@ -28,6 +32,7 @@ export function WatchPlanningChoice({
       <Button
         title={city ? `Planning · ${city}` : "Plan for a city"}
         onPress={() => {
+          setTrips([]);
           setValue(city ?? "");
           setError("");
           setOpen(true);
@@ -41,6 +46,22 @@ export function WatchPlanningChoice({
       >
         <View style={{ padding: 24, gap: 16 }}>
           <Text>Choose the city for your For You feed</Text>
+          <Button
+            title="Choose one of my trips"
+            onPress={() => {
+              void watchTrips()
+                .then((v) => setTrips(v.trips))
+                .catch(() => setError("Trips unavailable."));
+            }}
+          />
+          {trips.map((t) => (
+            <Button
+              key={t.id}
+              disabled={busy}
+              title={t.title + " · " + t.city}
+              onPress={() => void apply(t.city, t.id)}
+            />
+          ))}
           <TextInput
             accessibilityLabel="Planning city"
             value={value}

@@ -1,7 +1,13 @@
+import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 export async function exerciseExtensions({
+  base,
   sql,
   f,
   call,
@@ -16,6 +22,125 @@ export async function exerciseExtensions({
   client,
   log,
 }) {
+  const checkpoint = (await call("host", "/roam/outings/" + live)).checkpoint;
+  const invites = "/roam/outings/" + live + "/host-invites",
+    inviteId = randomUUID(),
+    handle = sql(`select handle from profiles where id='${f.users.recover}'`);
+  const invite = { action: "invite", id: inviteId, checkpoint, handle };
+  await call("a", invites, invite, 403);
+  assert.equal((await call("host", invites, invite)).state, "pending");
+  assert.ok(
+    (await call("recover", "/roam/host-invites")).invites.some(
+      (r) => r.id === inviteId,
+    ),
+  );
+  await call("a", invites, { action: "accept", id: inviteId, checkpoint }, 404);
+  assert.equal(
+    (
+      await call("recover", invites, {
+        action: "accept",
+        id: inviteId,
+        checkpoint,
+      })
+    ).state,
+    "accepted",
+  );
+  assert.ok(
+    (await call("recover", "/roam/my-live-plans")).outings.some(
+      (r) => r.id === live && r.myRole === "cohost",
+    ),
+  );
+  const venues = (
+    await call("recover", "/roam/venues?q=Fi&city=fixture%20city")
+  ).places;
+  assert.ok(venues.some((v) => v.id === f.place));
+  const group = "/roam/outings/" + live + "/group-media",
+    asset = randomUUID(),
+    path = f.users.host + "/1245234567890.jpg";
+  sql(`insert into storage.buckets(id,name,public) values('post-media','post-media',false) on conflict(id) do update set public=false;
+    insert into media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,width,height,moderation_status,processing_status)
+    values('${asset}','${f.users.host}','${f.users.host}','post-media','${path}','image','image/jpeg',64,64,'approved','ready')`);
+  const attach = { action: "attach", intent: randomUUID(), path };
+  assert.ok(
+    (await call("host", group, { action: "uploads" })).items.some(
+      (r) => r.path === path,
+    ),
+  );
+  const saved = await call("host", group, attach);
+  assert.equal(saved.outcome, "attached");
+  assert.equal((await call("host", group, attach)).id, saved.id);
+  assert.deepEqual(
+    (await call("recover", group, { action: "list" })).items.map((r) => r.id),
+    [saved.id],
+  );
+  // Only the storage byte transport is synthetic. Both reads run through the real group ACL.
+  const blob = Buffer.from("fixture-photo"),
+    fileServer = createServer((req, res) => {
+      res.setHeader("Content-Length", blob.length);
+      res.end(blob);
+    });
+  fileServer.listen(0, "127.0.0.1");
+  await once(fileServer, "listening");
+  const priorStore = Object.getOwnPropertyDescriptor(client, "storage");
+  let signs = 0;
+  Object.defineProperty(client, "storage", {
+    configurable: true,
+    value: {
+      from(bucket) {
+        assert.equal(bucket, "post-media");
+        return {
+          async createSignedUrl(key) {
+            assert.equal(key, path);
+            signs++;
+            return {
+              data: {
+                signedUrl:
+                  "http://127.0.0.1:" + fileServer.address().port + "/fixture",
+              },
+              error: null,
+            };
+          },
+        };
+      },
+    },
+  });
+  try {
+    const bytes = await fetch(base + group + "/" + saved.id, {
+      headers: { Authorization: "Bearer " + f.tokens.recover },
+    });
+    assert.equal(bytes.status, 200);
+    assert.match(bytes.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), blob);
+    await call("outsider", group + "/" + saved.id, null, 404);
+    assert.equal(signs, 1);
+  } finally {
+    if (priorStore) Object.defineProperty(client, "storage", priorStore);
+    else delete client.storage;
+    await new Promise((resolve) => fileServer.close(resolve));
+  }
+
+  await action(
+    "host",
+    cmd("revoke_cohost", { cohostId: f.users.recover, checkpoint }),
+    200,
+    live,
+  );
+  await call("recover", group, { action: "list" }, 404);
+  await call("recover", group + "/" + saved.id, null, 404);
+  await call(
+    "recover",
+    invites,
+    { action: "accept", id: inviteId, checkpoint },
+    409,
+  );
+  sql(
+    `update media_assets set moderation_status='flagged' where id='${asset}'`,
+  );
+  assert.deepEqual((await call("host", group, { action: "list" })).items, []);
+  log(
+    "public cohost consent, revocation, venue lookup and private group asset moderation",
+    { outing: live },
+  );
   const model = f.reference + "/history/city_model.json";
   const digest =
     "94d1f7174eff7108e843f2c4c05a434f878c1dbdefa62450e676acdca62a53d5";
@@ -248,6 +373,168 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
   sql(
     "update feature_flags set enabled=true where flag in ('roam_watch_planning_enabled','roam_v2_for_you_enabled','roam_watch_exploration_enabled')",
   );
+  // Run the shipping Watch handler with real posts, revocation between pages and a newly eligible upload.
+  const movieIds = [randomUUID(), randomUUID(), randomUUID()];
+  sql(
+    `insert into feature_flags(flag,enabled) values('MEDIA_FOR_YOU_ENABLED',true) on conflict(flag) do update set enabled=true;`,
+  );
+  const video = (id, role) =>
+    sql(
+      `insert into posts(id,author_id,has_video,canonical_place_id) values('${id}','${f.users[role]}',true,'${f.place}');insert into post_media(post_id,user_id,media_type,mime_type,processing_status,moderation_status) values('${id}','${f.users[role]}','video','video/mp4','ready','approved');update posts set has_video=true where id='${id}'`,
+    );
+  movieIds.forEach((id, i) => video(id, ["host", "manager", "cohost"][i]));
+  const watchRoute =
+    "/media/feed?mode=fullscreen&feedType=for_you&limit=1&sessionId=" +
+    watchSession;
+  const firstPage = await call("a", watchRoute);
+  assert.equal(firstPage.items.length, 1, JSON.stringify(firstPage));
+  assert.match(firstPage.nextCursor, /^rw1\./);
+  const secondRead = watchRoute + "&cursor=" + firstPage.nextCursor;
+  sql(
+    "insert into feature_flags(flag,enabled) values('MEDIA_VIEW_MODE_GRID_ENABLED',true) on conflict(flag) do update set enabled=true",
+  );
+  const gridRoute =
+    "/media/feed?mode=grid&filter=videos&limit=1&sessionId=" + watchSession;
+  await call("a", gridRoute + "&cursor=" + firstPage.nextCursor, null, 400);
+  const gridPage = await call("a", gridRoute);
+  assert.match(gridPage.nextCursor, /^rw1\./);
+  await call(
+    "a",
+    gridRoute.replace("filter=videos", "filter=photos") +
+      "&cursor=" +
+      gridPage.nextCursor,
+    null,
+    400,
+  );
+  const gridNext = await call(
+    "a",
+    gridRoute + "&cursor=" + gridPage.nextCursor,
+  );
+  assert.notEqual(gridNext.items[0].id, gridPage.items[0].id);
+  await call("b", secondRead, null, 400);
+  const lateMovie = randomUUID();
+  video(lateMovie, "host");
+  const otherMovies = movieIds.filter((id) => id !== firstPage.items[0].id);
+  sql(`update posts set visibility='private' where id='${otherMovies[0]}'`);
+  const secondPage = await call("a", secondRead);
+  assert.deepEqual(
+    secondPage.items.map((x) => x.id),
+    [otherMovies[1]],
+  );
+  const wrapper = randomUUID(),
+    reference = randomUUID();
+  sql(
+    `insert into posts(id,author_id) values('${wrapper}','${f.users.host}');insert into post_destination_references(id,owner_id,post_id,profile_post_id,operation_id,intent_hash) values('${wrapper}','${f.users.host}','${otherMovies[1]}','${wrapper}','${reference}','fixture');update posts set post_reference_id=id where id='${wrapper}'`,
+  );
+  const parentIds = () =>
+    JSON.parse(
+      sql(
+        `select roam_media_parents('${f.users.a}',ARRAY['${wrapper}']::uuid[],NULL,NULL)`,
+      ),
+    );
+  sql(
+    `insert into post_media(post_id,user_id,media_type,mime_type,processing_status,moderation_status) values('${wrapper}','${f.users.host}','video','video/mp4','ready','approved');update posts set has_video=true where id='${wrapper}'`,
+  );
+  const openWrapper = () => call("a", "/media/" + wrapper);
+  assert.deepEqual(parentIds(), [wrapper]);
+  await openWrapper();
+  sql(`update posts set visibility='private' where id='${otherMovies[1]}'`);
+  assert.deepEqual(parentIds(), []);
+  await call("a", "/media/" + wrapper, null, 404);
+  log("mounted Watch feed reauthorized frozen IDs and withheld hidden parent", {
+    first: firstPage.items[0].id,
+    second: secondPage.items[0].id,
+  });
+  const watchTrip = randomUUID(),
+    tripSession = randomUUID();
+  sql(
+    `insert into trips(id,owner_id,title,destination_city) values('${watchTrip}','${f.users.a}','Fixture watch trip','${city}')`,
+  );
+  assert.ok(
+    (await call("a", "/roam/watch-trips")).trips.some(
+      (t) => t.id === watchTrip,
+    ),
+  );
+  await call(
+    "b",
+    "/roam/watch-planning",
+    { ...watch, session: tripSession, trip: watchTrip },
+    404,
+  );
+  assert.equal(
+    (
+      await call("a", "/roam/watch-planning", {
+        ...watch,
+        session: tripSession,
+        trip: watchTrip,
+      })
+    ).selection.trip,
+    watchTrip,
+  );
+  await call(
+    "a",
+    "/roam/watch-planning",
+    { ...watch, session: tripSession },
+    409,
+  );
+  const { watchSlate, pageFromSlate } = await src("services/roam/WatchPage.ts");
+  const scope = {
+    surface: "watch",
+    session: tripSession,
+    city,
+    trip: watchTrip,
+    selection: 1,
+  };
+  const watchSnapshot = await watchSlate(client, f.users.a, scope, null, [
+    post,
+    mediaPost,
+    live,
+  ]);
+  const page1 = pageFromSlate(
+    watchSnapshot.slate,
+    0,
+    [{ id: post }, { id: mediaPost }, { id: live }],
+    1,
+  );
+  assert.equal(page1.page[0].id, post);
+  for (const rejected of [
+    await watchSlate(client, f.users.b, scope, page1.nextCursor, null),
+    await watchSlate(
+      client,
+      f.users.a,
+      { ...scope, city: "elsewhere" },
+      page1.nextCursor,
+      null,
+    ),
+    await watchSlate(
+      client,
+      f.users.a,
+      scope,
+      page1.nextCursor.replace(".1.", ".2."),
+      null,
+    ),
+  ])
+    assert.equal(rejected, null);
+  const next = await watchSlate(
+    client,
+    f.users.a,
+    scope,
+    page1.nextCursor,
+    null,
+  );
+  assert.deepEqual(
+    pageFromSlate(
+      next.slate,
+      next.offset,
+      [{ id: live }, { id: post }, { id: randomUUID() }],
+      2,
+    ),
+    { page: [{ id: live }], nextCursor: null },
+  );
+  log(
+    "Watch signed cursor, frozen ordering, current eligibility and trip choice",
+    { ids: watchSnapshot.slate.ids },
+  );
   const choice = await call("a", "/roam/watch-planning", watch);
   assert.equal(choice.selection.city, city.toLowerCase());
   assert.deepEqual(await call("a", "/roam/watch-planning", watch), choice);
@@ -336,8 +623,126 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
     await order(client, f.users.a, candidates.slice().reverse(), Date.now()),
     [candidates[0]],
   );
+  const queryKey = "which gate";
+  const rev = (table, id) =>
+    sql(
+      `select to_char(updated_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from ${table} where id='${id}'`,
+    );
+  const second = randomUUID();
+  sql(
+    `insert into post_media(id,user_id,post_id,media_type,mime_type,processing_status,moderation_status) values('${second}','${f.users.host}','${mediaPost}','image','image/png','ready','approved')`,
+  );
+  const first = {
+    asset: media,
+    assetRevision: rev("post_media", media),
+    sourceRevision: rev("posts", mediaPost),
+    post: mediaPost,
+    semantic: 0.9,
+    moment: 0.1,
+    evidence: 0.85,
+    reliability: null,
+    confirmedPlace: f.place,
+    superseded: false,
+    fact: { key: "gate@event", value: "north" },
+    review: null,
+  };
+  const proof = {
+    asset: media,
+    assetRevision: first.assetRevision,
+    queryKey,
+    source: "reviewed_chapter",
+    start: 2,
+    end: 8,
+    alignment: 0.85,
+    reliability: 0.9,
+  };
+  const other = {
+    ...first,
+    asset: second,
+    assetRevision: rev("post_media", second),
+    fact: { key: "gate@event", value: "south" },
+  };
+  const api = "/roam/media-search",
+    read = () => call("a", api + "?city=fixture%20city&query=which%20gate");
+  const evidence = {
+    viewer: f.users.a,
+    city,
+    query: queryKey,
+    startsAt: new Date(Date.now() - 5000).toISOString(),
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    contract: {
+      exactPlace: f.place,
+      currentFacet: true,
+      needsDirect: true,
+      factKey: "gate@event",
+    },
+    cards: [{ ...first, review: proof }],
+  };
+  await call("host", api + "/evidence", evidence, 403);
+  await call("manager", api + "/evidence", evidence);
+  const samples = [];
+  const record = async () => {
+    const result = await read();
+    samples.push({ input: structuredClone(evidence), result });
+    return result;
+  };
+  assert.deepEqual(
+    (await record()).direct.map((x) => x.asset),
+    [media],
+  );
+  assert.deepEqual(
+    (await call("host", api + "?city=fixture%20city&query=which%20gate"))
+      .direct,
+    [],
+  );
+  evidence.startsAt = new Date(Date.now() - 4000).toISOString();
+  evidence.cards.push(other);
+  await call("manager", api + "/evidence", evidence);
+  assert.deepEqual((await record()).direct, []);
+  assert.equal((await read()).related.length, 2);
+  evidence.startsAt = new Date(Date.now() - 3000).toISOString();
+  evidence.cards = [{ ...first, review: { ...proof, asset: second } }];
+  await call("manager", api + "/evidence", evidence);
+  assert.deepEqual((await record()).direct, []);
+  const variants = [
+    { ...first, review: { ...proof, queryKey: "other" } },
+    { ...first, confirmedPlace: null, review: proof },
+    { ...first, confirmedPlace: randomUUID(), review: proof },
+    { ...first, superseded: true, review: proof },
+    { ...first, fact: { key: "other", value: "north" }, review: proof },
+    { ...first, review: { ...proof, end: proof.start } },
+    {
+      ...first,
+      review: { ...proof, assetRevision: "2000-01-01T00:00:00.000Z" },
+    },
+  ];
+  for (const [i, card] of variants.entries()) {
+    evidence.cards = [card];
+    evidence.startsAt = new Date(Date.now() - 2000 + i * 30).toISOString();
+    await call("manager", api + "/evidence", evidence);
+    assert.deepEqual((await record()).direct, []);
+  }
+  const native = spawnSync(
+    "python3",
+    [
+      fileURLToPath(new URL("./compare_media_search.py", import.meta.url)),
+      f.reference,
+    ],
+    { input: JSON.stringify(samples), encoding: "utf8" },
+  );
+  assert.equal(native.status, 0, native.stderr);
+  writeFileSync(
+    join(dirname(process.env.ROAM_TRACE), "media-search-comparison.json"),
+    JSON.stringify(samples, null, 2),
+  );
+  log(native.stdout.trim(), { slates: samples.length });
+  log(
+    "Direct and Related media search: reviewed chapter, conflicting weak source and mismatched asset",
+    { matched: media },
+  );
   sql(`update posts set visibility='private' where id='${mediaPost}'`);
   assert.equal((await call("host", recap)).items.length, 0);
+  assert.deepEqual(await read(), { direct: [], related: [] });
   assert.equal(source(), "");
   assert.deepEqual(
     await order(client, f.users.a, candidates, Date.now()),

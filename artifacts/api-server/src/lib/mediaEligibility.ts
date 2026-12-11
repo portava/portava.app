@@ -22,6 +22,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { readWholeColumn } from "./feedReads.js"; import { readBlockDirection, readMuteExclusions } from "./exclusionSet.js"; // census-media §47: gate lists read whole, by key
 
+import { isFlagEnabled } from "./featureFlags.js";
 import { filterMediaByCurrentPlace } from "./media/mediaPlaceGovernance.js";
 
 export type FeedType = "for_you" | "following";
@@ -152,7 +153,7 @@ export interface EligibilityResult {
    * touched to widen it. `gateFetchFailed` is the honest name; renaming it is
    * follow-up work, not a behaviour question.
    */
-  blockFetchFailed: boolean; /** census-media §47: WHICH hard-gate read failed when blockFetchFailed, so a caller can NAME it rather than serve a silent empty page. */ failedSource?: "blocks" | "profiles"; /** census-media §47: fail-soft reads that failed (their gate was OFF for this call): "user_mutes", "post_hides". */ softFailedSources?: string[];
+  blockFetchFailed: boolean; /** census-media §47: WHICH hard-gate read failed when blockFetchFailed, so a caller can NAME it rather than serve a silent empty page. */ failedSource?: "blocks" | "profiles" | "post_destination_references"; /** census-media §47: fail-soft reads that failed (their gate was OFF for this call): "user_mutes", "post_hides". */ softFailedSources?: string[];
 }
 
 /** Minimal shape of a candidate row from the DB. */
@@ -485,7 +486,38 @@ export async function filterEligibleMediaCandidates(
     return true;
   });
 
-  return { eligible, blockFetchFailed: false, ...(softFailed.length > 0 ? { softFailedSources: softFailed } : {}) }; // census-media §47
+  if (
+    eligible.some((row) => row.post_reference_id) ||
+    (eligible.some((row) => row.post_reference_id === undefined) &&
+      (await isFlagEnabled(sc, "roam_v2_for_you_enabled")))
+  ) {
+    const { data, error } = await sc.rpc("roam_media_parents", {
+      viewer: viewerCtx.viewerUserId,
+      ids: eligible.map((row) => row.id),
+      country: viewerCtx.viewerCountry ?? null,
+      age_years: viewerCtx.viewerAge ?? null,
+    });
+    if (error || !Array.isArray(data))
+      return {
+        eligible: [],
+        blockFetchFailed: true,
+        failedSource: "post_destination_references",
+      };
+    const current = new Set(data);
+    return {
+      eligible: eligible.filter(
+        (row) => current.has(row.id) && !row.deleted_at && !row.tombstoned_at,
+      ),
+      blockFetchFailed: false,
+      softFailedSources: softFailed,
+    };
+  }
+  return {
+    eligible: eligible.filter((row) => !row.deleted_at && !row.tombstoned_at),
+    blockFetchFailed: false,
+    ...(softFailed.length > 0 ? { softFailedSources: softFailed } : {}),
+  }; // census-media §47
+
 }
 
 /** Trip roles that count as genuine membership. Mirrors circleAccessGuard. */

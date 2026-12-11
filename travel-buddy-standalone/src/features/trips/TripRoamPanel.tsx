@@ -5,6 +5,7 @@ import { uuid } from "expo-modules-core";
 import { getTripMembers, type FriendUser } from "../../services/friends.ts";
 import {
   delegateTripOuting,
+  dispatchTripRoam,
   reviewTripCoordinator,
   type CoordinatorProposal,
   actOnOuting,
@@ -149,20 +150,50 @@ export function TripRoamPanel({
               {l.wholePartyApproved ? "Whole party approved." : ""}
             </Text>
           )}
-          {(!l.myConsent || l.checkpoint !== l.reviewedCheckpoint) && (
-            <Button
-              label="Confirm my place at this meeting"
-              disabled={busy}
-              run={() =>
-                void refresh(() =>
-                  tripPartyAction(l.id, {
-                    action: "consent",
-                    checkpoint: l.checkpoint,
-                  }),
-                )
-              }
-            />
+          {l.currentState !== "checked_in" &&
+            (!l.myConsent || l.checkpoint !== l.reviewedCheckpoint) && (
+              <Button
+                label="Confirm my place at this meeting"
+                disabled={busy}
+                run={() =>
+                  void refresh(() =>
+                    tripPartyAction(l.id, {
+                      action: "consent",
+                      checkpoint: l.checkpoint,
+                    }),
+                  )
+                }
+              />
+            )}
+          {l.currentState === "checked_in" && (
+            <Text>
+              Checked in at revision {l.memberCheckpoint}. Current meeting
+              revision {l.checkpoint}.
+            </Text>
           )}
+          {viewer === l.booker &&
+            l.currentState &&
+            [
+              "held",
+              "waitlisted",
+              "pending",
+              "approved",
+              "reconfirm",
+              "checked_in",
+            ].includes(l.currentState) && (
+              <Button
+                label="Withdraw this party request"
+                disabled={busy}
+                run={() =>
+                  void refresh(() =>
+                    actOnOuting(
+                      { id: l.outing, checkpoint: l.checkpoint },
+                      { action: "withdraw", requestId: l.id },
+                    ),
+                  )
+                }
+              />
+            )}
           {l.myConsent && (
             <Button
               label="Revoke my consent"
@@ -192,6 +223,18 @@ export function TripRoamPanel({
                 }
               />
             )}
+          {viewer === l.booker && l.coordinatorState && (
+            <Text>
+              {
+                {
+                  queued: "The coordinator request is queued.",
+                  submitted: "Roam recorded the party request.",
+                  fenced: "The coordinator operation is closed.",
+                  needs_review: "The coordinator needs a fresh review.",
+                }[l.coordinatorState]
+              }
+            </Text>
+          )}
           {viewer === l.booker && (
             <>
               {proposal?.link === l.id ? (
@@ -203,7 +246,7 @@ export function TripRoamPanel({
                     {new Date(proposal.expiresAt).toLocaleString()}.
                   </Text>
                   <Button
-                    label="Authorize this coordinator"
+                    label="Authorize coordinator and request this party"
                     disabled={
                       busy ||
                       proposal.checkpoint !== l.checkpoint ||
@@ -211,7 +254,7 @@ export function TripRoamPanel({
                     }
                     run={() =>
                       void refresh(() =>
-                        delegateTripOuting(
+                        dispatchTripRoam(
                           l.id,
                           proposal.checkpoint,
                           proposal.scope,

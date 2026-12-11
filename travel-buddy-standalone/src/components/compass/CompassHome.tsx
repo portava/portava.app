@@ -1,3 +1,4 @@
+import { CompassRoamOutings } from "../../features/roam/CompassRoamOutings.tsx";
 /**
  * CompassHome — Phase 10 context-aware home surface for the Compass tab.
  *
@@ -177,6 +178,7 @@ export function CompassHome({
         <Text style={s.heroSub}>Ask Compass, or start from where you are.</Text>
       </View>
 
+      <CompassRoamOutings />
       {/* Six core actions */}
       <View style={s.actionsGrid}>
         {CORE_ACTIONS.map((a) => (

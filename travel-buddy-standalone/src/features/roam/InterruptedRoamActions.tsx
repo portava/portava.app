@@ -2,10 +2,16 @@ import React, { useEffect, useRef, useState } from "react";
 import { Button, Text, View } from "react-native";
 import { useSession } from "../../context/SessionContext.tsx";
 import {
+  pendingSubmissions,
+  forgetSubmission,
+  type RoamSubmission,
   pendingRoamOutings,
   watchRoamRecovery,
 } from "../../services/roamRecovery.ts";
-import { resolveRoamAction } from "../../services/roamOutings.ts";
+import {
+  retryRoamSubmission,
+  resolveRoamAction,
+} from "../../services/roamOutings.ts";
 export function InterruptedRoamActions() {
   const { userId } = useSession();
   return userId ? <Recovery key={userId} viewer={userId} /> : null;
@@ -14,6 +20,7 @@ function Recovery({ viewer }: { viewer: string }) {
   const [ids, setIds] = useState<string[]>([]),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
+  const [submissions, setSubmissions] = useState<RoamSubmission[]>([]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -21,7 +28,11 @@ function Recovery({ viewer }: { viewer: string }) {
     const load = async () => {
       const turn = ++version;
       try {
-        const items = await pendingRoamOutings(viewer);
+        const [items, sub] = await Promise.all([
+          pendingRoamOutings(viewer),
+          pendingSubmissions(viewer),
+        ]);
+        if (alive.current && version === turn) setSubmissions(sub);
         if (alive.current && version === turn) setIds(items);
       } catch {
         if (alive.current && version === turn) setIds([]);
@@ -55,9 +66,48 @@ function Recovery({ viewer }: { viewer: string }) {
       if (alive.current) setBusy(false);
     }
   }
-  if (!ids.length && !message) return null;
+  if (!ids.length && !submissions.length && !message) return null;
   return (
     <View>
+      {submissions.map((s) => (
+        <View key={s.kind + s.parent}>
+          <Text>
+            {s.kind === "publish"
+              ? "Live Plan publication"
+              : s.kind === "schedule"
+                ? "Scheduled outing"
+                : "Media contribution"}{" "}
+            · {String(s.body.meeting ?? s.body.audience ?? "")} ·{" "}
+            {String(s.body.startsAt ?? s.body.asset ?? s.body.path ?? "")}
+          </Text>
+          <Button
+            title="Retry the original submission"
+            disabled={busy}
+            onPress={() => {
+              setBusy(true);
+              void retryRoamSubmission(viewer, s)
+                .then((r) => {
+                  if (alive.current) setMessage(r.outcome);
+                })
+                .catch((e) => {
+                  if (alive.current) setMessage(String(e.message));
+                })
+                .finally(() => {
+                  if (alive.current) setBusy(false);
+                });
+            }}
+          />
+          <Button
+            title="Forget local retry"
+            disabled={busy}
+            onPress={() => {
+              void forgetSubmission(viewer, s).catch(() =>
+                setMessage("Could not clear this retry."),
+              );
+            }}
+          />
+        </View>
+      ))}
       {ids.map((id) => (
         <Button
           key={id}

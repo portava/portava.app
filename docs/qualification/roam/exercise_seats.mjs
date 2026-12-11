@@ -48,6 +48,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use("/api", (await src("routes/roamOutings.ts")).default);
+app.use("/api", (await src("routes/mediaFeed.ts")).default);
 const server = app.listen(0, "127.0.0.1");
 await once(server, "listening");
 const base = "http://127.0.0.1:" + server.address().port + "/api";
@@ -552,6 +553,7 @@ try {
   );
   assert.deepEqual((await picker("a", { placeId: randomUUID() })).cards, []);
   await exerciseExtensions({
+    base,
     sql,
     f,
     call,
@@ -687,8 +689,15 @@ try {
   const owner = (
     await src("services/roam/TripsCoordination.ts")
   ).roamTripsOwner(base, async () => f.tokens.manager);
+  const enqueue = () =>
+    call("booker", "/trips/roam/" + link + "/dispatch", {
+      checkpoint: 1,
+      scope: grantScope.scope,
+    });
+  const queued = await enqueue();
+  assert.deepEqual(await enqueue(), queued);
   const op = {
-    operation: randomUUID(),
+    operation: queued.operation,
     review: (await owner.review(link)).review,
   };
   assert.notEqual(op.review, reviewDigest);
@@ -701,7 +710,64 @@ try {
   await linkAct("attendee", "revoke");
   await coordinate("manager", { action: "execute", ...op }, 409);
   await linkAct("attendee", "consent");
-  const linked = await owner.command(link, "execute", op);
+  function startCoordinator(mode) {
+    return spawn(
+      process.execPath,
+      [
+        "--import",
+        "tsx/esm",
+        new URL("./coordinator_process.mjs", import.meta.url).pathname,
+        mode,
+      ],
+      {
+        env: { ...process.env, ROAM_TEST_BASE: base },
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+      },
+    );
+  }
+  const firstProcess = startCoordinator("interrupt");
+  const [firstReply] = await Promise.race([
+    once(firstProcess, "message"),
+    once(firstProcess, "exit").then(() => {
+      throw Error("coordinator exited before commit");
+    }),
+  ]);
+  const stopped = once(firstProcess, "exit");
+  firstProcess.kill("SIGKILL");
+  await stopped;
+  assert.equal(
+    sql(`select state from roam_core_jobs where operation='${op.operation}'`),
+    "queued",
+  );
+  sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
+  const secondProcess = startCoordinator("recover"),
+    restartExit = once(secondProcess, "exit");
+  const [recovered] = await Promise.race([
+    once(secondProcess, "message"),
+    restartExit.then(() => {
+      throw Error("coordinator exited without reconciliation");
+    }),
+  ]);
+  await restartExit;
+  assert.equal(recovered.state, "submitted");
+  assert.notEqual(firstReply.pid, recovered.pid);
+  const linked = await owner.command(link, "reconcile", op);
+  assert.equal(firstReply.committed, linked.receipt.actionKey);
+  assert.equal(
+    sql(
+      `select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`,
+    ),
+    "1",
+  );
+  log(
+    "coordinator killed after native commit; restarted process reconciled one request",
+    {
+      oldPid: firstReply.pid,
+      newPid: recovered.pid,
+      operation: op.operation,
+      receipt: firstReply.committed,
+    },
+  );
   assert.equal(
     (await owner.command(link, "execute", op)).receipt.actionKey,
     linked.receipt.actionKey,
@@ -748,8 +814,118 @@ try {
   await call("booker", linkPath, { action: "consent", checkpoint: 2 });
   await action("booker", acceptMove, 200, future);
   assert.equal((await linkAct("attendee", "read")).wholePartyApproved, true);
+  sql(
+    `update trip_plan_items set starts_at=now()-interval '10 minutes' where id='${stop}';update roam_occurrences set starts_at=now()-interval '1 minute' where id='${future}'`,
+  );
+  await action("host", cmd("start", { checkpoint: 2 }), 200, future);
+  assert.equal(
+    (
+      await action(
+        "booker",
+        cmd("checkin", { requestId: link, checkpoint: 2 }),
+        200,
+        future,
+      )
+    ).outcome,
+    "checked_in",
+  );
+  await action(
+    "host",
+    cmd("move", {
+      checkpoint: 2,
+      meeting: "After check-in",
+      meetUntil: ahead(3900000),
+    }),
+    200,
+    future,
+  );
+  assert.deepEqual(
+    (
+      await call("attendee", "/roam/outings/" + future + "/group-media", {
+        action: "uploads",
+      })
+    ).items,
+    [],
+  );
+  const arrived = await linkAct("attendee", "read");
+  assert.deepEqual(
+    [
+      arrived.currentState,
+      arrived.memberCheckpoint,
+      arrived.checkpoint,
+      arrived.wholePartyApproved,
+    ],
+    ["checked_in", 2, 3, true],
+  );
+  const reconciledArrival = await owner.command(link, "reconcile", op);
+  assert.equal(reconciledArrival.active, true);
+  assert.equal(
+    (await call("attendee", "/compass/roam-outings")).outings[0]
+      .acceptedCheckpoint,
+    2,
+  );
+  assert.deepEqual(
+    (await call("outsider", "/compass/roam-outings")).outings,
+    [],
+  );
+  const previousExpiry = sql(
+    `select expires_at from roam_trip_coordinators where trip='${trip}'`,
+  );
+  sql(
+    `update roam_trip_coordinators set expires_at=expires_at+interval '1 minute' where trip='${trip}'`,
+  );
+  assert.equal((await owner.command(link, "reconcile", op)).active, false);
+  sql(
+    `update roam_trip_coordinators set expires_at='${previousExpiry}' where trip='${trip}'`,
+  );
+  await action(
+    "booker",
+    cmd("withdraw", { requestId: link, checkpoint: 3 }),
+    200,
+    future,
+  );
+  assert.deepEqual(
+    (await call("attendee", "/compass/roam-outings")).outings,
+    [],
+  );
+  assert.equal((await owner.command(link, "reconcile", op)).active, false);
+  await call(
+    "attendee",
+    "/roam/outings/" + future + "/group-media",
+    { action: "list" },
+    404,
+  );
+  log(
+    "post-check-in move and withdrawal propagated to Trips, Core and private Compass",
+    { accepted: 2, current: 3 },
+  );
   sql(`update trip_plan_items set version=version+1 where id='${stop}'`);
   await linkAct("booker", "read", 404);
+  sql(
+    `delete from trip_plan_items where id='${stop}';insert into trip_plan_items(id,trip_id,creator_id,title,place_id,starts_at,ends_at) values('${stop}','${trip}','${f.users.booker}','Replacement stop','${f.place}',now()-interval '15 minutes',now()+interval '4 hours')`,
+  );
+  await linkAct("booker", "read", 404);
+  await assert.rejects(owner.command(link, "execute", op));
+  assert.deepEqual(
+    (await call("attendee", "/compass/roam-outings")).outings,
+    [],
+  );
+  assert.equal(
+    sql(
+      `select original_stop from roam_retired_trip_stops where link='${link}'`,
+    ),
+    stop,
+  );
+  assert.equal(
+    sql(
+      `select receipt->>'actionKey' from roam_core_jobs where operation='${op.operation}'`,
+    ),
+    firstReply.committed,
+  );
+  log(
+    "replacement with the same stop UUID requires a fresh review and preserves the original receipt",
+    { link, stop },
+  );
   log(
     "existing dated Trips stop, two independent consents, revoked consent blocks host approval, one receipt and revision refusal",
     { link, party: 2 },

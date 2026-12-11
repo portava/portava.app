@@ -1,4 +1,5 @@
-import { fetchOwnedApi } from "./ownedApiRequest.ts";
+import { messagingOwnerToken } from "./messagingOwnerRequest.ts";
+import { fetchOwnedApi, ownedApiEndpoint } from "./ownedApiRequest.ts";
 
 export interface RoamParty {
   requestId: string;
@@ -93,10 +94,20 @@ export type SeatCommand =
     }
   | { action: "take_offer"; party: number; requestId: string };
 import {
+  submitReviewed,
+  type RoamSubmission,
   sendDurableRoamAction,
   resolveDurableRoamAction,
 } from "./roamRecovery.ts";
 import type { MessagingOwnerRequest } from "./observedOwnerSnapshot.ts";
+type MediaHit = { asset: string; post: string; title: string; score: number };
+export const searchRoamMedia = (city: string, query: string) =>
+  call<{ direct: MediaHit[]; related: MediaHit[] }>(
+    "/api/roam/media-search?city=" +
+      encodeURIComponent(city) +
+      "&query=" +
+      encodeURIComponent(query),
+  );
 async function call<T>(
   path: string,
   body?: object,
@@ -109,6 +120,8 @@ async function call<T>(
   if (response.status === 409) {
     const { error } = await response.json();
     const messages: Record<string, string> = {
+      asset_unavailable:
+        "The upload is awaiting media approval or is unavailable. Retry the saved contribution after approval.",
       party_review_required:
         "Every named traveler must review the current meeting.",
       review_selection_again: "Refresh to review the current outing.",
@@ -137,11 +150,23 @@ export const listOutings = (id: string) =>
   call<{ outings: RoamOuting[]; eligibleCohosts?: OutingMember[] }>(
     `/api/shared-moments/${id}/outings`,
   );
+function sendSubmission(s: RoamSubmission, owner: MessagingOwnerRequest) {
+  const path =
+    s.kind === "publish"
+      ? "/api/roam/publications"
+      : s.kind === "schedule"
+        ? `/api/shared-moments/${encodeURIComponent(s.parent)}/outings`
+        : `/api/roam/outings/${encodeURIComponent(s.parent)}/${s.kind === "group" ? "group-media" : "recap"}`;
+  return call<{ outcome: string }>(path, s.body, owner);
+}
+export const retryRoamSubmission = (viewer: string, s: RoamSubmission) =>
+  submitReviewed(s, true, sendSubmission, viewer);
 export const createOuting = (moment: string, id: string, terms: DatedOuting) =>
-  call<{ outcome: string }>(`/api/shared-moments/${moment}/outings`, {
-    id,
-    ...terms,
-  });
+  submitReviewed(
+    { kind: "schedule", parent: moment, body: { id, ...terms } },
+    false,
+    sendSubmission,
+  );
 export const actOnOuting = (
   outing: Pick<RoamOuting, "id" | "checkpoint">,
   command: SeatCommand,
@@ -198,16 +223,24 @@ export const publishLivePlan = (
   allowAvailabilitySort = false,
   publicMedia = false,
 ) =>
-  call<{ outcome: string }>("/api/roam/publications", {
-    id,
-    postId,
-    allowAvailabilitySort,
-    publicMedia,
-    placeId,
-    activity,
-    zone,
-    ...terms,
-  });
+  submitReviewed(
+    {
+      kind: "publish",
+      parent: postId,
+      body: {
+        id,
+        postId,
+        allowAvailabilitySort,
+        publicMedia,
+        placeId,
+        activity,
+        zone,
+        ...terms,
+      },
+    },
+    false,
+    sendSubmission,
+  );
 export interface TripOutingChoice {
   stop: string;
   title: string;
@@ -220,6 +253,7 @@ export interface TripOutingChoice {
   ends_at: string;
 }
 export interface TripPartyReview {
+  coordinatorState?: "queued" | "submitted" | "fenced" | "needs_review" | null;
   id: string;
   title: string;
   meeting: string;
@@ -298,11 +332,11 @@ export const attachRoamMedia = (
   asset: string,
   audience: string,
 ) =>
-  call<{ outcome: string }>(`/api/roam/outings/${id}/recap`, {
-    intent,
-    asset,
-    audience,
-  });
+  submitReviewed(
+    { kind: "attach", parent: id, body: { intent, asset, audience } },
+    false,
+    sendSubmission,
+  );
 
 export interface CoordinatorProposal {
   scope: string;
@@ -339,12 +373,101 @@ export const recapsForPost = (id: string) =>
     }[];
   }>(`/api/roam/posts/${id}/recaps`);
 
+export const watchTrips = () =>
+  call<{ trips: { id: string; city: string; title: string }[] }>(
+    "/api/roam/watch-trips",
+  );
 export const watchPlanningChoice = (
   action: "choose" | "clear",
   session: string,
   city: string,
+  trip?: string,
 ) =>
-  call<{ selection: { city: string; expiresAt: number } | null }>(
-    "/api/roam/watch-planning",
-    { action, session, city },
+  call<{
+    selection: { city: string; trip?: string | null; expiresAt: number } | null;
+  }>("/api/roam/watch-planning", { action, session, city, trip });
+
+export const dispatchTripRoam = (
+  id: string,
+  checkpoint: number,
+  scope: string,
+) =>
+  call<{ operation: string; state: string }>(`/api/trips/roam/${id}/dispatch`, {
+    checkpoint,
+    scope,
+  });
+
+export const attachGroupUpload = (
+  parent: string,
+  intent: string,
+  path: string,
+  viewer: string,
+) =>
+  submitReviewed(
+    { kind: "group", parent, body: { action: "attach", intent, path } },
+    false,
+    sendSubmission,
+    viewer,
   );
+export const groupUploads = (id: string) =>
+  call<{
+    uploadEnabled: boolean;
+    items: { kind: string; path: string; created_at: string }[];
+  }>(`/api/roam/outings/${id}/group-media`, { action: "uploads" });
+export const groupRecap = (id: string) =>
+  call<{ items: { id: string; kind: string; receivedAt: string }[] }>(
+    `/api/roam/outings/${id}/group-media`,
+    { action: "list" },
+  );
+export async function viewGroupUpload(
+  id: string,
+  link: string,
+  owner: MessagingOwnerRequest,
+) {
+  const token = await messagingOwnerToken(owner);
+  if (!token || !owner.isCurrent())
+    throw Error("Sign in again to view this contribution.");
+  return {
+    uri: ownedApiEndpoint(
+      `/api/roam/outings/${encodeURIComponent(id)}/group-media/${encodeURIComponent(link)}`,
+    ).href,
+    headers: { Authorization: "Bearer " + token },
+  };
+}
+export const findRoamVenues = (q: string, city?: string) =>
+  call<{ places: { id: string; name: string; city: string }[] }>(
+    "/api/roam/venues?q=" +
+      encodeURIComponent(q) +
+      (city ? "&city=" + encodeURIComponent(city) : ""),
+  );
+export const cohostInvites = () =>
+  call<{
+    invites: {
+      id: string;
+      outing: string;
+      checkpoint: number;
+      meeting: string;
+      handle: string;
+      mine: boolean;
+    }[];
+  }>("/api/roam/host-invites");
+export const updateCohost = (
+  outing: string,
+  terms: {
+    id: string;
+    checkpoint: number;
+    action: "invite" | "accept" | "close";
+    handle?: string;
+  },
+) => call<{ state: string }>(`/api/roam/outings/${outing}/host-invites`, terms);
+export const compassRoamOutings = () =>
+  call<{
+    outings: {
+      id: string;
+      meeting: string;
+      startsAt: string;
+      state: string;
+      checkpoint: number;
+      acceptedCheckpoint: number;
+    }[];
+  }>("/api/compass/roam-outings");

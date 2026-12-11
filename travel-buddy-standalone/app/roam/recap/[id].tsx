@@ -1,3 +1,5 @@
+import { InterruptedRoamActions } from "../../../src/features/roam/InterruptedRoamActions.tsx";
+import { GroupRecapMedia } from "../../../src/features/roam/GroupRecapMedia.tsx";
 import React, { useCallback, useRef, useState } from "react";
 import { Button, ScrollView, Text } from "react-native";
 import {
@@ -18,10 +20,10 @@ export default function Recap() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     { userId } = useSession();
   return typeof id === "string" && userId ? (
-    <Content key={id + userId} id={id} />
+    <Content key={id + userId} id={id} viewer={userId} />
   ) : null;
 }
-function Content({ id }: { id: string }) {
+function Content({ id, viewer }: { id: string; viewer: string }) {
   const [view, setView] = useState<Awaited<
       ReturnType<typeof readRoamRecap>
     > | null>(null),
@@ -68,8 +70,11 @@ function Content({ id }: { id: string }) {
   }
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+      <InterruptedRoamActions />
       <Stack.Screen options={{ title: "Outing recap", headerShown: true }} />
-      {view && !view.items.length && <Text>No visible contributions yet.</Text>}
+      {view && (
+        <GroupRecapMedia id={id} viewer={viewer} canAttach={view.canAttach} />
+      )}
       {view?.items.map((x) => (
         <Button
           key={x.id}

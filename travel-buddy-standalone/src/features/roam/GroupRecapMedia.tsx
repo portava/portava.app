@@ -1,0 +1,189 @@
+import React, { useCallback, useRef, useState } from "react";
+import { Button, Image, Text, View } from "react-native";
+import { Video, ResizeMode } from "expo-av";
+import { useFocusEffect } from "expo-router";
+import { launchImageLibraryAsync } from "expo-image-picker";
+import { uuid } from "expo-modules-core";
+import { uploadMedia } from "../../services/media.ts";
+import { pendingRoamOwner } from "../../services/roamRecovery.ts";
+import {
+  attachGroupUpload,
+  groupRecap,
+  groupUploads,
+  viewGroupUpload,
+} from "../../services/roamOutings.ts";
+export function GroupRecapMedia({
+  id,
+  viewer,
+  canAttach,
+}: {
+  id: string;
+  viewer: string;
+  canAttach: boolean;
+}) {
+  const [items, setItems] = useState<
+      Awaited<ReturnType<typeof groupRecap>>["items"]
+    >([]),
+    [uploads, setUploads] = useState<Awaited<
+      ReturnType<typeof groupUploads>
+    > | null>(null);
+  const [media, setMedia] = useState<{
+      id: string;
+      kind: string;
+      source: Awaited<ReturnType<typeof viewGroupUpload>>;
+    } | null>(null),
+    [message, setMessage] = useState(""),
+    [busy, setBusy] = useState(false);
+  const generation = useRef(0),
+    locked = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      const g = ++generation.current;
+      setMedia(null);
+      setUploads(null);
+      setItems([]);
+      let version = 0;
+      const refresh = async () => {
+        const request = ++version;
+        const rows = await groupRecap(id)
+          .then((r) => r.items)
+          .catch(() => []);
+        if (g !== generation.current || request !== version) return;
+        setItems(rows);
+        setMedia((open) =>
+          open && rows.some((row) => row.id === open.id) ? open : null,
+        );
+      };
+      void refresh();
+      const timer = setInterval(() => void refresh(), 15000);
+      return () => {
+        clearInterval(timer);
+        generation.current++;
+        setMedia(null);
+      };
+    }, [id, viewer]),
+  );
+  async function run(work: (current: () => boolean) => Promise<void>) {
+    if (locked.current) return;
+    const g = generation.current,
+      owner = pendingRoamOwner(viewer),
+      current = () => g === generation.current && owner.isCurrent();
+    locked.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      await work(current);
+    } catch (e) {
+      if (current())
+        setMessage(e instanceof Error ? e.message : "Group media unavailable.");
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+  async function attach(path: string, current: () => boolean) {
+    if (!current()) return;
+    await attachGroupUpload(id, uuid.v4(), path, viewer);
+    if (!current()) return;
+    const r = await groupRecap(id);
+    if (current()) {
+      setItems(r.items);
+      setUploads(null);
+      setMessage("Added to the outing group.");
+    }
+  }
+  return (
+    <View>
+      {items.map((item) => (
+        <Button
+          key={item.id}
+          title={"View group " + item.kind}
+          disabled={busy}
+          onPress={() =>
+            void run(async (current) => {
+              const source = await viewGroupUpload(
+                id,
+                item.id,
+                pendingRoamOwner(viewer),
+              );
+              if (current()) {
+                setMedia({ id: item.id, kind: item.kind, source });
+              }
+            })
+          }
+        />
+      ))}
+      {media &&
+        (media.kind === "image" ? (
+          <Image
+            source={{ ...media.source, cache: "reload" }}
+            accessibilityLabel="Group contribution"
+            resizeMode="contain"
+            style={{ height: 250 }}
+          />
+        ) : (
+          <Video
+            source={media.source}
+            resizeMode={ResizeMode.CONTAIN}
+            useNativeControls
+            style={{ height: 250 }}
+          />
+        ))}
+      {canAttach && (
+        <Button
+          title="Add group-only media"
+          disabled={busy}
+          onPress={() =>
+            void run(async (current) => {
+              const r = await groupUploads(id);
+              if (current()) setUploads(r);
+            })
+          }
+        />
+      )}
+      {canAttach && uploads?.uploadEnabled && (
+        <Button
+          title="Upload from my library to the group"
+          disabled={busy}
+          onPress={() =>
+            void run(async (current) => {
+              const owner = pendingRoamOwner(viewer);
+              const pick = await launchImageLibraryAsync({
+                mediaTypes: ["images", "videos"],
+              });
+              if (!current() || pick.canceled || !pick.assets[0]) return;
+              const a = pick.assets[0],
+                result = await uploadMedia(
+                  {
+                    ...a,
+                    duration: a.duration == null ? null : a.duration / 1000,
+                  },
+                  undefined,
+                  owner,
+                );
+              if (!current()) return;
+              if (!result.ok || !result.url?.startsWith("post-media/"))
+                throw Error(result.message ?? "Upload unavailable.");
+              await attach(result.url.slice("post-media/".length), current);
+            })
+          }
+        />
+      )}
+      {canAttach &&
+        uploads?.items.map((a) => (
+          <Button
+            key={a.path}
+            disabled={busy}
+            title={
+              "Attach my " +
+              a.kind +
+              " · " +
+              new Date(a.created_at).toLocaleString()
+            }
+            onPress={() => void run((current) => attach(a.path, current))}
+          />
+        ))}
+      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    </View>
+  );
+}

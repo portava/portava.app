@@ -7,6 +7,7 @@ export async function orderLiveForYou<T extends { id: string }>(
   now: number,
   session = "",
   city: string | null = null,
+  trip: string | null = null,
 ) {
   if (candidates.length < 2) return candidates;
   const { data, error } = await Promise.resolve(
@@ -19,7 +20,8 @@ export async function orderLiveForYou<T extends { id: string }>(
     return candidates;
   const choice = session
     ? await Promise.resolve(
-        client.rpc("roam_watch_selection", {
+        client.rpc("roam_watch_trip_choice", {
+          chosen_trip: trip,
           actor: viewer,
           watch_session: session,
           op: "read",
@@ -71,7 +73,7 @@ export async function orderLiveForYou<T extends { id: string }>(
     context: {
       viewer,
       session,
-      trip: null,
+      trip,
       city: city?.trim().toLowerCase() ?? null,
     },
     now: Math.floor(now / 1000),

@@ -1,4 +1,5 @@
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
+import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, FlatList, Pressable, StyleSheet,
@@ -639,6 +640,7 @@ export default function SearchScreen() {
         </ScrollView>
       )}
 
+      {submitted && viewerId && (detectedIntent?.locationHint || userCoords?.city) && activeTab === 'all' && <RoamMediaMatches key={[viewerId, query,detectedIntent?.locationHint || userCoords?.city].join('|')} city={(detectedIntent?.locationHint || userCoords?.city)!} query={query.trim()} />}
       {/* "Compass understood" summary pill */}
       {showTabs && compassUnderstood && !loading && (
         <View style={styles.intentRow}>

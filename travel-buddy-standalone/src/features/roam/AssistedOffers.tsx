@@ -1,3 +1,4 @@
+import { VenueChoice } from "./PublicHosting.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
@@ -86,10 +87,8 @@ export function AssistancePanel() {
             <Text>No ended outing has a capacity denial for your party.</Text>
           )}
           {denials.length > 0 && (
-            <Input
-              label="Alternative public venue ID (optional)"
-              value={venue}
-              set={(v) => {
+            <VenueChoice
+              select={(v) => {
                 generation.current++;
                 setVenue(v);
                 setCards([]);

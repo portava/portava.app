@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
@@ -5,6 +7,11 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { areSharedMomentsEnabled } from "../lib/places/sharedMoments.js";
 
+import {
+  mediaScope,
+  mediaSlate,
+  rankMediaSearch,
+} from "../services/roam/MediaSearch.js";
 const uuid = z.string().uuid();
 const positive = z.number().int().positive().max(2147483647);
 const instant = z
@@ -692,6 +699,7 @@ router.post(
     const parsed = z
       .object({
         action: z.enum(["choose", "clear"]),
+        trip: uuid.nullish(),
         session: z.string().min(1).max(160),
         city: z.string().trim().min(1).max(120),
       })
@@ -703,12 +711,280 @@ router.post(
     }
     respond(
       res,
-      await ctx.client.rpc("roam_watch_selection", {
+      await ctx.client.rpc("roam_watch_trip_choice", {
+        chosen_trip: parsed.data.trip ?? null,
         actor: ctx.actor,
         watch_session: parsed.data.session,
         op: parsed.data.action,
         chosen_city: parsed.data.city,
       }),
+    );
+  }),
+);
+router.post(
+  "/trips/roam/:id/dispatch",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const parsed = z
+      .object({
+        checkpoint: positive,
+        scope: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict()
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_core_enqueue", {
+        actor: ctx.actor,
+        link_key: ctx.id,
+        terms: parsed.data,
+      }),
+    );
+  }),
+);
+router.get(
+  "/compass/roam-outings",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_compass_outings", { actor: ctx.actor }),
+      );
+  }),
+);
+router.post(
+  "/roam/media-search/evidence",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const parsed = mediaSlate.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const { city, query, ...proposal } = parsed.data;
+    respond(
+      res,
+      await ctx.client.rpc("roam_media_search", {
+        actor: ctx.actor,
+        city_input: city,
+        query_input: query,
+        proposal,
+      }),
+    );
+  }),
+);
+router.get(
+  "/roam/media-search",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const parsed = mediaScope.safeParse(req.query);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const { city, query } = parsed.data;
+    const result = await ctx.client.rpc("roam_media_search", {
+      actor: ctx.actor,
+      city_input: city,
+      query_input: query,
+      proposal: null,
+    });
+    if (result.error || !result.data || result.data.error) {
+      respond(res, result);
+      return;
+    }
+    res.json(
+      rankMediaSearch(
+        query.trim().toLowerCase(),
+        result.data.contract,
+        result.data.cards,
+      ),
+    );
+  }),
+);
+router.get(
+  "/roam/watch-trips",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_watch_trips", { actor: ctx.actor }),
+      );
+  }),
+);
+router.get(
+  "/roam/host-invites",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (ctx)
+      respond(
+        res,
+        await ctx.client.rpc("roam_host_invites", {
+          actor: ctx.actor,
+          outing_id: null,
+          terms: { action: "list" },
+        }),
+      );
+  }),
+);
+router.post(
+  "/roam/outings/:id/host-invites",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const base = z.object({ checkpoint: positive, id: uuid });
+    const parsed = z
+      .union([
+        base
+          .extend({
+            action: z.literal("invite"),
+            handle: z.string().trim().min(1).max(100),
+          })
+          .strict(),
+        base.extend({ action: z.enum(["close", "accept"]) }).strict(),
+      ])
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_host_invites", {
+        actor: ctx.actor,
+        outing_id: ctx.id,
+        terms: parsed.data,
+      }),
+    );
+  }),
+);
+router.get(
+  "/roam/venues",
+  asyncHandler(async (req, res) => {
+    const ctx = await session(req, res);
+    if (!ctx) return;
+    const parsed = z
+      .object({
+        q: z.string().trim().min(2).max(100),
+        city: z.string().trim().min(1).max(120).optional(),
+      })
+      .strict()
+      .safeParse(req.query);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    respond(
+      res,
+      await ctx.client.rpc("roam_find_venues", {
+        actor: ctx.actor,
+        query_text: parsed.data.q,
+        city_key: parsed.data.city ?? null,
+      }),
+    );
+  }),
+);
+router.post(
+  "/roam/outings/:id/group-media",
+  asyncHandler(async (req, res) => {
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const parsed = z
+      .discriminatedUnion("action", [
+        z
+          .object({
+            action: z.literal("attach"),
+            intent: uuid,
+            path: z.string().min(1).max(512),
+          })
+          .strict(),
+        z.object({ action: z.literal("uploads") }).strict(),
+        z.object({ action: z.literal("list") }).strict(),
+      ])
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const { action, ...terms } = parsed.data;
+    const result = await ctx.client.rpc("roam_group_upload", {
+      actor: ctx.actor,
+      outing_key: ctx.id,
+      op: action,
+      terms,
+    });
+    respond(res, result);
+  }),
+);
+router.get(
+  "/roam/outings/:id/group-media/:link",
+  asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Authorization");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const ctx = await context(req, res);
+    if (!ctx) return;
+    const link = uuid.safeParse(req.params.link);
+    if (!link.success) {
+      sendError(res, "invalid_payload");
+      return;
+    }
+    const result = await ctx.client.rpc("roam_group_upload", {
+      actor: ctx.actor,
+      outing_key: ctx.id,
+      op: "file",
+      terms: { id: link.data },
+    });
+    if (result.error || !result.data || result.data.error) {
+      respond(res, result);
+      return;
+    }
+    const { data, error } = await ctx.client.storage
+      .from(result.data.bucket)
+      .createSignedUrl(result.data.path, 15);
+    if (error || !data) {
+      sendError(res, "not_found");
+      return;
+    }
+    const abort = new AbortController();
+    res.once("close", () => abort.abort());
+    const upstream = await fetch(data.signedUrl, {
+      method: req.method === "HEAD" ? "HEAD" : "GET",
+      redirect: "error",
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]),
+      headers: req.headers.range ? { Range: req.headers.range } : {},
+    });
+    if (upstream.status === 416) {
+      res.sendStatus(416);
+      return;
+    }
+    if (!upstream.ok) {
+      await upstream.body?.cancel();
+      sendError(res, "not_found");
+      return;
+    }
+    res.status(upstream.status);
+    res.setHeader("Content-Type", result.data.mime);
+    for (const h of ["content-length", "content-range", "accept-ranges"]) {
+      const value = upstream.headers.get(h);
+      if (value) res.setHeader(h, value);
+    }
+    if (!upstream.body || req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    await pipeline(
+      Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]),
+      res,
     );
   }),
 );

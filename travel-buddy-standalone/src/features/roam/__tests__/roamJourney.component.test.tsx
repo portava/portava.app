@@ -2,11 +2,18 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import NamedOffer from "../../../../app/roam/offer/[token].tsx";
+import { VenueChoice, CohostInvitations } from "../PublicHosting.tsx";
+import { RoamMediaMatches } from "../RoamMediaMatches.tsx";
+import { router } from "expo-router";
 import { TripRoamPanel } from "../../trips/TripRoamPanel.tsx";
 import { getTripMembers } from "../../../services/friends.ts";
 import {
   actOnOuting,
   assistance,
+  findRoamVenues,
+  updateCohost,
+  cohostInvites,
+  searchRoamMedia,
   openLivePlans,
   myLivePlans,
   tripOutingPanel,
@@ -16,6 +23,9 @@ jest.mock("../InterruptedRoamActions.tsx", () => ({
   InterruptedRoamActions: () => null,
 }));
 jest.mock("expo-router", () => ({
+  useFocusEffect: (cb: () => () => void) =>
+    require("react").useEffect(cb, [cb]),
+  router: { push: jest.fn() },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ token: "private-offer" }),
 }));
@@ -32,6 +42,10 @@ jest.mock("../../../services/roamOutings.ts", () => ({
   actOnOuting: jest.fn(),
   assistance: jest.fn(),
   openLivePlans: jest.fn(),
+  cohostInvites: jest.fn(),
+  updateCohost: jest.fn(),
+  findRoamVenues: jest.fn(),
+  searchRoamMedia: jest.fn(),
   myLivePlans: jest.fn(),
   tripOutingPanel: jest.fn(),
   tripPartyAction: jest.fn(),
@@ -46,7 +60,65 @@ async function edit(label: string, text: string) {
     fireEvent.changeText(screen.getByLabelText(label), text);
   });
 }
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.mocked(cohostInvites).mockResolvedValue({ invites: [] });
+});
+it("selects a canonical venue by name and clears its ID when edited", async () => {
+  const select = jest.fn();
+  jest.mocked(findRoamVenues).mockResolvedValue({
+    places: [{ id: "venue", name: "Museum", city: "City" }],
+  });
+  await render(<VenueChoice city="City" select={select} />);
+  await edit("Public venue name", "Mus");
+  await tap("Find venues");
+  await tap("Museum · City");
+  expect(select).toHaveBeenLastCalledWith("venue");
+  await edit("Public venue name", "Station");
+  expect(select).toHaveBeenLastCalledWith("");
+});
+it("accepts only the displayed cohost invitation and meeting revision", async () => {
+  jest.mocked(cohostInvites).mockResolvedValue({
+    invites: [
+      {
+        id: "invite",
+        outing: "outing",
+        checkpoint: 4,
+        meeting: "Arch",
+        handle: "alex",
+        mine: true,
+      },
+    ],
+  });
+  jest.mocked(updateCohost).mockResolvedValue({ state: "accepted" });
+  const changed = jest.fn(async () => {});
+  await render(<CohostInvitations changed={changed} revision={1} />);
+  expect(updateCohost).not.toHaveBeenCalled();
+  await tap("Accept cohost authority");
+  expect(updateCohost).toHaveBeenCalledWith("outing", {
+    id: "invite",
+    checkpoint: 4,
+    action: "accept",
+  });
+  expect(changed).toHaveBeenCalledTimes(1);
+});
+it("rechecks a Direct match before opening a withdrawn source", async () => {
+  const row = {
+    asset: "asset",
+    post: "post",
+    title: "Museum chapter",
+    score: 0.89,
+  };
+  jest
+    .mocked(searchRoamMedia)
+    .mockResolvedValueOnce({ direct: [row], related: [] })
+    .mockResolvedValueOnce({ direct: [], related: [] });
+  await render(<RoamMediaMatches city="City" query="entrance" />);
+  expect(await screen.findByText("Direct media matches")).toBeTruthy();
+  await tap("Museum chapter");
+  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.queryByText("Museum chapter")).toBeNull();
+});
 it("clears a public card on party edit and requires a second tap on a newly reviewed selection", async () => {
   const card = {
     id: "public",
@@ -100,6 +172,43 @@ it("requires the recipient to review and apply to a named offer on separate taps
     action: "file",
     token: "private-offer",
   });
+});
+it("keeps the checked-in revision visible when the host moves and offers no reconfirmation", async () => {
+  jest
+    .mocked(tripOutingPanel)
+    .mockResolvedValue({ choices: [], links: ["link"] });
+  jest
+    .mocked(getTripMembers)
+    .mockResolvedValue({ ok: true, data: { members: [] } });
+  jest
+    .mocked(tripPartyAction)
+    .mockResolvedValue({
+      id: "link",
+      outing: "outing",
+      title: "Shared stop",
+      meeting: "South gate",
+      checkpoint: 3,
+      reviewedCheckpoint: 2,
+      memberCheckpoint: 2,
+      booker: "me",
+      attendees: ["me"],
+      consentCount: 1,
+      myConsent: true,
+      currentState: "checked_in",
+      wholePartyApproved: true,
+      meetUntil: "2040-06-01T12:00:00Z",
+      receipt: { outcome: "pending" },
+    });
+  await render(<TripRoamPanel trip="trip" viewer="me" />);
+  await tap("Review Roam outings for this trip");
+  expect(
+    screen.getByText("Checked in at revision 2. Current meeting revision 3."),
+  ).toBeTruthy();
+  expect(screen.queryByText("Confirm my place at this meeting")).toBeNull();
+  expect(
+    screen.queryByText("Accept the revised meeting for this party"),
+  ).toBeNull();
+  expect(screen.getByText("Withdraw this party request")).toBeTruthy();
 });
 it("submits the selected Trips roster as a proposal and leaves each person's consent outstanding", async () => {
   jest.mocked(tripOutingPanel).mockResolvedValue({

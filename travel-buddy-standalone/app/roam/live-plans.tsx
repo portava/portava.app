@@ -1,4 +1,9 @@
 import { InterruptedRoamActions } from "../../src/features/roam/InterruptedRoamActions.tsx";
+import {
+  VenueChoice,
+  InviteCohost,
+  CohostInvitations,
+} from "../../src/features/roam/PublicHosting.tsx";
 import React, { useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -91,7 +96,11 @@ function Panel({ assisted }: { assisted: boolean }) {
       setBusy(false);
     }
   }
-  const refresh = async () => setRows((await myLivePlans()).outings);
+  const [inviteRevision, setInviteRevision] = useState(0);
+  const refresh = async () => {
+    setRows((await myLivePlans()).outings);
+    setInviteRevision((n) => n + 1);
+  };
   function submit(
     row: Pick<RoamOuting, "id" | "checkpoint">,
     command: SeatCommand,
@@ -128,18 +137,22 @@ function Panel({ assisted }: { assisted: boolean }) {
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
       <InterruptedRoamActions />
-      <Input label="City" value={city} set={(v) => edit(setCity, v)} />
+      <CohostInvitations changed={refresh} revision={inviteRevision} />
+      <Input
+        label="City"
+        value={city}
+        set={(v) => {
+          setPlace("");
+          edit(setCity, v);
+        }}
+      />
       <Input
         label="Party size"
         number
         value={qty}
         set={(v) => edit(setQty, v)}
       />
-      <Input
-        label="Venue ID (optional)"
-        value={place}
-        set={(v) => edit(setPlace, v)}
-      />
+      <VenueChoice key={city} city={city} select={(v) => edit(setPlace, v)} />
       <Button
         label={prefer ? "Availability sort on" : "Prefer available outings"}
         run={() => {
@@ -207,6 +220,9 @@ function Panel({ assisted }: { assisted: boolean }) {
             allowNewRequest={false}
             busy={busy}
           />
+          {row.myRole === "host" && row.active && row.published && (
+            <InviteCohost row={row} changed={refresh} />
+          )}
           {assisted && row.myRole === "host" && row.active && (
             <HostAssistance key={row.checkpoint} row={row} />
           )}
@@ -267,6 +283,15 @@ function Panel({ assisted }: { assisted: boolean }) {
             run={() => setAllow(!allow)}
           />
           <Schedule
+            key={post}
+            draftScope={post ? "publish/" + post : undefined}
+            publication={{ activity, zone, allow, publicMedia }}
+            restorePublication={(d) => {
+              setActivity(d.activity);
+              setZone(d.zone);
+              setAllow(d.allow);
+              setPublicMedia(d.publicMedia);
+            }}
             save={publish}
             members={[]}
             busy={busy || ![post, venue, activity, zone].every((v) => v.trim())}

@@ -5,6 +5,96 @@ import {
   type MessagingOwnerRequest,
 } from "./observedOwnerSnapshot.ts";
 
+const draftSlot = (owner: string, scope: string) =>
+  "roam.drafts.v1/" +
+  encodeURIComponent(owner) +
+  "/" +
+  encodeURIComponent(scope);
+export async function saveRoamDraft(
+  viewer: string,
+  scope: string,
+  terms: object,
+) {
+  const owner = pendingRoamOwner(viewer);
+  await AsyncStorage.setItem(
+    draftSlot(owner.ownerId, scope),
+    JSON.stringify(terms),
+  );
+}
+export async function readRoamDraft(
+  viewer: string,
+  scope: string,
+): Promise<unknown> {
+  const owner = pendingRoamOwner(viewer),
+    saved = await AsyncStorage.getItem(draftSlot(owner.ownerId, scope));
+  return owner.isCurrent() && saved ? JSON.parse(saved) : null;
+}
+export type RoamSubmission = {
+  kind: "schedule" | "publish" | "attach" | "group";
+  parent: string;
+  body: Record<string, unknown>;
+};
+const submissionPrefix = (viewer: string) =>
+  "roam.submissions.v1/" + encodeURIComponent(viewer) + "/";
+function submissionKey(s: Pick<RoamSubmission, "kind" | "parent">) {
+  return s.kind + "/" + s.parent;
+}
+export async function pendingSubmissions(viewer: string) {
+  const owner = pendingRoamOwner(viewer),
+    prefix = submissionPrefix(viewer);
+  const keys = (await AsyncStorage.getAllKeys()).filter(
+    (k) => k.startsWith(prefix) && !inFlight.has(k),
+  );
+  const saved = await Promise.all(keys.map((k) => AsyncStorage.getItem(k)));
+  return owner.isCurrent()
+    ? saved
+        .filter((s): s is string => !!s)
+        .map((s) => JSON.parse(s) as RoamSubmission)
+    : [];
+}
+export async function submitReviewed<T>(
+  submission: RoamSubmission,
+  retry: boolean,
+  send: (s: RoamSubmission, owner: MessagingOwnerRequest) => Promise<T>,
+  viewer?: string,
+) {
+  const owner = pendingRoamOwner(viewer),
+    slot = submissionPrefix(owner.ownerId) + submissionKey(submission);
+  if (inFlight.has(slot)) throw Error("This submission is in progress.");
+  inFlight.add(slot);
+  try {
+    const saved = await AsyncStorage.getItem(slot);
+    if (retry && saved !== JSON.stringify(submission))
+      throw Error("This saved submission has changed.");
+    if (!retry && saved)
+      throw Error("Review your interrupted submission before sending another.");
+    if (!owner.isCurrent()) throw Error("Sign in again to submit.");
+    if (!retry) await AsyncStorage.setItem(slot, JSON.stringify(submission));
+    if (!owner.isCurrent()) throw Error("Sign in again to submit.");
+    const result = await send(submission, owner);
+    await AsyncStorage.removeItem(slot);
+    return result;
+  } finally {
+    inFlight.delete(slot);
+    changed();
+  }
+}
+export async function forgetSubmission(viewer: string, s: RoamSubmission) {
+  const owner = pendingRoamOwner(viewer),
+    slot = submissionPrefix(viewer) + submissionKey(s);
+  if (inFlight.has(slot)) throw Error("This submission is in progress.");
+  inFlight.add(slot);
+  try {
+    if (
+      (await AsyncStorage.getItem(slot)) === JSON.stringify(s) &&
+      owner.isCurrent()
+    )
+      await AsyncStorage.removeItem(slot);
+  } finally {
+    inFlight.delete(slot);
+    changed();
+  }
+}
 const prefix = (owner: string) =>
   "roam.pending.v1/" + encodeURIComponent(owner) + "/";
 const inFlight = new Set<string>();

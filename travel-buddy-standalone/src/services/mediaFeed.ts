@@ -364,6 +364,7 @@ export async function fetchMediaFeedItemById(
 
 export interface FetchFeedParams {
   planningCity?: string;
+  planningTrip?:string;
   feedType: WatchFeedType;
   cursor?: string | null;
   sessionId?: string;
@@ -387,6 +388,7 @@ export async function fetchWatchFeed(params: FetchFeedParams): Promise<FeedServi
       sessionId: params.sessionId ?? '',
       limit: String(params.limit ?? 20),
     });
+    if (params.feedType === 'for_you' && params.planningTrip) qs.set('planningTrip',params.planningTrip);
     if (params.feedType === 'for_you' && params.planningCity) qs.set('planningCity', params.planningCity);
     if (params.cursor) qs.set('cursor', params.cursor);
 

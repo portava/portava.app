@@ -1,3 +1,4 @@
+import {watchSlate,pageFromSlate,type WatchScope} from "../services/roam/WatchPage.js";
 import { orderLiveForYou } from "../services/roam/LiveForYou.js";
 /**
  * mediaFeed — Watch mode (fullscreen vertical media) feed routes.
@@ -16,7 +17,7 @@ import { orderLiveForYou } from "../services/roam/LiveForYou.js";
  * MediaFeedRankingService (which handles creator caps internally). Pagination via opaque stable cursors
  * (mediaCursor.ts).
  */
-import { randomUUID } from "node:crypto";
+import { createHash,randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod"; import { isExcluded, readBlockExclusions, readPairExclusion } from "../lib/exclusionSet.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -124,7 +125,7 @@ function pruneViewDedup(): void {
  * they are never forwarded to the client (hydrateMediaGridItem omits them).
  */
 const GRID_POST_COLUMNS =
-  "id, author_id, trip_id, " +
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, " +
   "location_name, location_city, location_country, location_verified, " +
   "location_lat, location_lng, " +
   "created_at, category, " +
@@ -150,7 +151,7 @@ const GRID_MEDIA_COLUMNS =
  * without first confirming the column exists via the live schema.
  */
 const FEED_POST_COLUMNS =
-  "id, author_id, trip_id, content, visibility, status, post_status, " +
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, content, visibility, status, post_status, " +
   "created_at, category, " +
   "location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, " + // location_privacy_mode: census-media §36; published_at: the MD79 place window (read, never served)
   "location_lat, location_lng, " +
@@ -470,6 +471,7 @@ async function resolveLinkedEntities(
 
 const feedQuerySchema = z.object({
   mode: z.literal("fullscreen"),
+  planningTrip: z.string().uuid().optional(),
   planningCity: z.string().trim().min(1).max(120).optional(),
   feedType: z.enum(["for_you", "following"]).optional().default("for_you"),
   cursor: z.string().optional(),
@@ -601,13 +603,28 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
   const cursorToken = parsed.data.cursor;
   const sessionId = clientSessionId ?? randomUUID();
 
-  // Decode cursor
-  const cursor = cursorToken ? decodeCursor(cursorToken) : null;
-  if (cursorToken && !cursor) {
+  const useFrozenGrid = await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+  const scope: WatchScope = {
+    surface: "grid",
+    session: sessionId,
+    filter,
+    nearby:
+      filter === "nearby"
+        ? createHash("sha256")
+            .update(JSON.stringify([sessionId, queryLat, queryLng]))
+            .digest("hex")
+        : null,
+  };
+  const frozen =
+    useFrozenGrid && cursorToken
+      ? await watchSlate(sc, user.id, scope, cursorToken, null)
+      : null;
+  const cursor =
+    !useFrozenGrid && cursorToken ? decodeCursor(cursorToken) : null;
+  if (cursorToken && !(useFrozenGrid ? frozen : cursor)) {
     sendError(res, "invalid_payload", "Invalid cursor");
     return;
   }
-
   // ── Pre-fetch viewer context for filter-specific queries ────────────────────
   const followedCreatorIds = new Set<string>();
   const savedPostIds = new Set<string>();
@@ -650,7 +667,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
   }
 
   // ── Build candidate query ───────────────────────────────────────────────────
-  const candidateLimit = Math.min(limit * 5, 200);
+  const candidateLimit = useFrozenGrid ? 200 : Math.min(limit * 5, 200);
   const gridSelect = `${GRID_POST_COLUMNS}, post_media(${GRID_MEDIA_COLUMNS})`;
 
   let query = sc
@@ -661,6 +678,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
     .order("id", { ascending: false })
     .limit(candidateLimit);
 
+  if(frozen)query=query.in('id',frozen.slate.ids.slice(frozen.offset));
   // Apply filter-specific constraints
   switch (filter) {
     case "videos":
@@ -757,7 +775,21 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
   // Chronological order is stable, so resuming from the last served item is
   // exact. (Fullscreen/ranked mode intentionally keeps the fetch-window cursor
   // — a documented trade-off there because ranking reorders the page.)
-  const page = eligibleGrid.slice(0, limit);
+  const snapshot =
+    frozen ??
+    (useFrozenGrid && eligibleGrid.length > limit
+      ? await watchSlate(
+          sc,
+          user.id,
+          scope,
+          null,
+          eligibleGrid.map((c) => c.id),
+        )
+      : null);
+  const segment = snapshot
+    ? pageFromSlate(snapshot.slate, snapshot.offset, eligibleGrid, limit)
+    : null;
+  const page = segment?.page ?? eligibleGrid.slice(0, limit);
   const lastServed = page[page.length - 1];
   const lastFetched = candidates[candidates.length - 1];
   // More content may exist when eligible items overflow this page, or when the
@@ -768,10 +800,14 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
   // back to the last fetched candidate so pagination still makes progress
   // (nothing was served, so nothing can be skipped).
   const cursorAnchor = lastServed ?? lastFetched;
-  const nextCursor = cursorAnchor && mayHaveMore
-    ? encodeCursor({ created_at: cursorAnchor.created_at, id: cursorAnchor.id })
-    : null;
-
+  const nextCursor = useFrozenGrid
+    ? (segment?.nextCursor ?? null)
+    : cursorAnchor && mayHaveMore
+      ? encodeCursor({
+          created_at: cursorAnchor.created_at,
+          id: cursorAnchor.id,
+        })
+      : null;
   // ── Hidden-Gem location protection (fail-closed) ────────────────────────────
   const gridGemCtx = await loadFeedGemContext(sc, page, req.log);
 
@@ -1291,12 +1327,49 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   }
 
   // ── Decode cursor ──────────────────────────────────────────────────────────
-  const cursor = cursorToken ? decodeCursor(cursorToken) : null;
-  if (cursorToken && !cursor) {
+  const watchStage24 = await isWatchStage24RankingEnabled(sc);
+  const useFrozenWatch = await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+  const useRoamOrder =
+    feedType === "for_you" && !watchStage24 && useFrozenWatch;
+  const city = parsed.data.planningCity?.trim().toLowerCase() ?? null,
+    trip = parsed.data.planningTrip ?? null;
+  const choice =
+    useRoamOrder && city
+      ? await sc.rpc("roam_watch_trip_choice", {
+          actor: user.id,
+          watch_session: sessionId,
+          op: "read",
+          chosen_city: city,
+          chosen_trip: trip,
+        })
+      : null;
+  if (
+    useRoamOrder &&
+    (trip || city) &&
+    (!choice?.data?.selection || choice.error)
+  ) {
+    sendError(res, "invalid_payload", "Review the Watch planning choice again");
+    return;
+  }
+  const scope: WatchScope = {
+    surface: "watch",
+    feedType,
+    stage24: watchStage24,
+    session: sessionId,
+    city,
+    trip,
+    selection: choice?.data?.selection?.selectedAt ?? null,
+  };
+  const frozen =
+    useFrozenWatch && cursorToken
+      ? await watchSlate(sc, user.id, scope, cursorToken, null)
+      : null;
+  const cursor =
+    !useFrozenWatch && cursorToken ? decodeCursor(cursorToken) : null;
+  if (cursorToken && !(useFrozenWatch ? frozen : cursor)) {
     sendError(res, "invalid_payload", "Invalid cursor");
     return;
   }
-
   // ── Resolve viewer context ─────────────────────────────────────────────────
   // Fetch followed creator IDs (for following feed), viewer country, and viewer
   // date-of-birth in parallel. Country and age are used for SQL-level pre-filters
@@ -1353,8 +1426,8 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   }
 
   // ── Fetch candidates ───────────────────────────────────────────────────────
-  // Fetch more than `limit` to account for eligibility filtering
-  const candidateLimit = Math.min(limit * 5, 200);
+  // Keep the supplied Roam slate stable for the lifetime of a cursor.
+  const candidateLimit = useFrozenWatch ? 200 : Math.min(limit * 5, 200);
 
   // NOTE: These select strings compose constants and are intentionally
   // not static literals — they are listed in UNRESOLVED_ALLOWLIST in
@@ -1382,6 +1455,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // live schema yet — filterEligibleMediaCandidates skips those gates when the
   // fields are absent (fail-open for now).
 
+  if(frozen)query=query.in('id',frozen.slate.ids.slice(frozen.offset));
   // Apply cursor filter for stable pagination
   if (cursor) {
     query = applyCursorFilter(query, cursor);
@@ -1444,7 +1518,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   } catch (err) { watchFailed.note("rank_events", err); }
 
   // ── Load media ranking flags + signals ────────────────────────────────────
-  const watchStage24Read = isWatchStage24RankingEnabled(sc); const [mediaFlags, mediaSignalsMap, creatorSignalsMap, placeAffinities] = await Promise.all([
+  const [mediaFlags, mediaSignalsMap, creatorSignalsMap, placeAffinities] = await Promise.all([
     loadMediaRankingFlags(sc),
     loadMediaSignals(sc, eligible.map((c) => c.id)),
     loadCreatorSignals(sc, [...new Set(eligible.map((c) => c.author_id).filter(Boolean))]),
@@ -1554,7 +1628,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   const mediaSession: MediaSessionState = { creatorImpressions };
 
   // ── Rank via MediaFeedRankingService ───────────────────────────────────────
-  const watchStage24 = await watchStage24Read; const stage24Features = new Map<string, Record<string, number>>(); const rankedResults: MediaRankedItem<RankingMediaFeedItem>[] = watchStage24 ? [] : rankMediaFeed({ // census-media §34 (F2): ON = the §24 stage orders the page below; OFF (the seed) = exactly today
+  const stage24Features = new Map<string, Record<string, number>>(); const rankedResults: MediaRankedItem<RankingMediaFeedItem>[] = watchStage24 ? [] : rankMediaFeed({ // census-media §34 (F2): ON = the §24 stage orders the page below; OFF (the seed) = exactly today
     candidates: rankCandidates,
     viewer: {
       userId:       user.id,
@@ -1579,7 +1653,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // Applied after ranking so scoring is unaffected. PROFILE_COLUMNS already
   // includes is_private; read from the joined profiles data to skip an extra
   // round-trip.
-  const cappedSafe = await excludePrivateAuthorPosts(capped, user.id, sc, { profilesKey: "profiles" });
+  const cappedSafe = await excludePrivateAuthorPosts(frozen?eligible:capped, user.id, sc, { profilesKey: "profiles" });
 
   // ── Apply limit + compute next cursor ─────────────────────────────────────
   // IMPORTANT: The cursor must advance past ALL candidates fetched in this
@@ -1591,18 +1665,41 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // Correct contract: nextCursor points to the DB position of the last
   // candidate fetched. The next page query starts after that position,
   // ensuring zero overlap with any item fetched in this round.
-  const useRoamOrder = feedType === "for_you" && !watchStage24 && await isFlagEnabled(sc, "roam_v2_for_you_enabled");
-  const ordered = useRoamOrder
-    ? await orderLiveForYou(sc, user.id, cappedSafe, nowMs, sessionId, parsed.data.planningCity ?? null)
-    : cappedSafe;
-  const page = ordered.slice(0, limit);
+  const ordered =
+    useRoamOrder && !frozen
+      ? await orderLiveForYou(
+          sc,
+          user.id,
+          cappedSafe,
+          nowMs,
+          sessionId,
+          city,
+          trip,
+        )
+      : cappedSafe;
+  const snapshot =
+    frozen ??
+    (useFrozenWatch && ordered.length > limit
+      ? await watchSlate(
+          sc,
+          user.id,
+          scope,
+          null,
+          ordered.map((c) => c.id),
+        )
+      : null);
+  const segment = snapshot
+    ? pageFromSlate(snapshot.slate, snapshot.offset, cappedSafe, limit)
+    : null;
+  const page = segment?.page ?? ordered.slice(0, limit);
   // Use the last RAW CANDIDATE (by DB order) as the cursor anchor so the
   // next page begins after all candidates evaluated this round.
   const lastFetched = candidates[candidates.length - 1];
-  const nextCursor = lastFetched && candidates.length >= candidateLimit
-    ? encodeCursor({ created_at: lastFetched.created_at, id: lastFetched.id })
-    : null;
-
+  const nextCursor = useFrozenWatch
+    ? (segment?.nextCursor ?? null)
+    : lastFetched && candidates.length >= candidateLimit
+      ? encodeCursor({ created_at: lastFetched.created_at, id: lastFetched.id })
+      : null;
   // ── Hydration ──────────────────────────────────────────────────────────────
   // Batch-fetch viewer state for all page items
   const pageIds = page.map((c) => c.id);
