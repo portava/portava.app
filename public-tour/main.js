@@ -61,7 +61,23 @@
       sticky.style.setProperty("--ph", H.toFixed(1) + "px");
     };
 
+    const film = media.querySelector(".shibuya-film");
+    let filmActive = false;
+    film.addEventListener("playing", () => film.classList.toggle("show-film", filmActive));
+    function setFilm(activeNow) {
+      if (filmActive === activeNow) return;
+      filmActive = activeNow;
+      if (activeNow) {
+        if (!film.src) film.src = "assets/video/shibuya-pan.mp4";
+        film.play().catch(() => film.classList.remove("show-film"));
+      } else {
+        film.pause();
+        film.classList.remove("show-film");
+        if (film.readyState > 0) film.currentTime = 0;
+      }
+    }
     const render = (p) => {
+      setFilm(active && p >= .7 && !reduce.matches);
       if (!geom) measureGeom();
       const { vw, vh, W, H, R } = geom;
       const e = easeInOut(clamp((p - 0.2) / 0.5));
@@ -95,6 +111,7 @@
 
     const setup = () => {
       if (reduce.matches) {
+        setFilm(false);
         rv.classList.add("is-static");
         [media, img, before, after, scrim, place].forEach((el) => el.removeAttribute("style"));
         active = false;
@@ -110,6 +127,7 @@
     // Runs only while the section is on screen: no global scroll listener.
     new IntersectionObserver(([entry]) => {
       active = entry.isIntersecting && !reduce.matches;
+      if (!active) setFilm(false);
       if (active && !raf) raf = requestAnimationFrame(tick);
     }).observe(rv);
 

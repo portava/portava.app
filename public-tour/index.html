@@ -21,8 +21,8 @@
   <link rel="stylesheet" href="assets/phosphor/fill/style.css">
   <link rel="preload" as="image" href="assets/img/1920px-Omoide_Yokocho_53149989529.jpg" imagesrcset="assets/img/960px-Omoide_Yokocho_53149989529.jpg 960w, assets/img/1280px-Omoide_Yokocho_53149989529.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53149989529.jpg 1920w" imagesizes="100vw" media="(min-width: 768px)" fetchpriority="high">
   <link rel="preload" as="image" href="assets/img/960px-Omoide_Yokocho_53136555278.jpg" imagesrcset="assets/img/960px-Omoide_Yokocho_53136555278.jpg 960w, assets/img/1280px-Omoide_Yokocho_53136555278.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53136555278.jpg 1920w" imagesizes="100vw" media="(max-width: 767px)" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="main.js"></script>
+  <link rel="stylesheet" href="styles.css?v=shibuya1">
+  <script defer src="main.js?v=shibuya1"></script>
   <script type="module" src="globe.js"></script>
 </head>
 <body>
@@ -95,10 +95,11 @@
     </section>
 
     <!-- 2. SCREEN TO STREET -->
-    <section class="reveal" data-reveal aria-label="From a screen to the street">
+    <section id="shibuya" class="reveal" data-reveal aria-label="From a screen to the street">
       <div class="reveal__sticky">
         <div class="reveal__media graded">
           <img src="assets/img/1920px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" srcset="assets/img/960px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg 960w, assets/img/1280px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg 1280w, assets/img/1920px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg 1920w" sizes="(max-width: 767px) 260vw, 100vw" alt="Shibuya Crossing in Tokyo at blue hour, crowds crossing in every direction." loading="lazy" decoding="async">
+          <video class="shibuya-film" muted playsinline preload="none" aria-hidden="true"></video>
           <div class="reveal__scrim"></div>
         </div>
         <p class="reveal__before"><span>You’ve seen it</span><span>a thousand times.</span></p>
@@ -152,8 +153,14 @@
                     <div class="s2-toast"><span class="avatar avatar--xs avatar--c">JL</span>Jun joined the plan</div>
                   </div>
 
-                  <!-- Screen 3: the passport -->
                   <div class="scr" data-screen="2">
+                    <div class="sb"><span>21:04</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
+                    <div class="s-head"><span class="s-kicker">Buddy profile</span><span class="s-title">Trust Score</span></div>
+                    <div class="trust-profile"><span class="avatar">AK</span><div><b>Aiko</b><small>Local buddy, Shinjuku</small></div></div>
+                    <div class="trust-panel"><i class="ph ph-shield-check"></i><span>Trust Score</span><strong>92</strong><small>Example score</small></div>
+                  </div>
+                  <!-- Screen 4: the passport -->
+                  <div class="scr" data-screen="3">
                     <div class="sb"><span>23:18</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
                     <div class="s-head"><span class="s-kicker">Your passport</span><span class="s-title">Stamps</span></div>
                     <div class="s3-new">
@@ -186,7 +193,11 @@
               <h3>Plans you make with people.</h3>
               <p>Build the night together, see who’s coming, and meet at the first stop.</p>
             </article>
-            <article class="chap" data-chapter="2">
+            <article class="chap" id="trust-score" data-chapter="2">
+              <h3>Check their Trust Score.</h3>
+              <p>Open a buddy’s profile to see their Trust Score before you decide to make plans together.</p>
+            </article>
+            <article class="chap" data-chapter="3">
               <h3>Proof you were there.</h3>
               <p>Every place you visit becomes a stamp in your passport. You can’t earn one from the sofa.</p>
             </article>
@@ -258,7 +269,7 @@
       <nav class="foot__links" aria-label="Footer">
         <a href="#" data-todo="privacy">Privacy</a>
         <a href="#" data-todo="terms">Terms</a>
-        <button type="button" class="linklike" data-credits-open>Photo credits</button>
+        <button type="button" class="linklike" data-credits-open>Photo and video credits</button>
       </nav>
       <p class="foot__legal">© 2026 Rumazi</p>
     </div>
@@ -266,11 +277,11 @@
 
   <dialog class="credits" data-credits aria-labelledby="credits-title">
     <div class="credits__head">
-      <h2 id="credits-title">Photo credits</h2>
+      <h2 id="credits-title">Photo and video credits</h2>
       <button type="button" class="iconbtn" data-credits-close aria-label="Close photo credits"><i class="ph ph-x" aria-hidden="true"></i></button>
     </div>
     <p class="credits__note">Photographs from Wikimedia Commons, used under the licences shown, cropped and colour graded. App screens on this page are illustrative.</p>
-    <ul class="credits__list" role="list">
+    <ul class="credits__list" role="list"><li><a href="https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm">Shibuya Crossing, Tokyo, Japan</a><span>Basile Morin · Pan, crop and silent excerpt · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53149989529).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136555278).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (mobile)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" target="_blank" rel="noopener">Shibuya Crossing, Tokyo</a><span>Benh LIEU SONG (Flickr), <a href="https://creativecommons.org/licenses/by-sa/2.0/" rel="license noopener" target="_blank">CC BY-SA 2.0</a></span></li>

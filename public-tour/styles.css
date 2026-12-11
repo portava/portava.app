@@ -450,3 +450,14 @@ html:not(.js) .globe { display: none; }
 .hero__media picture { display:block; width:100%; height:100%; }
 .hero-film { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; pointer-events:none; }
 .hero-film.playing { opacity:1; }
+
+.trust-profile { display:flex; align-items:center; gap:.7em; margin:1em 1.35em; }
+.trust-profile small { display:block; color:var(--text-2); }
+.trust-panel { margin:1.4em; padding:1.5em 1em; display:grid; justify-items:center; background:linear-gradient(150deg,#303b27,#171d14); border:1px solid #596347; border-radius:1.35em; }
+.trust-panel i { font-size:2.3em; color:#e5cd89; }
+.trust-panel span { margin-top:.7em; }
+.trust-panel strong { font-size:5em; line-height:1.1; letter-spacing:-.07em; font-weight:500; }
+.trust-panel small { margin-top:.5em; color:#cdcbbb; }
+
+.shibuya-film { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .7s ease; }
+.shibuya-film.show-film { opacity:1; }
