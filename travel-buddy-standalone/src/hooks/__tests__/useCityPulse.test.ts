@@ -287,6 +287,7 @@ describe('fetchCityEvents — fetch, map, and error paths', () => {
       capturedUrl.includes('city=New+York') || capturedUrl.includes('city=New%20York'),
       `Expected city in URL, got: ${capturedUrl}`,
     );
+    assert.equal(new URL(capturedUrl).searchParams.get('surface'), 'pulse');
     assert.ok(capturedUrl.includes('state=open'), `Expected state=open in URL, got: ${capturedUrl}`);
   });
 });

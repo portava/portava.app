@@ -142,7 +142,7 @@ export async function fetchCityEvents(
   // date, a tomorrow-morning event sorts correctly by absolute time but
   // LOOKS out of order next to today's later events.
   const { dateFrom, dateTo } = todayBoundsIso();
-  const params = new URLSearchParams({ city, state: 'open', limit: '20', dateFrom, dateTo });
+  const params = new URLSearchParams({ city, state: 'open', limit: '20', dateFrom, dateTo, surface: 'pulse' });
   const r = await fetch(`${base}/api/events?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   });

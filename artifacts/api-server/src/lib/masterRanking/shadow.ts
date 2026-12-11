@@ -1,0 +1,47 @@
+import { type RankingSurface, RankingError } from './contract.js';
+import { rankMasterMenu } from './rank.js';
+
+interface SurfaceRead {
+  viewerId: string;
+  surface: RankingSurface;
+  city: string | null;
+  tripId: string | null;
+  eventIds: string[];
+}
+interface Snapshot {
+  city: string | null;
+  tripId: string | null;
+  context: { viewer_id: string; surface: RankingSurface; now_s: number };
+  candidates: { candidate_id: string }[];
+}
+type Comparison = { status: 'ranked'; menu: ReturnType<typeof rankMasterMenu> }
+  | { status: 'unavailable'; reason: string };
+
+/** Installed by the server host, never from a request. The default is OFF. */
+export interface MasterRankingShadow {
+  read(scope: SurfaceRead): Promise<Snapshot | null>;
+  nowSeconds(): number;
+  observe(result: Comparison): void | Promise<void>;
+}
+
+export async function compareEventMenu(host: MasterRankingShadow, scope: SurfaceRead) {
+  let comparison: Comparison;
+  try {
+    const data = await host.read(scope);
+    if (!data) throw new RankingError('MISSING_OWNER_FACTS');
+    const x = data.context;
+    if (x.viewer_id !== scope.viewerId || x.surface !== scope.surface ||
+        data.tripId !== scope.tripId || data.city !== scope.city) throw new RankingError('SCOPE_MISMATCH');
+    const allowed = new Set(scope.eventIds);
+    if (data.candidates.length !== allowed.size || data.candidates.some(c => !allowed.has(c.candidate_id))) {
+      throw new RankingError('CATALOG_MISMATCH');
+    }
+    if (x.now_s !== host.nowSeconds()) throw new RankingError('FRESH_RANKING_REQUIRED');
+    const menu = rankMasterMenu(data.candidates, x);
+    if (x.now_s !== host.nowSeconds()) throw new RankingError('FRESH_RANKING_REQUIRED');
+    comparison = { status: 'ranked', menu };
+  } catch (error) {
+    comparison = { status: 'unavailable', reason: error instanceof RankingError ? error.code : 'OWNER_READ_UNAVAILABLE' };
+  }
+  await host.observe(comparison);
+}

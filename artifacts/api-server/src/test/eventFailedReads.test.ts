@@ -54,6 +54,7 @@ import { _resetRateLimit } from "../lib/rateLimit.js";
 import { _setTestFetch } from "../lib/push.js";
 import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
 import eventsRouter, { checkEventEligibility } from "../routes/events.js";
 import adminRouter from "../routes/admin.js";
 import * as claimLib from "../lib/eventModerationClaim.js";
@@ -213,10 +214,10 @@ let base = "";
 const logs: Array<{ level: string; msg: string }> = [];
 const pushes: unknown[] = [];
 const origLogger = { warn: logger.warn, error: logger.error };
+const app = express();
 before(async () => {
   (logger as any).warn = (o: unknown, m?: string) => { logs.push({ level: "warn", msg: String(m ?? o) }); };
   (logger as any).error = (o: unknown, m?: string) => { logs.push({ level: "error", msg: String(m ?? o) }); };
-  const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => {
     const cap = (level: string) => (o: unknown, m?: string) => { logs.push({ level, msg: String(m ?? o) }); };
@@ -1248,4 +1249,48 @@ describe("J. a restore keeps a state its HOST chose and still reverses the moder
     const allowed = { ok: true, decision: { allowed: true, from: "cancelled", to: "open" } };
     assert.deepEqual(C.keepHostStateOnRestore(allowed), allowed);
   });
+});
+
+// Replay the two ranking surfaces through the same authenticated HTTP handlers
+// the mobile screens call. The observer is private to this local host.
+describe("master ranking on Pulse and Trip Plan event menus", () => {
+  const fixtureDir = new URL("../../../../docs/qualification/pulse-trips/", import.meta.url);
+  const fixture = JSON.parse(readFileSync(new URL("events.json", fixtureDir), "utf8"));
+  const golden = JSON.parse(readFileSync(new URL("events.expected.json", fixtureDir), "utf8"));
+  afterEach(() => { delete app.locals.masterRankingShadow; });
+
+  for (const surface of ["pulse", "trip_planning"] as const) {
+    it(`replays the reference menu after ${surface} access checks and keeps the served response intact`, async t => {
+      const tripId = surface === "pulse" ? null : TRIP;
+      const path = tripId ? `/events/near-trip/${tripId}` : "/events?surface=pulse&city=Tokyo";
+      const seed = world();
+      seed.events = fixture.candidates.map((row: { candidate_id: string }) => ({ ...ev(seed), id: row.candidate_id }));
+      install(seed);
+      const off = await call("GET", path, "viewer");
+      assert.equal(off.status, 200, off.raw);
+      const observations: Parameters<MasterRankingShadow["observe"]>[0][] = [];
+      app.locals.masterRankingShadow = {
+        async read(scope) {
+          assert.deepEqual(new Set(scope.eventIds), new Set(seed.events!.map(e => e.id)));
+          assert.deepEqual([scope.viewerId, scope.surface, scope.city, scope.tripId], [VIEWER, surface, "Tokyo", tripId]);
+          return { city: "Tokyo", tripId, candidates: fixture.candidates, context: { ...fixture.context, surface } };
+        },
+        nowSeconds: () => fixture.context.now_s,
+        observe: result => { observations.push(result); },
+      } satisfies MasterRankingShadow;
+      const on = await call("GET", path, "viewer");
+      assert.equal(on.status, 200, on.raw);
+      assert.deepEqual({ ...on.body, sessionId: undefined }, { ...off.body, sessionId: undefined });
+      assert.deepEqual(observations, [{ status: "ranked", menu: golden[surface] }]);
+      t.diagnostic(JSON.stringify({ surface, displayed: off.body.events.map((e: { id: string }) => e.id),
+        shadow: observations[0], reference: "events.expected.json" }));
+      if (tripId) {
+        const unauthorised = await call("GET", path, "wl");
+        assert.equal(unauthorised.status, 403);
+      } else {
+        await call("GET", "/events?city=Tokyo", "viewer");
+      }
+      assert.equal(observations.length, 1);
+    });
+  }
 });

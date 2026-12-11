@@ -181,6 +181,7 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
+import { compareEventMenu } from "../lib/masterRanking/shadow.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
@@ -1317,6 +1318,11 @@ router.get("/events", async (req, res) => {
     __ev: ev,
   }));
 
+  const shadow = req.app.locals.masterRankingShadow;
+  if (shadow && req.query.surface === "pulse") {
+    void compareEventMenu(shadow, { viewerId: user.id, surface: "pulse", city, tripId: null, eventIds: eventCandidates.map(row => row.id) })
+      .catch(() => req.log?.warn("Master ranking shadow observer unavailable"));
+  }
   const rankedScored = rankCandidates(eventCandidates, viewerContext);
   const rankedEvents = rankedScored.map((s) => (s.candidate as EventCandidate).__ev);
 
@@ -2321,6 +2327,11 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
+  const shadow = req.app.locals.masterRankingShadow;
+  if (shadow) {
+    void compareEventMenu(shadow, { viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id) })
+      .catch(() => req.log?.warn("Master ranking shadow observer unavailable"));
+  }
   res.json({ events: filtered.map((e) => formatEvent(e, user.id)), tripId, city });
 });
 
