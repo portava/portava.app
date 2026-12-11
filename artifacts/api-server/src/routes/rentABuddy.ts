@@ -2415,8 +2415,9 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   if (openKey && error?.code==="23505" && await replayOpen()) return;
   if(marketTerms && (error?.message==="market_offer_changed" || error?.code==="23505"))return res.status(409).json({error:"market_offer_changed"});
   if (replaces && error?.code === "23505") {
-    const {data:successor} = await serviceClient.from("rent_buddy_bookings").select("*")
+    const {data:successor,error:successorError} = await serviceClient.from("rent_buddy_bookings").select("*")
       .eq("traveler_id",user.id).eq("rab_supersedes",replaces.offerId).maybeSingle();
+    if (successorError) return sendError(res, "degraded_unavailable", "The replacement receipt could not be checked.");
     if (successor && successor.buddy_id===buddyId && successor.rab_terms_digest===appointmentColumns.rab_terms_digest &&
         successor.reviewed_total_minor===reviewedMinor && successor.package_id===(packageId ?? null) &&
         successor.rab_expected_quote===replaces.quoteVersion && successor.rab_expected_generation===replaces.generation)
@@ -3331,13 +3332,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
   const now = new Date().toISOString();
   // created_at is selected for the responsiveness signal below — a decline is
   // just as much an answer to the traveller's request as an accept is.
-  const { data: booking } = await serviceClient
+  const { data: booking, error: bookingError } = await serviceClient
     .from("rent_buddy_bookings")
     .select("id, status, traveler_id, created_at, rab_quote_version")
     .eq("id", req.params.bookingId)
     .eq("buddy_id", (bp as any).id)
     .maybeSingle();
 
+  if (bookingError) return sendError(res, "degraded_unavailable", "Appointment terms could not be checked.");
   if (!booking) return res.status(404).json({ error: "not_found" });
   if (booking.rab_quote_version != null) return res.status(409).json({error:"appointment_action_required"});
   if (!["pending", "requested"].includes((booking as any).status)) {
@@ -3927,12 +3929,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   const { bookingId } = req.params;
 
   // Fetch the booking — user must be the traveler or the buddy's user
-  const { data: booking } = await serviceClient
+  const { data: booking, error: bookingError } = await serviceClient
     .from("rent_buddy_bookings")
     .select("id, traveler_id, buddy_id, telegraph_thread_id, status, rab_assignment_ended_at")
     .eq("id", bookingId)
     .maybeSingle();
 
+  if (bookingError) return sendError(res, "degraded_unavailable", "Booking thread access could not be checked.");
   if (!booking) return res.status(404).json({ error: "not_found" });
 
   // Resolve the buddy's user_id so either party can access

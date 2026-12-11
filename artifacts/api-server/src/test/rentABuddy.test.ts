@@ -4608,6 +4608,16 @@ describe("Rent a Buddy — notifications: recipient is the other party", () => {
       "notification must not target the buddy who performed the action");
   });
 
+  it("refuses decline and thread access when appointment state cannot be read", async () => {
+    for (const action of ["decline", "thread"]) {
+      setupState();
+      state.selectErrorOverrides = { rent_buddy_bookings: { error: { code: "42703", message: "column unavailable" } } };
+      const response = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/${action}`, {}, BUDDY_TOKEN);
+      assert.equal(response.status, 503, JSON.stringify(response.body));
+      assert.equal(state.selectErrorOverrides.rent_buddy_bookings, undefined);
+    }
+  });
+
   it("decline: traveler (not the buddy actor) receives booking_declined notification", async () => {
     // Buddy (BUDDY_USER) declines → traveler (USER_ID) must be notified
     setupState();

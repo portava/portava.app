@@ -129,6 +129,61 @@ function loadFixtureSnapshot(over: Parameters<typeof snapshotJson>[0] = {}) {
 
 const NO_REGISTRY: Readonly<Record<string, CapabilityDefinition>> = {};
 
+it("charges a nested rollout branch to its own flag and rechecks it when enabled", () => {
+  const root = mkdtempSync(join(tmpdir(), "schema-branches-"));
+  try {
+    mkdirSync(join(root, "routes")); mkdirSync(join(root, "lib"));
+    writeFileSync(join(root, "lib/featureFlags.ts"), "export async function isFlagEnabled(db:any, flag:string){ return true; }");
+    writeFileSync(join(root, "routes/feed.ts"), `
+      import {isFlagEnabled} from "../lib/featureFlags.js";
+      declare const logger: { info: (...args:any[]) => void };
+      async function deliver(db:any) {
+        if (!await isFlagEnabled(db, "push")) return { sent: 0 };
+        return { sent: 1 };
+      }
+      function tasks(db:any) { return [{ run: () => isFlagEnabled(db, "worker") }]; }
+      function schedule(db:any) { setTimeout(() => tasks(db)[0].run(), 1000); }
+      export async function unrelated(db:any) {
+        schedule(db);
+        const receipt = await deliver(db);
+        logger.info({sent:receipt.sent});
+        await db.rpc("independent");
+      }
+      export async function outer(db:any) {
+        if (await isFlagEnabled(db, "independent_owner")) await unrelated(db);
+      }
+      export async function conditional(db:any) {
+        const result = await deliver(db);
+        if (result.sent) await db.rpc("on_delivery");
+      }
+      async function catalog(db:any) { return db.rpc("catalog"); }
+      export async function feed(db:any, unknown:boolean) {
+        if (!await isFlagEnabled(db, "outer")) return;
+        const enabled = await isFlagEnabled(db, "rollout");
+        const ranked = unknown && enabled;
+        if (ranked) await catalog(db);
+        const slate = enabled ? await db.rpc("slate") : null;
+        if (slate) await db.rpc("page");
+        if (unknown) await db.rpc("always_possible");
+        await db.from("offers").insert({ ...(unknown ? { pilot_plan: 42 } : {}) });
+        if (unknown || enabled) await db.rpc("also_possible");
+      }
+    `);
+    const calls = scanFlagReads(root, []).reads;
+    assert.ok(!calls.some(r => ["worker","push"].includes(r.flag) && r.refs.some(ref => ref.key === "independent()")));
+    assert.ok(calls.some(r => r.flag === "independent_owner" && r.refs.some(ref => ref.key === "independent()")));
+    assert.ok(calls.some(r => r.flag === "push" && r.refs.some(ref => ref.key === "on_delivery()")));
+    const refs = (flags: Map<string, boolean>, flag: string) =>
+      scanFlagReads(root, [], flags).reads.find(read => read.flag === flag)!.refs.map(ref => ref.key).sort();
+    const flags = new Map([["outer", true]]);
+    assert.deepEqual(refs(flags, "outer"), ["also_possible()", "always_possible()", "offers", "offers.pilot_plan"]);
+    const all = ["also_possible()", "always_possible()", "catalog()", "offers", "offers.pilot_plan", "page()", "slate()"];
+    assert.deepEqual(refs(flags, "rollout"), all);
+    flags.set("rollout", true);
+    assert.deepEqual(refs(flags, "outer"), all);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 describe("selectListColumns (pure)", () => {
   it("drops embedded resources whole, resolves aliases, strips casts and modifiers", () => {
     assert.deepEqual(selectListColumns("id, alpha, author:profiles(id, name), beta::text, rel!inner(x), count:beta"), ["id", "alpha", "beta", "beta"]);

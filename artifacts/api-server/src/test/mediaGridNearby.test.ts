@@ -136,12 +136,12 @@ function makeClient(state: FakeState) {
   return {
     from: builder,
     rpc(name: string, args: any) {
-      assert.equal(name, "roam_discovery_ids");
-      assert.equal(args.actor, VIEWER_ID);
-      assert.equal(args.facet, "nearby");
-      assert.equal(args.latitude, VIEWER_LAT);
-      assert.equal(args.longitude, VIEWER_LNG);
-      return Promise.resolve({ data: args.wanted.filter((id: string) => id === POST_NEAR_ID), error: null });
+      assert.equal(name, "places_within_radius");
+      assert.deepEqual(args, { p_lat: VIEWER_LAT, p_lng: VIEWER_LNG, p_radius_m: 50000, p_limit: null });
+      return { in(column: string, ids: string[]) {
+        assert.equal(column, "id");
+        return Promise.resolve({ data: ids.filter(id => id === POST_NEAR_ID).map(id => ({ id })), error: null });
+      } };
     },
     auth: {
       getUser: async (t: string) =>

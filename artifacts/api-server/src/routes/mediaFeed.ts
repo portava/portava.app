@@ -822,12 +822,20 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
     let candidates = fetchedGrid;
 
     if (filter === "nearby" && candidates.length) {
-      const {data,error} = await sc.rpc("roam_discovery_ids", {actor:user.id,facet:filter,video_only:false,
-        latitude:queryLat,longitude:queryLng,wanted:candidates.map(c=>c.id)});
-      if (error || !Array.isArray(data)) {sendError(res,"degraded_unavailable","Could not check nearby places.");return;}
-      const ids = new Set(data);
-      const ctx = await loadFeedGemContext(sc,candidates);
-      candidates = candidates.filter(row=>ids.has(row.id) && ctx.determined && protectedMediaLocation(row,ctx,user.id).mayDisclosePlaceId);
+      const placeIds = [...new Set(candidates.flatMap(row => row.canonical_place_id ? [row.canonical_place_id] : []))];
+      // Limit only after matching these candidates. A top-N radius result would
+      // drop a valid post in a city with many closer places.
+      const nearby = placeIds.length ? await sc.rpc("places_within_radius", {
+        p_lat: queryLat, p_lng: queryLng, p_radius_m: 50_000, p_limit: null,
+      }).in("id", placeIds) : { data: [], error: null };
+      if (nearby.error || !Array.isArray(nearby.data)) {
+        sendError(res, "degraded_unavailable", "Could not check nearby places.");
+        return;
+      }
+      const ids = new Set(nearby.data.map((place: { id: string }) => place.id));
+      const ctx = await loadFeedGemContext(sc, candidates);
+      candidates = candidates.filter(row => row.post_status === "published" && row.canonical_place_id &&
+        ids.has(row.canonical_place_id) && ctx.determined && protectedMediaLocation(row,ctx,user.id).mayDisclosePlaceId);
     }
 
     // ── Eligibility filter ──────────────────────────────────────────────────────

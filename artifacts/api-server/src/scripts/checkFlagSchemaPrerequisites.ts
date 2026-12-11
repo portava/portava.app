@@ -69,6 +69,7 @@ import { compareVersions, profileVersionColumn } from "./lib/migrationInventoryC
 import {
   evaluateFlags,
   evaluateRegistry,
+  requiredObjects,
   loadProductionSnapshot,
   scanFlagReads,
   type SchemaRef,
@@ -583,7 +584,7 @@ function main(): void {
           ? hasColumn(canon, ref.table!, ref.name) || (!ref.writesColumn && canon.computedFields.get(ref.table!)?.has(ref.name) === true)
           : declares.table(ref.table!));
 
-  const scan = scanFlagReads(SRC);
+  const scan = scanFlagReads(SRC, undefined, snap.flags);
   const findings = evaluateFlags(scan, snap, CAPABILITIES);
   const registry = evaluateRegistry(CAPABILITIES, snap, scan, declares, (rel) => {
     const p = join(SRC, rel);
@@ -636,18 +637,26 @@ function main(): void {
 
   const isClass = (r: (typeof rows)[number]) => r.unapplied.length > 0 && r.f.production === "on";
   const unguarded = rows.filter((r) => isClass(r) && !r.f.registered);
-  const guarded = rows.filter((r) => isClass(r) && r.f.registered);
+  const registered = rows.filter((r) => isClass(r) && r.f.registered);
+  const covered = (r: (typeof rows)[number]) => {
+    const req = CAPABILITIES[r.f.flag]!.requires;
+    const probes = new Set([...Object.keys(req.tables), ...requiredObjects(req)]);
+    return r.unapplied.every(ref => probes.has(ref.key));
+  };
+  const guarded = registered.filter(covered);
+  const partial = registered.filter(r => !covered(r));
   const latent = rows.filter((r) => r.unapplied.length > 0 && r.f.production !== "on");
   const undeclaredOnly = rows.filter((r) => r.unapplied.length === 0 && r.undeclared.length > 0);
 
   print(`UNGUARDED — flag ON in production, code names schema production lacks, no capability declared (${unguarded.length})`, unguarded, true);
   print(`GUARDED — same state, refused by lib/capability before the failing call (${guarded.length})`, guarded, true);
+  print(`PARTIAL COVERAGE — the registered capability does not cover every absent dependency (${partial.length})`, partial, true);
   print(`LATENT — schema absent, flag OFF or no row in production; one UPDATE away from UNGUARDED (${latent.length})`, latent, REPORT);
   if (REPORT) print(`UNDECLARED ONLY — objects no migration creates; check:schema-references territory (${undeclaredOnly.length})`, undeclaredOnly, true);
 
   // ── Ratchet ───────────────────────────────────────────────────────────────
   const seenFlags = new Set<string>();
-  for (const r of [...unguarded, ...guarded]) {
+  for (const r of [...unguarded, ...registered]) {
     seenFlags.add(r.f.flag);
     const known = KNOWN[r.f.flag];
     const objs = r.unapplied.map((m) => m.key).sort();
@@ -665,6 +674,8 @@ function main(): void {
     const extra = objs.filter((o) => !known.objects.includes(o));
     const gone = known.objects.filter((o) => !objs.includes(o));
     if (extra.length) fail(`NEW OBJECT under ${r.f.flag}: ${extra.join(", ")} — the closure now names schema production lacks that KNOWN does not list.`);
+    if (!extra.length && partial.includes(r) && known.classification === "guarded")
+      fail(`INCOMPLETE GUARD: ${r.f.flag} has absent prerequisites outside its registered requirement.`);
     if (gone.length) fail(`STALE: KNOWN.${r.f.flag} lists ${gone.join(", ")} but that is no longer absent-and-referenced. Strike it.`);
   }
   for (const flag of Object.keys(KNOWN)) {

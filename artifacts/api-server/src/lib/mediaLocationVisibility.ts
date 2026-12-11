@@ -544,7 +544,7 @@ export function gemCeilingForItem(
   gems: readonly RestrictiveGem[],
   item: { placeId?: string | null; lat?: number | null; lng?: number | null },
 ): LocationVisibilityTier | null {
-  const placeId = item.placeId ?? null;
+  const placeId = canonicalGemPlaceId(item.placeId ?? null);
   const lat = typeof item.lat === "number" && Number.isFinite(item.lat) ? item.lat : null;
   const lng = typeof item.lng === "number" && Number.isFinite(item.lng) ? item.lng : null;
 
@@ -559,7 +559,7 @@ export function gemCeilingForItem(
     if (ceiling == null) continue; // public gem — no constraint
 
     // 1) Same canonical place → always applies.
-    if (placeId != null && g.canonical_place_id != null && g.canonical_place_id === placeId) {
+    if (placeId != null && g.canonical_place_id != null && canonicalGemPlaceId(g.canonical_place_id) === placeId) {
       tighten(ceiling);
       continue;
     }
@@ -582,7 +582,16 @@ export function gemCeilingForItem(
 }
 
 const RESTRICTIVE_GEM_COLUMNS =
-  "id, canonical_place_id:roam_gem_place_key, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
+  "id, canonical_place_id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
+
+// Historical Gem links are text. Match both UUID spellings accepted by migration 4081.
+function canonicalGemPlaceId(value: string | null): string | null {
+  if (!value) return null;
+  if (/^[0-9a-f]{32}$/i.test(value)) {
+    return [value.slice(0, 8), value.slice(8, 12), value.slice(12, 16), value.slice(16, 20), value.slice(20)].join("-").toLowerCase();
+  }
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : value;
+}
 
 /**
  * Load restrictive (non-public) live gems that could constrain any of the given
@@ -611,18 +620,31 @@ export async function loadRestrictiveGems(
   );
   if (placeIds.length === 0 && cities.length === 0) return [];
 
-  const read = (column: string, keys: string[]) => {
-    const base = () => db.from("hidden_gems").select(RESTRICTIVE_GEM_COLUMNS, { count: "exact" })
+  const read = (column: string | null, keys: string[]) => {
+    const base = () => {
+      const query = db.from("hidden_gems").select(RESTRICTIVE_GEM_COLUMNS, { count: "exact" })
       .in("status", LIVE_GEM_STATUSES as string[])
-      .in("sensitivity_level", RESTRICTIVE_GEM_SENSITIVITIES as string[])
-      .in(column, keys);
+      .in("sensitivity_level", RESTRICTIVE_GEM_SENSITIVITIES as string[]);
+      return column ? query.in(column, keys) : query.not("canonical_place_id", "is", null);
+    };
     return readWhole<RestrictiveGem & { id: string }>(
       (after, size) => afterKey(base().order("id").limit(size), "id", after),
       row => row.id, { first: base },
     );
   };
   const queries = [];
-  if (placeIds.length) queries.push(read("roam_gem_place_key", placeIds));
+  async function readPlaceMatches() {
+    const indexed = await read("roam_gem_place_key", placeIds);
+    if (indexed.ok || !["42703", "PGRST204"].includes(indexed.error.code ?? "") ||
+        !/\broam_gem_place_key\b/.test(indexed.error.message)) return indexed;
+    // A raw text IN would miss mixed-case and compact UUIDs. Read the restrictive,
+    // linked rows by key. A failed or truncated page keeps the whole batch closed.
+    const rows = await read(null, []);
+    if (!rows.ok) return rows;
+    const wanted = new Set(placeIds.map(canonicalGemPlaceId));
+    return { ok: true as const, value: rows.value.filter(row => wanted.has(canonicalGemPlaceId(row.canonical_place_id))) };
+  }
+  if (placeIds.length) queries.push(readPlaceMatches());
   if (cities.length) queries.push(read("city", cities));
 
   const results = await Promise.all(queries);
@@ -630,8 +652,9 @@ export async function loadRestrictiveGems(
   for (const result of results) {
     if (!result.ok) throw new Error(`loadRestrictiveGems failed: ${result.error.message}`);
     for (const g of result.value) {
-      const key = `${g.canonical_place_id ?? ""}|${g.sensitivity_level}|${g.latitude ?? ""}|${g.longitude ?? ""}|${g.approx_latitude ?? ""}|${g.approx_longitude ?? ""}`;
-      if (!merged.has(key)) merged.set(key, g);
+      const placeId = canonicalGemPlaceId(g.canonical_place_id);
+      const key = `${placeId ?? ""}|${g.sensitivity_level}|${g.latitude ?? ""}|${g.longitude ?? ""}|${g.approx_latitude ?? ""}|${g.approx_longitude ?? ""}`;
+      if (!merged.has(key)) merged.set(key, { ...g, canonical_place_id: placeId });
     }
   }
   return Array.from(merged.values());

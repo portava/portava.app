@@ -297,17 +297,26 @@ export function payoutRow(p: Partial<MonthlyPayoutRecord>): Record<string, unkno
 
 const isUnique = (e: { code?: string } | null | undefined): boolean => e?.code === "23505";
 
+async function one<T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<T | null>> {
+  try {
+    const { data, error } = await q;
+    if (error) return readFail("read failed");
+    return readOk(data ? map(data as Record<string, unknown>) : null);
+  } catch {
+    return readFail("read threw");
+  }
+}
+
+/** Read-only payment information used by Buddy discovery and checkout. */
+export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyForProfile" | "getRecipient"> {
+  return {
+    partyForProfile: profileId => one(sc.from("payment_parties").select("id").eq("profile_id", profileId).maybeSingle(), row => String(row["id"])),
+    getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
+  };
+}
+
 /** Build the store over a service-role client. */
 export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
-  const one = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<T | null>> => {
-    try {
-      const { data, error } = await q;
-      if (error) return readFail("read failed");
-      return readOk(data ? map(data as Record<string, unknown>) : null);
-    } catch {
-      return readFail("read threw");
-    }
-  };
   const many = async <T>(q: PromiseLike<{ data: unknown; error: unknown }>, map: (r: Record<string, unknown>) => T): Promise<Read<readonly T[]>> => {
     try {
       const { data, error } = await q;
@@ -380,10 +389,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       return touched((expectedStatus == null ? update : update.eq("payment_status",expectedStatus)).select("id"), true);
     },
 
-    partyForProfile: async (profileId) => {
-      const r = await one(sc.from("payment_parties").select("id").eq("profile_id", profileId).maybeSingle(), (x) => String(x["id"]));
-      return r;
-    },
+    ...buddyRecipientReader(sc),
     profileForParty: async (partyId) => {
       try {
         const { data, error } = await sc.from("payment_parties").select("profile_id").eq("id", partyId).maybeSingle();
@@ -409,7 +415,6 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         return readFail("payment_account_ensure threw");
       }
     },
-    getRecipient: (partyId) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("party_id", partyId).maybeSingle(), toRecipient),
     findRecipientByRef: (provider, ref) => one(sc.from("rent_buddy_payment_recipients").select(RECIPIENT_COLUMNS).eq("provider", provider).eq("recipient_ref", ref).maybeSingle(), toRecipient),
     upsertRecipient: (rec) =>
       touched(sc.from("rent_buddy_payment_recipients").upsert({

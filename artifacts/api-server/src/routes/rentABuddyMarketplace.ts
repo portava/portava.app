@@ -1114,7 +1114,11 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
 /** Exported for testing. */
 export async function notifyEligibleBuddies(svc: any, request: any) {
   const {data:buddies,error}=await svc.rpc("rab_radar_claim",{p_request:request.id});
-  if(error||!buddies)return;
+  if (error) {
+    logger.warn({ err: error, requestId: request.id }, "RAB Radar eligibility could not be read");
+    return;
+  }
+  if (!buddies) return;
 
   // Never notify the traveler about their own request.
   const candidates = (buddies as any[]).filter((b: any) => b.user_id !== request.traveler_id);
@@ -1303,7 +1307,7 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
     .from("rent_buddy_offers")
     .insert({
       request_id: requestId,
-      rab_gap_plan:pilot?.data??null,
+      ...(pilot ? { rab_gap_plan: pilot.data } : {}),
       buddy_profile_id: buddyProfile.id,
       buddy_user_id: user.id,
       proposed_price_usd: proposedPriceUsd,
