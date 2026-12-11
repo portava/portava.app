@@ -65,6 +65,8 @@ export interface DatedOuting {
   cohosts: string[];
 }
 export type SeatCommand =
+  | { action: "move"; meeting: string; meetUntil: string }
+  | { action: "end" }
   | { action: "request" | "waitlist"; party: number }
   | {
       action:

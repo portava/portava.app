@@ -223,6 +223,9 @@ function Schedule({
 }
 
 const receiptMessage: Record<string, string> = {
+  moved: "The meeting was updated.",
+  ended: "The outing has ended.",
+  invalid_meeting_time: "Choose a future meeting deadline within the outing.",
   checked_in: "Your party checked in.",
   started: "The outing started.",
   paused: "Admissions are paused.",
@@ -248,6 +251,91 @@ const receiptMessage: Record<string, string> = {
   no_active_change: "The meeting confirmation window has closed.",
   cohost_removed: "Cohost approval access has been removed.",
 };
+
+function HostMeetingControls({
+  row,
+  busy,
+  submit,
+}: {
+  row: RoamOuting;
+  busy: boolean;
+  submit: (row: RoamOuting, command: SeatCommand) => void;
+}) {
+  const [mode, setMode] = useState<"move" | "end" | null>(null);
+  const [meeting, setMeeting] = useState(row.meeting);
+  const [until, setUntil] = useState(row.meetUntil);
+  const point = meeting.trim(),
+    time = Date.parse(until);
+  const valid =
+    point.length > 0 &&
+    point.length <= 240 &&
+    /(?:Z|[+-]\d\d:\d\d)$/i.test(until) &&
+    Number.isFinite(time) &&
+    time > Date.now() &&
+    time <= Date.parse(row.endsAt) &&
+    (point !== row.meeting || time !== Date.parse(row.meetUntil));
+  if (mode === null)
+    return (
+      <View>
+        <Button
+          label="Move meeting"
+          disabled={busy}
+          run={() => {
+            setMeeting(row.meeting);
+            setUntil(row.meetUntil);
+            setMode("move");
+          }}
+        />
+        <Button label="End outing" disabled={busy} run={() => setMode("end")} />
+      </View>
+    );
+  return (
+    <View style={s.group}>
+      {mode === "move" ? (
+        <>
+          <Input label="New meeting point" value={meeting} set={setMeeting} />
+          <Input
+            label="Meeting deadline with UTC offset"
+            value={until}
+            set={setUntil}
+          />
+          <Text style={s.body}>
+            Approved guests will need to reconfirm. Checked-in guests keep their
+            attendance.
+          </Text>
+          <Button
+            label="Confirm meeting change"
+            disabled={busy || !valid}
+            run={() => {
+              submit(row, {
+                action: "move",
+                meeting: point,
+                meetUntil: new Date(time).toISOString(),
+              });
+              setMode(null);
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <Text style={s.body}>
+            End the outing at {row.meeting}? This closes admissions and releases
+            active reservations.
+          </Text>
+          <Button
+            label="Confirm end outing"
+            disabled={busy}
+            run={() => {
+              submit(row, { action: "end" });
+              setMode(null);
+            }}
+          />
+        </>
+      )}
+      <Button label="Cancel" disabled={busy} run={() => setMode(null)} />
+    </View>
+  );
+}
 
 function Outing({
   row,
@@ -306,6 +394,14 @@ function Outing({
         </Text>
       )}
       {row.host && row.active && (
+        <HostMeetingControls
+          key={row.checkpoint}
+          row={row}
+          busy={busy}
+          submit={submit}
+        />
+      )}
+      {row.host && row.active && (
         <View>
           {!row.started &&
             apply(
@@ -336,7 +432,7 @@ function Outing({
           action: "checkin",
           requestId: mine.requestId,
         })}
-      {row.cohosts?.map((id) => (
+      {row.active && row.cohosts?.map((id) => (
         <View key={id}>
           {apply(
             `Remove cohost ${row.approvers?.find((p) => p.id === id)?.handle ?? id}`,
@@ -375,6 +471,7 @@ function Outing({
               !valid || (qty > row.remaining && !row.waitlistEnabled),
             )}
           {current &&
+            mine.state !== "checked_in" &&
             mine.checkpoint !== row.checkpoint &&
             apply("Accept changed meeting", {
               action: "accept_move",
