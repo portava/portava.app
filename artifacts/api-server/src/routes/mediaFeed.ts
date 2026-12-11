@@ -521,6 +521,22 @@ const GEM_PROFILE_COLUMNS =
  * schema without needing an allowlist entry).
  */
 // eslint-disable-next-line max-len
+// The legacy Gems column is text. PostgreSQL accepts both hyphenated and
+// compact UUIDs on admission, while the place owner returns canonical UUIDs.
+async function currentGemRows<T extends { canonical_place_id?: unknown }>(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  rows: T[],
+) {
+  const linked = rows.flatMap(row => {
+    if (typeof row.canonical_place_id !== "string") return [];
+    const key = row.canonical_place_id.toLowerCase();
+    if (UUID_RE.test(key)) return [{ ...row, canonical_place_id: key }];
+    const compact = key.match(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/);
+    return compact ? [{ ...row, canonical_place_id: compact.slice(1).join("-") }] : [];
+  });
+  return filterMediaByCurrentPlace(sc, linked);
+}
+
 const GEM_FEED_COLUMNS = "id, visibility, name, category, city, country, neighborhood, description, latitude, longitude, approx_latitude, approx_longitude, vibe_tags, price_range, safety_notes, best_time_to_go, local_etiquette, layover_safe, minimum_layover_minutes, sensitivity_level, verification_level, status, moderation_status, submitted_by, guide_verified_by, save_count, visit_count, report_count, image_url, canonical_place_id, source_type, created_at, updated_at";
 
 /**
@@ -1001,10 +1017,15 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
         if (!current.length) return [];
         const {data,error}=await sc.from("hidden_gems").select(GEM_FEED_COLUMNS).in("id",current);
         if (error || !Array.isArray(data)) throw Error("Gem catalog unavailable.");
-        return filterMediaByCurrentPlace(sc,data.filter(row=>mayDiscloseGemIdentity(row,user.id) && (row.visibility==="public" || row.submitted_by===user.id)));
+        return currentGemRows(sc,data.filter(row=>mayDiscloseGemIdentity(row,user.id) && (row.visibility==="public" || row.submitted_by===user.id)));
       }));
     } catch (err) {req.log.warn({err},"Gems catalog unavailable");sendError(res,"degraded_unavailable","Could not load this view.");return;}
   } else {
+
+  if (parsed.data.cursor?.startsWith("rw1.")) {
+    sendError(res, "invalid_payload", "This Gems page has expired. Refresh the view.");
+    return;
+  }
 
   // ── DB-level keyset cursor: (created_at DESC, id DESC) ───────────────────
   // Cursor encodes JSON { ts: ISO string, id: UUID }. Both values are
@@ -1111,6 +1132,13 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     }
   }
   allRows = allRows.filter(row => mayDiscloseGemIdentity(row,user.id) && (row.visibility === 'public' || row.submitted_by === user.id));
+  try {
+    allRows = await currentGemRows(sc, allRows);
+  } catch (err) {
+    req.log.warn({ err }, "Gems place visibility unavailable");
+    sendError(res, "degraded_unavailable", "Could not load this view.");
+    return;
+  }
   const hasMore = allRowsRaw.length > limit;
   page = hasMore ? allRows.slice(0, limit) : allRows;
   const lastGem = page[page.length - 1] ?? allRowsRaw[allRowsRaw.length-1];

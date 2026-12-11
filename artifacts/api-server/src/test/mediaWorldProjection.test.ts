@@ -53,6 +53,8 @@ function makeSc(data: Dataset) {
   const resolveRows = (table: string, filters: any[]): any[] => {
     let rows = (data[table] ?? []).map((r) => table === "places"
       ? { moderation_status: "visible", merged_into_place_id: null, ...r } : { ...r });
+    if (table === "hidden_gems")
+      rows = rows.map(row => ({ ...row, roam_gem_place_key: row.canonical_place_id }));
     for (const f of filters) {
       if (f.op === "eq") rows = rows.filter((r) => String(r[f.col]) === String(f.val));
       else if (f.op === "in")
@@ -89,7 +91,15 @@ function makeSc(data: Dataset) {
     return b;
   };
 
-  return { from(table: string) { return builder(table); } } as any;
+  return {
+    from(table: string) { return builder(table); },
+    rpc(name: string, args: any) {
+      assert.equal(name, "roam_gem_ids");
+      const keys = (data.hidden_gems ?? []).filter(g => args.wanted.includes(g.id) &&
+        g.status === "active" && (g.submitted_by === args.actor || g.sensitivity_level === "public"));
+      return Promise.resolve({ data: keys.map(g => g.id), error: null });
+    },
+  } as any;
 }
 
 const VIEWER = "11111111-1111-1111-1111-111111111111";

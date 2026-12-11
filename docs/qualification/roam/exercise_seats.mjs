@@ -44,7 +44,7 @@ const express = require("express");
 const app = express();
 app.use(express.json());
 app.use((req, res, next) => {
-  req.log = { warn() {}, error() {}, info() {}, debug() {} };
+  req.log = { warn(detail, msg) { if (process.env.ROAM_ROLLOUT === "1") console.warn(msg, detail?.err?.message ?? ""); }, error() {}, info() {}, debug() {} };
   next();
 });
 app.use("/api", (await src("routes/roamOutings.ts")).default);
@@ -104,7 +104,7 @@ function sql(s) {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
-try {
+async function exerciseSeats() {
   await call("bad", path1, null, 401);
   await call("outsider", path1, null, 404);
   await call("a", path1, terms, 403);
@@ -1015,6 +1015,15 @@ try {
   console.log(
     "PASS mounted local admission API, durable receipts and PostgreSQL allocation",
   );
+}
+
+try {
+  if (process.env.ROAM_ROLLOUT === "1") {
+    const { rehearseRollout } = await import("./rehearse_rollout.mjs");
+    await rehearseRollout({ f, call, sql, src, client, base });
+  } else {
+    await exerciseSeats();
+  }
 } finally {
   server.closeAllConnections();
   await new Promise((r) => server.close(r));

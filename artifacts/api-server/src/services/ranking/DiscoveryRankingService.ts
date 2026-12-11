@@ -753,7 +753,7 @@ function calcSpamPenalty(rawSpamPenalty: number | null, max: number): number {
 // ── Analytics event writer ────────────────────────────────────────────────────
 
 /**
- * Write a single ranking analytics event to rank_events asynchronously.
+ * Write ranking analytics events to rank_events asynchronously.
  * Fire-and-forget — never throws.  Errors are logged but never propagate.
  *
  * Safe fields only: event_type, item_id, surface, content_type,
@@ -768,50 +768,43 @@ function calcSpamPenalty(rawSpamPenalty: number | null, max: number): number {
  * rejection; see defaultPersistedSurface.
  */
 function writeRankAnalyticAsync(
-  db:           SupabaseClient | null,
-  eventType:    string,
-  itemId:       string,
-  itemType:     string,
-  surface:      PersistedRankSurface | null,
-  viewerId:     string,
-  sessionId:    string | null,
+  db: SupabaseClient | null,
+  eventType: string,
+  items: RankingInput | RankingInput[],
+  surface: PersistedRankSurface | null,
+  viewerId: string,
+  sessionId: string | null,
 ): void {
   if (!db || surface === null) return;
-  try {
-    void db
-      .from("rank_events")
-      .insert({
-        event_type:   eventType,
-        item_id:      itemId,
-        content_type: itemType,
-        surface,
-        user_id:      viewerId,
-        session_id:   sessionId ?? null,
-        served_at:    new Date().toISOString(),
-        // Analytics rows use outcome='analytics' so the impression-finding
-        // query (.eq("outcome","impression")) never accidentally matches them.
-        outcome:      "analytics",
-      })
-      .then(
-        // A PostgREST rejection RESOLVES with { error } — it does not throw — so
-        // the success path has to inspect it. Discarding it here is how a
-        // rejected analytics insert became invisible: the failure never reached
-        // the error handler, and the error handler said nothing anyway. Same
-        // defect class as the one fixed in rankLog.
-        (res: { error?: unknown } | null) => {
-          if (res?.error) {
-            logger.warn(
-              { err: res.error, eventType, surface },
-              "rankingAnalytics: rank_events insert rejected",
-            );
-          }
-        },
-        (err: unknown) => {
-          // Non-fatal: analytics must never affect feed latency or correctness.
-          logger.warn({ err, eventType, surface }, "rankingAnalytics: rank_events insert threw");
-        },
-      );
-  } catch { /* non-fatal */ }
+  const row = (item: RankingInput) => ({
+    event_type: eventType,
+    item_id: item.itemId,
+    content_type: item.itemType,
+    surface,
+    user_id: viewerId,
+    session_id: sessionId,
+    served_at: new Date().toISOString(),
+    outcome: "analytics",
+  });
+  const table = db;
+  async function insert(payload: ReturnType<typeof row> | ReturnType<typeof row>[]): Promise<void> {
+    try {
+      const { error } = await table.from("rank_events").insert(payload);
+      if (!error) return;
+      // A database data/constraint rejection rolled back the entire statement.
+      // Isolate the refused row without replaying an uncertain network outcome.
+      if (Array.isArray(payload) && payload.length > 1 && /^(22|23)/.test(error.code)) {
+        const middle = Math.floor(payload.length / 2);
+        await insert(payload.slice(0, middle));
+        await insert(payload.slice(middle));
+        return;
+      }
+      logger.warn({ err: error, eventType, surface }, "rankingAnalytics: rank_events insert rejected");
+    } catch (err) {
+      logger.warn({ err, eventType, surface }, "rankingAnalytics: rank_events insert threw");
+    }
+  }
+  void insert(Array.isArray(items) ? items.map(row) : row(items));
 }
 
 // ── Debug sample writer ───────────────────────────────────────────────────────
@@ -901,6 +894,8 @@ export interface RankItemsOptions {
    * fire only when something actually happened.
    */
   emitPerCandidateAnalytics?: boolean;
+  /** Group scored rows for a complete catalog without changing the events recorded. */
+  batchScoredAnalytics?: boolean;
 
   /**
    * The instant this ranking is evaluated AT, in epoch ms. Defaults to
@@ -1098,6 +1093,11 @@ export async function rankItems(
 
   // ── Step 4: score each item ───────────────────────────────────────────────
   const outputs: RankingOutput[] = [];
+  const scoredBatch: RankingInput[] = [];
+  const flushScored = () => {
+    if (scoredBatch.length) writeRankAnalyticAsync(db, RankingEvent.ITEM_SCORED, scoredBatch.splice(0),
+      analyticsSurface, viewer.viewerId, viewer.sessionId ?? null);
+  };
 
   for (const input of await withDiscoveryNegativeFeedback(inputs, surface, viewer, db)) {   // census-discovery §78 (DC-13): the SAME array unless discovery_feature_families_enabled — see the file end
     // Eligibility gate (always runs regardless of shadow mode)
@@ -1124,7 +1124,7 @@ export async function rankItems(
       // evidence required to show that it did.
       writeRankAnalyticAsync(
         db, RankingEvent.ITEM_INELIGIBLE,
-        input.itemId, input.itemType, analyticsSurface,
+        input, analyticsSurface,
         viewer.viewerId, viewer.sessionId ?? null,
       );
       continue;
@@ -1248,11 +1248,13 @@ export async function rankItems(
 
     // Analytics: item received a final score (fire-and-forget)
     if (emitPerCandidateAnalytics) {
-      writeRankAnalyticAsync(
-        db, RankingEvent.ITEM_SCORED,
-        input.itemId, input.itemType, analyticsSurface,
-        viewer.viewerId, viewer.sessionId ?? null,
-      );
+      if (options.batchScoredAnalytics) {
+        scoredBatch.push(input);
+        if (scoredBatch.length === 128) flushScored();
+      } else {
+        writeRankAnalyticAsync(db, RankingEvent.ITEM_SCORED, input, analyticsSurface,
+          viewer.viewerId, viewer.sessionId ?? null);
+      }
     }
 
     // Analytics: activity boost events (fire-and-forget)
@@ -1263,7 +1265,7 @@ export async function rankItems(
           : RankingEvent.ACTIVITY_BOOST_APPLIED;
       writeRankAnalyticAsync(
         db, boostedEvent,
-        input.itemId, input.itemType, analyticsSurface,
+        input, analyticsSurface,
         viewer.viewerId, viewer.sessionId ?? null,
       );
     }
@@ -1272,7 +1274,7 @@ export async function rankItems(
     if (fatiguePenalty > 0) {
       writeRankAnalyticAsync(
         db, RankingEvent.FATIGUE_PENALTY_APPLIED,
-        input.itemId, input.itemType, analyticsSurface,
+        input, analyticsSurface,
         viewer.viewerId, viewer.sessionId ?? null,
       );
     }
@@ -1282,6 +1284,8 @@ export async function rankItems(
       writeSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType);
     }
   }
+
+  flushScored();
 
   // ── Step 5: sort ──────────────────────────────────────────────────────────
   // In shadow mode: preserve original input order for eligible items so

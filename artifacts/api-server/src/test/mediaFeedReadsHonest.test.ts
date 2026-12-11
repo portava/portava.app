@@ -153,9 +153,10 @@ function seed(over: Partial<FakeFeedDbSpec> = {}): FakeFeedDbSpec {
       ],
       media_stamp_reactions: Array.from({ length: 1_200 }, (_, i) => ({ id: `msr-${n12(i)}`, post_id: P1, user_id: `dddddddd-0000-4000-a000-${n12(i)}` })),
       friend_requests: [{ id: "fr-1", requester_id: VIEWER, recipient_id: PRIVATE_CREATOR, status: "pending" }],
+      places: [{ id: "eeeeeeee-0000-4000-a000-000000000001", moderation_status:"visible", merged_into_place_id:null }],
       hidden_gems: [{
         id: GEM, name: "Quiet Cove", category: "beach", city: "Lisbon", country: "Portugal", status: "active",
-        moderation_status: "approved", submitted_by: CREATOR, canonical_place_id: "place-1", source_type: null,
+        moderation_status: "approved", submitted_by: CREATOR, visibility: "public", canonical_place_id: "eeeeeeee-0000-4000-a000-000000000001", source_type: null,
         save_count: 50, visit_count: 3, sensitivity_level: "public", verification_level: "unverified",
         latitude: 38.7, longitude: -9.1, created_at: "2026-09-01T00:00:00Z", image_url: null, vibe_tags: [],
       }],

@@ -38,6 +38,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { discoveryPage, watchSlate, type WatchScope } from "../services/roam/WatchPage.js";
 import { ageForFailClosedFilter, resolveGateAge } from "../lib/gateAge.js";
+import { resolveViewer as resolveMediaViewer, type ViewerResolved } from "../services/media/MediaProjectionService.js";
 import { isWallRabEnabled } from "../services/wall/wallRabGate.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
@@ -1002,6 +1003,12 @@ router.get(
         isWallRabEnabled(sc),
       ]);
 
+    const useRoamCatalog = await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+    if (!useRoamCatalog && cursor?.startsWith("rw1.")) {
+      sendError(res, "invalid_payload", "This Home page has expired. Refresh the feed.");
+      return;
+    }
+
     const viewer = await loadViewerContext(sc, user.id);
 
     // ── Session intent (spec §17). A per-request `session_intent` query param is
@@ -1035,7 +1042,11 @@ router.get(
     const forYouCursor = mode === "for_you" && cursor ? decodeForYouCursor(cursor) : null;
     const followingCursor = mode === "following" && cursor ? decodeFollowingCursor(cursor) : null;
 
-    const assemble = async (wanted?: string[], includeOpportunities = true) => {
+    const assemble = async (
+      wanted?: string[],
+      includeOpportunities = true,
+      scan?: { mediaViewer: ViewerResolved; suppressions: Set<string> },
+    ) => {
       const loaded = await loadCandidates(sc, mode, viewer, {
         wanted,
         snapshotAtIso: forYouCursor?.snapshotAt,
@@ -1104,7 +1115,7 @@ router.get(
               return failedLoad();
             },
           ),
-          loadVideoMediaCandidates(sc, user.id, loaderOpts).catch((err) => {
+          loadVideoMediaCandidates(sc, user.id, loaderOpts, scan?.mediaViewer).catch((err) => {
             logger.warn(
               { err },
               "wall: video/media loader threw — no media objects",
@@ -1177,7 +1188,7 @@ router.get(
             .filter((c) => SAVEABLE_OBJECT_TYPES.has(c.objectType))
             .map((c) => c.canonicalObjectId),
         ),
-        loadViewerSuppressions(sc, user.id),
+        scan?.suppressions ?? loadViewerSuppressions(sc, user.id),
       ]);
 
       // ── Gate + project (eligibility/block/visibility BEFORE ordering, §23/§24).
@@ -1215,7 +1226,7 @@ router.get(
           ranks?: Map<string, number>;
         }
       | undefined;
-    if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    if (useRoamCatalog) {
       const ranked = mode === "for_you";
       const scope: WatchScope = ranked
         ? {
@@ -1294,8 +1305,17 @@ router.get(
             for (const [key, value] of assembled.merged.signals)
               signals.set(key, value);
           };
-          for (let i = 0; i < ids.length; i += 48)
-            collect(await assemble(ids.slice(i, i + 48), false));
+          if (ids.length) {
+            // Resolve this viewer once for the catalog scan. Page reads below
+            // resolve current access again, including on the first response.
+            const [mediaViewer, suppressions] = await Promise.all([
+              resolveMediaViewer(sc, user.id, { needFollows: true }),
+              loadViewerSuppressions(sc, user.id),
+            ]);
+            for (let i = 0; i < ids.length; i += 48) {
+              collect(await assemble(ids.slice(i, i + 48), false, { mediaViewer, suppressions }));
+            }
+          }
           if (rabEnabled) collect(await assemble([], true));
           const baseline = await rankForYou(
             sc,

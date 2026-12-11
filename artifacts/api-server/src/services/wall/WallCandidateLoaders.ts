@@ -41,7 +41,9 @@ import { isPostPublished, decidePostReadable } from "../../lib/postVisibility.js
 import { loadViewerTripIds } from "../../lib/mediaEligibility.js";
 import {
   resolveViewer,
+  type ViewerResolved,
   loadEligibleCandidates,
+  loadEligibleCandidatesOrRefuse,
   projectCandidatesProtected,
 } from "../media/MediaProjectionService.js";
 import { type MediaCandidateRow } from "../../lib/media/mediaProjection.js";
@@ -548,12 +550,18 @@ export async function loadVideoMediaCandidates(
   sc: any,
   viewerId: string,
   opts: LoaderOptions = {},
+  scanViewer?: ViewerResolved,
 ): Promise<LoadedWallCandidates> {
   try {
-    const resolved = await resolveViewer(sc, viewerId, { needFollows: true });
+    const resolved = scanViewer?.viewerId === viewerId
+      ? { ...scanViewer }
+      : await resolveViewer(sc, viewerId, { needFollows: true });
     if (!opts.wanted && resolved.followedCreatorIds.size === 0) return emptyLoaded();
 
-    const fetched: MediaCandidateRow[] = await loadEligibleCandidates(sc, resolved, {
+    // A catalog read must distinguish an unavailable source from an empty one
+    // before it can freeze a ranking or advance a cursor.
+    const load = opts.wanted ? loadEligibleCandidatesOrRefuse : loadEligibleCandidates;
+    const fetched: MediaCandidateRow[] = await load(sc, resolved, {
       feedType: "following", postIds: opts.wanted, catalog: Boolean(opts.wanted),
       limit: LOADER_FETCH,
     });

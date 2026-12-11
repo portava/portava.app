@@ -1148,12 +1148,13 @@ router.get(
       sendError(res, "invalid_payload");
       return;
     }
-    const result = await ctx.client.rpc("roam_group_upload", {
+    const authorizeFile = () => ctx.client.rpc("roam_group_upload", {
       actor: ctx.actor,
       outing_key: ctx.id,
       op: "file",
       terms: { id: link.data },
     });
+    const result = await authorizeFile();
     if (result.error || !result.data || result.data.error) {
       respond(res, result);
       return;
@@ -1173,6 +1174,17 @@ router.get(
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]),
       headers: req.headers.range ? { Range: req.headers.range } : {},
     });
+    // Group membership, moderation, or the immutable attachment may have
+    // changed while storage was opening the object. Recheck before serving
+    // response headers or passing the private bytes to the client.
+    const current = await authorizeFile();
+    if (current.error || !current.data || current.data.error ||
+        current.data.path !== result.data.path || current.data.bucket !== result.data.bucket ||
+        current.data.mime !== result.data.mime) {
+      abort.abort();
+      sendError(res, current.error ? "degraded_unavailable" : "not_found");
+      return;
+    }
     if (upstream.status === 416) {
       res.sendStatus(416);
       return;

@@ -343,7 +343,7 @@ describe("loadRestrictiveGems", () => {
           select(_s: string) { return builder; },
           in(col: string, vals: any[]) {
             q.filters[col] = vals;
-            if (col === "canonical_place_id" || col === "city") q.membershipCol = col;
+            if (col === "roam_gem_place_key" || col === "city") q.membershipCol = col;
             return builder;
           },
           then(resolve: (v: any) => void) { resolve(resultFor(q.membershipCol)); },
@@ -362,7 +362,7 @@ describe("loadRestrictiveGems", () => {
     });
     // Exactly two arms: one keyed by place, one by city.
     assert.equal(queries.length, 2);
-    const placeQ = queries.find((q) => q.membershipCol === "canonical_place_id");
+    const placeQ = queries.find((q) => q.membershipCol === "roam_gem_place_key");
     const cityQ = queries.find((q) => q.membershipCol === "city");
     assert.ok(placeQ && cityQ, "both the place arm and the city arm must run");
     // Each arm filters to live status + restrictive sensitivities.
@@ -373,7 +373,7 @@ describe("loadRestrictiveGems", () => {
     }
     // Values are passed as ARRAYS to .in() (encoded by the client), never spliced
     // into a hand-built filter string. Place ids de-duped.
-    assert.deepEqual(placeQ.filters.canonical_place_id, ["p1", "p2"]);
+    assert.deepEqual(placeQ.filters.roam_gem_place_key, ["p1", "p2"]);
     assert.deepEqual(cityQ.filters.city, ["Da Nang"]);
   });
 

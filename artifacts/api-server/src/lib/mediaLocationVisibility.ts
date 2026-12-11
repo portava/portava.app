@@ -34,6 +34,7 @@
  * grid-snap mirrors lib/mapTravelers.coarsenPosition (deterministic per seed,
  * raw coordinate unrecoverable).
  */
+import { afterKey, readWhole } from "./feedReads.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 // ── LocationVisibility tiers (§33, mirrors migration 2250 CHECK) ───────────────
@@ -581,7 +582,7 @@ export function gemCeilingForItem(
 }
 
 const RESTRICTIVE_GEM_COLUMNS =
-  "canonical_place_id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
+  "id, canonical_place_id:roam_gem_place_key, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
 
 /**
  * Load restrictive (non-public) live gems that could constrain any of the given
@@ -610,22 +611,25 @@ export async function loadRestrictiveGems(
   );
   if (placeIds.length === 0 && cities.length === 0) return [];
 
-  const base = () =>
-    db
-      .from("hidden_gems")
-      .select(RESTRICTIVE_GEM_COLUMNS)
+  const read = (column: string, keys: string[]) => {
+    const base = () => db.from("hidden_gems").select(RESTRICTIVE_GEM_COLUMNS, { count: "exact" })
       .in("status", LIVE_GEM_STATUSES as string[])
-      .in("sensitivity_level", RESTRICTIVE_GEM_SENSITIVITIES as string[]);
-
-  const queries: Promise<{ data: any; error: any }>[] = [];
-  if (placeIds.length > 0) queries.push(Promise.resolve(base().in("canonical_place_id", placeIds)));
-  if (cities.length > 0) queries.push(Promise.resolve(base().in("city", cities)));
+      .in("sensitivity_level", RESTRICTIVE_GEM_SENSITIVITIES as string[])
+      .in(column, keys);
+    return readWhole<RestrictiveGem & { id: string }>(
+      (after, size) => afterKey(base().order("id").limit(size), "id", after),
+      row => row.id, { first: base },
+    );
+  };
+  const queries = [];
+  if (placeIds.length) queries.push(read("roam_gem_place_key", placeIds));
+  if (cities.length) queries.push(read("city", cities));
 
   const results = await Promise.all(queries);
   const merged = new Map<string, RestrictiveGem>();
-  for (const { data, error } of results) {
-    if (error) throw new Error(`loadRestrictiveGems failed: ${error.message ?? "unknown"}`);
-    for (const g of (data as RestrictiveGem[] | null) ?? []) {
+  for (const result of results) {
+    if (!result.ok) throw new Error(`loadRestrictiveGems failed: ${result.error.message}`);
+    for (const g of result.value) {
       const key = `${g.canonical_place_id ?? ""}|${g.sensitivity_level}|${g.latitude ?? ""}|${g.longitude ?? ""}|${g.approx_latitude ?? ""}|${g.approx_longitude ?? ""}`;
       if (!merged.has(key)) merged.set(key, g);
     }

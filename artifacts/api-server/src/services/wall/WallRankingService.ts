@@ -353,6 +353,7 @@ export async function rankForYou(
       opts.rankOverrides ?? {},
       {
         nowMs: evaluatedAtMs,
+        batchScoredAnalytics: opts.fullSlate,
         // …and the persisted label, which the database constrains separately.
         // Without this the rows are written on the profile name and rejected.
         analyticsSurface: FOR_YOU_ANALYTICS_SURFACE,

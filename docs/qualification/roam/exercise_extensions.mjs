@@ -80,8 +80,10 @@ export async function exerciseExtensions({
     );
   assert.equal((await albumNotices()).length, 1);
   // Only the storage byte transport is synthetic. Both reads run through the real group ACL.
+  let withholdAtStorage = false;
   const blob = Buffer.from("fixture-photo"),
     fileServer = createServer((req, res) => {
+      if (withholdAtStorage) sql(`update media_assets set moderation_status='flagged' where id='${asset}'`);
       res.setHeader("Content-Length", blob.length);
       res.end(blob);
     });
@@ -119,6 +121,17 @@ export async function exerciseExtensions({
     assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), blob);
     await call("outsider", group + "/" + saved.id, null, 404);
     assert.equal(signs, 1);
+    withholdAtStorage = true;
+    const refused = await fetch(base + group + "/" + saved.id, {
+      headers: { Authorization: "Bearer " + f.tokens.recover, Range: "bytes=0-3" },
+    });
+    assert.equal(refused.status, 404);
+    assert.equal(refused.headers.get("content-range"), null);
+    assert.ok(!(await refused.text()).includes("fixture-photo"));
+    assert.equal(signs, 2);
+    withholdAtStorage = false;
+    sql(`update media_assets set moderation_status='approved' where id='${asset}'`);
+    log("private group file withheld when moderated during storage read", { status: refused.status });
   } finally {
     if (priorStore) Object.defineProperty(client, "storage", priorStore);
     else delete client.storage;

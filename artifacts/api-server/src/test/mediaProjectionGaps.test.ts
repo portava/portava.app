@@ -102,6 +102,8 @@ function makeSc(data: Dataset) {
 
   const resolveRows = (table: string, filters: any[]): any[] => {
     let rows = (data[table] ?? []).map((r) => ({ ...r }));
+    if (table === "hidden_gems")
+      rows = rows.map(row => ({ ...row, roam_gem_place_key: row.canonical_place_id }));
     for (const f of filters) {
       if (f.op === "eq") rows = rows.filter((r) => String(r[f.col]) === String(f.val));
       else if (f.op === "in")

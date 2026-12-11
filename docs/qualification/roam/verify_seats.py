@@ -20,6 +20,7 @@ parser.add_argument("--template", required=True, help="Local schema immediately 
 parser.add_argument("--postgrest", required=True, type=Path)
 parser.add_argument("--reference", required=True, type=Path, help="Frozen Roam directory containing live.py")
 parser.add_argument("--output", required=True, type=Path, help="Directory for the concrete non-secret replay trace")
+parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 trace = (args.output/"native-seat-trace.json").resolve()
@@ -46,8 +47,11 @@ moment, place = str(uuid.uuid4()), str(uuid.uuid4())
 subprocess.run(["createdb", "-T", args.template, db], check=True)
 try:
     print("Local fixture", db, query("select version()"), flush=True)
-    for migration in sorted((api/"src/migrations").glob("4*_roam_*.sql")):
-        query(migration.read_text())
+    migrations = sorted((api/"src/migrations").glob("4*_roam_*.sql"))
+    rollout = [p for p in migrations if int(p.name[:4]) >= 4075] if args.rehearse_rollout else []
+    for migration in migrations:
+        if migration not in rollout:
+            query(migration.read_text())
     query("CREATE ROLE " + login + " LOGIN NOINHERIT; GRANT service_role, anon TO " + login)
     query("INSERT INTO auth.users(id,email) VALUES " +
           ",".join(f"('{u}','{u}@example.invalid')" for u in users.values()))
@@ -59,6 +63,37 @@ try:
     query("INSERT INTO shared_moment_memberships(moment_id,user_id,role,status) VALUES " +
           ",".join(f"('{moment}','{u}','{dict(host='owner',manager='manager').get(r,'member')}','accepted')"
                    for r,u in users.items() if r != "outsider"))
+    if rollout:
+        seed = Path(__file__).with_name("rollout_catalog.sql")
+        subprocess.run(["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "-d", db,
+                        *[arg for k,v in users.items() for arg in ("-v", f"{k}={v}")],
+                        "-f", str(seed)], check=True)
+        original = query("select count(*) from notifications")
+        def fresh_profile_sample(label):
+            # Run under fresh profile statistics separately from the warm HTTP test.
+            # Roll back the statistics change so both HTTP runs use the seeded state.
+            rows = f"select * from roam_activity_rows('{users['a']}',null,30,null)"
+            report = query(f"""BEGIN; ANALYZE profiles;
+                EXPLAIN (ANALYZE,BUFFERS,TIMING OFF) {rows};
+                SELECT count(*),md5(string_agg(to_jsonb(x)::text,'|' ORDER BY x.id)) FROM ({rows}) x;
+                ROLLBACK;""")
+            (args.output / f"{label}-fresh-profile.log").write_text(report+"\n")
+            return report.splitlines()[-1]
+
+        for migration in rollout:
+            body = migration.read_text().strip()
+            assert body.startswith("BEGIN;") and body.endswith("COMMIT;")
+            old_result = fresh_profile_sample("old") if migration.name.startswith("4080_") else None
+            query(body[:-len("COMMIT;")] + "ROLLBACK;")
+            before = time.monotonic()
+            query(body)
+            elapsed_ms = (time.monotonic()-before)*1000
+            if old_result is not None:
+                assert fresh_profile_sample("new") == old_result
+            print("Applied after transactional rollback", migration.name,
+                  round(elapsed_ms, 2), "ms", flush=True)
+        assert query("select count(*) from notifications") == original
+        assert query("select bool_and(not enabled) and count(*)=2 from feature_flags where flag in ('roam_activity_enabled','roam_v2_for_you_enabled')") == "t"
     assert query("SELECT count(*) FROM feature_flags WHERE flag IN ('roam_public_live_plans_enabled','roam_assisted_offers_enabled') AND NOT enabled") == "2"
     query("INSERT INTO feature_flags(flag,enabled) VALUES " +
           ",".join(f"('{flag}',true)" for flag in ["roam_activity_enabled","roam_assisted_offers_enabled","roam_public_live_plans_enabled","shared_moments_enabled","external_places_enabled","live_places_enabled","place_days_enabled"]) +
@@ -68,14 +103,15 @@ try:
                  "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts','roam_reviewed_cards','roam_trip_links','roam_assistance_grants','roam_assistance_consent','roam_assisted_offers','roam_delivery_jobs','roam_entry_bulletins','roam_final_applications','roam_signal_publishers','roam_public_signals','roam_feed_facts','roam_watch_selections','roam_city_models','roam_first_displays','roam_trip_coordinators','roam_delegations','roam_coord_operations','roam_outing_media','roam_bulletin_owners','roam_bulletin_versions','roam_inbox_receipts']) t") == 't'
     assert query("select not has_function_privilege('authenticated','roam_admission_command(uuid,uuid,uuid,jsonb)','EXECUTE')") == 't'
     assert query("select bool_and(not has_function_privilege(r,f,'EXECUTE')) from unnest(array['anon','authenticated']) r, "
-                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)','roam_ranked_city_panel(uuid,text,integer,uuid,boolean)','roam_receive_bulletin(uuid,uuid,jsonb)','roam_receive_signals(uuid,uuid,jsonb)','roam_coordinate(uuid,uuid,text,jsonb)','roam_inbox_delivery(text,uuid,uuid)','roam_watch_selection(uuid,text,text,text)','roam_media_parents(uuid,uuid[],text,integer)','roam_group_upload(uuid,uuid,text,jsonb)','roam_host_invites(uuid,uuid,jsonb)','roam_watch_slate(uuid,jsonb,uuid,uuid[])','roam_media_search(uuid,text,text,jsonb)','roam_core_enqueue(uuid,uuid,jsonb)','roam_core_claim(uuid,uuid)','roam_core_finish(uuid,uuid,text,jsonb)']) f") == 't'
+                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)','roam_ranked_city_panel(uuid,text,integer,uuid,boolean)','roam_receive_bulletin(uuid,uuid,jsonb)','roam_receive_signals(uuid,uuid,jsonb)','roam_coordinate(uuid,uuid,text,jsonb)','roam_inbox_delivery(text,uuid,uuid)','roam_watch_selection(uuid,text,text,text)','roam_media_parents(uuid,uuid[],text,integer)','roam_group_upload(uuid,uuid,text,jsonb)','roam_host_invites(uuid,uuid,jsonb)','roam_watch_slate(uuid,jsonb,uuid,uuid[])','roam_media_search(uuid,text,text,jsonb)','roam_gem_place_key(hidden_gems)','roam_core_enqueue(uuid,uuid,jsonb)','roam_core_claim(uuid,uuid)','roam_core_finish(uuid,uuid,text,jsonb)']) f") == 't'
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     with tempfile.TemporaryDirectory() as td:
+        row_cap = "db-max-rows = 1000\n" if args.rehearse_rollout else ""
         config = Path(td) / "postgrest.conf"
         config.write_text(f'db-uri = "postgresql://{login}@/{db}?host={os.environ["PGHOST"]}&port={os.environ.get("PGPORT","5432")}"\n'
-                          f'db-schemas = "public"\ndb-anon-role = "anon"\nserver-host = "127.0.0.1"\nserver-port = {port}\njwt-secret = "{secret}"\n')
+                          f'{row_cap}db-schemas = "public"\ndb-anon-role = "anon"\nserver-host = "127.0.0.1"\nserver-port = {port}\njwt-secret = "{secret}"\n')
         origin = f"http://127.0.0.1:{port}"
         service = token(dict(role="service_role", exp=int(time.time()) + 600))
         gateway = subprocess.Popen([str(args.postgrest),str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -92,10 +128,11 @@ try:
             fixture = dict(origin=origin, service=service, moment=moment, place=place, reference=str(args.reference.resolve()), users=users,
                            tokens={r: secrets.token_urlsafe(32) for r in users})
             subprocess.run(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs"))],
-                           env=os.environ | {"ROAM_FIXTURE":json.dumps(fixture),"PGDATABASE":db,"ROAM_TRACE":str(trace)},
+                           env=os.environ | {"ROAM_FIXTURE":json.dumps(fixture),"ROAM_ROLLOUT":str(int(args.rehearse_rollout)),"PGDATABASE":db,"ROAM_TRACE":str(trace)},
                            cwd=api, check=True)
-            subprocess.run([sys.executable, str(Path(__file__).with_name("compare_discovery.py")), str(args.reference), str(trace.parent / "discovery-comparison.json")], check=True)
-            subprocess.run([sys.executable, str(Path(__file__).with_name("replay_native_seats.py")), str(args.reference), str(trace)], check=True)
+            if not args.rehearse_rollout:
+                subprocess.run([sys.executable, str(Path(__file__).with_name("compare_discovery.py")), str(args.reference), str(trace.parent / "discovery-comparison.json")], check=True)
+                subprocess.run([sys.executable, str(Path(__file__).with_name("replay_native_seats.py")), str(args.reference), str(trace)], check=True)
         finally:
             gateway.terminate()
             gateway.wait(timeout=10)

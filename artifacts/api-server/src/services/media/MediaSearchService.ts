@@ -53,6 +53,7 @@ import {
   type ViewerResolved,
 } from "./MediaProjectionService.js";
 import { readVisibleMediaTrip, resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
+import { afterKey, readWhole } from "../../lib/feedReads.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import type { MediaCandidateRow, MediaProjection } from "../../lib/media/mediaProjection.js";
 import {
@@ -289,19 +290,33 @@ async function resolveGemResults(
 ): Promise<{ gems: MediaSearchGemResult[]; determined: boolean }> {
   if (placeIds.length === 0) return { gems: [], determined: true };
   try {
-    const { data, error } = await (sc as any)
-      .from("hidden_gems")
-      .select("id, name, status, sensitivity_level, submitted_by, canonical_place_id")
-      .in("canonical_place_id", placeIds.slice(0, MAX_LIMIT));
-    if (error || !Array.isArray(data)) return { gems: [], determined: false };
     const out: MediaSearchGemResult[] = [];
-    for (const g of data as any[]) {
-      if (!g?.id || !mayDiscloseGemIdentity(g, viewerId)) continue;
-      out.push({
-        gemId: String(g.id),
-        name: typeof g.name === "string" ? g.name : null,
-        placeId: String(g.canonical_place_id),
+    for (let start = 0; start < placeIds.length; start += MAX_LIMIT) {
+      const places = placeIds.slice(start, start + MAX_LIMIT);
+      const base = () => sc.from("hidden_gems")
+        .select("id, name, status, sensitivity_level, submitted_by, canonical_place_id:roam_gem_place_key", { count: "exact" })
+        .in("roam_gem_place_key", places);
+      const rows = await readWhole<{
+        id: string; name: string | null; status: string; sensitivity_level: string;
+        submitted_by: string | null; canonical_place_id: string;
+      }>(
+        (after, size) => afterKey(base().order("id").limit(size), "id", after),
+        row => row.id, { first: base },
+      );
+      if (!rows.ok) return { gems: [], determined: false };
+      if (!rows.value.length) continue;
+      // The Gems owner's current disclosure decision applies to both feed
+      // versions. Rolling back pagination must not make a private Gem public.
+      const { data, error } = await sc.rpc("roam_gem_ids", {
+        actor: viewerId, city_key: null, category_key: null, lat: null, lng: null,
+        wanted: rows.value.map(gem => gem.id),
       });
+      if (error || !Array.isArray(data)) return { gems: [], determined: false };
+      const visible = new Set(data);
+      for (const gem of rows.value) {
+        if (visible.has(gem.id) && mayDiscloseGemIdentity(gem, viewerId))
+          out.push({ gemId: gem.id, name: gem.name, placeId: gem.canonical_place_id });
+      }
     }
     return { gems: out, determined: true };
   } catch {
