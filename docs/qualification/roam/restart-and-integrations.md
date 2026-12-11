@@ -1,5 +1,7 @@
 # Roam restart recovery and integration qualification
 
+The subsequent discovery checkpoint covers Following, ranked Home, Watch, Grid, Gems, Media World, Activity and the iOS detail return. [Discovery results and release checklist](discovery-catalog.md)
+
 ## December 11 qualification
 
 **The six Roam work items passed the local checks described below. Deployment qualification is open.** Implementation commit `cee1d781c` on `codex/rumazi-roam-upgrade` adds migrations 4067–4074. The source of comparison is the **Roam v8** chapter in the v2 master and its preserved Python module. [Master](</Users/areyouok/Desktop/architecture update/Rumazi_Master_Architecture_Algorithms_and_Implementation_v2_0.md>)
