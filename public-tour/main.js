@@ -68,7 +68,7 @@
       if (filmActive === activeNow) return;
       filmActive = activeNow;
       if (activeNow) {
-        if (!film.src) film.src = "assets/video/shibuya-pan.mp4";
+        if (!film.src) film.src = "assets/video/shibuya-walking.mp4";
         film.play().catch(() => film.classList.remove("show-film"));
       } else {
         film.pause();
