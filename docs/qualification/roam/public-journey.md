@@ -15,7 +15,9 @@ December 10, 2026. The handset-control change is `d015dd681`. The public, Trips 
 | Regression checks | **Passed locally.** The native and app seat trace matched on 28 steps for outcome, remaining seats and current outing checkpoint. Eight React Native component tests and 37 adjacent API/algorithm tests passed. API and mobile production typechecks passed. Offline Hermes exports for iOS and Android contained the host, discovery, Trips and recovery entry points and all referenced assets. [Mounted API and comparison log](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/journey-api.log) · [Mobile tests](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/mobile-components.log) · [Adjacent tests](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/nearby-regressions.log) · [Bundle hashes and markers](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/verified-bundles.json) |
 | Original recovery services | **Passed in the reference on macOS.** The native early store passed 313 assertions, the delivery fault suite passed 233, and the combined arrival/delivery check passed 23. These used the portable Python entry points and SQLite. The master's isolated Linux replication is a separate evidence requirement. [Early](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/reference-early.json) · [Delivery](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/reference-transport.json) · [Combined](/Users/areyouok/build/rumazi-roam-qualification-2026-12-10/public-journey/reference-lastcall.json) |
 
-## Remaining release gates
+The subsequent restart, fitted picker, recap, coordinator and inbox results are recorded in the [current Roam qualification checklist](restart-and-integrations.md).
+
+## Remaining release gates at this checkpoint
 
 | Owner or dependency | Status | Evidence needed |
 | --- | --- | --- |
