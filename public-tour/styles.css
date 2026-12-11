@@ -463,3 +463,6 @@ html:not(.js) .globe { display: none; }
 .shibuya-film.show-film { opacity:1; }
 
 .shibuya-film { object-position:50% 60%; }
+
+#shibuya .reveal__scrim { background:linear-gradient(to top,rgba(5,7,9,.72),rgba(5,7,9,.08) 43%,transparent 68%); }
+#shibuya .reveal__media img, #shibuya .shibuya-film { object-position:50% 15%; }
