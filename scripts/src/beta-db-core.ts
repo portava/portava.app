@@ -1223,7 +1223,7 @@ function chainSeedsByTable(
   plans: ReadonlyArray<Pick<ReferenceTablePlan, "schema" | "table" | "primaryKey">>,
   chain: ChainSource,
 ): Map<string, ChainSeed[]> {
-  const specs: SeedTableSpec[] = plans.map((p) => ({ schema: p.schema, table: p.table, primaryKey: p.primaryKey }));
+  const specs: SeedTableSpec[] = plans.map((p) => ({ schema: p.schema, table: p.table, primaryKey: p.primaryKey, verifySoleArbiterAfterScan: true }));
   // A cheap pre-filter only; unquoted identifiers fold to lower case, so compare that way.
   const relevant = chain.files.filter((f) => specs.some((s) => chain.read(f).toLowerCase().includes(s.table)));
   const scan = scanChainSeeds(relevant, chain.read, specs);

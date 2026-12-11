@@ -2490,6 +2490,13 @@
       ]
     },
     {
+      "flag": "rent_buddy_exact_appointments_required",
+      "kind": "STOP",
+      "enabled": false,
+      "reason": "OFF: migration 4025 leaves the legacy fixed-appointment cutoff disengaged. Enabling it refuses bookings without a reviewed quote.",
+      "evidence": []
+    },
+    {
       "flag": "reservation_import_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
@@ -2497,6 +2504,48 @@
       "evidence": [
         "census-input-intelligence:G159"
       ]
+    },
+    {
+      "flag": "roam_activity_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4076_roam_activity.sql:3, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_assisted_offers_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4059_roam_assisted_offers.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_public_live_plans_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4057_roam_public_live_plans.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_v2_for_you_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4061_roam_city_ranking.sql:101, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_watch_exploration_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4066_roam_watch_context.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_watch_planning_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4066_roam_watch_context.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
     },
     {
       "flag": "safe_return_admin_logs_enabled",

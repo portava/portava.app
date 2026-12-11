@@ -45,6 +45,8 @@ export interface SeedTableSpec {
   table: string;
   /** Primary-key columns, in key order. */
   primaryKey: readonly string[];
+  /** The planner separately checks the baseline and chain for other unique/exclusion keys. */
+  verifySoleArbiterAfterScan?: boolean;
 }
 
 export type ConflictAction = "none" | "nothing" | "update";
@@ -284,7 +286,9 @@ export function scanSeedsInSql(sql: string, file: string, specs: readonly SeedTa
     const tail = masked.slice(i, tailEnd);
     let onConflict: ConflictAction = "none";
     const oc = /^\s*ON\s+CONFLICT\b/i.exec(tail);
-    if (oc) {
+    if (spec.verifySoleArbiterAfterScan && /^\s*ON\s+CONFLICT\s+DO\s+NOTHING\s*$/i.test(tail)) {
+      onConflict = "nothing";
+    } else if (oc) {
       let j = skipWs(tail, oc[0].length);
       if (/^ON\s+CONSTRAINT\b/i.test(tail.slice(j))) { refuse("ON CONFLICT ON CONSTRAINT: the arbiter is not checked to be the primary key"); continue; }
       if (tail[j] !== "(") { refuse("ON CONFLICT without a conflict target: a collision on any unique key is skipped silently"); continue; }
@@ -349,6 +353,15 @@ export function scanChainSeeds(
 export function otherUniqueKeysInSql(sql: string, spec: SeedTableSpec): string[] {
   const masked = maskForSeedScan(sql);
   const found: string[] = [];
+  const createTable = new RegExp(`\\bCREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})\\s*\\(`, "gi");
+  for (const m of masked.matchAll(createTable)) {
+    if (!namesSpec(m[1], m[2], spec)) continue;
+    const start = m.index! + m[0].length - 1;
+    const end = matchParen(masked, start);
+    if (end < 0 || /\b(?:UNIQUE|EXCLUDE)\b/i.test(masked.slice(start, end))) {
+      found.push(`CREATE TABLE constraint at line ${lineAt(sql, start)}`);
+    }
+  }
   const idx = new RegExp(
     `\\bCREATE\\s+UNIQUE\\s+INDEX\\b[^;]*?\\bON\\s+(?:ONLY\\s+)?(?:(${IDENT})\\s*\\.\\s*)?(${IDENT})`,
     "gi",
