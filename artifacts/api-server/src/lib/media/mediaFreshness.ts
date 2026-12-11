@@ -12,6 +12,17 @@
  * simple constants shared across the projection services.
  */
 
+/** Older projections carry only capturedAt. Current projections explicitly
+ * distinguish an unknown observation from their publication/display time. */
+export function observationTime(m: { observedAt?: string | null; capturedAt: string }): string | null {
+  return m.observedAt === undefined ? m.capturedAt : m.observedAt;
+}
+
+export function observationAge(m: { observedAt?: string | null; capturedAt: string }, nowMs: number): number {
+  const time = observationTime(m);
+  return time == null ? NaN : nowMs - Date.parse(time);
+}
+
 /** A media perspective is "fresh" for one hour. §4.1/§47 "fresh perspectives". */
 export const FRESH_WINDOW_MS = 60 * 60 * 1000;
 /** "recent" up to 24h. */
@@ -30,11 +41,12 @@ export function isFreshEnoughForLabel(ageMs: number): boolean {
  * `none` when the set is empty — the honest answer for a place with no media,
  * never dressed up as fresh.
  */
-export function aggregateFreshness(capturedAts: string[], nowMs: number): FreshnessState {
+export function aggregateFreshness(capturedAts: (string | null)[], nowMs: number): FreshnessState {
   let newest = -Infinity;
   for (const c of capturedAts) {
-    const t = new Date(c).getTime();
-    if (Number.isFinite(t) && t > newest) newest = t;
+    if (c == null) continue;
+    const t = Date.parse(c);
+    if (Number.isFinite(t) && t <= nowMs && t > newest) newest = t;
   }
   if (!Number.isFinite(newest) || newest === -Infinity) return "none";
   const ageMs = nowMs - newest;
@@ -44,10 +56,11 @@ export function aggregateFreshness(capturedAts: string[], nowMs: number): Freshn
 }
 
 /** Count of items whose age is within the fresh window. */
-export function countFresh(capturedAts: string[], nowMs: number): number {
+export function countFresh(capturedAts: (string | null)[], nowMs: number): number {
   let n = 0;
   for (const c of capturedAts) {
-    const ageMs = nowMs - new Date(c).getTime();
+    if (c == null) continue;
+    const ageMs = nowMs - Date.parse(c);
     if (isFreshEnoughForLabel(ageMs)) n += 1;
   }
   return n;

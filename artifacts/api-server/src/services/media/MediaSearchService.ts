@@ -57,7 +57,7 @@ import { afterKey, readWhole } from "../../lib/feedReads.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import type { MediaCandidateRow, MediaProjection } from "../../lib/media/mediaProjection.js";
 import {
-  aggregateFreshness,
+  aggregateFreshness, observationTime, observationAge,
   countFresh,
   isFreshEnoughForLabel,
   type FreshnessState,
@@ -230,7 +230,7 @@ function rollUpPlaces(media: MediaProjection[], nowMs: number): MediaSearchPlace
   }
   const out: MediaSearchPlaceResult[] = [];
   for (const [placeId, items] of byPlace.entries()) {
-    const capturedAts = items.map((m) => m.capturedAt);
+    const capturedAts = items.map(observationTime);
     out.push({
       placeId,
       label: items.find((m) => m.placeLabel)?.placeLabel ?? null,
@@ -397,7 +397,7 @@ export async function searchMedia(
     matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
   }
   if (freshOnly) {
-    matched = matched.filter((p) => isFreshEnoughForLabel(nowMs - new Date(p.capturedAt).getTime()));
+    matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
   }
   if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
   if (matched.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
@@ -1071,7 +1071,7 @@ async function searchLookingLike(
     const needle = q.toLowerCase();
     matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
   }
-  if (query.freshOnly === true) matched = matched.filter((p) => isFreshEnoughForLabel(nowMs - new Date(p.capturedAt).getTime()));
+  if (query.freshOnly === true) matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
   if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
   // The index's order is the answer's order: closest first. The seed is not its own neighbour.
   const rank = new Map(similar.value.ids.map((id, i) => [id, i] as const));

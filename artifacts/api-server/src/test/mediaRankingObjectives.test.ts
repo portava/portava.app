@@ -996,6 +996,9 @@ describe("census-media §28 — World counts are counts of what this viewer may 
   const SEEN = "99999999-0000-4000-8000-000000000012";
   const TRIP_2 = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
   const posts = [worldPost(HIDDEN, { author: AUTHOR_B, tripId: TRIP_2, createdAgo: 5 * MIN }), worldPost(SEEN, { createdAgo: 3 * DAY })];
+  for (const post of posts) {
+    post.canonical_media = [{ ...post.post_media[0], captured_at: post.created_at }];
+  }
   const OVERRIDE = { id: "o1", user_id: AUTHOR_B, target_user_id: VIEWER, context_type: "trip", context_id: TRIP_2, direction: "hide_me_from", hidden: true };
 
   async function world(data: Dataset) {

@@ -223,6 +223,7 @@ interface PostOverrides {
   placeId?: string | null;
   category?: string | null;
   createdAt?: string;
+  observedAt?: string;
   ready?: boolean;
   withCoords?: boolean;
   mediaType?: "image" | "video";
@@ -285,6 +286,9 @@ function makePost(o: PostOverrides = {}): any {
       is_private: o.authorIsPrivate ?? false,
     },
   };
+  if (o.observedAt) {
+    row.canonical_media = [{ ...row.post_media[0], captured_at: o.observedAt }];
+  }
   // The posts table carries precise coordinates. The projection layer must
   // NEVER read them. We deliberately put them on the fixture rows so the
   // no-precise-location assertions are meaningful.
@@ -627,9 +631,9 @@ describe("GET /media/timeline projection", () => {
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(5 * 60 * 1000) }), // now
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(5 * 60 * 60 * 1000) }), // earlier
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(50 * 60 * 60 * 1000) }), // historical
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(5 * 60 * 1000) }), // now
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(5 * 60 * 60 * 1000) }), // earlier
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(50 * 60 * 60 * 1000) }), // historical
         ],
         user_follows: [{ follower_id: VIEWER, following_id: AUTHOR_A }],
       }),
@@ -782,9 +786,11 @@ describe("MD349 — MediaSearchService: text recall", () => {
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ id: "night", category: "nightlife", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "food", category: "food", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "old-night", category: "nightlife", createdAt: isoAgo(10 * 60 * 60 * 1000) }),
+          makePost({ id: "night", category: "nightlife", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "food", category: "food", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "recent-upload-only", category: "nightlife", createdAt: isoAgo(1000) }),
+          makePost({ id: "future-observation", category: "nightlife", observedAt: new Date(Date.now() + 60000).toISOString() }),
+          makePost({ id: "old-night", category: "nightlife", observedAt: isoAgo(10 * 60 * 60 * 1000), createdAt: isoAgo(10 * 60 * 60 * 1000) }),
         ],
       }),
     );
@@ -1747,9 +1753,9 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ id: "now", locationName: "An Thuong Bar", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "last-night", locationName: "An Thuong Bar", createdAt: isoAgo(10 * 60 * 60 * 1000) }),
-          makePost({ id: "elsewhere-now", locationName: "My Khe Beach", createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "now", locationName: "An Thuong Bar", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "last-night", locationName: "An Thuong Bar", observedAt: isoAgo(10 * 60 * 60 * 1000), createdAt: isoAgo(10 * 60 * 60 * 1000) }),
+          makePost({ id: "elsewhere-now", locationName: "My Khe Beach", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
         ],
       }),
     );
@@ -2266,9 +2272,9 @@ const stageOff = async () => false;
 
 describe("MD289 — 'Nightlife that looks social tonight': the criterion is applied or refused BY NAME, never dropped", () => {
   const nightlife = () => [
-    makePost({ id: uid(81), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
-    makePost({ id: uid(82), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
-    makePost({ id: uid(83), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(81), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(82), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(83), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
   ];
 
   it("no visual criterion → exactly searchMedia, `visual: null`", async () => {
@@ -2430,7 +2436,7 @@ describe("MD289 · MD293 — over HTTP: GET /media/search refuses a visual crite
   });
 
   it("with the seeded flag off, looksSocial answers stage_off and an empty list (control: without it, the nightlife is there)", async () => {
-    const { get, close } = await serveVisual(baseData({ posts: [makePost({ id: uid(81), category: "nightlife", createdAt: isoAgo(60_000) })] }));
+    const { get, close } = await serveVisual(baseData({ posts: [makePost({ id: uid(81), category: "nightlife", observedAt: isoAgo(60_000), createdAt: isoAgo(60_000) })] }));
     try {
       const control = await get("/api/media/search?category=nightlife&freshOnly=true");
       assert.equal(control.status, 200);

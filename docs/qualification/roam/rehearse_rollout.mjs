@@ -339,6 +339,7 @@ export async function rehearseRollout({ f, call, sql, src, client, base }) {
   const place = sql("select md5('rollout-place-100')::uuid");
   const gem = sql("select md5('rollout-gem-100')::uuid");
   assert.equal(resultsBefore.totals.hiddenGems, 100);
+  assert.ok(resultsBefore.places.every(p => p.freshPerspectiveCount === 0 && p.freshness === "none"));
   assert.equal(resultsBefore.hiddenGems.find(g => g.gemId === gem)?.placeId, place);
   assert.ok(resultsBefore.nextCursor);
   const publicSource = () => sql(`select roam_public_source(md5('rollout-post-100')::uuid,
@@ -370,6 +371,22 @@ export async function rehearseRollout({ f, call, sql, src, client, base }) {
   assert.ok(!legacyPrivate.undetermined.includes("hiddenGems"));
   results.searchGemPlaces = { withheldDuringRollback: true, publicGemsAtOnePlace: 1002, restrictiveRows: restrictions.length, initiallyVisible: 100, visibleAfterWithdrawal: 98,
     protectedPlaceWithheld: true, publicOutingSourceWithheld: true };
+  flags(true);
+  sql(`insert into feature_flags(flag,enabled) values ('media_canonical_read_enabled',true)
+    on conflict(flag) do update set enabled=true;
+    insert into media_assets(id,owner_user_id,uploader_user_id,storage_bucket,storage_path,public_url,
+      media_type,mime_type,width,height,moderation_status,processing_status,captured_at)
+    select md5('capture-'||n)::uuid,'${f.users.host}','${f.users.host}','post-media',
+      '${f.users.host}/capture-'||n,'https://fixture.invalid/capture-'||n||'.jpg','image','image/jpeg',64,64,
+      'approved','ready',now()+case n when 3 then interval '-5 minutes' else interval '5 minutes' end
+    from generate_series(3,4)n;
+    insert into media_attachments(media_asset_id,entity_type,entity_id)
+    select md5('capture-'||n)::uuid,'post',md5('rollout-post-'||n)::uuid from generate_series(3,4)n`);
+  await delay(cache.FLAG_ROW_TTL_MS + 100);
+  const fresh = await call("a", searchRoute + "&freshOnly=true");
+  assert.deepEqual(fresh.media.map(row => row.id), [sql("select md5('rollout-post-3')::uuid")]);
+  assert.equal(fresh.places[0].freshPerspectiveCount, 1);
+  results.observationFreshness = { fresh: 1, futureExcluded: true, uploadOnlyExcluded: true };
   persist();
   console.log("PASS populated migration, concurrent opens and flag rollback");
 }

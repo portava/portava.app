@@ -48,7 +48,7 @@ import {
   type RestrictiveGem,
 } from "../../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
-import { aggregateFreshness, type FreshnessState } from "../../lib/media/mediaFreshness.js";
+import { aggregateFreshness, observationTime, observationAge, type FreshnessState } from "../../lib/media/mediaFreshness.js";
 import {
   assembleTimeBands,
   readIntelTimeSubstrate,
@@ -890,7 +890,7 @@ export async function buildWorldProjection(
         placeId: z.placeId,
         label: z.label,
         perspectiveCount: z.items.length,
-        freshness: aggregateFreshness(z.items.map((m) => m.capturedAt), nowMs),
+        freshness: aggregateFreshness(z.items.map(observationTime), nowMs),
         liveClaims: current.claims,
         liveCrowdLabel: current.crowdLabel,
         // §18: the zone's own witness corroboration and the canonical conflict
@@ -1003,7 +1003,7 @@ export async function buildPlaceProjection(
     catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
-  const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), placeId).sort(comparePlaceObservations); // census-media §36: a place page lists only what may be SAID to be at this place
+  const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), placeId); // census-media §36: a place page lists only what may be SAID to be at this place
   if (!placeCity) placeCity = media.find((m) => m.city)?.city ?? null;
   if (!placeName) placeName = media.find((m) => m.placeLabel)?.placeLabel ?? null;
 
@@ -1028,7 +1028,7 @@ export async function buildPlaceProjection(
     consensus: buildVisualConsensus(media, currentState.claims, nowMs, {
       groupKeyById: partyTokensByPostId(candidates),
     }),
-    freshness: aggregateFreshness(media.map((m) => m.capturedAt), nowMs),
+    freshness: aggregateFreshness(media.map(observationTime), nowMs),
   };
 }
 
@@ -1279,7 +1279,7 @@ export async function buildPeopleProjection(
       contributor: sorted[0].contributor,
       relation,
       perspectiveCount: sorted.length,
-      freshness: aggregateFreshness(sorted.map((m) => m.capturedAt), nowMs),
+      freshness: aggregateFreshness(sorted.map(observationTime), nowMs),
       media: items.slice(0, 12).sort((a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()),
     });
   }
@@ -1689,8 +1689,8 @@ export async function buildTimelineProjection(
   const earlier: MediaProjection[] = [];
   const historical: MediaProjection[] = [];
   for (const m of media) {
-    const ageMs = nowMs - new Date(m.capturedAt).getTime();
-    if (opts.placeId && !m.observedAt) historical.push(m);
+    const ageMs = observationAge(m, nowMs);
+    if (!Number.isFinite(ageMs) || ageMs < 0) historical.push(m);
     else if (ageMs < 60 * 60 * 1000) now.push(m);
     else if (ageMs < 24 * 60 * 60 * 1000) earlier.push(m);
     else historical.push(m);
@@ -1777,7 +1777,7 @@ export async function buildMediaMapProjection(
       placeId: z.placeId,
       label: z.label,
       perspectiveCount: z.items.length,
-      freshness: aggregateFreshness(z.items.map((m) => m.capturedAt), nowMs),
+      freshness: aggregateFreshness(z.items.map(observationTime), nowMs),
     }))
     .sort((a, b) => b.perspectiveCount - a.perspectiveCount);
 

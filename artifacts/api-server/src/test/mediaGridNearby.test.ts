@@ -2,8 +2,8 @@
  * mediaGridNearby.test.ts — Nearby filter radius enforcement for the grid feed.
  *
  * Confirms that GET /api/media/feed?mode=grid&filter=nearby&lat=…&lng=…
- * returns only posts whose location_lat/location_lng fall within 50 km of the
- * viewer's coordinates, and that posts outside the radius are excluded.
+ * uses the place owner's scoped radius result. The mounted PostGIS check exercises
+ * distance using canonical place coordinates.
  *
  * Run: node --import tsx/esm --test src/test/mediaGridNearby.test.ts
  */
@@ -12,6 +12,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
+import { canonicalPlaceFixture } from "./helpers/canonicalPlaceFixture.js";
 import { _setTestClient } from "../lib/http.js";
 import mediaFeedRouter from "../routes/mediaFeed.js";
 
@@ -90,12 +91,14 @@ interface FakeState {
 
 function makeClient(state: FakeState) {
   function builder(table: string) {
+    if (table === "places") return canonicalPlaceFixture([{ id: POST_NEAR_ID }, { id: POST_FAR_ID }]);
     const filters: Array<(r: any) => boolean> = [];
     let limitVal = 1000;
 
     const rows = () =>
       (
         table === "posts"        ? state.posts ?? [] :
+        table === "profiles"     ? [{ id: CREATOR_A, account_status: "active", is_private: false }] :
         table === "blocks"       ? state.blocks ?? [] :
         table === "user_mutes"   ? state.mutes ?? [] :
         table === "feature_flags"
@@ -132,6 +135,14 @@ function makeClient(state: FakeState) {
 
   return {
     from: builder,
+    rpc(name: string, args: any) {
+      assert.equal(name, "roam_discovery_ids");
+      assert.equal(args.actor, VIEWER_ID);
+      assert.equal(args.facet, "nearby");
+      assert.equal(args.latitude, VIEWER_LAT);
+      assert.equal(args.longitude, VIEWER_LNG);
+      return Promise.resolve({ data: args.wanted.filter((id: string) => id === POST_NEAR_ID), error: null });
+    },
     auth: {
       getUser: async (t: string) =>
         t === TOKEN
@@ -179,14 +190,14 @@ describe("GET /media/feed?mode=grid&filter=nearby", () => {
     posts: [
       // ~14 km from viewer (Versailles) — inside 50 km radius
       makePost({
-        id: POST_NEAR_ID,
+        id: POST_NEAR_ID, canonical_place_id: POST_NEAR_ID,
         location_lat: 48.8049,
         location_lng: 2.1204,
         location_city: "Versailles",
       }),
       // ~1053 km from viewer (Madrid) — outside 50 km radius
       makePost({
-        id: POST_FAR_ID,
+        id: POST_FAR_ID, canonical_place_id: POST_FAR_ID,
         location_lat: 40.4168,
         location_lng: -3.7038,
         location_city: "Madrid",
@@ -236,18 +247,9 @@ describe("GET /media/feed?mode=grid&filter=nearby", () => {
     assert.ok(!ids.includes(POST_FAR_ID), "Madrid post must not appear");
   });
 
-  it("falls back to all public posts when no coordinates are supplied", async () => {
-    const { status, body } = await getJson(
-      base,
-      `/media/feed?mode=grid&filter=nearby`,
-    );
-    assert.equal(status, 200);
-    // With no lat/lng the bounding-box is not applied; all three posts pass the
-    // visibility=public filter, but the null-coord post has no media exclusion,
-    // so at least the near and far posts appear.
-    const ids: string[] = body.items.map((i: any) => i.id);
-    assert.ok(ids.includes(POST_NEAR_ID), "near post should appear in fallback");
-    assert.ok(ids.includes(POST_FAR_ID), "far post should appear in fallback");
+  it("requires the viewer to choose a location for Nearby", async () => {
+    const { status } = await getJson(base, "/media/feed?mode=grid&filter=nearby");
+    assert.equal(status, 400);
   });
 
   it("never exposes raw coordinates in any item", async () => {
