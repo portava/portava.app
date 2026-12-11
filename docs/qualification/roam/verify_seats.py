@@ -41,12 +41,13 @@ def token(fields):
     payload = encode(b'{"alg":"HS256","typ":"JWT"}') + b"." + encode(json.dumps(fields).encode())
     return (payload + b"." + encode(hmac.new(secret.encode(), payload, hashlib.sha256).digest())).decode()
 
-users = {name: str(uuid.uuid4()) for name in ("host", "cohost", "manager", "a", "b", "outsider")}
+users = {name: str(uuid.uuid4()) for name in ("host", "cohost", "manager", "a", "b", "outsider","recover","first","prior","booker","attendee")}
 moment, place = str(uuid.uuid4()), str(uuid.uuid4())
 subprocess.run(["createdb", "-T", args.template, db], check=True)
 try:
     print("Local fixture", db, query("select version()"), flush=True)
-    query((api/"src/migrations/4056_roam_occurrence_admission.sql").read_text())
+    for migration in sorted((api/"src/migrations").glob("405[6-9]_roam_*.sql")):
+        query(migration.read_text())
     query("CREATE ROLE " + login + " LOGIN NOINHERIT; GRANT service_role, anon TO " + login)
     query("INSERT INTO auth.users(id,email) VALUES " +
           ",".join(f"('{u}','{u}@example.invalid')" for u in users.values()))
@@ -58,13 +59,16 @@ try:
     query("INSERT INTO shared_moment_memberships(moment_id,user_id,role,status) VALUES " +
           ",".join(f"('{moment}','{u}','{dict(host='owner',manager='manager').get(r,'member')}','accepted')"
                    for r,u in users.items() if r != "outsider"))
+    assert query("SELECT count(*) FROM feature_flags WHERE flag IN ('roam_public_live_plans_enabled','roam_assisted_offers_enabled') AND NOT enabled") == "2"
     query("INSERT INTO feature_flags(flag,enabled) VALUES " +
-          ",".join(f"('{flag}',true)" for flag in ["shared_moments_enabled","external_places_enabled","live_places_enabled","place_days_enabled"]) +
+          ",".join(f"('{flag}',true)" for flag in ["roam_assisted_offers_enabled","roam_public_live_plans_enabled","shared_moments_enabled","external_places_enabled","live_places_enabled","place_days_enabled"]) +
           " ON CONFLICT(flag) DO UPDATE SET enabled=true")
     assert query("select bool_and(not has_table_privilege(r,t,'INSERT,UPDATE,DELETE,SELECT')) "
                  "from unnest(array['anon','authenticated','service_role']) r, "
-                 "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts']) t") == 't'
+                 "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts','roam_reviewed_cards','roam_trip_links','roam_assistance_grants','roam_assistance_consent','roam_assisted_offers','roam_delivery_jobs','roam_entry_bulletins','roam_final_applications']) t") == 't'
     assert query("select not has_function_privilege('authenticated','roam_admission_command(uuid,uuid,uuid,jsonb)','EXECUTE')") == 't'
+    assert query("select bool_and(not has_function_privilege(r,f,'EXECUTE')) from unnest(array['anon','authenticated']) r, "
+                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)']) f") == 't'
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -85,7 +89,7 @@ try:
                     if gateway.poll() is not None: raise RuntimeError("Local gateway exited")
                     time.sleep(.1)
             else: raise RuntimeError("Gateway failed readiness check")
-            fixture = dict(origin=origin, service=service, moment=moment, users=users,
+            fixture = dict(origin=origin, service=service, moment=moment, place=place, reference=str(args.reference.resolve()), users=users,
                            tokens={r: secrets.token_urlsafe(32) for r in users})
             subprocess.run(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs"))],
                            env=os.environ | {"ROAM_FIXTURE":json.dumps(fixture),"PGDATABASE":db,"ROAM_TRACE":str(trace)},

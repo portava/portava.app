@@ -1,0 +1,217 @@
+import React, { useRef, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
+import { Stack } from "expo-router";
+import { uuid } from "expo-modules-core";
+import { useSession } from "../../src/context/SessionContext";
+import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
+import {
+  Button,
+  Input,
+  Outing,
+  Schedule,
+} from "../../src/features/sharedMoments/RoamOutingsPanel";
+import {
+  actOnOuting,
+  myLivePlans,
+  openLivePlans,
+  publishLivePlan,
+  type LivePlanCard,
+  type RoamOuting,
+  type SeatCommand,
+  type DatedOuting,
+} from "../../src/services/roamOutings";
+
+import {
+  AssistancePanel,
+  HostAssistance,
+} from "../../src/features/roam/AssistedOffers.tsx";
+export default function LivePlans() {
+  const { userId } = useSession();
+  const { isEnabled } = useFeatureFlags();
+  if (
+    !userId ||
+    !isEnabled("shared_moments_enabled") ||
+    !isEnabled("roam_public_live_plans_enabled")
+  )
+    return <Text>Live Plans are unavailable.</Text>;
+  return (
+    <Panel key={userId} assisted={isEnabled("roam_assisted_offers_enabled")} />
+  );
+}
+function Panel({ assisted }: { assisted: boolean }) {
+  const [city, setCity] = useState(""),
+    [qty, setQty] = useState("1"),
+    [place, setPlace] = useState("");
+  const [cards, setCards] = useState<LivePlanCard[] | null>(null),
+    [rows, setRows] = useState<RoamOuting[]>([]);
+  const [post, setPost] = useState(""),
+    [venue, setVenue] = useState(""),
+    [activity, setActivity] = useState(""),
+    [zone, setZone] = useState("");
+  const [publishing, setPublishing] = useState(false),
+    [busy, setBusy] = useState(false),
+    [message, setMessage] = useState("");
+  const pending = useRef(false),
+    revision = useRef(0),
+    intent = useRef({ fingerprint: "", key: "" });
+  function key(facts: unknown) {
+    const fingerprint = JSON.stringify(facts);
+    if (intent.current.fingerprint !== fingerprint)
+      intent.current = { fingerprint, key: uuid.v4() };
+    return intent.current.key;
+  }
+  function edit(set: (value: string) => void, value: string) {
+    revision.current++;
+    setCards(null);
+    set(value);
+  }
+  async function run(work: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      await work();
+    } catch (err) {
+      setRows([]);
+      setCards(null);
+      setMessage(
+        err instanceof Error ? err.message : "Refresh to check the outcome.",
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  const refresh = async () => setRows((await myLivePlans()).outings);
+  function submit(
+    row: Pick<RoamOuting, "id" | "checkpoint">,
+    command: SeatCommand,
+  ) {
+    void run(async () => {
+      const receipt = await actOnOuting(
+        row,
+        key([row.id, row.checkpoint, command]),
+        command,
+      );
+      setCards(null);
+      await refresh();
+      setMessage(
+        receipt.party
+          ? `Booking result: ${receipt.outcome} for ${receipt.party}.`
+          : `Outing result: ${receipt.outcome}.`,
+      );
+    });
+  }
+  function publish(terms: DatedOuting) {
+    void run(async () => {
+      await publishLivePlan(
+        key([post, venue, activity, zone, terms]),
+        post.trim(),
+        venue.trim(),
+        activity.trim(),
+        zone.trim(),
+        terms,
+      );
+      setPublishing(false);
+      await refresh();
+      setMessage("Live Plan published.");
+    });
+  }
+  return (
+    <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+      <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
+      <Input label="City" value={city} set={(v) => edit(setCity, v)} />
+      <Input
+        label="Party size"
+        number
+        value={qty}
+        set={(v) => edit(setQty, v)}
+      />
+      <Input
+        label="Venue ID (optional)"
+        value={place}
+        set={(v) => edit(setPlace, v)}
+      />
+      <Button
+        label="Show outings happening now"
+        disabled={
+          busy ||
+          !city.trim() ||
+          !Number.isSafeInteger(Number(qty)) ||
+          Number(qty) < 1
+        }
+        run={() =>
+          void run(async () => {
+            const stamp = revision.current;
+            const panel = await openLivePlans(
+              city,
+              Number(qty),
+              place.trim() || undefined,
+            );
+            if (stamp === revision.current) setCards(panel.cards);
+          })
+        }
+      />
+      {cards?.length === 0 && (
+        <Text>No current outing fits this selection.</Text>
+      )}
+      {cards?.map((c) => (
+        <View key={c.card}>
+          <Text>
+            {c.activity} · {c.place}
+          </Text>
+          <Text>
+            {c.remaining} places available. Meet at {c.meeting} before{" "}
+            {new Date(c.meetUntil).toLocaleString()}.
+          </Text>
+          <Button
+            label={`Request ${c.party} places`}
+            disabled={busy}
+            run={() =>
+              submit(c, { action: "request", party: c.party, card: c.card })
+            }
+          />
+        </View>
+      ))}
+      <Button
+        label="Refresh my outings"
+        disabled={busy}
+        run={() => void run(refresh)}
+      />
+      {rows.map((row) => (
+        <View key={row.id}>
+          <Outing
+            row={row}
+            submit={submit}
+            allowNewRequest={false}
+            busy={busy}
+          />
+          {assisted && row.myRole === "host" && row.active && (
+            <HostAssistance key={row.checkpoint} row={row} />
+          )}
+        </View>
+      ))}
+      {assisted && <AssistancePanel />}
+      <Button
+        label={publishing ? "Close publishing" : "Publish a Live Plan"}
+        disabled={busy}
+        run={() => setPublishing(!publishing)}
+      />
+      {publishing && (
+        <>
+          <Input label="Your public post ID" value={post} set={setPost} />
+          <Input label="Post’s venue ID" value={venue} set={setVenue} />
+          <Input label="Activity" value={activity} set={setActivity} />
+          <Input label="Venue time zone" value={zone} set={setZone} />
+          <Schedule
+            save={publish}
+            members={[]}
+            busy={busy || ![post, venue, activity, zone].every((v) => v.trim())}
+          />
+        </>
+      )}
+      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    </ScrollView>
+  );
+}

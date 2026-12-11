@@ -22,6 +22,7 @@ export interface OutingMember {
   handle: string | null;
 }
 export interface RoamOuting {
+  published?: boolean;
   started: boolean;
   allowLate: boolean;
   waitlistEnabled: boolean;
@@ -66,8 +67,8 @@ export interface DatedOuting {
 }
 export type SeatCommand =
   | { action: "move"; meeting: string; meetUntil: string }
-  | { action: "end" }
-  | { action: "request" | "waitlist"; party: number }
+  | { action: "end" | "unpublish" }
+  | { action: "request" | "waitlist"; party: number; card?: string }
   | {
       action:
         | "pause"
@@ -96,6 +97,25 @@ async function call<T>(path: string, body?: object): Promise<T> {
     path,
     body ? { method: "POST", body } : {},
   );
+  if (response.status === 409) {
+    const { error } = await response.json();
+    const messages: Record<string, string> = {
+      party_review_required:
+        "Every named traveler must review the current meeting.",
+      review_selection_again: "Refresh to review the current outing.",
+      other_commitment: "A traveler already has an overlapping outing.",
+      queue_changed:
+        "The filings changed. Review the current queue before releasing places.",
+      outside_release: "The host release window is closed.",
+      offer_unavailable: "This offer is no longer available.",
+      already_bound: "You already filed a backup request.",
+      invalid_window: "Check the host window against the outing deadlines.",
+    };
+    throw new Error(
+      messages[error] ??
+        "The outing changed. Refresh to check the current state.",
+    );
+  }
   if (!response.ok)
     throw new Error(
       response.status === 403 || response.status === 404
@@ -114,12 +134,111 @@ export const createOuting = (moment: string, id: string, terms: DatedOuting) =>
     ...terms,
   });
 export const actOnOuting = (
-  outing: RoamOuting,
+  outing: Pick<RoamOuting, "id" | "checkpoint">,
   key: string,
   command: SeatCommand,
 ) =>
-  call<{ outcome: string }>(`/api/roam/outings/${outing.id}/actions`, {
-    ...command,
-    key,
-    checkpoint: outing.checkpoint,
+  call<{ outcome: string; party?: number }>(
+    `/api/roam/outings/${outing.id}/actions`,
+    {
+      ...command,
+      key,
+      checkpoint: outing.checkpoint,
+    },
+  );
+
+export interface LivePlanCard {
+  id: string;
+  card: string;
+  checkpoint: number;
+  party: number;
+  activity: string | number;
+  place: string;
+  meeting: string;
+  meetUntil: string;
+  remaining: number;
+}
+export const openLivePlans = (city: string, party: number, placeId?: string) =>
+  call<{ cards: LivePlanCard[] }>("/api/roam/live-plans", {
+    opened: true,
+    city,
+    party,
+    placeId,
   });
+export const myLivePlans = () =>
+  call<{ outings: RoamOuting[] }>("/api/roam/my-live-plans");
+export const publishLivePlan = (
+  id: string,
+  postId: string,
+  placeId: string,
+  activity: string,
+  zone: string,
+  terms: DatedOuting,
+) =>
+  call<{ outcome: string }>("/api/roam/publications", {
+    id,
+    postId,
+    placeId,
+    activity,
+    zone,
+    ...terms,
+  });
+export interface TripOutingChoice {
+  stop: string;
+  title: string;
+  version: number;
+  outing: string;
+  activity: string | number;
+  meeting: string;
+  checkpoint: number;
+  starts_at: string;
+  ends_at: string;
+}
+export interface TripPartyReview {
+  id: string;
+  title: string;
+  meeting: string;
+  checkpoint: number;
+  reviewedCheckpoint: number;
+  memberCheckpoint: number | null;
+  outing: string;
+  meetUntil: string;
+  booker: string;
+  attendees: string[];
+  myConsent: boolean;
+  consentCount: number;
+  currentState: string | null;
+  wholePartyApproved: boolean;
+  receipt: { outcome: string } | null;
+}
+export const tripOutingPanel = (trip: string) =>
+  call<{ choices: TripOutingChoice[]; links: string[] }>(
+    `/api/roam/trips/${trip}`,
+  );
+export const tripPartyAction = (link: string, command: object) =>
+  call<TripPartyReview>(`/api/roam/trip-links/${link}`, command);
+export type AssistanceLane = "early" | "last";
+export interface RecoveryCard {
+  token: string;
+  outing: string;
+  meeting: string;
+  party: number;
+  checkpoint: number;
+  expires: string;
+}
+export interface CapacityDenial {
+  source: string;
+  denial: string;
+  venue: string;
+  party: number;
+  meeting: string;
+}
+export interface AssistanceGrant {
+  id: string;
+  lane: AssistanceLane;
+  releaseAt: string;
+  cutoff: string;
+  released: boolean;
+}
+export const assistance = <T>(body: object) =>
+  call<T>("/api/roam/assistance", body);

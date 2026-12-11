@@ -26,7 +26,7 @@ import {
   type as typeStyle,
 } from "../../theme/tokens.ts";
 
-function Button({
+export function Button({
   label,
   run,
   disabled = false,
@@ -46,7 +46,7 @@ function Button({
     </Pressable>
   );
 }
-function Input({
+export function Input({
   label,
   value,
   set,
@@ -91,7 +91,7 @@ const dateLabels = {
 };
 const display = (time: string) => new Date(time).toLocaleString();
 
-function Schedule({
+export function Schedule({
   save,
   busy,
   members,
@@ -249,6 +249,8 @@ const receiptMessage: Record<string, string> = {
   approval_closed: "Approval is closed for this request.",
   joining_closed: "The outing is closed to new requests.",
   no_active_change: "The meeting confirmation window has closed.",
+  active_parties: "This outing still has active parties.",
+  unpublished: "The outing was removed from public Live Plans.",
   cohost_removed: "Cohost approval access has been removed.",
 };
 
@@ -337,11 +339,13 @@ function HostMeetingControls({
   );
 }
 
-function Outing({
+export function Outing({
+  allowNewRequest = true,
   row,
   submit,
   busy,
 }: {
+  allowNewRequest?: boolean;
   row: RoamOuting;
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
   busy: boolean;
@@ -393,6 +397,10 @@ function Outing({
             : "You cohost this outing."}
         </Text>
       )}
+      {row.myRole === "host" &&
+        row.published &&
+        row.active &&
+        apply("Remove from public Live Plans", { action: "unpublish" })}
       {row.host && row.active && (
         <HostMeetingControls
           key={row.checkpoint}
@@ -432,17 +440,18 @@ function Outing({
           action: "checkin",
           requestId: mine.requestId,
         })}
-      {row.active && row.cohosts?.map((id) => (
-        <View key={id}>
-          {apply(
-            `Remove cohost ${row.approvers?.find((p) => p.id === id)?.handle ?? id}`,
-            {
-              action: "revoke_cohost",
-              cohostId: id,
-            },
-          )}
-        </View>
-      ))}
+      {row.active &&
+        row.cohosts?.map((id) => (
+          <View key={id}>
+            {apply(
+              `Remove cohost ${row.approvers?.find((p) => p.id === id)?.handle ?? id}`,
+              {
+                action: "revoke_cohost",
+                cohostId: id,
+              },
+            )}
+          </View>
+        ))}
       {mine && (
         <Text style={s.title}>
           {mine.state === "checked_in"
@@ -453,10 +462,12 @@ function Outing({
       )}
       {row.active && !row.host && (
         <>
-          {row.canRequest && (!current || mine?.state === "pending") && (
-            <Input label="Party size" number value={size} set={setSize} />
-          )}
           {row.canRequest &&
+            ((allowNewRequest && !current) || mine?.state === "pending") && (
+              <Input label="Party size" number value={size} set={setSize} />
+            )}
+          {row.canRequest &&
+            allowNewRequest &&
             !current &&
             apply(
               qty <= row.remaining

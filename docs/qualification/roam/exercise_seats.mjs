@@ -1,3 +1,4 @@
+import { exerciseAssistance } from "./exercise_assistance.mjs";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
@@ -514,6 +515,205 @@ try {
     {},
   );
 
+  const post = randomUUID(),
+    live = randomUUID(),
+    city = "Fixture City";
+  sql(
+    `update places set city='Fixture City' where id='${f.place}';insert into posts(id,author_id,canonical_place_id) values ('${post}','${f.users.host}','${f.place}')`,
+  );
+  const publication = {
+    ...terms,
+    id: live,
+    startsAt: ahead(-10000),
+    postId: post,
+    placeId: f.place,
+    activity: "walk",
+    zone: "UTC",
+    cohosts: [],
+  };
+  await call("outsider", "/roam/publications", publication, 404);
+  assert.equal(
+    (await call("host", "/roam/publications", publication)).outcome,
+    "published",
+  );
+  const picker = (role, overrides = {}) =>
+    call(role, "/roam/live-plans", {
+      opened: true,
+      city,
+      party: 2,
+      ...overrides,
+    });
+  assert.deepEqual((await picker("a")).cards, []);
+  assert.equal(
+    (await action("host", cmd("start"), 200, live)).outcome,
+    "started",
+  );
+  assert.deepEqual((await picker("a", { placeId: randomUUID() })).cards, []);
+  const picked = (await picker("a")).cards;
+  assert.equal(picked.length, 1);
+  assert.equal(picked[0].remaining, 3);
+  const apply = cmd("request", { card: picked[0].card, party: 2 });
+  await action("b", apply, 409, live);
+  await action("a", { ...apply, party: 1 }, 409, live);
+  const received = await action("a", apply, 200, live);
+  assert.equal(received.outcome, "pending");
+  assert.deepEqual(await action("a", apply, 200, live), received);
+  assert.equal(
+    (await call("a", "/roam/my-live-plans")).outings[0].mine.requestId,
+    received.requestId,
+  );
+  assert.equal(
+    (
+      await action(
+        "host",
+        cmd("approve", {
+          requestId: received.requestId,
+          bookerId: f.users.a,
+          party: 2,
+        }),
+        200,
+        live,
+      )
+    ).outcome,
+    "approved",
+  );
+  assert.equal((await call("a", "/roam/outings/" + live)).remaining, 1);
+  assert.equal(
+    (await action("host", cmd("unpublish"), 200, live)).outcome,
+    "active_parties",
+  );
+  const orphan = randomUUID();
+  await call("host", "/roam/publications", { ...publication, id: orphan });
+  assert.equal(
+    (await action("host", cmd("unpublish"), 200, orphan)).outcome,
+    "unpublished",
+  );
+  await call("a", "/roam/outings/" + orphan, null, 404);
+  const trip = randomUUID(),
+    stop = randomUUID(),
+    link = randomUUID(),
+    future = randomUUID();
+  await call("host", "/roam/publications", {
+    ...publication,
+    id: future,
+    startsAt: ahead(600000),
+  });
+  sql(`insert into trips(id,owner_id,title,destination_city) values ('${trip}','${f.users.booker}','Fixture','Fixture City');
+   insert into trip_members(trip_id,user_id,status) values ('${trip}','${f.users.attendee}','accepted');
+   insert into trip_plan_items(id,trip_id,creator_id,title,place_id,starts_at,ends_at) values ('${stop}','${trip}','${f.users.booker}','Shared stop','${f.place}',now(),now()+interval '4 hours')`);
+  const linkPath = "/roam/trip-links/" + link,
+    linkAct = (role, action, status) =>
+      call(
+        role,
+        linkPath,
+        action === "consent" ? { action, checkpoint: 1 } : { action },
+        status,
+      );
+  log("bound Trips fixture", {
+    stopFields: sql(
+      `select version,privacy_scope,plan_scope,visibility,location_is_private,place_id,starts_at,ends_at from trip_plan_items where id='${stop}'`,
+    ),
+    owner: sql(`select owner_id from trips where id='${trip}'`),
+    source: sql(
+      `select public.roam_can_view(o,'${f.users.booker}'),public.roam_can_view(o,'${f.users.attendee}'),starts_at,ends_at from roam_occurrences o where o.id='${future}'`,
+    ),
+  });
+  const proposal = {
+    action: "propose",
+    stop,
+    version: 0,
+    outing: future,
+    checkpoint: 1,
+    people: [f.users.booker, f.users.attendee],
+  };
+  await call("booker", linkPath, proposal, 404); // existing stop initially has a private location
+  sql(
+    `update trip_plan_items set location_is_private=false where id='${stop}'`,
+  );
+  assert.equal((await call("booker", linkPath, proposal)).consentCount, 0);
+  await linkAct("outsider", "read", 404);
+  await linkAct("booker", "submit", 409);
+  await linkAct("booker", "consent");
+  await linkAct("attendee", "consent");
+  await linkAct("attendee", "submit", 403);
+  const linked = await linkAct("booker", "submit");
+  assert.equal(linked.currentState, "pending");
+  assert.deepEqual((await linkAct("booker", "submit")).receipt, linked.receipt);
+  const approval = cmd("approve", {
+    requestId: link,
+    bookerId: f.users.booker,
+    party: 2,
+  });
+  await linkAct("attendee", "revoke");
+  await action("host", approval, 409, future);
+  await linkAct("attendee", "consent");
+  assert.equal(
+    (await action("host", approval, 200, future)).outcome,
+    "approved",
+  );
+  assert.equal((await linkAct("attendee", "read")).wholePartyApproved, true);
+  const attendeeCard = (await picker("attendee", { party: 1 })).cards.find(
+    (c) => c.id === live,
+  );
+  assert.ok(attendeeCard);
+  await action(
+    "attendee",
+    cmd("request", { party: 1, card: attendeeCard.card }),
+    409,
+    live,
+  );
+  const moved = await action(
+    "host",
+    cmd("move", { meeting: "Revised stop", meetUntil: ahead(4000000) }),
+    200,
+    future,
+  );
+  assert.equal(moved.checkpoint, 2);
+  assert.equal((await linkAct("booker", "read")).wholePartyApproved, false);
+  await call("attendee", linkPath, { action: "consent", checkpoint: 1 }, 409);
+  await call("attendee", linkPath, { action: "consent", checkpoint: 2 });
+  const acceptMove = cmd("accept_move", { requestId: link, checkpoint: 2 });
+  await action("booker", acceptMove, 409, future);
+  await call("booker", linkPath, { action: "consent", checkpoint: 2 });
+  await action("booker", acceptMove, 200, future);
+  assert.equal((await linkAct("attendee", "read")).wholePartyApproved, true);
+  sql(`update trip_plan_items set version=version+1 where id='${stop}'`);
+  await linkAct("booker", "read", 404);
+  log(
+    "existing dated Trips stop, two independent consents, revoked consent blocks host approval, one receipt and revision refusal",
+    { link, party: 2 },
+  );
+  // Isolate the city picker from preceding synthetic outings.
+  await action("host", cmd("end"), 200, live);
+  await exerciseAssistance({
+    f,
+    call,
+    cmd,
+    action,
+    picker,
+    publication,
+    sql,
+    client,
+    dispatch: (await src("services/roam/AssistedDelivery.ts"))
+      .dispatchRoamOffer,
+    log,
+  });
+  sql(`update posts set sharing_disabled=true where id='${post}'`);
+  await action("a", apply, 404, live);
+  assert.deepEqual((await picker("b", { party: 1 })).cards, []);
+  log(
+    "public publication, explicit scoped panel, forwarded/mismatched refusal, idempotent request, approval and revocation",
+    { live, party: 2 },
+  );
+  sql(`delete from posts where id='${post}'`);
+  await call("attendee", "/roam/outings/" + future, null, 404);
+  assert.deepEqual((await picker("b", { party: 1 })).cards, []);
+  assert.equal(
+    sql(
+      `select count(*) from roam_admission_receipts where outing_id='${live}' and action_key='${apply.key}'`,
+    ),
+    "1",
+  );
   // Hold the real occurrence lock and move the cutoff into the near future.
   // Server time sampled before this wait would incorrectly allocate on release.
   const lock = spawn("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1"], {

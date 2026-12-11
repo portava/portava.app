@@ -1,0 +1,285 @@
+import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+export async function exerciseAssistance({
+  f,
+  call,
+  cmd,
+  action,
+  picker,
+  publication,
+  sql,
+  client,
+  dispatch,
+  log,
+}) {
+  const run = (user, body, code) => call(user, "/roam/assistance", body, code);
+  const now = (ms) => new Date(Date.now() + ms).toISOString();
+  async function create(capacity, activity) {
+    const id = randomUUID();
+    await call("host", "/roam/publications", {
+      ...publication,
+      id,
+      capacity,
+      activity,
+      startsAt: now(-10000),
+    });
+    await action("host", cmd("start"), 200, id);
+    return id;
+  }
+  async function request(viewer, id, party) {
+    const panel = await picker(viewer, { party });
+    const card = panel.cards.find((x) => x.id === id);
+    assert.ok(card, "named occurrence must be in the explicitly opened panel");
+    return action(viewer, cmd("request", { party, card: card.card }), 200, id);
+  }
+  function approve(viewer, id, receipt) {
+    return action(
+      "host",
+      cmd("approve", {
+        requestId: receipt.requestId,
+        bookerId: f.users[viewer],
+        party: receipt.party,
+      }),
+      200,
+      id,
+    );
+  }
+  const source = await create(3, 0);
+  const denied = await request("recover", source, 2);
+  const occupied = await request("first", source, 3);
+  await approve("first", source, occupied);
+  const full = await approve("recover", source, denied);
+  assert.equal(full.outcome, "full");
+  await action("host", cmd("end"), 200, source);
+  const denials = (await run("recover", { action: "denials" })).denials;
+  assert.ok(denials.some((x) => x.denial === full.actionKey));
+  const target = await create(6, "0"),
+    base = { source, denial: full.actionKey, venue: f.place };
+  async function grant(lane) {
+    const id = randomUUID(),
+      body = {
+        action: "grant",
+        id,
+        outing: target,
+        checkpoint: 1,
+        lane,
+        opens: now(-60000),
+        closes: now(120000),
+        releaseAt: now(240000),
+        releaseUntil: now(300000),
+        cutoff: now(600000),
+        publicClose: now(420000),
+        marginUntil: now(360000),
+        pendingSeconds: 90,
+        delaySeconds: 3,
+        entrySeconds: 0,
+        offerSeconds: 90,
+      };
+    await run("recover", body, 404);
+    assert.equal((await run("host", body)).grant, id);
+    return id;
+  }
+  const clockRelease = (id) =>
+    sql(
+      `update roam_assistance_grants set opens=now()-interval '3 minutes',closes=now()-interval '2 minutes',release_at=now()-interval '1 minute' where id='${id}'`,
+    );
+  const open = (lane) => run("recover", { action: "open", lane, ...base });
+  const consent = (lane, enabled) =>
+    run("recover", { action: "consent", lane, enabled });
+  const early = await grant("early");
+  assert.deepEqual((await open("early")).cards, []);
+  await consent("early", true);
+  assert.deepEqual(
+    (
+      await run("recover", {
+        action: "open",
+        lane: "early",
+        ...base,
+        denial: randomUUID(),
+      })
+    ).cards,
+    [],
+  );
+  const card = (await open("early")).cards[0];
+  assert.equal(card.party, 2);
+  await run("prior", { action: "file", token: card.token }, 404);
+  const pending = await request("prior", target, 3);
+  await run("recover", { action: "file", token: card.token }, 409);
+  await action(
+    "prior",
+    cmd("withdraw", { requestId: pending.requestId }),
+    200,
+    target,
+  );
+  const file = { action: "file", token: card.token };
+  assert.equal((await run("recover", file)).outcome, "filed");
+  assert.equal((await run("recover", file)).outcome, "filed");
+  assert.equal((await call("recover", "/roam/outings/" + target)).remaining, 6);
+  const release = {
+    action: "release",
+    outing: target,
+    checkpoint: 1,
+    grant: early,
+    accepted: [card.token],
+    reviewed: [card.token],
+  };
+  await run("host", release, 409);
+  clockRelease(early);
+  await run("host", { ...release, reviewed: [] }, 409);
+  const batch = await run("host", release);
+  assert.equal(batch.release[0].outcome, "approved");
+  assert.deepEqual(await run("host", release), batch);
+  const replayFile = await run("recover", file);
+  assert.equal(replayFile.outcome, "filed");
+  assert.equal(replayFile.current, "approved");
+  assert.equal((await call("recover", "/roam/outings/" + target)).remaining, 4);
+  await action(
+    "recover",
+    cmd("withdraw", { requestId: card.token }),
+    200,
+    target,
+  );
+  const earlier = await request("prior", target, 1);
+  assert.equal((await approve("prior", target, earlier)).outcome, "approved");
+  const last = await grant("last");
+  assert.deepEqual((await open("last")).cards, []);
+  await consent("last", true);
+  sql(
+    `insert into roam_entry_bulletins values ('${f.place}','Fixture City',now(),now()+interval '1 hour',true,1000)`,
+  );
+  assert.deepEqual((await open("last")).cards, []);
+  sql(
+    `update roam_assistance_grants set cutoff=release_at+interval '360 seconds' where id='${last}'`,
+  );
+  const bounds = [359, 360, 361];
+  const reference = spawnSync(
+    "python3",
+    [
+      "-B",
+      "-c",
+      `import json,sys
+from reachability import EntryMinimum,can_reach
+city,venue=sys.argv[1:3]
+print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),decision_delay=3,priority_end=11,checkin_closes=371,usual_minimum=0) for v in json.loads(sys.argv[3])]))`,
+      "Fixture City",
+      f.place,
+      JSON.stringify(bounds),
+    ],
+    { cwd: f.reference + "/rigorous_pilot/arrival", encoding: "utf8" },
+  );
+  assert.equal(reference.status, 0, reference.stderr);
+  const actual = bounds.map((v) => {
+    sql(`update roam_entry_bulletins set min_seconds=${v}`);
+    return (
+      sql(
+        `select exists(select from roam_assistance_grants gr cross join lateral roam_recovery_candidates('${f.users.recover}','${source}','${full.actionKey}','${f.place}','last',gr.release_at-interval '11 seconds') c where gr.id='${last}' and c.grant_id=gr.id)`,
+      ) === "t"
+    );
+  });
+  assert.deepEqual(actual, JSON.parse(reference.stdout));
+  assert.deepEqual(actual, [true, false, false]);
+  log(
+    "same arrival inputs against v2 can_reach and PostgreSQL, one second before, at and after the exclusive cutoff",
+    { bounds, actual },
+  );
+  sql("update roam_entry_bulletins set all_routes=false");
+  const named = (await open("last")).cards[0];
+  assert.equal(named.party, 2);
+  assert.equal((await open("last")).cards[0].token, named.token);
+  assert.equal(sql("select count(*) from roam_delivery_jobs"), "1");
+  assert.equal(await dispatch(client, null), "unconfigured");
+  const accepted = new Map();
+  let attempts = 0;
+  const provider = {
+    lookup: async (k) => accepted.get(k) ?? null,
+    settle: async (k, u, auth) => {
+      assert.equal(u, f.users.recover);
+      assert.equal(await auth(), true);
+      attempts++;
+      accepted.set(k, "fixture-accept");
+      throw new Error("fixture response lost");
+    },
+  };
+  await assert.rejects(dispatch(client, provider), /response lost/);
+  assert.equal((await call("recover", "/roam/outings/" + target)).remaining, 5);
+  assert.equal(
+    (await run("recover", { action: "inspect", token: named.token }))
+      .checkpoint,
+    1,
+  );
+  assert.equal(
+    (await run("recover", { action: "file", token: named.token })).outcome,
+    "requested",
+  );
+  const decision = cmd("approve", {
+    requestId: named.token,
+    bookerId: f.users.recover,
+    party: 2,
+  });
+  await action("host", decision, 409, target);
+  clockRelease(last);
+  sql(
+    `update roam_assisted_offers set filed_at=now()-interval '4 seconds' where token='${named.token}';update roam_final_applications set filed_at=now()-interval '4 seconds' where request_key='${named.token}';update roam_occurrences set meet_until=now()-interval '1 second' where id='${target}'`,
+  );
+  assert.equal(
+    (
+      await action(
+        "prior",
+        cmd("checkin", { requestId: earlier.requestId }),
+        200,
+        target,
+      )
+    ).outcome,
+    "unavailable",
+  );
+  assert.equal(
+    (await action("host", decision, 200, target)).outcome,
+    "approved",
+  );
+  assert.equal(
+    (await action("host", decision, 200, target)).outcome,
+    "approved",
+  );
+  assert.equal(
+    (
+      await action(
+        "recover",
+        cmd("checkin", { requestId: named.token }),
+        200,
+        target,
+      )
+    ).outcome,
+    "checked_in",
+  );
+  const walk = await request("first", target, 1);
+  assert.equal(walk.outcome, "pending");
+  assert.equal(
+    sql(
+      `select kind from roam_final_applications where request_key='${walk.requestId}'`,
+    ),
+    "walkup",
+  );
+  await action(
+    "host",
+    cmd("approve", {
+      requestId: walk.requestId,
+      bookerId: f.users.first,
+      party: 1,
+    }),
+    409,
+    target,
+  );
+  await consent("last", false);
+  sql("update roam_delivery_jobs set lease_until=now()-interval '1 second'");
+  assert.equal(await dispatch(client, provider), "accepted");
+  assert.equal(attempts, 1);
+  assert.equal(
+    sql("select state||'/'||provider_receipt from roam_delivery_jobs"),
+    "accepted/fixture-accept",
+  );
+  log(
+    "early protected seats and FIFO host release; last-call universal bulletin, separate consent, explicit request, delayed approval and lost provider receipt",
+    { effects: attempts, party: 2, fixtureProvider: true },
+  );
+}

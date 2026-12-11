@@ -1,0 +1,374 @@
+import React, { useRef, useState } from "react";
+import { Text, View } from "react-native";
+import { uuid } from "expo-modules-core";
+import { Button, Input } from "../sharedMoments/RoamOutingsPanel.tsx";
+import {
+  assistance,
+  type RecoveryCard,
+  type CapacityDenial,
+  type AssistanceLane,
+  type AssistanceGrant,
+  type RoamOuting,
+} from "../../services/roamOutings.ts";
+
+function useAction() {
+  const lock = useRef(false),
+    [busy, setBusy] = useState(false),
+    [message, setMessage] = useState("");
+  async function run(work: () => Promise<string | void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      setMessage((await work()) || "");
+    } catch (err) {
+      setMessage(
+        err instanceof Error ? err.message : "Refresh to check this offer.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return { run, busy, message };
+}
+const label = (lane: AssistanceLane) =>
+  lane === "early" ? "early backup" : "last-call offers";
+export function AssistancePanel() {
+  const { run, busy, message } = useAction();
+  const [prefs, setPrefs] = useState<Record<AssistanceLane, boolean> | null>(
+      null,
+    ),
+    [denials, setDenials] = useState<CapacityDenial[]>([]),
+    [venue, setVenue] = useState(""),
+    [activity, setActivity] = useState(""),
+    [cards, setCards] = useState<RecoveryCard[]>([]);
+  const generation = useRef(0);
+  async function refresh() {
+    setCards([]);
+    setDenials([]);
+    setPrefs(null);
+    const [consent, history] = await Promise.all([
+      assistance<Record<AssistanceLane, boolean>>({ action: "preferences" }),
+      assistance<{ denials: CapacityDenial[] }>({ action: "denials" }),
+    ]);
+    setPrefs(consent);
+    setDenials(history.denials);
+  }
+  return (
+    <View>
+      <Button
+        label="Review backup and last-call offers"
+        disabled={busy}
+        run={() => void run(refresh)}
+      />
+      {prefs && (
+        <>
+          {(["early", "last"] as const).map((lane) => (
+            <Button
+              key={lane}
+              label={`${prefs[lane] ? "Turn off" : "Opt in to"} ${label(lane)}`}
+              disabled={busy}
+              run={() =>
+                void run(async () => {
+                  await assistance({
+                    action: "consent",
+                    lane,
+                    enabled: !prefs[lane],
+                  });
+                  await refresh();
+                })
+              }
+            />
+          ))}
+          {!denials.length && (
+            <Text>No ended outing has a capacity denial for your party.</Text>
+          )}
+          {denials.length > 0 && (
+            <Input
+              label="Alternative public venue ID (optional)"
+              value={venue}
+              set={(v) => {
+                generation.current++;
+                setVenue(v);
+                setCards([]);
+              }}
+            />
+          )}
+          {denials.length > 0 && (
+            <Input
+              label="Preferred activity (optional)"
+              value={activity}
+              set={(v) => {
+                generation.current++;
+                setActivity(v);
+                setCards([]);
+              }}
+            />
+          )}
+          {denials.map((d) => (
+            <View key={d.denial}>
+              <Text>
+                {d.meeting} · capacity denial for {d.party}
+              </Text>
+              {(["early", "last"] as const)
+                .filter((l) => prefs[l])
+                .map((lane) => (
+                  <Button
+                    key={lane}
+                    label={`Check ${label(lane)} for ${d.party}`}
+                    disabled={busy}
+                    run={() =>
+                      void run(async () => {
+                        const stamp = generation.current;
+                        setCards([]);
+                        const result = await assistance<{
+                          cards: RecoveryCard[];
+                        }>({
+                          action: "open",
+                          lane,
+                          source: d.source,
+                          denial: d.denial,
+                          venue: venue.trim() || d.venue,
+                          activity: activity.trim() || undefined,
+                        });
+                        if (stamp !== generation.current) return;
+                        setCards(result.cards);
+                        if (!result.cards.length)
+                          return "No eligible offer for this party and venue.";
+                      })
+                    }
+                  />
+                ))}
+            </View>
+          ))}
+        </>
+      )}
+      {cards.map((c) => (
+        <View key={c.token}>
+          <Text>
+            {c.meeting} · party of {c.party} · revision {c.checkpoint} · expires{" "}
+            {new Date(c.expires).toLocaleString()}
+          </Text>
+          <Button
+            label={`Apply for ${c.party} places`}
+            disabled={busy}
+            run={() =>
+              void run(async () => {
+                setCards([]);
+                const reply = await assistance<{
+                  outcome: string;
+                  party: number;
+                }>({ action: "file", token: c.token });
+                return `Application ${reply.outcome} for ${reply.party}.`;
+              })
+            }
+          />
+        </View>
+      ))}
+      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    </View>
+  );
+}
+const emptyWindow = {
+  opens: "",
+  closes: "",
+  releaseAt: "",
+  releaseUntil: "",
+  cutoff: "",
+  publicClose: "",
+  marginUntil: "",
+  pendingSeconds: "",
+  delaySeconds: "",
+  entrySeconds: "",
+  offerSeconds: "",
+};
+const fields = {
+  opens: "Applications open",
+  closes: "Applications close",
+  releaseAt: "Earliest host release",
+  releaseUntil: "Host release window closes",
+  cutoff: "Check-in cutoff",
+  publicClose: "Final public request cutoff",
+  marginUntil: "Protect the walk-up seat until",
+  pendingSeconds: "Pending application lifetime (seconds)",
+  delaySeconds: "Minimum host delay (seconds)",
+  entrySeconds: "Minimum entry time (seconds)",
+  offerSeconds: "Offer lifetime (seconds)",
+};
+export function HostAssistance({ row }: { row: RoamOuting }) {
+  const { run, busy, message } = useAction(),
+    [grants, setGrants] = useState<AssistanceGrant[] | null>(null),
+    [lane, setLane] = useState<AssistanceLane | null>(null),
+    [form, setForm] = useState(emptyWindow);
+  const [batch, setBatch] = useState<{
+      grant: string;
+      tickets: { token: string; party: number; state: string }[];
+    } | null>(null),
+    [accepted, setAccepted] = useState<string[]>([]);
+  const intent = useRef({ fingerprint: "", id: "" });
+  const scope = { outing: row.id, checkpoint: row.checkpoint };
+  async function refresh() {
+    setBatch(null);
+    setAccepted([]);
+    setGrants(null);
+    setGrants(
+      (
+        await assistance<{ grants: AssistanceGrant[] }>({
+          action: "grants",
+          ...scope,
+        })
+      ).grants,
+    );
+  }
+  async function save() {
+    const body = {
+      ...form,
+      ...scope,
+      lane,
+      action: "grant",
+      pendingSeconds: Number(form.pendingSeconds),
+      delaySeconds: Number(form.delaySeconds),
+      entrySeconds: Number(form.entrySeconds),
+      offerSeconds: Number(form.offerSeconds),
+    };
+    const fingerprint = JSON.stringify(body);
+    if (intent.current.fingerprint !== fingerprint)
+      intent.current = { fingerprint, id: uuid.v4() };
+    await assistance({ ...body, id: intent.current.id });
+    setLane(null);
+    await refresh();
+    return "Host window saved.";
+  }
+  return (
+    <View>
+      <Button
+        label="Manage assisted admission windows"
+        disabled={busy}
+        run={() => void run(refresh)}
+      />
+      {grants && (
+        <>
+          {(["early", "last"] as const)
+            .filter((l) => !grants.some((g) => g.lane === l))
+            .map((l) => (
+              <Button
+                key={l}
+                label={`Set ${label(l)} window`}
+                disabled={busy}
+                run={() => {
+                  setLane(l);
+                  setForm(emptyWindow);
+                }}
+              />
+            ))}
+          {lane && (
+            <>
+              <Text>Enter each date and time with its UTC offset.</Text>
+              {(Object.keys(form) as (keyof typeof emptyWindow)[]).map((k) => (
+                <Input
+                  key={k}
+                  label={fields[k]}
+                  value={form[k]}
+                  set={(v) => setForm((old) => ({ ...old, [k]: v }))}
+                  number={k.endsWith("Seconds")}
+                />
+              ))}
+              <Button
+                label="Confirm host window"
+                disabled={busy || Object.values(form).some((v) => !v.trim())}
+                run={() => void run(save)}
+              />
+            </>
+          )}
+          {grants.map((g) => (
+            <View key={g.id}>
+              <Text>
+                {label(g.lane)} · host release{" "}
+                {new Date(g.releaseAt).toLocaleString()} · cutoff{" "}
+                {new Date(g.cutoff).toLocaleString()}
+              </Text>
+              <Button
+                label={`Revoke ${label(g.lane)} window`}
+                disabled={busy}
+                run={() =>
+                  void run(async () => {
+                    await assistance({
+                      action: "revoke_grant",
+                      grant: g.id,
+                      ...scope,
+                    });
+                    await refresh();
+                  })
+                }
+              />
+              {g.lane === "early" && !g.released && (
+                <Button
+                  label="Review filed backup parties"
+                  disabled={busy}
+                  run={() =>
+                    void run(async () => {
+                      const q = await assistance<{
+                        tickets: {
+                          token: string;
+                          party: number;
+                          state: string;
+                        }[];
+                      }>({ action: "queue", grant: g.id, ...scope });
+                      setBatch({
+                        grant: g.id,
+                        tickets: q.tickets.filter((t) => t.state === "filed"),
+                      });
+                      setAccepted([]);
+                    })
+                  }
+                />
+              )}
+            </View>
+          ))}
+        </>
+      )}
+      {batch && (
+        <>
+          <Text>
+            Select every party to approve. The release declines unselected
+            filings.
+          </Text>
+          {batch.tickets.map((q) => (
+            <Button
+              key={q.token}
+              disabled={busy}
+              label={`${accepted.includes(q.token) ? "Remove" : "Select"} party of ${q.party} · ${q.token.slice(0, 8)}`}
+              run={() =>
+                setAccepted((a) =>
+                  a.includes(q.token)
+                    ? a.filter((t) => t !== q.token)
+                    : [...a, q.token],
+                )
+              }
+            />
+          ))}
+          <Button
+            label={`Confirm release with ${accepted.length} selected`}
+            disabled={busy || batch.tickets.length === 0}
+            run={() =>
+              void run(async () => {
+                const r = await assistance<{ release: { outcome: string }[] }>({
+                  action: "release",
+                  grant: batch.grant,
+                  ...scope,
+                  accepted,
+                  reviewed: batch.tickets.map((q) => q.token),
+                });
+                await refresh();
+                return r.release.map((x) => x.outcome).join(", ");
+              })
+            }
+          />
+        </>
+      )}
+      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    </View>
+  );
+}
