@@ -299,3 +299,20 @@
   /* Placeholder links */
   document.querySelectorAll("[data-todo]").forEach((a) => a.addEventListener("click", (e) => e.preventDefault()));
 })();
+
+const heroFilm = document.querySelector('.hero-film');
+if (heroFilm) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  function updateFilm() {
+    if (motion.matches) {
+      heroFilm.pause();
+      heroFilm.classList.remove('playing');
+      return;
+    }
+    if (!heroFilm.src) heroFilm.src = 'assets/video/tokyo-hero.mp4';
+    heroFilm.play().catch(() => heroFilm.classList.remove('playing'));
+  }
+  heroFilm.addEventListener('playing', () => heroFilm.classList.add('playing'));
+  motion.addEventListener('change', updateFilm);
+  updateFilm();
+}

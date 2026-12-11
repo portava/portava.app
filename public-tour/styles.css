@@ -446,3 +446,7 @@ html:not(.js) .globe { display: none; }
 .d-_26 { --d: .26s; }
 .d-_7 { --d: .7s; }
 .d-_85 { --d: .85s; }
+
+.hero__media picture { display:block; width:100%; height:100%; }
+.hero-film { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; pointer-events:none; }
+.hero-film.playing { opacity:1; }
