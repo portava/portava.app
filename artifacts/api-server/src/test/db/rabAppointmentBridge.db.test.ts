@@ -41,15 +41,16 @@ it(
       id: string,
       buddy: string,
       prior?: readonly [number, number],
+      predecessor = booking,
     ) => `INSERT INTO public.rent_buddy_bookings(
     id,buddy_id,traveler_id,trip_id,city,category,booking_date,start_time,duration_h,group_size,total_usd,
     deposit_usd,cash_balance_usd,status,reviewed_total_minor,rab_starts_at,rab_zone,rab_meeting_label,rab_terms_digest,
     rab_quote_version,rab_source_version,rab_provider_version,rab_party_fence,rab_proof_expires,expires_at,rab_supersedes,rab_expected_quote,rab_expected_generation)
     VALUES ('${id}','${buddy}','${viewer}','${trip}','fixture-market','fixture-service',to_timestamp(${start})::date,'10:00',1,1,40,
       0,40,'requested',4000,to_timestamp(${start}),'UTC','Station','${key}',1,1,1,public.rab_read_party_fence('${viewer}','${buddy}'),${start},to_timestamp(${start}),
-      ${prior ? "'" + booking + "'," + prior.join(",") : "NULL,NULL,NULL"});`;
-    const act = (id: string, buddy: string, actor: string, kind: string, v: number, g: number) =>
-      `PERFORM public.rab_quote_action('${actor}','${id}','${buddy}',${v},${g},'${kind}','${id}-${kind}',1,${start},1,public.rab_read_party_fence('${viewer}','${buddy}'));`;
+      ${prior ? "'" + predecessor + "'," + prior.join(",") : "NULL,NULL,NULL"});`;
+    const act = (id: string, buddy: string, actor: string, kind: string, v: number, g: number, fenceBuddy = buddy) =>
+      `PERFORM public.rab_quote_action('${actor}','${id}','${buddy}',${v},${g},'${kind}','${id}-${kind}',1,${start},1,public.rab_read_party_fence('${viewer}','${fenceBuddy}'));`;
     const repair = `state:=public.rab_repair_trip_projection('${booking}'); IF state<>'applied' THEN
     RAISE EXCEPTION 'projection returned %, error %',state,(SELECT last_error FROM rab_trip_projections WHERE request_id='${booking}'); END IF;`;
     const [late, revised, stale] = Array.from({ length: 3 }, () => randomUUID());
@@ -158,6 +159,20 @@ it(
       IF NOT EXISTS(SELECT FROM rent_buddy_bookings WHERE id='${oldCatalogOffer}' AND rab_quote_retired AND rab_accepted_version IS NULL)
         THEN RAISE EXCEPTION 'catalog restoration revived retired consent'; END IF;
       ${insert(booking, first)}
+      BEGIN
+        ${act(booking, first, provider, "withdraw", 1, 0)}
+        ${insert(offer, second, [1, 0])}
+        ${act(offer, second, other, "accept", 1, 0)}
+        ${insert(successor, first, [1, 0], offer)}
+        BEGIN
+          ${act(successor, first, provider, "accept", 1, 0)}
+          RAISE EXCEPTION 'returning Buddy accepted their old revision';
+        EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'stale_appointment_quote' THEN RAISE; END IF; END;
+        ${act(successor, first, provider, "accept", 2, 0)}
+        IF public.rab_recovery_snapshot('${viewer}','${booking}')->>'currentOfferId' IS DISTINCT FROM '${successor}'
+          THEN RAISE EXCEPTION 'recovery lost the reissued offer'; END IF;
+        RAISE EXCEPTION USING ERRCODE='ZX001';
+      EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
       IF public.rab_read_party_fence('${viewer}','${first}') IS NULL THEN RAISE EXCEPTION 'missing identity fence'; END IF;
       ${act(booking, first, provider, "accept", 1, 0)}
       ${act(booking, first, viewer, "confirm", 1, 0)}
@@ -201,9 +216,17 @@ it(
       IF (r->>'mode') IS DISTINCT FROM 'review' OR
         (SELECT jsonb_agg(c->>'id') FROM jsonb_array_elements(r->'inventory'->'candidates') c) IS DISTINCT FROM '["${second}"]'::jsonb
         THEN RAISE EXCEPTION 'incorrect release review %',r; END IF;
-      ${insert(offer, second, [2, 2])}
-      ${act(offer, second, other, "accept", 3, 2)}
-      ${act(offer, second, viewer, "confirm", 3, 2)}
+      ${insert(offer, second, [1, 2])}
+      BEGIN
+        ${act(offer, second, other, "accept", 3, 2)}
+        RAISE EXCEPTION 'replacement accepted the request-wide counter';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'stale_appointment_quote' THEN RAISE; END IF; END;
+      BEGIN
+        ${act(offer, first, viewer, "confirm", 1, 2, second)}
+        RAISE EXCEPTION 'equal revisions allowed consent for the wrong Buddy';
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'stale_appointment_quote' THEN RAISE; END IF; END;
+      ${act(offer, second, other, "accept", 1, 2)}
+      ${act(offer, second, viewer, "confirm", 1, 2)}
       ${repair}
       IF public.rab_recovery_snapshot('${viewer}','${booking}') IS DISTINCT FROM jsonb_build_object('currentOfferId','${offer}'::uuid)
         THEN RAISE EXCEPTION 'historical offer did not return current booking'; END IF;
@@ -239,10 +262,10 @@ it(
       IF r->>'outcome' IS DISTINCT FROM 'waiting' OR jsonb_array_length(r->'pools')<>1 OR r->>'eta' IS NOT NULL THEN RAISE EXCEPTION 'preview %',r; END IF;
       BEGIN
         ${seedOffer(stale, second, revisedDigest, "later", 1, 1, "t+60")}
-        ${act(stale, second, other, "accept", 2, 2)}
+        ${act(stale, second, other, "accept", 1, 2)}
         PERFORM set_config('test.rab_clock',to_timestamp(t+60)::text,true);
         BEGIN
-          ${act(stale, second, viewer, "confirm", 2, 2)}
+          ${act(stale, second, viewer, "confirm", 1, 2)}
           RAISE EXCEPTION 'expired individual offer confirmed';
         EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rescue_changed' THEN RAISE; END IF; END;
         IF rab_expire_late_rescues()<>0 THEN RAISE EXCEPTION 'offer closed case'; END IF;
@@ -253,10 +276,10 @@ it(
         RAISE EXCEPTION USING ERRCODE='ZX001';
       EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
       ${seedOffer(stale, second, revisedDigest, "later", 1, 1)}
-      ${act(stale, second, other, "accept", 2, 2)}
+      ${act(stale, second, other, "accept", 1, 2)}
       PERFORM public.rab_report_delay('${provider}','${late}',1,1,to_timestamp(later));
       BEGIN
-        ${act(stale, second, viewer, "confirm", 2, 2)}
+        ${act(stale, second, viewer, "confirm", 1, 2)}
         RAISE EXCEPTION 'old report used';
       EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'rescue_changed' THEN RAISE; END IF; END;
       BEGIN

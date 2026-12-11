@@ -53,7 +53,7 @@ describe(
       CREATE TABLE rent_buddy_packages(id uuid PRIMARY KEY, buddy_id uuid, is_active boolean,
         admin_review_status text, price_usd numeric(10,2), duration_h numeric(4,1), category text, max_group int);
       CREATE TABLE rent_buddy_bookings(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buddy_id uuid NOT NULL,
-        booking_date date NOT NULL, start_time time, duration_h numeric(4,1) NOT NULL,
+        rab_market_offer_terms jsonb, booking_date date NOT NULL, start_time time, duration_h numeric(4,1) NOT NULL,
         cash_balance_confirmed_by_buddy boolean,cash_balance_confirmed_by_traveler boolean,payment_mode text,telegraph_thread_id uuid, trip_id uuid, country_code text, traveler_id uuid DEFAULT '${traveler}', city text DEFAULT 'Test',
         expires_at timestamptz DEFAULT '2031-01-01', confirmed_at timestamptz, started_at timestamptz, cancelled_at timestamptz,
         status text NOT NULL, total_usd numeric(10,2) NOT NULL, package_id uuid, category text, group_size int);
@@ -75,6 +75,7 @@ describe(
         "4029_rab_recovery_preview",
         "4030_rab_late_rescue",
         "4031_rab_rescue_meetup",
+        "4082_rab_buddy_quote_revisions",
       ]) {
         await query(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
       }
@@ -244,7 +245,7 @@ describe(
       rab_meeting_label,rab_terms_digest,rab_source_version,rab_proof_expires,rab_provider_version,rab_party_fence,
       rab_supersedes,rab_expected_generation,rab_expected_quote)
       VALUES ('${id}','2030-12-12','10:00',2,'requested',80,8000,${id === buddy ? "'" + pkg + "'" : "NULL"},'city',1,1,
-      to_timestamp(${start}),'UTC','Station','${digest}',5,${start},1,'[0,0]','${winner}',2,2) RETURNING id;`);
+      to_timestamp(${start}),'UTC','Station','${digest}',5,${start},1,'[0,0]','${winner}',2,1) RETURNING id;`);
       await assert.rejects(reissue(buddy), /cannot_reissue_quote/);
       await assert.rejects(
         query(
@@ -254,7 +255,7 @@ describe(
       );
       const nextOffer = await reissue(replacement);
       const confirmReplacement = (actor: string, kind: string) =>
-        query(`SELECT rab_quote_action('${actor}','${nextOffer}','${replacement}',3,2,
+        query(`SELECT rab_quote_action('${actor}','${nextOffer}','${replacement}',1,2,
       '${kind}','second-${kind}',5,${start},1,'[0,0]');`);
       await assert.rejects(confirmReplacement(traveler, "confirm"), /buddy_consent_required/);
       await confirmReplacement(secondActor, "accept");
@@ -262,6 +263,7 @@ describe(
       assert.equal(secondReceipt.bookingId, winner);
       assert.equal(secondReceipt.offerId, nextOffer);
       assert.equal(secondReceipt.generation, 3);
+      assert.equal(secondReceipt.quoteVersion, 1);
       await assert.rejects(
         query(
           `INSERT INTO rent_buddy_booking_payments(booking_id,currency,amount_minor,tip_minor,state) VALUES ('${nextOffer}','USD',9000,0,'creating');`,
@@ -438,7 +440,7 @@ describe(
         const action = (id: string, alt: boolean, kind: string) => {
           const actor = kind === "confirm" ? traveler : alt ? replacementOwner : assignedOwner;
           const candidate = providers[alt ? 1 : 0];
-          return `SELECT rab_quote_action('${actor}','${id}','${candidate}',${alt ? "2,2" : "1,0"},'${kind}','${id}-${kind}',1,${proofEnd},1,rab_read_party_fence('${traveler}','${candidate}'));`;
+          return `SELECT rab_quote_action('${actor}','${id}','${candidate}',${alt ? "1,2" : "1,0"},'${kind}','${id}-${kind}',1,${proofEnd},1,rab_read_party_fence('${traveler}','${candidate}'));`;
         };
         for (const [i, id] of [original, replacement].entries()) {
           const when = t + i * 600,
