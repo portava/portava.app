@@ -30,12 +30,12 @@ function currency(v: unknown): string {
   if (typeof v !== 'string' || v.length !== 3 || !/^[A-Z]{3}$/.test(v)) return fail('INVALID_CURRENCY');
   return v;
 }
-const taxonomy = new Set('food culture nature adventure relaxation shopping nightlife art history family wellness architecture'.split(' '));
+export const rankingCategories: ReadonlySet<string> = new Set('food culture nature adventure relaxation shopping nightlife art history family wellness architecture'.split(' '));
 function ids(v: unknown, categories = false): string[] {
   if (!Array.isArray(v) || v.length > (categories ? 6 : 2048)) return fail('INVALID_LIST');
   const values = v.map(value => {
     const key = id(value);
-    if (categories && !taxonomy.has(key)) return fail('INVALID_ENUM');
+    if (categories && !rankingCategories.has(key)) return fail('INVALID_ENUM');
     return key;
   });
   if (new Set(values).size !== values.length) return fail('DUPLICATE_VALUE');
@@ -43,9 +43,9 @@ function ids(v: unknown, categories = false): string[] {
   return values;
 }
 function interests(v: unknown): Record<string, number> {
-  if (!record(v) || Object.keys(v).length > taxonomy.size) return fail('INVALID_INTERESTS');
+  if (!record(v) || Object.keys(v).length > rankingCategories.size) return fail('INVALID_INTERESTS');
   return Object.fromEntries(Object.entries(v).map(([key, weight]) => {
-    if (!taxonomy.has(key)) return fail('INVALID_INTERESTS');
+    if (!rankingCategories.has(key)) return fail('INVALID_INTERESTS');
     return [key, integer(weight, 0, 10000)];
   }));
 }

@@ -40,7 +40,9 @@ import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publ
 import { truncateDisplayName } from "../lib/displayName.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
 
+import { publishSession } from "../lib/masterRanking/publish.js";
 const router = Router(); router.use(tripRetainedRecordWriteGuard()); // census-trips §85.2 (verifier R3): routes/index.ts mounts this router FIRST among the trip routers, so this guard refuses a retained-record-only member's write on every /trips/:tripId router after it
+router.post("/trips/:tripId/plan/event-menu/session", publishSession("trip_planning"));
 
 /**
  * Trip Kernel gate (Trips spec §4; domain/trips/commands/tripKernel.ts; migration 2420).

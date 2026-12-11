@@ -54,3 +54,26 @@ python3 -B docs/qualification/pulse-trips/replay.py \
 ```
 
 The replay submits each serialized snapshot to both ranking engines. It independently compares the captured observer output with the Python menu, including the context digest, selected IDs, scores and rejection totals. The receipt reports both comparisons.
+
+## Publishing from the owning services
+
+| Owner | Command | Authority and evidence |
+| --- | --- | --- |
+| Pulse and Trips/Plan | `POST /pulse/event-menu/session` or `POST /trips/:tripId/plan/event-menu/session` | The authenticated traveler publishes the selected origin, time window, budget, party, interests, requirements and exclusions. The service takes the viewer and device from verified authentication, fixes the surface from the route and checks trip membership. A new session can replace the current one by naming its command ID in `replaces`. |
+| Events review | `POST /events/:eventId/reviewed-menu-source` | An Events reviewer with the existing admin authorization supplies the source receipt, event timestamp, increasing review revision, safety, taxonomy, qualified aggregates, and the party price for externally ticketed events. Events owns the admission type. |
+| Route Plans | `POST /route-plans/:planId/event-menu-fares` | The routing producer supplies its receipt, independently measured outward and return times, modes, providers, total fare and expiry. The write binds the currency and party to the session and verifies the plan, both stops and their revisions. A Trips stop can resolve through the viewer’s active place-backed plan item. The quote is private to this context. |
+| Compass privacy settings | `GET` or `POST /compass/settings/event-menu/:surface/consent` | GET returns the disclosure version, text and current receipt. The traveler explicitly grants until a chosen expiry or withdraws. Granting requires Compass history to be enabled. Compass builds the historical category counts from confirmed attendance at completed public events with current reviewed categories. Withdrawal clears the projection. Disabling or deleting the global history setting retires the grants. |
+
+All paths above are relative to the app's API base. Each write includes a UUID `command`. The first successful publication records a receipt. Repeating the identical command acknowledges the original application. Changing its payload yields a conflict. Replaying an old grant after withdrawal leaves the withdrawal in force.
+
+For fare ingestion the route service checks its dedicated `x-route-fare-producer` credential against server configuration `EVENT_MENU_FARE_PRODUCER_SECRET`. The test supplies a local fixture credential. An ordinary estimated route can receive an independently measured quote without changing its itinerary, distances, or booking state. An approximate estimate alone does not publish a fare.
+
+For the full local replay, use the two commands from the reader section and also run the HTTP fixture from `artifacts/api-server`:
+
+```sh
+SUPABASE_URL=http://127.0.0.1:1 SUPABASE_SERVICE_ROLE_KEY=local-fixture-only \
+EVENT_MENU_PUBLICATION_EXPORT=/private/tmp/rumazi-event-reader/publications.json \
+  node --import tsx/esm --test src/test/eventFailedReads.test.ts
+```
+
+Pass both files to the Python replay with `--owner-export /private/tmp/rumazi-event-reader/owner.json --owner-export /private/tmp/rumazi-event-reader/publications.json`. The HTTP fixture starts with empty publication tables, uses the registered application routes and executes the real publisher and reader SQL. It exports the exact snapshot and observed menu after each state transition on each surface.

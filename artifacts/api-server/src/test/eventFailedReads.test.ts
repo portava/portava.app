@@ -44,7 +44,7 @@ import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -56,6 +56,12 @@ import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { createEventMenuShadow } from "../lib/masterRanking/reader.js";
 import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
+import { PGlite } from '@electric-sql/pglite';
+import { eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
+import pulseOwner from '../routes/pulse.js';
+import tripsOwner from '../routes/trips.js';
+import routeOwner from '../routes/routePlan.js';
+import compassOwner from '../routes/compass.js';
 import eventsRouter, { checkEventEligibility } from "../routes/events.js";
 import adminRouter from "../routes/admin.js";
 import * as claimLib from "../lib/eventModerationClaim.js";
@@ -147,7 +153,7 @@ const has = (calls: Call[], m: string, ...args: unknown[]) => calls.some(([n, a]
 const isWriteCalls = (calls: Call[]) => calls.some(([m]) => m === "update" || m === "insert" || m === "upsert" || m === "delete");
 const sel = (s: string) => (calls: Call[]) => selectOf(calls) === s;
 
-function install(seed: Seed, o: { faults?: Fault[]; overrides?: Record<string, Override> } = {}) {
+function install(seed: Seed, o: { faults?: Fault[]; overrides?: Record<string, Override>; rpc?: (fn:string,args:Record<string,unknown>) => Promise<{data:unknown;error:unknown}> } = {}) {
   const strict = makeSchemaStrictClient(seed);
   const statements: Array<{ table: string; calls: Call[]; faulted: boolean }> = [];
   const faults = (o.faults ?? []).map((f) => ({ ...f, left: f.times ?? Infinity }));
@@ -201,7 +207,7 @@ function install(seed: Seed, o: { faults?: Fault[]; overrides?: Record<string, O
   };
   const client = {
     from,
-    rpc: () => Promise.resolve({ data: null, error: { message: "no rpc in this double" } }),
+    rpc: o.rpc ?? (() => Promise.resolve({ data: null, error: { message: "no rpc in this double" } })),
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
   _setTestClient(client, true);
@@ -227,6 +233,7 @@ before(async () => {
     req.log = { error: cap("error"), warn: cap("warn"), info() {}, debug() {} };
     next();
   });
+  app.use(tripsOwner,pulseOwner,routeOwner,compassOwner);
   app.use(adminRouter);
   app.use(eventsRouter);
   app.use(globalErrorHandler);
@@ -249,8 +256,8 @@ beforeEach(() => {
 });
 afterEach(() => _setTestFetch(null));
 
-async function call(method: string, path: string, token: string, body?: unknown) {
-  const r = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function call(method: string, path: string, token: string, body?: unknown, extraHeaders:Record<string,string>={}) {
+  const r = await fetch(`${base}${path}`, { method, headers: { ...extraHeaders, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const raw = await r.text();
   let parsed: any; try { parsed = JSON.parse(raw); } catch { parsed = raw; }
   return { status: r.status, body: parsed, raw };
@@ -1295,5 +1302,146 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
       }
       assert.equal(observations.length, 1);
     });
+  }
+});
+
+it('publishes from the four HTTP owners and reads both event menus through the shadow database', async () => {
+  const db = new PGlite();
+  const key = (i: number) => '90000000-0000-4000-8000-' + String(i).padStart(12,'0');
+  const clock = Math.floor(Date.now()/1000);
+  const stamp = new Date((clock-200)*1000).toISOString();
+  const seed = world(), origin=key(1), place=key(2), completed=key(3), other=key(4);
+  seed.events=[EV,other].map(id => ({...ev(seed),id,updated_at:stamp}));
+  const exported: unknown[]=[];
+  const oldSecret=process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
+  process.env.EVENT_MENU_FARE_PRODUCER_SECRET='local-measured-quote';
+  const headers={'x-route-fare-producer':'local-measured-quote'};
+  try {
+    await db.exec(eventMenuOwnerSchema);
+    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication']) {
+      await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
+    }
+    await db.exec(`
+      INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
+      INSERT INTO places VALUES ('${origin}'),('${place}');
+      INSERT INTO trips VALUES ('${TRIP}','Tokyo');
+      INSERT INTO trip_members VALUES ('${TRIP}','${VIEWER}','accepted','member');
+      INSERT INTO compass_settings VALUES ('${VIEWER}',true);
+      INSERT INTO events VALUES ('${EV}','${HOST}','${stamp}','Tokyo',to_timestamp(${clock+600}),to_timestamp(${clock+1200}),'open',false,'public','external',4,0),
+        ('${other}','${HOST}','${stamp}','Tokyo',to_timestamp(${clock+400}),to_timestamp(${clock+600}),'open',false,'public','free',4,0),
+        ('${completed}','${HOST}','${stamp}','Tokyo',to_timestamp(${clock-600}),to_timestamp(${clock-300}),'completed',true,'public','free',4,0);
+      INSERT INTO event_attendee_states VALUES ('${VIEWER}','${completed}',to_timestamp(${clock-300}),null);
+    `);
+    for (const i of [0,1]) {
+      await db.exec(`INSERT INTO route_plans VALUES ('${key(10+i)}','${VIEWER}',${i?"'"+TRIP+"'":'NULL'},'draft',true,'${stamp}');
+        INSERT INTO route_stops VALUES ('${key(20+i)}','${key(10+i)}','place','${origin}','${stamp}'), ('${key(30+i)}','${key(10+i)}','place','${place}','${stamp}');`);
+    }
+    await db.exec(`INSERT INTO trip_plan_items VALUES ('${key(200)}','${TRIP}','${VIEWER}','place','${place}',NULL);
+      UPDATE route_stops SET source_type='plan_item',source_id='${key(200)}' WHERE id='${key(31)}'`);
+    await db.exec('GRANT UPDATE ON events,route_plans,route_stops,compass_settings TO service_role; SET ROLE service_role');
+    type PublishedSnapshot = {context: {surface:string; routes:Record<string,unknown>; history_interests:Record<string,number>; personalization_consent:boolean}; candidates:unknown[]};
+    const rights=await db.query<{allowed:boolean}>(`SELECT bool_or(has_function_privilege(r,'publish_event_menu(text,uuid,uuid,uuid,jsonb)','EXECUTE')
+      OR has_table_privilege(r,'event_menu_publications','SELECT')) AS allowed FROM unnest(ARRAY['anon','authenticated']) r`);
+    assert.equal(rights.rows[0]?.allowed,false);
+    let captured: PublishedSnapshot | null = null;
+    function observedSnapshot() { assert.ok(captured,'The owner read must finish before observation'); return captured; }
+    install(seed,{rpc:async (fn,args) => {
+      if(fn==='publish_event_menu') {
+        const {p_kind,p_actor,p_device,p_command,p}=args;
+        const answer=await db.query<{v:string}>('SELECT publish_event_menu($1,$2,$3,$4,$5) v',[p_kind,p_actor,p_device,p_command,JSON.stringify(p)]);
+        return {data:answer.rows[0]!.v,error:null};
+      }
+      if(fn==='read_event_menu_shadow') {
+        const {p_viewer,p_device,p_surface,p_trip,p_city,p_events,p_versions,p_now}=args;
+        const answer=await db.query<{v:PublishedSnapshot}>('SELECT read_event_menu_shadow($1,$2,$3,$4,$5,$6,$7,$8) v',[p_viewer,p_device,p_surface,p_trip,p_city,p_events,JSON.stringify(p_versions),p_now]);
+        captured=answer.rows[0]!.v;
+        return {data:captured,error:null};
+      }
+      return {data:null,error:{message:'fixture does not implement this RPC'}};
+    }});
+    const source={command:key(40),observed_s:clock-20,until_s:clock+600,receipt:'review-1',event_revision:stamp,revision:1,
+      place,safety:'PASS',categories:['food'],requirements:[],quality_bp:8000,trend_bp:10000,exposures:40,successes:20,
+      quote:{minor:600,currency:'USD',party:2}};
+    const sourcePath=(e:string)=>`/events/${e}/reviewed-menu-source`;
+    const post=async (path:string,token:string,body:object,status=200,h:Record<string,string>={})=>{
+      const reply=await call('POST',path,token,body,h); assert.equal(reply.status,status,JSON.stringify([path,reply.raw]));return reply.body;
+    };
+    await post(sourcePath(EV),'viewer',source,403);
+    await post(sourcePath(EV),'admin',source);
+    assert.equal((await post(sourcePath(EV),'admin',source)).status,'replayed');
+    await post(sourcePath(EV),'admin',{...source,quality_bp:9999},409);
+    await post(sourcePath(EV),'admin',{...source,command:key(140),revision:1},409);
+    await post(sourcePath(other),'admin',{...source,command:key(41),quote:null,trend_bp:0});
+    await post(sourcePath(completed),'admin',{...source,command:key(42),quote:null,categories:['nature']});
+    let receive:(result:Parameters<MasterRankingShadow['observe']>[0])=>void;
+    app.locals.masterRankingShadow=createEventMenuShadow(result=>receive(result),undefined,()=>clock+30);
+    for (const [i,surface] of (['pulse','trip_planning'] as const).entries()) {
+      const sessionPath=i?`/trips/${TRIP}/plan/event-menu/session`:'/pulse/event-menu/session';
+      const terms={command:key(50+i),session:key(60+i),replaces:null,city:'Tokyo',origin,starts_s:clock,ends_s:clock+2200,until_s:clock+900,
+        budget_minor:1000,currency:'USD',party:2,menu_size:1,interests:{food:2500},requirements:[],hidden_ids:[]};
+      await post(sessionPath,scopedViewer,{...terms,viewer:HOST},400);
+      await post(sessionPath,scopedViewer,terms);
+      await post(sessionPath,scopedViewer,{...terms,command:key(150+i)},409);
+      const menuPath=i?`/events/near-trip/${TRIP}`:'/events?surface=pulse&city=Tokyo';
+      async function observe(name:string) {
+        captured=null;
+        const answer=new Promise<Parameters<MasterRankingShadow['observe']>[0]>(resolve=>{receive=resolve;});
+        const reply=await call('GET',menuPath,scopedViewer);
+        assert.equal(reply.status,200,reply.raw);
+        const timeout=AbortSignal.timeout(5000);
+        const result=await Promise.race([answer,new Promise<never>((_,reject)=>timeout.addEventListener('abort',
+          ()=>reject(new Error('Shadow observer was not reached')),{once:true}))]);
+        assert.equal(result.status,'ranked',JSON.stringify(result));
+        exported.push({name:surface+'/'+name,context:observedSnapshot().context,candidates:observedSnapshot().candidates,shadow:result.menu});
+        return result.menu;
+      }
+      assert.deepEqual((await observe('before-fare')).rejections,{ROUTE_UNKNOWN:2});
+      const path=`/route-plans/${key(10+i)}/event-menu-fares`;
+      const quote={command:key(70+i),observed_s:clock-5,until_s:clock+400,receipt:'round-trip-'+i,context:terms.command,
+        plan_revision:stamp,origin_stop:key(20+i),visit_stop:key(30+i),origin_revision:stamp,visit_revision:stamp,place,
+        outward:{provider:'measured-transit',mode:'transit',seconds:120},homeward:{provider:'measured-transit',mode:'transit',seconds:350},
+        party:2,currency:'USD',cost_minor:300};
+      await post(path,scopedViewer,quote,403);
+      await post(path,scopedViewer,{...quote,party:3},409,headers);
+      if (i) {
+        await db.exec("RESET ROLE; UPDATE trip_members SET status='left'; SET ROLE service_role");
+        await post(path,scopedViewer,quote,403,headers);
+        await db.exec("RESET ROLE; UPDATE trip_members SET status='accepted'; SET ROLE service_role");
+      }
+      await post(path,scopedViewer,quote,200,headers);
+      await post(path,scopedViewer,{...quote,command:key(170+i),observed_s:clock-6},409,headers);
+      const initial=await observe('published');
+      assert.equal(initial.result.eligible_count,2);
+      assert.equal(observedSnapshot().context.personalization_consent,false);
+      const consentPath=`/compass/settings/event-menu/${surface}/consent`;
+      const grant={command:key(80+i),action:'grant',disclosure:'event-menu-attendance-v1',until_s:clock+200,replaces:null};
+      await post(consentPath,scopedViewer,grant);
+      await observe('consented-attendance');
+      assert.deepEqual(observedSnapshot().context.history_interests,{nature:1});
+      await post(consentPath,scopedViewer,{command:key(90+i),action:'withdraw'});
+      assert.equal((await post(consentPath,scopedViewer,grant)).status,'replayed');
+      await observe('withdrawn');
+      assert.deepEqual(observedSnapshot().context.history_interests,{});
+      assert.equal(observedSnapshot().context.personalization_consent,false);
+      const regrant={...grant,command:key(120+i),replaces:key(90+i)};
+      await post(consentPath,scopedViewer,regrant);
+      await db.exec("UPDATE compass_settings SET use_history=false; UPDATE compass_settings SET use_history=true");
+      await observe('global-history-withdrawal');
+      assert.deepEqual(observedSnapshot().context.history_interests,{});
+      assert.equal(observedSnapshot().context.personalization_consent,false);
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE route_stops SET updated_at=updated_at+interval '1 second' WHERE id=$1",[key(30+i)]);
+      await db.exec("SET ROLE service_role");
+      assert.deepEqual((await observe('changed-stop')).rejections,{ROUTE_UNKNOWN:2});
+      await post(sessionPath,scopedViewer,{...terms,command:key(110+i),replaces:terms.command});
+      await observe('replaced-session');
+      assert.deepEqual(observedSnapshot().context.routes,{});
+    }
+    if (process.env.EVENT_MENU_PUBLICATION_EXPORT) writeFileSync(process.env.EVENT_MENU_PUBLICATION_EXPORT,JSON.stringify(exported)+'\n');
+  } finally {
+    delete app.locals.masterRankingShadow;
+    if (oldSecret===undefined) delete process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
+    else process.env.EVENT_MENU_FARE_PRODUCER_SECRET=oldSecret;
+    await db.close();
   }
 });

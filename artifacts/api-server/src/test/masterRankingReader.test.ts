@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { before, after, beforeEach, afterEach, describe, it } from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import { eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
 import { createEventMenuShadow } from '../lib/masterRanking/reader.js';
 import { compareEventMenu, type MasterRankingShadow } from '../lib/masterRanking/shadow.js';
 import { _setTestServiceClient } from '../lib/supabase.js';
@@ -11,26 +12,7 @@ const id = (n: number) => '10000000-0000-4000-8000-' + String(n).padStart(12,'0'
 const viewer = id(1), host = id(2), trip = id(3), origin = id(4), place = id(5), event = id(6);
 const now = 1800000000;
 const version = new Date((now-300)*1000).toISOString();
-const migration = readFileSync(new URL('../migrations/4083_event_menu_owner_read.sql', import.meta.url), 'utf8');
-const schema = `
-CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
-CREATE TABLE profiles(id uuid PRIMARY KEY);
-CREATE TABLE places(id uuid PRIMARY KEY);
-CREATE TABLE trips(id uuid PRIMARY KEY, destination_city text);
-CREATE TABLE trip_members(trip_id uuid,user_id uuid,status text,role text);
-CREATE TABLE events(id uuid PRIMARY KEY, host_id uuid, updated_at timestamptz, city text, starts_at timestamptz, ends_at timestamptz,
-  state text, rsvp_closed boolean, visibility text, price_type text, max_attendees int, going_count int);
-CREATE TABLE event_rsvps(event_id uuid,status text);
-CREATE TABLE event_waitlist(event_id uuid,offer_expires_at timestamptz);
-CREATE TABLE event_roles(event_id uuid,user_id uuid,role text);
-CREATE TABLE blocks(blocker_id uuid,blocked_id uuid);
-CREATE TABLE user_friendships(user_a uuid,user_b uuid);
-CREATE TABLE compass_settings(user_id uuid PRIMARY KEY,use_history boolean);
-CREATE TABLE route_plans(id uuid PRIMARY KEY, owner_user_id uuid, trip_id uuid, status text,is_approximated boolean,updated_at timestamptz);
-CREATE TABLE route_stops(id uuid PRIMARY KEY,route_plan_id uuid,source_type text,source_id text);
-CREATE TABLE route_legs(id uuid PRIMARY KEY,route_plan_id uuid,from_stop_id uuid,to_stop_id uuid,duration_seconds integer,is_approximated boolean,provider text,mode text);
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;
-`;
+const migrations = ['4083_event_menu_owner_read', '4084_event_menu_publication'];
 type Surface = 'pulse'|'trip_planning';
 type Snapshot = Awaited<ReturnType<MasterRankingShadow['read']>>;
 const exportsForReference: unknown[] = [];
@@ -57,8 +39,10 @@ async function ranked(name: string, surface: Surface = 'pulse', clock = now, eve
 describe('event menu owner read over PostgreSQL', {concurrency:false}, () => {
   before(async () => {
     db = new PGlite();
-    await db.exec(schema);
-    await db.exec(migration);
+    await db.exec(eventMenuOwnerSchema);
+    for (const name of migrations) {
+      await db.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'));
+    }
     await db.exec(`
     INSERT INTO profiles VALUES ('${viewer}'), ('${host}');
     INSERT INTO places VALUES ('${origin}'), ('${place}');

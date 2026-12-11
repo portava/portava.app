@@ -36,7 +36,9 @@ import { planItemAccessFor, withheldPlanItemStopIds } from "../server/trips/priv
 import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js";
 import { logger } from "../lib/logger.js";
 
+import { publishMeasuredFare } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.post("/route-plans/:planId/event-menu-fares", publishMeasuredFare);
 const UUID = /^[0-9a-f-]{36}$/i;
 
 // ── Schemas ───────────────────────────────────────────────────────────────────

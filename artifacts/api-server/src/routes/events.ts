@@ -228,7 +228,9 @@ import {
   toAuthorizedEventView,
 } from "../lib/privacy/eventSerializers.js";
 
+import { publishReviewedSource } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.post("/events/:eventId/reviewed-menu-source", publishReviewedSource);
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 /**

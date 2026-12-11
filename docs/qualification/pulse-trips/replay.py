@@ -94,13 +94,13 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n')
 
 
-def compare(ref, output, owner_export=None):
+def compare(ref, output, owner_exports):
     output.mkdir(parents=True, exist_ok=True)
     inputs = output / 'inputs.json'
     corpus = [dict(name=f'{surface}/{name}', candidates=row['candidates'], context=dict(row['context'], surface=surface))
                    for name, row in cases() for surface in ('pulse','trip_planning')]
     observed = {}
-    if owner_export:
+    for owner_export in owner_exports:
         exported = json.loads(owner_export.read_text())
         if {r['context']['surface'] for r in exported} != {'pulse', 'trip_planning'}:
             raise ValueError('Owner export must exercise both surfaces')
@@ -160,7 +160,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('reference', type=Path, help='Directory containing pde/ranking.py')
     parser.add_argument('output', type=Path)
-    parser.add_argument('--owner-export', type=Path, help='Synthetic snapshots and observed menus from masterRankingReader.test.ts')
+    parser.add_argument('--owner-export', type=Path, action='append', default=[], help='Synthetic snapshots and observed menus from masterRankingReader.test.ts')
     args = parser.parse_args()
     master = args.reference.resolve()
     bundle = next((p for p in master.parents if (p/'baseline_manifest.json').is_file()), None)
