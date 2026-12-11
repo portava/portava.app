@@ -162,7 +162,8 @@ export function findUndeclaredReferences(
     const declared = schema.columns.get(s.table)!;
     for (const col of s.columns) {
       const key = `${s.table}.${col}`;
-      if (declared.has(col) || allowlist.has(key)) continue;
+      const computed = s.method === "select" && schema.computedFields.get(s.table)?.has(col);
+      if (declared.has(col) || computed || allowlist.has(key)) continue;
       const f = byKey.get(key) ?? { table: s.table, column: col, where: [] };
       f.where.push(`${s.file}:${s.line} (${s.method})`);
       byKey.set(key, f);

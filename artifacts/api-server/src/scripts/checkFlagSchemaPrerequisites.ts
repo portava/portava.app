@@ -579,7 +579,9 @@ function main(): void {
   const declared = (ref: SchemaRef): boolean =>
     ref.kind === "function" ? declares.fn(ref.name)
       : ref.kind === "table" ? declares.table(ref.name)
-        : (isModelled(canon, ref.table!) ? hasColumn(canon, ref.table!, ref.name) : declares.table(ref.table!));
+        : (isModelled(canon, ref.table!)
+          ? hasColumn(canon, ref.table!, ref.name) || (!ref.writesColumn && canon.computedFields.get(ref.table!)?.has(ref.name) === true)
+          : declares.table(ref.table!));
 
   const scan = scanFlagReads(SRC);
   const findings = evaluateFlags(scan, snap, CAPABILITIES);

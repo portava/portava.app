@@ -32,6 +32,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  isAbsentInProduction,
   evaluateFlags,
   evaluateRegistry,
   loadProductionSnapshot,
@@ -173,15 +174,9 @@ describe("the scan on a fixture tree", () => {
     const fx = findings.find((f) => f.flag === "fx_enabled")!;
     assert.equal(fx.classification, "unguarded");
     assert.equal(fx.production, "on");
-    // fx_table.beta is referenced TWICE in the fixture and both are real: the
-    // direct read's select at routes/fx.ts:8, and writeFx's insert at
-    // lib/fxStore.ts:4 (reached through the isFxOn gate). A missing key is
-    // reported once, at the first reference in scan order, which is the direct
-    // read. Per-READ attribution is asserted separately above and correctly
-    // names lib/fxStore.ts for the viaHelper read.
-    // Worth improving later: listing every referencing site would be strictly
-    // more useful than naming one, since a human fixing this wants both.
-    assert.deepEqual(fx.missing.map((m) => `${m.key} @ ${m.file}:${m.line}`), ["fx_table.beta @ routes/fx.ts:8"]);
+    // Both closures name beta. A physical-column write is the stricter prerequisite.
+    assert.deepEqual(fx.missing.map((m) => [m.key, m.file, m.line, m.writesColumn]),
+      [["fx_table.beta", "lib/fxStore.ts", 4, true]]);
     const other = findings.find((f) => f.flag === "other_enabled")!;
     assert.equal(other.classification, "latent", "off in production: one UPDATE away");
     assert.deepEqual(other.missing.map((m) => m.key), ["other_table.zeta"]);
@@ -219,6 +214,18 @@ describe("the scan on a fixture tree", () => {
     assert.deepEqual(r!.badConsumers, ["lib/fxStore.ts (does not reach lib/capability)", "lib/missing.ts (not found)"]);
     assert.equal(r!.readSites, 3);
   });
+});
+
+it("requires relation-qualified evidence for a computed read and a physical column for a write", () => {
+  const snap = loadFixtureSnapshot({ columns: { hidden_gems: ["id"], places: ["id"] } });
+  const ref = { kind: "column" as const, key: "hidden_gems.roam_gem_place_key", table: "hidden_gems",
+    name: "roam_gem_place_key", file: "fixture.ts", line: 1 };
+  snap.functions.add(ref.name);
+  assert.equal(isAbsentInProduction(snap, ref), true);
+  snap.computedFields = new Set([ref.key]);
+  assert.equal(isAbsentInProduction(snap, ref), false);
+  assert.equal(isAbsentInProduction(snap, { ...ref, writesColumn: true }), true);
+  assert.equal(isAbsentInProduction(snap, { ...ref, table: "places", key: "places.roam_gem_place_key" }), true);
 });
 
 describe("the real tree against the real snapshot", () => {

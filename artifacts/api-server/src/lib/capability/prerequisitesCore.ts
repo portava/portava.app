@@ -73,6 +73,8 @@ export interface ProductionSnapshot {
   capturedAt: string;
   tables: Map<string, Set<string>>;
   functions: Set<string>;
+  /** Relation-qualified scalar row functions captured in newer snapshots. */
+  computedFields?: Set<string>;
   enums: Set<string>;
   /** flag → enabled. A flag with no entry has NO ROW in production. */
   flags: Map<string, boolean>;
@@ -89,6 +91,7 @@ export function loadProductionSnapshot(path: string): ProductionSnapshot {
     capturedAt: String(raw.capturedAt ?? ""),
     tables,
     functions: new Set<string>(raw.functions ?? []),
+    computedFields: new Set<string>(raw.computedFields ?? []),
     enums: new Set<string>(raw.enums ?? []),
     flags: new Map<string, boolean>(Object.entries(raw.flags ?? {}).map(([k, v]) => [k, v === true])),
   };
@@ -107,6 +110,8 @@ export type SchemaRefKind = "table" | "column" | "function";
 
 export interface SchemaRef {
   kind: SchemaRefKind;
+  /** Writes require a physical column even if another site reads the same name. */
+  writesColumn?: boolean;
   /** `table`, `table.column`, or `fn()` */
   key: string;
   table: string | null;
@@ -121,7 +126,7 @@ export function isAbsentInProduction(snap: ProductionSnapshot, ref: SchemaRef): 
   const cols = snap.tables.get(ref.table ?? ref.name);
   if (!cols) return true;
   if (ref.kind === "table") return false;
-  return !cols.has(ref.name);
+  return !cols.has(ref.name) && (ref.writesColumn === true || !snap.computedFields?.has(ref.key));
 }
 
 // ── Flag reads ───────────────────────────────────────────────────────────────
@@ -560,10 +565,11 @@ function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: num
   let unresolved = 0;
   for (const { node, file } of nodes) {
     const { sf, rel } = file;
-    const add = (kind: SchemaRefKind, table: string | null, name: string, at: ts.Node) => {
+    const add = (kind: SchemaRefKind, table: string | null, name: string, at: ts.Node, writesColumn = false) => {
       const key = kind === "function" ? `${name}()` : kind === "table" ? name : `${table}.${name}`;
-      if (refs.has(key)) return;
-      refs.set(key, { kind, key, table, name, file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
+      const existing = refs.get(key);
+      if (existing && (!writesColumn || existing.writesColumn)) return;
+      refs.set(key, { kind, key, table, name, ...(writesColumn && { writesColumn }), file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
     };
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
@@ -588,7 +594,7 @@ function collectRefs(nodes: ClosureNode[]): { refs: SchemaRef[]; unresolved: num
               const payload = ts.isArrayLiteralExpression(a0) ? a0.elements[0] : a0;
               if (payload && ts.isObjectLiteralExpression(payload)) {
                 const k = literalKeys(payload);
-                for (const c of k.keys) add("column", table, c, a0);
+                for (const c of k.keys) add("column", table, c, a0, true);
                 if (k.unresolved) unresolved++;
               } else unresolved++;
             } else if (FILTER_METHODS.has(method) && a0 && ts.isStringLiteralLike(a0)) {
@@ -715,7 +721,10 @@ export function evaluateFlags(
     let unresolved = 0;
     for (const r of reads) {
       unresolved += r.unresolved;
-      for (const ref of r.refs) if (!refs.has(ref.key)) refs.set(ref.key, ref);
+      for (const ref of r.refs) {
+        const existing = refs.get(ref.key);
+        if (!existing || (ref.writesColumn && !existing.writesColumn)) refs.set(ref.key, ref);
+      }
     }
     const missing = [...refs.values()].filter((ref) => isAbsentInProduction(snap, ref));
     const production = productionFlagState(snap, flag);
