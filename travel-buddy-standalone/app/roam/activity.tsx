@@ -101,7 +101,9 @@ function Inbox() {
       {busy && <Text>Checking activity…</Text>}
       {message && <Text accessibilityRole="alert">{message}</Text>}
       {!busy && !message && items.length === 0 && (
-        <Text>No current activity.</Text>
+        <Text>
+          {cursor ? "No current notices on this page." : "No current activity."}
+        </Text>
       )}
       {detail && (
         <View>

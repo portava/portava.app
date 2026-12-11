@@ -165,6 +165,123 @@ export async function exerciseDiscovery({ sql, f, call, log, src, client }) {
     initial: 3,
     afterSourceWithdrawal: 0,
   });
+  // Use a separate inbox and a public source so the preceding small-inbox
+  // checks and the remaining engagement fixtures stay independent.
+  const inbox = f.users.outsider,
+    parentPost = id(131);
+  const notice = (n) =>
+    "da020000-0000-4000-8000-" + String(n).padStart(12, "0");
+  sql(`insert into posts_comments(id,post_id,user_id,body)
+    select ('da010000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${parentPost}','${other}','Activity paging fixture' from generate_series(1,1101) n;
+    insert into notifications(id,user_id,actor_id,event_type,category,title,body,source_type,source_id,created_at,dismissed_at)
+    select ('da020000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'${inbox}','${other}','pulse.post_comment','social','fixture','fixture','comment',
+    'da010000-0000-4000-8000-'||lpad(n::text,12,'0'),now()-interval '1 minute',case when n=1101 then now() end from generate_series(1,1101) n;`);
+  const activityRoute = "/roam/activity?limit=50",
+    start = await call("outsider", activityRoute);
+  const snapshot = start.nextCursor.split(".")[1],
+    seen = start.items.map((row) => row.id);
+  const activeBefore = sql(
+    `select count(*) from roam_watch_slates where id='${snapshot}'`,
+  );
+  assert.equal(activeBefore, "1");
+  assert.ok(seen.includes(notice(1)) && !seen.includes(notice(55)));
+  sql(`update notifications set dismissed_at=now() where id between '${notice(55)}' and '${notice(139)}';
+      update notifications set dismissed_at=null where id='${notice(1101)}';`);
+  await call("outsider", "/roam/activity?notice=" + notice(55), null, 404);
+  assert.equal(
+    (await call("outsider", "/roam/activity?notice=" + notice(54))).item.id,
+    notice(54),
+  );
+  const continuationUrl = (cursor) => activityRoute + "&cursor=" + cursor;
+  await call("b", continuationUrl(start.nextCursor), null, 400);
+  const altered =
+    start.nextCursor.slice(0, -1) +
+    (start.nextCursor.endsWith("A") ? "B" : "A");
+  await call("outsider", continuationUrl(altered), null, 400);
+  let activityPages = 1,
+    cursor = start.nextCursor;
+  while (cursor) {
+    assert.ok(activityPages < 30);
+    const next = await call("outsider", continuationUrl(cursor));
+    if (next.nextCursor) assert.equal(next.items.length, 50);
+    seen.push(...next.items.map((row) => row.id));
+    cursor = next.nextCursor;
+    activityPages++;
+  }
+  const expectedActivity = Array.from({ length: 1100 }, (_, i) => i + 1)
+    .filter((n) => n < 55 || n > 139)
+    .map(notice);
+  assert.deepEqual(
+    seen.filter((x) => x.startsWith("da020000-")),
+    expectedActivity,
+  );
+  assert.equal(new Set(seen).size, seen.length);
+  // A later wave of withdrawals may exceed the maximum recheck work in one request.
+  sql(
+    `update notifications set dismissed_at=now() where id between '${notice(45)}' and '${notice(780)}'`,
+  );
+  const blank = await call("outsider", continuationUrl(start.nextCursor));
+  assert.deepEqual(blank.items, []);
+  assert.equal(
+    Number(blank.nextCursor.split(".")[2]) -
+      Number(start.nextCursor.split(".")[2]),
+    256,
+  );
+  let sparse = blank;
+  for (let i = 0; i < 4 && sparse.items.length === 0; i++)
+    sparse = await call("outsider", continuationUrl(sparse.nextCursor));
+  assert.equal(sparse.items[0].id, notice(781));
+  sql(`update roam_watch_slates set expires_at=now() where id='${snapshot}';
+    insert into roam_watch_slates(viewer,scope,ids,expires_at) select '${inbox}','{"fixture":"cleanup"}','{}',now()-interval '1 day' from generate_series(1,513);`);
+  await call("outsider", continuationUrl(start.nextCursor), null, 400);
+  assert.equal(sql("select public.roam_purge_expired_slates()"), "512");
+  const activeSnapshot = await call("outsider", activityRoute);
+  const { startRoamSlateRetention } = await src(
+    "services/roam/SlateRetention.ts",
+  );
+  const stopRetention = startRoamSlateRetention();
+  try {
+    for (
+      let i = 0;
+      i < 50 &&
+      sql("select count(*) from roam_watch_slates where expires_at<=now()") !==
+        "0";
+      i++
+    )
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      sql("select count(*) from roam_watch_slates where expires_at<=now()"),
+      "0",
+    );
+  } finally {
+    stopRetention();
+  }
+  assert.equal(
+    sql(
+      `select count(*) from roam_watch_slates where id='${activeSnapshot.nextCursor.split(".")[1]}'`,
+    ),
+    "1",
+  );
+  assert.equal(
+    sql(
+      `select count(*) from notifications where user_id='${inbox}' and id between '${notice(1)}' and '${notice(1101)}'`,
+    ),
+    "1101",
+  );
+  log(
+    "Activity catalog, live withdrawals, signed cursors and scheduled snapshot cleanup",
+    {
+      frozen: 1100,
+      withdrawn: 85,
+      retained: expectedActivity.length,
+      pages: activityPages,
+      newlyEligibleExcluded: true,
+      maxCandidatesPerRequest: 256,
+      firstAfterLongWithdrawal: sparse.items[0].id,
+      cleanupBatch: 512,
+      historyPreserved: 1101,
+    },
+  );
   const pageQuery = "/media/search?" + qs + "&q=paged-caption&limit=1";
   sql(
     `update posts set content='paged-caption' where id in ('${id(10)}','${id(20)}','${id(30)}')`,
@@ -496,11 +613,17 @@ export async function exerciseDiscovery({ sql, f, call, log, src, client }) {
     `update tags set suppressed=true where tagged_user_id='${viewer}' and source_id='${id(650)}'`,
   );
   assert.equal(await tagCount(), visibleTags - 1);
-  sql(`insert into tags(tagger_id,tagged_user_id,source_type,source_id,status) values('${other}','${viewer}','post','${id(661)}','approved')`);
-  assert.equal(await tagCount(),visibleTags);
-  sql(`insert into user_mutes(muter_id,muted_id) values('${viewer}','${other}') on conflict do nothing`);
-  assert.equal(await tagCount(),visibleTags-1);
-  sql(`delete from user_mutes where muter_id='${viewer}' and muted_id='${other}'`);
+  sql(
+    `insert into tags(tagger_id,tagged_user_id,source_type,source_id,status) values('${other}','${viewer}','post','${id(661)}','approved')`,
+  );
+  assert.equal(await tagCount(), visibleTags);
+  sql(
+    `insert into user_mutes(muter_id,muted_id) values('${viewer}','${other}') on conflict do nothing`,
+  );
+  assert.equal(await tagCount(), visibleTags - 1);
+  sql(
+    `delete from user_mutes where muter_id='${viewer}' and muted_id='${other}'`,
+  );
   log(
     "Owner library, private source withdrawal and People across the full catalog",
     {

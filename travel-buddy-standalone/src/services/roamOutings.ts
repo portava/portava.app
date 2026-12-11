@@ -260,6 +260,7 @@ export interface TripPartyReview {
   checkpoint: number;
   reviewedCheckpoint: number;
   memberCheckpoint: number | null;
+  memberDeadline?: string | null;
   outing: string;
   meetUntil: string;
   booker: string;

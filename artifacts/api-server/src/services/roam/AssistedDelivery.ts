@@ -50,13 +50,23 @@ export async function dispatchRoamOffer(
   );
   if (!job.token) return "idle";
   const receipt = await provider.lookup(job.token);
-  const outcome = receipt
-    ? { state: "accepted" as const, receipt }
-    : await provider.settle(
-        job.token,
-        job.recipient,
-        async () => (await step("authorize", job.token)).allowed === true,
-      );
+  if (receipt !== null && (typeof receipt !== "string" || !receipt.trim()))
+    throw new Error("Roam provider lookup returned an unconfirmed receipt");
+  const outcome =
+    receipt !== null
+      ? { state: "accepted" as const, receipt }
+      : await provider.settle(
+          job.token,
+          job.recipient,
+          async () => (await step("authorize", job.token)).allowed === true,
+        );
+  if (
+    outcome?.state !== "suppressed" &&
+    (outcome?.state !== "accepted" ||
+      typeof outcome.receipt !== "string" ||
+      !outcome.receipt.trim())
+  )
+    throw new Error("Roam provider outcome could not be confirmed");
   await step(
     outcome.state,
     job.token,

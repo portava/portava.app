@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 export async function exerciseExtensions({
   base,
   sql,
@@ -74,8 +74,11 @@ export async function exerciseExtensions({
     (await call("recover", group, { action: "list" })).items.map((r) => r.id),
     [saved.id],
   );
-  const albumNotices=async()=>(await call("recover","/roam/activity")).items.filter(n=>n.object===live && n.topic==="album");
-  assert.equal((await albumNotices()).length,1);
+  const albumNotices = async () =>
+    (await call("recover", "/roam/activity")).items.filter(
+      (n) => n.object === live && n.topic === "album",
+    );
+  assert.equal((await albumNotices()).length, 1);
   // Only the storage byte transport is synthetic. Both reads run through the real group ACL.
   const blob = Buffer.from("fixture-photo"),
     fileServer = createServer((req, res) => {
@@ -128,7 +131,7 @@ export async function exerciseExtensions({
     200,
     live,
   );
-  assert.deepEqual(await albumNotices(),[]);
+  assert.deepEqual(await albumNotices(), []);
   await call("recover", group, { action: "list" }, 404);
   await call("recover", group + "/" + saved.id, null, 404);
   await call(
@@ -349,6 +352,63 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
       { ...terms, sourceRevision: input.startsAt },
       409,
     );
+    if (i === 0) {
+      for (const expiring of ["fact", "grant"]) {
+        const lock = spawn("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1"], {
+          stdio: ["pipe", "pipe", "inherit"],
+        });
+        const acquired = once(lock.stdout, "data"),
+          finished = once(lock, "exit");
+        lock.stdin.write(
+          `begin; select pg_advisory_xact_lock(hashtextextended('${input.viewer}${c.id}false',4065));\n\\echo locked\n`,
+        );
+        await acquired;
+        try {
+          const cutoff = Date.now() + 2000,
+            expires = new Date(cutoff).toISOString();
+          if (expiring === "grant")
+            sql(
+              `update roam_signal_publishers set expires_at='${expires}' where principal='${f.users.manager}' and city='fixture city'`,
+            );
+          const pending = call(
+            "manager",
+            route,
+            expiring === "fact" ? { ...terms, expiresAt: expires } : terms,
+            expiring === "fact" ? 409 : 403,
+          );
+          const waiting = () =>
+            sql(
+              "select count(*) from pg_locks where database=(select oid from pg_database where datname=current_database()) and locktype='advisory' and not granted",
+            );
+          while (waiting() === "0" && Date.now() < cutoff)
+            await new Promise((r) => setTimeout(r, 20));
+          assert.ok(
+            Date.now() < cutoff && waiting() !== "0",
+            "publication must be waiting before expiry",
+          );
+          lock.stdin.end("select pg_sleep(2.1); commit;\n");
+          await pending;
+          assert.equal(
+            sql(
+              `select count(*) from roam_feed_facts where viewer='${input.viewer}' and post_id='${c.id}'`,
+            ),
+            "0",
+          );
+          log("Publisher blocked before exclusive cutoff", {
+            expired: expiring,
+            accepted: false,
+            written: 0,
+          });
+        } finally {
+          if (!lock.stdin.writableEnded) lock.stdin.end("rollback;\n");
+          await finished;
+          if (expiring === "grant")
+            sql(
+              `update roam_signal_publishers set expires_at=now()+interval '1 hour' where principal='${f.users.manager}' and city='fixture city'`,
+            );
+        }
+      }
+    }
     assert.equal((await call("manager", route, terms)).accepted, true);
     assert.equal((await call("manager", route, terms)).accepted, true);
     await call(
@@ -684,6 +744,55 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
   };
   await call("host", api + "/evidence", evidence, 403);
   await call("manager", api + "/evidence", evidence);
+  // Hold the actual evidence row so a newer proposal crosses its expiry before persisting.
+  const evidenceLock = spawn("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const lockedEvidence = once(evidenceLock.stdout, "data"),
+    unlockEvidence = once(evidenceLock, "exit");
+  evidenceLock.stdin.write(
+    `begin; select 1 from roam_media_search_slates where viewer='${evidence.viewer}' and query_key='which gate' for update;\n\\echo locked\n`,
+  );
+  await lockedEvidence;
+  try {
+    const cutoff = Date.now() + 1700;
+    const late = call(
+      "manager",
+      api + "/evidence",
+      {
+        ...evidence,
+        startsAt: new Date().toISOString(),
+        expiresAt: new Date(cutoff).toISOString(),
+      },
+      409,
+    );
+    const waiting = () =>
+      sql(
+        "select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and cardinality(pg_blocking_pids(pid))>0",
+      );
+    while (waiting() === "0" && Date.now() < cutoff)
+      await new Promise((r) => setTimeout(r, 20));
+    assert.ok(
+      Date.now() < cutoff && waiting() !== "0",
+      "evidence writer must wait before expiry",
+    );
+    evidenceLock.stdin.end("select pg_sleep(1.8); commit;\n");
+    await late;
+    assert.equal(
+      sql(
+        `select terms->>'startsAt' from roam_media_search_slates where viewer='${evidence.viewer}' and query_key='which gate'`,
+      ),
+      evidence.startsAt,
+    );
+    log("Reviewed search evidence expired behind writer lock", {
+      accepted: false,
+      originalPreserved: true,
+    });
+  } finally {
+    if (!evidenceLock.stdin.writableEnded)
+      evidenceLock.stdin.end("rollback;\n");
+    await unlockEvidence;
+  }
   const samples = [];
   const record = async () => {
     const result = await read();

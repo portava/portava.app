@@ -14,7 +14,7 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button } from "../sharedMoments/RoamOutingsPanel.tsx";
+import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx";
 
 export function TripRoamPanel({
   trip,
@@ -210,9 +210,15 @@ export function TripRoamPanel({
             ["reconfirm", "pending", "held", "waitlisted"].includes(
               l.currentState ?? "",
             ) && (
-              <Button
+              <DeadlineButton
                 label="Accept the revised meeting for this party"
-                disabled={busy}
+                closedLabel={
+                  l.memberDeadline
+                    ? "Meeting confirmation expired"
+                    : "Refresh to check the party deadline"
+                }
+                until={Date.parse(l.memberDeadline ?? "")}
+                busy={busy}
                 run={() =>
                   void refresh(() =>
                     actOnOuting(

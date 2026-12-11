@@ -1,3 +1,4 @@
+import { AppState } from "react-native";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { RoamOutingsPanel } from "../RoamOutingsPanel.tsx";
@@ -62,6 +63,9 @@ async function open() {
 }
 beforeEach(() => {
   jest.resetAllMocks();
+  jest
+    .spyOn(AppState, "addEventListener")
+    .mockReturnValue({ remove: jest.fn() });
 });
 
 it("sends the reviewed party and renders the current pending entry after a request", async () => {
@@ -179,3 +183,43 @@ it("requires a separate host confirmation to end an outing", async () => {
   });
   expect(screen.queryByText("End outing")).toBeNull();
 });
+
+it.each(["held", "reconfirm"] as const)(
+  "closes the %s control at the owner's exclusive cutoff",
+  async (state) => {
+    const cutoff = Date.parse(stop.decisionUntil);
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(cutoff - 1);
+      const hold = state === "held";
+      list.mockResolvedValue({
+        outings: [
+          {
+            ...stop,
+            mine: {
+              ...party,
+              state,
+              checkpoint: hold ? 2 : 1,
+              deadline: hold ? stop.endsAt : stop.decisionUntil,
+            },
+          },
+        ],
+      });
+      await open();
+      const label = hold ? "Take offer for 2" : "Accept changed meeting";
+      expect(screen.getByText(label)).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText(label)).toBeNull();
+      expect(
+        screen.getByText(
+          hold ? "Seat hold expired" : "Meeting confirmation expired",
+        ),
+      ).toBeTruthy();
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);

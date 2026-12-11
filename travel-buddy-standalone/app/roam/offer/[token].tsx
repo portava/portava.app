@@ -1,7 +1,10 @@
 import React, { useRef, useState } from "react";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
-import { Button } from "../../../src/features/sharedMoments/RoamOutingsPanel.tsx";
+import {
+  DeadlineButton,
+  Button,
+} from "../../../src/features/sharedMoments/RoamOutingsPanel.tsx";
 import {
   assistance,
   type RecoveryCard,
@@ -60,10 +63,12 @@ function Review({ token }: { token: string }) {
             {card.meeting} · revision {card.checkpoint} · expires{" "}
             {new Date(card.expires).toLocaleString()}
           </Text>
-          <Button
+          <DeadlineButton
             label={`Apply for ${card.party} places`}
+            closedLabel="Offer expired"
+            until={Date.parse(card.expires)}
+            busy={busy}
             run={() => void run(true)}
-            disabled={busy}
           />
         </>
       )}

@@ -814,6 +814,17 @@ try {
     future,
   );
   assert.equal(moved.checkpoint, 2);
+  const revisedParty = await linkAct("booker", "read");
+  assert.equal(revisedParty.currentState, "reconfirm");
+  assert.equal(
+    Date.parse(revisedParty.memberDeadline),
+    Number(
+      sql(
+        `select floor(extract(epoch from deadline)*1000) from roam_parties where request_id='${link}'`,
+      ),
+    ),
+  );
+
   assert.equal((await owner.command(link, "reconcile", op)).active, false);
   assert.equal((await linkAct("booker", "read")).wholePartyApproved, false);
   await call("attendee", linkPath, { action: "consent", checkpoint: 1 }, 409);
@@ -857,6 +868,7 @@ try {
     [],
   );
   const arrived = await linkAct("attendee", "read");
+  assert.equal(arrived.memberDeadline, null);
   assert.deepEqual(
     [
       arrived.currentState,

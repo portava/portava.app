@@ -309,6 +309,8 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   const savedChannel = process.env.ROAM_DELIVERY_CHANNEL;
   delete process.env.ROAM_DELIVERY_CHANNEL;
   assert.equal(startWorker(), undefined);
+  process.env.ROAM_DELIVERY_CHANNEL = "external";
+  assert.equal(startWorker(), undefined);
   process.env.ROAM_DELIVERY_CHANNEL = "app_inbox";
   const stopWorker = startWorker();
   try {

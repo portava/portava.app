@@ -2,7 +2,11 @@ import { VenueChoice } from "./PublicHosting.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
-import { Button, Input } from "../sharedMoments/RoamOutingsPanel.tsx";
+import {
+  DeadlineButton,
+  Button,
+  Input,
+} from "../sharedMoments/RoamOutingsPanel.tsx";
 import {
   assistance,
   type RecoveryCard,
@@ -150,9 +154,11 @@ export function AssistancePanel() {
             {c.meeting} · party of {c.party} · revision {c.checkpoint} · expires{" "}
             {new Date(c.expires).toLocaleString()}
           </Text>
-          <Button
+          <DeadlineButton
             label={`Apply for ${c.party} places`}
-            disabled={busy}
+            closedLabel="Offer expired"
+            until={Date.parse(c.expires)}
+            busy={busy}
             run={() =>
               void run(async () => {
                 setCards([]);

@@ -4,7 +4,11 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { watchSlate, pageFromSlate } from "../services/roam/WatchPage.js";
+import {
+  parsePageToken,
+  signPage,
+  validPageSignature,
+} from "../services/roam/WatchPage.js";
 import { ageForFailClosedFilter, resolveGateAge } from "../lib/gateAge.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -196,11 +200,8 @@ router.get(
       return;
     }
     const { cursor, limit } = query.data;
-    const scope = { surface: "activity" } as const;
-    const frozen = cursor
-      ? await watchSlate(client, user.id, scope, cursor, null)
-      : null;
-    if (cursor && !frozen) {
+    const token = parsePageToken(cursor ?? null);
+    if (cursor && (!token || query.data.notice)) {
       sendError(res, "invalid_payload", "Invalid activity cursor.");
       return;
     }
@@ -228,27 +229,51 @@ router.get(
       );
       return;
     }
-    const { data, error } = await client.rpc("roam_activity", args);
-    if (error || !Array.isArray(data)) {
+    const snapshot = await client.rpc("roam_activity_snapshot", {
+      ...args,
+      identity: token?.[1] ?? null,
+    });
+    if (snapshot.error) {
       sendError(res, "degraded_unavailable", "Activity could not be checked.");
       return;
     }
-    const snapshot =
-      frozen ??
-      (data.length > limit
-        ? await watchSlate(
-            client,
-            user.id,
-            scope,
-            null,
-            data.map((row) => row.id),
-          )
-        : null);
-    const result = snapshot
-      ? pageFromSlate(snapshot.slate, snapshot.offset, data, limit)
-      : { page: data, nextCursor: null };
-    res.setHeader("Cache-Control", "private, no-store");
-    res.json({ items: result.page, nextCursor: result.nextCursor });
+    const offset = Number(token?.[2] ?? 0),
+      meta = snapshot.data;
+    if (
+      !meta ||
+      (cursor &&
+        (offset >= meta.size || !validPageSignature(cursor, meta, offset)))
+    ) {
+      sendError(
+        res,
+        "invalid_payload",
+        "Activity page expired. Refresh to continue.",
+      );
+      return;
+    }
+    const { data, error } = await client.rpc("roam_activity_page", {
+      ...args,
+      identity: meta.id,
+      start_at: offset,
+      page_size: limit,
+    });
+    if (error) {
+      sendError(res, "degraded_unavailable", "Activity could not be checked.");
+      return;
+    }
+    if (!data) {
+      sendError(
+        res,
+        "invalid_payload",
+        "Activity page expired. Refresh to continue.",
+      );
+      return;
+    }
+    res.json({
+      items: data.items,
+      nextCursor:
+        data.nextOffset === null ? null : signPage(meta, data.nextOffset),
+    });
   }),
 );
 async function communityViewer(

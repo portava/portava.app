@@ -1,5 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { AppState } from "react-native";
+import { AssistancePanel } from "../AssistedOffers.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import NamedOffer from "../../../../app/roam/offer/[token].tsx";
 import { VenueChoice, CohostInvitations } from "../PublicHosting.tsx";
@@ -62,6 +64,9 @@ async function edit(label: string, text: string) {
 }
 beforeEach(() => {
   jest.resetAllMocks();
+  jest
+    .spyOn(AppState, "addEventListener")
+    .mockReturnValue({ remove: jest.fn() });
   jest.mocked(cohostInvites).mockResolvedValue({ invites: [] });
 });
 it("selects a canonical venue by name and clears its ID when edited", async () => {
@@ -247,5 +252,96 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
     outing: "o",
     checkpoint: 4,
     people: ["friend", "me"],
+  });
+});
+
+describe("exclusive offer deadlines", () => {
+  const cutoff = Date.parse("2040-06-01T10:00:00Z");
+  const card = {
+    token: "private-offer",
+    party: 2,
+    meeting: "Arch",
+    checkpoint: 2,
+    expires: new Date(cutoff).toISOString(),
+  };
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(cutoff - 1);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it("refuses a stale tap exactly at expiry before the timer runs", async () => {
+    jest.mocked(assistance).mockResolvedValueOnce(card);
+    await render(<NamedOffer />);
+    await tap("Review my offer");
+    expect(screen.getByText("Apply for 2 places")).toBeTruthy();
+    jest.setSystemTime(cutoff);
+    await tap("Apply for 2 places");
+    expect(screen.getByText("Offer expired")).toBeTruthy();
+    expect(assistance).toHaveBeenCalledTimes(1);
+  });
+  it("rechecks a reviewed backup offer when the app resumes after expiry", async () => {
+    const listen = jest.spyOn(AppState, "addEventListener");
+    jest
+      .mocked(assistance)
+      .mockResolvedValueOnce({ early: true, last: false })
+      .mockResolvedValueOnce({
+        denials: [
+          { source: "s", denial: "d", party: 2, meeting: "Arch", venue: "v" },
+        ],
+      })
+      .mockResolvedValueOnce({ cards: [card] });
+    await render(<AssistancePanel />);
+    await tap("Review backup and last-call offers");
+    await tap("Check early backup for 2");
+    expect(screen.getByText("Apply for 2 places")).toBeTruthy();
+    jest.setSystemTime(cutoff + 1);
+    await act(async () => {
+      for (const [event, listener] of listen.mock.calls)
+        if (event === "change") (listener as (state: string) => void)("active");
+    });
+    expect(screen.getByText("Offer expired")).toBeTruthy();
+    expect(screen.queryByText("Apply for 2 places")).toBeNull();
+    expect(assistance).toHaveBeenCalledTimes(3);
+  });
+  it("rechecks the Trips party response deadline independently of the meeting time", async () => {
+    jest
+      .mocked(tripOutingPanel)
+      .mockResolvedValue({ choices: [], links: ["link"] });
+    jest
+      .mocked(getTripMembers)
+      .mockResolvedValue({ ok: true, data: { members: [] } });
+    jest
+      .mocked(tripPartyAction)
+      .mockResolvedValue({
+        id: "link",
+        outing: "out",
+        title: "Shared stop",
+        meeting: "Arch",
+        checkpoint: 3,
+        reviewedCheckpoint: 3,
+        memberCheckpoint: 2,
+        memberDeadline: card.expires,
+        booker: "me",
+        attendees: ["me"],
+        consentCount: 1,
+        myConsent: true,
+        currentState: "reconfirm",
+        wholePartyApproved: false,
+        meetUntil: "2040-06-01T13:00:00Z",
+        receipt: { outcome: "pending" },
+      });
+    await render(<TripRoamPanel trip="trip" viewer="me" />);
+    await tap("Review Roam outings for this trip");
+    expect(
+      screen.getByText("Accept the revised meeting for this party"),
+    ).toBeTruthy();
+    jest.setSystemTime(cutoff);
+    await tap("Accept the revised meeting for this party");
+    expect(actOnOuting).not.toHaveBeenCalled();
+    expect(screen.getByText("Meeting confirmation expired")).toBeTruthy();
   });
 });

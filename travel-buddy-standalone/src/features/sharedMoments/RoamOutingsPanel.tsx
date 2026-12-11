@@ -5,6 +5,7 @@ import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   StyleSheet,
   Text,
@@ -50,6 +51,54 @@ export function Button({
     </Pressable>
   );
 }
+/** The owner still decides admission. Recheck at tap time as a suspended
+ * JavaScript timer may resume after the action's exclusive deadline. */
+export function DeadlineButton({
+  label,
+  closedLabel,
+  until,
+  busy,
+  run,
+}: {
+  label: string;
+  closedLabel: string;
+  until: number;
+  busy: boolean;
+  run: () => void;
+}) {
+  const [, setNow] = useState(Date.now);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function sync() {
+      clearTimeout(timer);
+      const now = Date.now();
+      setNow(now);
+      if (until > now)
+        timer = setTimeout(sync, Math.min(until - now, 2_147_483_647));
+    }
+    sync();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") sync();
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [until]);
+  if (!(Date.now() < until))
+    return <Text accessibilityLiveRegion="polite">{closedLabel}</Text>;
+  return (
+    <Button
+      label={label}
+      disabled={busy}
+      run={() => {
+        const now = Date.now();
+        if (now < until) run();
+        else setNow(now);
+      }}
+    />
+  );
+}
 export function Input({
   label,
   value,
@@ -93,7 +142,7 @@ const dateLabels = {
   decisionUntil: "Host decisions close",
   meetUntil: "Meeting deadline",
 };
-const display = (time: string) => new Date(time).toLocaleString();
+const display = (time: string | number) => new Date(time).toLocaleString();
 
 const scheduleDraft = z.object({
   form: z.object({
@@ -448,6 +497,15 @@ export function Outing({
     mine = row.mine;
   const current =
     mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
+  const responseDeadline =
+    mine?.state === "held" && mine.checkpoint === row.checkpoint
+      ? Math.min(
+          Date.parse(mine.deadline),
+          Date.parse(row.decisionUntil),
+          Date.parse(row.meetUntil),
+          Date.parse(row.endsAt),
+        )
+      : Date.parse(mine?.deadline ?? "");
   const apply = (label: string, cmd: SeatCommand, disabled = false) => (
     <Button
       label={label}
@@ -478,7 +536,11 @@ export function Outing({
         </Text>
       )}
       {mine && ["held", "reconfirm"].includes(mine.state) && (
-        <Text style={s.body}>Places held until {display(mine.deadline)}.</Text>
+        <Text style={s.body}>
+          {Number.isFinite(responseDeadline)
+            ? `Party response deadline ${display(responseDeadline)}.`
+            : "Refresh to check the party deadline."}
+        </Text>
       )}
       {row.approvers?.map((a) => (
         <Text key={a.id} style={s.body}>
@@ -550,9 +612,11 @@ export function Outing({
         ))}
       {mine && (
         <Text style={s.title}>
-          {mine.state === "checked_in"
-            ? "Checked in"
-            : mine.state.charAt(0).toUpperCase() + mine.state.slice(1)}{" "}
+          {mine.state === "held"
+            ? "Last reported seat hold"
+            : mine.state === "checked_in"
+              ? "Checked in"
+              : mine.state.charAt(0).toUpperCase() + mine.state.slice(1)}{" "}
           for {mine.party}
         </Text>
       )}
@@ -579,11 +643,20 @@ export function Outing({
             )}
           {current &&
             mine.state !== "checked_in" &&
-            mine.checkpoint !== row.checkpoint &&
-            apply("Accept changed meeting", {
-              action: "accept_move",
-              requestId: mine.requestId,
-            })}
+            mine.checkpoint !== row.checkpoint && (
+              <DeadlineButton
+                label="Accept changed meeting"
+                closedLabel="Meeting confirmation expired"
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "accept_move",
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
           {current &&
             mine.checkpoint === row.checkpoint &&
             mine.state === "pending" &&
@@ -600,12 +673,21 @@ export function Outing({
             )}
           {current &&
             mine.checkpoint === row.checkpoint &&
-            mine.state === "held" &&
-            apply(`Take offer for ${mine.party}`, {
-              action: "take_offer",
-              party: mine.party,
-              requestId: mine.requestId,
-            })}
+            mine.state === "held" && (
+              <DeadlineButton
+                label={`Take offer for ${mine.party}`}
+                closedLabel="Seat hold expired"
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "take_offer",
+                    party: mine.party,
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
           {current &&
             apply("Withdraw party", {
               action: "withdraw",

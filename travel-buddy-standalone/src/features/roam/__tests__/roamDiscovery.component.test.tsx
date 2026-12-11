@@ -92,3 +92,27 @@ it("lists the next set of communities and refreshes after a follow", async () =>
     expect.objectContaining({ method: "POST", body: { action: "follow" } }),
   );
 });
+
+it("can continue past an Activity page whose notices were all withdrawn", async () => {
+  request
+    .mockResolvedValueOnce(response({ items: [], nextCursor: "more" }))
+    .mockResolvedValueOnce(
+      response({
+        items: [
+          {
+            id: "notice",
+            object: "post",
+            kind: "post",
+            topic: "reply",
+            sent: "2026-12-10T12:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+  await render(<Activity />);
+  await screen.findByText("No current notices on this page.");
+  await act(async () => fireEvent.press(screen.getByText("Next activity")));
+  await screen.findByText("Reply");
+  expect(request.mock.calls[1][0]).toBe("/api/roam/activity?cursor=more");
+});

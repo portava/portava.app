@@ -24,11 +24,25 @@ export type WatchScope =
     }
   | { surface: "home_following"; city: string | null }
   | { surface: "grid"; session: string; filter: string; nearby: string | null };
-export function signPage(s: WatchSlate, offset: number) {
+export function signPage(s: Pick<WatchSlate, "id" | "key">, offset: number) {
   const head = "rw1." + s.id + "." + offset;
   return (
     head + "." + createHmac("sha256", s.key).update(head).digest("base64url")
   );
+}
+export function parsePageToken(token: string | null) {
+  return token?.match(
+    /^rw1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(0|[1-9]\d{0,9})\.([\w-]{43})$/,
+  );
+}
+export function validPageSignature(
+  token: string,
+  slate: Pick<WatchSlate, "id" | "key">,
+  offset: number,
+) {
+  const expected = Buffer.from(signPage(slate, offset)),
+    actual = Buffer.from(token);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 export async function watchSlate(
   sc: Client,
@@ -37,9 +51,7 @@ export async function watchSlate(
   token: string | null,
   ids: string[] | null,
 ) {
-  const match = token?.match(
-    /^rw1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(0|[1-9]\d{0,9})\.([\w-]{43})$/,
-  );
+  const match = parsePageToken(token);
   if (token && !match) return null;
   const { data, error } = await sc.rpc("roam_watch_slate", {
     actor: viewer,
@@ -52,9 +64,7 @@ export async function watchSlate(
     offset = Number(match?.[2] ?? 0);
   if (
     !s ||
-    (token &&
-      (offset >= s.ids.length ||
-        !timingSafeEqual(Buffer.from(signPage(s, offset)), Buffer.from(token))))
+    (token && (offset >= s.ids.length || !validPageSignature(token, s, offset)))
   )
     return null;
   return { slate: s, offset };
