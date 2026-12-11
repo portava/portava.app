@@ -54,6 +54,7 @@ import { _resetRateLimit } from "../lib/rateLimit.js";
 import { _setTestFetch } from "../lib/push.js";
 import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { createEventMenuShadow } from "../lib/masterRanking/reader.js";
 import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
 import eventsRouter, { checkEventEligibility } from "../routes/events.js";
 import adminRouter from "../routes/admin.js";
@@ -83,7 +84,9 @@ const REM    = "c3333333-3333-4333-8333-333333333304";
 const TRIP   = "c3333333-3333-4333-8333-333333333305";
 const COL    = "c3333333-3333-4333-8333-333333333306";
 const LINK   = "c3333333-3333-4333-8333-333333333307";
-const TOKENS: Record<string, string> = { host: HOST, cohost: COHOST, att: ATT, viewer: VIEWER, wl: WL, admin: ADMIN };
+const FIXTURE_SESSION = "a1111111-1111-4111-8111-111111111199";
+const scopedViewer = "fixture." + Buffer.from(JSON.stringify({ session_id: FIXTURE_SESSION })).toString("base64url") + ".fixture";
+const TOKENS: Record<string, string> = { [scopedViewer]: VIEWER, host: HOST, cohost: COHOST, att: ATT, viewer: VIEWER, wl: WL, admin: ADMIN };
 const FAIL = { message: "simulated read failure", code: "57014" };
 const at = (n: number) => new Date(Date.UTC(2026, 9, 4, 0, 0, n)).toISOString();
 const FUTURE = new Date(Date.now() + 3 * 86_400_000).toISOString();
@@ -1266,19 +1269,19 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
       const seed = world();
       seed.events = fixture.candidates.map((row: { candidate_id: string }) => ({ ...ev(seed), id: row.candidate_id }));
       install(seed);
-      const off = await call("GET", path, "viewer");
+      const off = await call("GET", path, scopedViewer);
       assert.equal(off.status, 200, off.raw);
       const observations: Parameters<MasterRankingShadow["observe"]>[0][] = [];
-      app.locals.masterRankingShadow = {
-        async read(scope) {
-          assert.deepEqual(new Set(scope.eventIds), new Set(seed.events!.map(e => e.id)));
-          assert.deepEqual([scope.viewerId, scope.surface, scope.city, scope.tripId], [VIEWER, surface, "Tokyo", tripId]);
+      app.locals.masterRankingShadow = createEventMenuShadow(result => { observations.push(result); },
+        async args => {
+          assert.equal(args.p_device, FIXTURE_SESSION);
+          assert.deepEqual(args.p_versions, Object.fromEntries(seed.events!.map(e => [e.id, e.updated_at])));
+          assert.deepEqual(new Set(args.p_events), new Set(seed.events!.map(e => e.id)));
+          assert.deepEqual([args.p_viewer, args.p_surface, args.p_city, args.p_trip, args.p_now],
+            [VIEWER, surface, "Tokyo", tripId, fixture.context.now_s]);
           return { city: "Tokyo", tripId, candidates: fixture.candidates, context: { ...fixture.context, surface } };
-        },
-        nowSeconds: () => fixture.context.now_s,
-        observe: result => { observations.push(result); },
-      } satisfies MasterRankingShadow;
-      const on = await call("GET", path, "viewer");
+        }, () => fixture.context.now_s);
+      const on = await call("GET", path, scopedViewer);
       assert.equal(on.status, 200, on.raw);
       assert.deepEqual({ ...on.body, sessionId: undefined }, { ...off.body, sessionId: undefined });
       assert.deepEqual(observations, [{ status: "ranked", menu: golden[surface] }]);

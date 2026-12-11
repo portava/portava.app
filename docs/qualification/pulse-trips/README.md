@@ -14,9 +14,9 @@ The runner checks the reference files against the combined master manifest and w
 
 ## Application paths
 
-Pulse city events identify their surface on the existing authenticated events list. Trips/Plan uses its trip-scoped nearby-events handler. Both can give the authorized event IDs to a server-installed shadow reader after the access checks. The reader must supply a complete snapshot for that viewer, surface, city, trip and clock. The observer receives the comparison privately. Normal requests have no shadow reader installed. The operational Live Pulse rail keeps its own urgency ordering.
+Pulse city events identify their surface on the existing authenticated events list. Trips/Plan uses its trip-scoped nearby-events handler. Both can give the authorized event IDs to a server-installed shadow reader after the access checks. The reader must supply a complete snapshot for that viewer, surface, city, trip and clock. The observer receives the comparison privately. The server installs the database reader when started with `EVENT_MENU_RANKING_MODE=shadow`. The default is off. The operational Live Pulse rail keeps its own urgency ordering.
 
-The HTTP regressions run the actual routes with fixture storage, a fixed evaluation clock and an in-memory observer. Their logs record the displayed IDs and the shadow result. No client can provide the owner snapshot through the request. Using this ranker for displayed suggestions still requires a trusted application reader for complete source, route, capacity, price and consent facts and a separate serving decision.
+The HTTP regressions run the actual routes with fixture storage, a fixed evaluation clock and an in-memory observer. Their logs record the displayed IDs and the shadow result. No client can provide the owner snapshot through the request. Displaying this ranking requires a separate serving decision. The server observer records aggregate counts and refusal codes.
 
 From `artifacts/api-server`, run the shadow boundary tests and the loopback route tests.
 
@@ -27,3 +27,30 @@ SUPABASE_URL=http://127.0.0.1:1 SUPABASE_SERVICE_ROLE_KEY=local-fixture-only \
   src/test/livePulseGemDisclosure.test.ts src/test/livePulseImpressions.test.ts \
   src/test/discoverySurfaceObjectiveRank.test.ts
 ```
+
+## Trusted owner reader
+
+Migration 4083 provides a service-only, single-statement PostgreSQL read. The handlers pass the authenticated viewer and device session, city, trip, candidate IDs and exact event revisions they already authorized. The reader checks the scope again. A missing or ambiguous context, a changed event or an unpriced external ticket withholds the snapshot. A missing route withholds that candidate. The underlying event list and booking state keep their existing behavior.
+
+| Fact | Application source |
+| --- | --- |
+| Scope and window | A current event-menu context from the planning or Pulse session owner binds the viewer and verified device session, surface, city, origin, party, currency, budget, deadline and explicit interests. Trips also requires current accepted membership and the trip destination. A cityless Pulse read requires one unambiguous context. |
+| Event and capacity | Events supplies the host, visibility, city, schedule, RSVP state and maximum seats. Going RSVPs and outstanding seat offers determine remaining capacity. A missing maximum is unknown. Blocks, bans and friendship reads apply to the authorized candidate IDs. |
+| Source and price | An event owner declaration binds the exact event revision to the place, source validity, reviewed safety, categories, editorial quality and qualified aggregate evidence. Free admission comes from Events. An external ticket requires an explicit amount, currency and party on the matching declaration. |
+| Return route | Route plans, stops and two independently measured legs must connect the origin and event place in opposite directions under the same owner and trip. The fare declaration binds the plan revision, both legs, modes, providers, durations, currency and party. The route owner explicitly supplies the total fare, including a free fare. |
+| Personalization | History requires a current, unrevoked receipt for the viewer and surface plus enabled Compass history. The read returns an empty history map otherwise. Session interests and scoped exclusions come from the context owner. |
+
+The four supplementary tables accept writes only from trusted server-side owners and the database administrator. The migration creates empty tables. Existing sessions need their owners to publish current declarations before these sessions can produce shadow menus. The local suite supplies synthetic declarations. No production publication or deployment is evidenced by this replay.
+
+To compare the snapshots actually observed in shadow, run from the repository root. The PostgreSQL suite uses PGlite in memory and writes only synthetic fixture data.
+
+```sh
+mkdir -p /private/tmp/rumazi-event-reader
+(cd artifacts/api-server && EVENT_MENU_TEST_EXPORT=/private/tmp/rumazi-event-reader/owner.json \
+  node --import tsx/esm --test src/test/masterRankingReader.test.ts src/test/masterRankingShadow.test.ts)
+python3 -B docs/qualification/pulse-trips/replay.py \
+  "/path/to/Rumazi_Combined_Master_Source_Tests_v1_0/vendor/itinerary/vendor/retrieval/vendor/discovery" \
+  /private/tmp/rumazi-event-reader --owner-export /private/tmp/rumazi-event-reader/owner.json
+```
+
+The replay submits each serialized snapshot to both ranking engines. It independently compares the captured observer output with the Python menu, including the context digest, selected IDs, scores and rejection totals. The receipt reports both comparisons.

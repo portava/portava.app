@@ -7,6 +7,8 @@ interface SurfaceRead {
   city: string | null;
   tripId: string | null;
   eventIds: string[];
+  deviceSession?: string | null;
+  eventVersions?: Record<string, string>;
 }
 interface Snapshot {
   city: string | null;

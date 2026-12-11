@@ -94,11 +94,23 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n')
 
 
-def compare(ref, output):
+def compare(ref, output, owner_export=None):
     output.mkdir(parents=True, exist_ok=True)
     inputs = output / 'inputs.json'
-    write(inputs, [dict(name=f'{surface}/{name}', candidates=row['candidates'], context=dict(row['context'], surface=surface))
-                   for name, row in cases() for surface in ('pulse','trip_planning')])
+    corpus = [dict(name=f'{surface}/{name}', candidates=row['candidates'], context=dict(row['context'], surface=surface))
+                   for name, row in cases() for surface in ('pulse','trip_planning')]
+    observed = {}
+    if owner_export:
+        exported = json.loads(owner_export.read_text())
+        if {r['context']['surface'] for r in exported} != {'pulse', 'trip_planning'}:
+            raise ValueError('Owner export must exercise both surfaces')
+        for row in exported:
+            name = 'owner/' + row['name']
+            if name in observed:
+                raise ValueError('Duplicate owner comparison ' + name)
+            observed[name] = row['shadow']
+            corpus.append(dict(name=name, candidates=row['candidates'], context=row['context']))
+    write(inputs, corpus)
     # Both processes consume this file after serialization. Expected answers
     # never enter the app runner.
     reference = []
@@ -134,18 +146,21 @@ def compare(ref, output):
                        cwd=API, stdout=out, check=True)
     actual = json.loads((output/'app.json').read_text())
     mismatches = [a['name'] for a,b in zip(reference,actual) if a != b]
-    summary = dict(cases=len(reference), app_cases=len(actual), mismatches=mismatches,
+    shadow_mismatches = [row['name'] for row in reference if row['name'] in observed
+                         and {k: row.get(k) for k in ('result','rejections')} != observed[row['name']]]
+    summary = dict(owner_shadow_cases=len(observed), owner_shadow_mismatches=shadow_mismatches, cases=len(reference), app_cases=len(actual), mismatches=mismatches,
                    corpus_sha256=hashlib.sha256(inputs.read_bytes()).hexdigest(),
                    reference_sha256=hashlib.sha256((ref/'pde/ranking.py').read_bytes()).hexdigest())
     write(output/'comparison.json', summary)
     print(json.dumps(summary,indent=2))
-    return len(reference) == len(actual) and not mismatches
+    return len(reference) == len(actual) and not mismatches and not shadow_mismatches
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('reference', type=Path, help='Directory containing pde/ranking.py')
     parser.add_argument('output', type=Path)
+    parser.add_argument('--owner-export', type=Path, help='Synthetic snapshots and observed menus from masterRankingReader.test.ts')
     args = parser.parse_args()
     master = args.reference.resolve()
     bundle = next((p for p in master.parents if (p/'baseline_manifest.json').is_file()), None)
@@ -160,4 +175,4 @@ if __name__ == '__main__':
     from validation.oracle import world
     from pde.ranking import rank, score_candidates, eligibility
     from pde.common import PDEError
-    sys.exit(0 if compare(args.reference,args.output) else 1)
+    sys.exit(0 if compare(args.reference,args.output,args.owner_export) else 1)

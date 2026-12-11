@@ -181,6 +181,7 @@
  * Agenda items                   | events.ts GET+POST /events/:id/agenda-items | event_agenda_items                       | complete      | Host/cohost or RSVP'd attendee; GET lists ordered items
  */
 
+import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
 import { compareEventMenu } from "../lib/masterRanking/shadow.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
@@ -1320,7 +1321,9 @@ router.get("/events", async (req, res) => {
 
   const shadow = req.app.locals.masterRankingShadow;
   if (shadow && req.query.surface === "pulse") {
-    void compareEventMenu(shadow, { viewerId: user.id, surface: "pulse", city, tripId: null, eventIds: eventCandidates.map(row => row.id) })
+    void compareEventMenu(shadow, { viewerId: user.id, surface: "pulse", city, tripId: null, eventIds: eventCandidates.map(row => row.id),
+      deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
+      eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])) })
       .catch(() => req.log?.warn("Master ranking shadow observer unavailable"));
   }
   const rankedScored = rankCandidates(eventCandidates, viewerContext);
@@ -2329,7 +2332,9 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
 
   const shadow = req.app.locals.masterRankingShadow;
   if (shadow) {
-    void compareEventMenu(shadow, { viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id) })
+    void compareEventMenu(shadow, { viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id),
+      deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
+      eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])) })
       .catch(() => req.log?.warn("Master ranking shadow observer unavailable"));
   }
   res.json({ events: filtered.map((e) => formatEvent(e, user.id)), tripId, city });
