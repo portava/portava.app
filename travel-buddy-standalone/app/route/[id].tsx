@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
-import { joinRoutePlan, leaveRoutePlan, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan';
+import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan';
 import { postCompassAsk, type CompassQuickAction } from '../../src/services/compass';
 import { useRoutePlan } from '../../src/hooks/useRoutePlan';
 import { RouteMinimapView } from '../../src/components/RouteMinimapView';
@@ -546,6 +546,20 @@ export default function ActiveRouteScreen() {
                   ) : null}
                 </View>
 
+                {idx > 0 && fullPlan.quoteRequestsAvailable && plan.ownerUserId === currentUserId &&
+                  [stops[0], stop].every(s => s.sourceType === 'place' || s.sourceType === 'plan_item') && (
+                  <Pressable accessibilityRole="button" style={styles.skipBtn}
+                    onPress={async () => {
+                      try {
+                        await requestRoundTripFare(plan.id, stops[0].id, stop.id);
+                        Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
+                      } catch (error) {
+                        Alert.alert('Quote unavailable', error instanceof Error ? error.message : 'Please try again.');
+                      }
+                    }}>
+                    <Text style={styles.legModeText}>Request round-trip fare from {stops[0].title}</Text>
+                  </Pressable>
+                )}
                 {nextLeg ? (
                   <View style={styles.legRow}>
                     <View style={styles.legLine} />

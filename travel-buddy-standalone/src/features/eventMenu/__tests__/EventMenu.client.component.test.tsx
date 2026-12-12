@@ -8,6 +8,7 @@ import CompassSettings from '../../../../app/compass-settings.tsx';
 import { fetchCityEvents } from '../../../hooks/cityPulseUtils.ts';
 import { recordCardEvidence } from '../../../services/eventMenuEvidence.ts';
 import { observeEventCard } from '../observeEventCard.ts';
+import { requestRoundTripFare } from '../../../services/routePlan.ts';
 import { getEventsNearTrip, saveEvent, addEventToTrip } from '../../../services/events.ts';
 
 // Real client serializers, controls and owned request transport. A local
@@ -119,7 +120,9 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
         const scope: Scope =
           surface === 'pulse' ? { surface, city: 'Tokyo' } : { surface, city: 'Tokyo', tripId };
         const label = surface === 'pulse' ? 'Pulse' : 'Trips/Plan';
+        const pairs: [string,string,string][] = JSON.parse(process.env.EVENT_MENU_CLIENT_STOP_PAIRS!);
         async function menu() {
+          await requestRoundTripFare(...pairs[surface === 'pulse' ? 0 : 1]);
           if (surface === 'pulse')
             expect((await fetchCityEvents(origin, token, 'Tokyo', 'tokyo')).events.length).toBeGreaterThan(0);
           else expect((await getEventsNearTrip(tripId)).ok).toBe(true);

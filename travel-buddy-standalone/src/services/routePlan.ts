@@ -89,9 +89,20 @@ export interface FullRoutePlan {
   plan: RoutePlan;
   stops: RouteStop[];
   legs: RouteLeg[];
+  quoteRequestsAvailable?: boolean;
   warnings?: string[];
   totalDistanceMeters?: number;
   totalDurationSeconds?: number;
+}
+
+export async function requestRoundTripFare(planId: string, originStop: string, visitStop: string) {
+  const response = await fetchOwnedApi(`/api/route-plans/${encodeURIComponent(planId)}/quote-requests`, {
+    method: 'POST', body: {origin_stop: originStop, visit_stop: visitStop},
+  });
+  const reply = await response.json();
+  if (!response.ok || typeof reply?.request !== 'string') {
+    throw new Error(reply?.message ?? 'The quote request could not be confirmed');
+  }
 }
 
 export interface CandidateStopInput {

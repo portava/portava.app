@@ -1341,14 +1341,25 @@ it('publishes from the four HTTP owners and reads both event menus through the s
   const clock = Math.floor(Date.now()/1000);
   const stamp = new Date((clock-200)*1000).toISOString();
   const seed = world(), origin=key(1), place=key(2), completed=key(3), other=key(4);
-  seed.events=[EV,other].map(id => ({...ev(seed),id,updated_at:stamp,starts_at:new Date((clock+600)*1000).toISOString()}));
+  seed.events=[EV,other].map((id,i) => ({...ev(seed),id,updated_at:stamp,starts_at:new Date((clock+(i?400:600))*1000).toISOString()}));
   const exported: unknown[]=[];
   const oldSecret=process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
   process.env.EVENT_MENU_FARE_PRODUCER_SECRET='local-measured-quote';
   const headers={'x-route-fare-producer':'local-measured-quote'};
+  function measuredQuote(i: number, command: string, request: string, until: number) {
+    const originStop = key(20+i), visitStop = key(30+i);
+    const measured = {provider:'measured-transit', mode:'transit', is_approximated:false, party:2, currency:'USD'};
+    return {
+      command, receipt:'round-trip-'+command, request,
+      outbound:{...measured, receipt:'out-'+command, from_stop:originStop, to_stop:visitStop, seconds:120,
+        fare_minor:125, observed_s:clock-5, until_s:until+20},
+      inbound:{...measured, receipt:'back-'+command, from_stop:visitStop, to_stop:originStop, seconds:350,
+        fare_minor:175, observed_s:clock-3, until_s:until},
+    };
+  }
   try {
     await db.exec(eventMenuOwnerSchema);
-    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence']) {
+    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence','4087_event_menu_owner_workflows']) {
       await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
     }
     await db.exec(`
@@ -1374,6 +1385,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const rights=await db.query<{allowed:boolean}>(`SELECT bool_or(has_function_privilege(r,'publish_event_menu(text,uuid,uuid,uuid,jsonb)','EXECUTE')
       OR has_function_privilege(r,'event_menu_session_editor(uuid,uuid,text,uuid,text,text)','EXECUTE')
       OR has_function_privilege(r,'event_menu_consent_editor(uuid,text)','EXECUTE')
+      OR has_function_privilege(r,'request_route_plan_quote(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
+      OR has_function_privilege(r,'pending_route_plan_quotes(uuid)','EXECUTE')
+      OR has_table_privilege(r,'route_plan_quote_requests','SELECT')
+      OR has_function_privilege(r,'complete_route_plan_quote(uuid,uuid,jsonb)','EXECUTE')
+      OR has_function_privilege(r,'event_source_review_editor(uuid)','EXECUTE')
+      OR has_table_privilege(r,'route_plan_completed_quotes','SELECT')
       OR has_table_privilege(r,'event_menu_publications','SELECT')) AS allowed FROM unnest(ARRAY['anon','authenticated']) r`);
     assert.equal(rights.rows[0]?.allowed,false);
     let captured: PublishedSnapshot | null = null;
@@ -1416,20 +1433,39 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         const result=await db.query<{v:unknown}>('SELECT event_menu_consent_editor($1,$2) v',[args.p_viewer,args.p_surface]);
         return {data:result.rows[0]!.v,error:null};
       }
+      if (fn==='event_source_review_editor') {
+        const result=await db.query<{v:unknown}>('SELECT event_source_review_editor($1) v',[args.p_event]);
+        return {data:result.rows[0]!.v,error:null};
+      }
+      if (fn==='request_route_plan_quote') {
+        const result=await db.query<{v:unknown}>('SELECT request_route_plan_quote($1,$2,$3,$4,$5) v',
+          [args.p_plan,args.p_viewer,args.p_device,args.p_origin,args.p_visit]);
+        if (clientPhase) {
+          // The fixture substitutes only the routing producer. The native
+          // client requests its stop pair and the worker consumes the queue.
+          const jobs=await call('GET','/route-plans/quote-requests/pending',scopedViewer,undefined,headers);
+          assert.equal(jobs.status,200,jobs.raw);
+          for (const job of jobs.body.requests) {
+            const i=job.plan===key(10)?0:1;
+            const fare=await call('POST',`/route-plans/${job.plan}/quotes`,scopedViewer,
+              measuredQuote(i,crypto.randomUUID(),job.request,clock+600),headers);
+            assert.equal(fare.status,200,fare.raw);
+          }
+        }
+        return {data:result.rows[0]!.v,error:null};
+      }
+      if (fn==='pending_route_plan_quotes') {
+        const result=await db.query<{v:unknown}>('SELECT pending_route_plan_quotes($1) v',[args.p_after]);
+        return {data:result.rows.map(row=>row.v),error:null};
+      }
+      if (fn==='complete_route_plan_quote') {
+        const result=await db.query<{v:string}>('SELECT complete_route_plan_quote($1,$2,$3) v',
+          [args.p_plan,args.p_command,JSON.stringify(args.p)]);
+        return {data:result.rows[0]!.v,error:null};
+      }
       if(fn==='publish_event_menu') {
         const {p_kind,p_actor,p_device,p_command,p}=args;
         const answer=await db.query<{v:string}>('SELECT publish_event_menu($1,$2,$3,$4,$5) v',[p_kind,p_actor,p_device,p_command,JSON.stringify(p)]);
-        if (clientPhase && p_kind==='session' && answer.rows[0]?.v==='published') {
-          // The independent routing owner publishes its measured fixture fare for this new context.
-          const terms=p as {surface:string};
-          const i=terms.surface==='pulse'?0:1;
-          const fare=await call('POST',`/route-plans/${key(10+i)}/event-menu-fares`,scopedViewer,{
-            command:crypto.randomUUID(),observed_s:clock-5,until_s:clock+600,receipt:'client-route-fare',context:p_command,
-            plan_revision:stamp,origin_stop:key(20+i),visit_stop:key(30+i),origin_revision:stamp,visit_revision:stamp,place,
-            outward:{provider:'measured-transit',mode:'transit',seconds:120},homeward:{provider:'measured-transit',mode:'transit',seconds:350},
-            party:2,currency:'USD',cost_minor:300},headers);
-          assert.equal(fare.status,200,fare.raw);
-        }
         return {data:answer.rows[0]!.v,error:null};
       }
       if(fn==='read_event_menu_shadow') {
@@ -1448,15 +1484,39 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       const reply=await call('POST',path,token,body,h); assert.equal(reply.status,status,JSON.stringify([path,reply.raw]));return reply.body;
     };
     await post(sourcePath(EV),'viewer',source,403);
-    await post(sourcePath(EV),'admin',source);
-    assert.equal((await post(sourcePath(EV),'admin',source)).status,'replayed');
-    await post(sourcePath(EV),'admin',{...source,quality_bp:9999},409);
+    const editorPath=`/admin/events/${EV}/source-review`;
+    assert.equal((await call('GET',editorPath,'viewer')).status,403);
+    const editor=await call('GET',editorPath,'admin');
+    assert.equal(editor.status,200,editor.raw);
+    assert.equal(Date.parse(editor.body.event_revision),Date.parse(stamp));
+    assert.equal(editor.body.price_type,'external');
+    assert.equal(editor.body.previous_review,null);
+    async function review(event:string, facts:object, status=200, token='admin') {
+      const result=await call('PATCH',`/admin/events/${event}/moderate`,token,{action:'review_source',review:facts});
+      assert.equal(result.status,status,result.raw);
+      return result.body;
+    }
+    const decision={...source,revision:editor.body.next_revision,event_revision:editor.body.event_revision};
+    await review(EV,decision,403,'viewer');
+    await review(EV,{...decision,quote:null},400);
+    await review(EV,{...decision,until_s:clock-1},409);
+    await review(EV,{...decision,event_revision:new Date((clock-201)*1000).toISOString()},409);
+    await review(EV,decision);
+    assert.equal((await review(EV,decision)).status,'replayed');
+    const reviewed=await call('GET',editorPath,'admin');
+    assert.equal(reviewed.body.next_revision,2);
+    assert.equal(reviewed.body.previous_review.receipt,source.receipt);
+    await review(EV,{...decision,quality_bp:9999},409);
     await post(sourcePath(EV),'admin',{...source,command:key(140),revision:1},409);
-    await post(sourcePath(other),'admin',{...source,command:key(41),quote:null,trend_bp:0});
-    await post(sourcePath(completed),'admin',{...source,command:key(42),quote:null,categories:['nature']});
+    await review(other,{...source,command:key(41),quote:null,trend_bp:0});
+    await review(completed,{...source,command:key(42),quote:null,categories:['nature']});
+    await review(EV,{...decision,command:key(149),receipt:'review-2',revision:reviewed.body.next_revision,
+      quote:{...decision.quote,minor:650}});
+    assert.equal((await review(EV,decision)).status,'replayed');
     type Observation = Parameters<MasterRankingShadow['observe']>;
     let receive:(entry:Observation)=>void;
-    app.locals.masterRankingShadow=createEventMenuShadow((...entry)=>receive(entry),undefined,()=>clock+30);
+    let evaluation=clock+30;
+    app.locals.masterRankingShadow=createEventMenuShadow((...entry)=>receive(entry),undefined,()=>evaluation);
     for (const [i,surface] of (['pulse','trip_planning'] as const).entries()) {
       const sessionPath=i?`/trips/${TRIP}/plan/event-menu/session`:'/pulse/event-menu/session';
       const terms={command:key(50+i),session:key(60+i),replaces:null,city:'Tokyo',origin,starts_s:clock,ends_s:clock+2200,until_s:clock+900,
@@ -1520,10 +1580,70 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         await post(path,scopedViewer,quote,403,headers);
         await db.exec("RESET ROLE; UPDATE trip_members SET status='accepted'; SET ROLE service_role");
       }
-      await post(path,scopedViewer,quote,200,headers);
+      const completePath=`/route-plans/${key(10+i)}/quotes`;
+      const requestPath=`/route-plans/${key(10+i)}/quote-requests`;
+      const pair={origin_stop:key(20+i),visit_stop:key(30+i)};
+      await post(requestPath,'viewer',pair,401);
+      const wrongDevice='fixture.'+Buffer.from(JSON.stringify({session_id:key(290)})).toString('base64url')+'.fixture';
+      TOKENS[wrongDevice]=VIEWER;
+      try { await post(requestPath,wrongDevice,pair,409); } finally { delete TOKENS[wrongDevice]; }
+      await post(requestPath,scopedViewer,{...pair,visit_stop:key(30+(1-i))},409);
+      await post(requestPath,scopedViewer,{...pair,party:5},400);
+      await post(requestPath,scopedViewer,{origin_stop:pair.visit_stop,visit_stop:pair.origin_stop},409);
+      const requested=await post(requestPath,scopedViewer,pair);
+      assert.equal((await post(requestPath,scopedViewer,pair)).request,requested.request);
+      const pendingPath='/route-plans/quote-requests/pending';
+      assert.equal((await call('GET',pendingPath,scopedViewer)).status,403);
+      const work=await call('GET',pendingPath,scopedViewer,undefined,headers);
+      assert.equal(work.status,200,work.raw);
+      assert.equal(work.body.requests.length,1);
+      assert.equal(work.body.requests[0].request,requested.request);
+      assert.equal(work.body.requests[0].context,undefined);
+      assert.equal(work.body.requests[0].party,2);
+      const measured=measuredQuote(i,quote.command,requested.request,quote.until_s);
+      const sendQuote=(body:object,status:number) => post(completePath,scopedViewer,body,status,headers);
+      await post(completePath,scopedViewer,measured,403);
+      await sendQuote({...measured,inbound:undefined},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,is_approximated:true}},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,to_stop:pair.visit_stop}},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,party:1}},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,currency:'CAD'}},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,observed_s:clock+200}},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,fare_minor:Number.MAX_SAFE_INTEGER}},400);
+      await sendQuote({...measured,inbound:{...measured.inbound,until_s:clock-1}},409);
+      await sendQuote({...measured,request:key(999)},409);
+      if (i) {
+        await db.exec("RESET ROLE; UPDATE trip_members SET status='left'; SET ROLE service_role");
+        await sendQuote(measured,403);
+        assert.deepEqual((await call('GET',pendingPath,scopedViewer,undefined,headers)).body.requests,[]);
+        await db.exec("RESET ROLE; UPDATE trip_members SET status='accepted'; SET ROLE service_role");
+      }
+      assert.equal((await db.query('SELECT * FROM route_plan_completed_quotes WHERE command_id=$1',[quote.command])).rows.length,0);
+      assert.equal((await sendQuote(measured,200)).status,'published');
+      assert.equal((await sendQuote(measured,200)).status,'replayed');
+      assert.deepEqual((await call('GET',pendingPath,scopedViewer,undefined,headers)).body.requests,[]);
+      await sendQuote({...measured,inbound:{...measured.inbound,receipt:'changed'}},409);
+      const stored=await db.query<{terms:typeof measured}>('SELECT terms FROM route_plan_completed_quotes WHERE command_id=$1',[quote.command]);
+      assert.equal(stored.rows.length,1);
+      assert.equal(stored.rows[0]!.terms.inbound.receipt,measured.inbound.receipt);
       await post(path,scopedViewer,{...quote,command:key(170+i),observed_s:clock-6},409,headers);
       const initial=await observe('published');
       assert.equal(initial.result.eligible_count,2);
+      assert.deepEqual(observedSnapshot().context.routes[place], {
+        origin_id:origin, out_s:120, return_s:350, cost_minor:300, observed_s:clock-5, valid_until_s:clock+400,
+      });
+      const event=observedSnapshot().candidates.find(row=>(row as Row).candidate_id===EV) as Row;
+      assert.equal(event.cost_minor,650);
+      assert.equal((event.source as {revision:number}).revision,2);
+      evaluation=clock+399;
+      assert.equal((await observe('before-route-expiry')).rejections.ROUTE_NOT_CURRENT,undefined);
+      for (const offset of [400,401]) {
+        evaluation=clock+offset;
+        assert.deepEqual((await observe('route-expiry-'+offset)).rejections,{ROUTE_NOT_CURRENT:2});
+      }
+      evaluation=clock+600;
+      assert.deepEqual((await observe('reviewed-source-expiry')).rejections,{SOURCE_NOT_CURRENT:2});
+      evaluation=clock+30;
       assert.equal(observedSnapshot().context.personalization_consent,false);
       const consentPath=`/compass/settings/event-menu/${surface}/consent`;
       const grant={command:key(80+i),action:'grant',disclosure:'event-menu-attendance-v1',until_s:clock+200,replaces:null};
@@ -1545,6 +1665,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await db.query("UPDATE route_stops SET updated_at=updated_at+interval '1 second' WHERE id=$1",[key(30+i)]);
       await db.exec("SET ROLE service_role");
       assert.deepEqual((await observe('changed-stop')).rejections,{ROUTE_UNKNOWN:2});
+      await sendQuote({...measured,command:key(251+i)},409);
       await post(sessionPath,scopedViewer,{...terms,command:key(110+i),replaces:terms.command});
       await observe('replaced-session');
       assert.deepEqual(observedSnapshot().context.routes,{});
@@ -1568,7 +1689,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         const child=await promisify(execFile)(process.execPath,[
           'node_modules/jest/bin/jest.js','--watchman=false','--runInBand','--forceExit','--runTestsByPath',
           'src/features/eventMenu/__tests__/EventMenu.client.component.test.tsx'],{cwd,timeout:90000,env:{...process.env,
+            // Pulse filters to the device calendar day. Keep both future fixture
+            // events on that day even when this test runs just before midnight.
+            TZ:new Date(clock*1000).getUTCHours()<12?'UTC':'Etc/GMT-12',
             EXPO_PUBLIC_API_BASE_URL:'https://event-menu-fixture.invalid',EVENT_MENU_CLIENT_PORT:new URL(base).port,
+            EVENT_MENU_CLIENT_STOP_PAIRS:JSON.stringify([0,1].map(i=>[key(10+i),key(20+i),key(30+i)])),
             EVENT_MENU_FIXTURE_BODIES:bodyFile,EVENT_MENU_CLIENT_TOKEN:scopedViewer,EVENT_MENU_CLIENT_TRIP:TRIP,EVENT_MENU_CLIENT_CLOCK:String(clock)}});
         t.diagnostic(child.stdout+child.stderr);
         bodies=JSON.parse(readFileSync(bodyFile,'utf8'));

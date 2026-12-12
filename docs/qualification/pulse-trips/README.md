@@ -110,10 +110,19 @@ For a successful event-menu comparison, the observer records the reference polic
 
 The following gaps concern the two event-menu integrations:
 
-- **Source and fare producers.** The reviewed-source and party-fare write routes exist. In this checkout the HTTP fixture calls both routes. Connect the normal Events review and Route Plans quote workflows when they have the required source revision, outward and return measurements, price and expiry.
 - **Candidate retrieval.** The Pulse list uses a 200-row source pool and the near-trip list uses its requested limit before visibility filtering. The event-menu shadow ranks the authorized event rows from those reads. Connect the broader permission-scoped retrieval and reconciliation path, including canonical deduplication, explicit truncation and the place, outing and trail sources. For that broader retrieval contract, recheck source and permission revisions when ranking finishes. The current shadow observer checks the clock against its initial owner snapshot.
 - **Reviewed Trips proposals.** Connect a selected candidate to Trips verification through a short-lived proposal bound to its source revision, route, price, viewer and intent. Recheck the current terms and authorization before any plan edit. Existing plan navigation and nearby-place ranking are separate entry points.
 - **Future serving modes.** The event-menu host supports off and shadow. The later serving path needs enrolled rollout, durable recommendation identities, idempotent retries and a current authorization check before redisplay. Enabling that path is a separate decision.
+
+## Events review and Route Plans quotes
+
+An Events admin opens `GET /admin/events/:eventId/source-review` for the current event timestamp, admission type, previous decision and next review revision. The existing moderation route accepts `PATCH /admin/events/:eventId/moderate` with `{action: "review_source", review: ...}`. The review uses the source fields described above. The Events publisher verifies the event timestamp, price type, review revision and validity in the same transaction as the decision. A previous command can be replayed without reinstating its superseded price. Feature, restore and host edits are separate actions.
+
+When a routing producer is configured, the route owner can request a round-trip fare from the first stop to a selected place-backed stop on the route screen. The mobile client sends only the two stop IDs to `POST /route-plans/:planId/quote-requests`. Route Plans resolves the current device's Pulse or Trips session, party, currency, plan and stop revisions. A matching request returns its existing ID. A trip-backed stop resolves through the traveler's active, place-backed plan item.
+
+The authorized routing worker reads `GET /route-plans/quote-requests/pending`. The queue returns up to 50 requests with a continuation cursor. The worker completes a request with `POST /route-plans/:planId/quotes` using its request ID, stable command ID, receipt and two independently measured legs. Each leg names both stops, its provider receipt, mode, duration in seconds, party size, integer fare in currency minor units, observation time and expiry. Timestamps use Unix seconds. Both legs must cover the same party and currency. The projected fare is their sum, and the route expires with the first leg to expire. Route Plans commits the original quote and the ranking projection together. A changed completion under the same command conflicts. The service credential stays server-side.
+
+Migration 4087 adds the request queue, completed quote receipts and review editor. The earlier reviewed-source and measured-fare ingestion endpoints remain available. The local HTTP test exercises the admin action, native quote request, producer queue, completion and both shadow reads. It also checks the return-leg expiry immediately before, at and after the cutoff. These tests use synthetic routing receipts. Provider measurements in a deployment require its configured routing worker.
 
 ## Visible event evidence in the legacy screens
 

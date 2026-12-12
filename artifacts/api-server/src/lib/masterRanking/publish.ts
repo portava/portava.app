@@ -50,6 +50,10 @@ async function publish(res: Response, kind: string, actor: string|null, device: 
   const db = getServiceClient();
   if (!db) return sendError(res,'server_not_configured','Owner storage is unavailable');
   const reply = await db.rpc('publish_event_menu',{p_kind:kind,p_actor:actor,p_device:device,p_command:command,p:data});
+  return publicationResult(res, command, reply);
+}
+
+function publicationResult(res: Response, command: string, reply: {data: unknown; error: unknown}) {
   if (reply.error || !reply.data) return sendError(res,'degraded_unavailable','Could not confirm publication');
   switch (reply.data) {
     case 'published': case 'replayed': return res.json({command,status:reply.data});
@@ -98,20 +102,110 @@ export const readSessionEditor = (surface: RankingSurface) => asyncHandler(async
 export const publishReviewedSource = asyncHandler(async (req,res) => {
   const reviewer=await requireAdmin(req,res);
   if (!reviewer) return;
-  const input=source.safeParse(req.body);
-  if (!input.success || !uuid.safeParse(req.params.eventId).success) { sendError(res,'invalid_payload','Invalid event review'); return; }
-  const {command,...terms}=input.data;
-  await publish(res,'source',reviewer.userId,null,command,{...terms,event:req.params.eventId});
+  await commitSourceReview(res, reviewer.userId, req.params.eventId, req.body);
 });
 
+export async function commitSourceReview(res: Response, reviewer: string, eventId: string, review: unknown) {
+  const input = source.safeParse(review);
+  if (!input.success || !uuid.safeParse(eventId).success) {
+    sendError(res, 'invalid_payload', 'Invalid event review');
+    return;
+  }
+  const {command, ...terms} = input.data;
+  await publish(res, 'source', reviewer, null, command, {...terms, event: eventId});
+}
+
+export const readSourceReview = asyncHandler(async (req, res) => {
+  const reviewer = await requireAdmin(req, res);
+  if (!reviewer) return;
+  if (!uuid.safeParse(req.params.eventId).success) {
+    sendError(res, 'invalid_payload', 'Invalid event id');
+    return;
+  }
+  const {data, error} = await reviewer.sc.rpc('event_source_review_editor', {p_event: req.params.eventId});
+  if (error) { sendError(res, 'degraded_unavailable', 'Event review is unavailable'); return; }
+  if (!data) { sendError(res, 'not_found', 'Event not found'); return; }
+  res.set('Cache-Control', 'private, no-store').json(data);
+});
+
+function authorizedFareProducer(req: Request, res: Response) {
+  const secret = process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
+  if (!secret) {
+    sendError(res, 'server_not_configured', 'Fare publication is unconfigured');
+    return false;
+  }
+  if (!safeSecretEquals(req.get('x-route-fare-producer'), secret)) {
+    sendError(res, 'forbidden', 'Fare producer required');
+    return false;
+  }
+  return true;
+}
+
 export const publishMeasuredFare = asyncHandler(async (req,res) => {
-  const secret=process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
-  if (!secret) { sendError(res,'server_not_configured','Fare publication is unconfigured'); return; }
-  if (!safeSecretEquals(req.get('x-route-fare-producer'),secret)) { sendError(res,'forbidden','Fare producer required'); return; }
+  if (!authorizedFareProducer(req, res)) return;
   const input=fare.safeParse(req.body);
   if (!input.success || !uuid.safeParse(req.params.planId).success) { sendError(res,'invalid_payload','Invalid round-trip quote'); return; }
   const {command,...terms}=input.data;
   await publish(res,'fare',null,null,command,{...terms,plan:req.params.planId});
+});
+
+// A routing completion carries the two provider observations, each for the
+// entire party. The traveler and the optimizer never supply measured prices.
+const pricedLeg = direction.extend({
+  from_stop: uuid, to_stop: uuid, receipt: text, is_approximated: z.literal(false),
+  party, currency, fare_minor: number, observed_s: number, until_s: number,
+}).strict();
+const completedQuote = z.object({
+  command: uuid, receipt: text, request: uuid,
+  outbound: pricedLeg, inbound: pricedLeg,
+}).strict();
+
+const quoteRequest = z.object({origin_stop: uuid, visit_stop: uuid}).strict();
+
+export const requestRouteQuote = asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
+  if (!device) { sendError(res, 'unauthenticated', 'A verified device session is required'); return; }
+  const input = quoteRequest.safeParse(req.body);
+  if (!input.success || !uuid.safeParse(req.params.planId).success) {
+    sendError(res, 'invalid_payload', 'Select an origin and destination stop'); return;
+  }
+  if (!process.env.EVENT_MENU_FARE_PRODUCER_SECRET) {
+    sendError(res, 'server_not_configured', 'Measured route quotes are unconfigured'); return;
+  }
+  const db = getServiceClient();
+  if (!db) { sendError(res, 'server_not_configured', 'Route storage is unavailable'); return; }
+  const {data, error} = await db.rpc('request_route_plan_quote', {p_plan:req.params.planId, p_viewer:auth.user.id,
+    p_device:device, p_origin:input.data.origin_stop, p_visit:input.data.visit_stop});
+  if (error) { sendError(res, 'degraded_unavailable', 'Could not confirm the quote request'); return; }
+  if (!data) { sendError(res, 'conflict', 'Set current event preferences with this route origin before requesting a quote'); return; }
+  res.set('Cache-Control', 'private, no-store').json(data);
+});
+
+export const pendingRouteQuotes = asyncHandler(async (req, res) => {
+  if (!authorizedFareProducer(req, res)) return;
+  const cursor = uuid.optional().safeParse(req.query.after);
+  if (!cursor.success) { sendError(res, 'invalid_payload', 'Invalid quote cursor'); return; }
+  const db = getServiceClient();
+  if (!db) { sendError(res, 'server_not_configured', 'Route storage is unavailable'); return; }
+  const {data, error} = await db.rpc('pending_route_plan_quotes', {p_after:cursor.data ?? null});
+  if (error || !Array.isArray(data)) { sendError(res, 'degraded_unavailable', 'Route requests are unavailable'); return; }
+  res.set('Cache-Control', 'private, no-store').json({requests:data, after:data.length === 50 ? data[49].request : null});
+});
+
+export const completeRouteQuote = asyncHandler(async (req, res) => {
+  if (!authorizedFareProducer(req, res)) return;
+  const input = completedQuote.safeParse(req.body);
+  if (!input.success || !uuid.safeParse(req.params.planId).success) {
+    sendError(res, 'invalid_payload', 'Expected two measured and priced route legs');
+    return;
+  }
+  const {command, ...quote} = input.data;
+  const db = getServiceClient();
+  if (!db) { sendError(res, 'server_not_configured', 'Route storage is unavailable'); return; }
+  const reply = await db.rpc('complete_route_plan_quote', {p_plan: req.params.planId, p_command: command, p: quote});
+  publicationResult(res, command, reply);
 });
 
 export const publishSurfaceConsent = asyncHandler(async (req,res) => {

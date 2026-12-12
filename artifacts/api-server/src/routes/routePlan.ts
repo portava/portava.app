@@ -36,8 +36,11 @@ import { planItemAccessFor, withheldPlanItemStopIds } from "../server/trips/priv
 import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js";
 import { logger } from "../lib/logger.js";
 
-import { publishMeasuredFare } from "../lib/masterRanking/publish.js";
+import { completeRouteQuote, publishMeasuredFare, requestRouteQuote, pendingRouteQuotes } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get("/route-plans/quote-requests/pending", pendingRouteQuotes);
+router.post("/route-plans/:planId/quote-requests", requestRouteQuote);
+router.post("/route-plans/:planId/quotes", completeRouteQuote);
 router.post("/route-plans/:planId/event-menu-fares", publishMeasuredFare);
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -339,6 +342,10 @@ router.get("/route-plans/:id", asyncHandler(async (req, res) => {
     }
   }
 
+  if (plan.ownerUserId === user.id && process.env.EVENT_MENU_FARE_PRODUCER_SECRET && ['draft','active'].includes(plan.status)) {
+    res.set('Cache-Control', 'private, no-store').json({...fullPlan, quoteRequestsAvailable:true});
+    return;
+  }
   res.json(fullPlan);
 }));
 

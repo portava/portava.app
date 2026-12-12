@@ -18,6 +18,7 @@
  *   GET  /admin/venues/pending        — provisional community places
  *   POST /admin/venues/:id/moderate   — approve (→ verified) or reject (→ blocked)
  */
+import { commitSourceReview, readSourceReview } from "../lib/masterRanking/publish.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -2929,6 +2930,8 @@ router.get("/admin/events", async (req, res) => {
 
 const ADMIN_EVENT_ACTIONS = ["hide", "cancel", "remove", "restore", "feature", "unfeature", "warn_host"] as const;
 
+router.get("/admin/events/:eventId/source-review", readSourceReview);
+
 router.patch("/admin/events/:eventId/moderate", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
@@ -2939,12 +2942,18 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
     sendError(res, "invalid_payload", "eventId must be a valid UUID"); return;
   }
 
+  // Recording an editorial decision does not mutate the event being reviewed.
+  if (req.body?.action === "review_source") {
+    await commitSourceReview(res, admin.userId, eventId, req.body.review);
+    return;
+  }
+
   const parsed = z.object({
     action: z.enum(ADMIN_EVENT_ACTIONS),
     reason: z.string().max(500).optional(),
   }).safeParse(req.body);
   if (!parsed.success) {
-    sendError(res, "invalid_payload", `action must be one of: ${ADMIN_EVENT_ACTIONS.join(", ")}`); return;
+    sendError(res, "invalid_payload", `action must be one of: review_source, ${ADMIN_EVENT_ACTIONS.join(", ")}`); return;
   }
   const { action, reason } = parsed.data;
 
