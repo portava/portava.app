@@ -258,3 +258,20 @@ describe('Trip Detail screen — pull-to-refresh readiness propagation', () => {
     });
   });
 });
+
+
+it('publishes preferences for this trip and refreshes its nearby events', async () => {
+  const module = jest.requireActual<typeof import('../../../src/features/eventMenu/EventSession')>('../../../src/features/eventMenu/EventSession');
+  const editor = jest.spyOn(module, 'EventSession');
+  try {
+    const { getEventsNearTrip } = require('../../../src/services/events');
+    await render(<TripDetail />);
+    expect(screen.getByLabelText('Event preferences')).toBeTruthy();
+    expect(editor.mock.lastCall![0].scope).toEqual({ surface: 'trip_planning', tripId: 'trip-abc', city: 'Tokyo' });
+    getEventsNearTrip.mockClear();
+    await act(async () => { editor.mock.lastCall![0].onPublished(); });
+    expect(getEventsNearTrip).toHaveBeenCalledWith('trip-abc');
+  } finally {
+    editor.mockRestore();
+  }
+});

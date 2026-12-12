@@ -49,8 +49,9 @@ import {
   resolveGemCoords,
 } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 
-import { publishSession } from "../lib/masterRanking/publish.js";
+import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get("/pulse/event-menu/session", readSessionEditor("pulse"));
 router.post("/pulse/event-menu/session", publishSession("pulse"));
 
 const VALID_TABS = ["all", "city", "nearby", "neighborhood", "trip", "crew", "airport"] as const;

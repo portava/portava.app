@@ -77,3 +77,29 @@ EVENT_MENU_PUBLICATION_EXPORT=/private/tmp/rumazi-event-reader/publications.json
 ```
 
 Pass both files to the Python replay with `--owner-export /private/tmp/rumazi-event-reader/owner.json --owner-export /private/tmp/rumazi-event-reader/publications.json`. The HTTP fixture starts with empty publication tables, uses the registered application routes and executes the real publisher and reader SQL. It exports the exact snapshot and observed menu after each state transition on each surface.
+
+## Publish from the mobile screens
+
+On Pulse, choose a city and open **Event preferences**. On a trip, open **Plan** and use **Event preferences** for its destination. Choose a starting place, return time, currency and total budget. The form also accepts a start time, party size, menu size, interests and required capabilities. A new session defaults to starting now, one traveler and four suggestions. Amounts use the currency's minor units. The editor retains existing exclusions and interest weights when other fields change.
+
+In **Compass settings**, each surface has its own disclosure, duration selection, grant and withdrawal. Choosing a duration requires a separate tap to grant. The editor reads back the saved decision, including after an interrupted response. A failed status read offers a reload. Disabling global history retires both surface grants.
+
+Migration 4085 adds service-only reads for the session editor and the consent controls. Session recovery requires the same verified viewer, device, city and surface. Trips also checks the trip and membership. A place that has left the city or catalog requires a fresh selection. Writes continue through the four owner interfaces above.
+
+Run the reader export above, then run the following commands from the repository root with the local mobile and API dependencies installed. Set `REFERENCE` to the extracted discovery package used by the reader replay.
+
+```sh
+EVIDENCE=/private/tmp/rumazi-event-reader
+mkdir -p "$EVIDENCE"
+(cd artifacts/api-server && \
+  SUPABASE_URL=http://127.0.0.1:1 SUPABASE_SERVICE_ROLE_KEY=local-fixture-only \
+  EVENT_MENU_PUBLICATION_EXPORT="$EVIDENCE/publications.json" \
+  EVENT_MENU_CLIENT_EXPORT="$EVIDENCE/client.json" \
+  node --import tsx/esm --test src/test/eventFailedReads.test.ts)
+python3 -B docs/qualification/pulse-trips/replay.py "$REFERENCE" "$EVIDENCE" \
+  --owner-export "$EVIDENCE/owner.json" \
+  --owner-export "$EVIDENCE/publications.json" \
+  --owner-export "$EVIDENCE/client.json"
+```
+
+The client test renders the React Native editors and Compass settings, supplies a fixture account, and directs native requests to the real routes on loopback. The route owner publishes a measured fixture fare for each new session. For each surface, the test records the menu after creation, replacement, consent grant and withdrawal. It also interrupts a committed save response, remounts the editor, and interrupts a consent-status read before granting. Separate tests render both parent screens and exercise their post-save refresh callbacks. The Python replay checks each captured menu and its underlying ranking inputs. This is local shadow evidence. Phone navigation, deployment and RAB release qualification have separate evidence requirements.

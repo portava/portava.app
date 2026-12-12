@@ -1,0 +1,183 @@
+import React from 'react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react-native';
+import { request } from 'node:http';
+import { EventSession } from '../EventSession.tsx';
+import { minorAmount, displayAmount, type Scope } from '../api.ts';
+import CompassSettings from '../../../../app/compass-settings.tsx';
+import { fetchCityEvents } from '../../../hooks/cityPulseUtils.ts';
+import { getEventsNearTrip } from '../../../services/events.ts';
+
+// Real client serializers, controls and owned request transport. A local
+// NOTE: the fixture supplies both account identity and bearer for the loopback server.
+jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
+  captureMessagingOwnerRequest: () => ({
+    ownerId: 'fixture-viewer',
+    sessionId: 'fixture-device',
+    isCurrent: () => true,
+  }),
+  messagingOwnerToken: async () => process.env.EVENT_MENU_CLIENT_TOKEN,
+}));
+// NOTE: use only the local fixture bearer for ordinary event reads.
+jest.mock('../../../services/apiToken.ts', () => ({
+  freshToken: async () => process.env.EVENT_MENU_CLIENT_TOKEN,
+}));
+// NOTE: simulate configured native auth without initializing a remote client.
+jest.mock('../../../lib/supabase.ts', () => ({ isSupabaseConfigured: true }));
+// NOTE: the global settings fixture is on. Per-surface settings use the real routes.
+jest.mock('../../../hooks/compass/useCompassSettings', () => ({
+  useCompassSettings: () => ({ settings: { use_history: true }, loading: false, saving: false, error: null }),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+
+it('preserves exact currency units and rejects unrepresentable budgets', () => {
+  expect(minorAmount('9.50', 'USD')).toBe(950);
+  expect(minorAmount('900', 'JPY')).toBe(900);
+  expect(minorAmount('0.125', 'KWD')).toBe(125);
+  expect(displayAmount(125, 'KWD')).toBe('0.125');
+  expect(() => minorAmount('1.1', 'JPY')).toThrow();
+  expect(() => minorAmount('9007199254740992', 'USD')).toThrow();
+});
+
+if (process.env.EVENT_MENU_CLIENT_PORT)
+  it('saves, recovers and replaces both sessions and grants and withdraws through Compass', async () => {
+    const port = Number(process.env.EVENT_MENU_CLIENT_PORT);
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+      throw new Error('Expected a loopback fixture port.');
+    const origin = 'https://event-menu-fixture.invalid';
+    const original = global.fetch;
+    const token = process.env.EVENT_MENU_CLIENT_TOKEN!;
+    const tripId = process.env.EVENT_MENU_CLIENT_TRIP!;
+    const inst = new Date((Number(process.env.EVENT_MENU_CLIENT_CLOCK) + 2400) * 1000).toISOString();
+    let loseSave = true;
+    let unavailableConsent = '';
+    // Only replace the native network implementation. Even a malformed client
+    // request cannot leave loopback. URL, method, bearer and body go to Express.
+    global.fetch = (async (input, options = {}) => {
+      const url = new URL(String(input));
+      if (url.origin !== origin || !url.pathname.startsWith('/api/'))
+        throw new Error('Unexpected fixture target ' + url.pathname);
+      if (
+        unavailableConsent &&
+        url.pathname.endsWith('/' + unavailableConsent + '/consent') &&
+        options.method !== 'POST'
+      ) {
+        unavailableConsent = '';
+        throw new Error('Fixture interrupted the status read');
+      }
+      return new Promise<Response>((resolve, reject) => {
+        const req = request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path: url.pathname.slice(4) + url.search,
+            method: options.method ?? 'GET',
+            headers: options.headers as Record<string, string>,
+          },
+          (res) => {
+            let raw = '';
+            res.setEncoding('utf8');
+            res.on('data', (part) => {
+              raw += part;
+            });
+            res.on('end', () => {
+              if (
+                loseSave &&
+                options.method === 'POST' &&
+                url.pathname.endsWith('/session') &&
+                res.statusCode === 200
+              ) {
+                loseSave = false;
+                reject(new Error('Fixture dropped the committed response'));
+                return;
+              }
+              resolve({
+                ok: (res.statusCode ?? 500) < 300,
+                status: res.statusCode,
+                url: url.href,
+                redirected: false,
+                json: async () => JSON.parse(raw),
+              } as Response);
+            });
+          },
+        );
+        req.on('error', reject);
+        req.end(options.body as string | undefined);
+      });
+    }) as typeof fetch;
+    try {
+      for (const surface of ['pulse', 'trip_planning'] as const) {
+        const scope: Scope =
+          surface === 'pulse' ? { surface, city: 'Tokyo' } : { surface, city: 'Tokyo', tripId };
+        const label = surface === 'pulse' ? 'Pulse' : 'Trips/Plan';
+        async function menu() {
+          if (surface === 'pulse')
+            expect((await fetchCityEvents(origin, token, 'Tokyo', 'tokyo')).events.length).toBeGreaterThan(0);
+          else expect((await getEventsNearTrip(tripId)).ok).toBe(true);
+        }
+        let refresh: Promise<void> | undefined;
+        const form = () =>
+          render(
+            <EventSession
+              scope={scope}
+              zone="UTC"
+              onPublished={() => {
+                refresh = menu();
+              }}
+            />,
+          );
+        let view = await form();
+        await fireEvent.press(screen.getByLabelText('Event preferences'));
+        await fireEvent.press(await screen.findByLabelText('Station plaza'));
+        await fireEvent.changeText(screen.getByTestId('event-menu-end-date'), inst.slice(0, 10));
+        await fireEvent.changeText(screen.getByTestId('event-menu-end-time'), inst.slice(11, 16));
+        await fireEvent.changeText(screen.getByLabelText('Currency code'), 'USD');
+        await fireEvent.changeText(screen.getByLabelText('Total budget including travel'), '10.00');
+        await fireEvent.changeText(screen.getByLabelText('Party size'), '2');
+        await fireEvent.changeText(screen.getByLabelText('Interests (optional)'), 'food');
+        await fireEvent.press(screen.getByLabelText('Save event preferences'));
+        await screen.findByText('Event preferences saved.');
+        await refresh;
+        await view.unmount();
+
+        // Reopening the screen recovers the server-owned predecessor and terms.
+        view = await form();
+        await fireEvent.press(screen.getByLabelText('Event preferences'));
+        await screen.findByText('Starting from Station plaza');
+        expect(screen.getByLabelText('Total budget including travel').props.value).toBe('10.00');
+        await fireEvent.changeText(screen.getByLabelText('Total budget including travel'), '9.50');
+        await fireEvent.press(screen.getByLabelText('Save event preferences'));
+        await screen.findByText('Event preferences saved.');
+        await refresh;
+        await view.unmount();
+
+        unavailableConsent = surface;
+        view = await render(<CompassSettings />);
+        const reload = await screen.findByLabelText('Reload ' + label + ' consent');
+        expect(screen.queryByLabelText('Allow ' + label + ' history')).toBeNull();
+        await fireEvent.press(reload);
+        const allow = await screen.findByLabelText('Allow ' + label + ' history');
+        expect(allow.props.accessibilityState.disabled).toBe(true);
+        const card = screen.getByTestId('event-consent-' + surface);
+        await fireEvent.press(within(card).getByLabelText('7 days'));
+        await fireEvent.press(screen.getByLabelText('Allow ' + label + ' history'));
+        await screen.findByLabelText('Withdraw ' + label + ' consent');
+        await menu();
+        await view.unmount();
+        view = await render(<CompassSettings />);
+        await fireEvent.press(await screen.findByLabelText('Withdraw ' + label + ' consent'));
+        await waitFor(() =>
+          expect(
+            within(screen.getByTestId('event-consent-' + surface)).getByText('History sharing is off'),
+          ).toBeTruthy(),
+        );
+        await menu();
+        await view.unmount();
+      }
+      expect(loseSave).toBe(false);
+    } finally {
+      global.fetch = original;
+    }
+  }, 45000);

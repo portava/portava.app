@@ -56,6 +56,8 @@ import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { createEventMenuShadow } from "../lib/masterRanking/reader.js";
 import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { PGlite } from '@electric-sql/pglite';
 import { eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
 import pulseOwner from '../routes/pulse.js';
@@ -1305,25 +1307,25 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
   }
 });
 
-it('publishes from the four HTTP owners and reads both event menus through the shadow database', async () => {
+it('publishes from the four HTTP owners and reads both event menus through the shadow database', async t => {
   const db = new PGlite();
   const key = (i: number) => '90000000-0000-4000-8000-' + String(i).padStart(12,'0');
   const clock = Math.floor(Date.now()/1000);
   const stamp = new Date((clock-200)*1000).toISOString();
   const seed = world(), origin=key(1), place=key(2), completed=key(3), other=key(4);
-  seed.events=[EV,other].map(id => ({...ev(seed),id,updated_at:stamp}));
+  seed.events=[EV,other].map(id => ({...ev(seed),id,updated_at:stamp,starts_at:new Date((clock+600)*1000).toISOString()}));
   const exported: unknown[]=[];
   const oldSecret=process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
   process.env.EVENT_MENU_FARE_PRODUCER_SECRET='local-measured-quote';
   const headers={'x-route-fare-producer':'local-measured-quote'};
   try {
     await db.exec(eventMenuOwnerSchema);
-    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication']) {
+    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor']) {
       await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
     }
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
-      INSERT INTO places VALUES ('${origin}'),('${place}');
+      INSERT INTO places VALUES ('${origin}','Station plaza','Tokyo','active',null),('${place}','Museum','Tokyo','active',null);
       INSERT INTO trips VALUES ('${TRIP}','Tokyo');
       INSERT INTO trip_members VALUES ('${TRIP}','${VIEWER}','accepted','member');
       INSERT INTO compass_settings VALUES ('${VIEWER}',true);
@@ -1341,14 +1343,37 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec('GRANT UPDATE ON events,route_plans,route_stops,compass_settings TO service_role; SET ROLE service_role');
     type PublishedSnapshot = {context: {surface:string; routes:Record<string,unknown>; history_interests:Record<string,number>; personalization_consent:boolean}; candidates:unknown[]};
     const rights=await db.query<{allowed:boolean}>(`SELECT bool_or(has_function_privilege(r,'publish_event_menu(text,uuid,uuid,uuid,jsonb)','EXECUTE')
+      OR has_function_privilege(r,'event_menu_session_editor(uuid,uuid,text,uuid,text,text)','EXECUTE')
+      OR has_function_privilege(r,'event_menu_consent_editor(uuid,text)','EXECUTE')
       OR has_table_privilege(r,'event_menu_publications','SELECT')) AS allowed FROM unnest(ARRAY['anon','authenticated']) r`);
     assert.equal(rights.rows[0]?.allowed,false);
     let captured: PublishedSnapshot | null = null;
     function observedSnapshot() { assert.ok(captured,'The owner read must finish before observation'); return captured; }
+    let clientPhase=false;
     install(seed,{rpc:async (fn,args) => {
+      if (fn==='event_menu_session_editor') {
+        const result=await db.query<{v:unknown}>('SELECT event_menu_session_editor($1,$2,$3,$4,$5,$6) v',
+          [args.p_viewer,args.p_device,args.p_surface,args.p_trip,args.p_city,args.p_search]);
+        return {data:result.rows[0]!.v,error:null};
+      }
+      if (fn==='event_menu_consent_editor') {
+        const result=await db.query<{v:unknown}>('SELECT event_menu_consent_editor($1,$2) v',[args.p_viewer,args.p_surface]);
+        return {data:result.rows[0]!.v,error:null};
+      }
       if(fn==='publish_event_menu') {
         const {p_kind,p_actor,p_device,p_command,p}=args;
         const answer=await db.query<{v:string}>('SELECT publish_event_menu($1,$2,$3,$4,$5) v',[p_kind,p_actor,p_device,p_command,JSON.stringify(p)]);
+        if (clientPhase && p_kind==='session' && answer.rows[0]?.v==='published') {
+          // The independent routing owner publishes its measured fixture fare for this new context.
+          const terms=p as {surface:string};
+          const i=terms.surface==='pulse'?0:1;
+          const fare=await call('POST',`/route-plans/${key(10+i)}/event-menu-fares`,scopedViewer,{
+            command:crypto.randomUUID(),observed_s:clock-5,until_s:clock+600,receipt:'client-route-fare',context:p_command,
+            plan_revision:stamp,origin_stop:key(20+i),visit_stop:key(30+i),origin_revision:stamp,visit_revision:stamp,place,
+            outward:{provider:'measured-transit',mode:'transit',seconds:120},homeward:{provider:'measured-transit',mode:'transit',seconds:350},
+            party:2,currency:'USD',cost_minor:300},headers);
+          assert.equal(fare.status,200,fare.raw);
+        }
         return {data:answer.rows[0]!.v,error:null};
       }
       if(fn==='read_event_menu_shadow') {
@@ -1381,6 +1406,33 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         budget_minor:1000,currency:'USD',party:2,menu_size:1,interests:{food:2500},requirements:[],hidden_ids:[]};
       await post(sessionPath,scopedViewer,{...terms,viewer:HOST},400);
       await post(sessionPath,scopedViewer,terms);
+      const editorPath=sessionPath+'?city=Tokyo&search=STATION';
+      const editor=await call('GET',editorPath,scopedViewer);
+      assert.equal(editor.status,200);
+      assert.equal(editor.body.current.id,terms.command);
+      assert.deepEqual(editor.body.origins,[{id:origin,name:'Station plaza'}]);
+      assert.equal((await call('GET',editorPath,'viewer')).status,401);
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE places SET city='Osaka' WHERE id=$1",[origin]);
+      await db.exec("SET ROLE service_role");
+      const retiredOrigin=await call('GET',editorPath,scopedViewer);
+      assert.equal(retiredOrigin.body.current.id,terms.command);
+      assert.equal(retiredOrigin.body.current.origin_name,null);
+      assert.deepEqual(retiredOrigin.body.origins,[]);
+      await db.exec("RESET ROLE");
+      await db.query("UPDATE places SET city='Tokyo' WHERE id=$1",[origin]);
+      await db.exec("SET ROLE service_role");
+      const otherCity=await call('GET',sessionPath+'?city=Osaka',scopedViewer);
+      if (surface==='pulse') {
+        assert.equal(otherCity.status,200);
+        assert.equal(otherCity.body.current,null);
+        assert.deepEqual(otherCity.body.origins,[]);
+      } else {
+        assert.equal(otherCity.status,403);
+        await db.exec(`RESET ROLE; UPDATE trip_members SET permissions='{"access":"retained_record_only"}'; SET ROLE service_role`);
+        assert.equal((await call('GET',editorPath,scopedViewer)).status,403);
+        await db.exec(`RESET ROLE; UPDATE trip_members SET permissions='{}'; SET ROLE service_role`);
+      }
       await post(sessionPath,scopedViewer,{...terms,command:key(150+i)},409);
       const menuPath=i?`/events/near-trip/${TRIP}`:'/events?surface=pulse&city=Tokyo';
       async function observe(name:string) {
@@ -1436,6 +1488,32 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await post(sessionPath,scopedViewer,{...terms,command:key(110+i),replaces:terms.command});
       await observe('replaced-session');
       assert.deepEqual(observedSnapshot().context.routes,{});
+    }
+    if (process.env.EVENT_MENU_CLIENT_EXPORT) {
+      await db.exec("RESET ROLE; DELETE FROM event_menu_contexts; SET ROLE service_role");
+      await db.query("UPDATE route_stops SET updated_at=$1",[stamp]);
+      clientPhase=true;
+      const clients: typeof exported=[];
+      app.locals.masterRankingShadow=createEventMenuShadow(result=>{
+        assert.equal(result.status,'ranked',JSON.stringify(result));
+        const snap=observedSnapshot();
+        clients.push({name:snap.context.surface+'/client-'+clients.length,context:snap.context,candidates:snap.candidates,shadow:result.menu});
+      },undefined,()=>clock+60);
+      const cwd=join(SRC,'../../../travel-buddy-standalone');
+      const child=await promisify(execFile)(process.execPath,[
+        'node_modules/jest/bin/jest.js','--watchman=false','--runInBand','--forceExit','--runTestsByPath',
+        'src/features/eventMenu/__tests__/EventMenu.client.component.test.tsx'],{cwd,timeout:90000,env:{...process.env,
+          EXPO_PUBLIC_API_BASE_URL:'https://event-menu-fixture.invalid',EVENT_MENU_CLIENT_PORT:new URL(base).port,
+          EVENT_MENU_CLIENT_TOKEN:scopedViewer,EVENT_MENU_CLIENT_TRIP:TRIP,EVENT_MENU_CLIENT_CLOCK:String(clock)}});
+      t.diagnostic(child.stdout+child.stderr);
+      const observed=clients as {context:{surface:string;budget_minor:number;personalization_consent:boolean};shadow:{result:{eligible_count:number}}}[];
+      for(const surface of ['pulse','trip_planning']) {
+        const rows=observed.filter(row=>row.context.surface===surface);
+        assert.deepEqual(rows.map(r=>r.context.budget_minor),[1000,950,950,950]);
+        assert.deepEqual(rows.map(r=>r.context.personalization_consent),[false,false,true,false]);
+        assert.deepEqual(rows.map(r=>r.shadow.result.eligible_count),[2,2,2,2]);
+      }
+      writeFileSync(process.env.EVENT_MENU_CLIENT_EXPORT,JSON.stringify(clients)+'\n');
     }
     if (process.env.EVENT_MENU_PUBLICATION_EXPORT) writeFileSync(process.env.EVENT_MENU_PUBLICATION_EXPORT,JSON.stringify(exported)+'\n');
   } finally {

@@ -28,6 +28,8 @@ import { useCircleFlag } from '../../src/hooks/useCircleFlag';
 import { CircleCompassSuggestions } from '../../src/components/CircleCompassSuggestions';
 import { PeopleYouMayKnow } from '../../src/components/PeopleYouMayKnow';
 
+import { EventSession } from '../../src/features/eventMenu/EventSession';
+
 function Pulse() {
   const [layoverSheetOpen, setLayoverSheetOpen] = useState(false);
   const [interests, setInterests] = useState<string[]>([]);
@@ -78,7 +80,7 @@ function Pulse() {
   const {
     buckets, events, status, refresh: refreshCity, loading: cityLoading,
     error: cityError, sessionId: cityPulseSessionId,
-  } = useCityPulse({ currentCitySlug: activeCitySlug, paused: !focused, interests });
+  } = useCityPulse({ currentCitySlug: activeCitySlug, cityName: activeCity ?? undefined, paused: !focused, interests });
 
   const livePulse = useLivePulse({
     paused: !focused,
@@ -126,6 +128,7 @@ function Pulse() {
           <CalendarDays size={18} color={color.ink} />
           <Text style={styles.planLinkText}>Trips and plans</Text>
         </Pressable>
+        {activeCity && <EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/>}
         <LivePulseRail pulse={livePulse} />
 
         {activeCity ? (

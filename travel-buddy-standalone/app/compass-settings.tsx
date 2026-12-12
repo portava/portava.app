@@ -22,6 +22,8 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useCompassSettings } from '../src/hooks/compass/useCompassSettings';
+import { SurfaceConsent } from '../src/features/eventMenu/SurfaceConsent';
+import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { postCompassAnalyticsEvent, type CompassSettings } from '../src/services/compass';
 
 // ── Setting row definition ────────────────────────────────────────────────────
@@ -87,8 +89,12 @@ const SETTINGS: SettingDef[] = [
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function CompassSettingsScreen() {
+  const epoch=useInputAccountEpoch();
+  return <CompassSettingsContent key={epoch}/>;
+}
+function CompassSettingsContent() {
   const insets = useSafeAreaInsets();
-  const { settings, loading, saving, updateSetting, resetPersonalisation } =
+  const { settings, loading, saving, error, updateSetting, resetPersonalisation } =
     useCompassSettings();
 
   const handleToggle = useCallback(
@@ -181,6 +187,7 @@ export default function CompassSettingsScreen() {
           )}
         </View>
 
+        <SurfaceConsent historyEnabled={!loading && !error && settings?.use_history===true} disabled={loading||saving}/>
         <Text style={s.sectionLabel}>Personalisation data</Text>
 
         <View style={s.card}>

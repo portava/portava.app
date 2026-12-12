@@ -66,7 +66,10 @@ import { deriveTripDisplayStatus } from '../../src/lib/tripStatus';
 import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 
 import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel';
+import { EventSession } from '../../src/features/eventMenu/EventSession';
+import { useScreenFocused } from '../../src/hooks/useScreenFocused';
 function TripDetailScreen() {
+  const [eventRevision, refreshEventMenu] = useState(0);
   // `focus` lets another route deep-link into a section of this screen rather
   // than the top of it. Today the only value is 'plan', used by app/plan/[id]
   // — a trip's plan has no route of its own, it is a section here.
@@ -671,6 +674,9 @@ function TripDetailScreen() {
         ) : null}
 
         <View key={trip.id} onLayout={measurePlan}>
+          {live && !isPendingInvite && trip.destinationCity && <EventSession
+            scope={{surface:'trip_planning',tripId:trip.id,city:trip.destinationCity}} zone={realTrip.timezone}
+            onPublished={()=>refreshEventMenu(n=>n+1)}/>}
           <TripPlanSection
             tripId={trip.id}
             currentUserId={userId ?? ''}
@@ -695,7 +701,7 @@ function TripDetailScreen() {
         ) : null}
         {/* ── Events near this destination ── */}
         {live && trip.id ? (
-          <EventsNearTripSection tripId={trip.id} />
+          <EventsNearTripSection tripId={trip.id} revision={eventRevision} />
         ) : null}
 
         {/* A "Saved Ideas" section sat here, fed `ideas={[]}`: it always said
@@ -1081,11 +1087,13 @@ function EventCoverImage({ uri, style, emptyStyle }: { uri: string; style: any; 
   return <CachedImage source={{ uri }} style={style} onError={() => setFailed(true)} />;
 }
 
-function EventsNearTripSection({ tripId }: { tripId: string }) {
+function EventsNearTripSection({ tripId, revision }: { tripId: string; revision: number }) {
+  const focused = useScreenFocused();
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    if (!focused) return;
     let cancelled = false;
     getEventsNearTrip(tripId).then((res) => {
       if (cancelled) return;
@@ -1095,7 +1103,7 @@ function EventsNearTripSection({ tripId }: { tripId: string }) {
       if (!cancelled) setLoaded(true);
     });
     return () => { cancelled = true; };
-  }, [tripId]);
+  }, [tripId, revision, focused]);
 
   if (!loaded || events.length === 0) return null;
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Request, Response } from 'express';
 import { requireUser, safeSecretEquals, sendError } from '../http.js';
@@ -73,6 +74,27 @@ export const publishSession = (surface: RankingSurface) => asyncHandler(async (r
   await publish(res,'session',auth.user.id,device,command,{...terms,surface,trip});
 });
 
+export const readSessionEditor = (surface: RankingSurface) => asyncHandler(async (req,res) => {
+  const auth = await requireUser(req,res);
+  if (!auth) return;
+  const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
+  if (!device) { sendError(res,'unauthenticated','A verified device session is required'); return; }
+  const city = text.safeParse(req.query.city);
+  const search = z.string().trim().max(128).safeParse(req.query.search ?? '');
+  const trip = surface === 'pulse' ? null : req.params.tripId;
+  if (!city.success || !search.success || (surface === 'trip_planning' && !uuid.safeParse(trip).success)) {
+    sendError(res,'invalid_payload','Invalid event menu scope'); return;
+  }
+  const db = getServiceClient();
+  if (!db) { sendError(res,'server_not_configured','Owner storage is unavailable'); return; }
+  const {data,error} = await db.rpc('event_menu_session_editor',{p_viewer:auth.user.id,p_device:device,p_surface:surface,
+    p_trip:trip,p_city:city.data,p_search:search.data});
+  if (error || !data) { sendError(res,'degraded_unavailable','Could not read event preferences'); return; }
+  if (data.error === 'forbidden') { sendError(res,'forbidden','This trip is unavailable'); return; }
+  if (data.error) { sendError(res,'conflict','The current session is ambiguous'); return; }
+  res.set('Cache-Control','private, no-store').json({...data, nextCommand:randomUUID()});
+});
+
 export const publishReviewedSource = asyncHandler(async (req,res) => {
   const reviewer=await requireAdmin(req,res);
   if (!reviewer) return;
@@ -109,8 +131,7 @@ export const readSurfaceConsent = asyncHandler(async (req: Request,res: Response
   if (!surface.success) { sendError(res,'invalid_payload','Unknown event menu surface'); return; }
   const db=getServiceClient();
   if (!db) { sendError(res,'server_not_configured','Consent storage unavailable'); return; }
-  const {data,error}=await db.from('event_menu_history_grants').select('receipt,granted_s,until_s,revoked_at')
-    .eq('viewer',auth.user.id).eq('surface',surface.data).maybeSingle();
-  if (error) { sendError(res,'degraded_unavailable','Could not read consent'); return; }
-  res.json({ surface:surface.data, grant:data, disclosure:historyDisclosure });
+  const {data,error}=await db.rpc('event_menu_consent_editor',{p_viewer:auth.user.id,p_surface:surface.data});
+  if (error || !data) { sendError(res,'degraded_unavailable','Could not read consent'); return; }
+  res.set('Cache-Control','private, no-store').json({ surface:surface.data, grant:data.grant, historyEnabled:data.historyEnabled, disclosure:historyDisclosure, nextCommand:randomUUID() });
 });

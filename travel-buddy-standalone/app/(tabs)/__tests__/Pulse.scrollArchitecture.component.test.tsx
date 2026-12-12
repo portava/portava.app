@@ -69,6 +69,8 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
   ScreenErrorBoundary: ({ children }: any) => children,
 }));
 
+const mockRefreshCity = jest.fn();
+
 // ── Feed / city-pulse hooks ───────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useCityPulse', () => ({
@@ -76,6 +78,7 @@ jest.mock('../../../src/hooks/useCityPulse', () => ({
     buckets: { fitsAvailability: [], openNearby: [], flexible: [] },
     events: [],
     status: 'not_set',
+    refresh: mockRefreshCity,
   })),
 }));
 
@@ -229,4 +232,20 @@ it('uses the explicit interests returned by the preference owner', async () => {
   const options = useCityPulse.mock.lastCall[0];
   expect(options.interests).toEqual(['culture', 'food']);
   expect(options.categoryAffinities).toBeUndefined();
+});
+
+
+it('publishes preferences for the displayed city and refreshes its events', async () => {
+  const Pulse = require('../index.tsx').default;
+  const module = jest.requireActual<typeof import('../../../src/features/eventMenu/EventSession')>('../../../src/features/eventMenu/EventSession');
+  const editor = jest.spyOn(module, 'EventSession');
+  try {
+    const view = await render(<Pulse />);
+    expect(view.getByLabelText('Event preferences')).toBeTruthy();
+    expect(editor.mock.lastCall![0].scope).toEqual({ surface: 'pulse', city: 'Cebu City' });
+    editor.mock.lastCall![0].onPublished();
+    expect(mockRefreshCity).toHaveBeenCalled();
+  } finally {
+    editor.mockRestore();
+  }
 });

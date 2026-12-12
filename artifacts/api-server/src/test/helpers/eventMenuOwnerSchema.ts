@@ -1,7 +1,7 @@
 export const eventMenuOwnerSchema = `
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
 CREATE TABLE profiles(id uuid PRIMARY KEY,role text);
-CREATE TABLE places(id uuid PRIMARY KEY);
+CREATE TABLE places(id uuid PRIMARY KEY,name text,city text,status text,merged_into_place_id uuid);
 CREATE TABLE trips(id uuid PRIMARY KEY, destination_city text);
 CREATE TABLE trip_members(trip_id uuid,user_id uuid,status text,role text,permissions jsonb);
 CREATE TABLE events(id uuid PRIMARY KEY, host_id uuid, updated_at timestamptz, city text, starts_at timestamptz, ends_at timestamptz,

@@ -27,12 +27,14 @@ export function useAvailability() {
 
 export function useCityPulse({
   currentCitySlug,
+  cityName,
   interests,
   categoryAffinities,
   ttlMs = TTL_MS,
   paused = false,
 }: {
   currentCitySlug?: string;
+  cityName?: string;
   interests?: string[];
   /**
    * Learned category affinities from the Telegraph preference engine.
@@ -70,7 +72,7 @@ export function useCityPulse({
         const token = base && await freshToken();
         if (cancelled) return;
         if (!token) throw new Error('City events unavailable');
-        const result = await fetchCityEvents(base, token, slug.replace(/-/g, ' '), slug);
+        const result = await fetchCityEvents(base, token, cityName ?? slug.replace(/-/g, ' '), slug);
         if (!cancelled) setBatch({ city: slug, ...result });
       } catch {
         if (!cancelled) setBatch({ city: slug, events: [], error: 'City events unavailable' });
@@ -83,7 +85,7 @@ export function useCityPulse({
     }
     timer = setTimeout(load, DEBOUNCE_MS);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [currentCitySlug, revision, ttlMs, paused]);
+  }, [currentCitySlug, cityName, revision, ttlMs, paused]);
 
   const current = currentCitySlug && batch?.city === currentCitySlug ? batch : undefined;
   const events = current?.events ?? EMPTY_EVENTS;
