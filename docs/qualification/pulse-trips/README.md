@@ -98,8 +98,20 @@ mkdir -p "$EVIDENCE"
   node --import tsx/esm --test src/test/eventFailedReads.test.ts)
 python3 -B docs/qualification/pulse-trips/replay.py "$REFERENCE" "$EVIDENCE" \
   --owner-export "$EVIDENCE/owner.json" \
-  --owner-export "$EVIDENCE/publications.json" \
-  --owner-export "$EVIDENCE/client.json"
+  --http-export "$EVIDENCE/publications.json" \
+  --http-export "$EVIDENCE/client.json"
 ```
 
 The client test renders the React Native editors and Compass settings, supplies a fixture account, and directs native requests to the real routes on loopback. The route owner publishes a measured fixture fare for each new session. For each surface, the test records the menu after creation, replacement, consent grant and withdrawal. It also interrupts a committed save response, remounts the editor, and interrupts a consent-status read before granting. Separate tests render both parent screens and exercise their post-save refresh callbacks. The Python replay checks each captured menu and its underlying ranking inputs. This is local shadow evidence. Phone navigation, deployment and RAB release qualification have separate evidence requirements.
+
+## Shadow receipts and remaining application work
+
+For a successful event-menu comparison, the observer records the reference policy version, SHA-256 of the canonical ranking result, SHA-256 of the UTF-8 legacy JSON as Express serialized it, and `served: false`. The last field refers to the proposed ranking. Errors record the shadow mode and a refusal code. HEAD and 304 responses carry no menu. The HTTP tests also exercise Unicode, JSON escaping and indentation. The replay checks captured receipts against the manifest-verified Python `DiscoveryService.recommend` in SHADOW mode, using the body read by the fixture HTTP client. Raw bodies and menus are present only in synthetic qualification exports.
+
+The following gaps concern the two event-menu integrations:
+
+- **Visible evidence and private hides.** The session publisher in migration 4084 reads seen IDs from `rank_events`. The events-list logger records items served in a response. The master requires a distinct visible impression bound to the response, item, actor and session. Connect verified visibility, save, add-to-trip and private hide evidence to the event menu, including replay and expiry checks.
+- **Source and fare producers.** The reviewed-source and party-fare write routes exist. In this checkout the HTTP fixture calls both routes. Connect the normal Events review and Route Plans quote workflows when they have the required source revision, outward and return measurements, price and expiry.
+- **Candidate retrieval.** The Pulse list uses a 200-row source pool and the near-trip list uses its requested limit before visibility filtering. The event-menu shadow ranks the authorized event rows from those reads. Connect the broader permission-scoped retrieval and reconciliation path, including canonical deduplication, explicit truncation and the place, outing and trail sources. For that broader retrieval contract, recheck source and permission revisions when ranking finishes. The current shadow observer checks the clock against its initial owner snapshot.
+- **Reviewed Trips proposals.** Connect a selected candidate to Trips verification through a short-lived proposal bound to its source revision, route, price, viewer and intent. Recheck the current terms and authorization before any plan edit. Existing plan navigation and nearby-place ranking are separate entry points.
+- **Future serving modes.** The event-menu host supports off and shadow. The later serving path needs enrolled rollout, durable recommendation identities, idempotent retries and a current authorization check before redisplay. Enabling that path is a separate decision.

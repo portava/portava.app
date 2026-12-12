@@ -41,3 +41,13 @@ test('a failed owner read produces an unavailable result without exposing the er
   }, scope);
   assert.deepEqual(received, [{ status: 'unavailable', reason: 'OWNER_READ_UNAVAILABLE' }]);
 });
+
+test('an unavailable HTTP comparison emits only the reference error diagnostic', async () => {
+  const seen: unknown[] = [];
+  await compareEventMenu({
+    read: async () => { throw new Error('private owner detail'); },
+    nowSeconds: () => batch.context.now_s,
+    observe: (_, receipt) => { seen.push(receipt); },
+  }, scope, 'fixture-digest');
+  assert.deepEqual(seen, [{mode: 'SHADOW', error: 'OWNER_READ_UNAVAILABLE', served: false}]);
+});

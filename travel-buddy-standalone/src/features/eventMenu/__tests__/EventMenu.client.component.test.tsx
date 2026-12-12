@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react-native';
 import { request } from 'node:http';
+import { writeFileSync } from 'node:fs';
 import { EventSession } from '../EventSession.tsx';
 import { minorAmount, displayAmount, type Scope } from '../api.ts';
 import CompassSettings from '../../../../app/compass-settings.tsx';
@@ -51,6 +52,7 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
     const token = process.env.EVENT_MENU_CLIENT_TOKEN!;
     const tripId = process.env.EVENT_MENU_CLIENT_TRIP!;
     const inst = new Date((Number(process.env.EVENT_MENU_CLIENT_CLOCK) + 2400) * 1000).toISOString();
+    const menuBodies: string[] = [];
     let loseSave = true;
     let unavailableConsent = '';
     // Only replace the native network implementation. Even a malformed client
@@ -83,6 +85,9 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
               raw += part;
             });
             res.on('end', () => {
+              if (res.statusCode === 200 && (url.pathname === '/api/events' || url.pathname === '/api/events/near-trip/' + tripId)) {
+                menuBodies.push(raw);
+              }
               if (
                 loseSave &&
                 options.method === 'POST' &&
@@ -177,6 +182,8 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
         await view.unmount();
       }
       expect(loseSave).toBe(false);
+      expect(menuBodies).toHaveLength(8);
+      if (process.env.EVENT_MENU_FIXTURE_BODIES) writeFileSync(process.env.EVENT_MENU_FIXTURE_BODIES, JSON.stringify(menuBodies));
     } finally {
       global.fetch = original;
     }

@@ -182,7 +182,7 @@
  */
 
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
-import { compareEventMenu } from "../lib/masterRanking/shadow.js";
+import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
@@ -1321,13 +1321,6 @@ router.get("/events", async (req, res) => {
     __ev: ev,
   }));
 
-  const shadow = req.app.locals.masterRankingShadow;
-  if (shadow && req.query.surface === "pulse") {
-    void compareEventMenu(shadow, { viewerId: user.id, surface: "pulse", city, tripId: null, eventIds: eventCandidates.map(row => row.id),
-      deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
-      eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])) })
-      .catch(() => req.log?.warn("Master ranking shadow observer unavailable"));
-  }
   const rankedScored = rankCandidates(eventCandidates, viewerContext);
   const rankedEvents = rankedScored.map((s) => (s.candidate as EventCandidate).__ev);
 
@@ -1335,7 +1328,7 @@ router.get("/events", async (req, res) => {
   const pagedEvents = rankedEvents.slice(offset, offset + limit);
   void logImpression(rankedScored.slice(offset, offset + limit), user.id, "events", sessionId);
 
-  res.json({
+  sendEventMenu(res, {
     events: pagedEvents.map((ev: any) => ({
       ...formatEvent(ev, user.id, { hostProfile: hostProfileMap[ev.host_id as string] }),
       myRsvp:              rsvpMap[ev.id] ?? null,
@@ -1345,7 +1338,11 @@ router.get("/events", async (req, res) => {
     page,
     limit,
     sessionId,
-  });
+  }, req.query.surface === "pulse" ? req.app.locals.masterRankingShadow : undefined, () => ({
+    viewerId: user.id, surface: "pulse", city, tripId: null, eventIds: eventCandidates.map(row => row.id),
+    deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
+    eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])),
+  }));
 });
 
 // ── GET /api/events/city/:city ───────────────────────────────────────────────
@@ -2332,14 +2329,12 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  const shadow = req.app.locals.masterRankingShadow;
-  if (shadow) {
-    void compareEventMenu(shadow, { viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id),
+  sendEventMenu(res, { events: filtered.map((e) => formatEvent(e, user.id)), tripId, city },
+    req.app.locals.masterRankingShadow, () => ({
+      viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id),
       deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
-      eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])) })
-      .catch(() => req.log?.warn("Master ranking shadow observer unavailable"));
-  }
-  res.json({ events: filtered.map((e) => formatEvent(e, user.id)), tripId, city });
+      eventVersions: Object.fromEntries(filtered.map(e => [e.id, e.updated_at])),
+    }));
 });
 
 // ── GET /api/events/:id ───────────────────────────────────────────────────────

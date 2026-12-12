@@ -20,7 +20,7 @@ function canonical(v: unknown): string {
   }
   return JSON.stringify(v);
 }
-const digest = (v: unknown) => createHash('sha256').update(canonical(v)).digest('hex');
+export const rankingDigest = (v: unknown) => createHash('sha256').update(canonical(v)).digest('hex');
 
 function eligible(candidate: Candidate, context: Context) {
   const now = context.now_s;
@@ -63,7 +63,7 @@ function score(candidate: Candidate, context: Context, timing: Exclude<ReturnTyp
     novelty: context.seen_ids.includes(candidate.candidate_id) ? 0 : 10000, trend: candidate.evidence.trend_bp,
   };
   const utility = Math.floor(featureNames.reduce((sum, name, i) => sum + features[name] * weights[context.surface][i]!, 0) / 100);
-  const tie = digest([policyVersion, context.viewer_id, Math.floor(context.now_s / 86400), candidate.candidate_id]);
+  const tie = rankingDigest([policyVersion, context.viewer_id, Math.floor(context.now_s / 86400), candidate.candidate_id]);
   return { candidate, features, utility, timing, tie, session, explorer: false };
 }
 type Scored = ReturnType<typeof score>;
@@ -161,7 +161,7 @@ export function rankMasterMenu(candidates: unknown, rawContext: unknown) {
   });
   const exact = rows.length <= 18;
   return { rejections, result: {
-    policy_version: policyVersion, context_digest: digest(context.personalization_consent ? context : { ...context, history_interests: {} }),
+    policy_version: policyVersion, context_digest: rankingDigest(context.personalization_consent ? context : { ...context, history_interests: {} }),
     status: items.length ? 'ok' : 'no_recommendations', items, solver: exact ? 'exact' : 'beam',
     optimal: exact, eligible_count: rows.length, exploration_selected: selected.explorer,
     objective: { cardinality: items.length, exploration: Number(selected.explorer), utility_and_coverage_bp: value(selected) },

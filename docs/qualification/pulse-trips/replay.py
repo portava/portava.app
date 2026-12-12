@@ -5,6 +5,7 @@ import json
 import random
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from copy import deepcopy
 from pathlib import Path
 
@@ -94,13 +95,29 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n')
 
 
-def compare(ref, output, owner_exports):
+def compare_http_receipts(rows):
+    mismatches = []
+    with TemporaryDirectory() as directory:
+        store = Path(directory) / 'requests.sqlite'
+        service = DiscoveryService(store, None)
+        for name, row in rows:
+            body = row['legacy_body'].encode('utf-8')
+            returned = service.recommend(row['candidates'], row['context'], mode='SHADOW', legacy_bytes=body)
+            if returned != body or service.last_diagnostic != row['diagnostic']:
+                mismatches.append(name)
+        if store.exists():
+            raise ValueError('SHADOW created a recommendation request store')
+    return mismatches
+
+
+def compare(ref, output, owner_exports, http_exports):
     output.mkdir(parents=True, exist_ok=True)
     inputs = output / 'inputs.json'
     corpus = [dict(name=f'{surface}/{name}', candidates=row['candidates'], context=dict(row['context'], surface=surface))
                    for name, row in cases() for surface in ('pulse','trip_planning')]
     observed = {}
-    for owner_export in owner_exports:
+    http_rows = []
+    for owner_export in [*owner_exports, *http_exports]:
         exported = json.loads(owner_export.read_text())
         if {r['context']['surface'] for r in exported} != {'pulse', 'trip_planning'}:
             raise ValueError('Owner export must exercise both surfaces')
@@ -108,6 +125,8 @@ def compare(ref, output, owner_exports):
             name = 'owner/' + row['name']
             if name in observed:
                 raise ValueError('Duplicate owner comparison ' + name)
+            if owner_export in http_exports:
+                http_rows.append((name, row))
             observed[name] = row['shadow']
             corpus.append(dict(name=name, candidates=row['candidates'], context=row['context']))
     write(inputs, corpus)
@@ -148,12 +167,13 @@ def compare(ref, output, owner_exports):
     mismatches = [a['name'] for a,b in zip(reference,actual) if a != b]
     shadow_mismatches = [row['name'] for row in reference if row['name'] in observed
                          and {k: row.get(k) for k in ('result','rejections')} != observed[row['name']]]
-    summary = dict(owner_shadow_cases=len(observed), owner_shadow_mismatches=shadow_mismatches, cases=len(reference), app_cases=len(actual), mismatches=mismatches,
+    receipt_mismatches = compare_http_receipts(http_rows)
+    summary = dict(http_receipts=len(http_rows), http_receipt_mismatches=receipt_mismatches, owner_shadow_cases=len(observed), owner_shadow_mismatches=shadow_mismatches, cases=len(reference), app_cases=len(actual), mismatches=mismatches,
                    corpus_sha256=hashlib.sha256(inputs.read_bytes()).hexdigest(),
                    reference_sha256=hashlib.sha256((ref/'pde/ranking.py').read_bytes()).hexdigest())
     write(output/'comparison.json', summary)
     print(json.dumps(summary,indent=2))
-    return len(reference) == len(actual) and not mismatches and not shadow_mismatches
+    return len(reference) == len(actual) and not mismatches and not shadow_mismatches and not receipt_mismatches
 
 
 if __name__ == '__main__':
@@ -161,18 +181,20 @@ if __name__ == '__main__':
     parser.add_argument('reference', type=Path, help='Directory containing pde/ranking.py')
     parser.add_argument('output', type=Path)
     parser.add_argument('--owner-export', type=Path, action='append', default=[], help='Synthetic snapshots and observed menus from masterRankingReader.test.ts')
+    parser.add_argument('--http-export', type=Path, action='append', default=[], help='Owner export with synthetic HTTP bodies and captured wire receipts')
     args = parser.parse_args()
     master = args.reference.resolve()
     bundle = next((p for p in master.parents if (p/'baseline_manifest.json').is_file()), None)
     if bundle is None:
         parser.error('Supply the retained discovery package from the extracted combined master.')
     listed = json.loads((bundle/'baseline_manifest.json').read_text())['files']
-    for relative in ('pde/__init__.py', 'pde/common.py', 'pde/ranking.py', 'validation/__init__.py', 'validation/oracle.py'):
+    for relative in ('pde/__init__.py', 'pde/common.py', 'pde/ranking.py', 'pde/service.py', 'validation/__init__.py', 'validation/oracle.py'):
         source = master/relative
         if hashlib.sha256(source.read_bytes()).hexdigest() != listed.get(source.relative_to(bundle).as_posix()):
             parser.error(f'Reference manifest mismatch for {relative}')
     sys.path.insert(0,str(args.reference.resolve()))
     from validation.oracle import world
     from pde.ranking import rank, score_candidates, eligibility
+    from pde.service import DiscoveryService
     from pde.common import PDEError
-    sys.exit(0 if compare(args.reference,args.output,args.owner_export) else 1)
+    sys.exit(0 if compare(args.reference,args.output,args.owner_export,args.http_export) else 1)

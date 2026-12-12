@@ -43,8 +43,11 @@
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { rankingDigest } from "../lib/masterRanking/rank.js";
 import express from "express";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -262,7 +265,7 @@ async function call(method: string, path: string, token: string, body?: unknown,
   const r = await fetch(`${base}${path}`, { method, headers: { ...extraHeaders, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const raw = await r.text();
   let parsed: any; try { parsed = JSON.parse(raw); } catch { parsed = raw; }
-  return { status: r.status, body: parsed, raw };
+  return { status: r.status, body: parsed, raw, etag:r.headers.get('etag') };
 }
 /** Fire-and-forget work the route started after answering. */
 const settle = () => new Promise((r) => setTimeout(r, 60));
@@ -1269,7 +1272,11 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
   const fixtureDir = new URL("../../../../docs/qualification/pulse-trips/", import.meta.url);
   const fixture = JSON.parse(readFileSync(new URL("events.json", fixtureDir), "utf8"));
   const golden = JSON.parse(readFileSync(new URL("events.expected.json", fixtureDir), "utf8"));
-  afterEach(() => { delete app.locals.masterRankingShadow; });
+  afterEach(() => {
+    delete app.locals.masterRankingShadow;
+    delete app.settings["json spaces"];
+    delete app.settings["json escape"];
+  });
 
   for (const surface of ["pulse", "trip_planning"] as const) {
     it(`replays the reference menu after ${surface} access checks and keeps the served response intact`, async t => {
@@ -1278,10 +1285,17 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
       const seed = world();
       seed.events = fixture.candidates.map((row: { candidate_id: string }) => ({ ...ev(seed), id: row.candidate_id }));
       install(seed);
+      app.set("json spaces", 2);
+      app.set("json escape", true);
+      for (const event of seed.events!) event.title = "Café <夜>";
       const off = await call("GET", path, scopedViewer);
       assert.equal(off.status, 200, off.raw);
       const observations: Parameters<MasterRankingShadow["observe"]>[0][] = [];
-      app.locals.masterRankingShadow = createEventMenuShadow(result => { observations.push(result); },
+      const diagnostics: Parameters<MasterRankingShadow["observe"]>[1][] = [];
+      app.locals.masterRankingShadow = createEventMenuShadow((result, receipt) => {
+        observations.push(result);
+        diagnostics.push(receipt);
+      },
         async args => {
           assert.equal(args.p_device, FIXTURE_SESSION);
           assert.deepEqual(args.p_versions, Object.fromEntries(seed.events!.map(e => [e.id, e.updated_at])));
@@ -1294,6 +1308,20 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
       assert.equal(on.status, 200, on.raw);
       assert.deepEqual({ ...on.body, sessionId: undefined }, { ...off.body, sessionId: undefined });
       assert.deepEqual(observations, [{ status: "ranked", menu: golden[surface] }]);
+      assert.ok(on.raw.includes('\n') && on.raw.includes('Café \\u003c夜\\u003e'));
+      assert.deepEqual(diagnostics, [{ mode: 'SHADOW', policy_version: golden[surface].result.policy_version,
+        candidate_result_digest: rankingDigest(golden[surface].result),
+        legacy_bytes_sha256: createHash('sha256').update(on.raw).digest('hex'), served: false }]);
+      if (tripId) {
+        assert.equal(on.raw, off.raw);
+        assert.ok(on.etag);
+        const conditional = await call('GET',path,scopedViewer,undefined,{'if-none-match':on.etag, 'cache-control':'max-age=60'});
+        assert.equal(conditional.status,304);
+        assert.equal(conditional.raw,'');
+      }
+      const head = await call('HEAD',path,scopedViewer);
+      assert.equal(head.raw,'');
+      assert.equal(diagnostics.length,1);
       t.diagnostic(JSON.stringify({ surface, displayed: off.body.events.map((e: { id: string }) => e.id),
         shadow: observations[0], reference: "events.expected.json" }));
       if (tripId) {
@@ -1341,7 +1369,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec(`INSERT INTO trip_plan_items VALUES ('${key(200)}','${TRIP}','${VIEWER}','place','${place}',NULL);
       UPDATE route_stops SET source_type='plan_item',source_id='${key(200)}' WHERE id='${key(31)}'`);
     await db.exec('GRANT UPDATE ON events,route_plans,route_stops,compass_settings TO service_role; SET ROLE service_role');
-    type PublishedSnapshot = {context: {surface:string; routes:Record<string,unknown>; history_interests:Record<string,number>; personalization_consent:boolean}; candidates:unknown[]};
+    type PublishedSnapshot = {context: {surface:string; budget_minor:number; routes:Record<string,unknown>; history_interests:Record<string,number>; personalization_consent:boolean}; candidates:unknown[]};
     const rights=await db.query<{allowed:boolean}>(`SELECT bool_or(has_function_privilege(r,'publish_event_menu(text,uuid,uuid,uuid,jsonb)','EXECUTE')
       OR has_function_privilege(r,'event_menu_session_editor(uuid,uuid,text,uuid,text,text)','EXECUTE')
       OR has_function_privilege(r,'event_menu_consent_editor(uuid,text)','EXECUTE')
@@ -1398,8 +1426,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await post(sourcePath(EV),'admin',{...source,command:key(140),revision:1},409);
     await post(sourcePath(other),'admin',{...source,command:key(41),quote:null,trend_bp:0});
     await post(sourcePath(completed),'admin',{...source,command:key(42),quote:null,categories:['nature']});
-    let receive:(result:Parameters<MasterRankingShadow['observe']>[0])=>void;
-    app.locals.masterRankingShadow=createEventMenuShadow(result=>receive(result),undefined,()=>clock+30);
+    type Observation = Parameters<MasterRankingShadow['observe']>;
+    let receive:(entry:Observation)=>void;
+    app.locals.masterRankingShadow=createEventMenuShadow((...entry)=>receive(entry),undefined,()=>clock+30);
     for (const [i,surface] of (['pulse','trip_planning'] as const).entries()) {
       const sessionPath=i?`/trips/${TRIP}/plan/event-menu/session`:'/pulse/event-menu/session';
       const terms={command:key(50+i),session:key(60+i),replaces:null,city:'Tokyo',origin,starts_s:clock,ends_s:clock+2200,until_s:clock+900,
@@ -1437,14 +1466,17 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       const menuPath=i?`/events/near-trip/${TRIP}`:'/events?surface=pulse&city=Tokyo';
       async function observe(name:string) {
         captured=null;
-        const answer=new Promise<Parameters<MasterRankingShadow['observe']>[0]>(resolve=>{receive=resolve;});
+        const answer=new Promise<Observation>(resolve=>{receive=resolve;});
         const reply=await call('GET',menuPath,scopedViewer);
         assert.equal(reply.status,200,reply.raw);
         const timeout=AbortSignal.timeout(5000);
-        const result=await Promise.race([answer,new Promise<never>((_,reject)=>timeout.addEventListener('abort',
+        const [result,diagnostic]=await Promise.race([answer,new Promise<never>((_,reject)=>timeout.addEventListener('abort',
           ()=>reject(new Error('Shadow observer was not reached')),{once:true}))]);
         assert.equal(result.status,'ranked',JSON.stringify(result));
-        exported.push({name:surface+'/'+name,context:observedSnapshot().context,candidates:observedSnapshot().candidates,shadow:result.menu});
+        assert.ok(diagnostic && 'legacy_bytes_sha256' in diagnostic);
+        assert.equal(diagnostic.legacy_bytes_sha256,createHash('sha256').update(reply.raw).digest('hex'));
+        exported.push({name:surface+'/'+name,context:observedSnapshot().context,candidates:observedSnapshot().candidates,
+          shadow:result.menu,legacy_body:reply.raw,diagnostic});
         return result.menu;
       }
       assert.deepEqual((await observe('before-fare')).rejections,{ROUTE_UNKNOWN:2});
@@ -1493,27 +1525,41 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await db.exec("RESET ROLE; DELETE FROM event_menu_contexts; SET ROLE service_role");
       await db.query("UPDATE route_stops SET updated_at=$1",[stamp]);
       clientPhase=true;
-      const clients: typeof exported=[];
-      app.locals.masterRankingShadow=createEventMenuShadow(result=>{
+      const clients: {name:string;context:PublishedSnapshot['context'];candidates:unknown[];shadow:Extract<Observation[0],{status:'ranked'}>['menu'];diagnostic:NonNullable<Observation[1]>}[]=[];
+      app.locals.masterRankingShadow=createEventMenuShadow((result,diagnostic)=>{
+        assert.ok(diagnostic);
         assert.equal(result.status,'ranked',JSON.stringify(result));
         const snap=observedSnapshot();
-        clients.push({name:snap.context.surface+'/client-'+clients.length,context:snap.context,candidates:snap.candidates,shadow:result.menu});
+        clients.push({name:snap.context.surface+'/client-'+clients.length,context:snap.context,candidates:snap.candidates,shadow:result.menu,diagnostic});
       },undefined,()=>clock+60);
       const cwd=join(SRC,'../../../travel-buddy-standalone');
-      const child=await promisify(execFile)(process.execPath,[
-        'node_modules/jest/bin/jest.js','--watchman=false','--runInBand','--forceExit','--runTestsByPath',
-        'src/features/eventMenu/__tests__/EventMenu.client.component.test.tsx'],{cwd,timeout:90000,env:{...process.env,
-          EXPO_PUBLIC_API_BASE_URL:'https://event-menu-fixture.invalid',EVENT_MENU_CLIENT_PORT:new URL(base).port,
-          EVENT_MENU_CLIENT_TOKEN:scopedViewer,EVENT_MENU_CLIENT_TRIP:TRIP,EVENT_MENU_CLIENT_CLOCK:String(clock)}});
-      t.diagnostic(child.stdout+child.stderr);
-      const observed=clients as {context:{surface:string;budget_minor:number;personalization_consent:boolean};shadow:{result:{eligible_count:number}}}[];
+      const captureDir=mkdtempSync(join(tmpdir(),'event-menu-client-'));
+      const bodyFile=join(captureDir,'bodies.json');
+      let bodies:string[];
+      try {
+        const child=await promisify(execFile)(process.execPath,[
+          'node_modules/jest/bin/jest.js','--watchman=false','--runInBand','--forceExit','--runTestsByPath',
+          'src/features/eventMenu/__tests__/EventMenu.client.component.test.tsx'],{cwd,timeout:90000,env:{...process.env,
+            EXPO_PUBLIC_API_BASE_URL:'https://event-menu-fixture.invalid',EVENT_MENU_CLIENT_PORT:new URL(base).port,
+            EVENT_MENU_FIXTURE_BODIES:bodyFile,EVENT_MENU_CLIENT_TOKEN:scopedViewer,EVENT_MENU_CLIENT_TRIP:TRIP,EVENT_MENU_CLIENT_CLOCK:String(clock)}});
+        t.diagnostic(child.stdout+child.stderr);
+        bodies=JSON.parse(readFileSync(bodyFile,'utf8'));
+      } finally {
+        rmSync(captureDir,{recursive:true,force:true});
+      }
+      assert.equal(bodies.length,clients.length);
       for(const surface of ['pulse','trip_planning']) {
-        const rows=observed.filter(row=>row.context.surface===surface);
+        const rows=clients.filter(row=>row.context.surface===surface);
         assert.deepEqual(rows.map(r=>r.context.budget_minor),[1000,950,950,950]);
         assert.deepEqual(rows.map(r=>r.context.personalization_consent),[false,false,true,false]);
         assert.deepEqual(rows.map(r=>r.shadow.result.eligible_count),[2,2,2,2]);
       }
-      writeFileSync(process.env.EVENT_MENU_CLIENT_EXPORT,JSON.stringify(clients)+'\n');
+      const clientExport=clients.map((entry,i)=>{
+        assert.ok('legacy_bytes_sha256' in entry.diagnostic);
+        assert.equal(entry.diagnostic.legacy_bytes_sha256,createHash('sha256').update(bodies[i]!).digest('hex'));
+        return {...entry,legacy_body:bodies[i]};
+      });
+      writeFileSync(process.env.EVENT_MENU_CLIENT_EXPORT,JSON.stringify(clientExport)+'\n');
     }
     if (process.env.EVENT_MENU_PUBLICATION_EXPORT) writeFileSync(process.env.EVENT_MENU_PUBLICATION_EXPORT,JSON.stringify(exported)+'\n');
   } finally {

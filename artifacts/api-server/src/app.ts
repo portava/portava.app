@@ -24,11 +24,11 @@ const __dirname = path.dirname(__filename);
 
 const app: Express = express();
 if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
-  app.locals.masterRankingShadow = createEventMenuShadow(comparison => {
+  app.locals.masterRankingShadow = createEventMenuShadow((comparison, diagnostic) => {
     const summary = comparison.status === "ranked"
       ? { status: "ranked", selected: comparison.menu.result.items.length, rejections: comparison.menu.rejections }
       : { status: comparison.status, reason: comparison.reason };
-    logger.info(summary, "Event menu ranking shadow");
+    logger.info({ ...summary, ...diagnostic }, "Event menu ranking shadow");
   });
 }
 
