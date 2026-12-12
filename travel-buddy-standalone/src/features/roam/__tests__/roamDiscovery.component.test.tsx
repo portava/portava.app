@@ -12,18 +12,21 @@ import { fetchOwnedApi } from "../../../services/ownedApiRequest.ts";
 import { router } from "expo-router";
 
 jest.mock("expo-router", () => ({
+  ...jest.requireActual("expo-router"),
   useFocusEffect: (cb: () => () => void) =>
     require("react").useEffect(cb, [cb]),
-  Stack: { Screen: () => null },
-  router: { push: jest.fn() },
+  router: { ...jest.requireActual("expo-router").router, push: jest.fn() },
 }));
 jest.mock("../../../context/SessionContext", () => ({
+  ...jest.requireActual("../../../context/SessionContext"),
   useSession: () => ({ userId: "viewer" }),
 }));
 jest.mock("../../../context/FeatureFlagsContext", () => ({
+  ...jest.requireActual("../../../context/FeatureFlagsContext"),
   useFeatureFlags: () => ({ isEnabled: () => true }),
 }));
 jest.mock("../../../services/ownedApiRequest", () => ({
+  ...jest.requireActual("../../../services/ownedApiRequest"),
   fetchOwnedApi: jest.fn(),
 }));
 

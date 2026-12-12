@@ -4,14 +4,18 @@ import Tools from '../marketplace-tools';
 import { rabProduct } from '../../../src/services/rentABuddy';
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), push: jest.fn() },
+  ...jest.requireActual('expo-router'),
+  router: { ...jest.requireActual('expo-router').router, back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, right: 0, left: 0 }),
 }));
-jest.mock('../../../src/services/rentABuddy', () => ({ rabProduct: jest.fn() }));
+jest.mock('../../../src/services/rentABuddy', () => ({
+  ...jest.requireActual('../../../src/services/rentABuddy'),
+  rabProduct: jest.fn(),
+}));
 const call = rabProduct as jest.Mock;
 const ok = (data: unknown) => ({ ok: true, data: { data } });
 beforeEach(() => {

@@ -9,12 +9,15 @@ import {
 } from "../../../services/roamOutings.ts";
 
 jest.mock("../../roam/InterruptedRoamActions.tsx", () => ({
+  ...jest.requireActual("../../roam/InterruptedRoamActions.tsx"),
   InterruptedRoamActions: () => null,
 }));
 jest.mock("../../../context/SessionContext.tsx", () => ({
+  ...jest.requireActual("../../../context/SessionContext.tsx"),
   useSession: () => ({ userId: "actor" }),
 }));
 jest.mock("../../../services/roamOutings.ts", () => ({
+  ...jest.requireActual("../../../services/roamOutings.ts"),
   listOutings: jest.fn(),
   actOnOuting: jest.fn(),
   createOuting: jest.fn(),

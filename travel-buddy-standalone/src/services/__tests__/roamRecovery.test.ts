@@ -1,32 +1,26 @@
-const mockDisk = new Map<string, string>();
+// Keep the mapped AsyncStorage test store alive across simulated process restarts.
+const mockStorage = jest.requireActual<
+  jest.Mocked<typeof import("@react-native-async-storage/async-storage").default>
+>("@react-native-async-storage/async-storage");
+jest.mock("@react-native-async-storage/async-storage", () => mockStorage);
 let mockUser = "traveler";
-const mockSet = jest.fn(async (k: string, v: string) => {
-  mockDisk.set(k, v);
-});
-jest.mock("@react-native-async-storage/async-storage", () => ({
-  __esModule: true,
-  default: {
-    getItem: async (k: string) => mockDisk.get(k) ?? null,
-    setItem: (...args: [string, string]) => mockSet(...args),
-    removeItem: async (k: string) => {
-      mockDisk.delete(k);
-    },
-    getAllKeys: async () => [...mockDisk.keys()],
-  },
-}));
 jest.mock("../observedOwnerSnapshot.ts", () => ({
+  ...jest.requireActual("../observedOwnerSnapshot.ts"),
   captureObservedOwnerSnapshot: () => {
     const ownerId = mockUser;
-    return { ownerId, isCurrent: () => ownerId === mockUser };
+    let valid = true;
+    return {
+      ownerId,
+      sessionId: "fixture-session",
+      isCurrent: () => valid && ownerId === mockUser,
+      invalidate: () => { valid = false; },
+    };
   },
-}));
-jest.mock("expo-modules-core", () => ({
-  uuid: { v4: () => "fixed-operation" },
 }));
 const boot = () =>
   require("../roamRecovery.ts") as typeof import("../roamRecovery.ts");
-beforeEach(() => {
-  mockDisk.clear();
+beforeEach(async () => {
+  await mockStorage.clear();
   mockUser = "traveler";
   jest.resetModules();
 });
@@ -109,7 +103,7 @@ it("restores an editable draft only for its original owner and source after rest
   expect(await boot().readRoamDraft("other", "publish/post")).toBeNull();
 });
 it("sends no request when durable storage is unavailable", async () => {
-  mockSet.mockRejectedValueOnce(new Error("storage full"));
+  mockStorage.setItem.mockRejectedValueOnce(new Error("storage full"));
   const send = jest.fn();
   await expect(boot().sendDurableRoamAction("outing", send)).rejects.toThrow(
     "storage full",

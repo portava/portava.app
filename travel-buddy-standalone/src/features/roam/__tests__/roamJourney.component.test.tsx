@@ -22,25 +22,30 @@ import {
   tripPartyAction,
 } from "../../../services/roamOutings.ts";
 jest.mock("../InterruptedRoamActions.tsx", () => ({
+  ...jest.requireActual("../InterruptedRoamActions.tsx"),
   InterruptedRoamActions: () => null,
 }));
 jest.mock("expo-router", () => ({
+  ...jest.requireActual("expo-router"),
   useFocusEffect: (cb: () => () => void) =>
     require("react").useEffect(cb, [cb]),
-  router: { push: jest.fn() },
-  Stack: { Screen: () => null },
+  router: { ...jest.requireActual("expo-router").router, push: jest.fn() },
   useLocalSearchParams: () => ({ token: "private-offer" }),
 }));
 jest.mock("../../../context/SessionContext.tsx", () => ({
+  ...jest.requireActual("../../../context/SessionContext.tsx"),
   useSession: () => ({ userId: "me" }),
 }));
 jest.mock("../../../context/FeatureFlagsContext.tsx", () => ({
+  ...jest.requireActual("../../../context/FeatureFlagsContext.tsx"),
   useFeatureFlags: () => ({ isEnabled: () => true }),
 }));
 jest.mock("../../../services/friends.ts", () => ({
+  ...jest.requireActual("../../../services/friends.ts"),
   getTripMembers: jest.fn(),
 }));
 jest.mock("../../../services/roamOutings.ts", () => ({
+  ...jest.requireActual("../../../services/roamOutings.ts"),
   actOnOuting: jest.fn(),
   assistance: jest.fn(),
   openLivePlans: jest.fn(),
