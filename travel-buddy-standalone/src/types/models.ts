@@ -742,6 +742,7 @@ export type EventKind = 'plan' | 'event' | 'meetup';
 
 /** A city happening / open plan. Shared by Pulse and Discovery. */
 export interface CityEvent {
+  evidenceResponse?: string;
   id: ID;
   kind: EventKind;
   title: string;

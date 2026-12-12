@@ -110,8 +110,23 @@ For a successful event-menu comparison, the observer records the reference polic
 
 The following gaps concern the two event-menu integrations:
 
-- **Visible evidence and private hides.** The session publisher in migration 4084 reads seen IDs from `rank_events`. The events-list logger records items served in a response. The master requires a distinct visible impression bound to the response, item, actor and session. Connect verified visibility, save, add-to-trip and private hide evidence to the event menu, including replay and expiry checks.
 - **Source and fare producers.** The reviewed-source and party-fare write routes exist. In this checkout the HTTP fixture calls both routes. Connect the normal Events review and Route Plans quote workflows when they have the required source revision, outward and return measurements, price and expiry.
 - **Candidate retrieval.** The Pulse list uses a 200-row source pool and the near-trip list uses its requested limit before visibility filtering. The event-menu shadow ranks the authorized event rows from those reads. Connect the broader permission-scoped retrieval and reconciliation path, including canonical deduplication, explicit truncation and the place, outing and trail sources. For that broader retrieval contract, recheck source and permission revisions when ranking finishes. The current shadow observer checks the clock against its initial owner snapshot.
 - **Reviewed Trips proposals.** Connect a selected candidate to Trips verification through a short-lived proposal bound to its source revision, route, price, viewer and intent. Recheck the current terms and authorization before any plan edit. Existing plan navigation and nearby-place ranking are separate entry points.
 - **Future serving modes.** The event-menu host supports off and shadow. The later serving path needs enrolled rollout, durable recommendation identities, idempotent retries and a current authorization check before redisplay. Enabling that path is a separate decision.
+
+## Visible event evidence in the legacy screens
+
+Pulse and the trip's **Events here** list request a private response receipt. Migration 4086 binds it to the authenticated traveler, verified device, originating surface and trip, the ordered items actually included in the response, and the current planning session when present. A list without an active planning session gets its own session identity. Receipts last up to five minutes and end earlier when their session expires. Shadow proposals have no evidence receipt.
+
+The client reports a visible impression when a focused, foreground card has positive viewport intersection. On native hosts with only measureInWindow, the client measures the card, its vertical page and each enclosing scroll rail in window coordinates. An unavailable measurement earns no impression. A mount, list fetch or tap alone contributes zero impressions. A save or itinerary add may await an already measured impression. The write owner records attribution in the same database transaction as a successful new bookmark or plan item. A duplicate, rejected command or pre-existing bookmark adds no success. The Trips kernel remains responsible for its version, shared event and outbox. Opening the trip picker carries the original Pulse receipt through the selection.
+
+The service-only actor registry controls evidence qualification. The local fixtures enroll their test travelers explicitly. The migration creates an empty registry. An active traveler can choose **Hide from my suggestions** even without evidence qualification. The preference belongs to that traveler across both screens. Public reputation and the reviewed aggregate source remain separately owned. The shadow reader uses actual visible items for session novelty and the traveler's own hides for exclusion.
+
+To reproduce the evidence check, from `artifacts/api-server` run:
+
+```sh
+EVENT_MENU_EVIDENCE_EXPORT="$EVIDENCE/evidence.json" node --import tsx/esm --test src/test/eventMenuEvidence.test.ts
+```
+
+From the repository root, run `python3 -B docs/qualification/pulse-trips/replay_evidence.py "$REFERENCE" "$EVIDENCE/evidence.json"`. This feeds the same action transcript to the manifest-verified Python EvidenceStore. The authenticated HTTP fixture also runs the mobile services through the actual save, add, hide and visibility routes. Add `EVENT_MENU_ACTION_SNAPSHOTS="$EVIDENCE/action-snapshots.json"` to its environment and pass `--owner-export "$EVIDENCE/action-snapshots.json"` to the ranking replay to include the observed novelty and hide cases.

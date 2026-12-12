@@ -21,6 +21,7 @@
  *   event full + no waitlist → "Full — no waitlist"
  *   attendeeActions.canRsvp → RSVP dropdown (open/started; not banned)
  */
+import { recordCardEvidence } from '../../src/services/eventMenuEvidence';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -145,10 +146,11 @@ function openMap(locationName: string | null, lat: number | null, lng: number | 
 export default function EventDetailScreen() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const { id, tripId: tripIdParam, sessionId: rawFeedSession, share: shareToken } = // `share`: the token a shared link carries (handleShare below) — PLAT-F29
-    useLocalSearchParams<{ id: string; tripId?: string; sessionId?: string; share?: string }>();
+  const { id, tripId: tripIdParam, sessionId: rawFeedSession, menuResponse, share: shareToken } = // `share`: the token a shared link carries (handleShare below) — PLAT-F29
+    useLocalSearchParams<{ id: string; tripId?: string; sessionId?: string; menuResponse?: string; share?: string }>();
   // Present only when this screen was opened from a feed card; null for deep
   // links, notifications and search. See src/lib/feedAttribution.ts.
+  const evidence = typeof menuResponse === 'string' ? menuResponse : undefined;
   const feedSessionId = readFeedSession(rawFeedSession);
   const { userId } = useSession();
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
@@ -378,7 +380,7 @@ export default function EventDetailScreen() {
   async function handleAddToItinerary() {
     if (!event || !tripIdParam || addingToTrip || addedToTrip) return;
     setAddingToTrip(true);
-    const res = await addEventToTrip(event.id, tripIdParam);
+    const res = await addEventToTrip(event.id, tripIdParam, evidence);
     setAddingToTrip(false);
     if (res.ok) {
       setAddedToTrip(true);
@@ -512,7 +514,7 @@ export default function EventDetailScreen() {
     setSaveLoading(true);
     const optimistic = !isSaved;
     setIsSaved(optimistic);
-    const res = optimistic ? await saveEvent(event.id) : await unsaveEvent(event.id);
+    const res = optimistic ? await saveEvent(event.id, evidence) : await unsaveEvent(event.id);
     setSaveLoading(false);
     if (!res.ok) setIsSaved(!optimistic);
   }
@@ -1109,10 +1111,23 @@ export default function EventDetailScreen() {
               ) : (
                 <Pressable
                   style={styles.entryBtn}
-                  onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id } } as any)}
+                  onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id, ...(evidence ? { menuResponse: evidence } : {}) } } as any)}
                 >
                   <Briefcase size={16} color={color.signal} />
                   <Text style={styles.entryBtnText}>Add to trip</Text>
+                </Pressable>
+              )}
+              {evidence && (
+                <Pressable
+                  style={styles.entryBtn}
+                  accessibilityRole="button"
+                  onPress={async () => {
+                    const hidden = await recordCardEvidence(event.id, evidence, 'hide').catch(() => false);
+                    if (hidden) router.back();
+                    else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
+                  }}
+                >
+                  <Text style={styles.entryBtnText}>Hide from my suggestions</Text>
                 </Pressable>
               )}
               {/* Map — open native maps */}

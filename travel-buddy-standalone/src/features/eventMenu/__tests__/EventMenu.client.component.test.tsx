@@ -6,7 +6,9 @@ import { EventSession } from '../EventSession.tsx';
 import { minorAmount, displayAmount, type Scope } from '../api.ts';
 import CompassSettings from '../../../../app/compass-settings.tsx';
 import { fetchCityEvents } from '../../../hooks/cityPulseUtils.ts';
-import { getEventsNearTrip } from '../../../services/events.ts';
+import { recordCardEvidence } from '../../../services/eventMenuEvidence.ts';
+import { observeEventCard } from '../observeEventCard.ts';
+import { getEventsNearTrip, saveEvent, addEventToTrip } from '../../../services/events.ts';
 
 // Real client serializers, controls and owned request transport. A local
 // NOTE: the fixture supplies both account identity and bearer for the loopback server.
@@ -180,6 +182,36 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
         );
         await menu();
         await view.unmount();
+      }
+      // Deliver native viewport transitions for an item from each actual
+      // response, then use the same mutation services as the detail screen.
+      for (const [index,body] of [menuBodies[3],menuBodies[7]].entries()) {
+        const list=JSON.parse(body) as {evidenceResponse:string;events:{id:string}[]};
+        const item=list.events.map(row=>row.id).sort()[index];
+        const originalObserver=globalThis.IntersectionObserver;
+        const element={} as Element;
+        let notify!: (entries:Partial<IntersectionObserverEntry>[])=>void;
+        let pending:Promise<boolean>|undefined;
+        try {
+          globalThis.IntersectionObserver=class {
+            constructor(callback:typeof notify, options: IntersectionObserverInit){
+              expect(options.threshold).toEqual([0, Number.EPSILON]);
+              notify=callback;
+            }
+            observe(){} disconnect(){}
+          } as unknown as typeof IntersectionObserver;
+          const stop=observeEventCard(element,visible=>{if (visible) pending=recordCardEvidence(item,list.evidenceResponse,'visible_impression');});
+          notify([{target:element,isIntersecting:false,intersectionRatio:0}]);
+          notify([{target:element,isIntersecting:true,intersectionRatio:0}]);
+          expect(pending).toBeUndefined();
+          notify([{target:element,isIntersecting:true,intersectionRatio:0.5}]);
+          expect(await pending).toBe(true);
+          stop();
+        } finally {globalThis.IntersectionObserver=originalObserver;}
+        expect(await saveEvent(item,list.evidenceResponse)).toMatchObject({ok:true});
+        expect(await saveEvent(item,list.evidenceResponse)).toMatchObject({ok:true});
+        expect(await addEventToTrip(item,tripId,list.evidenceResponse)).toMatchObject({ok:true});
+        expect(await recordCardEvidence(item,list.evidenceResponse,'hide')).toBe(true);
       }
       expect(loseSave).toBe(false);
       expect(menuBodies).toHaveLength(8);

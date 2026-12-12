@@ -57,6 +57,8 @@ jest.mock('react-native-safe-area-context', () => ({
 // ── expo-router ───────────────────────────────────────────────────────────────
 // addEventId param causes the addBanner to appear — this is the dismissable
 // "notification" banner under test.
+let mockMenuResponse: string | undefined;
+
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
@@ -68,7 +70,7 @@ jest.mock('expo-router', () => ({
     }, []);
   },
   // Supply addEventId so the addBanner renders immediately on mount.
-  useLocalSearchParams: () => ({ addEventId: 'evt-001', addEventTitle: 'Test Event' }),
+  useLocalSearchParams: () => ({ addEventId: 'evt-001', addEventTitle: 'Test Event', menuResponse: mockMenuResponse }),
 }));
 
 // ── Nav-bar collapse ──────────────────────────────────────────────────────────
@@ -376,6 +378,7 @@ describe('adding a selected event to a trip plan', () => {
     jest.clearAllMocks();
   });
   afterEach(() => {
+    mockMenuResponse = undefined;
     mockAvailableTrips.length = 0;
     jest.restoreAllMocks();
   });
@@ -389,7 +392,7 @@ describe('adding a selected event to a trip plan', () => {
     const row = screen.getByText('Chosen trip');
     await act(async () => { row.props.onPress(); row.props.onPress(); });
     expect(addEventToTrip).toHaveBeenCalledTimes(1);
-    expect(addEventToTrip).toHaveBeenCalledWith('evt-001', 'chosen-trip');
+    expect(addEventToTrip).toHaveBeenCalledWith('evt-001', 'chosen-trip', undefined);
     expect(alert).not.toHaveBeenCalled();
     await act(async () => resolve({ ok: true, data: { tripId: 'chosen-trip', planItemId: 'item', alreadyAdded: true } }));
     const [title, message, actions] = alert.mock.calls[0];
@@ -398,6 +401,14 @@ describe('adding a selected event to a trip plan', () => {
     expect(router.push).not.toHaveBeenCalled();
     actions?.find(button => button.text === 'View plan')?.onPress?.();
     expect(router.push).toHaveBeenCalledWith('/plan/chosen-trip');
+  });
+
+  it('carries the originating Pulse response to the selected trip', async () => {
+    mockMenuResponse = 'pulse-response';
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<Trips />);
+    await fireEvent.press(screen.getByText('Chosen trip'));
+    expect(addEventToTrip).toHaveBeenCalledWith('evt-001', 'chosen-trip', 'pulse-response');
   });
 
   it('keeps the picker available if a response cannot confirm the chosen trip', async () => {

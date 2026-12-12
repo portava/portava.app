@@ -182,6 +182,7 @@
  */
 
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
+import { legacyPage, recordCardAction, evidenceResponse } from "../lib/masterRanking/legacyEvidence.js";
 import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
@@ -1326,10 +1327,16 @@ router.get("/events", async (req, res) => {
 
   // Paginate the ranked result — log only what is actually served
   const pagedEvents = rankedEvents.slice(offset, offset + limit);
-  void logImpression(rankedScored.slice(offset, offset + limit), user.id, "events", sessionId);
+  const delivered = req.query.surface === 'pulse'
+    ? await legacyPage(req,res,user.id,'pulse',null,city,pagedEvents)
+    : {events:pagedEvents};
+  if (!delivered) return;
+  const deliveredIds = new Set(delivered.events.map(e=>e.id));
+  void logImpression(rankedScored.slice(offset, offset + limit).filter(s=>deliveredIds.has(s.candidate.id)), user.id, "events", sessionId);
 
   sendEventMenu(res, {
-    events: pagedEvents.map((ev: any) => ({
+    ...delivered,
+    events: delivered.events.map((ev: any) => ({
       ...formatEvent(ev, user.id, { hostProfile: hostProfileMap[ev.host_id as string] }),
       myRsvp:              rsvpMap[ev.id] ?? null,
       myWaitlistPosition:  waitlistPositionMap[ev.id] ?? null,
@@ -2329,7 +2336,9 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  sendEventMenu(res, { events: filtered.map((e) => formatEvent(e, user.id)), tripId, city },
+  const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
+  if (!delivered) return;
+  sendEventMenu(res, { ...delivered, events: delivered.events.map((e) => formatEvent(e, user.id)), tripId, city },
     req.app.locals.masterRankingShadow, () => ({
       viewerId: user.id, surface: "trip_planning", city, tripId, eventIds: filtered.map(row => row.id),
       deviceSession: sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),
@@ -5623,6 +5632,8 @@ router.patch("/events/:id/cohosts/:userId/permissions", async (req, res) => {
 
 // ── POST /api/events/:id/save ─────────────────────────────────────────────────
 
+router.post("/events/:id/menu-evidence", recordCardAction);
+
 router.post("/events/:id/save", async (req, res) => {
   const ctx = await requireUser(req, res);
   if (!ctx) return;
@@ -5639,10 +5650,16 @@ router.post("/events/:id/save", async (req, res) => {
     sendError(res, "not_found", "Event not found"); return;
   }
 
-  const { error } = await sc.from("event_saves")
-    .upsert({ event_id: id, user_id: user.id, saved_at: new Date().toISOString() }, { onConflict: "event_id,user_id", ignoreDuplicates: true });
-
-  if (error) { req.log.error({ err: error }, "save event"); sendError(res, "db_error", error.message); return; }
+  const batch=evidenceResponse(req);
+  if (batch) {
+    const {error}=await sc.rpc('event_menu_owned_save',{v:user.id,d:sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),b:batch,i:id});
+    if (error?.code==='42501') { sendError(res,'forbidden','Event list is unavailable');return; }
+    if (error) { req.log.error({err:error},'save event'); sendError(res,'db_error',error.message); return; }
+  } else {
+    const {error}=await sc.from("event_saves").upsert({ event_id:id,user_id:user.id,saved_at:new Date().toISOString() },
+      {onConflict:"event_id,user_id",ignoreDuplicates:true});
+    if (error) { req.log.error({err:error},'save event'); sendError(res,'db_error',error.message); return; }
+  }
 
   res.status(201).json({ ok: true, saved: true });
 });
@@ -6345,6 +6362,7 @@ router.delete("/events/:id/reminders/:reminderId", async (req, res) => {
 // Body: { tripId }
 
 router.post("/events/:id/add-to-trip", async (req, res) => {
+  const actionAt=new Date().toISOString();
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -6425,6 +6443,10 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
   // that check races with itself, the key does not.
   const kernel = await tripKernelClient(sc);
   let it: any;
+  const batch=evidenceResponse(req);
+  const device=sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
+  if (batch && !device) { sendError(res,'unauthenticated','A verified device session is required');return; }
+  const evidence=batch && device ? {response:batch,device,actionAt} : undefined;
   if (kernel) {
     const r = await executeTripCommand(kernel, {
       commandId: randomUUID(),
@@ -6447,7 +6469,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
         lng:           e.location_lng ?? null,
         sort_order:    0,
       },
-    });
+    }, evidence);
     if (!r.ok) {
       // A refusal is LOUDER than the legacy insert, not weaker: the legacy path
       // would have written the row and left the aggregate behind.
@@ -6462,9 +6484,10 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
     res.setHeader(TRIP_VERSION_RESPONSE_HEADER, String(r.version));
     it = r.result;
   } else {
-    // trip-kernel:legacy-path — the flag-off twin of ADD_PLAN above. Byte-for-byte
+    // The flag-off twin of ADD_PLAN above. Byte-for-byte
     // the previous behaviour, so turning the flag off restores it exactly.
-    const { data: item, error: itemErr } = await sc.from("trip_plan_items").insert({
+    const row = {
+      creator_id:    user.id,
       trip_id:       tripId,
       title:         e.title ?? "Event",
       category:      "activity",
@@ -6477,10 +6500,18 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
       lat:           e.location_lat ?? null,
       lng:           e.location_lng ?? null,
       sort_order:    0,
-    }).select("id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng").single();
-
-    if (itemErr) { sendError(res, "db_error", itemErr.message); return; }
-    it = item as any;
+    };
+    if (evidence) {
+      const {data,error}=await sc.rpc('event_menu_legacy_add',{v:user.id,d:device,b:batch,action_at:actionAt,p_item:row});
+      if (error?.code==='42501') {sendError(res,'forbidden','Event list is unavailable');return;}
+      if (error) {sendError(res,'db_error',error.message);return;}
+      it=data;
+    } else {
+      // trip-kernel:legacy-path — entered only when tripKernelClient returned null.
+      const {data,error}=await sc.from("trip_plan_items").insert(row).select("id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng").single();
+      if (error) {sendError(res,'db_error',error.message);return;}
+      it=data;
+    }
   }
   res.status(201).json({
     planItemId: it.id,

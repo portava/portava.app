@@ -1,3 +1,4 @@
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
@@ -99,7 +100,7 @@ function Pulse() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
+      <EventMenuScrollView
         testID="pulse-overview"
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={
@@ -156,17 +157,17 @@ function Pulse() {
                   <Text style={styles.emptyTitle}>No plans fit your availability yet.</Text>
                 </View>
               ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fitsStrip}>
+                <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fitsStrip}>
                   {fits.map((e) => <FitsCard key={e.id} ev={e} sessionId={cityPulseSessionId} />)}
-                </ScrollView>
+                </EventMenuScrollView>
               )}
 
               {nearby.length > 0 && (
                 <>
                   <View style={styles.fitsHead}><Text style={styles.sectionTitle}>Also nearby</Text></View>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fitsStrip}>
+                  <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.fitsStrip}>
                     {nearby.map(event => <FitsCard key={event.id} ev={event} sessionId={cityPulseSessionId} />)}
-                  </ScrollView>
+                  </EventMenuScrollView>
                 </>
               )}
               <FlexibleStrip events={buckets.flexible ?? []} sessionId={cityPulseSessionId} />
@@ -238,7 +239,7 @@ function Pulse() {
         )}
         {circleEnabled && <CircleCompassSuggestions />}
         <PeopleYouMayKnow refreshKey={peopleRefresh} />
-      </ScrollView>
+      </EventMenuScrollView>
       <ManualCityPicker />
 
       {/* Layover Mode */}

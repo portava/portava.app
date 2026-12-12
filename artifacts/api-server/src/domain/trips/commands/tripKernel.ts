@@ -706,7 +706,7 @@ function invertedPlanInterval(cmd: TripCommand): { starts: string; ends: string 
   return b < a ? { starts, ends } : null;
 }
 
-export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<TripKernelResult> {
+export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {response:string;device:string;actionAt:string}): Promise<TripKernelResult> {
   // §4.4, the plan-item half. The kernel FUNCTION already refuses an inverted
   // range on the TRIP (start_date > end_date, on create and on update, using the
   // merged value). A plan item's interval was never checked anywhere, so
@@ -766,10 +766,15 @@ export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<Tri
   let data: any;
   let error: any;
   try {
-    ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
+    if (evidence) {
+      ({data,error}=await sc.rpc('event_menu_kernel_add',{p_command,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}));
+    } else {
+      ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
+    }
   } catch (e) {
     error = e;
   }
+  if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_AUTH_NOT_CREW',detail:'Event list is unavailable',contractVersion:null};
   if (error || !data || typeof data !== "object") {
     countRejection("TRIP_KERNEL_UNAVAILABLE");
     return {

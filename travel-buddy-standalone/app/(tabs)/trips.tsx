@@ -230,14 +230,20 @@ function TripsScreen() {
 
   // "Add event to trip" mode — entered when the event detail screen pushes
   // /trips?addEventId=…; the user picks a trip and we attach the event to it.
-  const { addEventId, addEventTitle } = useLocalSearchParams<{ addEventId?: string; addEventTitle?: string }>();
-  const [addTarget, setAddTarget] = useState<{ id: string; title: string } | null>(null);
+  const { addEventId, addEventTitle, menuResponse } = useLocalSearchParams<{
+    addEventId?: string; addEventTitle?: string; menuResponse?: string;
+  }>();
+  const [addTarget, setAddTarget] = useState<{ id: string; title: string; response?: string } | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   React.useEffect(() => {
     if (typeof addEventId === 'string' && addEventId.length > 0) {
-      setAddTarget({ id: addEventId, title: typeof addEventTitle === 'string' ? addEventTitle : '' });
+      setAddTarget({
+        id: addEventId,
+        title: typeof addEventTitle === 'string' ? addEventTitle : '',
+        response: typeof menuResponse === 'string' ? menuResponse : undefined,
+      });
     }
-  }, [addEventId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addEventId, addEventTitle, menuResponse]);
 
   const addingEvent = React.useRef(false);
   const handlePickTripForEvent = useCallback(async (tripId: string) => {
@@ -245,7 +251,7 @@ function TripsScreen() {
     addingEvent.current = true;
     setAddBusy(true);
     try {
-      const res = await addEventToTrip(addTarget.id, tripId);
+      const res = await addEventToTrip(addTarget.id, tripId, addTarget.response);
       if (res.ok && res.data?.tripId === tripId && res.data.planItemId) {
         const title = addTarget.title || 'Event';
         const message = res.data.alreadyAdded

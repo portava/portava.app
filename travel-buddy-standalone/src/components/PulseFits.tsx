@@ -1,5 +1,6 @@
+import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
 import { router } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
@@ -8,6 +9,7 @@ import { color, space, radius, type as t, shadow, icon } from '../theme/tokens.t
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
+import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
 import { eventHref } from '../lib/feedAttribution.ts';
 
 /* avatar stack for attendees — shows count without fixture data */
@@ -69,10 +71,11 @@ export function FitsCard({
    */
   sessionId?: string | null;
 }) {
+  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   const time = new Date(ev.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
   return (
-    <Pressable style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId) as any)}>
+    <Pressable ref={visibleRef} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
       <View style={styles.media}>
         <View style={styles.timePill}><Text style={styles.timeText}>{time}</Text></View>
       </View>
@@ -98,7 +101,7 @@ export function FitsCard({
         </View>
         <Pressable
           style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}
-          onPress={joinLabel !== 'Full' ? () => router.push(eventHref(ev.id, sessionId) as any) : undefined}
+          onPress={joinLabel !== 'Full' ? () => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any) : undefined}
         >
           <Text style={[styles.joinText, joinLabel === 'Full' && styles.joinTextFull]}>{joinLabel}</Text>
         </Pressable>
@@ -112,9 +115,9 @@ export function FlexibleStrip({ events, sessionId }: { events: CityEvent[]; sess
   return (
     <View style={fx.wrap}>
       <View style={fx.head}><Text style={fx.title}>When you’re flexible</Text></View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fx.strip}>
+      <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={fx.strip}>
         {events.map(event => <FitsCard key={event.id} ev={event} sessionId={sessionId} />)}
-      </ScrollView>
+      </EventMenuScrollView>
     </View>
   );
 }

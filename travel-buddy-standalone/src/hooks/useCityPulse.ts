@@ -3,6 +3,7 @@ import { useMemo, useState, useEffect, useCallback } from 'react';
 import type { CityEvent, PulseBuckets } from '../types/models.ts';
 import { filterPulse } from '../lib/recommend.ts';
 import { resolveStatus } from '../lib/availability.ts';
+import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { useAvailabilityStore } from '../context/AvailabilityStore.tsx';
 import { freshToken } from '../services/apiToken.ts';
 export { mapApiEvent, fetchCityEvents, resolveEventsOnSuccess, resolveEventsOnError, sortEventsByStartTime } from './cityPulseUtils.ts';
@@ -53,15 +54,16 @@ export function useCityPulse({
   paused?: boolean;
 }) {
   const { availability } = useAvailability();
+  const accountEpoch=useInputAccountEpoch();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   const [batch, setBatch] = useState<{
-    city: string; events: CityEvent[]; sessionId?: string; error?: string;
+    accountEpoch:number; city: string; events: CityEvent[]; sessionId?: string; error?: string;
   }>();
   const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
-    if (!currentCitySlug || paused) return;
+    if (!currentCitySlug || paused) { setBatch(undefined); return; }
     const slug = currentCitySlug;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -73,9 +75,9 @@ export function useCityPulse({
         if (cancelled) return;
         if (!token) throw new Error('City events unavailable');
         const result = await fetchCityEvents(base, token, cityName ?? slug.replace(/-/g, ' '), slug);
-        if (!cancelled) setBatch({ city: slug, ...result });
+        if (!cancelled) setBatch({ accountEpoch, city: slug, ...result });
       } catch {
-        if (!cancelled) setBatch({ city: slug, events: [], error: 'City events unavailable' });
+        if (!cancelled) setBatch({ accountEpoch, city: slug, events: [], error: 'City events unavailable' });
       } finally {
         if (!cancelled) {
           setFetching(false);
@@ -85,9 +87,9 @@ export function useCityPulse({
     }
     timer = setTimeout(load, DEBOUNCE_MS);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [currentCitySlug, cityName, revision, ttlMs, paused]);
+  }, [currentCitySlug, cityName, revision, ttlMs, paused, accountEpoch]);
 
-  const current = currentCitySlug && batch?.city === currentCitySlug ? batch : undefined;
+  const current = !paused && currentCitySlug && batch?.accountEpoch===accountEpoch && batch.city === currentCitySlug ? batch : undefined;
   const events = current?.events ?? EMPTY_EVENTS;
   const buckets: PulseBuckets = useMemo(
     () => filterPulse(events, {

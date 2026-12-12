@@ -1,3 +1,4 @@
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, Modal, RefreshControl, type LayoutChangeEvent } from 'react-native';
@@ -66,9 +67,12 @@ import { deriveTripDisplayStatus } from '../../src/lib/tripStatus';
 import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 
 import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
+import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
 import { EventSession } from '../../src/features/eventMenu/EventSession';
 import { useScreenFocused } from '../../src/hooks/useScreenFocused';
 function TripDetailScreen() {
+  const eventOwnerEpoch=useInputAccountEpoch();
   const [eventRevision, refreshEventMenu] = useState(0);
   // `focus` lets another route deep-link into a section of this screen rather
   // than the top of it. Today the only value is 'plan', used by app/plan/[id]
@@ -415,8 +419,8 @@ function TripDetailScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
-        ref={pageScrollRef}
+      <EventMenuScrollView
+        scrollRef={pageScrollRef}
         testID="trip-detail-scroll"
         contentContainerStyle={{ paddingBottom: bottomInset }}
         showsVerticalScrollIndicator={false}
@@ -701,7 +705,7 @@ function TripDetailScreen() {
         ) : null}
         {/* ── Events near this destination ── */}
         {live && trip.id ? (
-          <EventsNearTripSection tripId={trip.id} revision={eventRevision} />
+          <EventsNearTripSection key={trip.id+eventOwnerEpoch} tripId={trip.id} revision={eventRevision} />
         ) : null}
 
         {/* A "Saved Ideas" section sat here, fed `ideas={[]}`: it always said
@@ -871,7 +875,7 @@ function TripDetailScreen() {
             canReview={realTrip?.status === 'completed' && !!userId && userId !== realTrip?.ownerId}
           />
         ) : null}
-      </ScrollView>
+      </EventMenuScrollView>
 
       {/* Layover Mode sheet */}
       <LayoverModeSheet
@@ -1093,14 +1097,14 @@ function EventsNearTripSection({ tripId, revision }: { tripId: string; revision:
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    if (!focused) return;
+    if (!focused) {setEvents([]);setLoaded(false);return;}
     let cancelled = false;
     getEventsNearTrip(tripId).then((res) => {
       if (cancelled) return;
-      if (res.ok && res.data) setEvents(res.data.events.slice(0, 10));
+      setEvents(res.ok && res.data ? res.data.events.slice(0,10) : []);
       setLoaded(true);
     }).catch(() => {
-      if (!cancelled) setLoaded(true);
+      if (!cancelled) {setEvents([]);setLoaded(true);}
     });
     return () => { cancelled = true; };
   }, [tripId, revision, focused]);
@@ -1113,16 +1117,24 @@ function EventsNearTripSection({ tripId, revision }: { tripId: string; revision:
         <CalendarClock size={15} color={color.signal} />
         <Text style={ev.title}>Events here</Text>
       </View>
-      <ScrollView
+      <EventMenuScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={ev.row}
       >
-        {events.map((e) => (
+        {events.map(e=><TripEventCard key={e.id} e={e} tripId={tripId}/>)}
+      </EventMenuScrollView>
+    </View>
+  );
+}
+
+function TripEventCard({e,tripId}:{e:EventSummary;tripId:string}) {
+  const visibleRef=useVisibleEvent(e.id,e.evidenceResponse);
+  return (
           <Pressable
-            key={e.id}
+            ref={visibleRef} collapsable={false}
             style={ev.card}
-            onPress={() => router.push(`/event/${e.id}?tripId=${tripId}` as any)}
+            onPress={() => router.push(`/event/${e.id}?tripId=${tripId}${e.evidenceResponse?'&menuResponse='+encodeURIComponent(e.evidenceResponse):''}` as any)}
           >
             {e.coverUrl ? (
               <EventCoverImage uri={e.coverUrl} style={ev.cover} emptyStyle={ev.coverEmpty} />
@@ -1144,9 +1156,6 @@ function EventsNearTripSection({ tripId, revision }: { tripId: string; revision:
               ) : null}
             </View>
           </Pressable>
-        ))}
-      </ScrollView>
-    </View>
   );
 }
 

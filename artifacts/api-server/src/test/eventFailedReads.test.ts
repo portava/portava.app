@@ -45,7 +45,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { rankingDigest } from "../lib/masterRanking/rank.js";
+import { rankMasterMenu, scoreMasterCandidates, rankingDigest } from "../lib/masterRanking/rank.js";
 import express from "express";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1348,11 +1348,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
   const headers={'x-route-fare-producer':'local-measured-quote'};
   try {
     await db.exec(eventMenuOwnerSchema);
-    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor']) {
+    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence']) {
       await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
     }
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
+      INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
       INSERT INTO places VALUES ('${origin}','Station plaza','Tokyo','active',null),('${place}','Museum','Tokyo','active',null);
       INSERT INTO trips VALUES ('${TRIP}','Tokyo');
       INSERT INTO trip_members VALUES ('${TRIP}','${VIEWER}','accepted','member');
@@ -1377,8 +1378,35 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     assert.equal(rights.rows[0]?.allowed,false);
     let captured: PublishedSnapshot | null = null;
     function observedSnapshot() { assert.ok(captured,'The owner read must finish before observation'); return captured; }
+    const evidenceSnapshots:unknown[]=[];
     let clientPhase=false;
     install(seed,{rpc:async (fn,args) => {
+      if (fn==='event_menu_legacy_add') {
+        const result=await db.query<{v:Row}>('SELECT event_menu_legacy_add($1,$2,$3,$4,$5) v',[args.v,args.d,args.b,args.action_at,JSON.stringify(args.p_item)]);
+        seed.trip_plan_items!.push(result.rows[0]!.v);
+        return {data:result.rows[0]!.v,error:null};
+      }
+      if (fn==='event_menu_owned_save') {
+        const result=await db.query<{v:string}>('SELECT event_menu_owned_save($1,$2,$3,$4) v',[args.v,args.d,args.b,args.i]);
+        return {data:result.rows[0]!.v,error:null};
+      }
+      if (fn==='event_menu_legacy_list' || fn==='event_menu_legacy_action') {
+        const list=fn==='event_menu_legacy_list';
+        const keys=list?['v','d','s','tr','c','ids']:['v','d','b','i','k','target_trip','plan_item','action_at'];
+        const values=keys.map(k=>args[k]);
+        const result=await db.query<{v:unknown}>(`SELECT ${fn}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) v`,values);
+        if (clientPhase && fn==='event_menu_legacy_action' && args.k==='visible_impression' && result.rows[0]!.v==='accepted') {
+          const batch=await db.query<{surface:string;trip:string|null}>('SELECT surface,trip FROM event_menu_legacy_responses WHERE id=$1',[args.b]);
+          const {surface,trip}=batch.rows[0]!;
+          const snap=await db.query<{v:PublishedSnapshot}>('SELECT read_event_menu_shadow($1,$2,$3,$4,$5,$6,$7,$8) v',
+            [VIEWER,FIXTURE_SESSION,surface,trip,'Tokyo',[EV,other],JSON.stringify({[EV]:stamp,[other]:stamp}),clock+60]);
+          const snapshot=snap.rows[0]!.v;
+          const scored=scoreMasterCandidates(snapshot.candidates,snapshot.context);
+          assert.equal(scored.rows.find(row=>row.candidate.candidate_id===args.i)?.features.novelty,0);
+          evidenceSnapshots.push({name:surface+'/visible-impression',context:snapshot.context,candidates:snapshot.candidates,shadow:rankMasterMenu(snapshot.candidates,snapshot.context)});
+        }
+        return {data:result.rows[0]!.v,error:null};
+      }
       if (fn==='event_menu_session_editor') {
         const result=await db.query<{v:unknown}>('SELECT event_menu_session_editor($1,$2,$3,$4,$5,$6) v',
           [args.p_viewer,args.p_device,args.p_surface,args.p_trip,args.p_city,args.p_search]);
@@ -1548,6 +1576,25 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         rmSync(captureDir,{recursive:true,force:true});
       }
       assert.equal(bodies.length,clients.length);
+      const actions=await db.query<{surface:string;kind:string;count:number}>(`SELECT surface,kind,count(*)::int count
+        FROM event_menu_legacy_actions a JOIN event_menu_legacy_responses r ON r.id=a.response
+        GROUP BY surface,kind ORDER BY surface,kind`);
+      for(const surface of ['pulse','trip_planning']) {
+        assert.deepEqual(actions.rows.filter(row=>row.surface===surface).map(row=>[row.kind,row.count]),
+          [['hide',1],['save',1],['trip_add',1],['visible_impression',1]]);
+        const scope=surface==='pulse'?null:TRIP;
+        const args=[VIEWER,FIXTURE_SESSION,surface,scope,'Tokyo',[EV,other],JSON.stringify({[EV]:stamp,[other]:stamp}),clock+60];
+        const snap=await db.query<{v:{context:{seen_ids:string[];hidden_ids:string[]}}}>(
+          'SELECT read_event_menu_shadow($1,$2,$3,$4,$5,$6,$7,$8) v',args);
+        assert.equal(snap.rows[0]!.v.context.seen_ids.length,1);
+        assert.deepEqual(snap.rows[0]!.v.context.hidden_ids.sort(),[EV,other].sort());
+        const hidden=snap.rows[0]!.v as unknown as PublishedSnapshot;
+        const menu=rankMasterMenu(hidden.candidates,hidden.context);
+        assert.deepEqual(menu.rejections,{PERSONAL_EXCLUSION:2});
+        evidenceSnapshots.push({name:surface+'/private-hides',context:hidden.context,candidates:hidden.candidates,shadow:menu});
+        const next=await db.query<{v:{items:string[]}}>('SELECT event_menu_legacy_list($1,$2,$3,$4,$5,$6) v',args.slice(0,6));
+        assert.deepEqual(next.rows[0]!.v.items,[]);
+      }
       for(const surface of ['pulse','trip_planning']) {
         const rows=clients.filter(row=>row.context.surface===surface);
         assert.deepEqual(rows.map(r=>r.context.budget_minor),[1000,950,950,950]);
@@ -1561,6 +1608,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       });
       writeFileSync(process.env.EVENT_MENU_CLIENT_EXPORT,JSON.stringify(clientExport)+'\n');
     }
+    if (process.env.EVENT_MENU_ACTION_SNAPSHOTS && clientPhase) writeFileSync(process.env.EVENT_MENU_ACTION_SNAPSHOTS,JSON.stringify(evidenceSnapshots));
     if (process.env.EVENT_MENU_PUBLICATION_EXPORT) writeFileSync(process.env.EVENT_MENU_PUBLICATION_EXPORT,JSON.stringify(exported)+'\n');
   } finally {
     delete app.locals.masterRankingShadow;

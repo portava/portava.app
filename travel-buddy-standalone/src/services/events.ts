@@ -1,6 +1,7 @@
 /**
  * Events service — typed wrappers over /api/events/*.
  */
+import { postAttributedEvent } from './eventMenuEvidence.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -56,6 +57,7 @@ export interface EventAttendeeState {
 }
 
 export interface EventSummary {
+  evidenceResponse?: string;
   id: string;
   hostId: string;
   hostName: string | null;
@@ -576,8 +578,17 @@ export async function publishDraft(
 
 // ── Save / unsave ─────────────────────────────────────────────────────────────
 
-export async function saveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/save`, { method: 'POST' });
+async function attributedAction<T>(id:string,response:string,path:string,body:object):Promise<ApiResult<T>> {
+  try {
+    const reply=await postAttributedEvent(id,response,path,body);
+    const json=await reply.json();
+    return reply.ok?{ok:true,data:json as T}:{ok:false,message:json.message??'Could not update event'};
+  } catch {return {ok:false,message:'Could not confirm the event update'};}
+}
+
+export async function saveEvent(eventId: string, response?:string): Promise<ApiResult<{ ok: boolean }>> {
+  const path=`/api/events/${eventId}/save`;
+  return response?attributedAction(eventId,response,path,{}):apiCall(path,{method:'POST'});
 }
 
 export async function unsaveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -782,7 +793,12 @@ export interface NearTripEventsResult {
 export async function getEventsNearTrip(
   tripId: string,
 ): Promise<ApiResult<NearTripEventsResult>> {
-  return apiCall<NearTripEventsResult>(`/api/events/near-trip/${tripId}`);
+  const result=await apiCall<NearTripEventsResult & {evidenceResponse?: string}>(`/api/events/near-trip/${tripId}`,{headers:{'x-event-menu-evidence':'1'}});
+  if (result.ok && result.data?.evidenceResponse) {
+    const receipt=result.data.evidenceResponse;
+    return {...result,data:{...result.data,events:result.data.events.map(event=>({...event,evidenceResponse:receipt}))}};
+  }
+  return result;
 }
 
 export interface AddEventToTripResult {
@@ -793,9 +809,11 @@ export interface AddEventToTripResult {
 
 export async function addEventToTrip(
   eventId: string,
-  tripId: string,
+  tripId: string, response?:string,
 ): Promise<ApiResult<AddEventToTripResult>> {
-  return apiCall<AddEventToTripResult>(`/api/events/${eventId}/add-to-trip`, {
+  const path=`/api/events/${eventId}/add-to-trip`;
+  if (response) return attributedAction(eventId,response,path,{tripId});
+  return apiCall<AddEventToTripResult>(path, {
     method: 'POST',
     body: JSON.stringify({ tripId }),
   });
