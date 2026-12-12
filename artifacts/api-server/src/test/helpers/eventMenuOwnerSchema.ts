@@ -26,3 +26,33 @@ CREATE TABLE rank_events(user_id uuid,session_id uuid,item_id text,item_kind tex
 CREATE TABLE event_attendee_states(user_id uuid,event_id uuid,confirmed_at timestamptz,no_show_at timestamptz);
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;
 `;
+
+// Additional native owner fields used by the mixed discovery catalog. Tests
+// install the product's canonical-place and gem visibility functions separately.
+export const discoveryMenuOwnerSchema = `
+ALTER TABLE events ADD COLUMN age_min int, ADD COLUMN age_max int, ADD COLUMN trust_score_min int, ADD COLUMN verified_only boolean;
+ALTER TABLE places ADD COLUMN updated_at timestamptz DEFAULT now(), ADD COLUMN moderation_status text DEFAULT 'visible';
+CREATE TABLE trails(id uuid PRIMARY KEY,created_by uuid,place_scope uuid,review_state text,lifecycle_status text,updated_at timestamptz,destination text);
+CREATE TABLE hidden_gems(canonical_place_id text,sensitivity_level text);
+ALTER TABLE profiles ADD COLUMN is_private boolean DEFAULT false;
+CREATE TABLE posts(id uuid PRIMARY KEY,updated_at timestamptz,author_id uuid,canonical_place_id uuid,
+ location_privacy_mode text DEFAULT 'none',trip_id uuid,post_reference_id uuid,status text DEFAULT 'active',
+ post_status text DEFAULT 'published',visibility text DEFAULT 'public',deleted_at timestamptz,tombstoned_at timestamptz,
+ published_at timestamptz,publish_at timestamptz,sharing_disabled boolean DEFAULT false,geo_restriction text,age_restriction_enabled boolean DEFAULT false);
+CREATE TABLE post_media(post_id uuid,moderation_status text);
+CREATE TABLE post_hides(user_id uuid,post_id uuid);
+CREATE TABLE user_mutes(muter_id uuid,muted_id uuid,mute_types text[]);
+CREATE TABLE feature_flags(flag text PRIMARY KEY, enabled boolean);
+CREATE TABLE user_account_states(user_id uuid,state text,expires_at timestamptz);
+CREATE SCHEMA authz;
+CREATE FUNCTION authz.is_blocked(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS
+ 'SELECT EXISTS(SELECT FROM public.blocks WHERE (blocker_id,blocked_id) IN (($1,$2),($2,$1)))';
+CREATE TABLE roam_occurrences(id uuid PRIMARY KEY,moment_id uuid,source_post uuid,host_id uuid,venue uuid,checkpoint int,
+ capacity int,starts_at timestamptz,ends_at timestamptz,request_until timestamptz,meet_until timestamptz,
+ published boolean,active boolean,admissions_open boolean,started boolean,allow_late boolean);
+CREATE TABLE roam_parties(outing_id uuid,booker_id uuid,request_id uuid,party int,state text,deadline timestamptz,checkpoint int);
+CREATE TABLE roam_assistance_grants(id uuid PRIMARY KEY,outing_id uuid,host_id uuid,checkpoint int,lane text,active boolean,
+ opens timestamptz,cutoff timestamptz,public_close timestamptz,margin_until timestamptz,release_at timestamptz);
+CREATE TABLE roam_final_applications(outing_id uuid,viewer uuid,request_key uuid,kind text);
+GRANT SELECT ON trails,hidden_gems,user_account_states TO service_role;
+`;

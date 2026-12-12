@@ -8,7 +8,7 @@ import { fileURLToPath } from "url";
 import { createRequire } from "module";
 import * as Sentry from "@sentry/node";
 import router from "./routes";
-import { createEventMenuShadow } from "./lib/masterRanking/reader.js";
+import { createDiscoveryMenuShadow } from "./lib/masterRanking/reader.js";
 import { logger } from "./lib/logger";
 import { globalErrorHandler } from "./lib/errorEnvelope";
 import { specAliasRewrite } from "./lib/specAliasRewrite";
@@ -24,7 +24,7 @@ const __dirname = path.dirname(__filename);
 
 const app: Express = express();
 if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
-  app.locals.masterRankingShadow = createEventMenuShadow((comparison, diagnostic) => {
+  app.locals.masterRankingShadow = createDiscoveryMenuShadow((comparison, diagnostic) => {
     const summary = comparison.status === "ranked"
       ? { status: "ranked", selected: comparison.menu.result.items.length, rejections: comparison.menu.rejections }
       : { status: comparison.status, reason: comparison.reason };

@@ -115,6 +115,33 @@ export async function commitSourceReview(res: Response, reviewer: string, eventI
   await publish(res, 'source', reviewer, null, command, {...terms, event: eventId});
 }
 
+const visitReview = z.object({
+  checkpoint:number.positive().optional(),
+  channels:z.array(z.enum(['nearby','interest','emerging','curated'])).min(1).max(4).refine(v=>new Set(v).size===v.length),
+  ...header, receipt:text, revision:number.positive(), object_revision:timestamp, place_revision:timestamp,
+  place:uuid, party, currency, cost_minor:number, available_from_s:number, available_until_s:number,
+  duration_s:number.positive(), capacity:number.nullable(), observed_s:number,
+  availability:z.enum(['PASS','FAIL','UNKNOWN']), safety:z.enum(['PASS','FAIL','UNKNOWN']),
+  categories:z.array(category).min(1).max(6).refine(values=>new Set(values).size===values.length),
+  requirements:identifiers, quality_bp:basisPoints, exposures:number, successes:number, trend_bp:basisPoints,
+}).strict().refine(v=>v.available_from_s<v.available_until_s && v.successes<=v.exposures);
+
+export const publishVisitReview = asyncHandler(async (req,res) => {
+  const reviewer = await requireAdmin(req,res);
+  if (!reviewer) return;
+  const input = visitReview.safeParse(req.body);
+  const kind = z.enum(['place','trail','roam']).safeParse(req.params.kind);
+  if (!input.success || !kind.success || (kind.data==='roam')!==(input.data.checkpoint!==undefined) ||
+      (kind.data==='roam' && input.data.capacity!==null) || !uuid.safeParse(req.params.id).success) {
+    sendError(res,'invalid_payload','Invalid reviewed visit'); return;
+  }
+  const {command,...terms} = input.data;
+  const {data,error} = await reviewer.sc.rpc('publish_discovery_menu_visit',{
+    p_actor:reviewer.userId,p_kind:kind.data,p_object:req.params.id,p_command:command,p:terms,
+  });
+  publicationResult(res,command,{data,error});
+});
+
 export const readSourceReview = asyncHandler(async (req, res) => {
   const reviewer = await requireAdmin(req, res);
   if (!reviewer) return;

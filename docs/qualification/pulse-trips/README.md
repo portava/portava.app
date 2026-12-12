@@ -14,7 +14,7 @@ The runner checks the reference files against the combined master manifest and w
 
 ## Application paths
 
-Pulse city events identify their surface on the existing authenticated events list. Trips/Plan uses its trip-scoped nearby-events handler. Both can give the authorized event IDs to a server-installed shadow reader after the access checks. The reader must supply a complete snapshot for that viewer, surface, city, trip and clock. The observer receives the comparison privately. The server installs the database reader when started with `EVENT_MENU_RANKING_MODE=shadow`. The default is off. The operational Live Pulse rail keeps its own urgency ordering.
+Pulse city events identify their surface on the existing authenticated events list. Trips/Plan uses its trip-scoped nearby-events handler. After access checks, both send the legacy response and invoke the mixed shadow reader for the authenticated viewer, device, surface, city, trip and clock. The event-only reader remains available for the original qualification replay. The observer receives the comparison privately. The server installs the database reader when started with `EVENT_MENU_RANKING_MODE=shadow`. The default is off. The operational Live Pulse rail keeps its own urgency ordering.
 
 The HTTP regressions run the actual routes with fixture storage, a fixed evaluation clock and an in-memory observer. Their logs record the displayed IDs and the shadow result. No client can provide the owner snapshot through the request. Displaying this ranking requires a separate serving decision. The server observer records aggregate counts and refusal codes.
 
@@ -110,9 +110,24 @@ For a successful event-menu comparison, the observer records the reference polic
 
 The following gaps concern the two event-menu integrations:
 
-- **Candidate retrieval.** The Pulse list uses a 200-row source pool and the near-trip list uses its requested limit before visibility filtering. The event-menu shadow ranks the authorized event rows from those reads. Connect the broader permission-scoped retrieval and reconciliation path, including canonical deduplication, explicit truncation and the place, outing and trail sources. For that broader retrieval contract, recheck source and permission revisions when ranking finishes. The current shadow observer checks the clock against its initial owner snapshot.
 - **Reviewed Trips proposals.** Connect a selected candidate to Trips verification through a short-lived proposal bound to its source revision, route, price, viewer and intent. Recheck the current terms and authorization before any plan edit. Existing plan navigation and nearby-place ranking are separate entry points.
 - **Future serving modes.** The event-menu host supports off and shadow. The later serving path needs enrolled rollout, durable recommendation identities, idempotent retries and a current authorization check before redisplay. Enabling that path is a separate decision.
+
+## Mixed retrieval in shadow mode
+
+Migration 4088 retrieves reviewed Events, canonical place visits, public Roam occurrences and single-location Discovery Trail visits across the city. The legacy page can contain none of those selected IDs. A themed Trail needs an approved active native row, a canonical place scope and a reviewed visit at that place. Place, Roam and Trail visit facts are published through the admin route `POST /admin/discovery/:kind/:id/visit-review`, where kind is `place`, `roam` or `trail`. Each review binds the native and place revisions, party price, availability interval, safety, expiry and retrieval channels. A Roam review also binds the current checkpoint. Its capacity comes from Roam’s current seat window. Public source-post visibility is checked through Roam’s own permission function. Private Moments and Events requiring specialist age, trust or verification checks are outside this catalog.
+
+The SQL reader scopes by session, membership, moderation, visibility, blocks and personal hides before a channel consumes slots. It groups by canonical candidate ID. Distinct owners claiming the same ID create a conflict and the ID is withheld. Different visits can share a venue. Within each channel, explicit-interest affinity, quality, the PDE tie key and ID determine order. A deterministic round-robin combines channel hits, counting each identity once. These two surfaces have no requested Trail filter. Their channels are nearby, interest, emerging and curated. A Trail visit can be retrieved through any applicable declared channel.
+
+The shadow host uses 128 items per channel and a maximum union of 256 for the PDE input. Its private receipt reports truncated channels, pool truncation, conflicts, examined count and one of `ok`, `partial`, `incomplete` or `no_verified_candidates`. After scoring it repeats the authorized owner read and compares the catalog, context, source and route revisions, and truncation metadata. A race discards the comparison. The client receives the existing list.
+
+For the same-input local replay, set `DISCOVERY_RETRIEVAL_EXPORT="$EVIDENCE/retrieval.json"` when running the loopback `eventFailedReads.test.ts` suite. From the checkout run:
+
+```sh
+python3 -B docs/qualification/pulse-trips/replay_retrieval.py "$RETRIEVAL_REFERENCE" "$EVIDENCE/retrieval.json"
+```
+
+Use the v2 directory containing `retrieval/engine.py` for `RETRIEVAL_REFERENCE`. The comparison checks the retained engine’s examined IDs in order, both limits and completeness status, and compares the captured application menus with the retained PDE ranker. Production latency, protected-portfolio selection for larger pools, verified multi-stop Trail itineraries and recommendation serving are outside this replay.
 
 ## Events review and Route Plans quotes
 

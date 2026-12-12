@@ -18,7 +18,7 @@
  *   GET  /admin/venues/pending        — provisional community places
  *   POST /admin/venues/:id/moderate   — approve (→ verified) or reject (→ blocked)
  */
-import { commitSourceReview, readSourceReview } from "../lib/masterRanking/publish.js";
+import { commitSourceReview, readSourceReview, publishVisitReview } from "../lib/masterRanking/publish.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -2930,6 +2930,7 @@ router.get("/admin/events", async (req, res) => {
 
 const ADMIN_EVENT_ACTIONS = ["hide", "cancel", "remove", "restore", "feature", "unfeature", "warn_host"] as const;
 
+router.post("/admin/discovery/:kind/:id/visit-review", publishVisitReview);
 router.get("/admin/events/:eventId/source-review", readSourceReview);
 
 router.patch("/admin/events/:eventId/moderate", async (req, res) => {

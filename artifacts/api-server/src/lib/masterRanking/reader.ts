@@ -34,3 +34,23 @@ export function createEventMenuShadow(
     },
   };
 }
+
+/** The mixed catalog is authorized by its own scoped database read. The
+ * delivered legacy page supplies the comparison digest, never the search pool. */
+export function createDiscoveryMenuShadow(observe: MasterRankingShadow['observe'],
+  nowSeconds = () => Math.floor(Date.now()/1000)): MasterRankingShadow {
+  return {
+    catalog:'discovery', observe, nowSeconds,
+    async read(scope) {
+      if (!scope.deviceSession) throw new RankingError('MISSING_SESSION_SCOPE');
+      const db = getServiceClient();
+      if (!db) throw new RankingError('OWNER_READ_UNAVAILABLE');
+      const {data,error} = await db.rpc('read_discovery_menu_shadow',{
+        p_viewer:scope.viewerId,p_device:scope.deviceSession,p_surface:scope.surface,p_trip:scope.tripId,
+        p_city:scope.city,p_now:nowSeconds(),
+      });
+      if (error) throw new RankingError('OWNER_READ_UNAVAILABLE');
+      return data;
+    },
+  };
+}

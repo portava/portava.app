@@ -57,12 +57,12 @@ import { _resetRateLimit } from "../lib/rateLimit.js";
 import { _setTestFetch } from "../lib/push.js";
 import { logger } from "../lib/logger.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
-import { createEventMenuShadow } from "../lib/masterRanking/reader.js";
+import { createDiscoveryMenuShadow, createEventMenuShadow } from "../lib/masterRanking/reader.js";
 import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PGlite } from '@electric-sql/pglite';
-import { eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
+import { discoveryMenuOwnerSchema, eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
 import pulseOwner from '../routes/pulse.js';
 import tripsOwner from '../routes/trips.js';
 import routeOwner from '../routes/routePlan.js';
@@ -1359,7 +1359,17 @@ it('publishes from the four HTTP owners and reads both event menus through the s
   }
   try {
     await db.exec(eventMenuOwnerSchema);
-    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence','4087_event_menu_owner_workflows']) {
+    await db.exec(discoveryMenuOwnerSchema);
+    const migration = (name:string) => readFileSync(join(SRC,'migrations',name+'.sql'),'utf8');
+    const visibility = migration('4009_canonical_place_governance');
+    await db.exec(visibility.slice(visibility.indexOf('CREATE FUNCTION public.canonical_place_is_visible'),visibility.indexOf('DROP POLICY IF EXISTS places_read')));
+    const gems = migration('4081_roam_gem_place_key');
+    await db.exec(gems.slice(gems.indexOf('CREATE FUNCTION'),gems.indexOf('COMMIT;')));
+    const seats=migration('4056_roam_occurrence_admission');
+    await db.exec(seats.slice(seats.indexOf('CREATE FUNCTION public.roam_seats_used'),seats.indexOf('CREATE FUNCTION public.roam_party_view')));
+    const assisted=migration('4059_roam_assisted_offers');
+    await db.exec(assisted.slice(assisted.indexOf('CREATE FUNCTION public.roam_final_room'),assisted.indexOf('CREATE OR REPLACE FUNCTION public.roam_personal_window')));
+    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence','4087_event_menu_owner_workflows','4088_shadow_discovery_catalog']) {
       await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
     }
     await db.exec(`
@@ -1387,6 +1397,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       OR has_function_privilege(r,'event_menu_consent_editor(uuid,text)','EXECUTE')
       OR has_function_privilege(r,'request_route_plan_quote(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
       OR has_function_privilege(r,'pending_route_plan_quotes(uuid)','EXECUTE')
+      OR has_function_privilege(r,'read_discovery_menu_shadow(uuid,uuid,text,uuid,text,bigint,integer,integer)','EXECUTE')
+      OR has_function_privilege(r,'publish_discovery_menu_visit(uuid,text,uuid,uuid,jsonb)','EXECUTE')
+      OR has_function_privilege(r,'discovery_roam_visit(uuid,uuid,bigint)','EXECUTE')
+      OR has_table_privilege(r,'discovery_menu_visits','SELECT')
       OR has_table_privilege(r,'route_plan_quote_requests','SELECT')
       OR has_function_privilege(r,'complete_route_plan_quote(uuid,uuid,jsonb)','EXECUTE')
       OR has_function_privilege(r,'event_source_review_editor(uuid)','EXECUTE')
@@ -1396,6 +1410,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     let captured: PublishedSnapshot | null = null;
     function observedSnapshot() { assert.ok(captured,'The owner read must finish before observation'); return captured; }
     const evidenceSnapshots:unknown[]=[];
+    type Mixed = {context:PublishedSnapshot['context']; candidates:{candidate_id:string;kind:string}[];
+      retrieval:{truncated_channels:string[];pool_truncated:boolean;conflicts:number;examined:number}};
+    let mixed:Mixed|null=null, mixedReads=0, changeAfterRead='';
+    let channelLimit=128,poolLimit=256;
+    const retrievalCases:unknown[]=[];
+    const catalogInputs: Record<string,unknown> = {};
     let clientPhase=false;
     install(seed,{rpc:async (fn,args) => {
       if (fn==='event_menu_legacy_add') {
@@ -1432,6 +1452,19 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       if (fn==='event_menu_consent_editor') {
         const result=await db.query<{v:unknown}>('SELECT event_menu_consent_editor($1,$2) v',[args.p_viewer,args.p_surface]);
         return {data:result.rows[0]!.v,error:null};
+      }
+      if (fn==='publish_discovery_menu_visit') {
+        const r=await db.query<{v:string}>('SELECT publish_discovery_menu_visit($1,$2,$3,$4,$5) v',
+          [args.p_actor,args.p_kind,args.p_object,args.p_command,JSON.stringify(args.p)]);
+        return {data:r.rows[0]!.v,error:null};
+      }
+      if (fn==='read_discovery_menu_shadow') {
+        const r=await db.query<{v:typeof mixed}>('SELECT read_discovery_menu_shadow($1,$2,$3,$4,$5,$6,$7,$8) v',
+          [args.p_viewer,args.p_device,args.p_surface,args.p_trip,args.p_city,args.p_now,channelLimit,poolLimit]);
+        mixed=r.rows[0]!.v;
+        mixedReads++;
+        if (mixedReads===1 && changeAfterRead) await db.exec(changeAfterRead);
+        return {data:mixed,error:null};
       }
       if (fn==='event_source_review_editor') {
         const result=await db.query<{v:unknown}>('SELECT event_source_review_editor($1) v',[args.p_event]);
@@ -1513,6 +1546,26 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await review(EV,{...decision,command:key(149),receipt:'review-2',revision:reviewed.body.next_revision,
       quote:{...decision.quote,minor:650}});
     assert.equal((await review(EV,decision)).status,'replayed');
+    const trail=key(303), outing=key(304);
+    await db.exec('RESET ROLE');
+    await db.query('UPDATE places SET updated_at=$1',[stamp]);
+    await db.query("INSERT INTO trails VALUES ($1,$2,$3,'approved','active',$4)",[trail,HOST,place,stamp]);
+    await db.exec("INSERT INTO feature_flags VALUES ('roam_public_live_plans_enabled',true)");
+    await db.query('INSERT INTO posts(id,updated_at,author_id,canonical_place_id) VALUES ($1,$2,$3,$4)',[key(305),stamp,HOST,place]);
+    await db.query(`INSERT INTO roam_occurrences VALUES ($1,NULL,$2,$3,$4,1,3,to_timestamp($5),to_timestamp($6),
+      to_timestamp($6),to_timestamp($6),true,true,true,false,false)`,[outing,key(305),HOST,place,clock+100,clock+2000]);
+    await db.exec('SET ROLE service_role');
+    const visit = {command:key(310),receipt:'reviewed-visit',revision:1,place,object_revision:stamp,place_revision:stamp,
+      observed_s:clock-20,until_s:clock+600,categories:['food'],channels:['nearby','interest','emerging','curated'],
+      capacity:4,party:2,currency:'USD',cost_minor:150,available_from_s:clock+400,available_until_s:clock+1500,
+      duration_s:300,availability:'PASS',safety:'PASS',requirements:[],quality_bp:7000,exposures:0,successes:0,trend_bp:0};
+    const visitPath=(kind:string,id:string)=>`/admin/discovery/${kind}/${id}/visit-review`;
+    await post(visitPath('place',place),'viewer',visit,403);
+    await post(visitPath('place',place),'admin',visit);
+    assert.equal((await post(visitPath('place',place),'admin',visit)).status,'replayed');
+    await post(visitPath('place',place),'admin',{...visit,cost_minor:9000},409);
+    await post(visitPath('trail',trail),'admin',{...visit,command:key(311),channels:['curated'],quality_bp:8500});
+    await post(visitPath('roam',outing),'admin',{...visit,command:key(312),checkpoint:1,capacity:null,channels:['interest','emerging']});
     type Observation = Parameters<MasterRankingShadow['observe']>;
     let receive:(entry:Observation)=>void;
     let evaluation=clock+30;
@@ -1627,6 +1680,113 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       assert.equal(stored.rows.length,1);
       assert.equal(stored.rows[0]!.terms.inbound.receipt,measured.inbound.receipt);
       await post(path,scopedViewer,{...quote,command:key(170+i),observed_s:clock-6},409,headers);
+      const legacyHost=app.locals.masterRankingShadow;
+      async function discover(label:string,race='') {
+        mixedReads=0; changeAfterRead=race;
+        let report!:(entry:Observation)=>void;
+        const observed=new Promise<Observation>(resolve=>{report=resolve;});
+        app.locals.masterRankingShadow=createDiscoveryMenuShadow((...entry)=>report(entry),()=>evaluation);
+        try {
+          const response=await call('GET',menuPath,scopedViewer);
+          assert.equal(response.status,200,response.raw);
+          assert.ok(response.body.events.every((row:{id:string})=>row.id!==place && row.id!==trail));
+          const [result,receipt]=await Promise.race([observed,new Promise<never>((_,reject)=>
+            AbortSignal.timeout(5000).addEventListener('abort',()=>reject(Error('missing mixed observation'))))]);
+          assert.equal(mixedReads,2);
+          if (race) { assert.deepEqual(result,{status:'unavailable',reason:'FRESH_RANKING_REQUIRED'}); return; }
+          assert.equal(result.status,'ranked',JSON.stringify(result));
+          assert.ok(receipt && 'retrieval' in receipt && receipt.retrieval && mixed);
+          assert.equal(receipt.legacy_bytes_sha256,createHash('sha256').update(response.raw).digest('hex'));
+          assert.equal(receipt.served,false);
+          const item={name:surface+'/'+label,context:mixed.context,candidates:mixed.candidates,shadow:result.menu,
+            retrieval:receipt.retrieval,channelLimit,poolLimit};
+          retrievalCases.push(item);
+          return item;
+        } finally {app.locals.masterRankingShadow=legacyHost;changeAfterRead='';}
+      }
+      const full=await discover('mixed');
+      assert.ok(full);
+      assert.deepEqual(full.candidates.map(row=>row.kind).sort(),['outing','outing','outing','place','trail']);
+      assert.equal(full.retrieval.status,'ok');
+      assert.equal(new Set(full.candidates.map(row=>row.candidate_id)).size,5);
+      channelLimit=1; poolLimit=1;
+      const limited=await discover('bounded');
+      assert.ok(limited);
+      assert.equal(limited.retrieval.status,'partial');
+      assert.ok(limited.retrieval.truncated_channels.includes('nearby'));
+      assert.equal(limited.retrieval.pool_truncated,true);
+      channelLimit=128;poolLimit=256;
+      // Duplicate support through another channel is benign. Two distinct
+      // native owners claiming the same canonical candidate must both lose.
+      await db.exec(`RESET ROLE;
+        INSERT INTO trails SELECT '${EV}',created_by,place_scope,review_state,lifecycle_status,updated_at FROM trails WHERE id='${trail}';
+        INSERT INTO discovery_menu_visits SELECT kind,'${EV}',place_id,object_version,place_version,revision,terms
+        FROM discovery_menu_visits WHERE object_id='${trail}'; SET ROLE service_role`);
+      const conflict=await discover('owner-conflict');
+      assert.equal(conflict!.retrieval.conflicts,1);
+      assert.ok(!conflict!.candidates.some(row=>row.candidate_id===EV));
+      await db.exec(`RESET ROLE; DELETE FROM discovery_menu_visits WHERE kind='trail' AND object_id='${EV}';
+        DELETE FROM trails WHERE id='${EV}'; SET ROLE service_role`);
+      await discover('roam-source-permission-race',`RESET ROLE; UPDATE posts SET visibility='private'; SET ROLE service_role`);
+      assert.ok(!(await discover('private-roam-source'))!.candidates.some(row=>row.candidate_id===outing));
+      await db.exec("RESET ROLE; UPDATE posts SET visibility='public'; SET ROLE service_role");
+      await discover('private-source-hide-race',`RESET ROLE; INSERT INTO post_hides VALUES ('${VIEWER}','${key(305)}'); SET ROLE service_role`);
+      assert.ok(!(await discover('hidden-roam-source'))!.candidates.some(row=>row.candidate_id===outing));
+      await db.exec('RESET ROLE; DELETE FROM post_hides; SET ROLE service_role');
+      await discover('friendship-race',`RESET ROLE; UPDATE events SET visibility='friends_only' WHERE id='${EV}'; SET ROLE service_role`);
+      assert.ok(!(await discover('outside-audience'))!.candidates.some(row=>row.candidate_id===EV));
+      await db.exec(`RESET ROLE; INSERT INTO user_friendships VALUES ('${VIEWER}','${HOST}'); SET ROLE service_role`);
+      assert.ok((await discover('authorized-friend'))!.candidates.some(row=>row.candidate_id===EV));
+      await db.exec(`RESET ROLE; UPDATE events SET visibility='public'; DELETE FROM user_friendships; SET ROLE service_role`);
+      await discover('block-race',`RESET ROLE; INSERT INTO blocks VALUES ('${HOST}','${VIEWER}'); SET ROLE service_role`);
+      assert.deepEqual((await discover('blocked-creator'))!.candidates.map(row=>row.candidate_id),[place]);
+      await db.exec('RESET ROLE; DELETE FROM blocks; SET ROLE service_role');
+      await discover('capacity-race',`RESET ROLE; INSERT INTO roam_parties(outing_id,party,state) VALUES ('${outing}',3,'approved'); SET ROLE service_role`);
+      assert.ok((await discover('allocated-seats'))!.shadow.rejections.CAPACITY_UNAVAILABLE);
+      await db.exec('RESET ROLE; DELETE FROM roam_parties; SET ROLE service_role');
+      await discover('roam-checkpoint-race',`RESET ROLE; UPDATE roam_occurrences SET checkpoint=2; SET ROLE service_role`);
+      assert.ok(!(await discover('roam-checkpoint'))!.candidates.some(row=>row.candidate_id===outing));
+      await db.exec('RESET ROLE; UPDATE roam_occurrences SET checkpoint=1; SET ROLE service_role');
+      await discover('place-moderation-race',`RESET ROLE; UPDATE places SET moderation_status='hidden' WHERE id='${place}'; SET ROLE service_role`);
+      assert.equal((await discover('hidden-place'))!.retrieval.status,'no_verified_candidates');
+      await db.exec(`RESET ROLE; UPDATE places SET moderation_status='visible' WHERE id='${place}'; SET ROLE service_role`);
+      await db.exec(`RESET ROLE; INSERT INTO hidden_gems VALUES ('${place}','sensitive'); SET ROLE service_role`);
+      assert.equal((await discover('sensitive-place'))!.candidates.length,0);
+      await db.exec('RESET ROLE; DELETE FROM hidden_gems; SET ROLE service_role');
+      // An off-page source can outrank the visible legacy page. The many
+      // higher-quality unapproved rows must consume zero channel slots.
+      await db.exec(`RESET ROLE;
+        INSERT INTO trails SELECT md5('catalog-fixture-'||n)::uuid,'${HOST}','${place}',
+          CASE WHEN n<=300 THEN 'approved' ELSE 'pending' END,'active','${stamp}' FROM generate_series(1,600) n;
+        INSERT INTO discovery_menu_visits SELECT 'trail',t.id,v.place_id,v.object_version,v.place_version,1,
+          v.terms||jsonb_build_object('quality_bp',CASE WHEN t.review_state='approved' THEN 8600 ELSE 10000 END)
+          FROM trails t JOIN discovery_menu_visits v ON v.object_id='${trail}' WHERE t.id<>'${trail}';
+        SET ROLE service_role`);
+      if (process.env.DISCOVERY_RETRIEVAL_EXPORT) {
+        const native=await db.query('SELECT object_id,kind,terms FROM discovery_menu_visits ORDER BY object_id');
+        const trails=await db.query('SELECT id,review_state FROM trails ORDER BY id');
+        catalogInputs[surface]={base:full.candidates,context:full.context,visits:native.rows,trails:trails.rows};
+      }
+      const large=await discover('large');
+      assert.equal(large!.retrieval.status,'partial');
+      assert.ok(large!.retrieval.truncated_channels.includes('curated'));
+      assert.ok(large!.candidates.length>=128);
+      assert.ok(!large!.candidates.some(row=>row.candidate_id===trail));
+      poolLimit=2;channelLimit=1;
+      await db.exec(`RESET ROLE; UPDATE event_menu_contexts SET budget_minor=0 WHERE id='${terms.command}'; SET ROLE service_role`);
+      assert.equal((await discover('large-empty'))!.retrieval.status,'incomplete');
+      await db.exec(`RESET ROLE; UPDATE event_menu_contexts SET budget_minor=1000 WHERE id='${terms.command}';
+        DELETE FROM discovery_menu_visits WHERE kind='trail' AND object_id<>'${trail}'; DELETE FROM trails WHERE id<>'${trail}'; SET ROLE service_role`);
+      poolLimit=256;channelLimit=128;
+      await discover('permission-race',`RESET ROLE; UPDATE trails SET review_state='pending'; SET ROLE service_role`);
+      assert.ok(!(await discover('trail-permission'))!.candidates.some(row=>row.candidate_id===trail));
+      await db.exec("RESET ROLE; UPDATE trails SET review_state='approved'; SET ROLE service_role");
+      await discover('source-race',`RESET ROLE; UPDATE events SET updated_at=updated_at+interval '1 second' WHERE id='${EV}'; SET ROLE service_role`);
+      await db.query('UPDATE events SET updated_at=$1 WHERE id=$2',[stamp,EV]);
+      if (i) {
+        await discover('trip-permission-race',`RESET ROLE; UPDATE trip_members SET permissions='{"access":"retained_record_only"}'; SET ROLE service_role`);
+        await db.exec("RESET ROLE; UPDATE trip_members SET permissions='{}'; SET ROLE service_role");
+      }
       const initial=await observe('published');
       assert.equal(initial.result.eligible_count,2);
       assert.deepEqual(observedSnapshot().context.routes[place], {
@@ -1670,6 +1830,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await observe('replaced-session');
       assert.deepEqual(observedSnapshot().context.routes,{});
     }
+    if (process.env.DISCOVERY_RETRIEVAL_EXPORT) writeFileSync(process.env.DISCOVERY_RETRIEVAL_EXPORT,JSON.stringify({inputs:catalogInputs,cases:retrievalCases}));
     if (process.env.EVENT_MENU_CLIENT_EXPORT) {
       await db.exec("RESET ROLE; DELETE FROM event_menu_contexts; SET ROLE service_role");
       await db.query("UPDATE route_stops SET updated_at=$1",[stamp]);
