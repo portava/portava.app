@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--template", required=True, help="Local schema immediately preceding 4056")
+parser.add_argument("--template", required=True, help="Local schema immediately preceding 4233")
 parser.add_argument("--postgrest", required=True, type=Path)
 parser.add_argument("--reference", required=True, type=Path, help="Frozen Roam directory containing live.py")
 parser.add_argument("--output", required=True, type=Path, help="Directory for the concrete non-secret replay trace")
@@ -48,7 +48,7 @@ subprocess.run(["createdb", "-T", args.template, db], check=True)
 try:
     print("Local fixture", db, query("select version()"), flush=True)
     migrations = sorted((api/"src/migrations").glob("4*_roam_*.sql"))
-    rollout = [p for p in migrations if int(p.name[:4]) >= 4075] if args.rehearse_rollout else []
+    rollout = [p for p in migrations if int(p.name[:4]) >= 4252] if args.rehearse_rollout else []
     for migration in migrations:
         if migration not in rollout:
             query(migration.read_text())

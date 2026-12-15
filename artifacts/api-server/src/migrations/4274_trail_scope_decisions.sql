@@ -1,5 +1,5 @@
 BEGIN;
--- A receipt under 4092 approved the complete review. Until edited it still covers its original generation.
+-- A receipt under 4269 approved the complete review. Until edited it still covers its original generation.
 ALTER TABLE public.trail_itinerary_contributions
  ADD COLUMN attendance_generation integer, ADD COLUMN payment_generation integer;
 ALTER TABLE public.trail_itinerary_decisions DROP CONSTRAINT trail_itinerary_decisions_action_check,

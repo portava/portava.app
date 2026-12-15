@@ -214,7 +214,7 @@ BEGIN
   IF old IS DISTINCT FROM (p->>'replaces')::uuid OR EXISTS(SELECT FROM public.trip_group_review_requests WHERE id=(p->>'request')::uuid)
     THEN RETURN conflict; END IF;
   UPDATE public.trip_group_review_requests SET active=false WHERE id=old;
-  -- An older service-issued 4089 receipt has no participant provenance. Retire it on a verified replacement.
+  -- An older service-issued 4266 receipt has no participant provenance. Retire it on a verified replacement.
   DELETE FROM public.event_trips_group_reviews WHERE owner_request=old OR
     (owner_request IS NULL AND context_id=ctx.id AND candidate=(p->>'event')::uuid);
   UPDATE public.trip_group_review_responses SET facts=NULL,native_calendar=NULL,approved_generation=NULL WHERE request=old;

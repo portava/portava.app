@@ -459,7 +459,7 @@ describe("rule 5 — no client-readable view without security_invoker (verifier 
     for (const v of ["buddy_bookings", "buddy_profiles"]) assert.ok(without.includes(v), v);
     // The later review-disclosure migration independently sets this view to invoker.
     assert.ok(!without.includes("buddy_reviews"));
-    const withoutEither = findClientDefinerViews(chain(["3820_rent_buddy_bookings_write_boundary.sql","4033_rab_review_rights.sql"]), baseline);
+    const withoutEither = findClientDefinerViews(chain(["3820_rent_buddy_bookings_write_boundary.sql","4210_rab_review_rights.sql"]), baseline);
     assert.ok(withoutEither.some(v=>v.view==="buddy_reviews"));
   });
 

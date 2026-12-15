@@ -23,7 +23,7 @@ test('competing Trail requests reserve all named payer budgets exactly once', {s
       CREATE FUNCTION trail_review_action(actor uuid,device uuid,target uuid,request_id uuid,op text,p jsonb) RETURNS jsonb LANGUAGE sql AS
       'SELECT jsonb_build_object(''payment_approved'',true,''version'',v.id,''generation'',v.generation,''currency'',''USD'',''my_amount'',v.plan #> ARRAY[''allocations'',''0'',actor::text])
       FROM trail_itinerary_versions v JOIN trail_itinerary_quotes q ON q.id=v.quote WHERE q.request=request_id';`);
-    await db.exec(await readFile(new URL('../migrations/4104_trail_party_funding.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../migrations/4281_trail_party_funding.sql',import.meta.url),'utf8'));
     const trip=randomUUID(),shared=randomUUID(), args:unknown[][]=[], versions:string[]=[];
     for(let i=0;i<2;i++){
       const request=randomUUID(), quote=randomUUID(),version=randomUUID(), other=randomUUID();
@@ -64,7 +64,7 @@ test('concurrent carrier credits reserve only the remaining original payer captu
       CREATE TABLE trail_fare_instructions(id uuid PRIMARY KEY,payer uuid,trip_id uuid,request_id uuid,material jsonb,issuer text,booking text,native_receipt text);
       CREATE TABLE trail_fare_observations(instruction uuid,state text,captured bigint,refunded bigint,provider_time timestamptz,state_rank smallint,capturable bigint);
       CREATE TABLE trail_posted_fare_movements(instruction uuid,kind text,operation text,minor bigint);`);
-    await db.exec(await readFile(new URL('../migrations/4108_trail_fare_commands.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../migrations/4285_trail_fare_commands.sql',import.meta.url),'utf8'));
     const payer=randomUUID(),trip=randomUUID(),request=randomUUID(),instruction=randomUUID();
     const material={settlement:{processor:'fake',chargeModel:'platform'},amount_minor:100,currency:'USD',locator:{line:0}};
     const original={instruction,payer,issuer:'carrier',booking:'original',native_receipt:'receipt',currency:'USD',locator:material.locator};

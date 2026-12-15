@@ -4,7 +4,7 @@ The subsequent discovery checkpoint covers Following, ranked Home, Watch, Grid, 
 
 ## December 11 qualification
 
-**The six Roam work items passed the local checks described below. Deployment qualification is open.** Implementation commit `cee1d781c` on `codex/rumazi-roam-upgrade` adds migrations 4067–4074. The source of comparison is the **Roam v8** chapter in the v2 master and its preserved Python module. [Master](</Users/areyouok/Desktop/architecture update/Rumazi_Master_Architecture_Algorithms_and_Implementation_v2_0.md>)
+**The six Roam work items passed the local checks described below. Deployment qualification is open.** Implementation commit `cee1d781c` on `codex/rumazi-roam-upgrade` adds migrations 4244–4251. The source of comparison is the **Roam v8** chapter in the v2 master and its preserved Python module. [Master](</Users/areyouok/Desktop/architecture update/Rumazi_Master_Architecture_Algorithms_and_Implementation_v2_0.md>)
 
 | Work item | Implementation and observed result | Release owner and remaining evidence |
 | --- | --- | --- |

@@ -49,11 +49,11 @@ describe("every column the store names exists", () => {
   it("rent_buddy_bookings / rent_buddy_profiles columns exist in the baseline (country_code via 2212)", () => {
     const booking = columnsOf(baseline, "rent_buddy_bookings");
     if (/ADD COLUMN IF NOT EXISTS country_code/.test(m2212)) booking.add("country_code");
-    const m4025 = readFileSync(join(here, "../migrations/4025_rab_quote_consent.sql"), "utf8");
+    const m4025 = readFileSync(join(here, "../migrations/4202_rab_quote_consent.sql"), "utf8");
     if (/ADD COLUMN rab_starts_at timestamptz/.test(m4025)) booking.add("rab_starts_at");
-    const m4032 = readFileSync(join(here, "../migrations/4032_rab_service_plans.sql"), "utf8");
+    const m4032 = readFileSync(join(here, "../migrations/4209_rab_service_plans.sql"), "utf8");
     for (const match of m4032.matchAll(/ADD COLUMN (rab_[a-z_]+) (?:boolean|timestamptz)/g)) booking.add(match[1]!);
-    const m4140 = readFileSync(join(here, "../migrations/4140_rab_reviewed_settlement.sql"), "utf8");
+    const m4140 = readFileSync(join(here, "../migrations/4317_rab_reviewed_settlement.sql"), "utf8");
     if (/ALTER TABLE public.rent_buddy_bookings ADD COLUMN rab_settlement_terms jsonb/.test(m4140)) booking.add("rab_settlement_terms");
     for (const c of list(BOOKING_COLUMNS)) assert.ok(booking.has(c), `rent_buddy_bookings.${c}`);
     assert.ok(booking.has("payment_status"), "the one booking column the slice writes");

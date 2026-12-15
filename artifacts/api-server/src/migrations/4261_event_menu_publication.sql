@@ -54,9 +54,9 @@ DECLARE definition text; anchor text := '), candidates AS (';
 BEGIN
  SELECT pg_get_functiondef('public.read_event_menu_shadow(uuid,uuid,text,uuid,text,uuid[],jsonb,bigint)'::regprocedure) INTO definition;
  IF (length(definition)-length(replace(definition,anchor,'')))<>length(anchor) THEN
-   RAISE EXCEPTION '4083 event menu route join has changed';
+   RAISE EXCEPTION '4260 event menu route join has changed';
  END IF;
- IF strpos(definition,$old$m.role IN ('owner','member')$old$)=0 THEN RAISE EXCEPTION '4083 trip scope has changed'; END IF;
+ IF strpos(definition,$old$m.role IN ('owner','member')$old$)=0 THEN RAISE EXCEPTION '4260 trip scope has changed'; END IF;
  definition:=replace(definition,$old$m.role IN ('owner','member')$old$,
    $new$m.role IN ('owner','member') AND m.permissions->>'access' IS DISTINCT FROM 'retained_record_only'$new$);
  EXECUTE replace(definition,anchor,' UNION ALL SELECT r.place_id,r.terms FROM ctx c JOIN public.event_menu_contexts owner_ctx ON owner_ctx.id=c.id CROSS JOIN LATERAL public.event_menu_quoted_routes(owner_ctx) r

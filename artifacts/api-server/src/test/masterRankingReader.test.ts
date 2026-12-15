@@ -12,7 +12,7 @@ const id = (n: number) => '10000000-0000-4000-8000-' + String(n).padStart(12,'0'
 const viewer = id(1), host = id(2), trip = id(3), origin = id(4), place = id(5), event = id(6);
 const now = 1800000000;
 const version = new Date((now-300)*1000).toISOString();
-const migrations = ['4083_event_menu_owner_read', '4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence'];
+const migrations = ['4260_event_menu_owner_read', '4261_event_menu_publication','4262_event_menu_session_editor','4263_event_menu_legacy_evidence'];
 type Surface = 'pulse'|'trip_planning';
 type Snapshot = Awaited<ReturnType<MasterRankingShadow['read']>>;
 const exportsForReference: unknown[] = [];

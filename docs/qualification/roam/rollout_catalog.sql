@@ -1,4 +1,4 @@
--- Runs only in the verifier's generated local database, before migration 4075.
+-- Runs only in the verifier's generated local database, before migration 4252.
 BEGIN;
 CREATE TEMP TABLE travelers(id uuid PRIMARY KEY);
 INSERT INTO travelers VALUES (:'a'),(:'b'),(:'first'),(:'recover');

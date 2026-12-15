@@ -17,7 +17,7 @@ test('payer withdrawal races native RAB reservation on the original booking', {s
       CREATE TABLE rent_buddy_booking_payments(booking_id uuid); CREATE TABLE rab_action_receipts(booking_id uuid,action text);
       CREATE FUNCTION rab_rescue_now() RETURNS timestamptz LANGUAGE sql AS 'SELECT now()';
       GRANT SELECT,UPDATE ON rent_buddy_bookings TO service_role;`);
-    for (const file of ['4041_rab_coordinator_owner','4055_rab_payer_reservation_evidence','4110_rab_unsubmitted_reservation'])
+    for (const file of ['4218_rab_coordinator_owner','4232_rab_payer_reservation_evidence','4287_rab_unsubmitted_reservation'])
       await db.exec(await readFile(new URL('../migrations/'+file+'.sql',import.meta.url),'utf8'));
     await db.exec(`CREATE OR REPLACE FUNCTION rab_owner_review(p_issuer uuid,p_booking uuid) RETURNS jsonb LANGUAGE sql AS
       'SELECT jsonb_build_object(''review'',repeat(''a'',64),''accepted'',true)';

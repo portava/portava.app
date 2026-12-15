@@ -41,7 +41,7 @@ The existing Trips, Payments, RAB, Roam and Compass owners remain authoritative.
 
 The mounted checks used real PostgreSQL transactions, the central journal migrations, the application routes, the Trips evaluator and synthetic carrier and service-owner records. The mobile checks exercised the existing review screen. The original v2 reference suite ran independently. The manifest records the branch, working-tree hashes, exact commands, local runtimes and exit status for each result. [Verification manifest and raw logs](/Users/areyouok/build/rumazi-local-qualification-4082/trail-completion-dec12/manifest.json)
 
-Migration order is 4104 through 4107. For an application rollback, stop the mixed coordinator worker and preserve the reservation, owner operation, payment and adjustment records for reconciliation. The migrations were applied only to disposable local databases.
+Migration order is 4281 through 4284. For an application rollback, stop the mixed coordinator worker and preserve the reservation, owner operation, payment and adjustment records for reconciliation. The migrations were applied only to disposable local databases.
 
 ## Reproduce locally
 
@@ -66,7 +66,7 @@ cd "$ROOT/travel-buddy-standalone"
 node_modules/.bin/jest --watchman=false --runInBand --runTestsByPath src/features/trips/planning/__tests__/WholeTrailReviews.component.test.tsx src/features/discovery/trails/__tests__/*.component.test.tsx src/features/trips/plans/__tests__/TripPlanAttendanceCard.component.test.tsx src/features/eventMenu/__tests__/EventMenu.client.component.test.tsx
 ```
 
-Migrations 4101 and 4102 extend the existing review and quote owners. Migration 4103 updates the private calendar reader in place, keeping its service-only grants. To disable the new checkout path, leave the carrier registry empty. Keep fare history and its linked observations when rolling application code back. No migration was applied to a remote environment.
+Migrations 4278 and 4279 extend the existing review and quote owners. Migration 4280 updates the private calendar reader in place, keeping its service-only grants. To disable the new checkout path, leave the carrier registry empty. Keep fare history and its linked observations when rolling application code back. No migration was applied to a remote environment.
 
 
 ## December 12 fare commands and recovery
@@ -80,4 +80,4 @@ Migrations 4101 and 4102 extend the existing review and quote owners. Migration 
 | Trips offline bundle, queue and map pack | Reuse the signed bundle and the existing replay queue. Scope new device records by traveler and trip. Recheck the authenticated viewer on refresh and replay, isolate in-flight responses, and discard a copy after confirmed loss of access. Previously stored trip-only data has no reliable owner and remains unavailable through this path. | Three fresh processes wrote a copy and a queued edit as A, checked isolation as B and recovered the original as A. Concurrent enqueues, a stale reply, membership loss, wrong viewer, wrong trip and unscoped historical receipts have local regression coverage. |
 | Discovery source review and protected portfolio | An explicit current review can grant creator credit on its own Event, Roam outing or Trail. | Eight mixed-catalog comparisons, 34 menu comparisons and 16 protected portfolio cases. The 48-candidate Pulse and Trips fixtures each reproduced their reference order. |
 
-Migrations 4108–4112 and their mounted tests ran locally with synthetic accounts, a fake payment processor and disposable databases. Ranking remained in shadow mode. The RAB rescue, review and Finance decisions remain open. The manifest distinguishes application tests and same-input comparisons from the frozen reference suites. [Commands, candidate identity and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/fare-commands-dec12/manifest.json)
+Migrations 4285–4289 and their mounted tests ran locally with synthetic accounts, a fake payment processor and disposable databases. Ranking remained in shadow mode. The RAB rescue, review and Finance decisions remain open. The manifest distinguishes application tests and same-input comparisons from the frozen reference suites. [Commands, candidate identity and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/fare-commands-dec12/manifest.json)

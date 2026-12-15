@@ -1390,15 +1390,15 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const migration = (name:string) => readFileSync(join(SRC,'migrations',name+'.sql'),'utf8');
     const visibility = migration('4009_canonical_place_governance');
     await db.exec(visibility.slice(visibility.indexOf('CREATE FUNCTION public.canonical_place_is_visible'),visibility.indexOf('DROP POLICY IF EXISTS places_read')));
-    const gems = migration('4081_roam_gem_place_key');
+    const gems = migration('4258_roam_gem_place_key');
     await db.exec(gems.slice(gems.indexOf('CREATE FUNCTION'),gems.indexOf('COMMIT;')));
     await db.exec(migration('3821_payment_ledger'));
     await db.exec(migration('3822_payment_posting_and_balances'));
-    const seats=migration('4056_roam_occurrence_admission');
+    const seats=migration('4233_roam_occurrence_admission');
     await db.exec(seats.slice(seats.indexOf('CREATE FUNCTION public.roam_seats_used'),seats.indexOf('CREATE FUNCTION public.roam_party_view')));
-    const assisted=migration('4059_roam_assisted_offers');
+    const assisted=migration('4236_roam_assisted_offers');
     await db.exec(assisted.slice(assisted.indexOf('CREATE FUNCTION public.roam_final_room'),assisted.indexOf('CREATE OR REPLACE FUNCTION public.roam_personal_window')));
-    for (const file of ['4083_event_menu_owner_read','4084_event_menu_publication','4085_event_menu_session_editor','4086_event_menu_legacy_evidence','4087_event_menu_owner_workflows','4088_shadow_discovery_catalog','4089_trips_shadow_proposal','4090_trips_group_review_owners','4091_native_visit_selection','4092_whole_trail_reviews','4096_trail_layout_editor','4097_trail_scope_decisions','4098_trail_review_parties','4099_trail_review_choices','4100_trail_personal_routes','4101_trail_fare_authority','4102_trail_split_consent','4103_trip_calendar_routine_bounds','4104_trail_party_funding','4105_trail_personal_routines','4106_trail_mixed_recovery','4107_trail_departure','4108_trail_fare_commands','4109_trail_mixed_effect_permit','4111_discovery_reviewed_creators','4112_trail_trip_lifecycle','4113_trail_private_walks','4118_trail_imported_commitments','4119_trail_service_payments','4128_trail_private_fares','4131_trail_service_destinations']) {
+    for (const file of ['4260_event_menu_owner_read','4261_event_menu_publication','4262_event_menu_session_editor','4263_event_menu_legacy_evidence','4264_event_menu_owner_workflows','4265_shadow_discovery_catalog','4266_trips_shadow_proposal','4267_trips_group_review_owners','4268_native_visit_selection','4269_whole_trail_reviews','4273_trail_layout_editor','4274_trail_scope_decisions','4275_trail_review_parties','4276_trail_review_choices','4277_trail_personal_routes','4278_trail_fare_authority','4279_trail_split_consent','4280_trip_calendar_routine_bounds','4281_trail_party_funding','4282_trail_personal_routines','4283_trail_mixed_recovery','4284_trail_departure','4285_trail_fare_commands','4286_trail_mixed_effect_permit','4288_discovery_reviewed_creators','4289_trail_trip_lifecycle','4290_trail_private_walks','4295_trail_imported_commitments','4296_trail_service_payments','4305_trail_private_fares','4308_trail_service_destinations']) {
       await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
     }
     await db.exec(`

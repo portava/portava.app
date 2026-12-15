@@ -17,10 +17,10 @@ test('legacy event evidence binds actual actions to the served item, actor and d
   try {
     await db.exec(eventMenuOwnerSchema);
     for (const file of [
-      '4083_event_menu_owner_read',
-      '4084_event_menu_publication',
-      '4085_event_menu_session_editor',
-      '4086_event_menu_legacy_evidence',
+      '4260_event_menu_owner_read',
+      '4261_event_menu_publication',
+      '4262_event_menu_session_editor',
+      '4263_event_menu_legacy_evidence',
     ]) {
       await db.exec(readFileSync(new URL('../migrations/' + file + '.sql', import.meta.url), 'utf8'));
     }

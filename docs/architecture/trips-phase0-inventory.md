@@ -76,8 +76,8 @@ below, reviewed as such, one at a time.
 | `trip_documents` | `0079_trip_sub_tables.sql` | — |
 | `trip_events` | `2420_trip_kernel_foundation.sql` | 2420, 2450, 2500, 2590 |
 | `trip_goals` | `2762_trip_goals_decisions_risks.sql` | 2766 |
-| `trip_group_review_requests` | `4090_trips_group_review_owners.sql` | — |
-| `trip_group_review_responses` | `4090_trips_group_review_owners.sql` | — |
+| `trip_group_review_requests` | `4267_trips_group_review_owners.sql` | — |
+| `trip_group_review_responses` | `4267_trips_group_review_owners.sql` | — |
 | `trip_invite_link_attempts` | `0110_invite_link_idempotency.sql` | — |
 | `trip_invite_links` | `0079_trip_sub_tables.sql` | — |
 | `trip_join_requests` | `0079_trip_sub_tables.sql` | — |
@@ -87,16 +87,16 @@ below, reviewed as such, one at a time.
 | `trip_meeting_checkpoint_participants` | `2794_trip_meeting_checkpoints.sql` | — |
 | `trip_meeting_checkpoints` | `2794_trip_meeting_checkpoints.sql` | — |
 | `trip_members` | `baseline (predates src/migrations)` | 2450, 2500, 2590, 2769, 3974, 3979 |
-| `trip_native_suggestions` | `4091_native_visit_selection.sql` | — |
+| `trip_native_suggestions` | `4268_native_visit_selection.sql` | — |
 | `trip_nearby_epochs` | `4013_trip_nearby_checkpoints.sql` | — |
 | `trip_nearby_observations` | `4013_trip_nearby_checkpoints.sql` | — |
 | `trip_nearby_revocations` | `4013_trip_nearby_checkpoints.sql` | — |
 | `trip_nearby_sessions` | `4013_trip_nearby_checkpoints.sql` | — |
 | `trip_notes` | `0079_trip_sub_tables.sql` | — |
-| `trip_organizer_offers` | `4114_trip_organizer_handover.sql` | — |
+| `trip_organizer_offers` | `4291_trip_organizer_handover.sql` | — |
 | `trip_outbox` | `2420_trip_kernel_foundation.sql` | 2420, 2450, 2500, 2590 |
 | `trip_outcomes` | `2763_trip_presence_proposals_snapshots_outcomes.sql` | 2768 |
-| `trip_place_copy_receipts` | `4115_trip_reusable_places.sql` | — |
+| `trip_place_copy_receipts` | `4292_trip_reusable_places.sql` | — |
 | `trip_plan_item_audience` | `3727_trip_plan_item_audience.sql` | — |
 | `trip_plan_items` | `0010_trip_plan.sql` | 2420, 2450, 2500, 2590, 2772, 2775, 2779, 2795 |
 | `trip_plan_participants` | `2771_trip_plan_participants.sql` | 2772 |
@@ -107,10 +107,10 @@ below, reviewed as such, one at a time.
 | `trip_readiness_items` | `0170_trip_readiness.sql` | — |
 | `trip_readiness_snapshots` | `0175_trip_readiness_snapshots.sql` | — |
 | `trip_reminders` | `0079_trip_sub_tables.sql` | — |
-| `trip_reservation_calendar_reviews` | `4118_trail_imported_commitments.sql` | — |
+| `trip_reservation_calendar_reviews` | `4295_trail_imported_commitments.sql` | — |
 | `trip_reservation_events` | `2784_trip_reservation_history.sql` | — |
-| `trip_reservation_import_receipts` | `4123_trip_reservation_import.sql` | — |
-| `trip_reservation_links` | `4127_trip_reservation_links.sql` | — |
+| `trip_reservation_import_receipts` | `4300_trip_reservation_import.sql` | — |
+| `trip_reservation_links` | `4304_trip_reservation_links.sql` | — |
 | `trip_reservations` | `0172_trip_reservations.sql` | — |
 | `trip_risks` | `2762_trip_goals_decisions_risks.sql` | 2766 |
 | `trip_saved_places` | `0079_trip_sub_tables.sql` | — |

@@ -62,21 +62,21 @@ describe(
     `);
       await query(
         readFileSync(
-          new URL("../migrations/4023_rab_booking_terms_and_occupancy.sql", import.meta.url),
+          new URL("../migrations/4200_rab_booking_terms_and_occupancy.sql", import.meta.url),
           "utf8",
         ),
       );
       for (const name of [
-        "4024_rab_scoped_inventory",
-        "4025_rab_quote_consent",
-        "4026_rab_trip_projection",
-        "4027_rab_appointment_finance",
-        "4028_rab_party_eligibility",
-        "4029_rab_recovery_preview",
-        "4030_rab_late_rescue",
-        "4031_rab_rescue_meetup",
-        "4082_rab_buddy_quote_revisions",
-        "4129_rab_prestart_cash_search",
+        "4201_rab_scoped_inventory",
+        "4202_rab_quote_consent",
+        "4203_rab_trip_projection",
+        "4204_rab_appointment_finance",
+        "4205_rab_party_eligibility",
+        "4206_rab_recovery_preview",
+        "4207_rab_late_rescue",
+        "4208_rab_rescue_meetup",
+        "4259_rab_buddy_quote_revisions",
+        "4306_rab_prestart_cash_search",
       ]) {
         await query(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
       }

@@ -1,5 +1,5 @@
 BEGIN;
--- Preserve 4098 source, membership and device checks while permitting a group leg with zero riders.
+-- Preserve 4275 source, membership and device checks while permitting a group leg with zero riders.
 CREATE OR REPLACE FUNCTION public.trail_itinerary_binding(target uuid,ctx uuid,plan_id uuid,layout_id uuid,crew uuid[],payers uuid[],t bigint,stop_attendees jsonb,leg_passengers jsonb)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $$
  WITH scope AS MATERIALIZED (

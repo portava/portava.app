@@ -190,12 +190,12 @@ export const KNOWN_WRITERLESS_READS: Record<
     readers: 1,
     classification: "human-allowlist",
     note:
-      "Operator-curated pilot configuration (migration 4050): which market and service run the " +
+      "Operator-curated pilot configuration (migration 4227): which market and service run the " +
       "RAB Trips-gap pilot, and for which interval. service_role SELECT only, no client or server " +
       "writer by design. Per docs/qualification/rab/da-nang-release-gates.md, Operations records " +
       "the Da Nang row and its activation time when the pilot gates pass. The one reader, " +
       "GET /gaps in routes/rentBuddyProducts.ts, returns no windows while no market is active, so " +
-      "emptiness is the correct fail-closed default. The 4050-4053 SQL functions join it as well.",
+      "emptiness is the correct fail-closed default. The 4227-4230 SQL functions join it as well.",
   },
   // intel_live_promoted_scopes — STRUCK OFF 2026-09-07. Migration 2430 gave it a
   // writer (system_promote/withdraw/expire_intel_live_scope, called only by
