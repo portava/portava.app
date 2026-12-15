@@ -1479,6 +1479,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     seed.external_place_references=[]; seed.content_trails=[];
     let selectedJob: TripsJob | null = null;
     let clientPhase=false;
+    // Evidence is stamped by PostgreSQL when the native client acts, after
+    // both planning surfaces have run. Never read that receipt as of a
+    // second before it happened, even on a slow CI runner.
+    const clientAsOf=()=>Math.max(clock+60,Math.floor(Date.now()/1000));
     install(seed,{rpc:async (fn,args) => {
       const wholeRpcs:Record<string,string[]>={
         publish_trail_layout:['actor','item','p'],read_trail_layout:['actor','item'],search_trail_layout_stops:['actor','item','term'],open_trail_itinerary:['actor','device','target','p'],
@@ -1546,7 +1550,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           const batch=await db.query<{surface:string;trip:string|null}>('SELECT surface,trip FROM event_menu_legacy_responses WHERE id=$1',[args.b]);
           const {surface,trip}=batch.rows[0]!;
           const snap=await db.query<{v:PublishedSnapshot}>('SELECT read_event_menu_shadow($1,$2,$3,$4,$5,$6,$7,$8) v',
-            [VIEWER,FIXTURE_SESSION,surface,trip,'Tokyo',[EV,other],JSON.stringify({[EV]:stamp,[other]:stamp}),clock+60]);
+            [VIEWER,FIXTURE_SESSION,surface,trip,'Tokyo',[EV,other],JSON.stringify({[EV]:stamp,[other]:stamp}),clientAsOf()]);
           const snapshot=snap.rows[0]!.v;
           const scored=scoreMasterCandidates(snapshot.candidates,snapshot.context);
           assert.equal(scored.rows.find(row=>row.candidate.candidate_id===args.i)?.features.novelty,0);
@@ -2874,6 +2878,19 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                 assert.equal((await post(path,scopedViewer,{action,instruction:firstInstruction})).state,state);
               }
             }
+            // A valid instruction does not travel to another payer, review
+            // or trip. Test each dimension separately before the real hold.
+            const otherReview=base+'/'+request+'/fare-payments';
+            const otherTrip=path.replace('/trips/'+TRIP+'/', '/trips/'+key(983)+'/');
+            assert.notEqual(otherReview,path);
+            assert.notEqual(otherTrip,path);
+            for(const action of ['place_hold','withdraw','capture','request_void']) {
+              await post(path,scopedViewer,{action,instruction},409);
+              await post(otherReview,'admin',{action,instruction},409);
+              await post(otherTrip,'admin',{action,instruction},409);
+            }
+            await post(path,'admin',{action:'reconcile',instruction},400);
+            await post(path,'admin',{action:'capture',instruction,payer:VIEWER},400);
             await db.exec('SAVEPOINT service_withdrawal');
             await post(path,'admin',{action:'withdraw',instruction});
             await post(path,'admin',{action:'place_hold',instruction},409);
@@ -2887,17 +2904,51 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                 assert.equal(command.idempotencyKey,'trail-fare-capture:'+instruction);
                 const outcome=await payments.capturePaymentIntent(command);
                 assert.equal(outcome.status,'ok');
+                if(serviceKind==='transport') {
+                  // The provider has already accepted this operation. Trip
+                  // membership changes before the acknowledgment reaches Trips.
+                  await db.exec('SAVEPOINT accepted_before_revocation; RESET ROLE');
+                  await db.query("UPDATE trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2",[TRIP,ADMIN]);
+                  await db.exec('SET ROLE service_role');
+                }
                 throw new Error('Fixture lost acknowledgement after capture');
               }}};
             assert.equal((await post(path,'admin',{action:'capture',instruction})).state,'captured');
             assert.equal((await post(path,'admin',{action:'capture',instruction})).state,'captured');
             assert.equal(dispatched,1);
+            if(serviceKind==='transport') {
+              assert.equal((await call('GET',path,'admin')).status,403);
+              await post(path,'admin',authorize,409);
+              await post(path,scopedViewer,{action:'capture',instruction},409);
+              const privateHistory=async(token:string)=>(await call('GET',base+'/fare-instructions',token)).body.instructions;
+              const retained=(await privateHistory('admin')).find((r:{id:string})=>r.id===instruction);
+              assert.equal(retained.processorExposure,150);
+              assert.ok(!(await privateHistory(scopedViewer)).some((r:{id:string})=>r.id===instruction));
+              await db.exec('RESET ROLE');
+              await db.query("UPDATE trip_members SET status='accepted' WHERE trip_id=$1 AND user_id=$2",[TRIP,ADMIN]);
+              await db.exec('SET ROLE service_role');
+              await post(path,'admin',authorize,409);
+              assert.equal((await call('GET',path,'admin')).status,403);
+              assert.equal(dispatched,1);
+              // Continue the separate refund scenario from the pre-revocation
+              // snapshot. Its processor receipt must reconcile without dispatch.
+              await db.exec('ROLLBACK TO SAVEPOINT accepted_before_revocation');
+              assert.equal((await post(path,'admin',{action:'capture',instruction})).state,'captured');
+              assert.equal(dispatched,1);
+              t.diagnostic('Revocation before acknowledgment retained the payer receipt and refused stale authority on rejoin');
+            }
             app.locals.trailFareOwners={...owners,checkout};
             const history=async()=> (await call('GET',path,'admin')).body.instructions.find((r:{id:string})=>r.id===instruction);
             assert.equal((await history()).refund_offer,null);
             credit={locator,issuer:accepted.issuer,booking:accepted.booking,native_receipt:accepted.receipt,payer:ADMIN,currency:'USD',
               amount_minor:30,credit:'one-adjustment',state:'refund_authorized'};
             const partial={action:'request_refund',instruction,token:(await history()).refund_offer.token};
+            await post(path,scopedViewer,partial,409);
+            await post(otherReview,'admin',partial,409);
+            await post(otherTrip,'admin',partial,409);
+            await post(path,'admin',{...partial,token:entry.token},409);
+            await post(path,'admin',{...partial,amount_minor:150},400);
+            t.diagnostic(serviceKind+' rejected cross-trip, review, payer, action and amount substitution');
             assert.equal((await post(path,'admin',partial)).state,'partially_refunded');
             assert.equal((await post(path,'admin',partial)).state,'partially_refunded');
             const preserved=await history();
@@ -2985,10 +3036,30 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           }
           if(native && surface==='pulse') {
             await db.exec('SAVEPOINT complete_party');
+            // Keep an unrelated, already-reviewed flight on the companion's
+            // next day throughout the replacement and all processor retries.
+            const flight=key(9803);
+            await db.exec('RESET ROLE');
+            await db.query("INSERT INTO trip_reservations(id,trip_id,user_id,type,status,starts_at,ends_at) VALUES($1,$2,$3,'flight','confirmed',to_timestamp($4),to_timestamp($5))",
+              [flight,TRIP,HOST,clock+86400,clock+90000]);
+            await db.query("SELECT trip_reservation_calendar_review($1,$2,id,jsonb_build_object('version',version,'mode','timed','origin',$4::text,'destination',$5::text)) FROM trip_reservations WHERE id=$3",
+              [HOST,TRIP,flight,second,place]);
+            const flightFacts=async()=> {
+              const rows=await db.query("SELECT to_jsonb(r) booking,to_jsonb(d) review FROM trip_reservations r JOIN trip_reservation_calendar_reviews d ON d.reservation=r.id AND d.revision=r.version WHERE r.id=$1 AND r.user_id=$2 AND d.owner_id=r.user_id",[flight,HOST]);
+              assert.equal(rows.rows.length,1);
+              return rows.rows[0];
+            };
+            const preservedFlight=await flightFacts();
+            await db.exec('SET ROLE service_role');
             const quote=key(860), version=key(861);
             await post(fareEndpoint,scopedViewer,{id:quote,request:mixed.id,replaces:expandedQuote.id,legs:expandedQuote.legs.map((leg,i)=>i===1?leg:{...leg,fare:0})},200,headers);
             await post(mixedPath+'/allocations',scopedViewer,{id:version,replaces:null,quote,
               allocations:[{[VIEWER]:150},{[VIEWER]:150},{},{[ADMIN]:90,[VIEWER]:30},{},{}]});
+            const nextPayer=(await call('GET',mixedPath,'admin')).body;
+            assert.equal(nextPayer.version,version);
+            assert.equal(nextPayer.payment_approved,false);
+            assert.equal((await call('GET',mixedPath,'host')).body.attendance_approved,false);
+            await post(selectionPath,scopedViewer,{version,quote,generation:nextPayer.generation},409);
             const reserveDays=[0,1].map(offset=>({day:new Date((clock+offset*86400)*1000).toISOString().slice(0,10),minor:10}));
             await runPersonalReview(mixed.id,quote,version,2,clock+890,'recovery-reviewed-route','FEASIBLE',
               {reserve_minor:20,reserve_schedule:reserveDays});
@@ -3204,6 +3275,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal((await compass(scopedViewer)).departure_ready,true);
             const recovered=await carrierStore.query('SELECT booking FROM carrier_confirmations');
             assert.deepEqual(recovered.rows,[{booking:accepted}]);
+            assert.deepEqual((await call('GET',mixedPath,'host')).body.my_facts,hostReview.my_facts);
+            assert.ok(!JSON.stringify([ready,head,nextPayer]).includes(flight));
+            await db.exec('RESET ROLE');
+            assert.deepEqual(await flightFacts(),preservedFlight);
+            await db.exec('SET ROLE service_role');
             t.diagnostic('Paid replacement preserved its earlier quote, private contributions and native receipts');
             t.diagnostic('Carrier evidence and Roam admission recovered from independent stores without redispatch');
             assert.equal(ready.fare_budget.service_exposure_minor,'450');
@@ -3323,6 +3399,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const finished=await postTripFare();
             assert.deepEqual([finished.captured,finished.refunded,finished.refund_pending_minor,finished.refund_rejected_count],[90,90,0,1]);
             delete app.locals.trailFareOwners;
+            await db.exec('RESET ROLE');
+            assert.deepEqual(await flightFacts(),preservedFlight);
+            t.diagnostic('Unrelated private flight survived replacement and fare refunds with its reviewed occurrence intact');
             await db.exec('ROLLBACK TO SAVEPOINT complete_party');
             if(process.env.TRIPS_REPLACEMENT_EXPORT) writeFileSync(process.env.TRIPS_REPLACEMENT_EXPORT,JSON.stringify(replacementCases));
             t.diagnostic('Independent Buddy acceptance survived a lost reply; Roam waited for its exact projected receipt');
@@ -3908,7 +3987,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         assert.equal(result.status,'ranked',JSON.stringify(result));
         const snap=observedSnapshot();
         clients.push({name:snap.context.surface+'/client-'+clients.length,context:snap.context,candidates:snap.candidates,shadow:result.menu,diagnostic});
-      },undefined,()=>clock+60);
+      },undefined,clientAsOf);
       const cwd=join(SRC,'../../../travel-buddy-standalone');
       const captureDir=mkdtempSync(join(tmpdir(),'event-menu-client-'));
       const bodyFile=join(captureDir,'bodies.json');
@@ -3936,7 +4015,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         assert.deepEqual(actions.rows.filter(row=>row.surface===surface).map(row=>[row.kind,row.count]),
           [['hide',1],['save',1],['trip_add',1],['visible_impression',1]]);
         const scope=surface==='pulse'?null:TRIP;
-        const args=[VIEWER,FIXTURE_SESSION,surface,scope,'Tokyo',[EV,other],JSON.stringify({[EV]:stamp,[other]:stamp}),clock+60];
+        const args=[VIEWER,FIXTURE_SESSION,surface,scope,'Tokyo',[EV,other],JSON.stringify({[EV]:stamp,[other]:stamp}),clientAsOf()];
         const snap=await db.query<{v:{context:{seen_ids:string[];hidden_ids:string[]}}}>(
           'SELECT read_event_menu_shadow($1,$2,$3,$4,$5,$6,$7,$8) v',args);
         assert.equal(snap.rows[0]!.v.context.seen_ids.length,1);
