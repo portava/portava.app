@@ -56,6 +56,44 @@ def inventory():
     return rows
 
 
+def runtime_contracts():
+    """Use the application's reviewed data. Never execute checkout JS with auditor credentials."""
+    path = API / "src/lib/capability/v2MigrationContracts.ts"
+    source = path.read_text()
+    marker = "export const migrationContracts:"
+    if source.count(marker) != 1:
+        raise ValueError("unexpected runtime contract source")
+    literal = source.split(marker)[1].split("=", 1)[-1].strip().removesuffix(";")
+    entries = json.loads(re.sub(r",\s*\]$", "]", literal))
+    files, by_key = {}, {}
+    for filename, checksum, objects in entries:
+        if not any(key.startswith(("rab_", "rent_buddy_")) for key in objects):
+            continue
+        if (filename in files or not re.fullmatch(r"\d{4}_[A-Za-z0-9_]+\.sql", filename)
+                or digest((API / "src/migrations" / filename).read_bytes()) != checksum):
+            raise ValueError("invalid or stale RAB runtime contract: " + filename)
+        files[filename] = checksum
+        for key in objects:
+            by_key.setdefault(key, []).append(filename)
+    mapping = {}
+    for row in inventory():
+        key = row["scan_key"]
+        # New tables gate every column. Existing tables gate the added fields.
+        mapping[key] = sorted(set(by_key.get(key, []) + by_key.get(key.partition(".")[0], [])))
+        if not mapping[key] and key != "rent_buddy_earnings_ledger.platform_fee_basis_points":
+            raise ValueError("unmapped RAB read site: " + key)
+    return files, mapping
+
+
+def runtime_issues(rows):
+    required, _ = runtime_contracts()
+    observed = {}
+    for row in rows:
+        observed.setdefault(row["filename"], []).append(row["checksum"])
+    return ["missing or unproven runtime migration: " + name for name, checksum in required.items()
+            if observed.get(name) != [checksum]]
+
+
 def connection(mode):
     allowed = ["PATH", "LANG", "LC_ALL", "HOME", "PGUSER", "PGPASSFILE", "PGPASSWORD", "PGSSLROOTCERT"]
     env = {k: os.environ[k] for k in allowed if k in os.environ}
@@ -100,7 +138,7 @@ def capture(mode, directory):
         migrations = data.get("provider_migrations", [])
         timestamps = [r["version"] for r in migrations if re.fullmatch(r"[0-9]{14}",r["version"])]
         serials = [int(r["version"]) for r in migrations if re.fullmatch(r"[0-9]{1,6}",r["version"])]
-        application = [r for r in data.get("app_migrations", []) if r["checksum"] != "backfill"]
+        application = [r for r in data.get("app_migrations", []) if re.fullmatch(r"[0-9a-f]{64}", r["checksum"])]
         last = max(application, key=lambda r:r["applied_at"], default=None)
         application_time = datetime.fromisoformat(last["applied_at"]).astimezone(timezone.utc).strftime("%Y%m%d%H%M%S") if last else None
         audited_head = max(filter(None, [max(timestamps,default=None), application_time]), default=None)
@@ -158,6 +196,7 @@ def contracts(data, key):
 
 def crosswalk(data, output):
     rows = []
+    _, mapping = runtime_contracts()
     test_path = "src/test/db/rabAppointmentBridge.db.test.ts"
     native = (API/test_path).read_text().splitlines()
     probes = {"rab_experience_editions":"rab_studio_edit", "rab_slot_watches":"rab_due_slot_watches",
@@ -175,7 +214,7 @@ def crosswalk(data, output):
         behavior = f"{test_path}:{where} (owner workflow)" if where else None
         if subject == "rent_buddy_earnings_ledger":
             behavior = "src/test/rentBuddyCommissionBasisPoints.test.ts (commission and basis-point storage)"
-        rows.append(dict(**entry, local_behavior=behavior, qualified="public."+key.removesuffix("()"), kind=kind,
+        rows.append(dict(**entry, runtime_receipts=mapping[key], local_behavior=behavior, qualified="public."+key.removesuffix("()"), kind=kind,
                     contract=sorted(value) if kind=="routine" else value.get("type",value.get("kind")),
                     release_requirement="Required for the candidate read site when enabled",
                     check="Compare every overload, result, body, owner and EXECUTE" if kind=="routine" else
@@ -231,6 +270,9 @@ def verify(mode, folder, reference, report, owner_digest=None, collected_after=N
             raise ValueError("receipt timestamp outside the requested capture interval")
         if not receipt["heads"]["provider_timestamp"] or not actual.get("app_migrations"):
             errors.append("missing authoritative migration history")
+        # A matching catalog with only backfills would still cause the app
+        # to withhold these calls. A local replay has no deployment ledger.
+        errors.extend(runtime_issues(actual.get("app_migrations", [])))
         for row in actual.get("app_migrations",[]):
             if Path(row["filename"]).name != row["filename"]:
                 errors.append("non-filename in application migration ledger")

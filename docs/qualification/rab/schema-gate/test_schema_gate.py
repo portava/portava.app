@@ -24,6 +24,27 @@ class GateControls(unittest.TestCase):
                 self.assertTrue(gate.verify("local",FIXTURE,FIXTURE,report))
             self.assertTrue(any(expected in issue for issue in gate.read(report)["issues"]))
 
+    def test_verified_receipts_for_every_runtime_read(self):
+        required, mapping = gate.runtime_contracts()
+        self.assertEqual(len(mapping), 76)
+        self.assertEqual([k for k,v in mapping.items() if not v],
+                         ["rent_buddy_earnings_ledger.platform_fee_basis_points"])
+        self.assertEqual(mapping["rab_inventory_requests.terms"], mapping["rab_inventory_requests"])
+        receipts = [dict(filename=k, checksum=v) for k, v in required.items()]
+        self.assertEqual(gate.runtime_issues(receipts), [])
+        for suffix in ([], [receipts[-1], receipts[-1]],
+                       [dict(receipts[-1], checksum="backfill")],
+                       [dict(receipts[-1], checksum="0"*64)]):
+            errors = gate.runtime_issues(receipts[:-1] + suffix)
+            self.assertEqual(len(errors), 1)
+            self.assertIn(receipts[-1]["filename"], errors[0])
+
+    def test_inventory_sites(self):
+        for row in gate.inventory():
+            path, number = row["candidate_read_site"].rsplit(":", 1)
+            token = row["scan_key"].split(".")[-1].removesuffix("()")
+            self.assertIn(token, (gate.API/"src"/path).read_text().splitlines()[int(number)-1], row)
+
     def test_missing_column(self):
         self.check_difference(lambda data: data["relations"]["public.rab_inventory_batches"]["columns"].pop("terms_digest"),
                               "named prerequisites absent")

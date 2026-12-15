@@ -28,11 +28,11 @@ rab_inventory_batches.terms,1,1,routes/rentABuddyMarketplace.ts:574
 rab_inventory_batches.terms_digest,1,1,services/rentBuddy/AppointmentInventory.ts:278
 rab_inventory_batches.viewer_id,1,1,services/rentBuddy/AppointmentInventory.ts:270
 rab_inventory_requests,1,1,routes/rentABuddyMarketplace.ts:526
-rab_inventory_requests.meeting_label,1,1,routes/rentABuddyMarketplace.ts:527
-rab_inventory_requests.terms,1,1,routes/rentABuddyMarketplace.ts:527
-rab_inventory_requests.terms_digest,1,1,routes/rentABuddyMarketplace.ts:527
-rab_inventory_requests.viewer_id,1,1,routes/rentABuddyMarketplace.ts:527
-rab_inventory_requests.zone,1,1,routes/rentABuddyMarketplace.ts:527
+rab_inventory_requests.meeting_label,1,1,routes/rentABuddyMarketplace.ts:532
+rab_inventory_requests.terms,1,1,routes/rentABuddyMarketplace.ts:530
+rab_inventory_requests.terms_digest,1,1,routes/rentABuddyMarketplace.ts:529
+rab_inventory_requests.viewer_id,1,1,routes/rentABuddyMarketplace.ts:528
+rab_inventory_requests.zone,1,1,routes/rentABuddyMarketplace.ts:531
 rab_late_rescue_view(),0,1,services/rentBuddy/AppointmentInventory.ts:372
 rab_market_offer_terms(),1,1,services/rentBuddy/MarketOffer.ts:7
 rab_notify_slot(),0,1,services/rentBuddy/AppointmentInventory.ts:235
@@ -73,5 +73,5 @@ rent_buddy_bookings.rab_generation,0,1,routes/rentABuddy.ts:4234
 rent_buddy_bookings.rab_open_key,1,1,routes/rentABuddy.ts:2075
 rent_buddy_bookings.rab_quote_version,1,1,routes/rentABuddy.ts:3385
 rent_buddy_bookings.rab_supersedes,1,1,routes/rentABuddy.ts:2441
-rent_buddy_earnings_ledger.platform_fee_basis_points,0,1,lib/rentBuddyEarningsLedger.ts:224
-rent_buddy_offers.rab_gap_plan,1,1,routes/rentABuddyMarketplace.ts:1424
+rent_buddy_earnings_ledger.platform_fee_basis_points,0,1,lib/rentBuddyEarningsLedger.ts:237
+rent_buddy_offers.rab_gap_plan,1,1,routes/rentABuddyMarketplace.ts:1426

@@ -6497,10 +6497,11 @@ router.patch("/rent-a-buddy/admin/buddies/:buddyId/categories", async (req, res)
 });
 
 export async function applyReleasedBuddyReviews(serviceClient: NonNullable<ReturnType<typeof getServiceClient>>, bookingId: string) {
+  const nowMs = Date.now();
   const { data, error } = await serviceClient.from("rent_buddy_reviews")
     .select("id,role,reviewer_id,reviewee_id,rating,created_at")
     .eq("booking_id", bookingId).eq("is_public", true)
-    .lte("blind_until", new Date().toISOString()).in("moderation_status", ["approved","auto_approved"]).limit(2);
+    .lte("blind_until", new Date(nowMs).toISOString()).in("moderation_status", ["approved","auto_approved"]).limit(2);
   if (error || !data) throw new Error("Review disclosure unavailable");
   for (const row of data) {
     const revieweeId = row.reviewee_id;
@@ -6514,7 +6515,7 @@ export async function applyReleasedBuddyReviews(serviceClient: NonNullable<Retur
       sourceId: row.id,
       // A later moderation replay can cover both halves of a pair. Deduplicate
       // back through submission even when they were released days apart.
-      dedupWindowHours: Math.max(24, Math.ceil((Date.now()-Date.parse(row.created_at))/3_600_000)+1),
+      dedupWindowHours: Math.max(24, Math.ceil((nowMs-Date.parse(row.created_at))/3_600_000)+1),
       counterpartyUserId: revieweeId ?? undefined,
     });
     if (row.role !== "traveler" || !revieweeId) continue;
