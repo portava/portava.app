@@ -8,7 +8,7 @@ type Stop={stop:string;place:string;start:number;duration:number;price:number};
 
 // Supply native service records in the disposable Trips database. Funding,
 // recovery, readiness, authorization and their migrations all run unmodified.
-export async function prepareMixedOwners(db:Database,trip:string,organizer:string,request:string,version:string,carrier:Pick<Database,'query'>) {
+export async function prepareMixedOwners(db:Database,trip:string,organizer:string,request:string,version:string,carrier:Pick<Database,'query'>,fareOwners?:Parameters<typeof runMixedRecovery>[3]) {
   await db.exec(`RESET ROLE;
     CREATE TABLE rab_trip_projections(request_id uuid,offer_id uuid,trip_id uuid,generation int,active boolean,plan_item_id uuid);
     CREATE TABLE rab_owner_operations(id uuid,issuer uuid,payer uuid,booking_id uuid,review text,quote int,generation int,buddy uuid,amount_minor bigint,state text,receipt jsonb);
@@ -53,8 +53,9 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
   }
   // A separately committed owner database can survive a coordinator transaction or lost reply.
   await carrier.query('CREATE TABLE fixture_buddy_acceptance(op uuid PRIMARY KEY, booking uuid NOT NULL, receipt jsonb NOT NULL)');
+  await carrier.query('CREATE TABLE fixture_roam_acceptance(op uuid PRIMARY KEY, link uuid NOT NULL, review text NOT NULL, receipt jsonb NOT NULL)');
   let rabExecutes=0,roamExecutes=0;
-  async function work(interruption:boolean|'before_accept'|'delay_projection'|'mismatched_receipt'){
+  async function work(interruption:boolean|'before_accept'|'delay_projection'|'mismatched_receipt'|'lost_roam_reply'|'failed_roam_projection'){
     const client={rpc:async(name:string,args:Record<string,unknown>)=>{
       const {rows}=name==='trail_mixed_claim'?await db.query('SELECT trail_mixed_claim($1,$2) v',[principal,args.claim]):
         await db.query('SELECT trail_mixed_effect_permit($1,$2,$3,$4,$5,$6) v',[principal,args.key,args.claim,args.plan,args.effect,args.rab_receipt]);
@@ -80,16 +81,26 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
         }
         return {operation:op,state:'confirmed',receipt:interruption==='mismatched_receipt'?{operation:randomUUID()}:durable.receipt};
       },
-      command:async(_link:string,action:string,op:{operation:string})=>{
+      command:async(link:string,action:string,op:{operation:string;review:string})=>{
+        const key=[op.operation,link,op.review];
         if(action==='execute'){
+          const created=await carrier.query(`INSERT INTO fixture_roam_acceptance
+            VALUES($1,$2,$3,jsonb_build_object('actionKey',$1::uuid)) ON CONFLICT DO NOTHING RETURNING op`,key);
+          assert.equal(created.rows.length,1,'reconciliation must not dispatch Roam again');
           roamExecutes++;
-          await db.query("UPDATE roam_coord_operations SET state='submitted',receipt=jsonb_build_object('actionKey',operation) WHERE operation=$1 AND state='reserved'",[op.operation]);
+          if(interruption==='lost_roam_reply') throw Error('lost Roam reply after independent commit');
+        }
+        const recorded=await carrier.query('SELECT receipt FROM fixture_roam_acceptance WHERE op=$1 AND link=$2 AND review=$3',key);
+        if(recorded.rows[0]){
+          if(interruption==='failed_roam_projection') throw Error('Roam publication interrupted');
+          await db.query("UPDATE roam_coord_operations SET state='submitted',receipt=$4 WHERE operation=$1 AND link=$2 AND review=$3 AND state='reserved'",
+            [...key,recorded.rows[0].receipt]);
         }
         const {rows}=await db.query('SELECT state,receipt FROM roam_coord_operations WHERE operation=$1',[op.operation]);
         return {...rows[0],operation:op.operation};
       }
     };
-    return runMixedRecovery(client as unknown as Parameters<typeof runMixedRecovery>[0],principal,owner);
+    return runMixedRecovery(client as unknown as Parameters<typeof runMixedRecovery>[0],principal,owner,fareOwners);
   }
   async function due(id:string){await db.query("UPDATE trail_mixed_recoveries SET due=clock_timestamp()-interval '1 minute' WHERE id=$1",[id]);}
   async function admit(op:string){await db.query("UPDATE roam_parties SET state='approved' WHERE request_id=(SELECT link FROM roam_core_jobs WHERE operation=$1)",[op]);}

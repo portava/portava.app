@@ -64,7 +64,7 @@ export async function runMixedRecovery(store:Store,principal:string,owner:Pick<R
     if(payer) {
       const {reservePartyFunding}=await import('../../services/payments/trailFareAuthority.js');
       const reserved=await reservePartyFunding({actor:payer,target:job.trip,request_id:job.plan.request},
-        {version:job.version,quote:job.plan.quote,generation:job.plan.generation,currency:job.plan.binding.currency},fareOwners);
+        {version:job.version,quote:job.plan.quote,generation:job.plan.generation,currency:job.plan.binding.currency},fareOwners,"dispatch");
       if(!reserved)return false;
     }
     const check=await store.rpc("trail_mixed_effect_permit",{worker:principal,key:job.id,claim,plan:job.plan,effect,rab_receipt:receipt});

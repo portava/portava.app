@@ -177,13 +177,12 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
 // Keep currencies independent. An exact current fare can already be present in the
 // selected plan. Credit only that part of processor exposure, once, to its own payer.
 export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
-  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string})=>void) {
+  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void) {
   // Load both sets in one database snapshot so a concurrent payer registration
   // cannot remove a share from one read before it appears in the other.
   const snapshot=await rpc('trail_fare_instruction',{...scope,request_id:null,op:'budget',p:{}});
   const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
     await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
-  onSnapshot?.(snapshot,service);
   const rows=z.array(instruction).parse(snapshot.instructions);
   const nativeOnly=z.array(z.object({canceled:z.boolean(),provider:name,booking:name,native_receipt:name,settlement,locator,version:id,
     currency,amount,quote_digest:digest,revision_digest:digest})).parse(snapshot.native);
@@ -192,6 +191,11 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
   const provider=owners?.payments??getPaymentProvider();
   const candidates=rows.filter(row=>row.request===scope.request_id && row.version===reviewed.version && row.quote===reviewed.quote);
   const ctx=candidates.length || nativeOnly.some(row=>row.version===reviewed.version) ? await current(scope) : null;
+  // Exposure accounting and permission to dispatch are different. A payer
+  // may have enough headroom even when an already bound receipt is unreadable.
+  // Include unregistered co-payers, but never mix a different review into this gate.
+  const pendingReceipts=new Set<unknown>([...candidates,...nativeOnly.filter(row=>
+    row.version===reviewed.version && row.locator.quote===reviewed.quote)]);
   let selected=0n;
   for(const row of rows) {
     const status=await paymentStatus(row,provider);
@@ -215,7 +219,10 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
     const proof=await verified(ctx,l,owners);
     const b=row.binding;
     if(proof && b.issuer===proof.p.issuer && b.booking===proof.p.booking && b.native_receipt===proof.p.receipt &&
-      isDeepStrictEqual(b.settlement,proof.p.settlement) && isDeepStrictEqual(allocation.parse(b),l.allocation)) selected+=value;
+      isDeepStrictEqual(b.settlement,proof.p.settlement) && isDeepStrictEqual(allocation.parse(b),l.allocation)) {
+      selected+=value;
+      if(!row.withdrawn && row.until>Math.floor(Date.now()/1000) && isDeepStrictEqual(b.locator,l.locator)) pendingReceipts.delete(row);
+    }
   }
   for(const row of nativeOnly) {
     const release=row.canceled ? {unsubmitted:true} : await recordRelease(scope,{...row,issuer:row.provider},owners);
@@ -229,8 +236,12 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
       row.amount!==l.allocation.amount_minor || row.currency!==l.allocation.currency) continue;
     const proof=await verified(ctx,l,owners);
     if(proof && row.provider===proof.p.issuer && row.booking===proof.p.booking && row.native_receipt===proof.p.receipt &&
-      isDeepStrictEqual(row.settlement,proof.p.settlement)) selected+=original;
+      isDeepStrictEqual(row.settlement,proof.p.settlement)) {
+      selected+=original;
+      if(isDeepStrictEqual(row.locator,l.locator)) pendingReceipts.delete(row);
+    }
   }
+  onSnapshot?.(snapshot,service,pendingReceipts.size===0);
   const amounts=[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>({currency,amount_minor:value.toString()}));
   const facts=reviewed.my_facts;
   if(!facts || !n.safeParse(facts.budget_minor).success || !n.safeParse(facts.reserve_minor).success || !n.safeParse(reviewed.my_amount).success)
@@ -432,7 +443,7 @@ async function requestFareVoid(scope:FareScope,id:string,owners?:TrailFareOwners
   return {state:(await paymentStatus(latest,provider)).state};
 }
 
-async function reviewPartyFunding(scope:FareScope,ctx:Context,expectedCurrency:string,owners?:TrailFareOwners) {
+async function reviewPartyFunding(scope:FareScope,ctx:Context,expectedCurrency:string,owners?:TrailFareOwners,dispatch=false) {
   const args={...scope,version_id:ctx.version};
   const plan=await rpc('trail_fare_plan',args);
   if(!plan || plan.generation!==ctx.generation || plan.quote!==ctx.quote) return null;
@@ -452,11 +463,16 @@ async function reviewPartyFunding(scope:FareScope,ctx:Context,expectedCurrency:s
         personal.generation !== ctx.generation || personal.currency !== expectedCurrency ||
         (actor === scope.actor && personal.revision !== ctx.revision)) return null;
     let snapshot:unknown,service:{known:string;selected:string}|undefined;
-    const {fare_budget} = await personalFareExposure(payerScope,personal,owners,(s,native)=>{snapshot=s;service=native;});
+    let verifiedReceipts=false;
+    const {fare_budget} = await personalFareExposure(payerScope,personal,owners,(s,native,current)=>{
+      snapshot=s;service=native;verifiedReceipts=current;
+    });
+    if(dispatch && !verifiedReceipts) return null;
     if (!fare_budget || BigInt(fare_budget.remaining_minor) < 0n) return null;
     budgets[actor]={snapshot,service,currency:personal.currency,remaining:(BigInt(fare_budget.remaining_minor)+BigInt(fare_budget.party_reserved_minor)).toString(),
       extra:(BigInt(personal.my_amount)-BigInt(fare_budget.selected_credit_minor)-BigInt(service!.selected)).toString()};
   }
+  if(dispatch && !await confirmedServices(plan,scope,owners)) return null;
   if(!isDeepStrictEqual(plan,await rpc('trail_fare_plan',args))) return null;
   return {plan,budgets};
 }
@@ -524,10 +540,10 @@ export async function trailDeparture(scope:FareScope,version:string,attending:bo
   return {commitment:'confirmed',funding:funded?'confirmed':'unverified',departure_ready:funded && 'status' in verdict && verdict.status==='FEASIBLE'
     && first.plan.binding.until>Math.floor(Date.now()/1000)};
 }
-export async function reservePartyFunding(scope:FareScope,expected:{version:string;quote:string;generation:number;currency:string},owners?:TrailFareOwners) {
+export async function reservePartyFunding(scope:FareScope,expected:{version:string;quote:string;generation:number;currency:string},owners?:TrailFareOwners,purpose:"reserve"|"dispatch"="reserve") {
   const ctx=await current(scope);
   if(!ctx || ctx.version!==expected.version || ctx.quote!==expected.quote || ctx.generation!==expected.generation) return null;
-  const funding=await reviewPartyFunding(scope,ctx,expected.currency,owners);
+  const funding=await reviewPartyFunding(scope,ctx,expected.currency,owners,purpose==="dispatch");
   if(!funding)return null;
   const result=await rpc('trail_claim_funded_fare',{...scope,p:expected,...funding});
   return result?.reserved ? result : null;

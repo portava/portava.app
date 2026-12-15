@@ -22,10 +22,10 @@ SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import ts
 rc=${PIPESTATUS[0]}
 # The mounted Trail path on real PostgreSQL: its separate-store recovery (Roam
 # waits for the independent RAB owner's receipt), the whole-party reservation and
-# the concurrent payer decisions only run here. Only the plain variant: the five
-# service-kind variants have nothing PostgreSQL-specific and run on PGlite.
+# the concurrent payer decisions only run here. The other-service case also exercises two
+# independent service stores. All five kinds still run in the ordinary suite.
 SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test --test-reporter=tap \
-  --test-name-pattern='shadow database$' src/test/eventFailedReads.test.ts | tee "$OUT_OWNERS"
+  --test-name-pattern='shadow database($| · other service recovery$)' src/test/eventFailedReads.test.ts | tee "$OUT_OWNERS"
 rc_owners=${PIPESTATUS[0]}
 set -e
 n() { grep -hE "^# $1 " "$OUT" "$OUT_OWNERS" | awk '{s += $3} END {print s}'; }
@@ -33,7 +33,9 @@ pass=$(n pass); skip=$(n skipped); fail=$(n fail)
 echo "race-db tests: pass=${pass:-?} fail=${fail:-?} skipped=${skip:-?} (exit $rc, owners $rc_owners)"
 [ "$rc" = "0" ] || exit "$rc"
 [ "$rc_owners" = "0" ] || exit "$rc_owners"
-for needle in "Independent Buddy acceptance survived" "Native PostgreSQL: two concurrent payer decisions"; do
+for needle in "Independent Buddy acceptance survived" "Native PostgreSQL: two concurrent payer decisions" \
+  "Carrier evidence and Roam admission recovered" "Independent service publications retained" \
+  "Two independent service cancellations"; do
   grep -qF "$needle" "$OUT_OWNERS" || { echo "::error::race-db: the PostgreSQL-only section did not run: $needle" >&2; exit 1; }
 done
 [ "${skip:-x}" = "0" ] || { echo "::error::race-db: ${skip:-?} race test(s) skipped — the server was not reached, so nothing was proved" >&2; exit 1; }

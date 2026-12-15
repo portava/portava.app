@@ -1404,7 +1404,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const assisted=migration('4236_roam_assisted_offers');
     await db.exec(assisted.slice(assisted.indexOf('CREATE FUNCTION public.roam_final_room'),assisted.indexOf('CREATE OR REPLACE FUNCTION public.roam_personal_window')));
     for (const file of ['4260_event_menu_owner_read','4261_event_menu_publication','4262_event_menu_session_editor','4263_event_menu_legacy_evidence','4264_event_menu_owner_workflows','4265_shadow_discovery_catalog','4266_trips_shadow_proposal','4267_trips_group_review_owners','4268_native_visit_selection','4269_whole_trail_reviews','4273_trail_layout_editor','4274_trail_scope_decisions','4275_trail_review_parties','4276_trail_review_choices','4277_trail_personal_routes','4278_trail_fare_authority','4279_trail_split_consent','4280_trip_calendar_routine_bounds','4281_trail_party_funding','4282_trail_personal_routines','4283_trail_mixed_recovery','4284_trail_departure','4285_trail_fare_commands','4286_trail_mixed_effect_permit','4288_discovery_reviewed_creators','4289_trail_trip_lifecycle','4290_trail_private_walks','4295_trail_imported_commitments','4296_trail_service_payments','4305_trail_private_fares','4308_trail_service_destinations']) {
-      await db.exec(readFileSync(join(SRC,'migrations',file+'.sql'),'utf8'));
+      // A slow second surface must still publish its source facts before
+      // the same fixture's as-of read. Pin the owners' observation clocks
+      // together in this disposable database. Leave real receipt expiry alone.
+      const sql=migration(file);
+      const publisher=/^426[1457]_/.test(file);
+      await db.exec(publisher ? sql.replaceAll('statement_timestamp()', 'to_timestamp('+clock+')') : sql);
     }
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
@@ -1832,8 +1837,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       // A traveler opens a delivered event that also belongs to the protected
       // slate. A separate Trips owner supplies the complete two-person review.
       const discoveryClock=evaluation;
-      // Leave time to publish both surfaces' SQL reviews before the fixed comparison
-      // instant, which must still precede the reviewed departure at clock + 90.
+      // Compare after the group observation and before departure at clock + 90.
       evaluation=clock+75;
       await db.exec('BEGIN');
       try {
@@ -2237,7 +2241,15 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           const mixed={...requestBody,id:key(742),stop_attendees:[[HOST,VIEWER],[VIEWER]],leg_passengers:[[HOST,VIEWER],[VIEWER],[VIEWER]]};
           // Stop two's current issuer priced a group of two. A one-person quote requires an actual source revision.
           await post(base,scopedViewer,mixed,409);
-          await db.exec('SAVEPOINT mixed_party; RESET ROLE');
+          await db.exec('SAVEPOINT mixed_party');
+          // Two independent service issuers share one itinerary and processor,
+          // but each instruction remains bound to its original payer and receipt.
+          const companion = serviceKind === 'other'
+            ? {kind:'activity',issuer:'first-visit-owner',occurrence:'first-stop-12'} : null;
+          if (companion) await post(visitPath('place',place),'admin',{
+            ...visit,command:key(9721),revision:2,booking_service:companion,receipt:'first reviewed place',
+          });
+          await db.exec('RESET ROLE');
           await db.query("UPDATE discovery_menu_visits SET revision=revision+1,terms=jsonb_set(terms,'{party}','1') WHERE kind='place' AND object_id=$1",[second]);
           await db.exec('SET ROLE service_role');
           await post(base,scopedViewer,{...mixed,leg_passengers:[[HOST,VIEWER],[ADMIN],[VIEWER]]},409);
@@ -2730,34 +2742,100 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                 currency:'USD',price:150,passengers:[VIEWER],source_revision:2,source_receipt:locator.receipt},
               billing:{amount_minor:150,currency:'USD',shares:{[ADMIN]:150}},state:'confirmed',valid_until:clock+500,
               settlement:{processor:payments.id,chargeModel:'platform',recipientRef:null,recipientCountry:null}};
-            let observed:unknown=accepted, credit:unknown=null;
+            // Keep the owner stores separate from Trips and from each other. The
+            // client can lose access without changing a confirmed native booking.
+            async function serviceStore(initial:unknown) {
+              const store=native && companion ? await openRaceFixture() : null;
+              let record=initial;
+              if(store) {
+                t.after(()=>store.close());
+                await store.exec('CREATE TABLE native_service(id boolean PRIMARY KEY CHECK(id), body jsonb NOT NULL)');
+                await store.query('INSERT INTO native_service VALUES(true,$1)',[initial]);
+              }
+              return {
+                unavailable:false,
+                async read() {
+                  if(this.unavailable) throw Error('owner publication unavailable');
+                  return store ? (await store.query('SELECT body FROM native_service')).rows[0]!.body : record;
+                },
+                async revise(next:unknown) {
+                  if(store) await store.query('UPDATE native_service SET body=$1',[next]);
+                  else record=next;
+                },
+              };
+            }
+            const secondService=await serviceStore(accepted);
+            let credit:unknown=null;
             const owners={payments,carriers:new Map([[bookingService.issuer,{lookup:async(ref:typeof locator)=>{
-              assert.deepEqual(ref,locator);return observed;},readRefundCredit:async()=>credit}]])};
+              assert.deepEqual(ref,locator);return secondService.read();},readRefundCredit:async()=>credit}]])};
+            const firstLocator={...locator,line:expandedQuote.legs.length,receipt:'first reviewed place'};
+            const firstReceipt={...accepted,issuer:companion?.issuer,booking:'first-native-booking',receipt:'first-native-receipt',
+              locator:firstLocator,billing:{...accepted.billing,shares:{[VIEWER]:150}},
+              terms:{...accepted.terms,service:companion,stop:ids[1],place,start:clock+450,end:clock+750,
+                passengers:[HOST,VIEWER].sort(),source_receipt:firstLocator.receipt}};
+            const firstService=await serviceStore(firstReceipt);
+            let firstCredit:unknown=null;
+            if(companion) owners.carriers.set(companion.issuer,{
+              lookup:async ref=>{assert.deepEqual(ref,firstLocator);return firstService.read();},
+              readRefundCredit:async()=>firstCredit,
+            });
             app.locals.trailFareOwners=owners;
             const currentApproval=(await call('GET',mixedPath,scopedViewer)).body;
             const headParams=new URLSearchParams({version:currentApproval.version,quote:currentApproval.quote,generation:String(currentApproval.generation),revision:String(currentApproval.revision)});
             const incomplete=async()=> (await call('GET',compassPath+'?'+headParams,scopedViewer)).body;
+            if(native && companion) {
+              const published=async()=>{
+                await db.exec('RESET ROLE');
+                try {return (await db.query('SELECT booking,receipt FROM trail_service_observations WHERE version=$1 ORDER BY booking',[currentApproval.version])).rows;}
+                finally {await db.exec('SET ROLE service_role');}
+              };
+              const one={booking:firstReceipt.booking,receipt:firstReceipt.receipt};
+              const two={booking:accepted.booking,receipt:accepted.receipt};
+              secondService.unavailable=true;
+              assert.equal((await incomplete()).departure_ready,false);
+              assert.deepEqual(await published(),[one]);
+              firstService.unavailable=true;
+              secondService.unavailable=false;
+              assert.equal((await incomplete()).departure_ready,false);
+              assert.deepEqual(await published(),[one,two]);
+              firstService.unavailable=false;
+              assert.equal((await incomplete()).departure_ready,false,'publication alone is not funding');
+              assert.deepEqual(await published(),[one,two]);
+              t.diagnostic('Independent service publications retained both original receipts across opposite outages');
+            }
             assert.equal((await incomplete()).departure_ready,false);
             await db.exec('RESET ROLE');
             const before=await db.query('SELECT booking,receipt FROM trail_service_observations WHERE version=$1 AND stop=$2',[currentApproval.version,ids[2]]);
             assert.deepEqual(before.rows,[{booking:accepted.booking,receipt:accepted.receipt}]);
             await db.exec('SET ROLE service_role');
-            observed={...accepted,receipt:'unreviewed-correction'};
+            await secondService.revise({...accepted,receipt:'unreviewed-correction'});
             assert.equal((await incomplete()).departure_ready,false);
-            observed=accepted;
+            await secondService.revise(accepted);
             const mine=async()=> (await call('GET',path,'admin')).body.offers.find((o:{line:number})=>o.line===locator.line);
             const entry=await mine();assert.equal(entry.kind,serviceKind);assert.ok(entry.token,JSON.stringify(entry));
             const authorize={action:'authorize',line:locator.line,token:entry.token};
             await post(path,scopedViewer,authorize,409);
             const instruction=(await post(path,'admin',authorize)).instruction;
             assert.equal((await post(path,'admin',authorize)).instruction,instruction);
-            observed={...accepted,receipt:'different-receipt'};
+            await secondService.revise({...accepted,receipt:'different-receipt'});
             await post(path,'admin',{action:'place_hold',instruction},409);
-            observed=accepted;
+            await secondService.revise(accepted);
             const {idempotencyKey,reference,payerProfileId,capture,...pricing}=await buildCharge({key:'service-fixture',recipientRef:null,serviceMinor:136,chargeModel:'platform'});
             assert.equal(pricing.amount.amountMinor,150);
             const checkout=async()=>({pricing,paymentMethodRef:'pm'});
             app.locals.trailFareOwners={...owners,checkout};
+            let firstInstruction:string|undefined;
+            if(companion) {
+              const firstOffer=(await call('GET',path,scopedViewer)).body.offers.find((o:{line:number})=>o.line===firstLocator.line);
+              assert.ok(firstOffer?.token,JSON.stringify(firstOffer));
+              const consent={action:'authorize',line:firstLocator.line,token:firstOffer.token};
+              await post(path,'admin',consent,409);
+              firstInstruction=(await post(path,scopedViewer,consent)).instruction;
+              assert.ok(firstInstruction && firstInstruction!==instruction);
+              for(const [action,state] of [['place_hold','held'],['capture','captured']]) {
+                assert.equal((await post(path,scopedViewer,{action,instruction:firstInstruction})).state,state);
+              }
+            }
             await db.exec('SAVEPOINT service_withdrawal');
             await post(path,'admin',{action:'withdraw',instruction});
             await post(path,'admin',{action:'place_hold',instruction},409);
@@ -2835,6 +2913,20 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.deepEqual([afterRejection.processorExposure,afterRejection.refund_pending_minor,afterRejection.refund_rejected_count],[120,0,1]);
             credit={...(credit as object),credit:'owner-cancellation',amount_minor:120};
             const cancellation={action:'request_refund',instruction,token:(await history()).refund_offer.token};
+            const firstHistory=async()=> (await call('GET',path,scopedViewer)).body.instructions.find((r:{id:string})=>r.id===firstInstruction);
+            if(companion) {
+              firstCredit=credit;
+              assert.equal((await firstHistory()).refund_offer,null,'foreign receipt cannot authorize a refund');
+              // The two owners even use the same credit reference.
+              firstCredit={...(credit as object),issuer:companion.issuer,booking:firstReceipt.booking,
+                locator:firstLocator,native_receipt:firstReceipt.receipt,payer:VIEWER,amount_minor:150};
+              const firstCancel={action:'request_refund',instruction:firstInstruction,token:(await firstHistory()).refund_offer.token};
+              await post(path,scopedViewer,{...firstCancel,token:cancellation.token},409);
+              await post(path,'admin',firstCancel,409);
+              for(let retry=0;retry<2;retry++) assert.equal((await post(path,scopedViewer,firstCancel)).state,'refunded');
+              assert.equal((await firstHistory()).processorExposure,0);
+              assert.equal((await history()).processorExposure,120,'unrelated credit left the second capture intact');
+            }
             assert.equal((await post(path,'admin',cancellation)).state,'refunded');
             assert.equal((await post(path,'admin',cancellation)).state,'refunded');
             for(const delivery of payments.control.webhooks.deliver()) assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
@@ -2843,6 +2935,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             await db.exec('RESET ROLE');
             const closing=await db.query("SELECT kind,original_amount_minor::text minor FROM payment_transactions WHERE cause_id=$1 AND scope='trail_fare' ORDER BY kind,original_amount_minor",[instruction]);
             assert.deepEqual(closing.rows,[{kind:'capture',minor:'150'},{kind:'refund',minor:'30'},{kind:'refund',minor:'120'}],'the rejected 50 posted nothing');
+            if(companion) {
+              const pair=await db.query("SELECT g.booking,g.native_receipt,g.payer,p.kind,p.original_amount_minor::text minor FROM trail_fare_instructions g JOIN payment_transactions p ON p.cause_id=g.id::text WHERE g.id=$1 AND p.scope='trail_fare' ORDER BY kind",[firstInstruction]);
+              assert.deepEqual(pair.rows,['capture','refund'].map(kind=>({booking:firstReceipt.booking,native_receipt:firstReceipt.receipt,payer:VIEWER,kind,minor:'150'})));
+              t.diagnostic('Two independent service cancellations in one review closed each original receipt once');
+            }
             await db.exec('SET ROLE service_role');
             t.diagnostic(serviceKind+' service owner: rejected credit posted nothing; cancellation refunded the remaining 120');
             delete app.locals.trailFareOwners;
@@ -2873,7 +2970,26 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const {prepareMixedOwners}=await import('./helpers/trailMixedRecoveryFixture.js');
             const independentOwner=await openRaceFixture();
             t.after(()=>independentOwner.close());
-            const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,version,independentOwner);
+            const payments=createFakePaymentProvider({env:LOCAL_ENV});
+            const accepted={issuer:'fixture-transit',booking:'accepted-group-ride',receipt:'accepted-fare-receipt',state:'confirmed',valid_until:clock+500,
+              locator:{trip:TRIP,request:mixed.id,quote,line:1,receipt:'mixed-1'},billing:{amount_minor:120,currency:'USD',shares:{[ADMIN]:90,[VIEWER]:30}},
+              settlement:{processor:payments.id,chargeModel:'platform',recipientRef:null,recipientCountry:null},
+              terms:{leg:mixedLegs[1],passengers:[VIEWER],origin_stop:ids[0],return_stop:ids[3],origin,from_place:place,to_place:second}};
+            let approvedCredit:unknown=null;
+            const carrierStore=await openRaceFixture();
+            t.after(()=>carrierStore.close());
+            await carrierStore.exec('CREATE TABLE carrier_confirmations (locator jsonb PRIMARY KEY, booking jsonb NOT NULL)');
+            await carrierStore.query('INSERT INTO carrier_confirmations VALUES ($1,$2)',[accepted.locator,accepted]);
+            let publishing=true;
+            const owners={payments,carriers:new Map([['fixture-transit',{lookup:async(locator:{line:number})=>{
+              if(!publishing) throw Error('carrier publication unavailable');
+              const saved=await carrierStore.query<{booking:typeof accepted}>('SELECT booking FROM carrier_confirmations WHERE locator=$1',[locator]);
+              return saved.rows[0]?.booking ?? null;
+            },readRefundCredit:async()=>approvedCredit}]])};
+            app.locals.trailFareOwners=owners;
+            const fare=mixedPath+'/fare-payments';
+            let carrierInstruction:string|undefined;
+            const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,version,independentOwner,owners);
             const recovery=mixedPath+'/service-recovery';
             assert.equal((await call('GET',recovery,'host')).status,403);
             for(const [i,pair] of mixedOwners.pairs.entries()) {
@@ -2914,6 +3030,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                   if(mine.attending) await post(mixedPath+'/responses',member,{version,quote,generation:terms.generation,action:'approve_attendance',expected:expected++});
                   if(mine.paying) await post(mixedPath+'/responses',member,{...terms,action:'approve_payment',amount:mine.my_amount,expected});
                 }
+                const offer=(await call('GET',fare,'admin')).body.offers.find((o:{line:number})=>o.line===1);
+                assert.ok(offer.token);
+                carrierInstruction=(await post(fare,'admin',{action:'authorize',line:1,token:offer.token})).instruction;
+                assert.ok(carrierInstruction);
                 await db.exec('RESET ROLE');await mixedOwners.due(pair.id);
                 await assert.rejects(mixedOwners.work('before_accept'),/before owner acceptance/);
                 assert.deepEqual(mixedOwners.counts(),[0,0]);
@@ -2925,6 +3045,25 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                 await mixedOwners.due(pair.id);
                 assert.equal(await mixedOwners.work('mismatched_receipt'),'reconciling');
                 assert.deepEqual(mixedOwners.counts(),[1,0]);
+                await mixedOwners.due(pair.id);
+                // There is ample budget even without the selected fare credit.
+                // It cannot stand in for the carrier's original confirmation.
+                publishing=false;
+                assert.equal(await mixedOwners.work(false),'reconciling');
+                assert.deepEqual(mixedOwners.counts(),[1,0],'carrier outage must hold Roam');
+                await mixedOwners.due(pair.id);
+                publishing=true;
+                await carrierStore.exec("UPDATE carrier_confirmations SET booking=jsonb_set(booking,'{receipt}',to_jsonb('substituted'::text))");
+                assert.equal(await mixedOwners.work(false),'reconciling');
+                assert.deepEqual(mixedOwners.counts(),[1,0],'a different carrier receipt must hold Roam');
+                await carrierStore.query('UPDATE carrier_confirmations SET booking=$1',[accepted]);
+                await mixedOwners.due(pair.id);
+                await assert.rejects(mixedOwners.work('lost_roam_reply'),/lost Roam reply/);
+                await mixedOwners.due(pair.id);
+                await assert.rejects(mixedOwners.work('failed_roam_projection'),/publication interrupted/);
+                assert.deepEqual(mixedOwners.counts(),[1,1]);
+                const unpublished=await db.query("SELECT state,receipt FROM roam_coord_operations WHERE operation=$1",[pair.roam]);
+                assert.deepEqual(unpublished.rows,[{state:'reserved',receipt:null}]);
                 await mixedOwners.due(pair.id);
               }
               assert.equal(await mixedOwners.work(false),'reconciling');
@@ -2941,19 +3080,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.deepEqual(mixedOwners.counts(),[2,2]);
             const unfunded=await compass(scopedViewer);
             assert.deepEqual([unfunded.commitment,unfunded.funding,unfunded.departure_ready],['confirmed','unverified',false]);
-            const payments=createFakePaymentProvider({env:LOCAL_ENV});
-            const accepted={issuer:'fixture-transit',booking:'accepted-group-ride',receipt:'accepted-fare-receipt',state:'confirmed',valid_until:clock+500,
-              locator:{trip:TRIP,request:mixed.id,quote,line:1,receipt:'mixed-1'},billing:{amount_minor:120,currency:'USD',shares:{[ADMIN]:90,[VIEWER]:30}},
-              settlement:{processor:payments.id,chargeModel:'platform',recipientRef:null,recipientCountry:null},
-              terms:{leg:mixedLegs[1],passengers:[VIEWER],origin_stop:ids[0],return_stop:ids[3],origin,from_place:place,to_place:second}};
-            let approvedCredit:unknown=null;
-            const owners={payments,carriers:new Map([['fixture-transit',{lookup:async(locator:{line:number})=>locator.line===1?accepted:null,
-              readRefundCredit:async()=>approvedCredit}]])};
-            app.locals.trailFareOwners=owners;
-            const fare=mixedPath+'/fare-payments';
             async function captureShare(member:string,actor:string,serviceMinor:number,amount:number){
               const token=(await call('GET',fare,member)).body.offers.find((o:{line:number})=>o.line===1).token;
-              const instruction=(await post(fare,member,{action:'authorize',line:1,token})).instruction;
+              const instruction=actor===ADMIN ? carrierInstruction : (await post(fare,member,{action:'authorize',line:1,token})).instruction;
+              assert.ok(instruction);
               const {idempotencyKey,reference,payerProfileId,capture,...price}=await buildCharge({key:'fare-'+actor,recipientRef:null,serviceMinor,chargeModel:'platform'});
               assert.equal(price.amount.amountMinor,amount);
               const hold={action:'place_hold',instruction};
@@ -2981,9 +3111,13 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                 assert.ok(archived.some((r:{id:string})=>r.id===instruction));
                 await db.exec('ROLLBACK TO SAVEPOINT terminal_trip');
               }
-              accepted.receipt+='-changed';
+              await carrierStore.exec("UPDATE carrier_confirmations SET booking=jsonb_set(booking,'{receipt}',to_jsonb('changed'::text))");
               await post(fare,member,collect,409);
-              accepted.receipt='accepted-fare-receipt';
+              await carrierStore.query('UPDATE carrier_confirmations SET booking=$1',[accepted]);
+              publishing=false;
+              await post(fare,member,collect,409);
+              assert.equal((await compass(member)).departure_ready,false);
+              publishing=true;
               await db.exec('SAVEPOINT fare_withdrawn');
               await post(fare,member,{action:'withdraw',instruction});
               await post(fare,member,collect,409);
@@ -3018,6 +3152,13 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal((await processPaymentWebhook(hooks,secondPayer.event)).httpStatus,200);
             const ready=await compass(scopedViewer);
             assert.deepEqual([ready.commitment,ready.funding,ready.departure_ready],['confirmed','confirmed',true]);
+            publishing=false;
+            assert.equal((await compass(scopedViewer)).departure_ready,false,'a lost carrier read withholds departure');
+            publishing=true;
+            assert.equal((await compass(scopedViewer)).departure_ready,true);
+            const recovered=await carrierStore.query('SELECT booking FROM carrier_confirmations');
+            assert.deepEqual(recovered.rows,[{booking:accepted}]);
+            t.diagnostic('Carrier evidence and Roam admission recovered from independent stores without redispatch');
             assert.equal(ready.fare_budget.service_exposure_minor,'450');
             assert.equal(ready.fare_budget.service_selected_credit_minor,'300');
             assert.equal((await compass('host')).departure_ready,true);
