@@ -180,7 +180,7 @@ describe("3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-00
   // postcondition mutant and service-role proof on the full current chain.
   let history: PressedDb;
   before(async () => {
-    history = await openPressedLayoverDb({ without: Array.from({length: 118}, (_, i) => String(4200 + i)) });
+    history = await openPressedLayoverDb({ without: Array.from({length: 119}, (_, i) => String(4200 + i)) });
   });
   after(async () => { await history?.close(); });
   function historicalTx(script: string): PsqlResult {

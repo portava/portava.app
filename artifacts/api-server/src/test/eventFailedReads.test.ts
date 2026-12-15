@@ -2745,7 +2745,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             // Keep the owner stores separate from Trips and from each other. The
             // client can lose access without changing a confirmed native booking.
             async function serviceStore(initial:unknown) {
-              const store=native && companion ? await openRaceFixture() : null;
+              const store=native && (companion || serviceKind==='transport' && initial===accepted) ? await openRaceFixture() : null;
               let record=initial;
               if(store) {
                 t.after(()=>store.close());
@@ -2808,6 +2808,44 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const before=await db.query('SELECT booking,receipt FROM trail_service_observations WHERE version=$1 AND stop=$2',[currentApproval.version,ids[2]]);
             assert.deepEqual(before.rows,[{booking:accepted.booking,receipt:accepted.receipt}]);
             await db.exec('SET ROLE service_role');
+            if(native && serviceKind==='transport') {
+              const {prepareMixedOwners}=await import('./helpers/trailMixedRecoveryFixture.js');
+              const nativePair=await openRaceFixture();
+              t.after(()=>nativePair.close());
+              const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,currentApproval.version,nativePair,owners);
+              await db.exec('RESET ROLE');
+              // The owner fixtures are inside a rollback-only savepoint.
+              await db.exec(migration('4318_trail_replacement_identity').replace(/^BEGIN;|COMMIT;\s*$/g,''));
+              await db.exec('SET ROLE service_role');
+              assert.equal(mixedOwners.pairs.length,1);
+              const pair=mixedOwners.pairs[0]!;
+              await post(mixedPath+'/service-recovery',scopedViewer,pair);
+              await db.exec('RESET ROLE');
+              secondService.unavailable=true;
+              assert.equal(await mixedOwners.work(false),'waiting');
+              assert.deepEqual(mixedOwners.counts(),[0,0]);
+              secondService.unavailable=false;
+              await mixedOwners.due(pair.id);
+              await assert.rejects(mixedOwners.work(true),/lost RAB reply/);
+              await mixedOwners.due(pair.id);
+              secondService.unavailable=true;
+              assert.equal(await mixedOwners.work(false),'reconciling');
+              assert.deepEqual(mixedOwners.counts(),[1,0]);
+              secondService.unavailable=false;
+              await mixedOwners.due(pair.id);
+              await secondService.revise({...accepted,receipt:'unreviewed-correction'});
+              assert.equal(await mixedOwners.work(false),'reconciling');
+              assert.deepEqual(mixedOwners.counts(),[1,0]);
+              await secondService.revise(accepted);
+              await mixedOwners.due(pair.id);
+              assert.equal(await mixedOwners.work(false),'reconciling');
+              await mixedOwners.admit(pair.roam);
+              await mixedOwners.due(pair.id);
+              assert.equal(await mixedOwners.work(false),'completed');
+              assert.deepEqual(mixedOwners.counts(),[1,1]);
+              await db.exec('SET ROLE service_role');
+              t.diagnostic('Roam waited for the independent transport receipt before completing the paid pair');
+            }
             await secondService.revise({...accepted,receipt:'unreviewed-correction'});
             assert.equal((await incomplete()).departure_ready,false);
             await secondService.revise(accepted);
@@ -2990,13 +3028,20 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const fare=mixedPath+'/fare-payments';
             let carrierInstruction:string|undefined;
             const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,version,independentOwner,owners);
+            await db.exec('RESET ROLE');
+            // The owner fixtures are inside a rollback-only savepoint.
+            await db.exec(migration('4318_trail_replacement_identity').replace(/^BEGIN;|COMMIT;\s*$/g,''));
+            await db.exec('SET ROLE service_role');
             const recovery=mixedPath+'/service-recovery';
             assert.equal((await call('GET',recovery,'host')).status,403);
             for(const [i,pair] of mixedOwners.pairs.entries()) {
-              const original=i===0?await mixedOwners.original(pair.stop):null;
+              const original=i===0?await mixedOwners.original(pair.stop,key(751)):null;
               if(original){
                 await post(recovery,scopedViewer,pair,409);
                 pair.previous=original.prior;
+                await db.exec('RESET ROLE');
+                await original.checkBinding();
+                await db.exec('SET ROLE service_role');
               }
               await post(recovery,scopedViewer,{...pair,rabReview:'0'.repeat(64)},409);
               if(i===1){
@@ -3017,11 +3062,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               if(original){
                 assert.equal(await mixedOwners.work(false),'waiting');
                 await db.exec('SET ROLE service_role');
-                assert.equal((await call('GET',recovery,scopedViewer)).body.items[0].state,'awaiting_original_release');
+                assert.equal((await call('GET',recovery,scopedViewer)).body.items.find((r:{id:string})=>r.id===pair.id).state,'awaiting_original_release');
                 await db.exec('RESET ROLE');await original.withdraw();await mixedOwners.due(pair.id);
                 assert.equal(await mixedOwners.work(false),'waiting');
                 await db.exec('SET ROLE service_role');
-                assert.equal((await call('GET',recovery,scopedViewer)).body.items[0].state,'awaiting_reapproval');
+                assert.equal((await call('GET',recovery,scopedViewer)).body.items.find((r:{id:string})=>r.id===pair.id).state,'awaiting_reapproval');
                 assert.deepEqual(mixedOwners.counts(),[0,0]);
                 for(const member of [scopedViewer,'host','admin']){
                   const mine=(await call('GET',mixedPath,member)).body;
@@ -3075,6 +3120,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               assert.equal(await mixedOwners.work(false),'reconciling');
               await mixedOwners.admit(pair.roam);await mixedOwners.due(pair.id);
               assert.equal(await mixedOwners.work(false),'completed');
+              await original?.checkHistory();
               await db.exec('SET ROLE service_role');
             }
             assert.deepEqual(mixedOwners.counts(),[2,2]);
@@ -3158,6 +3204,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal((await compass(scopedViewer)).departure_ready,true);
             const recovered=await carrierStore.query('SELECT booking FROM carrier_confirmations');
             assert.deepEqual(recovered.rows,[{booking:accepted}]);
+            t.diagnostic('Paid replacement preserved its earlier quote, private contributions and native receipts');
             t.diagnostic('Carrier evidence and Roam admission recovered from independent stores without redispatch');
             assert.equal(ready.fare_budget.service_exposure_minor,'450');
             assert.equal(ready.fare_budget.service_selected_credit_minor,'300');

@@ -170,6 +170,19 @@ describe("v2 migration checks on the service client", () => {
     for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
     assert.equal(probes, 1);
   });
+  it("requires the replacement migration before registration, dispatch or departure", async () => {
+    const requests:string[]=[];
+    const guarded=withV2SchemaCapability(base,async input=>{
+      if(String(input).includes("schema_migration_ledger"))
+        return Response.json(ledger.filter(row=>!row.filename.startsWith("4318_")));
+      requests.push(String(input));
+      return Response.json({});
+    });
+    for(const call of ["trail_mixed_register","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit","trail_departure_facts"])
+      assert.equal((await guarded(url+"rpc/"+call,{method:"POST",body:"{}"})).status,503,call);
+    assert.deepEqual(requests,[]);
+    assert.equal((await guarded(url+"rpc/trail_mixed_status")).status,200);
+  });
   it("keeps legacy traffic independent, retries transient failures and isolates project clients", async () => {
     let reads = 0;
     const calls: string[] = [];

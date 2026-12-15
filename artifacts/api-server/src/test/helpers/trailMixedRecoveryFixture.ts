@@ -4,7 +4,7 @@ import { runMixedRecovery } from '../../server/trips/roamCoordinator.js';
 
 
 type Database = {exec(sql:string):Promise<unknown>;query(sql:string,params?:unknown[]):Promise<{rows: any[]}>};
-type Stop={stop:string;place:string;start:number;duration:number;price:number};
+type Stop={booking_service?:unknown;stop:string;place:string;start:number;duration:number;price:number};
 
 // Supply native service records in the disposable Trips database. Funding,
 // recovery, readiness, authorization and their migrations all run unmodified.
@@ -30,6 +30,7 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
   const principal=randomUUID(), review='5'.repeat(64);
   const pairs:{id:string;stop:string;version:string;generation:number;rab:string;roam:string;rabReview:string;roamReview:string;previous:string|null}[]=[];
   for(const [i,s] of (plan.binding.stops as Stop[]).entries()){
+    if(s.booking_service) continue; // independently confirmed by the service owner
     const booking=randomUUID(), rab=randomUUID(), buddy=randomUUID(), outing=randomUUID(), link=randomUUID(), anchor=randomUUID(), roam=randomUUID();
     const people:string[]=plan.binding.stop_attendees[i];
     await db.query("INSERT INTO rent_buddy_bookings VALUES($1,$2,$3,$4,to_timestamp($5),$6::numeric/3600,1,1,$7,'scheduled','paid')",
@@ -105,12 +106,19 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
   async function due(id:string){await db.query("UPDATE trail_mixed_recoveries SET due=clock_timestamp()-interval '1 minute' WHERE id=$1",[id]);}
   async function admit(op:string){await db.query("UPDATE roam_parties SET state='approved' WHERE request_id=(SELECT link FROM roam_core_jobs WHERE operation=$1)",[op]);}
   await db.exec('SET ROLE service_role');
-  async function original(stop:string){
-    const prior=randomUUID(),oldRequest=randomUUID(), rab=randomUUID(),roam=randomUUID(),booking=randomUUID(),link=randomUUID(),outing=randomUUID();
+  async function original(stop:string,priorVersion:string){
+    const prior=randomUUID(), rab=randomUUID(),roam=randomUUID(),booking=randomUUID(),link=randomUUID(),outing=randomUUID();
     const first=pairs.find(p=>p.stop===stop)!;
     await db.exec('RESET ROLE');
-    await db.query('INSERT INTO trail_itinerary_requests SELECT $1,layout,context_id,plan,trip,viewer,attendees,payers,binding,NULL,false FROM trail_itinerary_requests WHERE id=$2',[oldRequest,request]);
-    await db.query('UPDATE trail_itinerary_requests SET previous=$1 WHERE id=$2',[oldRequest,request]);
+    // Use the previous, fully reviewed allocation and its superseded quote.
+    // Never invent an unrelated request or rewrite the current request history.
+    const originalTerms=async()=> (await db.query(`SELECT v.id,v.generation,v.allocations,q.id quote,q.legs,
+      (SELECT jsonb_agg(to_jsonb(c) ORDER BY person) FROM trail_itinerary_contributions c WHERE c.version=v.id) contributions
+      FROM trail_itinerary_versions v JOIN trail_itinerary_quotes q ON q.id=v.quote
+      WHERE v.id=$1 AND q.request=$2 AND NOT q.current`,[priorVersion,request])).rows[0];
+    const priorTerms=await originalTerms();
+    assert.ok(priorTerms?.contributions?.length);
+    assert.notEqual(priorTerms.quote,plan.quote);
     await db.query(`INSERT INTO rent_buddy_bookings SELECT $1,b.trip_id,b.traveler_id,b.buddy_id,b.rab_starts_at,b.duration_h,1,1,b.group_size,'cancelled_by_traveler','paid',b.reviewed_total_minor,true,b.rab_meeting_label
       FROM rent_buddy_bookings b JOIN rab_owner_operations a ON a.booking_id=b.id WHERE a.id=$2`,[booking,first.rab]);
     await db.query("INSERT INTO rab_owner_operations SELECT $1,issuer,payer,$2,review,quote,generation,buddy,amount_minor,'confirmed',jsonb_build_object('original',id) FROM rab_owner_operations WHERE id=$3",[rab,booking,first.rab]);
@@ -119,9 +127,37 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
     await db.query("INSERT INTO roam_core_jobs VALUES($1,$2,$3,$4,'submitted',now(),NULL)",[roam,link,principal,review]);
     await db.query("INSERT INTO roam_coord_operations VALUES($1,$2,$3,$4,'submitted',jsonb_build_object('actionKey',$1::uuid))",[roam,link,principal,review]);
     await db.query("INSERT INTO roam_parties(outing_id,booker_id,request_id,party,state,checkpoint) VALUES($1,$2,$3,2,'approved',1)",[outing,organizer,link]);
-    await db.query("INSERT INTO trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam,status) VALUES($1,$2,$3,$4,1,$5,$6,$7,$8,$9,'completed')",[prior,trip,oldRequest,randomUUID(),stop,organizer,principal,rab,roam]);
+    await db.query("INSERT INTO trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam,status) VALUES($1,$2,$3,$4,$10,$5,$6,$7,$8,$9,'completed')",[prior,trip,request,priorVersion,stop,organizer,principal,rab,roam,priorTerms.generation]);
+    const originalEvidence=async()=> (await db.query(`SELECT a.booking_id,a.receipt buddy,l.outing_id,l.id link,z.receipt roam
+      FROM rab_owner_operations a CROSS JOIN roam_coord_operations z JOIN roam_trip_links l ON l.id=z.link
+      WHERE a.id=$1 AND z.operation=$2`,[rab,roam])).rows[0];
+    const evidence=await originalEvidence();
+    assert.ok(evidence.buddy && evidence.roam);
+    const checkHistory=async()=>{
+      assert.deepEqual(await originalEvidence(),evidence);
+      assert.deepEqual(await originalTerms(),priorTerms);
+    };
+    const checkBinding=async()=>{
+      const candidate=JSON.stringify({...first,previous:prior,trip,request,organizer,principal});
+      const matches=async()=> (await db.query(`WITH x AS (SELECT jsonb_populate_record(NULL::trail_mixed_recoveries,$1) r)
+        SELECT trail_mixed_matches(r,$2,trail_mixed_native(r)) ok FROM x`,[candidate,plan])).rows[0].ok;
+      assert.equal(await matches(),true);
+      // Mutate one identity at a time inside the test transaction, keeping
+      // operation IDs and all other reviewed terms identical.
+      const mutate=async(sql:string,args:unknown[],why:string)=>{
+        await db.exec('SAVEPOINT identity_check');
+        try {
+          await db.query(sql,args);
+          assert.equal(await matches(),false,why);
+        } finally {await db.exec('ROLLBACK TO identity_check; RELEASE SAVEPOINT identity_check');}
+      };
+      await mutate('UPDATE trail_itinerary_versions SET quote=$1,current=false WHERE id=$2',[plan.quote,priorVersion],'same quote, different allocation');
+      await mutate('UPDATE rab_owner_operations SET booking_id=(SELECT booking_id FROM rab_owner_operations WHERE id=$1) WHERE id=$2',[first.rab,rab],'same Buddy booking');
+      await mutate('UPDATE roam_trip_links SET outing_id=(SELECT t.outing_id FROM roam_trip_links t JOIN roam_core_jobs j ON j.link=t.id WHERE j.operation=$1) WHERE id=$2',[first.roam,link],'same Roam occurrence');
+      await checkHistory();
+    };
     await db.exec('SET ROLE service_role');
-    return {prior,withdraw:()=>db.query("UPDATE roam_parties SET state='withdrawn' WHERE request_id=$1",[link])};
+    return {prior,checkBinding,checkHistory,withdraw:()=>db.query("UPDATE roam_parties SET state='withdrawn' WHERE request_id=$1",[link])};
   }
   return {pairs,work,due,admit,original,counts:()=>[rabExecutes,roamExecutes]};
 }
