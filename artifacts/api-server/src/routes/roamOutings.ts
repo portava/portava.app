@@ -137,7 +137,7 @@ const command = z.union([
 ]);
 
 async function session(req: Request, res: Response) {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, req.method === "GET" ? "cached" : "current");
   if (!auth) return null;
   const client = getServiceClient();
   if (!client) {
@@ -358,7 +358,7 @@ router.get(
 router.post(
   "/roam/communities/:id",
   asyncHandler(async (req, res) => {
-    const auth = await requireUser(req, res);
+    const auth = await requireUser(req, res, "current");
     if (!auth) return;
     if (!(await isFlagEnabled(auth.client, "roam_v2_for_you_enabled"))) {
       sendError(res, "feature_disabled");

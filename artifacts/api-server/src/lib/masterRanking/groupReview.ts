@@ -53,7 +53,7 @@ type ReviewOperation = 'terms' | 'open' | 'respond' | 'read';
 function handleReview(operation: ReviewOperation, schema?: z.ZodType) {
   return asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    const auth = await requireUser(req, res);
+    const auth = await requireUser(req, res, "current");
     if (!auth) return;
     const trip = id.safeParse(req.params.tripId);
     const request = id.optional().safeParse(req.params.reviewId);

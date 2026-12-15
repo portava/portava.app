@@ -66,7 +66,7 @@ function publicationResult(res: Response, command: string, reply: {data: unknown
 }
 
 export const publishSession = (surface: RankingSurface) => asyncHandler(async (req, res) => {
-  const auth=await requireUser(req,res);
+  const auth=await requireUser(req,res,"current");
   if (!auth) return;
   const device=sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
   if (!device) { sendError(res,'unauthenticated','A verified device session is required'); return; }
@@ -80,7 +80,7 @@ export const publishSession = (surface: RankingSurface) => asyncHandler(async (r
 });
 
 export const readSessionEditor = (surface: RankingSurface) => asyncHandler(async (req,res) => {
-  const auth = await requireUser(req,res);
+  const auth = await requireUser(req,res,"current");
   if (!auth) return;
   const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
   if (!device) { sendError(res,'unauthenticated','A verified device session is required'); return; }
@@ -207,7 +207,7 @@ const completedQuote = z.object({
 const quoteRequest = z.object({origin_stop: uuid, visit_stop: uuid}).strict();
 
 export const requestRouteQuote = asyncHandler(async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
   if (!device) { sendError(res, 'unauthenticated', 'A verified device session is required'); return; }
@@ -253,7 +253,7 @@ export const completeRouteQuote = asyncHandler(async (req, res) => {
 });
 
 export const publishSurfaceConsent = asyncHandler(async (req,res) => {
-  const auth=await requireUser(req,res);
+  const auth=await requireUser(req,res,"current");
   if (!auth) return;
   const surface=surfaceName.safeParse(req.params.surface);
   const input=consent.safeParse(req.body);
@@ -263,7 +263,7 @@ export const publishSurfaceConsent = asyncHandler(async (req,res) => {
 });
 
 export const readSurfaceConsent = asyncHandler(async (req: Request,res: Response) => {
-  const auth=await requireUser(req,res);
+  const auth=await requireUser(req,res,"current");
   if (!auth) return;
   const surface=surfaceName.safeParse(req.params.surface);
   if (!surface.success) { sendError(res,'invalid_payload','Unknown event menu surface'); return; }

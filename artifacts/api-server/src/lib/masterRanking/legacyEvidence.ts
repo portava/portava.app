@@ -68,7 +68,9 @@ async function record(
 }
 
 export async function recordCardAction(req: Request, res: Response) {
-  const auth = await requireUser(req, res);
+  // A private hide changes the viewer's future menus. Ordinary
+  // impressions keep the bounded read cache and the database's batch check.
+  const auth = await requireUser(req, res, req.body?.kind === 'visible_impression' ? 'cached' : 'current');
   if (!auth) return;
   const input = z
     .object({ response: uuid, kind: z.enum(['visible_impression', 'hide']) })

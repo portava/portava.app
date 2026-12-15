@@ -254,6 +254,67 @@ describe("verified-token cache — a hit skips the network", () => {
     assert.equal(w.gateReads, 1, "one account-state read for three requests");
   });
 
+  it("protected commands recheck device revocation and restriction after an ordinary warm read", async () => {
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    for (const change of ["device","restriction"] as const) {
+      const { w } = setup();
+      assert.equal((await callRequireUser(token)).ok,true);
+      if (change==="device") w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+      else w.states=[{user_id:USER,state:"suspended",expires_at:null}];
+      const s=sink();
+      const result=await requireUser({...reqWith(token),method:"POST"},s.res,"current");
+      assert.equal(result,null,change);
+      assert.equal(s.out.status,change==="device"?401:403);
+      assert.equal(w.authCalls,2);
+      if(change==="restriction") assert.equal(w.gateReads,2);
+      assert.equal((await callRequireUser(token)).ok,false,"the refusal also retires the cached grant");
+    }
+  });
+
+  it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
+    const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
+    const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");
+    const { publishSession, readSessionEditor, publishSurfaceConsent, readSurfaceConsent, requestRouteQuote } =
+      await import("../lib/masterRanking/publish.js");
+    const { recordCardAction } = await import("../lib/masterRanking/legacyEvidence.js");
+    const app = express();
+    app.use(express.json());
+    app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
+    app.use("/group", tripGroupReviews);
+    app.use("/trail", wholeTrailReviews);
+    app.post("/layout", publishTrailLayout);
+    app.post("/session", publishSession("pulse"));
+    app.get("/editor", readSessionEditor("pulse"));
+    app.post("/quote", requestRouteQuote);
+    app.post("/consent", publishSurfaceConsent);
+    app.get("/settings", readSurfaceConsent);
+    app.post("/hide", recordCardAction);
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await new Promise<void>((resolve,reject) => server.once("listening",resolve).once("error",reject));
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      const failures: string[] = [];
+      for (const path of ["group/decision","trail/review/responses","trail/review/fare-payments",
+        "trail/review/service-recovery","layout","session","editor","quote","consent","settings","hide"]) {
+        const {w} = setup();
+        assert.equal((await callRequireUser(token)).ok,true);
+        w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+        const get=path==="editor" || path==="settings";
+        const reply=await fetch("http://127.0.0.1:"+address.port+"/"+path, {
+          method:get?"GET":"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+          ...(get?{}:{body:JSON.stringify({kind:"hide"})})
+        });
+        await reply.text();
+        if (reply.status!==401 || w.authCalls!==2) failures.push(path);
+      }
+      assert.deepEqual(failures,[]);
+    } finally {
+      await new Promise<void>(resolve=>server.close(()=>resolve()));
+    }
+  });
+
   it("the raw token is never a key: the one key held is its sha256", async () => {
     setup();
     const token = jwt({ exp: inSeconds(3600) });

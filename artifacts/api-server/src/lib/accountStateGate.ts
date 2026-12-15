@@ -599,14 +599,17 @@ import { restrictionGuidance } from "./restrictedAccountAccess.js";
  * user (this is the path that ends the session in GoTrue): another token of the
  * same session, remembered before the revocation, must not outlive it here.
  */
-export async function verifiedBearerUser(client: SupabaseClient, token: string): Promise<{ data: { user: User | null }; error: any }> {
+export async function verifiedBearerUser(client: SupabaseClient, token: string, freshness: "cached" | "current" = "cached"): Promise<{ data: { user: User | null }; error: any }> {
   const cacheable = isHotPathCacheableClient(client);
-  if (cacheable) {
+  if (cacheable && freshness === "cached") {
     const remembered = rememberedVerifiedUser(token);
     if (remembered) return { data: { user: remembered }, error: null };
   }
   const generation = authCacheGeneration();
   const answer: any = await client.auth.getUser(token);
+  if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user)) {
+    invalidateUserAuthCache(rememberedVerifiedUser(token)?.id);
+  }
   if (cacheable && answer && typeof answer === "object" && !answer.error && answer.data?.user) {
     const user = answer.data.user as User;
     if (isRevokedDeviceSession(user, token)) invalidateUserAuthCache(user.id);
@@ -626,17 +629,17 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string):
 export async function resolveGateAccountRestriction(
   client: SupabaseClient,
   userId: string,
-  now: Date = new Date(),
+  now: Date = new Date(), freshness: "cached" | "current" = "cached",
 ): Promise<AccountRestrictionRead> {
   const cacheable = isHotPathCacheableClient(client);
-  if (cacheable && isAccountStateRememberedActive(userId)) { // the cache keeps time by Date.now(), as every cache in lib/hotPathCache.ts does
+  if (cacheable && freshness === "cached" && isAccountStateRememberedActive(userId)) { // the cache keeps time by Date.now(), as every cache in lib/hotPathCache.ts does
     return { state: "ok", accountStatus: "active", restriction: { kind: "none" } };
   }
   const generation = authCacheGeneration();
   const read = await resolveAccountRestriction(client, userId, now);
   if (cacheable && read.state === "ok" && read.restriction.kind === "none" && read.accountStatus === "active") {
     rememberAccountStateActive(userId, generation);
-  }
+  } else if (cacheable && freshness === "current") invalidateUserAuthCache(userId);
   return read;
 }
 

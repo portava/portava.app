@@ -271,7 +271,7 @@ export async function readAccountStatus(
  */
 export async function requireUser(
   req: Request,
-  res: Response,
+  res: Response, freshness: "cached" | "current" = "cached",
 ): Promise<{ client: SupabaseClient; user: User } | null> {
   const ready = _testReady !== null ? _testReady : isServiceClientReady;
   if (!ready) {
@@ -291,7 +291,7 @@ export async function requireUser(
   }
 
   const client = (_testClient ?? getServiceClient()!) as SupabaseClient;
-  const { data, error } = await verifiedBearerUser(client, token); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
+  const { data, error } = await verifiedBearerUser(client, token, freshness); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
   if (error || !data?.user) {
     sendTokenRefusal(res, error); // 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
@@ -348,7 +348,7 @@ export async function requireUser(
   // ban enforcement has been switched off system-wide, and `10` B-4 records
   // that this schema drifts in BOTH directions. Waiving the one error that
   // signals it is how it would go unnoticed.
-  const statusRead = await resolveGateAccountRestriction(client, data.user.id); // the ONE read path: profiles + user_account_states (only an unrestricted, active answer is remembered, <=30s: lib/hotPathCache.ts)
+  const statusRead = await resolveGateAccountRestriction(client, data.user.id, new Date(), freshness); // the ONE read path: profiles + user_account_states (only an unrestricted, active answer is remembered, <=30s: lib/hotPathCache.ts)
   if (statusRead.state === "unavailable") {
     (req as any).log?.error?.(
       { userId: data.user.id, reason: statusRead.reason },

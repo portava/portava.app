@@ -84,7 +84,7 @@ async function reply(res: Response, pending: ReturnType<typeof read>) {
 }
 
 export const publishTrailLayout = asyncHandler(async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const input = layout.safeParse(req.body);
   if (!id.safeParse(req.params.id).success || !input.success) return sendError(res, 'invalid_payload');
@@ -120,7 +120,8 @@ export const publishTrailFares = asyncHandler(async (req, res) => {
 export const wholeTrailReviews = Router({ mergeParams: true });
 function reviewRoute(op: 'open' | 'read' | 'list' | 'choices' | 'allocate' | 'respond', schema?: z.ZodType) {
   return asyncHandler(async (req, res) => {
-    const auth = await requireUser(req, res);
+    res.set("Cache-Control", "private, no-store");
+    const auth = await requireUser(req, res, "current");
     if (!auth) return;
     const target = id.safeParse(req.params.tripId), request = id.optional().safeParse(req.params.request);
     const input = schema?.safeParse(req.body);
@@ -158,7 +159,7 @@ wholeTrailReviews.post('/', reviewRoute('open', open));
 wholeTrailReviews.get('/choices', reviewRoute('choices'));
 wholeTrailReviews.get('/fare-instructions',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store');
-  const auth=await requireUser(req,res);
+  const auth=await requireUser(req,res,"current");
   if(!auth) return;
   const trip=id.safeParse(req.params.tripId);
   if(!trip.success) return sendError(res,'invalid_payload');
@@ -170,7 +171,7 @@ wholeTrailReviews.route('/:request/fare-payments').get(fareRoute(false)).post(fa
 function fareRoute(write:boolean) {
   return asyncHandler(async(req,res)=>{
     res.set('Cache-Control','private, no-store');
-    const auth=await requireUser(req,res);
+    const auth=await requireUser(req,res,"current");
     if(!auth) return;
     const ids=z.object({tripId:id,request:id}).safeParse(req.params);
     if(!ids.success) return sendError(res,'invalid_payload');
@@ -189,7 +190,7 @@ function fareRoute(write:boolean) {
   });
 }
 wholeTrailReviews.post('/:request/funding',asyncHandler(async(req,res)=>{
-  const auth=await requireUser(req,res);if(!auth)return;
+  const auth=await requireUser(req,res,"current");if(!auth)return;
   const ids=z.object({tripId:id,request:id}).safeParse(req.params);
   const input=z.object({version:id,quote:id,generation:n,currency}).strict().safeParse(req.body);
   if(!input.success || !ids.success)return sendError(res,'invalid_payload');
@@ -198,14 +199,14 @@ wholeTrailReviews.post('/:request/funding',asyncHandler(async(req,res)=>{
   res.set('Cache-Control','private, no-store').json(result);
 }));
 wholeTrailReviews.get('/:request/service-recovery',asyncHandler(async(req,res)=>{
-  const user=await requireUser(req,res);if(!user)return;
+  const user=await requireUser(req,res,"current");if(!user)return;
   const ids=z.object({tripId:id,request:id}).safeParse(req.params);
   if(!ids.success)return sendError(res,'invalid_payload');
   res.set('Cache-Control','private, no-store');
   return reply(res, read('trail_mixed_status',{actor:user.user.id,target:ids.data.tripId,request_id:ids.data.request}));
 }));
 wholeTrailReviews.post('/:request/service-recovery',asyncHandler(async(req,res)=>{
-  const user=await requireUser(req,res);if(!user)return;
+  const user=await requireUser(req,res,"current");if(!user)return;
   const ids=z.object({tripId:id,request:id}).safeParse(req.params);
   const digest=z.string().regex(/^[0-9a-f]{64}$/);
   const cmd=z.object({id,version:id,generation:n,stop:id,rab:id,roam:id,rabReview:digest,roamReview:digest,previous:id.nullable()}).strict().safeParse(req.body);
@@ -217,7 +218,7 @@ const routineChoice=z.object({rule:id,revision:z.string().regex(/^[0-9a-f]{64}$/
 function personalRoutineRoute(write:boolean) {
   return asyncHandler(async(req,res)=>{
     res.set('Cache-Control','private, no-store');
-    const auth=await requireUser(req,res);
+    const auth=await requireUser(req,res,"current");
     if(!auth) return;
     const ids=z.object({tripId:id,request:id}).safeParse(req.params);
     if(!ids.success) return sendError(res,'invalid_payload');
@@ -257,7 +258,7 @@ wholeTrailReviews.post('/:request/responses', reviewRoute('respond', response));
 
 export const readCompassTrailReview = asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
-  const auth = await requireUser(req,res);
+  const auth = await requireUser(req,res,"current");
   if (!auth) return;
   const ids = z.object({ tripId:id, request:id }).safeParse(req.params);
   const expected = z.object({version:id,quote:id,generation:z.coerce.number().int().nonnegative(),
@@ -281,7 +282,7 @@ export const readCompassTrailReview = asyncHandler(async (req, res) => {
 });
 
 export const selectWholeTrail = asyncHandler(async (req, res) => {
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   res.set('Cache-Control', 'private, no-store');
   const item = id.safeParse(req.params.id), device = deviceOf(req);
