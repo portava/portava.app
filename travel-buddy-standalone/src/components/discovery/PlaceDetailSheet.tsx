@@ -86,7 +86,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const effectiveHeaderSource = localAiHeaderUrl ? 'ai_generated' : (place?.headerImageSource ?? null);
   const isAiHeader = effectiveHeaderSource === 'ai_generated';
   const fsqPassthrough = isAiHeader ? undefined : (effectiveHeaderUrl ?? undefined);
-  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id);
+  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id, visible && !!place);
 
   // Reset local override and enrichment when a different place is shown.
   useEffect(() => {
