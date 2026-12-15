@@ -132,6 +132,9 @@ function syntheticEnvironment(selected) {
   }
   return {
     ...environment,
+    // Use a deterministic server locale. On macOS an unset locale can make
+    // the postmaster initialize threads before it forks the first backend.
+    LC_ALL: "C",
     NODE_ENV: "test",
     TSX_DISABLE_CACHE: "1",
     NODE_V8_COVERAGE: undefined,
