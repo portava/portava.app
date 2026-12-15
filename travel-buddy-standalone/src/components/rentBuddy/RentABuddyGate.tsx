@@ -1,15 +1,15 @@
 import React from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { useSession } from '../../context/SessionContext';
-import { forgetMeetingCard } from '../../services/rabMeetingCard';
-import { OfflineMeetingCard } from '../../components/rentBuddy/OfflineMeetingCard';
+import { useSession } from '../../context/SessionContext.tsx';
+import { forgetMeetingCard } from '../../services/rabMeetingCard.ts';
+import { OfflineMeetingCard } from './OfflineMeetingCard.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRentABuddyGate } from '../../hooks/useRentABuddyFlag';
-import { color, space, type as t } from '../../theme/tokens';
-import { TravelErrorState } from '../../components/primitives';
-import { RabGateRefusalState } from '../../components/rentabuddy/RabGateRefusalState';
-import { masterSwitchOffRefusal } from '../../services/rentABuddyGates';
+import { useRentABuddyGate } from '../../hooks/useRentABuddyFlag.ts';
+import { color, space, type as t } from '../../theme/tokens.ts';
+import { TravelErrorState } from '../primitives.tsx';
+import { RabGateRefusalState } from '../rentabuddy/RabGateRefusalState.tsx';
+import { masterSwitchOffRefusal } from '../../services/rentABuddyGates.ts';
 
 /**
  * Guards the whole (rent-a-buddy) group on `rent_buddy_enabled`.

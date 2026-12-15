@@ -1,4 +1,6 @@
 const mockSession = jest.fn(() => ({ userId: 'fixture' as string | null, loading: false }));
+// NOTE: intentionally exhaustive — only useSession is read; the real context
+// imports the Supabase client and auth services at import time.
 jest.mock('../../../src/context/SessionContext.tsx', () => ({ useSession: () => mockSession() }));
 /**
  * onboarding.socialBump.component.test.tsx
@@ -26,7 +28,8 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-// Stub the profile read and handle availability response at the service boundary.
+// NOTE: intentionally exhaustive — getMyProfile and checkUsername are the only
+// functions this screen calls; the real module opens a Supabase connection at import time.
 jest.mock('../../../src/services/profile', () => ({
   getMyProfile: jest.fn().mockResolvedValue({ ok: true, data: { interests: [] } }),
   checkUsername: jest.fn().mockResolvedValue({ available: true }),

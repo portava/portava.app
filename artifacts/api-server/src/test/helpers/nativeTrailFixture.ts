@@ -47,5 +47,5 @@ export async function openNativeTrailFixture(binaryDirectory: string) {
       },
       async close(){try{await main.end();}finally{await cluster.close();}},
     };
-  } catch(error){await main!?.end().catch(()=>{}); await cluster.close(); throw error;}
+  } catch(error){await main?.end().catch(()=>{}); await cluster.close(); throw error;}
 }

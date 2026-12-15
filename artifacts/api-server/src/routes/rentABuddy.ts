@@ -6521,6 +6521,25 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
     action: "review_approved", notes: null,
   });
 
+  // Reputation is derived from moderated, released reviews, so the reviewer's
+  // community credit is earned HERE, once, on the first approval, not on
+  // submission. The reviewee is the counterpart: two people who review each
+  // other and almost nobody else are the exact shape the mutual-ring scan
+  // looks for, and without this event that scan sees nothing.
+  if ((review as any).moderation_status !== "approved") {
+    const revieweeId = (review as any).reviewee_id as string | null;
+    void recordTrustEvent(serviceClient, {
+      userId: (review as any).reviewer_id,
+      eventType: "rent_buddy_positive_review",
+      category: "community_value",
+      delta: Number((review as any).rating) >= 4 ? 4 : 2,
+      severity: "minor",
+      sourceType: "review",
+      sourceId: reviewId,
+      counterpartyUserId: revieweeId ?? undefined,
+    });
+  }
+
   return res.json({ ok: true });
 });
 

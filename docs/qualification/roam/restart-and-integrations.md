@@ -30,7 +30,7 @@ PGHOST=/private/tmp/rab-qualif.pknQ3N PGPORT=54673 PGUSER=postgres \
 bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server typecheck
 bash .github/scripts/pnpm-run.sh travel-buddy-standalone travel-buddy-standalone typecheck
 (cd artifacts/api-server && SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test src/test/roamFeedRanking.test.ts src/test/roamOccurrenceAvailability.test.ts src/test/sharedMoments.test.ts src/test/sharedMomentParticipation.test.ts src/test/clientFeatureFlagsAllowlist.test.ts)
-(cd travel-buddy-standalone && node_modules/.bin/jest --runInBand --runTestsByPath src/features/sharedMoments/__tests__/roamOutings.component.test.tsx src/features/roam/__tests__/roamJourney.component.test.tsx src/services/__tests__/roamRecovery.test.ts src/components/media/__tests__/WatchFeed.followingGate.component.test.tsx)
+(cd travel-buddy-standalone && node_modules/.bin/jest --runInBand --runTestsByPath src/features/sharedMoments/__tests__/roamOutings.component.test.tsx src/features/roam/__tests__/roamJourney.component.test.tsx src/services/__tests__/roamRecovery.component.test.ts src/components/media/__tests__/WatchFeed.followingGate.component.test.tsx)
 (cd travel-buddy-standalone && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 node_modules/.bin/expo export --platform ios --platform android --max-workers 4 --output-dir "$ROAM_RESULTS/verified-bundles")
 ```
 
@@ -76,7 +76,7 @@ PGHOST=/private/tmp/rab-qualif.pknQ3N PGPORT=54673 PGUSER=postgres \
 bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server typecheck
 bash .github/scripts/pnpm-run.sh travel-buddy-standalone travel-buddy-standalone typecheck
 (cd artifacts/api-server && SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test src/test/roamFeedRanking.test.ts src/test/roamOccurrenceAvailability.test.ts src/test/sharedMoments.test.ts src/test/sharedMomentParticipation.test.ts src/test/clientFeatureFlagsAllowlist.test.ts)
-(cd travel-buddy-standalone && node_modules/.bin/jest --runInBand --runTestsByPath src/features/sharedMoments/__tests__/roamOutings.component.test.tsx src/features/roam/__tests__/roamJourney.component.test.tsx src/services/__tests__/roamRecovery.test.ts src/components/media/__tests__/WatchFeed.followingGate.component.test.tsx)
+(cd travel-buddy-standalone && node_modules/.bin/jest --runInBand --runTestsByPath src/features/sharedMoments/__tests__/roamOutings.component.test.tsx src/features/roam/__tests__/roamJourney.component.test.tsx src/services/__tests__/roamRecovery.component.test.ts src/components/media/__tests__/WatchFeed.followingGate.component.test.tsx)
 (cd travel-buddy-standalone && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 node_modules/.bin/expo export --platform ios --platform android --max-workers 4 --output-dir "$ROAM_RESULTS/release-bundles")
 ```
 

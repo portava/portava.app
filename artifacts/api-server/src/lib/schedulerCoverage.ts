@@ -1,5 +1,5 @@
 /**
- * Current registry: 73 schedulers; 25 reported, 13 durable, 46 with no trace.
+ * Current registry: 76 schedulers; 25 reported, 13 durable, 49 with no trace (73/46 until the three Roam workers — coordinator, delivery worker, slate retention — which report nothing yet).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *

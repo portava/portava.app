@@ -274,7 +274,7 @@ against a spec that was not in the repo. It is now.
 | --- | --- | --- |
 | 1 | No precise-location leak | **Agree, with a dated correction below.** `lib/media/mediaProjection.ts:76-97` — `MediaProjection` has no `lat`/`lng` field at all, so the leak is unrepresentable in the type, not merely absent from the copy list. `mediaLocationVisibility.ts:354,542` binds owner tier and gem ceiling before the venue is named. |
 | 2 | No fabricated live | **Agree, and it is stronger than the report says.** `mediaFreshness.ts:21` types media freshness as `"fresh" \| "recent" \| "historical"` — the string `live` is structurally unavailable. `mediaTimeBands.ts:16-32` then makes prediction-as-live a *droppable violation* rather than a convention. |
-| 3 | Gem de-anonymisation closed | Agree. `mediaLocationVisibility.ts:601` `loadRestrictiveGems` throws rather than returning empty, and the undetermined branch coarsens to `'city'`. Fail-closed on every path I read. |
+| 3 | Gem de-anonymisation closed | Agree. `mediaLocationVisibility.ts:611` `loadRestrictiveGems` throws rather than returning empty, and the undetermined branch coarsens to `'city'`. Fail-closed on every path I read. |
 | 4 | Truth boundary | Agree. `lib/media/mediaEvidenceEligibility.ts:14-19` — an unrecognised edit operation is `unknown` and therefore not evidence-eligible; a generative asset stays fully social. |
 | 5 | All new capabilities flag-gated OFF | Agree, and §3 above adds the one the report omits: `media_canonical_enabled`, which means the §6 canonical table has no writer. |
 | 8 | Owner-only / privacy | Agree. `MyWorldMemoryService.ts:26-30` and `routes/mediaWorld.ts:220-243` resolve identity from the session only. |
@@ -366,7 +366,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD7 | Every meaningful media object connects to action or context | **C** | `services/media/MediaActionResolver.ts:1-33` resolves a per-item action set against the same authorization gate as each target endpoint; `routes/mediaActions.ts:43` serves it. Contextual open: `MediaWorldShell.tsx:63-78` stages the place's other perspectives rather than a global feed. |
 | MD8 | Authentic media outranks generated fallback media | **N** | *Unguarded absence.* No `source_type` / provenance term appears in `MediaFeedRankingService.ts` or in the World-shell ordering (`MediaProjectionService.ts:864-866` sorts by `capturedAt` only). Nothing would prevent generated media from outranking authentic media if any existed. |
 | MD9 | Privacy, location precision, blocks, trust and eligibility resolve before client projection | **C** | `routes/mediaWorld.ts:18-33` states the invariant and `MediaProjectionService.ts:734#export async function projectCandidatesProtected(` `projectCandidatesProtected` enforces it — every non-owner projection passes `lib/mediaEligibility.filterEligibleMediaCandidates` and then the `lib/mediaLocationVisibility` choke point before shaping. |
-| MD10 | Hidden Gems are first-class and require stronger protection than normal Places | **C** | `lib/mediaLocationVisibility.ts:354` `resolveMediaLocationWithGemProtection` applies the stricter of asset tier and gem ceiling; `:542` `gemCeilingForItem` matches by canonical place **and** coordinate proximity; `:601` `loadRestrictiveGems` throws so the caller treats the batch as undetermined rather than open. |
+| MD10 | Hidden Gems are first-class and require stronger protection than normal Places | **C** | `lib/mediaLocationVisibility.ts:355` `resolveMediaLocationWithGemProtection` applies the stricter of asset tier and gem ceiling; `:542` `gemCeilingForItem` matches by canonical place **and** coordinate proximity; `:601` `loadRestrictiveGems` throws so the caller treats the batch as undetermined rather than open. |
 | MD11 | Success is measured by useful real-world outcomes, not merely minutes watched | **W** | The outcome vocabulary exists (`src/features/media/telemetry/mediaTelemetry.ts:71-78`, eight §45 events) and is dark. The live ranker multiplies by `watchCompletionRate`, `qualifiedViewCount` and `rewatchRate` (`MediaFeedRankingService.ts:60-70`) — minutes watched is a first-class ranking input on the surface that ships. |
 
 ### §3 Primary Navigation — the six lenses
@@ -374,7 +374,7 @@ testable structure by §3 and §4.1. Narrative.
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | MD12 | NOW — current visual state around the viewer (city visual pulse, changing-now zones, relevant opportunities) | **C** | `MediaProjectionService.ts:456` `buildWorldProjection` → `cityVisualState` + `forYouNow` + `changingNow`; client `screens/MediaWorldScreen.tsx`. |
-| MD13 | PLACES — visual reality organised around canonical Places (Current View mosaics, time rail, place state, actions) | **C** | `MediaProjectionService.ts:520` `buildPlaceProjection`; client `screens/MediaPlacesScreen.tsx:223#{mode === 'time' ? (` and `screens/MediaPlacesScreen.tsx:228#) : mode === 'map' ? (` renders time and map modes. |
+| MD13 | PLACES — visual reality organised around canonical Places (Current View mosaics, time rail, place state, actions) | **C** | `MediaProjectionService.ts:580` `buildPlaceProjection`; client `screens/MediaPlacesScreen.tsx:223#{mode === 'time' ? (` and `screens/MediaPlacesScreen.tsx:228#) : mode === 'map' ? (` renders time and map modes. |
 | MD14 | EXPERIENCES — media organised around real-world experiences | **C** | `services/media/MediaExperienceResolver.ts:1-14`, resolving a canonical Event or Trip; client `screens/MediaExperiencesScreen.tsx:56`. |
 | MD15 | HIDDEN GEMS — protected discovery and current Gem state | **W** | The lens exists but is not a Media v2 projection: `MediaWorldShell.tsx:24` imports the **pre-existing** `components/media/GemsFeed.tsx` and there is no `/media/gems` endpoint in `routes/mediaWorld.ts` (the seven registered routes at `:96,120,149,196,221,245,271` do not include one). §43's `GET /media/gems` is unserved and the lens shows the old feed. |
 | MD16 | PEOPLE — explicitly social lens | **C** | `MediaProjectionService.ts:1213#export async function buildPeopleProjection(` `buildPeopleProjection` (the only builder that requests `needFollows: true`, `routes/mediaWorld.ts:214`); client `screens/MediaPeopleScreen.tsx`. |
@@ -431,7 +431,7 @@ testable structure by §3 and §4.1. Narrative.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD45 | MediaAsset → Person | **C** | `lib/media/mediaProjection.ts:176` `projectContributor` (handle-first, presentation-name opt-in applied by the caller). |
+| MD45 | MediaAsset → Person | **C** | `lib/media/mediaProjection.ts:179` `projectContributor` (handle-first, presentation-name opt-in applied by the caller). |
 | MD46 | → Place | **C** | `MediaActionResolver.ts:203` `refs.push({ kind:"place", … })`, through the location choke point. |
 | MD47 | → Neighborhood | **C** | `mediaProjection.ts:89-91` carries `neighborhood`/`city`/`country` as coarse labels. |
 | MD48 | → Event | **C** | `MediaExperienceResolver.ts:113#kind` `kind: "event" | "trip"`, emitted at `:269#event`, gated by `checkEventEligibility` (imported at `:17#checkEventEligibility` from `routes/events.ts`). |
@@ -458,7 +458,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD59 | CAPTURE / UPLOAD | **C** | `lib/mediaPipeline.ts:1-40` — one policy for both upload transports (size caps, rate limits, magic-byte sniffing), written after the two drifted. |
 | MD60 | PROVENANCE | **W** | Computed (`mediaEvidenceEligibility.initProvenance`, called at `mediaAssets.ts:126`) but only behind the dark flag; nothing stores or serves it today. |
 | MD61 | CONTEXT RESOLUTION | **C** | `MediaActionResolver.resolveMediaEntities`; `MediaExperienceResolver.ts:1-14`. |
-| MD62 | PRIVACY / ELIGIBILITY | **C** | `lib/mediaEligibility.filterEligibleMediaCandidates` + `lib/mediaLocationVisibility.ts:354`, both fail-closed. |
+| MD62 | PRIVACY / ELIGIBILITY | **C** | `lib/mediaEligibility.filterEligibleMediaCandidates` + `lib/mediaLocationVisibility.ts:355`, both fail-closed. |
 | MD63 | EVIDENCE EXTRACTION | **N** | Nothing extracts anything from the media itself. `mediaEvidenceEligibility` **classifies** an asset from its declared source and edit list; there is no pixel/frame/scene analysis anywhere. The stage does not exist. |
 | MD64 | QUALIFICATION | **C** | `mediaEvidenceEligibility.isEvidenceEligible` — fail-closed on an unrecognised edit operation (`:14-19`), and the read path re-verifies so a later generative edit cannot leave a stale link. |
 | MD65 | OBSERVATION | **W** | Media never becomes an observation. `mediaEvidenceLink` produces a *link* row; `:1-13` states it *"never writes `intel_observations`/`intel_claims`/`intel_state_snapshots`"*. The stage is deliberately not wired, which is right for safety and wrong against §9. |
@@ -497,7 +497,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD83 | Festival groups: Main Gate · Stage A · Stage B · Food · Bathrooms · Meeting Area · Exit | **N** | As MD82. |
 | MD84 | Beach groups: Water · Crowd · Weather · Beachfront · Food · Sunset · Access | **N** | As MD82. |
 | MD85 | Restaurant groups: Exterior · Entrance · Seating · Food · View · Queue · Menu context | **N** | As MD82. |
-| MD86 | Place Current View — trend, updated-at, current-picture strength, perspective/contributor counts, group chips, what's-changing, actions | **C** | `MediaProjectionService.ts:520` `buildPlaceProjection` returns `currentState` + `perspectives` + `freshness`; rendered by `screens/MediaPlacesScreen.tsx` with `components/CurrentPictureBadge.tsx` and `components/PerspectiveMosaic.tsx`. |
+| MD86 | Place Current View — trend, updated-at, current-picture strength, perspective/contributor counts, group chips, what's-changing, actions | **C** | `MediaProjectionService.ts:580` `buildPlaceProjection` returns `currentState` + `perspectives` + `freshness`; rendered by `screens/MediaPlacesScreen.tsx` with `components/CurrentPictureBadge.tsx` and `components/PerspectiveMosaic.tsx`. |
 | MD87 | The viewer is contextual, not a TikTok-style vertical stranger-video feed | **W** | The contextual viewer exists (`screens/MediaPerspectiveViewerScreen.tsx`, entered via `MediaWorldShell.tsx:63-78` which stages the place's other perspectives). It is not the viewer a user reaches: `app/media-viewer/[id].tsx` is the shipped one and its §15 rail is gated at `:575` on the dark shell flag; opening from the Watch feed lands in the paging vertical player. |
 | MD88 | Entry context **Place** → swipe collection is that Place's other perspectives | **C** | `MediaWorldShell.tsx:63-78` `openPlacePerspectiveViewer` sets `kind:'place'` with the place's groups and hero media, then routes to `/media-perspective/`. |
 | MD89 | Entry context **Event** → other Event perspectives | **N** | `state/perspectiveViewerContext.ts` accepts an entry-context kind, and `setPerspectiveViewerContext` has exactly one caller (`MediaWorldShell.tsx:74#kind: 'place',`) passing exactly one kind. No event producer. |
@@ -520,7 +520,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD101 | Find Similar / Cheaper / Quieter / Busier | **W** | "Find somewhere like this" reaches Compass as a structured ask (`CompassMediaContext.ts:9-12`). There is no cheaper / quieter / busier comparator anywhere — no comparative modifier in the resolver, the Compass media context, or the projection. One of four. *(EVIDENCE CORRECTED 2026-09-13 by the integrating lane; **the verdict does NOT move**. One third of the sentence above is no longer true: `fa5d7c25d` — census-compass §12's CM-03 build — put a comparator INTO the Compass media context, `artifacts/api-server/src/compass/CompassMediaContext.ts:81#export const COMPARATOR_AXIS_CLAIM` mapping *quieter* to `crowd.level` and *cheaper* to `price.cover`, with `artifacts/api-server/src/compass/CompassMediaContext.ts:199#export function buildComparatorBaselines` reporting per axis whether a permitted, unexpired claim exists — provenance only, never a value. The other two thirds were re-measured rather than assumed and still hold: `grep -rn "quieter|cheaper|busier"` over `artifacts/api-server/src/services/media/` returns NOTHING, so neither the resolver nor the projection has a comparative modifier, and **busier has one nowhere on this path**. `W` therefore stands on what this row actually grades — the §23.1 media ACTION set, which still offers `find_similar` and no comparative action, one of four.)* |
 | MD102 | See Nearby | **C** | `MediaActionResolver.ts:388-395` — emitted only when a place resolves, targeting `GET /api/media/map` scoped to the media's coarse city. No coordinate leaves the server; the client positions the clusters through the Map gateway it already holds. |
 | MD103 | View Event / Passport | **W** | Event refs resolve (`MediaExperienceResolver.ts:269#kind: "event",`). Passport does not: `MediaActionResolver.ts:57` `MediaEntityKind = "media" \| "place" \| "trip" \| "gem"` has no passport member, and §29 keeps Passport on Postcards. Half built. |
-| MD104 | Share through Telegraph | **W** | The action is emitted (`MediaActionResolver.ts:343-347`) and the endpoint accepts the target (`routes/mediaFeed.ts:2295` `z.enum(["native","copy_link","telegraph"])`) — but the handler **ignores it**: `:2297-2299` records a share event and returns a `shareUrl`, and no Telegraph thread, message or intent is created on any branch. The action resolves to a URL, not to Telegraph. |
+| MD104 | Share through Telegraph | **W** | The action is emitted (`MediaActionResolver.ts:343-347`) and the endpoint accepts the target (`routes/mediaFeed.ts:2557` `z.enum(["native","copy_link","telegraph"])`) — but the handler **ignores it**: `:2297-2299` records a share event and returns a `shareUrl`, and no Telegraph thread, message or intent is created on any branch. The action resolves to a URL, not to Telegraph. |
 | MD105 | Report / Not Relevant | **C** | `routes/mediaFeed.ts:1070` `POST /media/:id/report`; not-interested/hide are consumed as ranking penalties at `MediaFeedRankingService.ts:65-70`. |
 | MD106 | §15.1 "I Want This" — an intent signal, explicitly not a Like | **C** | `2256_media_intent_signals.sql:1-21` gives it its own table and its own grant posture and states the rule — *"a want is never conflated with an engagement count"*; written only through the service-role endpoint at `routes/mediaActions.ts:161`, read at `MediaActionResolver.ts:615`. **Table absent from production** (§3). |
 | MD107 | §15.2 "Do This Experience" — convert an eligible Trail / Trip recap / creator itinerary / experience collection into an executable Compass plan | **W** | `MediaActionResolver.ts:16-18` resolves *"Do This Experience"* to the **trip-plan-item** endpoint: it adds items to a trip. There is no compilation into a Compass plan, and no Trail, recap or itinerary source is read. The action exists and does a smaller, different thing. |
@@ -741,7 +741,7 @@ here. (MD238's rank reads `hidden_gem_contributions`, absent from production —
 | --- | --- | --- | --- |
 | MD259 | Publish now | **C** | Default path, `routes/posts.ts`. |
 | MD260 | Publish after I leave | **C** | `lib/delayedPostPublisher.ts:5-8` — `pending_location_exit`, with `publish_eligible_at` set by `POST /api/location/exit-geofence`. |
-| MD261 | Hide exact place | **C** | `posts.location_privacy_mode` → `mediaLocationVisibility.ts:412` `locationPrivacyModeToCeiling`, fail-closed to `'city'` on an unrecognised mode (`:410`). |
+| MD261 | Hide exact place | **C** | `posts.location_privacy_mode` → `mediaLocationVisibility.ts:413` `locationPrivacyModeToCeiling`, fail-closed to `'city'` on an unrecognised mode (`:410`). |
 | MD262 | Show neighborhood only | **C** | `mediaLocationVisibility.ts:98` `approximate → 'neighborhood'`. |
 | MD263 | Show city only | **C** | `mediaLocationVisibility.ts:94-96`. |
 
@@ -893,7 +893,7 @@ Judged by responsibility, not by name — the divergence is recorded in each row
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | MD357 | `GET /media/world` | **C** | `routes/mediaWorld.ts:96` |
-| MD358 | `GET /media/places/:placeId` | **C** | `routes/mediaWorld.ts:120` |
+| MD358 | `GET /media/places/:placeId` | **C** | `routes/mediaWorld.ts:125` |
 | MD359 | `GET /media/experiences/:experienceId` | **C** | `routes/mediaWorld.ts:149` |
 | MD360 | `GET /media/gems` | **N** | Not registered. The gems lens falls back to the pre-existing `GET /media/gems-feed` (`routes/mediaFeed.ts:795`), which is a ranked social feed, not a §16 gem-state projection. |
 | MD361 | `GET /media/people` | **C** | `routes/mediaWorld.ts:196` |
@@ -3268,7 +3268,7 @@ the document's `head_commit`, because it re-reads fifty-odd rows, not 450.
   `/media-contribute`) are reachable by deep link exactly as `/media-world`
   already is; nothing outside the dark shell links to them. Registered at the
   END of the route array so no cited line moved:
-  `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2125#key: 'media-map',`.
+  `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2239#key: 'media-map',`.
 - **Every proof is a fixture or a stand-in.** The client suites stub `fetch` or
   the service module; the server suites use the in-memory Supabase double. A
   mutation turning a suite red proves the test can fail. It proves nothing about
@@ -4317,7 +4317,7 @@ came from the cache, for example
 `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:352#{cachedLabel ? <Text`.
 Private images resolve to the cached local file only when the sign endpoint is
 UNREACHABLE. A DENIAL purges the copy
-(`travel-buddy-standalone/src/services/mediaUrl.ts:102#await applyOfflineCopies(unsigned, result)`).
+(`travel-buddy-standalone/src/services/mediaUrl.ts:104#await applyOfflineCopies(unsigned, result)`).
 Saved places and current or upcoming trips are cached BEFORE they are needed
 (`travel-buddy-standalone/src/services/media/mediaOffline.ts:269#export async function prepareOfflineMedia`,
 `travel-buddy-standalone/src/services/media/mediaOfflineDevice.ts:72#export function installMediaOfflineWarmup(`).
@@ -7756,7 +7756,7 @@ Twelve existing pairs changed in place, under the same ids:
 | StampButton | `tone`, `'default'` or `'onDark'` | `travel-buddy-standalone/src/components/stamps/StampButton.tsx:101#tone?: 'default'`, `travel-buddy-standalone/src/components/stamps/StampButton.tsx:263#{...(tone === 'onDark' && !visualIsStamped ? { color: color.onInk } : {})}`, `travel-buddy-standalone/src/components/stamps/StampButton.tsx:269#style={tone === 'onDark' ? [s.count, onDark.count] : [s.count, visualIsStamped && s.countActive]}`, `travel-buddy-standalone/src/components/stamps/StampButton.tsx:315#count: { color: color.onInk },` | The icon gets no `color` prop; the count's style array is the old one. |
 | AppHeader | `overlayTint?: string` | `travel-buddy-standalone/src/components/ui/AppHeader.tsx:93#overlayTint?: string;`, `travel-buddy-standalone/src/components/ui/AppHeader.tsx:309#backgroundColor: overlayTint !== undefined && !transparent ? overlayTint : overlayBg` | The overlay keeps `overlayBg`; `transparent` still wins over a tint. |
 | EmptyState | `primaryAction.fill?: string` | `travel-buddy-standalone/src/components/ui/EmptyState.tsx:17#fill?: string;`, `travel-buddy-standalone/src/components/ui/EmptyState.tsx:31#primaryAction.fill === undefined ?` | The button's style array is the old one. |
-| CachedImage | `fallbackBg?: string` | `travel-buddy-standalone/src/components/CachedImage.tsx:44#fallbackBg?: string;`, `travel-buddy-standalone/src/components/CachedImage.tsx:188#{...(fallbackBg !== undefined ? { bg: fallbackBg } : {})}` | MediaFallback gets no `bg` prop. |
+| CachedImage | `fallbackBg?: string` | `travel-buddy-standalone/src/components/CachedImage.tsx:46#fallbackBg?: string;`, `travel-buddy-standalone/src/components/CachedImage.tsx:194#{...(fallbackBg !== undefined ? { bg: fallbackBg } : {})}` | MediaFallback gets no `bg` prop. |
 
 The lines §31.12 cites in these files are unchanged:
 - `travel-buddy-standalone/src/components/stamps/StampButton.tsx:301#color: color.mute,`
@@ -7850,7 +7850,7 @@ draw. Five more had not been measured.
 1. **The image-error fallback. Fixed.**
    - When an image cannot load, CachedImage and DisplayMediaImage draw
      MediaFallback: a `haze` box captioned "Image unavailable" in `paper`
-     (`travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:116#label: { ...t.small, color: color.paper, fontWeight: '600'`).
+     (`travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:117#label: { ...t.small, color: color.paper, fontWeight: '600'`).
      That reads 1.19:1.
    - Eight Media sites show the caption. Each now passes a `mute` ground,
      on which it reads 5.27:1.
@@ -16229,7 +16229,7 @@ direction a re-census is least likely to notice: a `C` that was partly unearned 
 
 | id | was | now | the correction |
 |---|---|---|---|
-| MD62 | C | **C** | The cell reads *"`lib/mediaEligibility.filterEligibleMediaCandidates` + `lib/mediaLocationVisibility.ts:354`, both fail-closed."* Fail-closed ON ERROR was true before #575 and is true now. Fail-closed on COMPLETENESS was not: the gate read both halves of the block list with a plain `.select()`, which PostgREST cuts at `db-max-rows` without an error, so a viewer with more than a thousand blocks was served the blocked creators past the cut — through a gate this row calls fail-closed, with nothing in the response saying so. Both halves are now read whole by key (`artifacts/api-server/src/lib/mediaEligibility.ts:242#const [blockedRes, blockerRes] = await Promise.all([ // census-media §47: both lists WHOLE, by key — a block list past 1,000 rows was cut, and the creators past the cut were served`) through the shared helper §47.2 already names, and an unreadable hard gate names itself (`artifacts/api-server/src/lib/mediaEligibility.ts:257#return { eligible: [], blockFetchFailed: true, failedSource: "blocks" };`). **The row's ground was incomplete for as long as it has been `C` and is whole for the first time at this tree.** |
+| MD62 | C | **C** | The cell reads *"`lib/mediaEligibility.filterEligibleMediaCandidates` + `lib/mediaLocationVisibility.ts:355`, both fail-closed."* Fail-closed ON ERROR was true before #575 and is true now. Fail-closed on COMPLETENESS was not: the gate read both halves of the block list with a plain `.select()`, which PostgREST cuts at `db-max-rows` without an error, so a viewer with more than a thousand blocks was served the blocked creators past the cut — through a gate this row calls fail-closed, with nothing in the response saying so. Both halves are now read whole by key (`artifacts/api-server/src/lib/mediaEligibility.ts:242#const [blockedRes, blockerRes] = await Promise.all([ // census-media §47: both lists WHOLE, by key — a block list past 1,000 rows was cut, and the creators past the cut were served`) through the shared helper §47.2 already names, and an unreadable hard gate names itself (`artifacts/api-server/src/lib/mediaEligibility.ts:257#return { eligible: [], blockFetchFailed: true, failedSource: "blocks" };`). **The row's ground was incomplete for as long as it has been `C` and is whole for the first time at this tree.** |
 | MD273 | C | **C** | *"`filterEligibleMediaCandidates` is the fail-closed distribution gate"* — the same correction, on the row whose whole subject is distribution. This row has already been `C → W → C` once (§11.3 and §12.2, over the moderation-state deny-list), so it is the one row on this surface with a precedent for the move; it does not need it a second time, because the defect is closed rather than open. |
 
 ### 48.3 The open item in §47.6 that could have been a down move, and is not

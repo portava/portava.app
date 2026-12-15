@@ -44,7 +44,7 @@
 >
 > | | The signal that existed | What it would have said |
 > |---|---|---|
-> | 1 | `app.ts:38` — fires whenever `ALLOWED_ORIGINS` is unset and the hardcoded fallback is in use | that production's CORS allowlist is not the one anyone configured |
+> | 1 | `app.ts:47` — fires whenever `ALLOWED_ORIGINS` is unset and the hardcoded fallback is in use | that production's CORS allowlist is not the one anyone configured |
 > | 2 | `places.ts:330` — `"Google Places Autocomplete non-OK"`, carrying Google's own `status` | that destination search has been returning empty with a working key |
 > | 3 | `places.ts:490` — `"Places API (New) is disabled on this Google Cloud project"`, with the activation URL | exactly which API needed enabling, and when |
 >
@@ -665,7 +665,7 @@ no state at all, so they were invisible there too. It now carries state.
 | **exploration governor** (#366) | `allocateExplorationBudget` (`services/ranking/FeedSlotAllocator.ts:495#allocateExplorationBudget`) — budget bounds declared at `:390-391#GOVERNOR_BUDGET_MIN_PCT` (15 and 25) and applied by the clamp at `:466#GOVERNOR_BUDGET_MAX_PCT`, slots spread rather than pinned, four **reason codes** per pick (`governorReasonsFor`, `:470#governorReasonsFor`). With the flag off it computes the allocation and applies nothing | **Step 8** — *"budget ~15–25 % with reason codes, not fixed positions"* |
 | **graph node kinds** (#366) | `circle` + `experience` admitted to the Compass graph (`migrations/2290_intelligence_graph_node_kinds.sql`) | Feeds step 7's *graph as modifier* |
 | **serve-point report corpus** (#387) | `fetchDiscoveryServeRows` selects by **`event_type IS NULL`** (`lib/discoveryServePointReport.ts:574#fetchDiscoveryServeRows`, predicate at `:589#event_type`), never by `outcome` | Repairs the instrument Phase E step 3 reads — see below |
-| **`/discovery/feed` client callers** (#382) | Serve point 7 had no caller in the repo; it has two now (`travel-buddy-standalone/src/components/discovery/DiscoveryEventPostsRail.tsx`, `ForYouTab.tsx:518#<DiscoveryEventPostsRail`) | Reachability of the surface Phase B measures |
+| **`/discovery/feed` client callers** (#382) | Serve point 7 had no caller in the repo; it has two now (`travel-buddy-standalone/src/components/discovery/DiscoveryEventPostsRail.tsx`, `ForYouTab.tsx:520#<DiscoveryEventPostsRail`) | Reachability of the surface Phase B measures |
 
 #### #387 changes what an old serve-point reading means, and that is worth stating
 

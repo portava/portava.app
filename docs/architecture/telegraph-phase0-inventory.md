@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-51 of 880 migration files reference at least one messaging table.
+58 of 998 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -99,6 +99,13 @@ touch no messaging table.
 - `src/migrations/4016_telegraph_attachment_forwards.sql`
 - `src/migrations/4017_telegraph_outcome_feedback.sql`
 - `src/migrations/4022_telegraph_receipt_and_window_compatibility.sql`
+- `src/migrations/4025_rab_quote_consent.sql`
+- `src/migrations/4030_rab_late_rescue.sql`
+- `src/migrations/4032_rab_service_plans.sql`
+- `src/migrations/4039_rab_market_offer_price.sql`
+- `src/migrations/4047_rab_trip_gap_and_introductions.sql`
+- `src/migrations/4082_rab_buddy_quote_revisions.sql`
+- `src/migrations/4139_rab_pilot_rescue_openings.sql`
 
 ### 3. Server routes that read or write a messaging table
 
@@ -107,15 +114,15 @@ touch no messaging table.
 | `src/routes/airport.ts` | 64 | message_threads |
 | `src/routes/blocks.ts` | 5 | message_requests |
 | `src/routes/circle.ts` | 24 | message_threads, messages |
-| `src/routes/compass.ts` | 42 | message_thread_members, message_threads |
-| `src/routes/events.ts` | 92 | message_thread_members, message_threads, messages |
+| `src/routes/compass.ts` | 45 | message_thread_members, message_threads |
+| `src/routes/events.ts` | 94 | message_thread_members, message_threads, messages |
 | `src/routes/follows.ts` | 12 | message_thread_members |
 | `src/routes/groupChat.ts` | 6 | message_thread_members, message_threads, messages |
 | `src/routes/hiddenGems.ts` | 27 | messages |
 | `src/routes/highlights.ts` | 25 | message_thread_members, message_threads, messages |
 | `src/routes/meetups.ts` | 12 | message_threads, messages |
 | `src/routes/messaging.ts` | 32 | message_requests, message_thread_members, message_threads, message_translations, messages, saved_messages |
-| `src/routes/rentABuddy.ts` | 117 | message_thread_members, message_threads, messages |
+| `src/routes/rentABuddy.ts` | 142 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphChat.ts` | 7 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphCoordination.ts` | 9 | message_thread_members, message_threads, messages |
 | `src/routes/telegraphForward.ts` | 3 | message_thread_members, message_threads, messages |

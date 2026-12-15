@@ -4,10 +4,16 @@ import {act,fireEvent,render,screen} from '@testing-library/react-native';
 import ServiceCases from '../admin/service-cases';
 import {decideSegmentCase,getPaymentCaseEvidence,listSegmentCases,listServiceAppeals} from '../../../src/services/rentABuddy';
 
+// NOTE: intentionally exhaustive — the screen reads only useRequireAdmin; the real hook
+// pulls in expo-router and the Supabase-backed session context.
 jest.mock('../../../src/hooks/useRequireAdmin',()=>({useRequireAdmin:()=>false}));
+// NOTE: intentionally exhaustive — these four calls are the screen's whole service
+// boundary, and each test sets its own response; the real module reaches the API client.
 jest.mock('../../../src/services/rentABuddy',()=>({
   decideSegmentCase:jest.fn(),getPaymentCaseEvidence:jest.fn(),listSegmentCases:jest.fn(),listServiceAppeals:jest.fn(),
 }));
+// NOTE: intentionally exhaustive — only useSafeAreaInsets is used; the full module
+// needs native init that jest does not have.
 jest.mock('react-native-safe-area-context',()=>({useSafeAreaInsets:()=>({top:0,bottom:0,left:0,right:0})}));
 
 it('reviews a fixed milestone, requires its tax credit receipt and restores the same decision after restart',async()=>{

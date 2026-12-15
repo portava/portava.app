@@ -994,6 +994,34 @@ const EXEMPT = [
   },
 
   {
+    file: 'src/test/trailExtendedDeparture.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the extended Trail departure check. It builds the REAL @supabase/supabase-js ' +
+      'client so the RPC request shape is asserted as production sends it, but it CANNOT DIAL SUPABASE: each ' +
+      'createClient is given an injected fetch that asserts the request and answers it in-process, and that ' +
+      'fetch is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the ' +
+      'injected fetch is ever removed, or the URL ever comes from the environment, the exemption is void and ' +
+      'this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/tripContinuity.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for Trips continuity over the installed routes. It builds the REAL ' +
+      '@supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), bound ' +
+      'to 127.0.0.1 on a port it probes, serving LOCAL_DB_URL (from src/test/db/localDb.ts, asserted to be a ' +
+      'throwaway v2_* database over a unix-socket PGHOST) with a JWT secret it generates per run. The URL is ' +
+      'that loopback origin, built in the file and never read from the environment, and the service token is ' +
+      'minted from the per-run secret, so no Supabase credential variable is named or used. It skips unless ' +
+      'both the PostgREST binary and a local database are present. EXEMPTION MEANS UNGUARDED, NOT SAFE — if ' +
+      'the origin or token ever comes from the environment, the exemption is void and this file must import ' +
+      'the guard.',
+  },
+
+  {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
     reason:

@@ -782,7 +782,8 @@ export async function getDiscoveryPlaces(
   });
   const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
   try {
-    const res = await fetch(`${base}/api/discovery?${params}`, { ...lease.init, cache: 'no-store' });
+    const init: RequestInit & { cache: 'no-store' } = { ...lease.init, cache: 'no-store' };
+    const res = await fetch(`${base}/api/discovery?${params}`, init);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock

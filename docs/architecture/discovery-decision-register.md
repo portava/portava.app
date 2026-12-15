@@ -484,7 +484,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
   - With 3455 OFF the tab is exactly as before (O1c, O3).
 - **Reversibility.** It follows 3455.
 - **Where it is implemented.**
-  - `travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:236#if (forYouPde || !compass.data`
+  - `travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:238#if (forYouPde || !compass.data`
   - Test: `travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.onePipeline.component.test.tsx`
 
 ### D-W10R4-6 — DC-14: the shadow covers the consolidated pipeline

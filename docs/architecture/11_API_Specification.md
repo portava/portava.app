@@ -65,7 +65,7 @@ Two warnings about that guard:
 1. **Raw-body webhooks** are registered on the *app*, not the router, and therefore carry the
    `/api` prefix literally: `POST /api/calls/webhook` (`app.ts:122`) and
    `POST /api/verification/webhook` (`app.ts:126`). Both must precede `express.json()`
-   (`app.ts:131`) because signature verification needs the unparsed body
+   (`app.ts:140`) because signature verification needs the unparsed body
    (`routes/verification.ts:314#export const webhookRawParser = express.raw({ type: () => true, limit: "512kb" });`,
    `routes/verification.ts:317#const rawBody = Buffer.isBuffer(req.body)`). `callsWebhook.ts` exports a handler and registers
    nothing, which is why it is not in the 140.
@@ -75,7 +75,7 @@ Two warnings about that guard:
    entity share pages (`posts`, `trips`, `plan`, `event`, `place`, `memory`, `stamp`, `gems`,
    `buddy`, `shared-moments`). It must be mounted **before** `/api` and before anything
    auth-related so Apple/Google verifiers and link crawlers always reach it (`app.ts:138-144`).
-3. **Static assets** at `/fallbacks` (`app.ts:150`) and `/api/static` (`app.ts:167`), both
+3. **Static assets** at `/fallbacks` (`app.ts:150`) and `/api/static` (`app.ts:176`), both
    registered before the router so it never sees those paths.
 
 ### The alias rewrite is part of this rule
@@ -319,7 +319,7 @@ content nor length leaks through response timing.
 
 Ambient posture: `helmet()` first (`app.ts:25`), CORS from `ALLOWED_ORIGINS` with a **warned**
 hardcoded fallback and an origin-less allowance for mobile/curl (`app.ts:31-86`), body limit
-256 kb (`app.ts:131`). Rate limiting is `src/lib/rateLimit.ts` — fixed-window, synchronous
+256 kb (`app.ts:140`). Rate limiting is `src/lib/rateLimit.ts` — fixed-window, synchronous
 decision, Redis-backed when `REDIS_URL` is set and **fail-open to per-process buckets** when it
 is not, so with N instances a client gets N× the budget. Any exact cross-instance ceiling must be
 enforced against the DB; the call-start limit is the worked example. `Retry-After` is set on
