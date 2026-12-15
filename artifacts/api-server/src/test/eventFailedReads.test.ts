@@ -71,7 +71,7 @@ import { createDiscoveryMenuShadow, createEventMenuShadow } from "../lib/masterR
 import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { openNativeTrailFixture } from './helpers/nativeTrailFixture.js';
+import { openRaceFixture, raceDatabaseConfigured } from './helpers/nativeTrailFixture.js';
 import { PGlite } from '@electric-sql/pglite';
 import { discoveryMenuOwnerSchema, eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
 import pulseOwner from '../routes/pulse.js';
@@ -1350,11 +1350,11 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
 
 // Every booking kind the publisher accepts runs the service-recovery path (capture 150, approved refund 30,
 // retained exposure 120, duplicate request and webhook converge) on PGlite in CI; TRIPS_SERVICE_KIND narrows to one.
-// The plain run (no service) stays first. TRIPS_NATIVE_RACE_BIN still swaps in the native cluster for race proofs.
+// The plain run (no service) stays first. TRIPS_RACE_DATABASE_URL or TRIPS_NATIVE_RACE_BIN swaps in real PostgreSQL for the race and separate-store proofs.
 const SERVICE_KINDS: (string | undefined)[] = process.env.TRIPS_SERVICE_KIND ? [process.env.TRIPS_SERVICE_KIND] : [undefined, 'flight', 'stay', 'activity', 'transport', 'other'];
 for (const serviceKind of SERVICE_KINDS) {
 it('publishes from the four HTTP owners and reads both event menus through the shadow database' + (serviceKind ? ` · ${serviceKind} service recovery` : ''), async t => {
-  const native = process.env.TRIPS_NATIVE_RACE_BIN ? await openNativeTrailFixture(process.env.TRIPS_NATIVE_RACE_BIN) : null;
+  const native = raceDatabaseConfigured() ? await openRaceFixture() : null;
   const db = native ?? new PGlite();
   const key = (i: number) => '90000000-0000-4000-8000-' + String(i).padStart(12,'0');
   const clock = Math.floor(Date.now()/1000);
@@ -2871,7 +2871,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             await post(mixedPath+'/funding','admin',{...terms,generation:terms.generation+1},409);
             for(let i=0;i<2;i++)assert.equal((await post(mixedPath+'/funding','admin',terms)).reserved,true);
             const {prepareMixedOwners}=await import('./helpers/trailMixedRecoveryFixture.js');
-            const independentOwner=await openNativeTrailFixture(process.env.TRIPS_NATIVE_RACE_BIN!);
+            const independentOwner=await openRaceFixture();
             t.after(()=>independentOwner.close());
             const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,version,independentOwner);
             const recovery=mixedPath+'/service-recovery';

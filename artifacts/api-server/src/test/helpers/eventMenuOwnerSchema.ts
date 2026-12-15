@@ -1,5 +1,11 @@
 export const eventMenuOwnerSchema = `
-CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+-- Idempotent: the race/separate-store runs share one PostgreSQL server, where roles are cluster-wide.
+DO $roles$ DECLARE r text; BEGIN
+  FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+    BEGIN EXECUTE format('CREATE ROLE %I', r); EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
+  END LOOP;
+  ALTER ROLE service_role BYPASSRLS;
+END $roles$;
 CREATE TABLE profiles(id uuid PRIMARY KEY,role text,account_status text DEFAULT 'active',display_name text);
 CREATE TABLE places(id uuid PRIMARY KEY,name text,city text,status text,merged_into_place_id uuid);
 CREATE TABLE trips(id uuid PRIMARY KEY, destination_city text);
