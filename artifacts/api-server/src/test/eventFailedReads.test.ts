@@ -2940,6 +2940,81 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             app.locals.trailFareOwners={...owners,checkout};
             const history=async()=> (await call('GET',path,'admin')).body.instructions.find((r:{id:string})=>r.id===instruction);
             assert.equal((await history()).refund_offer,null);
+            const {paymentLedgerAdapter}=await import('../services/payments/bookingPayments/ledgerAdapter.js');
+            const ledger=paymentLedgerAdapter({rpc:async(name:string,args:{p:unknown})=>{
+              assert.ok(['payment_account_ensure','payment_post_transaction'].includes(name));
+              return {data:(await db.query<{v:unknown}>(`SELECT public.${name}($1::jsonb) v`,[JSON.stringify(args.p)])).rows[0]!.v,error:null};
+            }});
+            const hooks={provider:payments,tax:fakeTax(),store:createMemoryStore(),ledger,newId:()=>key(895),now:()=>new Date(clock*1000),
+              paymentsOperational:()=>({operational:false,reason:'fixture'}),bookingParties:async()=>{throw new Error('Unexpected booking read');},personVerified:async()=>('unreadable' as const)};
+            let publicationInterrupted=false;
+            const publishCharges=async()=>{
+              for(const delivery of payments.control.webhooks.deliver()) {
+                if(!publicationInterrupted) {
+                  let attempted=false;
+                  const unavailableLedger={...ledger,post:async()=>{
+                    attempted=true;
+                    throw new Error('Fixture interrupted journal publication');
+                  }};
+                  const first=await processPaymentWebhook({...hooks,ledger:unavailableLedger},delivery);
+                  if(attempted) {
+                    assert.equal(first.httpStatus,503);
+                    publicationInterrupted=true;
+                  }
+                }
+                assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
+                assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
+              }
+            };
+            if(native && companion) {
+              // Keep both service receipts. Fund the four actual carrier legs,
+              // including the companion's separate, earlier return.
+              const receipts=expandedQuote.legs.map((leg,line)=>({
+                ...accepted,issuer:leg.provider,booking:'ride-'+line,receipt:'ride-receipt-'+line,
+                locator:{...locator,line,receipt:leg.receipt},
+                billing:{currency:'USD',amount_minor:leg.fare,shares:{[line%2===0?VIEWER:ADMIN]:leg.fare}},
+                terms:{leg,passengers:leg.passengers,origin_stop:ids[0],return_stop:ids[3],origin,
+                  from_place:[origin,place,second,place][line],to_place:[place,second,origin,origin][line]},
+              }));
+              owners.carriers.set('fixture-transit',{lookup:async ref=>{
+                const ride=receipts[ref.line]!;
+                assert.deepEqual(ref,ride.locator);
+                return ride;
+              },readRefundCredit:async()=>null});
+              const funding={version:currentApproval.version,quote:currentApproval.quote,generation:currentApproval.generation,currency:'USD'};
+              assert.equal((await post(mixedPath+'/funding','admin',funding)).reserved,true);
+              for(const [line,ride] of receipts.entries()) {
+                const member=line%2===0?scopedViewer:'admin';
+                const offer=(await call('GET',path,member)).body.offers.find((o:{line:number})=>o.line===line);
+                assert.ok(offer?.token,JSON.stringify(offer));
+                const pay=(await post(path,member,{action:'authorize',line,token:offer.token})).instruction;
+                const {idempotencyKey,reference,payerProfileId,capture,...price}=await buildCharge({
+                  key:'ride-'+line,recipientRef:null,serviceMinor:[64,109,100,46][line]!,chargeModel:'platform'});
+                assert.equal(price.amount.amountMinor,ride.billing.amount_minor);
+                app.locals.trailFareOwners={...owners,checkout:async()=>({pricing:price,paymentMethodRef:'pm'})};
+                assert.equal((await post(path,member,{action:'place_hold',instruction:pay})).state,'held');
+                assert.equal((await post(path,member,{action:'capture',instruction:pay})).state,'captured');
+              }
+              app.locals.trailFareOwners={...owners,checkout};
+              assert.equal((await incomplete()).departure_ready,false,'unposted captures cannot fund departure');
+              await publishCharges();
+              const ready=await incomplete();
+              assert.deepEqual([ready.commitment,ready.funding,ready.departure_ready],['confirmed','confirmed',true]);
+              firstService.unavailable=true;
+              assert.equal((await incomplete()).departure_ready,false);
+              firstService.unavailable=false;
+              for(const conflicting of [
+                {...accepted,receipt:'corrected-service'},
+                {...accepted,valid_until:clock},
+                {...accepted,terms:{...accepted.terms,passengers:[HOST]}},
+                {...accepted,billing:{...accepted.billing,shares:{[VIEWER]:150}}},
+              ]) {
+                await secondService.revise(conflicting);
+                assert.equal((await incomplete()).departure_ready,false);
+              }
+              await secondService.revise(accepted);
+              assert.equal((await incomplete()).departure_ready,true);
+            }
             credit={locator,issuer:accepted.issuer,booking:accepted.booking,native_receipt:accepted.receipt,payer:ADMIN,currency:'USD',
               amount_minor:30,credit:'one-adjustment',state:'refund_authorized'};
             const partial={action:'request_refund',instruction,token:(await history()).refund_offer.token};
@@ -2951,36 +3026,17 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             t.diagnostic(serviceKind+' rejected cross-trip, review, payer, action and amount substitution');
             assert.equal((await post(path,'admin',partial)).state,'partially_refunded');
             assert.equal((await post(path,'admin',partial)).state,'partially_refunded');
+            if(native && companion) {
+              assert.equal((await incomplete()).departure_ready,false,'partial refund immediately withdraws readiness');
+              t.diagnostic('Two paid services and four carrier legs required current receipts and posted captures for departure');
+            }
             const preserved=await history();
             await db.exec('RESET ROLE');
             const original=await db.query('SELECT booking,native_receipt FROM trail_fare_instructions WHERE id=$1',[instruction]);
             assert.deepEqual(original.rows,[{booking:accepted.booking,native_receipt:accepted.receipt}]);
             await db.exec('SET ROLE service_role');
             assert.equal(preserved.processorExposure,120);
-            const {paymentLedgerAdapter}=await import('../services/payments/bookingPayments/ledgerAdapter.js');
-            const ledger=paymentLedgerAdapter({rpc:async(name:string,args:{p:unknown})=>{
-              assert.ok(['payment_account_ensure','payment_post_transaction'].includes(name));
-              return {data:(await db.query<{v:unknown}>(`SELECT public.${name}($1::jsonb) v`,[JSON.stringify(args.p)])).rows[0]!.v,error:null};
-            }});
-            const hooks={provider:payments,tax:fakeTax(),store:createMemoryStore(),ledger,newId:()=>key(895),now:()=>new Date(clock*1000),
-              paymentsOperational:()=>({operational:false,reason:'fixture'}),bookingParties:async()=>{throw new Error('Unexpected booking read');},personVerified:async()=>('unreadable' as const)};
-            let publicationInterrupted=false;
-            for(const delivery of payments.control.webhooks.deliver()) {
-              if(!publicationInterrupted) {
-                let attempted=false;
-                const unavailableLedger={...ledger,post:async()=>{
-                  attempted=true;
-                  throw new Error('Fixture interrupted journal publication');
-                }};
-                const first=await processPaymentWebhook({...hooks,ledger:unavailableLedger},delivery);
-                if(attempted) {
-                  assert.equal(first.httpStatus,503);
-                  publicationInterrupted=true;
-                }
-              }
-              assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
-              assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
-            }
+            await publishCharges();
             assert.equal(publicationInterrupted,true);
             await db.exec('RESET ROLE');
             const movements=await db.query("SELECT kind,original_amount_minor::text minor FROM payment_transactions WHERE cause_id=$1 AND scope='trail_fare' ORDER BY kind",[instruction]);
