@@ -19,7 +19,7 @@ export function getServiceClient(fetchOverride?: typeof fetch): SupabaseClient |
   if (!isServiceClientReady) return null; if (builtServiceClient) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below)
   return auditedLayoverClient(createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
-    ...(fetchOverride ? { global: { fetch: fetchOverride } } : {}),
+    global: { fetch: withV2SchemaCapability(supabaseUrl, fetchOverride ?? globalThis.fetch) },
   }));
 }
 
@@ -106,3 +106,5 @@ import { auditedLayoverClient, originalLayoverAuditClient } from './layoverServi
 let builtServiceClient: SupabaseClient | null = null;
 
 import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPathCache.js";
+
+import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";

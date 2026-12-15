@@ -255,7 +255,7 @@ async function cancelLandsideStops(
     .eq("inside_airport", false)
     .select("id");
   if (error) {
-    logger.error("abort: landside stops could not be cancelled");
+    logger.error({ code: error.code, degraded: true }, "abort: landside stops could not be cancelled");
     return { ok: false, ids: [], message: String(error.message ?? "layover_plan_stops delete failed") };
   }
   return { ok: true, ids: ((data ?? []) as any[]).map((r) => String(r.id)) };
@@ -287,7 +287,7 @@ async function markReturning(
     .eq("status", "active")
     .select("id");
   if (error) {
-    logger.error({ operation: "markReturning", reason: "status_write_failed" }, "abort: could not mark session returning");
+    logger.error({ operation: "markReturning", reason: "status_write_failed", code: error.code }, "abort: could not mark session returning");
     return { ok: false, reason: "status_write_failed" };
   }
   // A write with `.select()` that matched nothing is not a failure — the
@@ -363,7 +363,7 @@ export async function abortToAirport(
     },
   });
   if (ledgerError) {
-    logger.error("abort: decision ledger write failed");
+    logger.error({ code: ledgerError.code, degraded: true }, "abort: decision ledger write failed");
     effects.push("ledger_write_failed");
   } else {
     effects.push("ledger_recorded");
@@ -616,13 +616,13 @@ import { toPublicSession as publicReturnProduct } from "../safeReturn/SafeReturn
 type ReturnProductRefusal = { ok: false; status: 403 | 404 | 409 | 503; reason: string };
 export interface LayoverSafeReturnLink { layover_session_id: string; safe_return_session_id: string; user_id: string; certified_deadline: string; return_started_at: string | null }
 async function layoverProductGate(db:SupabaseClient):Promise<"on"|"off"|"unavailable"> {
-  try {const {data,error}=await db.from("feature_flags").select("enabled").eq("flag","layover_safe_return_product_enabled").maybeSingle();if(error){logger.warn("layover Safe Return product flag unreadable — gate unavailable");return "unavailable";}return data?.enabled===true?"on":"off";} catch (err) {logger.warn("layover Safe Return product flag read threw — gate unavailable");return "unavailable";}
+  try {const {data,error}=await db.from("feature_flags").select("enabled").eq("flag","layover_safe_return_product_enabled").maybeSingle();if(error){logger.warn({ code: error.code, degraded: true }, "layover Safe Return product flag unreadable — gate unavailable");return "unavailable";}return data?.enabled===true?"on":"off";} catch (err) {logger.warn("layover Safe Return product flag read threw — gate unavailable");return "unavailable";}
 }
 export async function readLayoverSafeReturnLink(db: SupabaseClient, userId: string, safeReturnId: string): Promise<{ ok: true; link: LayoverSafeReturnLink | null } | ReturnProductRefusal> {
   const gate=await layoverProductGate(db); if(gate==="unavailable")return {ok:false,status:503,reason:"layover_safe_return_unavailable"}; if(gate==="off")return {ok:true,link:null};
   try {
     const { data, error } = await db.from("layover_safe_return_links").select("layover_session_id,safe_return_session_id,user_id,certified_deadline,return_started_at").eq("safe_return_session_id",safeReturnId).eq("user_id",userId).maybeSingle();
-    if (error) { logger.warn("layover Safe Return link unreadable — refusing"); return { ok:false,status:503,reason:"layover_safe_return_unavailable" }; }
+    if (error) { logger.warn({ code: error.code, degraded: true }, "layover Safe Return link unreadable — refusing"); return { ok:false,status:503,reason:"layover_safe_return_unavailable" }; }
     return { ok:true,link:data as LayoverSafeReturnLink | null };
   } catch { return { ok:false,status:503,reason:"layover_safe_return_unavailable" }; }
 }
@@ -647,7 +647,7 @@ export async function prepareLayoverSafeReturn(db: SupabaseClient, userId: strin
 export async function bindLayoverSafeReturn(db: SupabaseClient, input: { userId:string; safeReturnId:string; context:Extract<Awaited<ReturnType<typeof prepareLayoverSafeReturn>>,{ok:true}> }): Promise<{ok:true} | ReturnProductRefusal> {
   try {
     const {error,data}=await db.from("layover_safe_return_links").insert({layover_session_id:input.context.session.id,safe_return_session_id:input.safeReturnId,user_id:input.userId,certified_deadline:input.context.deadline,certification:certificationHeader(input.context.record)}).select("layover_session_id");
-    if (error || !data?.length) { logger.warn({ rowsReturned:data?.length??0 },"layover Safe Return link not bound"); return {ok:false,status:error?.code==="23505"?409:503,reason:"layover_safe_return_not_bound"}; }
+    if (error || !data?.length) { logger.warn({ rowsReturned:data?.length??0, code:error ? error.code : "no_rows", degraded:true },"layover Safe Return link not bound"); return {ok:false,status:error?.code==="23505"?409:503,reason:"layover_safe_return_not_bound"}; }
     return {ok:true};
   } catch { return {ok:false,status:503,reason:"layover_safe_return_not_bound"}; }
 }
@@ -657,7 +657,7 @@ export async function syncLayoverSafeReturnDeadline(db: SupabaseClient, sessionI
   try {
     const deadline=record.deadline.hardReturnTime.toISOString();
     const {error}=await db.from("layover_safe_return_links").update({certified_deadline:deadline,certification:certificationHeader(record)}).eq("layover_session_id",sessionId).gt("certified_deadline",deadline);
-    if (error) { logger.error("bound Safe Return deadline could not tighten"); return {ok:false,reason:"layover_safe_return_sync_failed"}; }
+    if (error) { logger.error({ code: error.code, degraded: true }, "bound Safe Return deadline could not tighten"); return {ok:false,reason:"layover_safe_return_sync_failed"}; }
     return {ok:true};
   } catch (err) { logger.error("bound Safe Return deadline sync threw"); return {ok:false,reason:"layover_safe_return_sync_failed"}; }
 }
@@ -680,7 +680,7 @@ export async function closeLayoverSafeReturnAtAirport(db:SupabaseClient,userId:s
   const gate=await layoverProductGate(db); if(gate==="unavailable")return {ok:false,reason:"layover_safe_return_gate_unavailable"}; if(gate==="off")return {ok:true,closed:false};
   try {
     const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id").eq("layover_session_id",sessionId).eq("user_id",userId).maybeSingle();
-    if (error) { logger.warn("layover Safe Return link unreadable at airport re-entry — close unavailable"); return {ok:false,reason:"safe_return_close_unavailable"}; }
+    if (error) { logger.warn({ code: error.code, degraded: true }, "layover Safe Return link unreadable at airport re-entry — close unavailable"); return {ok:false,reason:"safe_return_close_unavailable"}; }
     if (!data) return {ok:true,closed:false};
     const guard=await guardLayoverSafeReturnMutation(db,userId,data.safe_return_session_id,"confirm");
     if (!guard.ok) return {ok:false,reason:guard.reason};
@@ -694,7 +694,7 @@ export async function layoverSafeReturnProductState(db:SupabaseClient,userId:str
   const sync=await syncLayoverSafeReturnDeadline(db,sessionId,context.record);
   if (!sync.ok) return {available:false,reason:sync.reason,certifiedDeadline:null,session:null};
   const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id,certified_deadline").eq("layover_session_id",sessionId).eq("user_id",userId).maybeSingle();
-  if (error) { logger.warn("layover Safe Return link unreadable — product state unavailable"); return {available:false,reason:"layover_safe_return_unavailable",certifiedDeadline:null,session:null}; }
+  if (error) { logger.warn({ code: error.code, degraded: true }, "layover Safe Return link unreadable — product state unavailable"); return {available:false,reason:"layover_safe_return_unavailable",certifiedDeadline:null,session:null}; }
   if (!data) return {available:true,reason:null,certifiedDeadline:context.deadline,session:null};
   const linked=await readReturnProduct(db,data.safe_return_session_id,userId);
   if (!linked.ok || !linked.value) return {available:false,reason:"layover_safe_return_unavailable",certifiedDeadline:null,session:null};

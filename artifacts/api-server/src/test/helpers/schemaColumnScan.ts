@@ -778,7 +778,15 @@ export function declarationsIn(sqlText: string): Declared {
     if (!out.columns.has(t)) out.columns.set(t, new Set());
   }
   for (const m of sql.matchAll(CREATE_VIEW)) out.views.add(m[1]!.toLowerCase());
-  for (const m of sql.matchAll(CREATE_FUNCTION)) out.functions.add(m[1]!.toLowerCase());
+  for (const m of sql.matchAll(CREATE_FUNCTION)) {
+    const fn = m[1]!.toLowerCase();
+    out.functions.add(fn);
+    // PostgREST computed fields require one composite argument of that
+    // relation. A same-named helper taking a different row is not evidence.
+    const row = /^\s*public\.([a-z_]\w*)\s*\)\s*returns\s+(?!setof\b|table\b|trigger\b|void\b)/i
+      .exec(sql.slice(m.index! + m[0].length));
+    if (row) addCol(row[1]!.toLowerCase(), fn);
+  }
   // ALTER TABLE statements, top-level and inside procedural bodies alike.
   const statements = splitStatements(sql).flatMap((s) => (/\$[a-z_]*\$/i.test(s) ? [s, ...s.split(/;|\$[a-z_]*\$|'/i)] : [s]));
   for (const stmt of statements) {

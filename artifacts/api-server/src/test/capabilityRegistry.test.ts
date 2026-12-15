@@ -127,3 +127,68 @@ describe("media: the wrapper is a rename over the contract, and the consumer is 
     assert.ok(!src.includes('.from("media_assets")'), "a second probe implementation would drift from the first");
   });
 });
+
+import { createHash } from "node:crypto";
+import { migrationContracts } from "../lib/capability/v2MigrationContracts.js";
+import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js";
+
+describe("v2 migration checks on the service client", () => {
+  const base = "https://target.invalid";
+  const url = base + "/rest/v1/";
+  const ledger = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+  it("binds each reviewed operation to the actual migration bytes", () => {
+    for (const [file, digest, objects] of migrationContracts) {
+      assert.ok(objects.length);
+      assert.equal(createHash("sha256").update(readFileSync(join(MIGRATIONS, file))).digest("hex"), digest, file);
+    }
+    const calls = JSON.parse(readFileSync(join(SRC, "test/fixtures/unappliedSchemaReads.json"), "utf8"));
+    const guarded = new Set(migrationContracts.flatMap(([, , operations]) => operations));
+    for (const entry of calls) if (entry.why.startsWith("The service client checks")) {
+      for (const name of entry.names) {
+        const [kind, key] = name.split(" ");
+        assert.ok(guarded.has(kind === "function" ? key + "()" : key), name);
+      }
+    }
+  });
+  it("does not execute any unverified call, including embeds, computed fields and batch writes", async () => {
+    let probes = 0;
+    const guarded = withV2SchemaCapability(base, async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/rest/v1/schema_migration_ledger");
+      assert.equal(init?.body, undefined);
+      assert.equal(new Headers(init?.headers).get("prefer"), null);
+      probes++;
+      return Response.json(ledger.map(row => ({ ...row, checksum: "backfill" })));
+    });
+    const operations = [
+      guarded(url + "rpc/event_menu_kernel_add", { method: "POST", body: "{}" }),
+      guarded(url + "rab_appointment_notices?select=id"),
+      guarded(url + "rent_buddy_reviews?select=*,policy:rab_review_policies(version)"),
+      guarded(url + "hidden_gems?roam_gem_place_key=in.(a)"),
+      guarded(url + "rent_buddy_bookings", { method: "POST", headers: { prefer: "return=minimal" },
+        body: JSON.stringify([{}, { reviewed_total_minor: 500 }]) }),
+    ];
+    for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
+    assert.equal(probes, 1);
+  });
+  it("keeps legacy traffic independent, retries transient failures and isolates project clients", async () => {
+    let reads = 0;
+    const calls: string[] = [];
+    const guarded = withV2SchemaCapability(base, async input => {
+      if (String(input).includes("schema_migration_ledger")) {
+        if (++reads === 1) throw Error("offline");
+        return Response.json(ledger);
+      }
+      calls.push(String(input));
+      return Response.json({});
+    });
+    const legacy = url + "rent_buddy_bookings?select=id";
+    const command = url + "rpc/trail_review_action";
+    await guarded(legacy);
+    assert.equal(reads, 0);
+    assert.equal((await guarded(command)).status, 503);
+    assert.equal((await guarded(command)).status, 200);
+    assert.deepEqual(calls, [legacy, command]);
+    const other = withV2SchemaCapability(base, async () => Response.json([]));
+    assert.equal((await other(command)).status, 503);
+  });
+});

@@ -1,0 +1,234 @@
+import { migrationContracts } from "./v2MigrationContracts.js";
+import type { CapabilityDefinition, TableRequirement } from "./schemaRequirement.js";
+
+// Intersect the request with the reviewed migration contracts. No caller needs
+// to know the target name, and the existing endpoints remain usable before a
+// rollout. Never call a writer to determine whether it exists.
+const byObject = new Map<string, string[]>();
+const fields = new Map<string, Set<string>>();
+const expected = new Map<string, string>();
+for (const [file, hash, objects] of migrationContracts) {
+  expected.set(file, hash);
+  for (const object of objects) {
+    byObject.set(object, [...(byObject.get(object) ?? []), file]);
+    const [table, column] = object.split(".");
+    if (table && column) {
+      if (!fields.has(table)) fields.set(table, new Set());
+      fields.get(table)!.add(column);
+    }
+  }
+}
+
+function required(url: URL, rest: URL, body?: RequestInit["body"]) {
+  const files = new Set<string>();
+  if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return files;
+  const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
+  const need = (key: string) => byObject.get(key)?.forEach(file => files.add(file));
+  if (path.startsWith("rpc/")) {
+    need(path.slice(4) + "()");
+    return files;
+  }
+  need(path);
+  // Embedded tables and computed fields can also be selected through an alias.
+  const projection = url.searchParams.get("select") ?? "";
+  for (const token of projection.matchAll(/\b([a-z_]\w*)\s*(?:![\w!]+)?\s*\(/gi)) need(token[1]!);
+  const columns = fields.get(path);
+  if (!columns) return files;
+  const names = new Set<string>(url.searchParams.keys());
+  for (const key of ["select", "order", "or", "and", "columns", "on_conflict"]) {
+    for (const value of url.searchParams.getAll(key)) {
+      for (const word of value.match(/[a-z_]\w*/gi) ?? []) names.add(word);
+    }
+  }
+  if (typeof body === "string" && body) {
+    const data = JSON.parse(body);
+    for (const row of Array.isArray(data) ? data : [data]) {
+      if (row && typeof row === "object") Object.keys(row).forEach(name => names.add(name));
+    }
+  }
+  for (const column of columns) if (names.has(column)) need(path + "." + column);
+  return files;
+}
+
+// One bounded read of migration metadata per service client, coalesced across
+// concurrent requests. No cached response bodies, users, grants or booking facts.
+export function withV2SchemaCapability(base: string, send: typeof fetch): typeof fetch {
+  const rest = new URL("rest/v1/", base.replace(/\/?$/, "/"));
+  const ledger = new URL("schema_migration_ledger?select=filename,checksum&and=(filename.gte.4200,filename.lt.4318)&limit=119", rest);
+  let expires = 0;
+  let pending: Promise<Set<string>> | undefined;
+  const read = async (source: Headers) => {
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    for (const key of ["apikey", "authorization"]) {
+      const value = source.get(key);
+      if (value) headers.set(key, value);
+    }
+    const result = await send(ledger, { headers, redirect: "error", signal: AbortSignal.timeout(3000) });
+    if (!result.ok) throw Error("Unreadable migration ledger");
+    const rows: unknown = await result.json();
+    if (!Array.isArray(rows)) throw Error("Invalid migration ledger");
+    return new Set<string>(rows.filter(row => typeof row?.checksum === "string" &&
+      expected.get(row.filename) === row.checksum).map(row => row.filename));
+  };
+  return async (input, init) => {
+    const request = input instanceof Request ? input : undefined;
+    const url = new URL(request?.url ?? String(input));
+    const body = init?.body ?? (request?.body && fields.has(url.pathname.slice(rest.pathname.length))
+      ? await request.clone().text() : undefined);
+    const files = required(url, rest, body);
+    if (files.size) {
+      try {
+        if (!pending || Date.now() >= expires) {
+          expires = Date.now() + 30_000;
+          pending = read(new Headers(init?.headers ?? request?.headers));
+        }
+        const applied = await pending;
+        if ([...files].some(file => !applied.has(file))) {
+          return Response.json({ code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." }, { status: 503 });
+        }
+      } catch {
+        pending = undefined;
+        return Response.json({ code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." }, { status: 503 });
+      }
+    }
+    return send(input, init);
+  };
+}
+
+// Flag closures share operations. Keep the original narrow probes (especially
+// the fee writer) independent of the additional v2 request checks.
+const dependencies: Record<string, readonly string[]> = {
+  airport_mode_enabled: [
+    "event_menu_kernel_add()",
+  ],
+  external_places_enabled: [
+    "claim_native_trips_detail()",
+  ],
+  hidden_gems_enabled: [
+    "event_menu_kernel_add()",
+  ],
+  layover_flight_connections_enabled: [
+    "event_menu_kernel_add()",
+  ],
+  layover_plans_enabled: [
+    "event_menu_kernel_add()",
+  ],
+  trip_flight_segments_enabled: [
+    "event_menu_kernel_add()",
+  ],
+  trip_kernel_enabled: [
+    "event_menu_kernel_add()",
+    "event_menu_legacy_add()",
+    "trip_confirm_reviewed_reservation()",
+    "trip_continuity_view()",
+  ],
+  rent_buddy_enabled: [
+    "rab_accept_team_role()",
+    "rab_appointment_notices",
+    "rab_appointment_notices.id",
+    "rab_appointment_notices.lease",
+    "rab_appointment_notices.processed_at",
+    "rab_cash_search_queue()",
+    "rab_claim_appointment_notices()",
+    "rab_claim_rescue_finance()",
+    "rab_criteria_catalog",
+    "rab_criteria_catalog.active",
+    "rab_criteria_catalog.key",
+    "rab_criteria_catalog.label",
+    "rab_decide_segment()",
+    "rab_due_slot_watches()",
+    "rab_experience_editions",
+    "rab_experience_editions.buddy_id",
+    "rab_experience_editions.content",
+    "rab_experience_editions.edition",
+    "rab_experience_editions.series",
+    "rab_expire_late_rescues()",
+    "rab_expire_service_plans()",
+    "rab_inventory_batches",
+    "rab_inventory_batches.expires_at",
+    "rab_inventory_batches.issued_at",
+    "rab_inventory_batches.source_version",
+    "rab_inventory_batches.terms",
+    "rab_inventory_batches.terms_digest",
+    "rab_inventory_batches.viewer_id",
+    "rab_inventory_requests",
+    "rab_inventory_requests.meeting_label",
+    "rab_inventory_requests.terms",
+    "rab_inventory_requests.terms_digest",
+    "rab_inventory_requests.viewer_id",
+    "rab_inventory_requests.zone",
+    "rab_late_rescue_view()",
+    "rab_market_offer_terms()",
+    "rab_notify_slot()",
+    "rab_open_gap()",
+    "rab_pilot_enrollments",
+    "rab_pilot_enrollments.arm",
+    "rab_pilot_enrollments.id",
+    "rab_pilot_enrollments.traveler",
+    "rab_plan_accept()",
+    "rab_plan_discard()",
+    "rab_plan_outgoing_agree()",
+    "rab_plan_view()",
+    "rab_publish_rescue_signals()",
+    "rab_purge_approach()",
+    "rab_radar_claim()",
+    "rab_radar_visible()",
+    "rab_read_inventory()",
+    "rab_read_party_fence()",
+    "rab_recovery_snapshot()",
+    "rab_release_due_reviews()",
+    "rab_reopen_gap()",
+    "rab_repair_trip_projection()",
+    "rab_request_flexible_times()",
+    "rab_review_segment_correction()",
+    "rab_session_agenda()",
+    "rab_slot_watches",
+    "rab_slot_watches.buddy_id",
+    "rab_slot_watches.digest",
+    "rab_slot_watches.id",
+    "rab_slot_watches.notified_at",
+    "rab_slot_watches.starts_at",
+    "rab_slot_watches.viewer_id",
+    "rab_studio_edit()",
+    "rab_watch_slot()",
+    "rent_buddy_bookings.rab_agenda_revision",
+    "rent_buddy_bookings.rab_assignment_ended_at",
+    "rent_buddy_bookings.rab_generation",
+    "rent_buddy_bookings.rab_open_key",
+    "rent_buddy_bookings.rab_quote_version",
+    "rent_buddy_bookings.rab_supersedes",
+    "rent_buddy_offers.rab_gap_plan",
+  ],
+  trip_operational_projections_enabled: [
+    "event_menu_kernel_add()",
+  ],
+};
+
+export function v2Capabilities(...existing: CapabilityDefinition[]): Record<string, CapabilityDefinition> {
+  const result: Record<string, CapabilityDefinition> = {};
+  for (const [flag, objects] of Object.entries(dependencies)) {
+    const base = existing.find(entry => entry.flag === flag);
+    const tables: Record<string, TableRequirement> = { ...base?.requires.tables };
+    const functions = [...(base?.requires.functions ?? [])];
+    const files = new Set(base?.providedBy);
+    for (const object of objects) {
+      const [table, column] = object.split(".");
+      const providers = byObject.get(object) ?? byObject.get(table!);
+      if (!providers) throw Error("No v2 migration contract for " + object);
+      providers.forEach(file => files.add(file));
+      if (object.endsWith("()")) functions.push(object.slice(0, -2));
+      else {
+        const previous = tables[table!];
+        const columns = [...(previous?.columns ?? [])];
+        if (column) columns.push(column);
+        tables[table!] = { ...previous, columns };
+      }
+    }
+    result[flag] = {
+      flag, providedBy: [...files], requires: { tables, functions },
+      consumers: [...(base?.consumers ?? []), "lib/capability/v2SchemaCapability.ts"],
+      note: "The service checks the target migration ledger for each affected request. " + (base?.note ?? ""),
+    };
+  }
+  return result;
+}

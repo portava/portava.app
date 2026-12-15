@@ -303,7 +303,7 @@ export async function readTripGhostMode(
     .maybeSingle();
   if (error) {
     privacyLogger.warn(
-      "trip_crew_location_preferences unreadable — ghost mode assumed ON (closed); this traveller is not published",
+      { code: error.code, degraded: true }, "trip_crew_location_preferences unreadable — ghost mode assumed ON (closed); this traveller is not published",
     );
     return readDegraded(true, ["ghost_mode_unreadable"]);
   }

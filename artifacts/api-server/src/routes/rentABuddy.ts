@@ -6496,6 +6496,42 @@ router.patch("/rent-a-buddy/admin/buddies/:buddyId/categories", async (req, res)
   return res.json({ ok: true });
 });
 
+export async function applyReleasedBuddyReviews(serviceClient: NonNullable<ReturnType<typeof getServiceClient>>, bookingId: string) {
+  const { data, error } = await serviceClient.from("rent_buddy_reviews")
+    .select("id,role,reviewer_id,reviewee_id,rating,created_at")
+    .eq("booking_id", bookingId).eq("is_public", true)
+    .lte("blind_until", new Date().toISOString()).in("moderation_status", ["approved","auto_approved"]).limit(2);
+  if (error || !data) throw new Error("Review disclosure unavailable");
+  for (const row of data) {
+    const revieweeId = row.reviewee_id;
+    await recordTrustEvent(serviceClient, {
+      userId: row.reviewer_id,
+      eventType: "rent_buddy_positive_review",
+      category: "community_value",
+      delta: Number(row.rating) >= 4 ? 4 : 2,
+      severity: "minor",
+      sourceType: "review",
+      sourceId: row.id,
+      // A later moderation replay can cover both halves of a pair. Deduplicate
+      // back through submission even when they were released days apart.
+      dedupWindowHours: Math.max(24, Math.ceil((Date.now()-Date.parse(row.created_at))/3_600_000)+1),
+      counterpartyUserId: revieweeId ?? undefined,
+    });
+    if (row.role !== "traveler" || !revieweeId) continue;
+    const summary = await serviceClient.rpc("rab_passport_service_reviews", { p_subject: revieweeId });
+    if (summary.error || !summary.data) continue;
+    const avgRating = Number(summary.data.averageAsBuddy);
+    const reviewCount = Number(summary.data.asBuddy);
+    if (avgRating >= 4.8 && reviewCount >= 3) {
+      const { awardStamp } = await import("../services/passport/StampAwardEngine.js");
+      await awardStamp(serviceClient, {
+        userId: revieweeId, definitionSlug: "top_rated_buddy",
+        sourceType: "rent_buddy", sourceId: bookingId,
+      });
+    }
+  }
+}
+
 // ── Admin — review moderation ─────────────────────────────────────────────────
 
 router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) => {
@@ -6521,24 +6557,10 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
     action: "review_approved", notes: null,
   });
 
-  // Reputation is derived from moderated, released reviews, so the reviewer's
-  // community credit is earned HERE, once, on the first approval, not on
-  // submission. The reviewee is the counterpart: two people who review each
-  // other and almost nobody else are the exact shape the mutual-ring scan
-  // looks for, and without this event that scan sees nothing.
-  if ((review as any).moderation_status !== "approved") {
-    const revieweeId = (review as any).reviewee_id as string | null;
-    void recordTrustEvent(serviceClient, {
-      userId: (review as any).reviewer_id,
-      eventType: "rent_buddy_positive_review",
-      category: "community_value",
-      delta: Number((review as any).rating) >= 4 ? 4 : 2,
-      severity: "minor",
-      sourceType: "review",
-      sourceId: reviewId,
-      counterpartyUserId: revieweeId ?? undefined,
-    });
-  }
+  // Approval may release both reviews, or neither. Only the database's
+  // post-trigger disclosure decision can authorize visible reputation.
+  if (review.booking_id) await applyReleasedBuddyReviews(serviceClient, review.booking_id)
+    .catch(() => req.log.warn("Released Buddy review effects unavailable"));
 
   return res.json({ ok: true });
 });

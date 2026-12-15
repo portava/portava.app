@@ -462,9 +462,9 @@
       "reads": [
         "readBlockExclusions"
       ],
-      "fingerprint": "ed79b0c205323d49",
+      "fingerprint": "aa73bd3a5848f9f8",
       "closedBy": "withholds",
-      "why": "A thrown block read while telling the crew that a traveller turned back lands in tellCrewOfAbort's catch, which answers untold: no crewmate is told, and the abort itself still answers ok with its ledger row (census-layover §74, L144)."
+      "why": "A thrown block read while telling the crew that a traveller turned back lands in tellCrewOfAbort's catch, which still answers untold(\"notify_failed\") after log redaction: no crewmate is told, and the abort itself still answers ok with its ledger row (census-layover §74, L144)."
     },
     {
       "key": "services/telegraph/catchUp.ts::readViewerCatchUp::catch#1",

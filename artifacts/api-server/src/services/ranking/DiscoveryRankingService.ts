@@ -752,6 +752,20 @@ function calcSpamPenalty(rawSpamPenalty: number | null, max: number): number {
 
 // ── Analytics event writer ────────────────────────────────────────────────────
 
+function analyticsRow(item: RankingInput, eventType: string, surface: PersistedRankSurface,
+  viewerId: string, sessionId: string | null, servedAt: string) {
+  return {
+    event_type: eventType,
+    item_id: item.itemId,
+    content_type: item.itemType,
+    surface,
+    user_id: viewerId,
+    session_id: sessionId,
+    served_at: servedAt,
+    outcome: "analytics",
+  }
+}
+
 /**
  * Write ranking analytics events to rank_events asynchronously.
  * Fire-and-forget — never throws.  Errors are logged but never propagate.
@@ -776,20 +790,12 @@ function writeRankAnalyticAsync(
   sessionId: string | null,
 ): void {
   if (!db || surface === null) return;
-  const row = (item: RankingInput) => ({
-    event_type: eventType,
-    item_id: item.itemId,
-    content_type: item.itemType,
-    surface,
-    user_id: viewerId,
-    session_id: sessionId,
-    served_at: new Date().toISOString(),
-    outcome: "analytics",
-  });
+  const servedAt = new Date().toISOString();
+  const label = surface;
   const table = db;
-  async function insert(payload: ReturnType<typeof row> | ReturnType<typeof row>[]): Promise<void> {
+  async function insert(payload: RankingInput | RankingInput[]): Promise<void> {
     try {
-      const { error } = await table.from("rank_events").insert(payload);
+      const { error } = await table.from("rank_events").insert(Array.isArray(payload) ? payload.map(item => analyticsRow(item, eventType, label, viewerId, sessionId, servedAt)) : analyticsRow(payload, eventType, label, viewerId, sessionId, servedAt));
       if (!error) return;
       // A database data/constraint rejection rolled back the entire statement.
       // Isolate the refused row without replaying an uncertain network outcome.
@@ -804,7 +810,7 @@ function writeRankAnalyticAsync(
       logger.warn({ err, eventType, surface }, "rankingAnalytics: rank_events insert threw");
     }
   }
-  void insert(Array.isArray(items) ? items.map(row) : row(items));
+  void insert(items);
 }
 
 // ── Debug sample writer ───────────────────────────────────────────────────────

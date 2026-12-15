@@ -84,6 +84,15 @@ fi
 psql -X -tA "$ADMIN_URL" -c "SELECT 1 FROM pg_database WHERE datname = '$DBNAME'" | grep -q 1 \
   || psql -X -q -v ON_ERROR_STOP=1 "$ADMIN_URL" -c "CREATE DATABASE \"$DBNAME\"" >/dev/null
 
+# The exception ledger describes PostgreSQL 16. On 17+ MAINTAIN
+# exists, so 2490 must succeed in order and must never run a second time.
+SERVER_NUM=$(psql -X -v ON_ERROR_STOP=1 -tA "$URL" -c 'SHOW server_version_num')
+if [ "$SERVER_NUM" -ge 170000 ]; then
+  node -e 'const known = require(process.argv[1]); delete known.files["2490_destructive_privilege_boundary.sql"]; process.stdout.write(JSON.stringify(known))' \
+    "$KNOWN" > "$WORK/known-pg17.json"
+  KNOWN="$WORK/known-pg17.json"
+fi
+
 # ── 1. shim ───────────────────────────────────────────────────────────────────
 psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$HERE/shim.sql" >"$WORK/shim.out" 2>&1 || { cat "$WORK/shim.out"; die "shim failed"; }
 psql -X -q -v ON_ERROR_STOP=1 "$ADMIN_URL" -c "ALTER DATABASE \"$DBNAME\" SET search_path = \"\$user\", public, extensions" >/dev/null

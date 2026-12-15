@@ -620,12 +620,13 @@ export async function loadRestrictiveGems(
   );
   if (placeIds.length === 0 && cities.length === 0) return [];
 
-  const read = (column: string | null, keys: string[]) => {
+  const read = (column: "city" | "roam_gem_place_key" | null, keys: string[]) => {
     const base = () => {
       const query = db.from("hidden_gems").select(RESTRICTIVE_GEM_COLUMNS, { count: "exact" })
       .in("status", LIVE_GEM_STATUSES as string[])
       .in("sensitivity_level", RESTRICTIVE_GEM_SENSITIVITIES as string[]);
-      return column ? query.in(column, keys) : query.not("canonical_place_id", "is", null);
+      if (column === "city") return query.in("city", keys);
+      return column ? query.in("roam_gem_place_key", keys) : query.not("canonical_place_id", "is", null);
     };
     return readWhole<RestrictiveGem & { id: string }>(
       (after, size) => afterKey(base().order("id").limit(size), "id", after),
@@ -635,8 +636,8 @@ export async function loadRestrictiveGems(
   const queries = [];
   async function readPlaceMatches() {
     const indexed = await read("roam_gem_place_key", placeIds);
-    if (indexed.ok || !["42703", "PGRST204"].includes(indexed.error.code ?? "") ||
-        !/\broam_gem_place_key\b/.test(indexed.error.message)) return indexed;
+    if (indexed.ok || !["42703", "PGRST204", "SCHEMA_MISSING"].includes(indexed.error.code ?? "") ||
+        (indexed.error.code !== "SCHEMA_MISSING" && !/\broam_gem_place_key\b/.test(indexed.error.message))) return indexed;
     // A raw text IN would miss mixed-case and compact UUIDs. Read the restrictive,
     // linked rows by key. A failed or truncated page keeps the whole batch closed.
     const rows = await read(null, []);

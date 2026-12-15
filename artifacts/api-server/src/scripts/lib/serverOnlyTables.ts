@@ -415,6 +415,10 @@ function unresolvedDynamicClientGrants(sql: string, table: string, stats?: { gra
   const nameRe = new RegExp(String.raw`(^|[^\w$])${table}(?![\w$])`, "i");
   const out: string[] = [];
   for (const m of src.matchAll(/([Ee]?'|\$(?:[A-Za-z_]\w*)?\$)\s*grant\b/gi)) {
+    // Exact JSON keys and compared operation names are data. Keep EXECUTE,
+    // concatenations, format templates and even standalone 'GRANT' fragments.
+    if (m[1] === "'" && /^grant'(?=\s*[,)]|\s+(?:then|and|or)\b)/i.test(src.slice(m.index! + 1)) &&
+        /(?:->>|(?<![:=])=|\b(?:jsonb?_build_object|in)\s*\((?:[^;()]|\([^;()]*\))*)\s*$/i.test(src.slice(Math.max(0, m.index! - 256), m.index!))) continue;
     const semi = src.indexOf(";", m.index!);
     const window = src.slice(m.index!, Math.min(semi < 0 ? src.length : semi, m.index! + 4000));
     if (stats) stats.grantStrings++;

@@ -65,12 +65,13 @@
  *        comment that was REPLACED makes the postcondition raise and the
  *        rollback refuse, loudly, in both of its blocks.
  */
-import { describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, psql, rows, type PsqlResult } from "./localDb.js";
+import { openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
+import { HAVE_DB, useDatabase, psql, rows, type PsqlResult } from "./localDb.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3820_rent_buddy_bookings_write_boundary.sql");
@@ -173,6 +174,21 @@ function assertRefused(r: PsqlResult, relation: string, what: string): void {
 }
 
 describe("3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-002)", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, () => {
+  // The positive controls reconstruct pre-3820 privileges. Later schedule and
+  // gap triggers (4202, 4224) independently reject those same writes. Exercise
+  // the old exploit on a disposable pre-v2 replay, also checking refusals,
+  // postcondition mutant and service-role proof on the full current chain.
+  let history: PressedDb;
+  before(async () => {
+    history = await openPressedLayoverDb({ without: Array.from({length: 118}, (_, i) => String(4200 + i)) });
+  });
+  after(async () => { await history?.close(); });
+  function historicalTx(script: string): PsqlResult {
+    assert.ok(history.databaseUrl);
+    useDatabase(history.databaseUrl);
+    try { return inRolledBackTx(script); } finally { useDatabase(null); }
+  }
+
   it("W0: 3820 is in force on the replayed chain", () => {
     const present = rows<{ relname: string; relkind: string }>(
       `SELECT c.relname, c.relkind::text AS relkind FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN (${inList(BOUNDED)}) ORDER BY 1`);
@@ -209,7 +225,7 @@ describe("3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-00
 
   it("W1: PAY-002 — before 3820 a traveller INSERTs a booking at their own price; after it INSERT, UPDATE and DELETE are refused", () => {
     // The hole, open: 3820's rollback restores the baseline's grants and policy.
-    const open = inRolledBackTx(`${FIXTURES}${reopen()}${as("authenticated", T)}${CLIENT_INSERT(T, "rent_buddy_bookings")}
+    const open = historicalTx(`${FIXTURES}${reopen()}${as("authenticated", T)}${CLIENT_INSERT(T, "rent_buddy_bookings")}
 RESET ROLE;
 SELECT 'ROWS=' || count(*) || ' PRICE=' || min(total_usd) || ' STATUS=' || min(status::text) FROM public.rent_buddy_bookings WHERE traveler_id = '${T}';`);
     assert.equal(open.status, 0, `before 3820 the insert must succeed, or this property proves nothing: ${open.stderr}`);
@@ -248,7 +264,7 @@ SELECT 'ROWS=' || count(*) || ' PRICE=' || min(total_usd) || ' STATUS=' || min(s
   });
 
   it("W2: the view door — before 3820 anon reads every booking and writes through the views; after it anon reads nothing and every write is refused", () => {
-    const open = inRolledBackTx(`${FIXTURES}${API_ROWS}${reopen()}${as("anon")}
+    const open = historicalTx(`${FIXTURES}${API_ROWS}${reopen()}${as("anon")}
 SELECT 'VIEW_ROWS=' || count(*) FROM public.buddy_bookings;
 SELECT 'TABLE_ROWS=' || count(*) FROM public.rent_buddy_bookings;
 ${CLIENT_INSERT(S, "buddy_bookings")}
@@ -324,7 +340,7 @@ SELECT 'VIEW2=' || count(*) FROM public.buddy_booking_requests;`);
 
   it("W5: rent_buddy_offers — before 3820 the buddy rewrites an offer's price and status directly; after it refused, and both parties still read it", () => {
     const rewrite = `UPDATE public.rent_buddy_offers SET proposed_price_usd = 4000, status = 'accepted' WHERE id = '${OF}';`;
-    const open = inRolledBackTx(`${FIXTURES}${API_ROWS}${reopen()}${as("authenticated", B)}${rewrite}
+    const open = historicalTx(`${FIXTURES}${API_ROWS}${reopen()}${as("authenticated", B)}${rewrite}
 RESET ROLE;
 SELECT 'OFFER=' || status || '/' || proposed_price_usd FROM public.rent_buddy_offers WHERE id = '${OF}';`);
     assert.equal(open.status, 0, open.stderr);
@@ -437,7 +453,7 @@ SELECT 'TAGLINE=' || COALESCE(tagline, '(none)') FROM public.rent_buddy_profiles
       const out = inRolledBackTx(`${breakIt}\n${postcondition()}`);
       assert.notEqual(out.status, 0, `the postcondition passed although ${what}`);
       assert.match(out.stderr, expected, `${what}: ${out.stderr}`);
-      const real = inRolledBackTx(`${FIXTURES}${API_ROWS}SET CONSTRAINTS ALL IMMEDIATE;\n${breakIt}\n${attempt}`); // the API's rows are committed before a client acts: their deferred checks (3894's layover_buddy_booking_guard) have run, so an ALTER TABLE in breakIt meets no pending trigger event
+      const real = historicalTx(`${FIXTURES}${API_ROWS}SET CONSTRAINTS ALL IMMEDIATE;\n${breakIt}\n${attempt}`); // the API's rows are committed before a client acts: their deferred checks (3894's layover_buddy_booking_guard) have run, so an ALTER TABLE in breakIt meets no pending trigger event
       assert.equal(real.status, 0, `${what}: the postcondition says the role can write, and the write was refused: ${real.stderr}`);
       assert.match(real.stdout, wrote, `${what}: the write did not land: ${real.stdout}`);
     }
@@ -467,7 +483,12 @@ SELECT 'TAGLINE=' || COALESCE(tagline, '(none)') FROM public.rent_buddy_profiles
       const out = inRolledBackTx(`${state}\n${postcondition()}`);
       assert.equal(out.status, 0, `the postcondition raised although ${what} — no client role can write: ${out.stderr}`);
       if (notice) assert.match(out.stderr, notice, `${what}: the closing NOTICE does not name the policy: ${out.stderr}`);
-      const real = inRolledBackTx(`${FIXTURES}${API_ROWS}${state}\n${attempt}`);
+      const script = `${FIXTURES}${API_ROWS}${state}\n${attempt}`;
+      const real = historicalTx(script);
+      const current = inRolledBackTx(script);
+      assert.notEqual(current.status, 0, `${what}: write was PERMITTED on current chain: ${current.stdout}`);
+      assert.match(current.stderr, attempt === TRY_INSERT && /violates row-level/.test(refusal.source)
+        ? /rab_lock_active_schedule\(\)/ : refusal, `${what}: unexpected current rejection: ${current.stderr}`);
       assert.notEqual(real.status, 0, `${what}: the postcondition says no client role can write, and the write was PERMITTED\n${real.stdout}`);
       assert.match(real.stderr, refusal, `${what}: refused for another reason: ${real.stderr}`);
     }

@@ -1261,19 +1261,19 @@ behind a flag.
    `artifacts/api-server/src/lib/reportReasons.ts:119#if (VIEWER_PREFERENCE_REASONS.has(r)) return "preference";`
    classifies a reason as preference, abuse, gem-place-mismatch or unknown, and the endpoint
    dispatches on it at
-   `artifacts/api-server/src/routes/mediaFeed.ts:1305#const intent = classifyMediaReportReason(reason);`.
+   `artifacts/api-server/src/routes/mediaFeed.ts:1304#const intent = classifyMediaReportReason(reason);`.
    A preference on a post upserts `post_hides`
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1358#const hidden = await hidePostForViewer(sc, user.id, id);`)
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1357#const hidden = await hidePostForViewer(sc, user.id, id);`)
    and files nothing; a preference on a gem files nothing at all
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1325#res.json({ ok: true, alreadyReported: false, hidden: false, store: "none" });`),
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1324#res.json({ ok: true, alreadyReported: false, hidden: false, store: "none" });`),
    because production has no per-viewer gem hide store — doing nothing beats filing an
    accusation. An unknown reason is refused instead of defaulted, and `reason` is now
-   required: `artifacts/api-server/src/routes/mediaFeed.ts:1296#reason: z.string().min(1).max(100),`.
+   required: `artifacts/api-server/src/routes/mediaFeed.ts:1295#reason: z.string().min(1).max(100),`.
 2. **A real report now carries the real contract.** Rate limit, a duplicate check that
    fails closed the way `reportGem`'s does
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1378#const { data: existingReport, error: existingErr } = await sc`),
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1377#const { data: existingReport, error: existingErr } = await sc`),
    and a computed severity
-   (`artifacts/api-server/src/routes/mediaFeed.ts:1407#severity: reportSeverityFor(reason),`).
+   (`artifacts/api-server/src/routes/mediaFeed.ts:1406#severity: reportSeverityFor(reason),`).
    The vocabulary is now one list, imported by both writers of the `reports` table:
    `artifacts/api-server/src/routes/reports.ts:30#import { REPORT_REASON_CODES, reportSeverityFor }`
    and `artifacts/api-server/src/routes/reports.ts:119#const severity = reportSeverityFor(reason_code);`.
@@ -1492,7 +1492,7 @@ had already put two different moderation deny-lists in two files (§9.3).
 So this section extracts `artifacts/api-server/src/lib/postHide.ts:58#{ onConflict: "user_id,post_id", ignoreDuplicates: true },`
 and routes **both** callers through it —
 `artifacts/api-server/src/routes/posts.ts:2694#const hidden = await hidePostForViewer(sc, user.id, postId);`
-and `artifacts/api-server/src/routes/mediaFeed.ts:1358#const hidden = await hidePostForViewer(sc, user.id, id);`.
+and `artifacts/api-server/src/routes/mediaFeed.ts:1357#const hidden = await hidePostForViewer(sc, user.id, id);`.
 **Two routes reach the hide, by choice; one writer, in one file.** A new case,
 `the media hide "writes through the SAME idempotency contract as POST /posts/:postId/hide"`,
 asserts the conflict target rather than only the row.
@@ -1721,7 +1721,7 @@ So `like`, `comment`, `save`, `profile_open`, `place_open`, `mode_switch`,
 producer on either side of the wire**. The §44 Stamp / Comment / Save /
 Profile-open funnels read zero by construction — the same shape §9.1 found for
 `hideRate` and `notInterestedCount` — and the reason the like handler
-(`artifacts/api-server/src/routes/mediaFeed.ts:2488#router.post("/media/:id/like", asyncHandler(async (req, res) => {`)
+(`artifacts/api-server/src/routes/mediaFeed.ts:2486#router.post("/media/:id/like", asyncHandler(async (req, res) => {`)
 and the save handler recorded nothing is simply that nobody ever added the line.
 
 **MD386, MD387, MD389, MD393 C → W.** MD209 (§26 *"People saved this place"*)
@@ -1765,8 +1765,8 @@ Three changes, all server-side, none behind a new flag, none needing a migration
    or `private` post is withheld rather than guessed at, because admitting it
    would need a membership proof this bucket does not hold.
 3. **§44 Stamp and Save emit.**
-   `artifacts/api-server/src/routes/mediaFeed.ts:2516#recordMediaEvent("like", {`
-   and `artifacts/api-server/src/routes/mediaFeed.ts:2622#recordMediaEvent("save", {`
+   `artifacts/api-server/src/routes/mediaFeed.ts:2514#recordMediaEvent("like", {`
+   and `artifacts/api-server/src/routes/mediaFeed.ts:2620#recordMediaEvent("save", {`
    — server-side, beside the `share` event that already did this, because the
    server is the only witness to whether the write succeeded. Save emits only
    AFTER the upsert, so the number counts saves that happened rather than taps
@@ -1848,7 +1848,7 @@ would read:
 
 **MD387 (Comment), MD393 (Profile open), and MD209's `place_open` half.** Media
 has no comment-CREATE endpoint —
-`artifacts/api-server/src/routes/mediaFeed.ts:2724#router.get("/media/:id/comments", asyncHandler(async (req, res) => {`
+`artifacts/api-server/src/routes/mediaFeed.ts:2722#router.get("/media/:id/comments", asyncHandler(async (req, res) => {`
 is a read, and comments are created on the posts spine. Emitting a *media*
 `comment` signal from the generic post-comment handler would attribute every
 Wall and Pulse comment to Media, which is worse than a zero. `profile_open` and
@@ -1991,7 +1991,7 @@ the demoted rows would be arithmetic dressed as measurement.
    changed `routes/mediaFeed.ts` once more, so `census-wall.md` ages again and is
    acknowledged again with a per-file argument. W7's `post_saves` anchor moved a
    THIRD time — the `save` emitter added eighteen lines above it — and was
-   repointed at `routes/mediaFeed.ts:2602#.from("post_saves")`. `check:doc-citations` found it,
+   repointed at `routes/mediaFeed.ts:2600#.from("post_saves")`. `check:doc-citations` found it,
    which is the fourth time in three sections that an anchored citation has
    earned its keep, and the only reason this section can say the repoint is
    right rather than hope so.
@@ -6287,7 +6287,7 @@ Hidden Gem ids exist, including those of private posts. The byte gate and the
 
 **The fix.** A non-owner now gets exactly the missing-id answer, `not_found`,
 for a post
-(`artifacts/api-server/src/routes/mediaFeed.ts:2844#if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; }`)
+(`artifacts/api-server/src/routes/mediaFeed.ts:2842#if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; }`)
 and for a Hidden Gem (line 2597). Both edits are in place, and the old answer
 survives in a trailing comment, so §30.11's citation still reads. The only
 client caller (`MediaMoreMenu`) reads `result.ok` and is offered to owners
@@ -6770,7 +6770,7 @@ records it.
 **No owner-facing delete route exists for a canonical asset.**
 - The owner's delete routes take a post or a hidden-gem id and soft-delete that
   row
-  (`artifacts/api-server/src/routes/mediaFeed.ts:2825#router.delete("/media/:id", asyncHandler(async (req, res) => {`,
+  (`artifacts/api-server/src/routes/mediaFeed.ts:2823#router.delete("/media/:id", asyncHandler(async (req, res) => {`,
   `artifacts/api-server/src/routes/posts.ts:2402#router.delete("/posts/:postId", async (req, res) => {`).
 - `softDeleteMediaAsset` still has no non-test caller.
 
@@ -6918,7 +6918,7 @@ All were run from `artifacts/api-server` on the final tree.
    not)…".
 5. **The legacy owner delete still distinguishes "exists" from "not yours".** (**Fixed in §28.13.**)
    `DELETE /media/:id` answers a non-owner 403
-   (`artifacts/api-server/src/routes/mediaFeed.ts:2844#sendError(res, "forbidden", "Only the owner can delete this post"); return; }`)
+   (`artifacts/api-server/src/routes/mediaFeed.ts:2842#sendError(res, "forbidden", "Only the owner can delete this post"); return; }`)
    and a missing id 404. That lets a caller tell which post ids exist. It is
    outside MD338.
 6. **An already-queued asset still answers 202 `alreadyQueued: true` while the
@@ -11740,11 +11740,11 @@ server reads the fourth through `isFlagEnabled`.
   It is Media's second ranker, and GET /media/feed is its only request path.
 - *Built:* with the flag on, the page the eligibility gate admitted is ordered
   by the §42 stage the World shell already uses:
-  - `artifacts/api-server/src/routes/mediaFeed.ts:1806#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`
+  - `artifacts/api-server/src/routes/mediaFeed.ts:1804#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`
     calls
     `artifacts/api-server/src/services/media/WatchStage24Ranking.ts:100#const ordered = await rankCandidatesForViewer(`.
   - The legacy ranker is not called:
-    `artifacts/api-server/src/routes/mediaFeed.ts:1789#rankedResults = watchStage24 ? [] : rankMediaFeed({`.
+    `artifacts/api-server/src/routes/mediaFeed.ts:1787#rankedResults = watchStage24 ? [] : rankMediaFeed({`.
   - Membership is untouched. The stage returns the same row objects, and
     they are mapped back by id, so none is dropped, duplicated or invented.
     The private-author guard, the limit, the cursor and hydration all run after
@@ -11901,7 +11901,7 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | --- | --- | --- | --- |
 | MD1 | W | **W** | IMPLEMENTATION done: the World shell as the tab's own first mode (§34.2 F1), and a place-first Watch overlay (F2). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true (and `MEDIA_TAB_ENABLED` = true for a Media tab to exist at all), owner decision F1.** RED WHEN unchanged, §19.6. |
 | MD3 | W | **W** | IMPLEMENTATION done: the tab can open on a surface with no infinite feed. **ACTIVATION: as MD1, owner decision F1.** |
-| MD11 | W | **W** | IMPLEMENTATION done: the reached surface can be the outcome-ranked shell (F1), and Watch itself can be ranked by the §24 stage, which reads no watch time (`artifacts/api-server/src/routes/mediaFeed.ts:1806#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true, owner decision F1; for the Watch half, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2.** |
+| MD11 | W | **W** | IMPLEMENTATION done: the reached surface can be the outcome-ranked shell (F1), and Watch itself can be ranked by the §24 stage, which reads no watch time (`artifacts/api-server/src/routes/mediaFeed.ts:1804#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true, owner decision F1; for the Watch half, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2.** |
 | MD29 | W | **W** | IMPLEMENTATION done: the dashboard is the tab's opening page when F1 is on (`travel-buddy-standalone/src/features/media/screens/MediaWorldTabSurface.tsx:39#headerAccessory={modeSwitcher}`). **ACTIVATION: as MD1, owner decision F1.** |
 | MD87 | W | **W** | IMPLEMENTATION done: under F1 every open is a §14 entry context; under the F2 overlay a Watch place open goes through the entry context (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:713#void openPlaceByIdPerspectives(placeId,`). **ACTIVATION: F1 flags as MD1, and `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decisions F1 and F2.** The Grid tile's `/media-viewer/[id]` is untouched; it gains the §15 rail only with the shell flag (§19.6). |
 | MD215 | W | **W** | IMPLEMENTATION done: the watch multipliers are replaced by the §24 stage behind a flag, and the count rail is demoted behind a flag. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true AND `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
@@ -11913,7 +11913,7 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | MD424 | W | **W** | IMPLEMENTATION done: Stamp is neither first nor largest, and carries no count, on the context overlay. **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:96#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
 | MD427 | W | **W** | IMPLEMENTATION done: the tab opens context-first on every launch, even over a persisted Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:172#const candidate = openOnDefault ? defaultMode`). **ACTIVATION: F1 flags as MD1, owner decision F1.** EXTERNAL VERIFICATION: a device cold start straight into the tab while the flag fetch is in flight, §34.7. |
-| MD435 | W | **W** | IMPLEMENTATION done: with the flag on, `rankMediaFeed` has no request path (`artifacts/api-server/src/routes/mediaFeed.ts:1789#rankedResults = watchStage24 ? [] : rankMediaFeed({`). Deleting it is a follow-up that belongs after activation, because the flag-off path must survive until the owner decides; `buildPlaceAffinities` in the same file has other callers. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2. OWNER DEFINITION still open: §42 against §48, whether Media may own the §24 stage at all (§21.4).** |
+| MD435 | W | **W** | IMPLEMENTATION done: with the flag on, `rankMediaFeed` has no request path (`artifacts/api-server/src/routes/mediaFeed.ts:1787#rankedResults = watchStage24 ? [] : rankMediaFeed({`). Deleting it is a follow-up that belongs after activation, because the flag-off path must survive until the owner decides; `buildPlaceAffinities` in the same file has other callers. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2. OWNER DEFINITION still open: §42 against §48, whether Media may own the §24 stage at all (§21.4).** |
 
 ### 34.6 Activation — for the approval request
 
@@ -12149,7 +12149,7 @@ tested against the pre-change branch, restated in
 `resolveMediaPlaceDisclosure` takes an optional expiry and a fallback tier. The
 fallback defaults to `hidden`, the more private tier. The cap never widens,
 never binds the owner, and treats an unreadable expiry as ended
-(`artifacts/api-server/src/lib/mediaLocationVisibility.ts:684#export function locationDisclosureExpired(`).
+(`artifacts/api-server/src/lib/mediaLocationVisibility.ts:685#export function locationDisclosureExpired(`).
 
 No caller supplies an expiry. The suite restates the pre-cap resolver and
 proves the output is identical over every tier × mode × gem × viewer. A test
@@ -15680,10 +15680,10 @@ anti-pattern list. What the tree held:
 
 | Reaction | Client | Server | Decision |
 |---|---|---|---|
-| Like (heart) | `likeMedia` / `unlikeMedia`, no caller | `POST/DELETE /media/:id/like`, a compat wrapper over Stamp "until mobile clients are migrated" (`artifacts/api-server/src/routes/mediaFeed.ts:2485#// Compat wrapper`) | **Retired from the client.** This client already stamps through `/stamps`. The server wrapper stays for older clients; MD386's `C` rests on it. |
-| "Stamp It" | `reactToMediaStampIt`, no caller | `POST /media/:id/react` → `media_stamp_reactions` (`artifacts/api-server/src/routes/mediaFeed.ts:2533#router.post("/media/:id/react"`) | **Retired from the client.** A second, separately counted stamp gesture beside Stamp is two stamps and two counts for one act, against §14's single Stamp and MD408's minimal vanity metrics. The route stays for API callers. |
+| Like (heart) | `likeMedia` / `unlikeMedia`, no caller | `POST/DELETE /media/:id/like`, a compat wrapper over Stamp "until mobile clients are migrated" (`artifacts/api-server/src/routes/mediaFeed.ts:2483#// Compat wrapper`) | **Retired from the client.** This client already stamps through `/stamps`. The server wrapper stays for older clients; MD386's `C` rests on it. |
+| "Stamp It" | `reactToMediaStampIt`, no caller | `POST /media/:id/react` → `media_stamp_reactions` (`artifacts/api-server/src/routes/mediaFeed.ts:2531#router.post("/media/:id/react"`) | **Retired from the client.** A second, separately counted stamp gesture beside Stamp is two stamps and two counts for one act, against §14's single Stamp and MD408's minimal vanity metrics. The route stays for API callers. |
 | Stamp | `StampButton` in the viewer (`travel-buddy-standalone/app/media-viewer/[id].tsx:307#<StampButton`) and `useWatchStamp` in Watch | `/stamps` | **Wired** (already). |
-| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:806#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2724#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
+| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:806#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2722#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
 
 The dead client functions are removed line-neutrally
 (`travel-buddy-standalone/src/services/mediaInteractions.ts:26#// ── Like — RETIRED`,
@@ -16110,7 +16110,7 @@ construction of the social layer and the compat wrapper, which §47 does not cha
   their posts. An unread hard gate names itself
   (`artifacts/api-server/src/lib/mediaEligibility.ts:257#failedSource: "blocks"`) and still fails
   closed; a soft gate that was off is reported. An unread access check answers 503, not 404
-  (`artifacts/api-server/src/routes/mediaFeed.ts:2405#if (postReadErr) return "unreadable";`); an
+  (`artifacts/api-server/src/routes/mediaFeed.ts:2403#if (postReadErr) return "unreadable";`); an
   unread follow row on a followers-only post, an unread comment permission and an unread saver
   profile are 503, never "Post not found", "Only friends can comment" or "nobody saved this". The
   friends-only check reads `.limit(1)`, so two people with a friendship row in each direction are no
@@ -16393,7 +16393,7 @@ window.
   creator lifts. An unreadable restriction state means no lift. Nothing is written, so the preference
   is kept. The code is at
   Compass's one D-24c reader, `loadBoostLiftWithheld` (the lane M copy was removed in §50.10), and is wired at
-  `artifacts/api-server/src/routes/mediaFeed.ts:1801#boostWithheldAuthors: await loadBoostLiftWithheld(`.
+  `artifacts/api-server/src/routes/mediaFeed.ts:1799#boostWithheldAuthors: await loadBoostLiftWithheld(`.
   Tested in `artifacts/api-server/src/test/mediaBoostRestrictionD24c.test.ts` (11). The trust and Compass
   censuses grade the restriction itself.
 - **Found, not changed (another lane's dependency).**
@@ -16538,7 +16538,7 @@ Lane L's `loadBoostLiftWithheld` (#641) and lane M's `loadMediaBoostLiftWithheld
 rule. They agreed: withheld on messaging, on either degraded shape, on a throw, and with no client. Two
 copies can still drift apart. The media copy and its `getRestrictionState` import are removed. The Watch
 feed now calls Compass's reader:
-`artifacts/api-server/src/routes/mediaFeed.ts:1801#boostWithheldAuthors: await loadBoostLiftWithheld(`.
+`artifacts/api-server/src/routes/mediaFeed.ts:1799#boostWithheldAuthors: await loadBoostLiftWithheld(`.
 
 `artifacts/api-server/src/test/mediaBoostRestrictionD24c.test.ts` (18 tests) now tests the shared reader. It
 also pins that the media ranker holds no second reader. Removing the degraded check from the shared reader

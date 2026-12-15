@@ -29,6 +29,7 @@
  * ON and the schema absent. An entry without all three is not a capability;
  * it is a comment.
  */
+import { v2Capabilities } from "./v2SchemaCapability.js";
 import { SCHEMA_PROBE_SENTINEL_ID, type CapabilityDefinition } from "./schemaRequirement.js";
 import { DISCOVERY_TRIP_PROJECTION } from "../discoveryTripProjectionConsumer.js";
 import { TRIP_OPERATIONAL_PROJECTIONS } from "../../domain/trips/policies/tripOperationalProjections.js";
@@ -204,7 +205,7 @@ export const RENT_BUDDY_LEDGER_ESTIMATE: CapabilityDefinition = {
 };
 
 export const CAPABILITIES: Readonly<Record<string, CapabilityDefinition>> = Object.freeze({
-  [RENT_BUDDY_LEDGER_ESTIMATE.flag]: RENT_BUDDY_LEDGER_ESTIMATE,
+  ...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS),
   // Registered because services/ledger/RewardReversal.ts names the flag at its
   // own read site, so scanFlagReads resolves it. The consumer is that same
   // module: it is the only path that reads or writes the reversal column.
@@ -227,7 +228,7 @@ export const CAPABILITIES: Readonly<Record<string, CapabilityDefinition>> = Obje
   // name (the gate every operational projection builder calls first), so
   // scanFlagReads resolves it. The consumers are the three builders; the
   // routes and Compass tools reach the schema only through them.
-  [TRIP_OPERATIONAL_PROJECTIONS.flag]: TRIP_OPERATIONAL_PROJECTIONS,
+  // Included above with its additional event-menu operation.
   // Registered because compass/flags.ts and routes/pulse.ts read COMPASS_ENABLED
   // by name, so scanFlagReads resolves it. The consumer is the conversation
   // service, the only module that names 2996's two columns.

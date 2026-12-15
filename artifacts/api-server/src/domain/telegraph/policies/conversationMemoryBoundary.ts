@@ -939,6 +939,8 @@ export const CLIENT_SHARED_STORE_RE =
   /\bcreateContext\s*[<(]|\buseSyncExternalStore\s*[<(]|from\s+["'](?:zustand|jotai|valtio|mobx|redux|@reduxjs\/toolkit|react-redux|recoil)/;
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
+  { file: "src/features/eventMenu/EventMenuScrollView.tsx", carries: "The viewport context holds parent scroll host references to measure visible cards, with no message payload or history." },
+  { file: "src/services/mediaUrl.ts", carries: "The external store subscription reads the Discovery scope epoch. Hydrated URL answers stay local to the hook and are ignored across epochs." },
   { file: "src/features/telegraph/sharing/threadSharePlayback.tsx", carries: "The thread-local context carries message ids, visible/video membership, pause and mute choices, and callbacks. It schedules playback and contains no message text or Memory writer." },
   { file: "src/hooks/usePostPlaybackLayer.ts", carries: "The playback layer carries opaque symbols and subscriber callbacks. A stack grants playback to the topmost post modal. It stores no post or message contents." },
   { file: "src/hooks/usePrivateSurfaceKey.ts", carries: "The hook subscribes to account/session epoch changes and exposes a remount key. It carries owner identifiers and generation numbers so private screens discard stale state." },
@@ -1056,6 +1058,7 @@ export interface ReviewedClientModuleState {
 }
 
 export const REVIEWED_CLIENT_MODULE_STATE: readonly ReviewedClientModuleState[] = [
+  { file: "src/services/discoveryBookmarks.ts", writers: ["getSavedListIds"], carries: "In-flight badge reads share an owner-scoped place ID to list ID index. Scope changes clear the reads. Conversation text never enters this index." },
   { file: "src/hooks/usePostPlaybackLayer.ts", writers: ["enterPostPlaybackLayer"], carries: "The shared stack contains opaque layer symbols and notifies subscribers. Its writer pushes a symbol and returns a cleanup that removes it. It never stores media or message data." },
   { file: "src/services/discoveryViewerScope.ts", writers: ["onDiscoveryScopeChange"], carries: "The module adds/removes subscriber callbacks to signal viewer-scope replacement. Its state is account identity, epoch and listeners. Conversation bodies are not passed through those callbacks." },
   { file: "src/components/trip/NeighborhoodMatchSheet.tsx", writers: ["self:LocationCheckSheet"], carries: "`_sessionMapFullScreen = true` when the person opens the map full screen — one boolean UI preference for the session; no content." },
@@ -1083,6 +1086,7 @@ export interface ReviewedClientDeviceStorage {
 }
 
 export const REVIEWED_CLIENT_DEVICE_STORAGE: readonly ReviewedClientDeviceStorage[] = [
+  { file: "src/features/trips/planning/TripContinuity.tsx", writes: ["AsyncStorage.setItem(key,JSON.stringify({fingerprint,command}))"], carries: "An account and trip scoped retry key for copying selected items. The fingerprint contains the version and selected item IDs. The command is a UUID." },
   { file: "src/features/telegraph/outbox/storage.ts", writes: ["AsyncStorage.setItem(indexKey(entry.ownerId), JSON.stringify([...next, ref]))", "AsyncStorage.setItem(indexKey(entry.ownerId), JSON.stringify([...refs, { ...ref, staging: true }]))", "AsyncStorage.setItem(indexKey(entry.ownerId), JSON.stringify(refs))", "AsyncStorage.setItem(indexKey(scope.ownerId), JSON.stringify(refs.filter((r) => !removed.includes(r))))", "AsyncStorage.setItem(indexKey(scope.ownerId), JSON.stringify(refs.map((r) => removed.includes(r) ? { ...r, staging: true } : r)))"], carries: "The native outbox index stores immutable-version references, owner/session ids, chunk counts and staging markers. Message payload and local display stay in secure storage. This retry queue publishes the user-requested chat message and has no Memory destination." },
   { file: "src/lib/secureStore.ts", writes: ["setItemAsync(key, value, ACCESSIBILITY_OPTION)"], carries: "Secure storage holds account credentials, encryption keys and the user-requested outgoing message queue, including local display text needed for retries. The outbox is scoped by owner/session and cleared by cancellation or account erasure. This persistence does not create a Memory." },
   { file: "app/messages/[id].tsx", writes: ["AsyncStorage.setItem(`thread_ai_hidden:${id}`, next ? '1' : '0')", "AsyncStorage.setItem(`thread_translation:${id}`, JSON.stringify({ autoTranslate: at, showOriginal: so }))"], carries: "Two per-thread display choices keyed by thread id: whether the AI tray is hidden ('1'/'0'), and the translation toggles { autoTranslate, showOriginal } — booleans, no message content." },

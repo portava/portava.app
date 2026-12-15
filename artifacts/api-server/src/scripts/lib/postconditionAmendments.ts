@@ -137,7 +137,9 @@ $reassert$;`;
  * engine-command and branch counts (verifier V-714 F4: "touches the object" is
  * not "re-asserts the count"). This pins every count those statements pinned,
  * at its CHAIN-END value, including 3826's RECORD_FLIGHT_STATUS engine command
- * and branch (the continuation of 2786's four commands and 72 branches). A transform that legitimately moves one of these
+ * and branch, then 4291's organizer handover (74). That transform indents
+ * the handover and the displaced lifecycle branch by one space, not six.
+ * A transform that legitimately moves one of these
  * counts must update this block in the same change: the amendments db test
  * runs it at the chain end on every PR.
  */
@@ -167,9 +169,10 @@ BEGIN
   IF n <> 5 THEN
     RAISE EXCEPTION 'RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 5 engine-capability commands, found %', n;
   END IF;
-  n := (length(d) - length(replace(d, E'\\n      WHEN ''', ''))) / length(E'\\n      WHEN ''');
-  IF n <> 73 THEN
-    RAISE EXCEPTION 'RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 73 command branches, found %', n;
+  SELECT count(*) INTO n FROM regexp_split_to_table(d, chr(10)) AS lines(line)
+    WHERE line LIKE '      WHEN ''%' OR line LIKE ' WHEN ''%';
+  IF n <> 74 THEN
+    RAISE EXCEPTION 'RE-ASSERTION FAILED (trip kernel counts at the chain end): expected 74 command branches, found %', n;
   END IF;
 END
 $reassert$;`;

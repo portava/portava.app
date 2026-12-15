@@ -3826,7 +3826,7 @@ their own FIRST: `trip_operational_projections_enabled`
 (`domain/trips/policies/tripOperationalProjections.ts:29#TRIP_OPERATIONAL_PROJECTIONS_FLAG`,
 definition `:31#TRIP_OPERATIONAL_PROJECTIONS`, gate
 `:72#tripOperationalProjectionsGate`, registered at
-`lib/capability/registry.ts:230#[TRIP_OPERATIONAL_PROJECTIONS.flag]: TRIP_OPERATIONAL_PROJECTIONS,`), seeded
+`lib/capability/registry.ts:208#...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS),`), seeded
 FALSE by `2778_trip_operational_projections_flag.sql`. The gate is a pure
 helper in the ratchet's sense, so the builders that call it first
 (`domain/trips/projections/TripFreedomProjection.ts:158#tripOperationalProjectionsGate`)
@@ -6673,7 +6673,7 @@ rows stay W with the reason narrowed to the gate alone.
   `tripId` ignored (`test/discoverySearch.test.ts:1695#events carry tripFit when a trip is in context`);
   the booking route's wiring on its own harness, where the trip tables are
   not modelled and the response says NOT_CONSULTED rather than guessing
-  (`test/rentABuddy.test.ts:5135#a booking on a trip consults the freedom windows`).
+  (`test/rentABuddy.test.ts:5162#a booking on a trip consults the freedom windows`).
 - **TR267 — the assumption carried beside the bound.**
   `domain/trips/services/TripDepartureAssumptions.ts:94#export function assumeDeparture(`
   states, for a departure instant in the trip's zone and a mode, the band —
@@ -8188,7 +8188,7 @@ TR114 is settled in §71.2. It is the only verdict this pass moves.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| TR114 | ? | **C** | §6.2 is now MEASURED over the whole trip endpoint surface rather than sampled, and an artifact fails if it stops holding. `artifacts/api-server/src/test/tripPolicy.test.ts:613#ORDERING: no trip handler takes the service client before it knows who is calling` enumerates **141** handlers across 17 trip route files and asserts both halves: **0** take `getServiceClient()` before establishing the caller, and every one reaches an application authorization decision bar three named creation/public exemptions. This is exactly what the row said would settle it — *"a ratchet that asserts the ordering, or a full read of all 97 handlers"* — and it is both. Limits stated at §71.2.3, in the row rather than under it: the scan is lexical, so a handler that calls an authorization function and ignores its answer passes here. |
+| TR114 | ? | **C** | §6.2 is now MEASURED over the whole trip endpoint surface rather than sampled, and an artifact fails if it stops holding. `artifacts/api-server/src/test/tripPolicy.test.ts:658#ORDERING: no trip handler takes the service client before it knows who is calling` enumerates **141** handlers across 17 trip route files and asserts both halves: **0** take `getServiceClient()` before establishing the caller, and every one reaches an application authorization decision bar three named creation/public exemptions. This is exactly what the row said would settle it — *"a ratchet that asserts the ordering, or a full read of all 97 handlers"* — and it is both. Limits stated at §71.2.3, in the row rather than under it: the scan is lexical, so a handler that calls an authorization function and ignores its answer passes here. |
 
 ### 70.6 Recounted headline
 

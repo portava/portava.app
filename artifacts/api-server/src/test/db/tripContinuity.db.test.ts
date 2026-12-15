@@ -2,10 +2,18 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
-import {it} from 'node:test';
+import {it,type TestContext} from 'node:test';
 import {HAVE_DB,LOCAL_DB_URL,command,kernel,exec,scalar,seedUser,deleteUser} from './localDb.ts';
 
-it('uses accepted succession and exports or copies only selected public place facts', {skip:!HAVE_DB},()=>{
+function setFlag(t:TestContext,flag:'trip_kernel_enabled'|'reservation_import_enabled',enabled:boolean) {
+  const previous=scalar(`SELECT enabled::text FROM feature_flags WHERE flag='${flag}'`);
+  t.after(()=>{exec(previous===null ? `DELETE FROM feature_flags WHERE flag='${flag}'`
+    : `UPDATE feature_flags SET enabled=${previous} WHERE flag='${flag}'`);});
+  exec(`INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',${enabled}) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled`);
+}
+
+it('uses accepted succession and exports or copies only selected public place facts', {skip:!HAVE_DB},(t)=>{
+  setFlag(t,'trip_kernel_enabled',true);
   const organizer=seedUser('handover_a'), successor=seedUser('handover_b'), stranger=seedUser('handover_c');
   const trip=randomUUID(),place=randomUUID(),soloPlace=randomUUID(),privatePlace=randomUUID();
   function issue(actor:string,type:string,payload:object,version?:number){
@@ -149,11 +157,11 @@ it('rechecks each traveler’s imported occurrence, exact dates and unresolved l
   } finally {deleteUser(actor);deleteUser(member);exec(`DELETE FROM places WHERE id='${place}'`);}
 });
 
-it('commits imports atomically, serializes competing imports and replays a lost reply by command', {skip:!HAVE_DB},async()=>{
+it('commits imports atomically, serializes competing imports and replays a lost reply by command', {skip:!HAVE_DB},async(t)=>{
+  setFlag(t,'reservation_import_enabled',true);
   const actor=seedUser('import_revision'),trip=randomUUID(),key=randomUUID();
   try{
     assert.ok(kernel(command({actor_user_id:actor,trip_id:trip,type:'CREATE_TRIP',payload:{title:'Shared booking',destination_city:'Lisbon'}})).ok);
-    exec("INSERT INTO feature_flags(flag,enabled) VALUES('reservation_import_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
     const facts={type:'flight',title:'Outbound',confirmation_ref:'PNR',raw_text:'Booking PNR',extraction:{},extraction_confidence:1};
     const batch={refs:['PNR'],prior:{},command:key,hash:'original',ambiguous:0,changes:[{facts}]};
     function write(b:object){return JSON.parse(scalar(`SELECT trip_write_reservation_import('${actor}','${trip}','${JSON.stringify(b)}')`)!);}
@@ -219,7 +227,8 @@ it('applies the reviewed date only after explicit current votes, and requires a 
   } finally {deleteUser(member);deleteUser(owner);}
 });
 
-it('links one reviewed occurrence, keeps destination notes local and synchronizes older owner trips', {skip:!HAVE_DB},()=>{
+it('links one reviewed occurrence, keeps destination notes local and synchronizes older owner trips', {skip:!HAVE_DB},(t)=>{
+  setFlag(t,'trip_kernel_enabled',true);
   const actor=seedUser('link_owner'),other=seedUser('link_other'),origin=randomUUID(),dest=randomUUID(),item=randomUUID(),pid=randomUUID();
   const info=(trip:string,id:string|null,p:object={},viewer=actor)=>JSON.parse(scalar(
     `SELECT trip_reservation_links_for('${viewer}','${trip}',${id?"'"+id+"'":"null"},'${JSON.stringify(p)}')`)!);
@@ -228,7 +237,6 @@ it('links one reviewed occurrence, keeps destination notes local and synchronize
       payload:{title:'Calendar link',destination_city:'Boston'}})).ok);
     exec(`UPDATE trips SET timezone='America/New_York' WHERE id='${origin}';
       DELETE FROM trip_members WHERE trip_id='${origin}' AND user_id='${actor}';
-      INSERT INTO feature_flags(flag,enabled) VALUES('trip_kernel_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true;
       INSERT INTO trip_reservations(id,trip_id,user_id,type,title,raw_text) VALUES('${item}','${origin}','${actor}','activity','Ferry','original note')`);
     const version=()=>Number(scalar(`SELECT version FROM trip_reservations WHERE id='${item}'`));
     const confirm=(type:string)=>JSON.parse(scalar(`SELECT trip_confirm_reviewed_reservation('${actor}','${origin}','${item}',

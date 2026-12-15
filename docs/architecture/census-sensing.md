@@ -964,7 +964,7 @@ flag (`lib/mapProjection.ts:785#experienceState`;
 **S59** (ExperienceState on the place object, not separate pins, W → **C**):
 the same fold, onto the same object, and no new kind. **S64** (truth /
 freshness / coverage metadata; predicted visibly distinct, W → **C**): the
-object carries `truthClass` and `coverage` (`lib/mapObjects.ts:454#truthClass?:`;
+object carries `truthClass` and `coverage` (`lib/mapObjects.ts:456#truthClass?:`;
 `lib/mapProjection.ts:804#truthClass:`) and every forecast object on the
 temporal route is stamped `predicted`
 (`routes/mapProjectionTemporal.ts:660#predicted`;
@@ -989,7 +989,7 @@ intent reorders within a tier, safety notices are never budgeted, and every
 drop is counted by kind (`routes/mapProjection.ts:1325#resolveDisplay(ranked,`;
 `test/mapSensingProjectionGates.test.ts:195#map_display_resolver_enabled`).
 **S38** (coverage tracked separately from activity, W → **C**): the Map
-object now carries `coverage` beside `activity` (`lib/mapObjects.ts:455#coverage?:`),
+object now carries `coverage` beside `activity` (`lib/mapObjects.ts:457#coverage?:`),
 folded from the read path's own cohort bucket
 (`lib/mapExperienceState.ts:164#foldCoverage(`), the Wall carries it beside
 its state, and the sensing presence state carries it beside an ordinal.
@@ -2923,7 +2923,7 @@ four. `MapObject` carries `freshness`, `confidence`, `sourceClass` and
   (`` `artifacts/api-server/src/lib/truthClass.ts:1#/**` ``).
 - **`MapObject` carries both fields.** `truthClass` and `coverage` are declared
   on the envelope
-  (`` `artifacts/api-server/src/lib/mapObjects.ts:454#truthClass?:` ``),
+  (`` `artifacts/api-server/src/lib/mapObjects.ts:456#truthClass?:` ``),
   the vocabulary is pinned mutually-assignable with the Wall's so the two cannot
   drift
   (`` `artifacts/api-server/src/lib/mapObjects.ts:278#const _truthClassPin: MutuallyAssignable<TruthClass, WallTruthClass> = true;` ``),

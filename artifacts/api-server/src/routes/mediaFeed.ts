@@ -587,13 +587,14 @@ async function batchMap<T>(
   return result;
 }
 
+const gridSelect = `${GRID_POST_COLUMNS}, post_media(${GRID_MEDIA_COLUMNS})`;
+const feedSelect = `${FEED_POST_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}), profiles!author_id(${PROFILE_COLUMNS})`;
 async function readCatalogPage(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
   scope: WatchScope,
   frozen: Awaited<ReturnType<typeof watchSlate>>,
   limit: number,
   viewer: ViewerCtx,
-  select: string,
   filter: GridFilter,
   lat?: number,
   lng?: number,
@@ -623,10 +624,9 @@ async function readCatalogPage(
       // Recheck graph membership, format and place on each continuation.
       const current = await candidateIds(ids);
       if (!current.length) return [];
-      const { data, error } = await sc
-        .from("posts")
-        .select(select)
-        .in("id", current);
+      const { data, error } = watch
+        ? await sc.from("posts").select(feedSelect).in("id", current)
+        : await sc.from("posts").select(gridSelect).in("id", current);
       if (error || !Array.isArray(data))
         throw Error("Discovery posts unavailable.");
       const gated = await filterEligibleMediaCandidates(
@@ -755,7 +755,6 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
 
   // ── Build candidate query ───────────────────────────────────────────────────
   const candidateLimit = Math.min(limit * 5, 200);
-  const gridSelect = `${GRID_POST_COLUMNS}, post_media(${GRID_MEDIA_COLUMNS})`;
 
   let page: MediaCandidate[];
   let nextCursor: string | null;
@@ -767,7 +766,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
       const viewer: ViewerCtx = { viewerAge:ageForFailClosedFilter(age), viewerCountry:profile.data?.location_country ?? null, viewerUserId: user.id, followedCreatorIds,
         feedType: filter === "following" ? "following" : "for_you",
         viewerTripIds: filter === "following" ? await loadViewerTripIds(sc, user.id) : undefined };
-      ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, gridSelect, filter, queryLat, queryLng));
+      ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, filter, queryLat, queryLng));
     } catch (err) {
       req.log.warn({ err }, "Grid catalog unavailable");
       sendError(res, "degraded_unavailable", "Could not load this view. Please try again.");
@@ -1560,7 +1559,6 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // NOTE: These select strings compose constants and are intentionally
   // not static literals — they are listed in UNRESOLVED_ALLOWLIST in
   // checkWritePathColumns.ts. All columns are verified against the live schema.
-  const feedSelect = `${FEED_POST_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}), profiles!author_id(${PROFILE_COLUMNS})`;
   let page: MediaCandidate[];
   let nextCursor: string | null;
   const stage24Features = new Map<string, Record<string, number>>();
@@ -1570,7 +1568,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     try {
       const viewer: ViewerCtx = { viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge,
         viewerTripIds: feedType === "following" ? await loadViewerTripIds(sc, user.id) : undefined };
-      ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, feedSelect, feedType === "following" ? "following" : "videos"));
+      ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, feedType === "following" ? "following" : "videos"));
     } catch (err) {
       req.log.warn({ err }, "Watch catalog unavailable");
       sendError(res, "degraded_unavailable", "Could not load this view. Please try again.");
@@ -1584,7 +1582,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     try {
       const catalog = await readCatalogPage(sc, scope, null, Infinity, {
         viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge,
-      }, feedSelect, "videos");
+      }, "videos");
       candidates = eligible = catalog.page;
     } catch (err) {
       req.log.warn({ err }, "Watch catalog unavailable");
@@ -1846,7 +1844,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
         )
       : null);
   const segment = snapshot
-    ? await readCatalogPage(sc,scope,snapshot,limit,{viewerUserId:user.id,followedCreatorIds,feedType,viewerCountry,viewerAge},feedSelect,"videos")
+    ? await readCatalogPage(sc,scope,snapshot,limit,{viewerUserId:user.id,followedCreatorIds,feedType,viewerCountry,viewerAge},"videos")
     : null;
   page = segment?.page ?? ordered.slice(0, limit);
   // Use the last RAW CANDIDATE (by DB order) as the cursor anchor so the

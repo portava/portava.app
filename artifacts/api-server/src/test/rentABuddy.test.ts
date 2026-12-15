@@ -20,7 +20,7 @@ import { appointmentTerms, requestDigest } from "../services/rentBuddy/Appointme
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview } from "../routes/rentABuddy.js";
+import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview, applyReleasedBuddyReviews } from "../routes/rentABuddy.js";
 import { toLedgerEntryView } from "../routes/rentABuddyMarketplace.js";
 import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
@@ -525,6 +525,8 @@ function makeClient(userId: string, role = "user") {
           const reviews = state.reviews ?? [];
           let rows = [...reviews];
           for (const [op, col, val] of this._filters) {
+            if (op === "lte") rows = rows.filter((r: any) => r[col] != null && r[col] <= val);
+            if (op === "in") rows = rows.filter((r: any) => (val as any[]).includes(r[col]));
             if (op === "eq") rows = rows.filter((r: any) => r[col] === val);
           }
           if (this._maybeSingle) return { data: rows[0] ?? null, error: null };
@@ -1514,8 +1516,10 @@ describe("review display (ID domain regression)", () => {
     // Seed reviews stored with reviewee_id = BUDDY_USER (user_id) — not BUDDY_PROF (profile id)
     setupState({
       reviews: [
+        { id: "rev-blind", booking_id: BOOKING_ID, reviewer_id: USER_ID, reviewee_id: BUDDY_USER,
+          role: "traveler", rating: 1, body: "Still sealed", is_public: true, moderation_status:"approved", blind_until:"2099-01-01T00:00:00Z" },
         { id: "rev-1", booking_id: BOOKING_ID, reviewer_id: USER_ID, reviewee_id: BUDDY_USER,
-          role: "traveler", rating: 5, body: "Excellent!", is_public: true,
+          role: "traveler", rating: 5, body: "Excellent!", is_public: true, moderation_status: "approved", blind_until: "2020-01-01T00:00:00Z",
           created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       ],
     });
@@ -2441,7 +2445,30 @@ describe("Rent a Buddy — admin: review approve and reject", () => {
     _setTestServiceClient(client as any);
   }
 
-  it("admin approve sets is_public=true and moderation_status=approved", async () => {
+  it("consults the public rating aggregate only after both disclosure gates clear", async () => {
+    setupAdminReviewState();
+    const review = state.reviews![0];
+    const reads:string[]=[];
+    const db=Object.assign(makeClient(ADMIN_USER), {rpc: async (name:string,args:{p_subject:string})=>{
+      assert.equal(name,"rab_passport_service_reviews");
+      reads.push(args.p_subject);
+      return {data:{averageAsBuddy:5,asBuddy:2},error:null};
+    }});
+    const release=()=>applyReleasedBuddyReviews(db as any,BOOKING_ID);
+    Object.assign(review,{moderation_status:"approved",is_public:true,blind_until:"2099-01-01T00:00:00Z"});
+    await release();
+    Object.assign(review,{blind_until:"2020-01-01T00:00:00Z",is_public:false});
+    await release();
+    Object.assign(review,{moderation_status:"rejected",is_public:true});
+    await release();
+    assert.deepEqual(reads,[]);
+    assert.equal(state.trustEvents?.length ?? 0,0);
+    review.moderation_status="approved";
+    await release();
+    assert.deepEqual(reads,[BUDDY_USER]);
+  });
+
+  it("admin approval records the moderation action and leaves disclosure to the database", async () => {
     setupAdminReviewState();
     const r = await req("POST", `/api/rent-a-buddy/admin/reviews/${REVIEW_ID}/approve`, {}, ADMIN_TOKEN);
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -5239,7 +5266,7 @@ describe("D-B-RESNOTE: the buddy profile's reviews never carry the moderator's n
     setupState({
       reviews: [
         { id: "rev-n", booking_id: BOOKING_ID, reviewer_id: USER_ID, reviewee_id: BUDDY_USER, role: "traveler",
-          rating: 4, body: "Good", is_public: true, moderation_status: "approved", private_admin_note: MODERATOR_ONLY,
+          rating: 4, body: "Good", is_public: true, moderation_status: "approved", blind_until: "2020-01-01T00:00:00Z", private_admin_note: MODERATOR_ONLY,
           punctuality_score: 2, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
       ],
     } as any);
