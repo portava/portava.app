@@ -39,7 +39,7 @@ const state = (): ImpactState => ({
   safeReturnActiveFor: [], crewIds: ["me", "ana"],
 });
 const rainSignal: PulseInterpretation = { kind: "rain_arriving", subjectId: "2026-09-13", interpretation: "", relevance: ["stage"], effects: [{ kind: "plan_invalidated", subjectIds: ["walk"], detail: "" }], estimate: { value: {} as any, confidence: 0.8, sourceClass: "imported_owned", observedAt: T("11:00"), expiresAt: T("17:00"), fallbackUsed: false, contradictorySources: [], support: { agreeing: 1, total: 1 } } };
-const museum: ExecutableTripExperience = { id: "fw:A:B:museum", windowId: "fw:A:B", candidateId: "museum", placeId: null, name: "Musée d'Orsay", primitive: "SEE", verdict: "EXECUTABLE", reasonCodes: [], arriveAt: T("15:20"), leaveBy: T("17:00"), stayMinutes: 75, travel: { toMinutes: 10, backMinutes: 10, mode: "walk" }, participants: ["me", "ana"], servesGoalIds: [], score: 0.7, properties: {} as any, explanation: [], source: "saved_idea" };
+const museum: ExecutableTripExperience = { id: "fw:A:B:museum", windowId: "fw:A:B", candidateId: "museum", placeId: null, name: "Musée d'Orsay", primitive: "SEE", verdict: "EXECUTABLE", reasonCodes: [], arriveAt: T("15:20"), leaveBy: T("17:00"), stayMinutes: 75, travel: { toMinutes: 10, backMinutes: 10, mode: "walk" }, participants: ["me", "ana"], openingWindows: [{ opensAt: T("09:00"), closesAt: T("18:00") }], servesGoalIds: [], score: 0.7, properties: {} as any, explanation: [], source: "saved_idea" };
 function inputs(o: Partial<ReplanInputs> = {}): ReplanInputs {
   const st = state();
   return { now: NOW, day: "2026-09-13", plans: st.plans, state: st, conflicts: [], signals: [], triggers: [], windows: [window()], opportunities: [], actorUserId: "me", ...o };

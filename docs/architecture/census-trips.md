@@ -4657,7 +4657,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   (duration, compressibility, energy, reservation, queue, accessibility);
   the other four are carried on every experience for the consumer that
   needs them.
-- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:315#export function compileExperiences`:
+- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:318#export function compileExperiences`:
   the eight inputs as one typed record (`domain/trips/services/TripExperienceCompiler.ts:192#export interface CompileInputs`)
   — candidates from content, the freedom window, participants, live signals
   (the pulse's), a travel estimator, goals and preferences, the next
@@ -4872,13 +4872,13 @@ route writes goes through the kernel as a command that already exists
   (`domain/trips/services/TripImpactState.ts:19#loadImpactState`); the route is
   `POST /trips/:tripId/proposals/preview`
   (`server/trips/readRoutes/tripProjections.ts:494#/trips/:tripId/proposals/preview`).
-- **§12.1 simulate** — `domain/trips/services/TripReplan.ts:273#simulateChange`
+- **§12.1 simulate** — `domain/trips/services/TripReplan.ts:302#simulateChange`
   returns FEASIBLE / INFEASIBLE / UNKNOWN with the conflicts named and the
   freedom window as it would be after; judged, never written
   (`POST /trips/:tripId/simulate`,
   `server/trips/readRoutes/tripProjections.ts:505#/trips/:tripId/simulate`; Compass
   `simulate_plan`, `compass/CompassTools.ts:1495#toolSimulatePlan`).
-- **§11.3 replan today, §12.1 createProposal** — `domain/trips/services/TripReplan.ts:140#replanDay`
+- **§11.3 replan today, §12.1 createProposal** — `domain/trips/services/TripReplan.ts:147#replanDay`
   produces the candidate diff: keep / move / cancel / add
   (`domain/trips/services/TripReplan.ts:35#REPLAN_OPS`), each entry with its reason
   (`domain/trips/services/TripReplan.ts:38#REPLAN_REASONS`) and, for a confirmed
@@ -4940,7 +4940,7 @@ route writes goes through the kernel as a command that already exists
 - **§23, two scenarios as tests** — `src/test/tripScenarios.test.ts:26#TR420`:
   a 75-minute ETA shift fires `tight_arrival`, names the downstream dinner
   and museum, and the replan moves both by the same 75 minutes and turns
-  the shared one into a proposal. `src/test/tripScenarios.test.ts:56#TR423`:
+  the shared one into a proposal. `src/test/tripScenarios.test.ts:66#TR423`:
   rain on a booked walking tour fires `weather_sensitive`, the tour leaves
   the portfolio and the museum enters it (HIGH, notify), the replan cancels
   the tour with its booking side effects — deadline, confirmation required
@@ -5018,7 +5018,7 @@ re-derives and cites rather than argues.
 
 ### 45.1 What was built, and where
 
-- **§24 the scenario corpus** — `domain/trips/replay/corpus.ts:433#tripScenarioCorpus`:
+- **§24 the scenario corpus** — `domain/trips/replay/corpus.ts:440#tripScenarioCorpus`:
   eight synthetic scenarios as typed inputs to the pure engines, six of them
   §23's own (solo city day, flight delay on arrival, rain on the booked tour,
   the six-person nightlife regroup, the booked dinner's cancellation, a venue
@@ -5259,7 +5259,7 @@ with every database suite green; no new flag, no new table.
 - **Appendix B, three families carried out.** `TRIP_TEMPORAL_INFEASIBLE`
   and `_UNKNOWN` were declared and never emitted: §12.1's simulation
   verdict now carries `reasonCode` beside `feasibility`
-  (`domain/trips/services/TripReplan.ts:264#reasonCode:`;
+  (`domain/trips/services/TripReplan.ts:293#reasonCode:`;
   `src/test/tripSimulateReasonCodes.test.ts:33#TRIP_TEMPORAL_UNKNOWN`), and
   the decision-diff harness reported the new leaf on all six scenarios that
   simulate before its golden was regenerated with the note. `TRIP_PRESENCE_GHOST`

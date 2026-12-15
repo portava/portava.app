@@ -193,7 +193,14 @@ function flightDelayOnArrival(): TripScenario {
   };
   return {
     id: "flight_delay_on_arrival", title: "Flight delay on arrival — dependency propagation, downstream proposal / replan", spec: ["§23 flight delay", "§8.4", "§11.3", "§9.4", "§11.4"],
-    now: NOW, day: SCENARIO_DAY, freedom: null, health: HEALTHY, pulse: null,
+    now: NOW, day: SCENARIO_DAY,
+    // The free time production computes for this day: the delayed landing to dinner. The replanner only
+    // moves a plan into a certified window that covers its travelers, so the scenario has to supply one.
+    freedom: {
+      commitments: [commitment("flight", "flight", T("13:00"), HOTEL, { endsAt: new Date(T("14:15")) }), commitment("dinner", "dinner", T("20:00"), HOTEL, { prepMinutes: 15 })],
+      hops: [hop(0)], participants: ["me", "ana"], tripStart: TRIP_START, tripEnd: TRIP_END,
+    },
+    health: HEALTHY, pulse: null,
     triggers: {
       crewSize: 2, transport: [],
       commitments: [
@@ -223,7 +230,7 @@ function rainInvalidatesTour(): TripScenario {
     id: "rain_invalidates_tour", title: "Rain invalidates the booked tour — trigger, fallback opportunity, booking side effects", spec: ["§23 rain", "§16.2", "§8.4", "§13.3", "§15.3", "§11.3"],
     now: NOW, day: SCENARIO_DAY,
     freedom: {
-      commitments: [commitment("A", "check_in", T("11:00"), HOTEL), commitment("B", "dinner", T("20:00"), HOTEL, { prepMinutes: 15 })],
+      commitments: [commitment("A", "check_in", T("11:00"), HOTEL, { endsAt: new Date(T("11:30")) }), commitment("B", "dinner", T("20:00"), HOTEL, { prepMinutes: 15 })],
       hops: [hop(0)], participants: ["me", "ana"], tripStart: TRIP_START, tripEnd: TRIP_END,
     },
     health: HEALTHY,

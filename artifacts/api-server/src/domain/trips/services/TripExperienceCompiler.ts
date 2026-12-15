@@ -249,6 +249,9 @@ export interface ExecutableTripExperience {
   stayMinutes: number | null;
   travel: { toMinutes: number | null; backMinutes: number | null; mode: string | null };
   participants: string[];
+  /** The candidate's opening hours (null = unknown, which only an open-air EXECUTABLE can have), so a
+   *  consumer that re-times the experience can recheck them instead of trusting the compiled time. */
+  openingWindows: OpeningWindow[] | null;
   servesGoalIds: string[];
   /** 0..1, deterministic; EXECUTABLE only. NOT_EXECUTABLE and UNCERTAIN are 0. */
   score: number;
@@ -296,7 +299,7 @@ export function candidateProperties(c: ExperienceCandidate): CandidateProperties
   return { ...base, ...(c.properties ?? {}), accessibilityConstraints: [...(c.properties?.accessibilityConstraints ?? base.accessibilityConstraints)], failureRecoveryRoutes: [...(c.properties?.failureRecoveryRoutes ?? base.failureRecoveryRoutes)] };
 }
 
-function openMinutesAfterArrival(windows: OpeningWindow[], arrival: number): number {
+export function openMinutesAfterArrival(windows: OpeningWindow[], arrival: number): number {
   const intervals = windows.map(w => [Date.parse(w.opensAt), Date.parse(w.closesAt)])
     .filter(([open, close]) => Number.isFinite(open) && Number.isFinite(close) && close > open)
     .sort(([a], [b]) => a - b);
@@ -444,7 +447,7 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
       reasonCodes: [...new Set(reasons)],
       arriveAt: v.verdict === "NOT_EXECUTABLE" ? null : new Date(arriveMs).toISOString(),
       leaveBy: v.verdict === "NOT_EXECUTABLE" ? null : new Date(Math.min(leaveMs, arriveMs + ((stayMinutes ?? 0) + queueP90) * 60_000)).toISOString(),
-      stayMinutes, travel: { toMinutes, backMinutes, mode }, participants: [...w.participants], servesGoalIds, score: Math.round(score * 1000) / 1000,
+      stayMinutes, travel: { toMinutes, backMinutes, mode }, participants: [...w.participants], openingWindows: c.openingWindows ? c.openingWindows.map(o => ({ ...o })) : null, servesGoalIds, score: Math.round(score * 1000) / 1000,
       properties: props, explanation, source: c.source,
     });
   }

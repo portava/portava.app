@@ -25,7 +25,7 @@
  */
 import { previewImpact, type ImpactState, type ImpactPreview, type StatePlan } from "./TripImpactPreview.js";
 import type { TemporalConflict, FreedomWindow } from "../invariants/TripFreedomEngine.js";
-import type { ExecutableTripExperience } from "./TripExperienceCompiler.js";
+import { openMinutesAfterArrival, type ExecutableTripExperience } from "./TripExperienceCompiler.js";
 import type { PulseInterpretation } from "./TripSignals.js";
 import type { RiskTrigger } from "./TripRiskTriggers.js";
 
@@ -124,17 +124,24 @@ function freeSlot(windows: FreedomWindow[], plan: StatePlan, occupied: OccupiedI
 function replacementInterval(e: ExecutableTripExperience, p: StatePlan, windows: FreedomWindow[], now: number, occupied: OccupiedInterval[]) {
   const window = windows.find(w => w.id === e.windowId && w.certified);
   if (!window || !p.startsAt || !p.endsAt || !e.arriveAt || !e.leaveBy || !p.participantIds.length) return null;
-  const start = Date.parse(e.arriveAt), end = Date.parse(e.leaveBy);
+  // The compiler places an option at the start of its window; a replacement
+  // belongs in the slot the cancelled plan frees, so anchor it there and keep
+  // its own length and travel.
+  const length = Date.parse(e.leaveBy) - Date.parse(e.arriveAt);
+  const start = Math.max(Date.parse(p.startsAt), Date.parse(e.arriveAt)), end = start + length;
   const {toMinutes,backMinutes} = e.travel;
   if (toMinutes === null || backMinutes === null || !Number.isFinite(toMinutes) || !Number.isFinite(backMinutes) ||
       toMinutes < 0 || backMinutes < 0) return null;
   const depart = start - toMinutes * 60_000, returned = end + backMinutes * 60_000;
-  const fits = e.participants.length === p.participantIds.length
+  // Re-timed, so recheck the hours the compiler checked at its own time.
+  const openAtNewTime = !e.openingWindows || start === Date.parse(e.arriveAt) || openMinutesAfterArrival(e.openingWindows, start) * 60_000 >= length;
+  const fits = openAtNewTime && e.participants.length === p.participantIds.length
     && p.participantIds.every(person => e.participants.includes(person) && window.participants.includes(person))
     && !occupied.some(b => b.planId !== p.id && depart < b.end && b.start < returned && p.participantIds.some(id=>b.travelers.includes(id)))
     && depart >= Math.max(now, Date.parse(window.beginsAt)) && returned <= Date.parse(window.endsAt)
     && start >= Date.parse(p.startsAt) && end > start && end <= Date.parse(p.endsAt);
-  return fits ? {planId:p.id,travelers:p.participantIds,start:depart,end:returned} : null;
+  return fits && length > 0 ? {planId:p.id,travelers:p.participantIds,start:depart,end:returned,
+    startsAt:new Date(start).toISOString(),endsAt:new Date(end).toISOString()} : null;
 }
 
 export function replanDay(inputs: ReplanInputs): ReplanDiff {
@@ -158,6 +165,26 @@ export function replanDay(inputs: ReplanInputs): ReplanDiff {
     if (start !== null && end !== null && end > start && !["cancelled","skipped","done"].includes(plan.status ?? "")) {
       occupied.push({planId:plan.id,travelers:plan.participantIds,start,end});
     }
+  }
+  // A late arrival propagates: every plan downstream of it shifts by the same
+  // delay, which keeps their order and so cannot double-book them against each
+  // other. The shifted time still has to sit inside a certified window that
+  // covers the plan's travelers and its return reserve, and clear every plan of
+  // theirs that is NOT moving with the delay.
+  function propagatedSlot(plan:StatePlan, delayMs:number) {
+    const start=ms(plan.startsAt), end=ms(plan.endsAt);
+    if (start === null || end === null || end <= start || !plan.participantIds.length) return null;
+    const from=start+delayMs, to=end+delayMs;
+    const begin=dayBound(inputs.day, "start", timezone), limit=dayBound(inputs.day, "end", timezone);
+    if (!begin || !limit || from < Math.max(inputs.now, begin.getTime()) || to > limit.getTime()) return null;
+    const inWindow=inputs.windows.some(w => w.certified && w.reservedMinutes !== null &&
+      plan.participantIds.every(id => w.participants.includes(id)) &&
+      from >= Date.parse(w.beginsAt) && to <= Date.parse(w.endsAt) - w.reservedMinutes * 60_000);
+    const clash=occupied.some(b => b.planId !== plan.id && !downstream.has(b.planId) && from < b.end && b.start < to &&
+      plan.participantIds.some(id => b.travelers.includes(id)));
+    if (!inWindow || clash) return null;
+    occupied.push({planId:plan.id,travelers:plan.participantIds,start:from,end:to});
+    return { startsAt: new Date(from).toISOString(), endsAt: new Date(to).toISOString() };
   }
   function moveSlot(plan:StatePlan, day:string, duration:number, earliest:number) {
     const slot=freeSlot(inputs.windows,plan,occupied,day,timezone,duration,earliest);
@@ -200,17 +227,19 @@ export function replanDay(inputs: ReplanInputs): ReplanDiff {
       const options = inputs.opportunities.filter(e => e.verdict === "EXECUTABLE" && !usedExperiences.has(e.id) &&
         (!inputs.constraints?.preferIndoor || !["WALK","PHOTO","EXPLORE"].includes(e.primitive))).sort((a,b)=>b.score-a.score);
       let fallback: ExecutableTripExperience | undefined;
+      let placed: { startsAt: string; endsAt: string } | undefined;
       for (const option of options) {
         const interval = replacementInterval(option,p,inputs.windows,inputs.now,occupied);
         if (!interval) continue;
-        occupied.push(interval);
+        occupied.push({planId:interval.planId,travelers:interval.travelers,start:interval.start,end:interval.end});
         fallback = option;
+        placed = { startsAt: interval.startsAt, endsAt: interval.endsAt };
         break;
       }
-      if (fallback) {
+      if (fallback && placed) {
         usedExperiences.add(fallback.id);
-        const addImpact = previewImpact({ kind: "add_plan", targetId: null, startsAt: fallback.arriveAt, endsAt: fallback.leaveBy, title: fallback.name, proposedBy: inputs.actorUserId }, inputs.state, inputs.now);
-        entries.push({ op: "add", planId: null, title: fallback.name, from: null, to: { startsAt: fallback.arriveAt, endsAt: fallback.leaveBy }, reason: "FALLBACK_OPPORTUNITY", detail: `${fallback.primitive.toLowerCase()} that fits the same window (score ${fallback.score})`, sharedMutation: p.planScope?.toUpperCase() !== "SOLO" && p.participantIds.some((id) => id !== inputs.actorUserId), impact: { ...addImpact, affectedParticipants: [...p.participantIds] }, experienceId: fallback.id, replacementFor: p.id, travelers: [...p.participantIds].sort() });
+        const addImpact = previewImpact({ kind: "add_plan", targetId: null, startsAt: placed.startsAt, endsAt: placed.endsAt, title: fallback.name, proposedBy: inputs.actorUserId }, inputs.state, inputs.now);
+        entries.push({ op: "add", planId: null, title: fallback.name, from: null, to: placed, reason: "FALLBACK_OPPORTUNITY", detail: `${fallback.primitive.toLowerCase()} that fits the same window (score ${fallback.score})`, sharedMutation: p.planScope?.toUpperCase() !== "SOLO" && p.participantIds.some((id) => id !== inputs.actorUserId), impact: { ...addImpact, affectedParticipants: [...p.participantIds] }, experienceId: fallback.id, replacementFor: p.id, travelers: [...p.participantIds].sort() });
       }
       continue;
     }
@@ -230,11 +259,11 @@ export function replanDay(inputs: ReplanInputs): ReplanDiff {
     }
     if (downstream.has(p.id) && tight && tight.magnitude !== null && moves < maxMoves) {
       const earliest = startMs === null ? null : Math.max(inputs.now, startMs + tight.magnitude * 60_000);
-      const to = earliest === null ? null : moveSlot(p, inputs.day, duration, earliest);
+      const to = earliest === null ? null : propagatedSlot(p, tight.magnitude * 60_000) ?? moveSlot(p, inputs.day, duration, earliest);
       if (to) {
         moves++;
         const impact = previewImpact({ kind: "move_plan", targetId: p.id, startsAt: to.startsAt, endsAt: to.endsAt, proposedBy: inputs.actorUserId }, inputs.state, inputs.now);
-        entries.push({ op: "move", planId: p.id, title: p.title, from, to, reason: "PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL", detail: `arrival runs ${tight.magnitude} min late; moved to the first certified slot after the delay`, sharedMutation: impact.governance.sharedMutation, impact, experienceId: null });
+        entries.push({ op: "move", planId: p.id, title: p.title, from, to, reason: "PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL", detail: `arrival runs ${tight.magnitude} min late; moved with the delay, or to the first certified slot after it`, sharedMutation: impact.governance.sharedMutation, impact, experienceId: null });
       } else {
         entries.push({ op: "keep", planId: p.id, title: p.title, from, to: from, reason: "PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL", detail: "No certified slot covers the travelers and return reserve after the delay.", sharedMutation: false, impact: null, experienceId: null });
       }
