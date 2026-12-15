@@ -1348,7 +1348,12 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
   }
 });
 
-it('publishes from the four HTTP owners and reads both event menus through the shadow database', async t => {
+// Every booking kind the publisher accepts runs the service-recovery path (capture 150, approved refund 30,
+// retained exposure 120, duplicate request and webhook converge) on PGlite in CI; TRIPS_SERVICE_KIND narrows to one.
+// The plain run (no service) stays first. TRIPS_NATIVE_RACE_BIN still swaps in the native cluster for race proofs.
+const SERVICE_KINDS: (string | undefined)[] = process.env.TRIPS_SERVICE_KIND ? [process.env.TRIPS_SERVICE_KIND] : [undefined, 'flight', 'stay', 'activity', 'transport', 'other'];
+for (const serviceKind of SERVICE_KINDS) {
+it('publishes from the four HTTP owners and reads both event menus through the shadow database' + (serviceKind ? ` · ${serviceKind} service recovery` : ''), async t => {
   const native = process.env.TRIPS_NATIVE_RACE_BIN ? await openNativeTrailFixture(process.env.TRIPS_NATIVE_RACE_BIN) : null;
   const db = native ?? new PGlite();
   const key = (i: number) => '90000000-0000-4000-8000-' + String(i).padStart(12,'0');
@@ -2048,8 +2053,6 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               [ids[j],plan,pid,stamp,j,clock+[90,450,1050,2200][j]!]);
           }
           await db.exec('SET ROLE service_role');
-          const serviceKind=process.env.TRIPS_SERVICE_KIND;
-          if(serviceKind && !native) throw new Error('Service recovery qualification requires the local PostgreSQL ledger.');
           const bookingService={kind:serviceKind,issuer:'local-service-owner',occurrence:'reserved-occurrence-12'};
           await post(visitPath('place',second),'admin',{...visit,command:key(707),place:second,receipt:'second reviewed place',
             ...(serviceKind?{booking_service:bookingService}:{})});
@@ -3754,3 +3757,4 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.close();
   }
 });
+}
