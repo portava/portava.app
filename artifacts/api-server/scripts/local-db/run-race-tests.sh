@@ -12,7 +12,7 @@ set -euo pipefail
 : "${TRIPS_RACE_DATABASE_URL:?set TRIPS_RACE_DATABASE_URL to a PostgreSQL server URL (a superuser; each test creates a database)}"
 API=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$API"
-FILES="src/test/trailPartyFundingRace.test.ts src/test/rabUnsubmittedRace.test.ts"
+FILES="src/test/trailPartyFundingRace.test.ts src/test/rabUnsubmittedRace.test.ts src/test/trailFareReleaseRace.test.ts"
 for f in $FILES; do [ -f "$f" ] || { echo "::error::race-db: $f is missing" >&2; exit 2; }; done
 OUT="${LOCAL_DB_WORK:-/tmp/portava-local-db-work}/race.tap"
 mkdir -p "$(dirname "$OUT")"
