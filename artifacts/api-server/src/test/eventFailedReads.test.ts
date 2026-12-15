@@ -2820,6 +2820,31 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.deepEqual(movements.rows,[{kind:'capture',minor:'150'},{kind:'refund',minor:'30'}]);
             await db.exec('SET ROLE service_role');
             t.diagnostic(serviceKind+' service owner retained original receipt and 120 minor units after approved partial refund');
+            // PAY-05 for this owner: a definitive processor rejection closes the credit
+            // without a refund, and the owner's cancellation then refunds exactly the rest.
+            credit={...(credit as object),credit:'rejected-adjustment',amount_minor:50};
+            const rejected={action:'request_refund',instruction,token:(await history()).refund_offer.token};
+            payments.control.script.rejectNextFareRefund();
+            // The decline is definitive only once its signed event arrives.
+            assert.equal((await post(path,'admin',rejected)).state,'refund_pending');
+            const declined=payments.control.webhooks.deliver();
+            assert.ok(declined.some(d=>d.rawBody.includes('refund.failed')));
+            for(const delivery of declined) for(let n=0;n<2;n++) assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
+            assert.equal((await post(path,'admin',rejected)).state,'refund_rejected');
+            const afterRejection=await history();
+            assert.deepEqual([afterRejection.processorExposure,afterRejection.refund_pending_minor,afterRejection.refund_rejected_count],[120,0,1]);
+            credit={...(credit as object),credit:'owner-cancellation',amount_minor:120};
+            const cancellation={action:'request_refund',instruction,token:(await history()).refund_offer.token};
+            assert.equal((await post(path,'admin',cancellation)).state,'refunded');
+            assert.equal((await post(path,'admin',cancellation)).state,'refunded');
+            for(const delivery of payments.control.webhooks.deliver()) assert.equal((await processPaymentWebhook(hooks,delivery)).httpStatus,200);
+            const closed=await history();
+            assert.deepEqual([closed.processorExposure,closed.refund_pending_minor,closed.refund_rejected_count,closed.refund_offer],[0,0,1,null]);
+            await db.exec('RESET ROLE');
+            const closing=await db.query("SELECT kind,original_amount_minor::text minor FROM payment_transactions WHERE cause_id=$1 AND scope='trail_fare' ORDER BY kind,original_amount_minor",[instruction]);
+            assert.deepEqual(closing.rows,[{kind:'capture',minor:'150'},{kind:'refund',minor:'30'},{kind:'refund',minor:'120'}],'the rejected 50 posted nothing');
+            await db.exec('SET ROLE service_role');
+            t.diagnostic(serviceKind+' service owner: rejected credit posted nothing; cancellation refunded the remaining 120');
             delete app.locals.trailFareOwners;
             return;
           }
