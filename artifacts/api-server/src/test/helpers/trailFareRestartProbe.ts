@@ -8,7 +8,8 @@ import {_setTestServiceClient} from '../../lib/supabase.js';
 
 const [socket,actor,trip,request,instruction]=process.argv.slice(2);
 assert.ok(socket?.startsWith('/') && actor && trip && request && instruction);
-const db=new Client({host:socket,port:55433,user:'postgres',database:'postgres'});
+// A postgres:// URL (shared server) or a socket directory (private native cluster).
+const db=new Client(/^postgres(ql)?:\/\//.test(socket!) ? {connectionString:socket} : {host:socket,port:55433,user:'postgres',database:'postgres'});
 await db.connect();
 try {
   await db.query('SET ROLE service_role');

@@ -2,15 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { openNativeTrailFixture } from './helpers/nativeTrailFixture.js';
+import { openRaceFixture, raceDatabaseConfigured, RACE_ROLES_SQL } from './helpers/nativeTrailFixture.js';
 
-const bin=process.env.TRIPS_NATIVE_RACE_BIN;
+const bin=raceDatabaseConfigured();
 test('payer withdrawal races native RAB reservation on the original booking', {skip:!bin}, async()=>{
-  const db=await openNativeTrailFixture(bin!);
+  const db=await openRaceFixture();
   try {
     // Hold the reviewed offer and the source grant constant. The competing
     // reservation, withdrawal, access grants, locks and triggers are the app migrations.
-    await db.exec(`CREATE ROLE service_role BYPASSRLS; CREATE ROLE anon; CREATE ROLE authenticated;
+    await db.exec(RACE_ROLES_SQL);
+    await db.exec(`
       CREATE TABLE rent_buddy_bookings(id uuid PRIMARY KEY,traveler_id uuid,buddy_id uuid,city text,category text,
         status text,payment_status text,rab_quote_version int,rab_generation int,reviewed_total_minor int,expires_at timestamptz);
       CREATE TABLE rab_source_contracts(kind text CHECK(kind IN ('coordinator')),subject uuid,principal uuid,market text,services text[],enabled boolean);

@@ -974,6 +974,19 @@ jobs:
           set -euo pipefail
           bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:db-local
 
+      # The Trail/RAB concurrency proofs (party funding, carrier credit, RAB
+      # withdrawal vs reservation) need several live sessions, which PGlite cannot
+      # give; in the ordinary `test` list they skip. Here they run against this
+      # job's PostgreSQL service, each in its own throwaway database, and the
+      # script refuses skipped > 0.
+      - name: Concurrency proofs on a real PostgreSQL server
+        shell: bash
+        env:
+          TRIPS_RACE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          set -euo pipefail
+          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:race-db
+
   standalone-checks:
     name: standalone · check:all (guards + node:test + jest)
     runs-on: ubuntu-latest

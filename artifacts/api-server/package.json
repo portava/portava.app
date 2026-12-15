@@ -120,6 +120,7 @@
     "db:local:up": "bash scripts/local-db/up.sh",
     "db:local:down": "bash scripts/local-db/down.sh",
     "test:db-local": "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh",
+    "test:race-db": "bash scripts/local-db/run-race-tests.sh",
     "test:memory-lifecycle": "node --import tsx/esm --env-file-if-exists=.env --test src/test/memoryLifecycleLive.test.ts",
     "test:memory-projection-lifecycle": "node --import tsx/esm --env-file-if-exists=.env --test src/test/memoryProjectionLifecycleLive.test.ts",
     "test:rls-policy-shape": "node --import tsx/esm --env-file-if-exists=.env --test src/test/rlsPolicyShapeLive.test.ts",

@@ -2,15 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { openNativeTrailFixture } from './helpers/nativeTrailFixture.js';
+import { openRaceFixture, raceDatabaseConfigured, RACE_ROLES_SQL } from './helpers/nativeTrailFixture.js';
 
-const bin=process.env.TRIPS_NATIVE_RACE_BIN;
+const bin=raceDatabaseConfigured();
 test('competing Trail requests reserve all named payer budgets exactly once', {skip:!bin}, async()=>{
-  const db=await openNativeTrailFixture(bin!);
+  const db=await openRaceFixture();
   try {
     // Stub the reviewed read models on two independent Trail requests to hold all
     // non-concurrent facts constant. Reservation and locking use the production migration.
-    await db.exec(`CREATE ROLE service_role; CREATE ROLE anon; CREATE ROLE authenticated;
+    await db.exec(RACE_ROLES_SQL);
+    await db.exec(`
       CREATE TABLE trail_itinerary_requests(id uuid PRIMARY KEY,active boolean,binding jsonb);
       CREATE TABLE trail_itinerary_quotes(id uuid PRIMARY KEY,request uuid,current boolean);
       CREATE TABLE trail_itinerary_contributions(version uuid,approved int);
@@ -58,9 +59,10 @@ test('competing Trail requests reserve all named payer budgets exactly once', {s
 });
 
 test('concurrent carrier credits reserve only the remaining original payer capture', {skip:!bin}, async()=>{
-  const db=await openNativeTrailFixture(bin!);
+  const db=await openRaceFixture();
   try {
-    await db.exec(`CREATE ROLE service_role; CREATE ROLE anon; CREATE ROLE authenticated;
+    await db.exec(RACE_ROLES_SQL);
+    await db.exec(`
       CREATE TABLE trail_fare_instructions(id uuid PRIMARY KEY,payer uuid,trip_id uuid,request_id uuid,material jsonb,issuer text,booking text,native_receipt text);
       CREATE TABLE trail_fare_observations(instruction uuid,state text,captured bigint,refunded bigint,provider_time timestamptz,state_rank smallint,capturable bigint);
       CREATE TABLE trail_posted_fare_movements(instruction uuid,kind text,operation text,minor bigint);`);
