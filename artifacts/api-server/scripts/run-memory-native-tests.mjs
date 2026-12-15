@@ -83,7 +83,7 @@ const manifests = {
     file: "src/test/rabBookingTerms.native.test.ts",
     suite: "RAB booking terms and occupancy in PostgreSQL",
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
-    expectedTests: 5,
+    expectedTests: 6,
   },
   "trip-nearby": {
     file: "src/test/tripNearby.native.test.ts",

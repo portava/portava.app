@@ -80,10 +80,15 @@ try:
             (args.output / f"{label}-fresh-profile.log").write_text(report+"\n")
             return report.splitlines()[-1]
 
+        # Select the profile optimization by purpose, so renumbering the
+        # upgrade cannot silently remove the before/after comparison.
+        profiles = [p for p in rollout if p.name.endswith("_roam_activity_profile_lookup.sql")]
+        if len(profiles) != 1:
+            raise RuntimeError("Expected exactly one Roam activity profile lookup migration")
         for migration in rollout:
             body = migration.read_text().strip()
             assert body.startswith("BEGIN;") and body.endswith("COMMIT;")
-            old_result = fresh_profile_sample("old") if migration.name.startswith("4080_") else None
+            old_result = fresh_profile_sample("old") if migration == profiles[0] else None
             query(body[:-len("COMMIT;")] + "ROLLBACK;")
             before = time.monotonic()
             query(body)
