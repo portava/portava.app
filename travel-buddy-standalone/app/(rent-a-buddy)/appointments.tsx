@@ -5,13 +5,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import {
+  changeSlotAlert, openSlotAlert, listSlotAlerts, type SlotWatch,
   appointmentCriteria,
   findExactBuddies,
+  getLaterBuddyTimes,
+  type LaterBuddyTime,
   getPublishedAppointments,
   type PublishedAppointment,
   type ExactBuddyMatch,
   type AppointmentSort,
 } from '../../src/services/rentABuddy';
+
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 
 const factorLabels = {
   expertise: 'Expertise fit',
@@ -60,23 +65,115 @@ function Button({ label, onPress }: { label: string; onPress: () => void }) {
     </Pressable>
   );
 }
+function reviewOffer(request: PublishedAppointment, match: ExactBuddyMatch, tripId?: string) {
+  const appointment = request.appointment;
+  const civil = appointmentCivilTime(appointment.start, match.timeZone);
+  router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: {
+    buddyId: match.buddyId, marketCity: appointment.market, tripId, exactDigest: request.termsDigest,
+    exactPriceMinor: String(match.quoteMinor), exactSourceVersion: String(request.sourceVersion),
+    publicPlace: match.meetingPlace, timezone: match.timeZone, exactDate: civil.date, exactTime: civil.time,
+    exactFold: civil.fold === undefined ? undefined : String(civil.fold),
+    exactDuration: String(appointment.end - appointment.start), exactParty: String(appointment.party), exactService: appointment.service,
+  } });
+}
+
+function LaterBuddyTimes({ original, buddyId, tripId }: { original: PublishedAppointment; buddyId: string; tripId?: string }) {
+  const [page, setPage] = useState<{ options: LaterBuddyTime[]; next: string | null }>();
+  const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
+  useEffect(() => {
+    if (!page?.options.length) return;
+    const expires = Math.min(...page.options.map(option => option.validUntil));
+    const timer = setTimeout(() => {
+      setPage(undefined);
+      setNotice('These times need a fresh availability check.');
+    }, Math.min(2147483647, Math.max(0, expires * 1000 - Date.now())));
+    return () => clearTimeout(timer);
+  }, [page]);
+
+  async function load(after?: string) {
+    const current = ++generation.current;
+    setLoading(true);
+    setPage(undefined);
+    setNotice('');
+    try {
+      const result = await getLaterBuddyTimes(buddyId, original, after);
+      if (generation.current !== current) return;
+      if (!result.ok) throw new Error();
+      setPage(result.data);
+    } catch {
+      if (generation.current === current) setNotice('Later times could not be verified. Refresh the original appointment if it changed.');
+    } finally {
+      if (generation.current === current) setLoading(false);
+    }
+  }
+  return <View style={styles.card}>
+    <Button label="Find later times for this Buddy" onPress={() => void load()} />
+    {loading && <Text>Checking later times…</Text>}
+    {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
+    {page && !page.options.length && <Text>No verified later time for this Buddy in these requests.</Text>}
+    {page?.options.map(({ request, match, validUntil }) => {
+      const civil = appointmentCivilTime(request.appointment.start, match.timeZone);
+      return <View key={request.termsDigest}>
+        <Text>{match.displayName ?? 'Buddy'} · {civil.date} {civil.time} ({match.timeZone}) · {match.meetingPlace}</Text>
+        <Text>{match.quoteMinor === null ? 'Price unavailable' : match.currency === 'USD' ? 'USD ' + (match.quoteMinor / 100).toFixed(2) : match.quoteMinor + ' minor units (' + match.currency + ')'}</Text>
+        {match.currency === 'USD' && match.quoteMinor !== null && <Button label="Review later offer" onPress={() => {
+          if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
+          else void load();
+        }} />}
+      </View>;
+    })}
+    {page?.next && <Button label="Check more published times" onPress={() => void load(page.next!)} />}
+  </View>;
+}
+
 export default function BuddyAppointments() {
+  const epoch = useInputAccountEpoch();
+  return <AppointmentSearch key={epoch} />;
+}
+function AppointmentSearch() {
   const {
     market = '',
-    requested,
+    requested, occurrences, alertId,
+    buddyId,
     tripId,
     bookingDate,
     service,
     party,
   } = useLocalSearchParams<{
     market?: string;
-    requested?: string;
+    requested?: string; occurrences?: string; alertId?:string;
+    buddyId?: string;
     tripId?: string;
     bookingDate?: string;
     service?: string;
     party?: string;
   }>();
   const insets = useSafeAreaInsets();
+  const [alertNotice,setAlertNotice]=useState('');
+  const [watchPage,setWatchPage]=useState<{watches:SlotWatch[];next:string|null}>();
+  const alertSeq=useRef(0);
+  useEffect(()=>()=>{alertSeq.current++;},[]);
+  async function loadAlerts(after?:string) {
+    const seq=++alertSeq.current;
+    const r=await listSlotAlerts(after);
+    if(seq!==alertSeq.current) return;
+    if(r.ok){setWatchPage(r.data);setAlertNotice('');}
+    else {setWatchPage(undefined);setAlertNotice('Slot alerts could not be loaded.');}
+  }
+  async function resolveAlert(id:string) {
+    const seq=++alertSeq.current;
+    const r=await openSlotAlert(id);
+    if(seq!==alertSeq.current) return;
+    if(r.ok && r.data.validUntil*1000>Date.now()){
+      if(r.data.request.appointment.currency==='USD' && r.data.match.currency==='USD' && r.data.match.quoteMinor!==null)
+        reviewOffer(r.data.request,r.data.match,tripId);
+      else setAlertNotice('A verified price in USD is needed to open checkout.');
+    }
+    else setAlertNotice('This slot is no longer verified. Check the current appointments.');
+  }
   const [requests, setRequests] = useState<PublishedAppointment[]>([]);
   const [current, setCurrent] = useState<PublishedAppointment | null>(null);
   const [matches, setMatches] = useState<ExactBuddyMatch[]>([]);
@@ -103,6 +200,7 @@ export default function BuddyAppointments() {
   const loadRequests = useCallback(async () => {
     const seq = ++sequence.current;
     setCurrent(null);
+    setRequests([]);
     setLoading(true);
     setError('');
     const rows: PublishedAppointment[] = [];
@@ -118,9 +216,10 @@ export default function BuddyAppointments() {
       rows.push(...r.data.appointments);
       after = r.data.next;
     } while (after);
-    setRequests(rows.sort((a, b) => a.appointment.start - b.appointment.start));
+    const selected = occurrences ? new Set(occurrences.split(',')) : null;
+    setRequests(rows.filter(row => !selected || selected.has(row.termsDigest)).sort((a, b) => a.appointment.start - b.appointment.start));
     setLoading(false);
-  }, [market]);
+  }, [market, occurrences]);
   useEffect(() => {
     void loadRequests();
     return () => {
@@ -164,6 +263,23 @@ export default function BuddyAppointments() {
     >
       <Button label="Back" onPress={() => (current ? void loadRequests() : router.back())} />
       <Text style={styles.heading}>Fixed appointments</Text>
+      {!!alertNotice && <Text accessibilityRole="alert">{alertNotice}</Text>}
+      {alertId && <Button label="Review the alerted appointment" onPress={()=>void resolveAlert(alertId)} />}
+      {!current && <Button label="My exact-slot alerts" onPress={()=>void loadAlerts()} />}
+      {!current && watchPage && <View>
+        {!watchPage.watches.length && <Text>No active slot alerts.</Text>}
+        {watchPage.watches.map(w=><View key={w.id}>
+          <Text>{new Date(w.starts_at).toLocaleString()} · {w.notified_at?'Alert issued':'Watching'}</Text>
+          <Button label="Check exact slot" onPress={()=>void resolveAlert(w.id)}/>
+          <Button label="Cancel alert" onPress={async()=>{
+            const seq=++alertSeq.current;
+            const r=await changeSlotAlert('cancel',w.buddy_id,w.digest);
+            if(seq!==alertSeq.current)return;
+            if(r.ok) await loadAlerts(); else setAlertNotice('Cancellation could not be confirmed.');
+          }}/>
+        </View>)}
+        {watchPage.next && <Button label="More alerts" onPress={()=>void loadAlerts(watchPage.next!)} />}
+      </View>}
       {!current && (
         <Button
           label="Request matching offers"
@@ -176,7 +292,7 @@ export default function BuddyAppointments() {
         />
       )}
       {requested === '1' && !current && (
-        <Text>Request recorded. Verified offers will appear here when available.</Text>
+        <Text>{occurrences ? `Published results for ${requests.length} of ${occurrences.split(',').length} requested starts. Refresh to check the others.` : 'Request recorded. Verified offers will appear here when available.'}</Text>
       )}
       {error ? (
         <>
@@ -203,6 +319,15 @@ export default function BuddyAppointments() {
             {current.appointment.market} · {current.appointment.service} · Party of{' '}
             {current.appointment.party}
           </Text>
+          {buddyId && <>
+            <Button label="Alert me about this Buddy at the original time" onPress={async()=>{
+              const seq=++alertSeq.current;
+              const r=await changeSlotAlert('watch',buddyId,current.termsDigest,current.sourceVersion);
+              if(seq===alertSeq.current) setAlertNotice(r.ok && r.data.watchId?'Slot alert saved. You will still need to review and request the offer.':'The alert could not be saved. Refresh this appointment.');
+            }}/>
+            <LaterBuddyTimes key={buddyId + current.termsDigest + current.sourceVersion} original={current} buddyId={buddyId} tripId={tripId} />
+            <Text style={styles.label}>All eligible Buddies at the original time</Text>
+          </>}
           <View style={styles.sorts}>
             {(['compatibility', 'price_asc', 'price_desc'] as const).map((s, i) => (
               <Button
@@ -249,24 +374,7 @@ export default function BuddyAppointments() {
                 {a.currency === 'USD' && m.currency === a.currency && m.quoteMinor !== null && (
                   <Button
                     label="Review offer"
-                    onPress={() =>
-                      router.push({
-                        pathname: '/(rent-a-buddy)/checkout' as any,
-                        params: {
-                          buddyId: m.buddyId,
-                          tripId,
-                          exactDigest: current.termsDigest,
-                          publicPlace: m.meetingPlace,
-                          timezone: m.timeZone,
-                          exactDate: civil.date,
-                          exactTime: civil.time,
-                          exactFold: civil.fold === undefined ? undefined : String(civil.fold),
-                          exactDuration: String(a.end - a.start),
-                          exactParty: String(a.party),
-                          exactService: a.service,
-                        },
-                      })
-                    }
+                    onPress={() => reviewOffer(current, m, tripId)}
                   />
                 )}
               </View>

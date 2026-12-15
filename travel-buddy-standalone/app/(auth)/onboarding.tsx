@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, TextInput, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert, Linking } from 'react-native';
 import { router } from 'expo-router';
+import { useSession } from '../../src/context/SessionContext.tsx';
 import { Stamp, Chip } from '../../src/components/ui';
 import type { Interest, TravelStyle } from '../../src/types/models';
 import { color, space, radius, type as t, dot } from '../../src/theme/tokens';
@@ -39,6 +40,17 @@ function computeAge(dob: string): number | null {
 }
 
 export default function Onboarding() {
+  const { userId, loading } = useSession();
+  useEffect(() => {
+    if (!loading && !userId) router.replace('/(auth)/sign-in');
+  }, [loading, userId]);
+  if (loading || !userId) {
+    return <View style={styles.center}><ActivityIndicator accessibilityLabel="Checking sign-in" color={color.signal} /></View>;
+  }
+  return <SignedInOnboarding key={userId} />;
+}
+
+function SignedInOnboarding() {
   const plainInset = usePlainBottomInset();
   const [step, setStep] = useState(0);
   const [checking, setChecking] = useState(true);
@@ -115,7 +127,9 @@ export default function Onboarding() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     getMyProfile().then((res) => {
+      if (!active) return;
       if (res.ok && res.data) {
         const p = res.data;
         if (p.displayName && p.username) {
@@ -131,7 +145,8 @@ export default function Onboarding() {
         if ((p as any).ageGateRequired === false) setDobOnFile(true);
       }
       setChecking(false);
-    }).catch(() => setChecking(false));
+    }).catch(() => { if (active) setChecking(false); });
+    return () => { active = false; };
   }, []);
 
   async function handleFinish() {

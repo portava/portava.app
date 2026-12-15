@@ -1,6 +1,6 @@
 export const eventMenuOwnerSchema = `
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
-CREATE TABLE profiles(id uuid PRIMARY KEY,role text,account_status text DEFAULT 'active');
+CREATE TABLE profiles(id uuid PRIMARY KEY,role text,account_status text DEFAULT 'active',display_name text);
 CREATE TABLE places(id uuid PRIMARY KEY,name text,city text,status text,merged_into_place_id uuid);
 CREATE TABLE trips(id uuid PRIMARY KEY, destination_city text);
 CREATE TABLE trip_members(trip_id uuid,user_id uuid,status text,role text,permissions jsonb);
@@ -32,7 +32,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;
 export const discoveryMenuOwnerSchema = `
 ALTER TABLE events ADD COLUMN age_min int, ADD COLUMN age_max int, ADD COLUMN trust_score_min int, ADD COLUMN verified_only boolean;
 ALTER TABLE places ADD COLUMN updated_at timestamptz DEFAULT now(), ADD COLUMN moderation_status text DEFAULT 'visible';
-CREATE TABLE trails(id uuid PRIMARY KEY,created_by uuid,place_scope uuid,review_state text,lifecycle_status text,updated_at timestamptz,destination text);
+CREATE TABLE trails(id uuid PRIMARY KEY,created_by uuid,place_scope uuid,review_state text,lifecycle_status text,updated_at timestamptz,destination text,title text);
 CREATE TABLE hidden_gems(canonical_place_id text,sensitivity_level text);
 ALTER TABLE profiles ADD COLUMN is_private boolean DEFAULT false;
 CREATE TABLE posts(id uuid PRIMARY KEY,updated_at timestamptz,author_id uuid,canonical_place_id uuid,

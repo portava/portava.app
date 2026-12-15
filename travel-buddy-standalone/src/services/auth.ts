@@ -122,8 +122,9 @@ export async function signUp(email: string, password: string, meta?: { name?: st
     return { userId: null, error: networkMessage(e) };
   }
   if (error) return { userId: null, error: error.message };
-  const userId = data.user?.id ?? null;
-  if (userId && data.session) {
+  // With email confirmation enabled, Auth can return a user ID without signing anyone in.
+  const userId = data.session?.access_token ? data.session.user?.id ?? null : null;
+  if (userId) {
     try {
       await ensureProfile(userId, email, meta);
     } catch (e) {

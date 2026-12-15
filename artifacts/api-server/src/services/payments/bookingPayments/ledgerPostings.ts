@@ -31,7 +31,7 @@
  */
 import type { BookingPaymentRecord, MonthlyPayoutRecord } from "./model.js";
 
-export type LedgerAccount = "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld";
+export type LedgerAccount = "user_receivable" | "processor_clearing" | "user_payable" | "platform_revenue" | "tax_withheld";
 export type LedgerReason = "principal" | "tip" | "platform_fee" | "processor_fee" | "tax" | "refund" | "chargeback" | "payout" | "payout_return";
 export type LedgerPostingKind = "capture" | "refund" | "fee" | "chargeback" | "payout" | "payout_return";
 
@@ -49,6 +49,8 @@ export interface LedgerEntry {
 }
 
 export interface LedgerPosting {
+  /** The account resolver consumes the payer identity. The journal only receives account IDs. */
+  readonly fare?: { payer: string; trip: string };
   readonly key: string;
   readonly kind: LedgerPostingKind;
   readonly currency: string;
@@ -117,7 +119,9 @@ export interface CaptureCounters {
   readonly feeRefundedMinor: number;
 }
 
-type PaymentForPosting = Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "intentRef" | "recipientPartyId" | "amount" | "components" | "platformFee">;
+type PaymentForPosting = Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "intentRef" | "recipientPartyId" | "amount" | "components" | "platformFee" | "refundAllocation"> & {
+  readonly lastSnapshot?: { readonly updatedAt:string } | null;
+};
 
 const base = (p: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "intentRef" | "amount">, occurredAt: string) => ({
   currency: p.amount.currency,
@@ -148,9 +152,9 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const dCap = next.capturedMinor - prev.capturedMinor;
   const dFee = next.feeCollectedMinor - prev.feeCollectedMinor;
   if (dCap !== 0 || dFee !== 0) {
-    const taxPart = share(dFee, payment.platformFee.taxMinor, feeTotal);
+    const taxPart = share(next.feeCollectedMinor, payment.platformFee.taxMinor, feeTotal) - share(prev.feeCollectedMinor, payment.platformFee.taxMinor, feeTotal);
     const revenue = dFee - taxPart;
-    const tipShare = share(dCap, payment.components.tipMinor, total);
+    const tipShare = share(next.capturedMinor, payment.components.tipMinor, total) - share(prev.capturedMinor, payment.components.tipMinor, total);
     const principal = dCap - dFee - tipShare;
     out.push({
       key: `rabpay:${payment.id}:captured:${next.capturedMinor}:fee:${next.feeCollectedMinor}`,
@@ -169,10 +173,21 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const dRef = next.refundedMinor - prev.refundedMinor;
   const dFeeRef = next.feeRefundedMinor - prev.feeRefundedMinor;
   if (dRef !== 0 || dFeeRef !== 0) {
-    const taxPart = share(dFeeRef, payment.platformFee.taxMinor, feeTotal);
+    const refundedTax = (fee: number) => {
+      const credit = payment.refundAllocation;
+      if (!credit) return share(fee, payment.platformFee.taxMinor, feeTotal);
+      const target = credit.taxCreditMinor + credit.commissionCreditMinor;
+      if (fee <= target) return share(fee, credit.taxCreditMinor, target);
+      return credit.taxCreditMinor + share(fee - target, payment.platformFee.taxMinor - credit.taxCreditMinor, feeTotal - target);
+    };
+    // A refused refund can unwind and later settle at the same counters.
+    // Retries before the payment-row write share the same predecessor.
+    const predecessor = payment.refundAllocation
+      ? `:from:${prev.refundedMinor}:${prev.feeRefundedMinor}:${payment.lastSnapshot?.updatedAt ?? "initial"}` : "";
+    const taxPart = refundedTax(next.feeRefundedMinor) - refundedTax(prev.feeRefundedMinor);
     const revenue = dFeeRef - taxPart;
     out.push({
-      key: `rabpay:${payment.id}:refunded:${next.refundedMinor}:feeref:${next.feeRefundedMinor}`,
+      key: `rabpay:${payment.id}:refunded:${next.refundedMinor}:feeref:${next.feeRefundedMinor}${predecessor}`,
       kind: "refund",
       ...base(payment, occurredAt),
       entries: compact([

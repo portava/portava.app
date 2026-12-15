@@ -1,3 +1,4 @@
+import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
@@ -39,12 +40,15 @@ import { buildConsumerProjection } from "../services/passport/PassportConsumerPr
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
 import { truncateDisplayName } from "../lib/displayName.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
-
+import {tripContinuity} from './tripContinuity.js';
+import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
 import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
 const router = Router(); router.use(tripRetainedRecordWriteGuard()); // census-trips §85.2 (verifier R3): routes/index.ts mounts this router FIRST among the trip routers, so this guard refuses a retained-record-only member's write on every /trips/:tripId router after it
+router.use("/trips/:tripId/plan/whole-trails", wholeTrailReviews);
+router.use("/trips/:tripId/plan/event-menu/group-reviews", tripGroupReviews);
 router.get("/trips/:tripId/plan/event-menu/session", readSessionEditor("trip_planning"));
 router.post("/trips/:tripId/plan/event-menu/session", publishSession("trip_planning"));
-
+router.use("/trips/:tripId/continuity",tripContinuity);
 /**
  * Trip Kernel gate (Trips spec §4; domain/trips/commands/tripKernel.ts; migration 2420).
  * Returns the service client when `trip_kernel_enabled` is TRUE, else null.

@@ -40,6 +40,7 @@ import rankEventsRouter, {
 } from "../routes/rankEvents.js";
 import { NEGATIVE_SIGNAL_RPC } from "../services/ranking/DiscoveryRankingService.js";
 import { recommendationIdSchemaAbsent } from "../lib/rankEventsProvenance.js";
+import { encodeRecommendationToken } from "../compass/CompassExplanationEngine.js";
 import { makeTelemetryDb } from "./helpers/fakeDiscoveryTelemetryDb.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000062";
@@ -71,8 +72,8 @@ function seedTwoExposures(): { older: any; newer: any } {
   return { older, newer };
 }
 
-async function post(body: Record<string, unknown>): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${base}/api/rank-events/outcome`, {
+async function post(body: Record<string, unknown>, endpoint="outcome"): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${base}/api/rank-events/${endpoint}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer alice-token" },
     body: JSON.stringify(body),
@@ -276,4 +277,23 @@ describe("POST /rank-events/outcome — client_event_id (census-discovery §62, 
     assert.equal(isOutcomeReceiptCollision({ code: "23505", message: 'duplicate key value violates unique constraint "rank_events_recommendation_idempotency_idx"' }), false);
     assert.equal(isOutcomeReceiptCollision(null), false);
   });
+});
+
+it('dispatches genuine visible tokens to their issuing owner and refuses a mismatched viewer or item', async()=>{
+  const signed=encodeRecommendationToken({userId:ALICE,itemId:ITEM,itemType:'place',sectionName:'feed',explanationKey:'review'});
+  install({rpc:{compass_note_visible:args=>({data:args.token===signed&&args.actor===ALICE&&args.item===ITEM,error:null}),
+    discovery_note_visible:args=>({data:args.item===ITEM&&args.load_session===KEY_A,error:null})}});
+  const pick={item_id:ITEM,surface:'compass',recommendation_id:signed,session_id:null};
+  assert.equal((await post(pick,'visible')).status,204);
+  assert.equal((await post({...pick,item_id:'other'},'visible')).status,409);
+  const other=encodeRecommendationToken({userId:KEY_B,itemId:ITEM,itemType:'place',sectionName:'feed',explanationKey:'review'});
+  assert.equal((await post({...pick,recommendation_id:other},'visible')).status,409);
+  const original=JSON.parse(Buffer.from(signed,'base64url').toString('utf8'));
+  const tampered=Buffer.from(JSON.stringify({...original,sig:'incorrect'})).toString('base64url');
+  assert.equal((await post({...pick,recommendation_id:tampered},'visible')).status,409);
+  assert.equal(db.rpcCount('compass_note_visible'),1);
+  const card={item_id:ITEM,surface:'discovery',recommendation_id:'a'.repeat(22),session_id:KEY_A};
+  assert.equal((await post(card,'visible')).status,204);
+  assert.equal((await post({...card,session_id:KEY_B},'visible')).status,409);
+  assert.equal((await post({...card,recommendation_id:signed},'visible')).status,400);
 });

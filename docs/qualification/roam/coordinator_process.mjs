@@ -20,6 +20,12 @@ const owner = (await src("services/roam/TripsCoordination.ts")).roamTripsOwner(
 );
 const command = owner.command;
 owner.command = async (...args) => {
+  if (process.argv[2] === "pause_before_execute" && args[1] === "execute") {
+    await new Promise(resolve => {
+      process.once("message",resolve);
+      process.send({ready:true,pid:process.pid});
+    });
+  }
   const result = await command(...args);
   if (process.argv[2] === "interrupt" && args[1] === "execute") {
     process.send({ committed: result.receipt.actionKey, pid: process.pid });

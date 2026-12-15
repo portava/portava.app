@@ -18,25 +18,30 @@ import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
+import { localDayString } from "../../../services/airport/AirportTime.js";
+
 export type ReplanResult =
-  | { ok: true; day: string; diff: ReplanDiff; sourceTripVersion: number | null; unread: string[] }
+  | { ok: true; day: string; timezone: string; diff: ReplanDiff; sourceTripVersion: number | null; unread: string[] }
   | { ok: false; reason: string; message: string };
 
 export async function computeReplan(sc: any, tripId: string, userId: string, opts: { day?: string | null; constraints?: ReplanConstraints; now?: Date } = {}): Promise<ReplanResult> {
   const now = opts.now ?? new Date();
-  const day = opts.day && /^\d{4}-\d{2}-\d{2}$/.test(opts.day) ? opts.day : now.toISOString().slice(0, 10);
   const loaded = await loadImpactState(sc, tripId, { now, viewerId: userId });
   if (!loaded.ok) return { ok: false, reason: loaded.reason, message: loaded.message };
   const freedom = await buildTripFreedomProjection(sc, tripId, { now, viewerId: userId });
   if (!freedom.ok) return { ok: false, reason: freedom.reason, message: freedom.message };
+  const timezone = freedom.projection.tripBounds?.timezone ?? "UTC";
+  const day = opts.day && /^\d{4}-\d{2}-\d{2}$/.test(opts.day) ? opts.day : localDayString(timezone, now);
   const pulse = await buildTripPulseProjection(sc, tripId, userId, { now });
   const signals = pulse.ok ? pulse.projection.signals : [];
   const opp = await buildTripOpportunityProjection(sc, tripId, userId, { now, freedom: freedom.projection, pulse: pulse.ok ? pulse.projection : undefined });
   const opportunities = opp.ok ? opp.projection.windows.flatMap((w) => w.executable) : [];
   const st = loaded.state;
+  const arrivals = new Map(freedom.projection.arrivalEstimates.map(hop => [hop.commitmentId, hop.estimatedArrivalAt]));
   const triggers = evaluateRiskTriggers({
     now: now.getTime(), crewSize: st.crewIds.length || 1, signals,
-    commitments: st.commitments.map((c) => ({ id: c.id, type: c.type, startsAt: c.startsAt, requiredArrivalAt: c.requiredArrivalAt })),
+    commitments: st.commitments.map((c) => ({ id: c.id, type: c.type, startsAt: c.startsAt, requiredArrivalAt: c.requiredArrivalAt,
+      estimatedArrivalAt: arrivals.get(c.id) ?? null, participantIds: c.participantIds })),
     // `participantIds` is 2771's attendance, already derived by
     // loadImpactState (census-trips TR150). Passed as well as counted: the
     // replan's weather trigger names the same people the Today projection's
@@ -45,8 +50,8 @@ export async function computeReplan(sc: any, tripId: string, userId: string, opt
     plans: st.plans.map((p) => ({ id: p.id, title: p.title, startsAt: p.startsAt, endsAt: p.endsAt, weatherSensitive: looksWeatherSensitive(p.title), partySize: p.participantIds.length || null, participantIds: p.participantIds })),
     transport: st.transport.map((t) => ({ id: t.id, mode: t.mode, state: t.state, plannedDepartureAt: t.plannedDepartureAt, partySize: t.partySize, capacity: null })),
   });
-  const diff = replanDay({ now: now.getTime(), day, plans: st.plans, state: st, conflicts: freedom.projection.conflicts, signals, triggers, windows: freedom.projection.windows, opportunities, actorUserId: userId, constraints: opts.constraints });
-  return { ok: true, day, diff, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread };
+  const diff = replanDay({ now: now.getTime(), day, timezone, plans: st.plans, state: st, conflicts: freedom.projection.conflicts, signals, triggers, windows: freedom.projection.windows, opportunities, actorUserId: userId, constraints: opts.constraints });
+  return { ok: true, day, timezone, diff, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread };
 }
 
 export type MeetingPointComputation =

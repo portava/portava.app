@@ -54,6 +54,7 @@ export interface BookingForPayment {
   readonly status: string;
   /** rent_buddy_bookings.payment_status (rent_buddy_payment_status enum). */
   readonly paymentStatus: string;
+  readonly reviewedTipMinor?: number;
   readonly travelerId: string;
   readonly buddyProfileId: string;
   readonly buddyUserId: string | null;
@@ -129,6 +130,8 @@ export const BOOKING_PAYMENT_STATES: readonly BookingPaymentState[] = [
 export const RETRYABLE_PAYMENT_STATES: readonly BookingPaymentState[] = ["failed", "canceled"];
 
 export interface BookingPaymentRecord {
+  /** Immutable Finance decision linked to this original charge. */
+  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number };
   readonly id: string;
   readonly bookingId: string;
   readonly attemptNo: number;

@@ -148,7 +148,7 @@ export class NotificationService {
     }
 
     if (!title || !body || !category) {
-      logger.warn({ eventType: input.eventType }, 'NotificationService.create: missing title/body/category');
+      logger.warn('NotificationService.create: missing title/body/category');
       return { row: null, refusal: 'missing_fields' };
     }
 
@@ -162,7 +162,7 @@ export class NotificationService {
       ...(input.dedupNotBefore !== undefined ? { notBefore: input.dedupNotBefore } : {}), ...(input.causalEventId !== undefined ? { causalEventId: input.causalEventId } : {}), // T397
     });
     if (dedupResult.isDuplicate) {
-      logger.debug({ userId: input.userId, eventType: input.eventType, reason: dedupResult.reason }, 'NotificationService: deduped');
+      logger.debug('NotificationService: deduped');
       return { row: null, refusal: 'duplicate' };
     }
 
@@ -204,7 +204,7 @@ export class NotificationService {
     };
     const sanitised = await this.guard.sanitise(title, body, privacyCtx);
     if (sanitised.blocked) {
-      logger.info({ userId: input.userId, reason: sanitised.blockReason }, 'NotificationService: blocked by privacy guard');
+      logger.info('NotificationService: blocked by privacy guard');
       return { row: null, refusal: 'privacy_blocked' };
     }
 
@@ -237,11 +237,11 @@ export class NotificationService {
       .single();
 
     if (error) {
-      logger.error({ err: error }, 'NotificationService.create: DB insert failed');
+      logger.error('NotificationService.create: DB insert failed');
       return { row: null, refusal: 'insert_failed' };
     }
 
-    logger.info({ id: (data as any).id, userId: input.userId, eventType: input.eventType }, 'NotificationService: created');
+    logger.info('NotificationService: created');
     return { row: rowToDto(data), refusal: null };
   }
 
@@ -289,7 +289,7 @@ export class NotificationService {
     // table used to be indistinguishable from "nothing unread" in the logs as
     // well as in the response — a traceless zero. It is now recorded.
     if (error) {
-      logger.error({ err: error, userId }, 'NotificationService.getUnreadCount: read failed; reporting 0 unread');
+      logger.error('NotificationService.getUnreadCount: read failed; reporting 0 unread');
       return 0;
     }
     return count ?? 0;
@@ -345,7 +345,7 @@ export class NotificationService {
       .delete()
       .lt('expires_at', now) as any).select('id', { count: 'exact' });
     if (error) {
-      logger.error({ err: error }, 'NotificationService.expireOldNotifications: failed');
+      logger.error('NotificationService.expireOldNotifications: failed');
       return 0;
     }
     const deleted = count ?? 0;

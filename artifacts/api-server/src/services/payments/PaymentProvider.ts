@@ -975,7 +975,19 @@ export interface PaymentWebhookEvent {
 // The contract
 // ─────────────────────────────────────────────────────────────────────────────
 
+export interface ConfirmedFareMovement {
+  kind: "capture" | "refund";
+  operation: string;
+  amount: Money;
+  occurredAt: string;
+}
+
 export interface PaymentProvider {
+  /** Authoritative settled operations for one native intent. Absence withholds posting. */
+  readFareMovements?(intent: IntentHandle): Promise<readonly ConfirmedFareMovement[] | null>;
+  /** Read the original intent behind a refund delivered without a companion intent event. */
+  readFareRefundRequest?(refund:RefundSnapshot):Promise<string|null>;
+  readRefundParent?(refund: RefundSnapshot): Promise<PaymentIntentSnapshot | null>;
   /** Recorded beside every provider reference the platform stores. */
   readonly id: string;
 

@@ -20,8 +20,9 @@ export const isSupabaseConfigured = Boolean(url && anonKey);
 // persist across web reloads, which is acceptable (web is not a production target).
 export const supabase = createClient<Database>(url || 'https://placeholder.supabase.co', anonKey || 'placeholder', {
   auth: {
-    persistSession: true,
-    autoRefreshToken: true,
+    // A placeholder client has no account to restore or refresh.
+    persistSession: isSupabaseConfigured,
+    autoRefreshToken: isSupabaseConfigured,
     detectSessionInUrl: false,
     storage: SecureStoreAdapter,
   },

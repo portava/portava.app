@@ -1,5 +1,7 @@
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput,
@@ -98,7 +100,7 @@ const CONTEXT_MODES: ContextModeItem[] = [
  * Foursquare-backed requests. */
 const DEST_DEBOUNCE_MS = 400;
 
-function DiscoveryHubScreen() {
+function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const insets = useSafeAreaInsets();
   const bottomInset = useLayoverAwareBottomInset();
   const [layoverEntryHeight, setLayoverEntryHeight] = useState(44);
@@ -195,6 +197,7 @@ function DiscoveryHubScreen() {
   const [debouncedAgeRange, setDebouncedAgeRange] = useState<{ min: number | null; max: number | null }>({ min: null, max: null });
   const [selectedPlace, setSelectedPlace] = useState<DiscoveryPlace | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
+  useEffect(() => { setSelectedPlace(null); setDetailVisible(false); }, [audienceEpoch]);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [tabRowHeight, setTabRowHeight] = useState(46);
 
@@ -796,7 +799,7 @@ function DiscoveryHubScreen() {
         {activeTab === 'for_you' ? (
           <SectionErrorBoundary label="ForYouTab">
             <ForYouTab
-              key={`${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${communityRefreshKey}`}
+              key={`${audienceEpoch}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${communityRefreshKey}`}
               destination={destination}
               onAddToPlan={handleAddToPlan}
               onAddToRoute={handleAddToRoute}
@@ -817,7 +820,7 @@ function DiscoveryHubScreen() {
         ) : (
           <SectionErrorBoundary label={`DiscoveryCategoryTab-${activeTab}`}>
             <DiscoveryCategoryTab
-              key={`${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
+              key={`${audienceEpoch}-${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
               category={activeTab}
               destination={destination}
               onSelectPlace={handleSelectPlace}
@@ -1592,9 +1595,10 @@ const styles = StyleSheet.create({
 });
 
 export default function DiscoveryHub() {
+  const audienceEpoch = useInputAccountEpoch();
   return (
     <ScreenErrorBoundary>
-      <DiscoveryHubScreen />
+      <DiscoveryHubScreen key={currentDiscoveryScope().viewer} audienceEpoch={audienceEpoch} />
     </ScreenErrorBoundary>
   );
 }

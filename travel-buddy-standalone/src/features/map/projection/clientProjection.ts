@@ -490,6 +490,7 @@ export function projectGemLocal(gem: any): MapObject | null {
 
   return {
     id: `gem:${gem.id}`,
+    ...(typeof gem.recommendationId === 'string' ? { recommendation: { item: gem.id, token: gem.recommendationId } } : {}),
     kind: 'hidden_gem',
     geometry: point(Number(gem.lat), Number(gem.lng)),
     title: gem.name ?? 'Hidden gem',

@@ -3,8 +3,8 @@ import { Text, View } from 'react-native';
 import { ZonedTimeField } from '../trips/shared/ZonedTimeField.tsx';
 import {
   EMPTY_TYPED_TIME,
-  readTypedTime,
-  typedTimeOf,
+  reviewedTimeSeconds,
+  typedTimeFromSeconds,
   type TypedTime,
 } from '../trips/shared/tripLocalTime.ts';
 import {
@@ -28,26 +28,6 @@ const categories =
   'food culture nature adventure relaxation shopping nightlife art history family wellness architecture'.split(
     ' ',
   );
-function displayTime(epoch: number, zone: string) {
-  return typedTimeOf(new Date(Math.floor(epoch / 60) * 60000).toISOString(), zone);
-}
-function seconds(value: TypedTime, zone: string, label: string, original?: number) {
-  // The field displays minutes. Keep the precise served instant on unrelated edits.
-  if (original !== undefined) {
-    const previous = displayTime(original, zone);
-    if (
-      value.date &&
-      value.date === previous.date &&
-      value.time === previous.time &&
-      value.pick === previous.pick
-    )
-      return original;
-  }
-  const time = readTypedTime(value, zone);
-  if (time.kind !== 'ok') throw new Error('Choose a valid ' + label + '.');
-  return Math.floor(Date.parse(time.iso) / 1000);
-}
-
 export function EventSession(props: Props) {
   const epoch = useInputAccountEpoch();
   const { scope } = props;
@@ -104,8 +84,8 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         setOrigin(c?.origin_name ? { id: c.origin, name: c.origin_name } : null);
         if (c && !c.origin_name)
           setNotice('Your previous starting place is unavailable. Choose another place.');
-        setStart(c ? displayTime(c.starts_s, zone) : EMPTY_TYPED_TIME);
-        setEnd(c ? displayTime(c.ends_s, zone) : EMPTY_TYPED_TIME);
+        setStart(c ? typedTimeFromSeconds(c.starts_s, zone) : EMPTY_TYPED_TIME);
+        setEnd(c ? typedTimeFromSeconds(c.ends_s, zone) : EMPTY_TYPED_TIME);
         setCurrency(c?.currency ?? '');
         setBudget(c ? displayAmount(c.budget_minor, c.currency) : '');
         setParty(String(c?.party ?? 1));
@@ -143,8 +123,8 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
     try {
       if (!origin) throw new Error('Choose your starting place.');
       const now = Math.floor(Date.now() / 1000);
-      const starts = start.date || start.time ? seconds(start, zone, 'start time', c?.starts_s) : now;
-      const ends = seconds(end, zone, 'return deadline', c?.ends_s);
+      const starts = start.date || start.time ? reviewedTimeSeconds(start, zone, 'start time', c?.starts_s) : now;
+      const ends = reviewedTimeSeconds(end, zone, 'return deadline', c?.ends_s);
       if (ends <= Math.max(now, starts))
         throw new Error('Choose a return deadline after the start time and in the future.');
       if (!/^\d+$/.test(party) || Number(party) < 1 || Number(party) > 32)

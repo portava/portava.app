@@ -39,7 +39,7 @@ let server: http.Server | null = null;
 let base = "";
 let flagOn = true;
 
-function call(method: string, path: string, token: string | null, body?: unknown): Promise<{ status: number; body: any }> {
+function call(method: string, path: string, token: string | null, body?: unknown): Promise<{ status: number; body: any; cache: string | undefined }> {
   return new Promise((resolve, reject) => {
     const url = new URL(path, base);
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -49,7 +49,7 @@ function call(method: string, path: string, token: string | null, body?: unknown
     }, (res) => {
       let raw = "";
       res.on("data", (c) => (raw += c));
-      res.on("end", () => { let b: any; try { b = JSON.parse(raw); } catch { b = raw; } resolve({ status: res.statusCode ?? 0, body: b }); });
+      res.on("end", () => { let b: any; try { b = JSON.parse(raw); } catch { b = raw; } resolve({ status: res.statusCode ?? 0, body: b, cache:res.headers["cache-control"] }); });
     });
     r.on("error", reject);
     if (payload) r.write(payload);
@@ -107,6 +107,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
     flagOn = true; install();
     const a = await call("GET", "/creator-economy/me/earnings", "tok-a");
     assert.equal(a.status, 200, JSON.stringify(a.body));
+    assert.equal(a.cache, "private, no-store");
     const cee = a.body.earnings.find((b: any) => b.sourceLedger === "creator_earning_entries");
     assert.equal(cee.provisional, 7000);
     const sneaky = await call("GET", `/creator-economy/me/earnings?creatorId=${creatorA}&beneficiary_user_id=${creatorA}`, "tok-b");

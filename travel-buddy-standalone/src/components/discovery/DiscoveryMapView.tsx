@@ -12,6 +12,7 @@
  * and restored on the next mount, so power users don't have to re-tap every
  * session. Unrecognised stored values fall back to 'all' gracefully.
  */
+import { VisibleProjectedRecommendation } from './VisibleRecommendation.tsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -595,6 +596,8 @@ export function DiscoveryMapView({
               key={place.id}
               lngLat={[place.lng!, place.lat!]}
             >
+              <VisibleProjectedRecommendation recommendation={place.recommendationId
+                ? {item:place.recommendationItemId ?? place.id,token:place.recommendationId} : undefined}>
               <Pressable
                 testID={`place-pin-${place.id}`}
                 onPress={() => {
@@ -627,6 +630,7 @@ export function DiscoveryMapView({
                   }
                 </View>
               </Pressable>
+              </VisibleProjectedRecommendation>
             </Marker>
           );
         })}

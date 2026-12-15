@@ -26,6 +26,7 @@ import {
   Stamp,
   MapPin,
 } from 'lucide-react-native';
+import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
 import { MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
 import type { MapEntity, MapEntityType, ToggleableEntityType } from '../../types/mapTypes.ts';
 import {
@@ -629,12 +630,14 @@ export function EntityMapLayers({
       {clusters.map((c) =>
         c.items.length === 1 ? (
           <Marker key={`ent-${c.items[0].id}`} lngLat={[c.lng, c.lat]}>
+            <VisibleProjectedRecommendation recommendation={c.items[0].recommendation}>
             <SingleMarker
               entity={c.items[0]}
               onPress={onSelectEntity}
               onLongPress={onLongPressEntity}
               selected={c.items[0].id === selectedEntityId}
             />
+            </VisibleProjectedRecommendation>
           </Marker>
         ) : (
           <Marker key={`entc-${c.key}`} lngLat={[c.lng, c.lat]}>

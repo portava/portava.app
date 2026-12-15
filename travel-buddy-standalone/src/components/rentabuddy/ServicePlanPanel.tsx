@@ -119,6 +119,10 @@ function Decision({
                 ? 'Buddy accepted'
                 : x.status.replaceAll('_', ' ')}
           </Text>
+          {x.settlementTerms && <View>
+            <Text>Designated tip for {x.buddy || x.buddyId} · {money(x.settlementTerms.tipMinor)}</Text>
+            {x.settlementTerms.milestones.map(m => <Text key={m.id}>{m.label} · {money(m.amountMinor)}</Text>)}
+          </View>}
           {x.replaces && <Text>Replacement offer for this occurrence</Text>}
           {x.servedUntil && (
             <Text>

@@ -130,6 +130,8 @@ export type DiscoveryCategory =
   | 'transport';
 
 export interface DiscoveryPlace {
+  /** Source row ID when the map decorates the display ID. */
+  recommendationItemId?: string;
   id: string;
   /** Bare public.places uuid for canonical rows — opens /place/<uuid> (living page + Quick Signal). */
   canonicalPlaceId?: string | null;
@@ -418,6 +420,7 @@ export async function getPlaceLiveStatusCached(
 // ── Community discovery ────────────────────────────────────────────────────────
 
 export interface CommunityPlaceItem {
+  recommendationId?: string;
   id: string;
   city: string;
   name: string;
@@ -680,11 +683,19 @@ export type DiscoveryAgeFilter =
 const _CLIENT_CACHE = new Map<string, { data: DiscoveryResult; at: number; scope: DiscoveryScope }>();
 const CLIENT_CACHE_TTL = 4 * 60 * 1_000; // 4 minutes
 
-function _discoveryCacheKey(dest: string, cat: string, radiusKm: number, page: number, intentMode?: DiscoveryIntentMode | null): string {
-  const key = `${dest.toLowerCase().trim()}:${cat}:${radiusKm}:${page}`;
-  // A mode's page is a different order of the same query, so it gets its own
-  // entry; the no-mode key stays exactly what it was before modes existed.
-  return isDiscoveryIntentMode(intentMode) ? `${key}:intent=${intentMode}` : key;
+type PageOptions = {
+  sortBy?: string | null; openNow?: boolean; minRating?: number | null;
+  contextMode?: DiscoveryContextMode | null; ageFilter?: DiscoveryAgeFilter | null;
+  customMinAge?: number | null; customMaxAge?: number | null;
+  lat?: number | null; lng?: number | null; userLat?: number | null; userLng?: number | null;
+};
+
+function _discoveryCacheKey(dest: string, cat: string, radiusKm: number, page: number, intentMode?: DiscoveryIntentMode | null, options: PageOptions = {}): string {
+  const age = options.ageFilter === 'any' ? null : options.ageFilter;
+  return JSON.stringify([2, dest.toLowerCase().trim(), cat, radiusKm, page, isDiscoveryIntentMode(intentMode) ? intentMode : null,
+    options.sortBy || null, !!options.openNow, options.minRating, options.contextMode, age,
+    age === 'custom' ? options.customMinAge : null, age === 'custom' ? options.customMaxAge : null,
+    options.lat, options.lng, options.userLat, options.userLng]);
 }
 
 /** Test seam: drop every client-cached result. Carries no production caller. */
@@ -693,8 +704,7 @@ export function _resetDiscoveryClientCache(): void {
 }
 
 /**
- * Synchronous cache read — returns the last-known result for this query (even
- * if stale) or `null` when there is no cached entry.  Use this to paint content
+ * Synchronous cache read — returns a fresh descriptive page for this query or `null` when there is no cached entry.  Use this to paint content
  * immediately before firing a fresh network request.
  */
 export function getCachedDiscoveryPlaces(
@@ -703,8 +713,9 @@ export function getCachedDiscoveryPlaces(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
+  options?: PageOptions,
 ): DiscoveryResult | null {
-  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode))?.data ?? null;
+  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode, options))?.data ?? null;
 }
 
 /**
@@ -716,8 +727,9 @@ export function isDiscoveryCacheFresh(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
+  options?: PageOptions,
 ): boolean {
-  const e = _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode));
+  const e = _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode, options));
   return !!e && Date.now() - e.at < CLIENT_CACHE_TTL;
 }
 
@@ -770,7 +782,7 @@ export async function getDiscoveryPlaces(
   });
   const lease = openDiscoveryLease(await freshToken());  // the viewer this page is fetched AS — VIEWER SCOPE, foot of file
   try {
-    const res = await fetch(`${base}/api/discovery?${params}`, lease.init);
+    const res = await fetch(`${base}/api/discovery?${params}`, { ...lease.init, cache: 'no-store' });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as unknown;
     const data = stampCandidateReceipt(withParsedRefusal<DiscoveryResult>(body), Date.now());  // DSV2-04: why-now expiry runs on THIS device's clock
@@ -782,8 +794,18 @@ export async function getDiscoveryPlaces(
     // replay the outage from the DEVICE after it ended, with no network call left to notice the
     // recovery; a `coverage: "partial"` body IS cached, its items are real) or the scope moved
     // while this was in flight (a block or dismissal the page may predate).
-    if (!refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
-      _CLIENT_CACHE.set(_discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode), { data, at: Date.now(), scope: lease.scope });
+    const key = _discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode,
+      { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng });
+    const noStore = (res.headers?.get?.('Cache-Control') ?? '').split(',').some(value =>
+      ['no-store', 'no-cache'].includes(value.trim().toLowerCase().split('=')[0]));
+    if (isCurrentDiscoveryScope(lease.scope)) _CLIENT_CACHE.delete(key);
+    if (!noStore && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
+      if (_CLIENT_CACHE.size >= 64) _CLIENT_CACHE.delete(_CLIENT_CACHE.keys().next().value!);
+      const descriptive = { ...data, places: data.places.map(place => ({
+        ...place, isOpenNow: null, rating: null, avgRating: null,
+        worthItCount: null, reviewCount: null,
+      })) };
+      _CLIENT_CACHE.set(key, { data: descriptive, at: Date.now(), scope: lease.scope });
     }
     // Signal search intent to Compass so category_weights reflect browsing.
     // Only fires when the caller opts in (emitSignal=true) AND this is page 1
@@ -1059,6 +1081,7 @@ export function postSearchSignal(
 // ── Unified search ────────────────────────────────────────────────────────────
 
 export interface UnifiedSearchResult {
+  recommendationId?:string;
   id: string;
   type: string;
   title: string;
@@ -1352,7 +1375,7 @@ export function _discoveryClientCacheSizeForTests(): number {
 function _liveCacheEntry(key: string): { data: DiscoveryResult; at: number; scope: DiscoveryScope } | undefined {
   const entry = _CLIENT_CACHE.get(key);
   if (!entry) return undefined;
-  if (isCurrentDiscoveryScope(entry.scope)) return entry;
+  if (isCurrentDiscoveryScope(entry.scope) && Date.now() - entry.at < CLIENT_CACHE_TTL) return entry;
   _CLIENT_CACHE.delete(key);
   return undefined;
 }

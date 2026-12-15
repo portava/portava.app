@@ -42,6 +42,7 @@ import {
   sharedItems,
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
+import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
 import { isCompassEnabled, isEnabled } from "../compass/flags.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
@@ -190,6 +191,7 @@ import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.
 
 import { publishSurfaceConsent, readSurfaceConsent } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get('/compass/trips/:tripId/trail-reviews/:request', readCompassTrailReview);
 router.get("/compass/settings/event-menu/:surface/consent", readSurfaceConsent);
 router.post("/compass/settings/event-menu/:surface/consent", publishSurfaceConsent);
 

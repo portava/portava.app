@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
@@ -31,6 +32,12 @@ function Choice({
   );
 }
 export default function RequestAppointment() {
+  const epoch=useInputAccountEpoch();
+  return <AppointmentForm key={epoch}/>;
+}
+function AppointmentForm() {
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const insets = useSafeAreaInsets();
   const {
     market: initialMarket = '',
@@ -75,7 +82,14 @@ export default function RequestAppointment() {
       mounted = false;
     };
   }, []);
+  const [flexible, setFlexible] = useState(false);
+  const [windowMinutes, setWindowMinutes] = useState('120');
+  const [stepMinutes, setStepMinutes] = useState('30');
   const numericFields: Array<[string, string, (v: string) => void]> = [
+    ...(flexible ? [
+      ['Latest start, minutes after the first', windowMinutes, setWindowMinutes],
+      ['Minutes between possible starts', stepMinutes, setStepMinutes],
+    ] as Array<[string, string, (v:string)=>void]> : []),
     ['Duration in hours', duration, setDuration],
     ['Travelers', party, setParty],
     ['Service radius in metres', radiusM, setRadius],
@@ -98,6 +112,11 @@ export default function RequestAppointment() {
       setMessage('Choose a verified public place, local date and time, and check the appointment amounts.');
       return;
     }
+    if(flexible && (!/^[1-9]\d*$/.test(windowMinutes) || !/^[1-9]\d*$/.test(stepMinutes) ||
+      Number(stepMinutes)>Number(windowMinutes) || Number(windowMinutes)>10080 ||
+      Math.floor(Number(windowMinutes)/Number(stepMinutes))>=48)){
+      setMessage('Choose a window of up to seven days with 2 to 48 possible starts.');return;
+    }
     setBusy(true);
     const r = await requestAppointmentInventory({
       appointment: {
@@ -112,6 +131,7 @@ export default function RequestAppointment() {
         budget_minor: budget === '' ? null : Math.round(Number(budget) * 100),
         require_eta: requireEta,
       },
+      flexible: flexible ? { minutes: Number(windowMinutes), stepMinutes: Number(stepMinutes) } : undefined,
       bookingDate: date,
       startTime: time,
       timeZone: zone,
@@ -119,6 +139,7 @@ export default function RequestAppointment() {
       durationSeconds: Math.round(Number(duration) * 3600),
       meetingPlace: place.name,
     });
+    if(!mounted.current)return;
     setBusy(false);
     if (!r.ok) {
       setShowFold(r.error === 'invalid_appointment_time');
@@ -131,7 +152,7 @@ export default function RequestAppointment() {
     }
     router.replace({
       pathname: '/(rent-a-buddy)/appointments' as any,
-      params: { market, tripId, requested: '1' },
+      params: { market, tripId, occurrences: r.data.occurrences?.join(','), requested: '1' },
     });
   }
   return (
@@ -141,7 +162,9 @@ export default function RequestAppointment() {
       contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
     >
       <Choice label="Back" onPress={() => router.back()} />
-      <Text style={typography.heading}>Request a fixed appointment</Text>
+      <Text style={typography.heading}>{flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'}</Text>
+      <Choice selected={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)} />
+      {flexible && <Text>Choose the first possible start and how often to check. You can review each verified offer separately.</Text>}
       <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
       <Text>Market</Text>
       <TextInput style={s.choice} accessibilityLabel="Market" value={market} onChangeText={setMarket} />

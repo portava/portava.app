@@ -1,3 +1,4 @@
+import { invalidateDiscoveryCaches } from '../../services/discoveryViewerScope.ts';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -110,6 +111,7 @@ function ConsentRow({
       } catch (e) {
         failure = e instanceof Error ? e.message : 'Could not confirm consent.';
       }
+      if (ticket === generation.current && identity.isCurrent()) invalidateDiscoveryCaches();
       const current = await readConsent(surface, identity);
       if (ticket !== generation.current || !identity.isCurrent()) return;
       setData(current);

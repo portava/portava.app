@@ -9,7 +9,7 @@ import { FitsCard, FlexibleStrip } from '../../src/components/PulseFits';
 import { ExploreTodaySection } from '../../src/components/ExploreTodaySection';
 import { useCityPulse } from '../../src/hooks/useCityPulse';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
-import { getLaunchStatus } from '../../src/services/rentABuddy';
+import { getLaunchStatus, type BuddyCategory } from '../../src/services/rentABuddy';
 import { fetchPreferences } from '../../src/services/intelligence';
 import { color, space, type as t, avatar } from '../../src/theme/tokens';
 import { useLocationContext } from '../../src/context/LocationContext';
@@ -31,17 +31,24 @@ import { PeopleYouMayKnow } from '../../src/components/PeopleYouMayKnow';
 
 import { EventSession } from '../../src/features/eventMenu/EventSession';
 
+const buddyCategories = [
+  ['Arrival Help', 'arrival'], ['City Tour', 'city'], ['Nightlife', 'nightlife'],
+  ['Language', 'language'], ['Content', 'content'],
+] as const satisfies ReadonlyArray<readonly [string, BuddyCategory]>;
+
 function Pulse() {
   const [layoverSheetOpen, setLayoverSheetOpen] = useState(false);
   const [interests, setInterests] = useState<string[]>([]);
-  const [peopleRefresh, setPeopleRefresh] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
   const { enabled: circleEnabled } = useCircleFlag();
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
 
   const bottomInset = useLayoverAwareBottomInset();
   const { markFirstContent, epoch } = useScreenTiming('Pulse');
   const { locationState, openCityPicker } = useLocationContext();
+  const focused = useScreenFocused();
   const activeCity = locationState.place.city ?? null;
+  const buddySearch = `/(rent-a-buddy)/search?city=${encodeURIComponent(activeCity ?? '')}`;
   const activeCitySlug = (activeCity ?? '').toLowerCase().replace(/\s+/g, '-');
 
   // Single source of truth for "are buddies actually available in this city" —
@@ -50,18 +57,20 @@ function Pulse() {
   const [buddyResult, setBuddyResult] = useState<{ city: string; count: number | null } | null>(null);
   const buddyAvailableCount = buddyResult?.city === activeCity ? buddyResult?.count : undefined;
   useEffect(() => {
-    if (!rentBuddyEnabled || !activeCity) { return; }
+    if (!focused || !rentBuddyEnabled || !activeCity) return;
+    setBuddyResult(null);
     let cancelled = false;
     // Debounce by ~300 ms so rapid city-picker scrolling doesn't fire a
     // network request for every intermediate city — only the final selection.
     const timer = setTimeout(() => {
       getLaunchStatus(activeCity).then((res) => {
         if (cancelled) return;
-        setBuddyResult({ city: activeCity, count: res.ok ? res.data.availableNowCount ?? 0 : null });
+        const count = res.ok ? res.data.availableNowCount : null;
+        setBuddyResult({ city: activeCity, count: typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null });
       }).catch(() => { if (!cancelled) setBuddyResult({ city: activeCity, count: null }); });
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [rentBuddyEnabled, activeCity]);
+  }, [focused, rentBuddyEnabled, activeCity, refreshKey]);
 
   // The preference owner returns explicit interests and inferred history. Its
   // response does not carry the v2 consent decision for using history on Pulse.
@@ -77,7 +86,6 @@ function Pulse() {
     return () => { active = false; };
   }, []);
 
-  const focused = useScreenFocused();
   const {
     buckets, events, status, refresh: refreshCity, loading: cityLoading,
     error: cityError, sessionId: cityPulseSessionId,
@@ -105,7 +113,7 @@ function Pulse() {
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={
           <RefreshControl refreshing={Boolean(cityLoading || livePulse.loading)} onRefresh={() => {
-            setPeopleRefresh(value => value + 1);
+            setRefreshKey(value => value + 1);
             refreshCity();
             livePulse.refresh();
           }} tintColor={color.signal} />
@@ -125,10 +133,16 @@ function Pulse() {
             <Text style={styles.cityCtaText}>{activeCity}</Text>
           </Pressable>
         )}
-        <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/trips')}>
-          <CalendarDays size={18} color={color.ink} />
-          <Text style={styles.planLinkText}>Trips and plans</Text>
-        </Pressable>
+        <View style={styles.planLinks}>
+          <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/trips')}>
+            <Plane size={18} color={color.ink} />
+            <Text style={styles.planLinkText}>Trips and plans</Text>
+          </Pressable>
+          <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/events')}>
+            <CalendarDays size={18} color={color.ink} />
+            <Text style={styles.planLinkText}>Events</Text>
+          </Pressable>
+        </View>
         {activeCity && <EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/>}
         <LivePulseRail pulse={livePulse} />
 
@@ -211,34 +225,34 @@ function Pulse() {
                       : `No buddies online right now in ${activeCity} — check back soon`}
                 </Text>
               </View>
-              <Pressable onPress={() => router.push('/(rent-a-buddy)/search' as any)}>
+              <Pressable onPress={() => router.push((buddySearch + '&mode=results') as any)}>
                 <Text style={styles.buddyModuleViewAll}>View all →</Text>
               </Pressable>
             </View>
             {/* Top category chips */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyCategoryRow}>
-              {['Arrival Help', 'City Tour', 'Nightlife', 'Language', 'Content'].map((cat) => (
+              {buddyCategories.map(([label, category]) => (
                 <Pressable
-                  key={cat}
+                  key={category}
                   style={styles.buddyCategoryChip}
-                  onPress={() => router.push(`/(rent-a-buddy)/search?city=${encodeURIComponent(activeCity ?? '')}&category=${cat.toLowerCase().replace(/\s+/g, '_')}` as any)}
+                  onPress={() => router.push(`${buddySearch}&category=${category}` as any)}
                 >
-                  <Text style={styles.buddyCategoryText}>{cat}</Text>
+                  <Text style={styles.buddyCategoryText}>{label}</Text>
                 </Pressable>
               ))}
             </ScrollView>
             {/* Browse all buddies CTA */}
             <Pressable
               style={styles.buddyBrowseBtn}
-              onPress={() => router.push(`/(rent-a-buddy)/search?city=${encodeURIComponent(activeCity ?? '')}` as any)}
+              onPress={() => router.push(buddySearch as any)}
             >
               <Users size={16} color="#E53935" />
               <Text style={styles.buddyBrowseBtnText}>Browse local buddies in {activeCity}</Text>
             </Pressable>
           </View>
         )}
-        {circleEnabled && <CircleCompassSuggestions />}
-        <PeopleYouMayKnow refreshKey={peopleRefresh} />
+        {focused && circleEnabled && <CircleCompassSuggestions refreshKey={refreshKey} />}
+        {focused && <PeopleYouMayKnow refreshKey={refreshKey} />}
       </EventMenuScrollView>
       <ManualCityPicker />
 
@@ -254,7 +268,8 @@ function Pulse() {
 }
 
 const styles = StyleSheet.create({
-  planLink: { flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', paddingHorizontal: space.lg, paddingVertical: space.md },
+  planLinks: { flexDirection: 'row', flexWrap: 'wrap' },
+  planLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', paddingHorizontal: space.lg, paddingVertical: space.md },
   planLinkText: { ...t.bodyStrong, color: color.ink },
   fitsHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: space.md, flexWrap: 'wrap' },
   sectionTitle: { ...t.title, color: color.ink, fontSize: 20 },

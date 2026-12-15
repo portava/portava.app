@@ -1,11 +1,14 @@
-# Private beta — the owner's runbook (portava-beta)
+# Beta — the owner's runbook (portava-beta)
 
 *Written 2026-10-06 with the code that implements it (branch
 `claude/beta-runtime-20261006`). It names keys, never values; the only values
 written here are public URLs and project refs.*
 
-The private, invite-only beta runs on its own Supabase project and its own
-Replit deployment. Production is never reached by anything below.
+Beta uses its own Supabase project and API deployment. Production is never reached by anything below.
+
+### Read access for architecture checks
+
+On December 12, 2026 the owner authorized ongoing read-only inspection of schema definitions, migration ledgers and configuration in both Rumazi projects. Use the existing authorized dashboard session or a project-scoped read-only connection. The scope excludes application records, authentication secrets and changes to either project. A separate instruction authorized the December 12 beta signup change. A disconnected or expired dashboard session requires reconnection by an authorized owner.
 
 | Thing | Value |
 | --- | --- |
@@ -77,17 +80,17 @@ Replit deployment. Production is never reached by anything below.
   script suites run in `ci.yml`'s `beta-scripts` job (since 2026-10-07), which
   the CI verdict requires, so a change that breaks the beta path cannot merge
   green.
-- **How sign-up is closed.**
-  - **The app's own path.** The app signs up through Supabase Auth (`supabase.auth.signUp`). There, Auth's
-    `disable_signup` refuses every new account. The configuration step sets it (step 3), so it is the setting that
-    closes the beta. Apple and Google sign-in for a new user are refused the same way.
-  - **The advisory message.** The sign-up screen reads `GET /api/auth/signup-status` and says the beta is
-    invite-only before anyone types. This read is advisory and fails open. It now also runs on phones: it used
-    `AbortSignal.timeout`, which React Native lacks, so it had silently never run there.
-  - **Direct API callers only.** `POST /api/auth/signup` answers `403 invite_required` (or `feature_disabled`) and
-    creates nobody while `invite_only_beta` (or `disable_signups`) is on. The app does not use this route. It
-    creates accounts with the service role, which bypasses Auth's `disable_signup`, so the flags are its only
-    guard.
+- **Self-service signup (owner decision, December 12, 2026).** In an approved environment with the beta Management API token already injected, apply the signup-only change from this checkout:
+
+  ```sh
+  cd scripts
+  export KNOWN_PROD_PROJECT_REF=ajrurzioarfkagpuxfnb
+  export CI_SUPABASE_PROJECT_REF=emfpckykpzfturllshly
+  export SUPABASE_URL=https://emfpckykpzfturllshly.supabase.co
+  node --import tsx src/beta-configure.ts --confirm=CONFIGURE-BETA --signup-only
+  ```
+
+  This checks the existing profile privacy protections, updates and audits only the two signup flag rows, verifies their values, enables registration in Auth and verifies its response. Confirm that the beta API returns `{"signupsEnabled":true,"inviteOnly":false}` and beta Auth reports `disable_signup:false`. Existing email confirmation and delivery settings still apply.
 - **A build whose database and API disagree does not start.** The app compares
   the Supabase ref with the API host (beta↔beta, production↔production), and
   (since 2026-10-07) the inlined publishable key with both: a known key of the
@@ -105,7 +108,7 @@ Replit deployment. Production is never reached by anything below.
 | Any time | `pnpm -C scripts beta:status` | `gh auth login` (reads secret NAMES and run conclusions only). Read-only: prints every gate below as PASS / OPEN / UNKNOWN / MANUAL and the next command. |
 | Step 1 | `gh secret set BETA_SUPABASE_PROJECT_TOKEN --env ci-nonprod-supabase --repo portava/portava.app` | the token, pasted at the prompt (never on the command line) |
 | Steps 2 + 3 | `pnpm -C scripts beta:provision --confirm=PROVISION-BETA` | GitHub workflow-dispatch rights. Refuses while the step-1 secret is absent. Reads `beta-db.yml`'s runs back to the newest successful bootstrap (in steps of 30, 100, 300, 1000; an unreadable history dispatches nothing). If a bootstrap or RESET newer than that success failed, was cancelled or is still running, the schema is not counted as built (gate 2 OPEN, naming the run) and nothing is dispatched — until an applying `confirm=APPLY-PENDING-BETA apply=yes` run NEWER than it succeeds with its certify and audit steps both passing, which settles it (lead ruling BETA-9: the non-destructive way back once testers exist, when a reset is refused); a rebuild (`-f confirm=BOOTSTRAP-BETA -f reset=RESET-BETA`, destructive) is your decision, never this command's. If beta was never built and a bootstrap failed, it dispatches nothing either (a plain bootstrap could refuse a part-written schema) and names the rebuild WITH reset. Never built: dispatches `beta-db.yml` `confirm=BOOTSTRAP-BETA`. Already built: dispatches `confirm=APPLY-PENDING-BETA apply=yes`, which applies only the chain files beta lacks (never a reset; a no-op when nothing is pending; it refuses a beta with no migration ledger). Waits, stops on a red verdict; dispatches `beta-config.yml`, waits (it fails while the `profiles` boundary of 3740 and 3742 does not hold); reads back that Supabase Auth refuses new users. |
-| Step 7 | `pnpm -C scripts beta:smoke --base https://portava-beta.replit.app` | nothing (public GETs) |
+| Step 7 | `pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com` | nothing (public GETs) |
 
 **Measured 2026-10-07 (read-only):** the step-1 secret is absent (the
 environment lists 4 secret names); `beta-db.yml`'s only run (37462712102)
@@ -349,13 +352,13 @@ override `.replit`. The build's first line is the deployment-environment guard.
 ### 7. Smoke the deployed beta — *none (public GETs)*
 
 ```bash
-pnpm -C scripts beta:smoke --base https://portava-beta.replit.app
+pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com
 ```
 
 Expect seven `PASS` lines:
 
 - health;
-- `signup-status` is exactly `{signupsEnabled:false, inviteOnly:true}`;
+- `signup-status` is exactly `{signupsEnabled:true, inviteOnly:false}`;
 - `401` without a token;
 - Rent-a-Buddy is off and its booking stops are unpublished: `GET /api/feature-flags`
   shows `rent_buddy_enabled` false and none of `disable_rent_buddy_booking`,
@@ -369,9 +372,7 @@ Expect seven `PASS` lines:
   true, every served flag at its policy value, nothing else served): this
   proves step 3 applied THIS policy to the database the API reads. After any
   policy edit, re-run step 3 or this check fails;
-- portava-beta's public Auth settings report `disable_signup: true` (read with
-  the `beta` profile's publishable key): this is what closes the app's own
-  sign-up path, which the API cannot see;
+- portava-beta's public Auth settings report `disable_signup: false` and the email provider enabled when read with the beta publishable key;
 - every personal `profiles` column (`date_of_birth`, `full_name`,
   `expo_push_token`, `phone_e164`, …) is refused to the anon key: each is
   probed through PostgREST with `limit=0`, so no row is ever returned. A `200`
@@ -412,7 +413,7 @@ Two things print `NOT CHECKED`:
   run, `beta:provision` re-runs that check.
 
 Sign-up is closed, so testers are created by you. In the beta project, open
-Authentication → Users → Add user → Create new user. Enter the tester's email
+For manual test-account creation, use Authentication → Users → Add user → Create new user. Enter the tester's email
 and a temporary password, and tick **Auto Confirm User**. Testers sign in in the
 app with that email and password, and the app creates their profile on first
 sign-in.
@@ -483,7 +484,7 @@ Change all of them in one PR, then re-run steps 3 and 9.
   When that build seeds its flag, the policy test turns red until the flag is
   listed OFF.
 - **Flag policy (lead decision 2026-10-06: mirror production fully).** 108 flags are ON:
-  - the 6 beta safety controls (sign-up closed, Rent-a-Buddy booking stops, the D-67 live-label stop);
+  - the beta safety controls from the original rollout (the December 12 owner decision releases the two signup controls);
   - every flag the 2026-09-22 production snapshot records TRUE (101);
   - `layover_crowd_reports_enabled`, which is seeded TRUE by a migration newer than the snapshot.
 

@@ -108,9 +108,9 @@ The client test renders the React Native editors and Compass settings, supplies 
 
 For a successful event-menu comparison, the observer records the reference policy version, SHA-256 of the canonical ranking result, SHA-256 of the UTF-8 legacy JSON as Express serialized it, and `served: false`. The last field refers to the proposed ranking. Errors record the shadow mode and a refusal code. HEAD and 304 responses carry no menu. The HTTP tests also exercise Unicode, JSON escaping and indentation. The replay checks captured receipts against the manifest-verified Python `DiscoveryService.recommend` in SHADOW mode, using the body read by the fixture HTTP client. Raw bodies and menus are present only in synthetic qualification exports.
 
-The following gaps concern the two event-menu integrations:
+The current integration boundaries are listed below.
 
-- **Reviewed Trips proposals.** Connect a selected candidate to Trips verification through a short-lived proposal bound to its source revision, route, price, viewer and intent. Recheck the current terms and authorization before any plan edit. Existing plan navigation and nearby-place ranking are separate entry points.
+- **Reviewed Trips proposals.** The Events detail flow on Pulse and Trips/Plan runs the proposal-only check described below. The authenticated Trips owner workflow below supplies the group facts.
 - **Future serving modes.** The event-menu host supports off and shadow. The later serving path needs enrolled rollout, durable recommendation identities, idempotent retries and a current authorization check before redisplay. Enabling that path is a separate decision.
 
 ## Mixed retrieval in shadow mode
@@ -127,7 +127,95 @@ For the same-input local replay, set `DISCOVERY_RETRIEVAL_EXPORT="$EVIDENCE/retr
 python3 -B docs/qualification/pulse-trips/replay_retrieval.py "$RETRIEVAL_REFERENCE" "$EVIDENCE/retrieval.json"
 ```
 
-Use the v2 directory containing `retrieval/engine.py` for `RETRIEVAL_REFERENCE`. The comparison checks the retained engine’s examined IDs in order, both limits and completeness status, and compares the captured application menus with the retained PDE ranker. Production latency, protected-portfolio selection for larger pools, verified multi-stop Trail itineraries and recommendation serving are outside this replay.
+Use the v2 directory containing `retrieval/engine.py` for `RETRIEVAL_REFERENCE`. The comparison checks the retained engine’s examined IDs in order, both limits and completeness status, and compares the captured application menus with the retained PDE ranker. The mixed-catalog replay now also checks protected ranking scope, optimality and retained portfolio size for newly captured menus. Production latency, verified multi-stop Trail itineraries and recommendation serving require separate qualification.
+
+## Protected portfolio on Pulse and Trips/Plan
+
+The mixed shadow reader scores the examined candidates at one clock, constructs a maximum feasible menu under the place and creator limits, protects a feasible low-exposure choice when possible and retains the highest-utility candidate. It ranks both the portfolio and the protected seed. A strictly better objective selects the seed. A tie keeps the full portfolio. The private receipt records the scope, portfolio size and whether the result is optimal for that portfolio. The reader rechecks the full snapshot and clock before recording the comparison. The public HTTP response still comes from the existing list.
+
+The selector accepts up to 4,096 examined candidates and retains at most 256. The current mixed database reader still caps its examined pool at 256 and reports truncation. In shadow mode an explicit source review can verify the native creator of an Event, Roam outing or Trail. The bonus requires the same candidate, owner and source revision at selection. Missing or withdrawn proof earns no bonus. Named creators retain the two-item menu cap. Both surfaces matched the reference with mixed, truncated and large catalogs.
+
+Run the source-bound regression from the repository root with a writable evidence directory.
+
+```sh
+python3 -B docs/qualification/pulse-trips/replay_portfolio.py "$RETRIEVAL_REFERENCE" "$EVIDENCE"
+```
+
+The script checks the reference hashes, exports the assembled facts, and compares the TypeScript app with the retained Python engine on the same inputs. It also drives the production shadow comparator for both app profiles. In the original 48-candidate Discovery regression, the beam finds seven and the protected seed finds eight with objective `(8, 1, 57029)`. The same case gives `(8, 1, 53399)` on Pulse and `(8, 1, 56962)` on Trips/Plan. The two app profiles differ at positions four and five. Each matches its reference on all eight IDs, in order. The replay also covers exact and bounded portfolio selection, reduced budgets, equal objectives, empty pools, shared creators, anonymous candidates and an examined pool above 256.
+
+## Selected suggestions into Trips
+
+When the shadow menu and the delivered Events list contain the same event, the server can bind its reviewed terms to the delivered response. The Trips owner supplies an immutable group review scoped to the planning context, candidate, target trip, trip version and validity interval. Migration 4089 provides the service-only review and proposal storage. The review includes named attendees, individual commitments and recurrence coverage, exact payer allocations, both route legs and the firm return. A party count alone cannot supply those facts. Migration 4090 connects the authenticated Trips owner workflow to these reviews. Local qualification uses synthetic accounts and the mounted application routes.
+
+Opening the event from either screen carries the original list receipt to the authorized event-detail read. The service checks the receipt, device, viewer, session, selected item, event version, native trip version and participants’ current access. It reads the current candidate and route and calls the packaged Trips 1.0.3 evaluator. It checks the owners again at the evaluation clock before recording an aggregate result privately. A new revision or clock tick during evaluation requires a fresh check. An elapsed ready time that advances the original planning window changes the reviewed intent. The original list order, event detail and explicit add action remain separately owned.
+
+Each proposal expires at the earliest of five minutes, source expiry and route expiry. The owner review and delivered receipt can shorten the usable interval. Replacing a review requires a new identity and a fresh proposal. The server records only a status or refusal code in operational logs. The worker receives its inputs through stdin and requires local Python 3. Its planner source is checked against SHA-256 `27c3ed8988d0c1fec8aadf42259eef8a10f78bd7bf1e812ebec50724e281609f` before evaluation.
+
+### Trips participants and payers
+
+The application endpoints below run under `/trips/:tripId/plan/event-menu/group-reviews`. The requesting viewer must belong to the trip and own the planning session. Each named attendee and each additional payer must be an active, eligible trip member with access to the event. The server derives the responding person from their authenticated identity.
+
+| Action | What the owner records |
+| --- | --- |
+| `GET /terms?context=…&event=…` | Current source revision, measured quote ID, party size, activity price, round-trip fare, origin, venue, planning window and expiry. |
+| `POST /` | The viewer names the attendees and proposes activity shares in the reviewed currency. The shares must sum to the reviewed activity price. The existing adapter allocates the reviewed round-trip fare to the viewer. Changing the split requires replacing the entire review. |
+| `GET /` and `GET /:reviewId` | Each member sees their current requests, the shared event and route terms, and their own amount, revision and approval state. Other members’ private commitments, budgets and payer shares stay out of the response. |
+| `POST /:reviewId` | Each person submits their own constraints with `share`. Each positive payer, including a non-attending sponsor, issues their own `approve_amount` for the exact amount, currency and generation. `withdraw_participant` and `withdraw_amount` remove authority for the published proposal. Stale requests return a conflict or an unavailable review. |
+
+Trips reads the participant’s own private plans and their explicit going attendance within the planning window. The reader checks plan scope, selected audience and private-location grants before using a location. An unresolved interval or inaccessible location withholds calendar completeness. Participants can declare additional commitments, recurrence coverage, reserve, accessibility, walking constraints and their own firm return. An omitted calendar or recurrence declaration stays unknown. Trip-wide commitments and potentially overlapping recurrence rules without individual attendance also withhold the corresponding coverage. No external calendar is read by this workflow.
+
+An edit invalidates the prior proposal and requires the current payers to confirm the revised generation. The evaluator reads the authorized source, roster and native calendar again before releasing a shadow result. Removing a member or downgrading them to retained-record access retires their review. Rejoining requires fresh contributions and approvals. These approvals apply only to evaluating the proposal. The app’s existing explicit actions own itinerary changes, booking and payment.
+
+From the repository root, set `DISCOVERY_REFERENCE` to the retained directory containing `pde/handoff.py` and `EVIDENCE` to a writable local directory. These commands exercise the mounted routes and then replay the same materials against the master.
+
+```sh
+(cd artifacts/api-server && TRIPS_HANDOFF_EXPORT="$EVIDENCE/mounted.json" EVENT_MENU_RANKING_MODE=shadow SUPABASE_URL=http://127.0.0.1:1 SUPABASE_SERVICE_ROLE_KEY=local-fixture-only node --import tsx/esm --test --test-name-pattern="publishes from the four HTTP owners" src/test/eventFailedReads.test.ts)
+python3 -B docs/qualification/pulse-trips/replay_handoff.py "$DISCOVERY_REFERENCE" "$EVIDENCE" --mounted "$EVIDENCE/mounted.json"
+```
+
+The replay verifies manifest hashes and compares application-issued envelopes and complete evaluator outcomes. The fixture suite covers paid routes, partial or absent calendar evidence, a private appointment, a missed peer return, changed prices under the same revision, changed allocations, duplicate attendees, changed permission and expiry. The current public screens can open delivered Events. Places, public Roam outings and single-location Trails remain eligible for shadow ranking. Their authorized native selections are described below.
+
+## Native selections from Pulse and Trips/Plan
+
+Migration 4091 lets the existing Trips review owner accept `kind` (`place`, `roam` or `trail`) and `item` on the terms and creation endpoints. The scope is `fixed_location_visit`. The review binds a native object revision, the venue revision, the exact reviewed price and quote, and, for Roam, the meeting checkpoint. Each named member must retain source access. Events keep their existing request format.
+
+When a Pulse or Trips/Plan response is issued, the server stores eligible native proposals from the protected shortlist privately. A place page, Trail detail page or the **View outing details** action can then supply a successful native detail response from the same viewer and device. Ordinary lookups and receipt reconciliation do not claim a selection. A missing review, a mismatched version, a changed checkpoint, revoked access, or multiple eligible planning contexts withhold the evaluation. The visible ranking and public detail responses stay under their existing owners. An outing detail open makes no seat request.
+
+The mounted local fixture creates the group review, records individual contributions and approval, ranks, opens the native detail and calls Trips. It checks all three kinds on both surfaces, reopens stale receipts and compares the selected proposal and complete outcome against the master. The Roam admission read uses a fixture projection. The shortlist, membership, checkpoint and Trips decisions run against the application SQL and evaluator.
+
+```sh
+(cd artifacts/api-server && TRIPS_NATIVE_EXPORT="$EVIDENCE/native.json" TRIPS_HANDOFF_EXPORT="$EVIDENCE/events.json" EVENT_MENU_RANKING_MODE=shadow SUPABASE_URL=http://127.0.0.1:1 SUPABASE_SERVICE_ROLE_KEY=local-fixture-only node --import tsx/esm --test --test-name-pattern="publishes from the four HTTP owners" src/test/eventFailedReads.test.ts)
+python3 -B docs/qualification/pulse-trips/replay_handoff.py "$DISCOVERY_REFERENCE" "$EVIDENCE" --mounted "$EVIDENCE/events.json" --native "$EVIDENCE/native.json"
+python3 -B docs/qualification/pulse-trips/replay_whole_itinerary.py "$ITINERARY_REFERENCE" "$EVIDENCE/whole-itinerary.json"
+```
+
+The final command exercises two ordered stops with both travelers’ outbound, connecting and return legs, individual fares, time windows and firm return. It compares the packaged Trips planner to the shared-itinerary reference on the same inputs. The six solver fixtures supplement the mounted whole-Trail replay below. The fixed-location endpoint continues to require one reviewed visit.
+
+## Reviewed whole-Trail selection
+
+Migration 4092 binds an authored Trail to ordered Route Plans stops, current reviewed place facts and a specific Pulse or Trips/Plan session. The route begins at the session origin, visits each stop and returns to the origin. A Trail creator or admin owns the layout revision. The authenticated organizer owns the route plan and selects the attendees and payers from the Trip. The routing publisher supplies the measured time, availability interval, accessibility, whole-party price and expiry for each directed leg, including the last leg home. Consecutive stops at the same place require a zero-cost, zero-time transfer.
+
+| Owner | Entry and evidence |
+| --- | --- |
+| Trail creator or admin | On focused Trail detail, choose **Edit Trail stops**, find current public places by name, order the visits and publish. The editor reads or replaces the ordered canonical place IDs at `/v1/discovery/trails/:id/itinerary` using the Trail revision and expected previous layout. A withdrawn place is concealed. An authorized editor can obtain the layout ID to replace it. |
+| Trips organizer | Open a review under `/trips/:tripId/plan/whole-trails`. Read the current quote and allocate every stop and every leg under the review's `/allocations` route. Each split must balance in currency minor units. |
+| Route Plans | The existing authorized routing publisher reads `/route-plans/trail-quote-requests/pending` and posts one versioned set of measurements to `/route-plans/:planId/trail-quotes`. |
+| Trip participant or payer | Read their own review and use `/responses` to share, approve or withdraw. Each person approves the exact version, generation, currency and personal share. Trips incorporates the member's permitted calendar. A non-attending sponsor's fare is reserved against their own budget. |
+| Traveler | Trail detail displays eligible reviews for the current account and device, ordered stop names, party, personal share and firm return. One tap submits that review to the retained v2 shared-itinerary evaluator. Stale facts require a refresh and a new tap. |
+
+The whole-Trail action uses an explicitly reviewed multi-stop plan. The protected menu continues to rank its supported fixed-location candidates in shadow mode. The app records an aggregate evaluation outcome and acknowledges the review to the initiating traveler. Trip Plan now exposes organizer, attendee and payer actions through these authenticated workflows. The trusted route publisher remains responsible for issuing the exact fares. [Current mobile behavior, tests and limits](whole-trail-group-review.md) Trail detail exercises both the creator’s stop editor and the traveler’s final selection. Migration 4096 gives the editor scoped stop names and a search over the same public place records used during publication. Search returns up to 20 matches and accepts a more specific name. Only a currently eligible public place can enter a new version. If a saved stop becomes private, the editor can replace the itinerary without seeing its old stops. A lost reply or revision conflict triggers a fresh read before another submission. [Local verification](/Users/areyouok/build/rumazi-local-qualification-4082/trail-layout-editor/verification.md)
+
+From the repository root, set `ITINERARY_REFERENCE` to the combined master's `vendor/itinerary` directory and create a local `EVIDENCE` directory.
+
+```sh
+(cd artifacts/api-server && TRIPS_WHOLE_EXPORT="$EVIDENCE/whole.json" EVENT_MENU_RANKING_MODE=shadow SUPABASE_URL=http://127.0.0.1:1 SUPABASE_SERVICE_ROLE_KEY=local-fixture-only node --import tsx/esm --test --test-name-pattern="publishes from the four HTTP owners" src/test/eventFailedReads.test.ts)
+python3 -B docs/qualification/pulse-trips/replay_reviewed_trail.py "$ITINERARY_REFERENCE" "$EVIDENCE/whole.json" "$EVIDENCE/reference-whole.json"
+(cd artifacts/api-server && node build.mjs)
+python3 -B docs/qualification/pulse-trips/replay_reviewed_trail.py "$ITINERARY_REFERENCE" "$EVIDENCE/whole.json" "$EVIDENCE/packaged-whole.json" --packaged
+```
+
+The mounted comparison exports ten selections with their clocks, reviewed inputs and observed app status. The independent replay constructs the planner inputs from those materials and checks the retained source hash. Both surfaces agreed on the two-stop trip, arrival exactly at the deadline, arrival one second late, incomplete calendar coverage and an underfunded sponsor. The route tests also exercised intervening source withdrawal, membership loss and rejoin, offer expiry, repricing, stop reordering, stale approval and private payer receipts. [Local replay outputs](/Users/areyouok/build/rumazi-local-qualification-4082/pulse-trips-whole-trail/verification.md)
+
 
 ## Events review and Route Plans quotes
 
@@ -154,3 +242,18 @@ EVENT_MENU_EVIDENCE_EXPORT="$EVIDENCE/evidence.json" node --import tsx/esm --tes
 ```
 
 From the repository root, run `python3 -B docs/qualification/pulse-trips/replay_evidence.py "$REFERENCE" "$EVIDENCE/evidence.json"`. This feeds the same action transcript to the manifest-verified Python EvidenceStore. The authenticated HTTP fixture also runs the mobile services through the actual save, add, hide and visibility routes. Add `EVENT_MENU_ACTION_SNAPSHOTS="$EVIDENCE/action-snapshots.json"` to its environment and pass `--owner-export "$EVIDENCE/action-snapshots.json"` to the ranking replay to include the observed novelty and hide cases.
+
+## Pulse navigation
+
+The December 12 local screen pass exercised the mounted landing page and destination components with in-process account and service fixtures. The Pulse section of the v2 master names city context, Explore Today, live opportunities, people, Circle, Buddy and Layover. Trips owns invitations and booking actions. The app's Trips shortcut and retained invite destinations were included in the same audit.
+
+| Entry | Local acceptance evidence |
+| --- | --- |
+| City, Explore Today and Trips | The city picker opens from Pulse. City read failure exposes Retry, recovery restores the city section, and a foreground event opens its canonical detail. Trips remains reachable with an empty live rail. |
+| Operational Live Pulse | The existing server owner orders Safe Return first, followed by time-critical owned work. Ranked menu observation preserves the displayed list on both planning surfaces. Component checks cover live-plan routing, scoped refresh and session attribution. |
+| People and Circle | The person card opens the permitted profile. The Circle invitation carries its exact context, and Manage opens Circle. A failed read clears prior people suggestions and exposes Retry. A delayed Circle read cannot reintroduce a withdrawn card. Returning to Pulse reopens these data owners. |
+| Buddy and Layover | Both general Buddy links retain the selected city and all five service chips resolve to supported category keys. View all opens results. Legacy category aliases remain readable. Coordinates are accepted as a pair for the intended city. An unreadable availability count is shown as unavailable. Layover opens with the selected city and closing the sheet restores Pulse. |
+| Invites and feedback | Local tests cover the sign-in detour for trip invites, expiration, the meetup inbox, detail routes and context-specific back behavior. Separate mounted regressions exercise impressions, saves, trip adds and private hides. |
+| Broader dependencies | Circle and People own the consented social graph and profile eligibility. Discovery and Trails own geography, evidence freshness, source diversity and trend explanations. Creator and Finance owners control entitlement and settlement. These screen tests establish entry, recovery and scope; they do not qualify those underlying products or field economics. |
+
+[Screen tests and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/pulse-trips-whole-trail/verification.md)

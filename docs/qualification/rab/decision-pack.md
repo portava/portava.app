@@ -1,8 +1,25 @@
 # Rent a Buddy release decisions
 
+The owner supplied the Da Nang rescue, disclosure and settlement decisions on December 12. The [current eight-gate register](da-nang-release-gates.md) records their scope and execution status. The dated proposals and earlier local results below preserve the evidence available at the time.
+
 **December 10, 2026 · Proposed for owner review · Overall release open**
 
 Owners can approve each proposal independently by supplying the owner identity, exact scope, effective interval, version, approval reference and any amendments. Booking confirmation, authorized funds, processor collection, verified service and final settlement each have their own receipt. Local fixture evidence supports an implementation decision. Live activation needs its own evidence.
+
+The December 12 local pass closed five coding and verification items in the product coverage map. The decisions and release conditions below remain open. [Implementation and test receipts](five-gap-verification.md)
+
+## Pre-service cash rescue
+
+The December 12 traveler rule applies when a Buddy cancels before starting service or reports an arrival later than the booked start. The booking must be entirely payable in cash, with zero deposit and no electronic payment record. The code requires a versioned, effective market/service policy with the explicit pre-service cash option. The migration installs no live policy row.
+
+| Decision | Local implementation and evidence |
+| --- | --- |
+| Traveler wait and selection | Measured from the report, the default fixture allows 30 minutes to confirm and up to 60 minutes for arrival. The market cutoff and the booking's firm finish can shorten the search. The traveler can change the arrival allowance. A shorter wait can also shorten the selection deadline. Editing a case invalidates the previous alert revision. |
+| Contact and consent | Current, viewer-authorized local inventory must support the requested skills, service, location, party, price, fresh ETA and service window. Eligible Buddies receive individual in-app alerts. An acceptance declares availability for those terms. The traveler sees current responders and confirms one reviewed offer. |
+| Expiry and cash | At the cutoff, a new confirmation is refused. The expiry worker closes the unfulfilled appointment and the traveler can start a new request. Uncollected cash has no electronic refund. A reported cash handover stays on the historical record for review. |
+| Verification and release | Local database tests exercised both lock orders, offline expiry and repeat processing. Mounted matching and mobile checks exercised Buddy replies, traveler wait and selection. Operations must supply the applicable market, service, version, effective dates and approval reference before enabling a live policy. The provider, Finance, review disclosure and deployed-pilot gates remain open. |
+
+[Local commands, reference inputs and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/v2-trips-cash-closure/manifest.json)
 
 ## Booking sources, coordination and payment
 

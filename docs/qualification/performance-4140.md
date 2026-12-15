@@ -1,0 +1,46 @@
+# Rumazi journey performance · December 12, 2026
+
+Candidate branch `codex/rumazi-roam-upgrade`, base commit `51ce65ff222e3963dd30db98a09e2a279d439373`. The measurements include the in-progress checkout. The evidence directory contains hashes of the measured files in `candidate-performance-files.json`, the inputs, repeatable drivers, raw samples and test output. [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140)
+
+## Measured changes
+
+| Journey and workload | Before | After | Method |
+| --- | ---: | ---: | --- |
+| Trail detail, 64 routes in distinct trips, 32 visible | 99 reads | 5 reads | Real visibility resolver, identical fixtures and ordered output. One membership batch and one legacy ownership batch replace 96 reads. |
+| Same Trail fixture, elapsed p50 / p95 | 68.69 / 69.76 ms | 22.92 / 23.89 ms | 15 samples per version, local gateway fixture, eight concurrent slots with 4 ms latency per read. |
+| Discovery, 24 simultaneous badge lookups against 512 bookmark entries | 24 storage reads, 653,016 bytes decoded | 1 storage read, 27,209 bytes decoded | Real bookmark owner with local storage double. All lists receive their own result sets. The next refresh reads storage again. |
+| Same badge fixture, elapsed p50 / p95 | 2.54 / 2.72 ms | 0.16 / 0.21 ms | Local JavaScript timing. |
+| Buddy search, first 10 results | 10 initial rows, 10 avatar sources | 8 initial rows, 6 avatar sources | Local React Native renderer. The first four avatars have high priority. Scrolling exposes the visible range and a two-row buffer. |
+| Same Buddy fixture, screen-render p50 | 9.16 ms | 9.24 ms | Seven warmed samples per version. The measurable benefit was fewer initial image loads offered to the renderer. |
+| Membership and owner lookup, equivalent SQL-only predicates | 0.267 ms p50 | 0.076 ms p50 | 30 samples per version inside local PostgreSQL. Each run verifies the same eligible set. This excludes application and network time. |
+
+Existing PostgreSQL indexes served both measured queries on 4,096 seeded trips and 96 users. The fixture planner selected `trip_members_user_role_idx` for membership and combined `idx_trips_owner` with `trips_pkey` for the ownership fallback. The two representative execution plans completed in 0.024 and 0.054 ms. The fixture transaction rolled back. No additional index or deployment migration was justified. [SQL and plans](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/populated-plan-final.log)
+
+## Six journey measurements
+
+Each figure is the median of seven local component samples after one warm-up. The elapsed time includes React test scheduling and the stated interaction. These fixtures use acknowledged or refused owner responses. Device paint, on-wire latency and production percentiles require a separate capture.
+
+| Journey | Measured stop condition | Current p50 | Owner calls counted |
+| --- | --- | ---: | --- |
+| Discovery | First results list visible before refresh | 2.34 ms | 1 search |
+| Buddy search | First profile can open checkout | 14.14 ms | 1 search |
+| Trail details | Title visible while three independent sections are pending | 2.47 ms | See the separate 64-route experiment |
+| Trips | Screen mounted and readiness requested | 32.71 ms | 1 readiness read |
+| Booking | Form filled, submitted and owner refusal visible | 201.41 ms | 1 create attempt |
+| Payer approval | Review opened, decision submitted, conflict reconciled to current terms | 30.79 ms | 4 calls including 1 write |
+
+The six original journey suites also ran before and after the changes. Their total suite durations include setup and assertions. Compare the paired workloads in the first table for improvement. [Raw screen samples](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/local-screen-samples.ndjson) · [Screen measurement driver](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/profile-local-screens.py)
+
+## Implementation and verification
+
+- Trail details reuse the existing authorization rules. The bounded lookup deduplicates trip IDs, verifies row counts and permits the legacy-owner lookup only for a confirmed absent membership row. A 66-trip regression withholds the incomplete batch and still serves the complete batch. The local PostgreSQL tests exercise revocation, bans and failed reads. [22 fixture checks](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/trail-batch-regression.log) · [8 database checks](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/after-db-privacy.log)
+- Discovery stamps and bookmarks respond immediately. An unconfirmed write rolls back and rereads the saved state. Duplicate taps share the pending action. The ranking outcome follows acknowledgement. Agenda draft edits appear immediately, survive a lost acknowledgement and use the refreshed revision for an explicit retry. The accepted agenda stays under server control. [Mobile checks](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/mobile-with-teardown.log) · [Bookmark checks](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/badge-regression.log)
+- Discovery pages have a versioned filter and location key, audience invalidation, four-minute maximum age and 64-entry limit. Open-now lookups and no-store/no-cache responses bypass reuse. Cached cards omit live open status and review aggregates. Changes of viewer, consent or audience invalidate scoped entries. Private media signing checks the audience before cache use, drops late answers, honors short expiry and withholds a denied image from the offline fallback. Buddy search uses the existing signer for density-sized avatar thumbnails. [Service checks](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/service-tests-final.log)
+- Booking and payer approval retain their existing owners and server acknowledgement. The local suite covers changed terms, denied bookings, conflicts, receipt recovery and shadow ranking. No live financial transaction was issued. [Booking, payment and ranking checks](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/booking-payer-ranking.log)
+- All 335 assertions across 50 affected mobile suites passed. The open-handle check identified three animation timers left running by a manually mounted image fixture. The fixture now unmounts its renderers. The full rerun exited cleanly with open-handle detection enabled. Production TypeScript passed and the test type checker matched its existing 144-diagnostic baseline. The offline release JavaScript export completed. [Test type result](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/test-types-confirmed.log) · [iOS bundle result](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/ios-export-final.log)
+
+## Physical measurements
+
+The first signed beta installed successfully but closed when the owner launched it. The iPhone crash report identified the debug Hermes engine paired with release React Native. A cached build marker had caused Xcode to skip replacing Hermes. After rebuilding, the arm64 UUIDs of all three packaged frameworks matched their release archives. The new packaging check reproduced and rejected the mixed build.
+
+The repaired update installed as Portava 1.0.1 (7). On the owner's next launch, iOS showed the same app process for 22.8 seconds and reported no fresh Portava crash. Navigation, first-screen render latency, transferred image bytes, fast scrolling, memory and frame times still await a physical performance trace. [Repaired device receipt](/Users/areyouok/build/rumazi-local-qualification-4082/performance-4140/startup-repair/iphone-update-receipt.json)

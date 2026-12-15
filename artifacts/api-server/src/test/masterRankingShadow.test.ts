@@ -14,6 +14,8 @@ const cases: [string, Awaited<ReturnType<MasterRankingShadow['read']>>, string][
   ['different surface', { ...batch, context: { ...batch.context, surface: 'pulse' } }, 'SCOPE_MISMATCH'],
   ['different trip', { ...batch, tripId: 'other' }, 'SCOPE_MISMATCH'],
   ['different city', { ...batch, city: null }, 'SCOPE_MISMATCH'],
+  ['one item ID claimed by two creators', {...batch,candidates:[
+    ...batch.candidates,{...batch.candidates[0],creator_id:'conflicting-creator'}]}, 'CATALOG_MISMATCH'],
   ['extra candidate', { ...batch, candidates: [...batch.candidates, { candidate_id: 'other' }] }, 'CATALOG_MISMATCH'],
   ['partial candidates', { ...batch, candidates: batch.candidates.slice(1) }, 'CATALOG_MISMATCH'],
   ['foreign candidate', { ...batch, candidates: [{ candidate_id: 'private' }, ...batch.candidates.slice(1)] }, 'CATALOG_MISMATCH'],

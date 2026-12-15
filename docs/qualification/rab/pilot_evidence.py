@@ -66,6 +66,25 @@ def verify(run, stage):
     require(p["outcome"] == "captured" and p["capturedMinor"] == p["reviewedPaymentMinor"]
             and p["serviceMinor"] == b["amountMinor"] and p["capturedMinor"] >= p["serviceMinor"]
             and p["processorReceipt"] and p["ledgerTransaction"], "Payment needs verified collection and ledger reconciliation")
+    authority = p.get("payerGrant")
+    require(isinstance(authority, dict) and authority.get("payer") == p.get("payer")
+            and isinstance(p.get("payer"), str) and p["payer"].strip()
+            and authority.get("bookingId") == b["bookingId"] and authority.get("termsDigest") == b["termsDigest"]
+            and authority.get("currency") == p["currency"] and type(authority.get("amountMinor")) is int
+            and authority["amountMinor"] == p["reviewedPaymentMinor"] and authority.get("ownerReceipt")
+            and authority.get("acceptedBy") == p["payer"], "Missing independent payer approval for the collected terms")
+    require(stamp(authority["acceptedAt"]) <= stamp(p["authorizationUsedAt"]) < stamp(authority["expiresAt"])
+            and stamp(p["authorizationUsedAt"]) <= stamp(rows["payment"]["at"]),
+            "Payer authority unavailable when used")
+    route = src.get("returnRoute")
+    require(isinstance(route, dict) and route.get("ownerReceipt")
+            and type(route.get("travelSeconds")) is int and route["travelSeconds"] >= 0
+            and type(route.get("allowanceSeconds")) is int and route["allowanceSeconds"] >= 0
+            and stamp(route["issuedAt"]) <= stamp(rows["booking_receipt"]["at"]) < stamp(route["expiresAt"])
+            and route.get("from") == b.get("finishPlace") and route.get("to") == g.get("returnPlace")
+            and all(isinstance(route.get(k),str) and route[k].strip() for k in ("from","to"))
+            and (stamp(g["returnBy"])-stamp(b["end"])).total_seconds() >= route["travelSeconds"]+route["allowanceSeconds"],
+            "Missing feasible sourced return to the firm commitment")
     require(tr["itemId"] and tr["itemId"] == tr["replayedItemId"] and tr["itemCount"] == 1
             and stamp(tr["end"]) == stamp(b["end"]), "Trips projection changed")
     require(stamp(rows["verified_service"]["at"]) >= stamp(b["start"]), "Service verified before the outing")
@@ -89,7 +108,12 @@ def verify(run, stage):
             and facts("nomination")["nextCity"] != b["market"] and facts("sharing_consent")["approved"] is True
             and facts("recipient_acceptance")["accepted"] is True and facts("thread")["threadId"]
             and facts("thread")["threadId"] == facts("thread")["replayedThreadId"] and facts("thread")["threadCount"] == 1
-            and facts("thread")["openedBeforeConsent"] is False and facts("thread")["automaticBookings"]==0,
+            and facts("thread")["openedBeforeConsent"] is False and facts("thread")["automaticBookings"]==0
+            and facts("thread").get("automaticPayments") == 0 and facts("thread").get("sharedFullItinerary") is False
+            and facts("nomination").get("recipientMarket") == facts("nomination")["nextCity"]
+            and facts("nomination").get("eligibilityReceipt")
+            and stamp(facts("nomination")["eligibilityIssuedAt"]) <= stamp(rows["recipient_acceptance"]["at"])
+            < stamp(facts("nomination")["eligibilityExpiresAt"]),
             "Missing next-city consent or qualified destination")
 
 

@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
 import { useFocusEffect, router, useLocalSearchParams } from 'expo-router';
 import { Users } from 'lucide-react-native';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { Avatar } from '../src/components/ui/Avatar';
 import { OfficialBadge } from '../src/components/OfficialBadge';
@@ -16,22 +17,34 @@ import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
 export default function FollowersScreen() {
   const { userId, title } = useLocalSearchParams<{ userId?: string; title?: string }>();
+  const scope = usePrivateSurfaceKey();
+  return <FollowersList key={scope + ':' + (userId ?? '')} userId={userId} title={title}/>;
+}
+
+function FollowersList({userId,title}: {userId?: string;title?: string}) {
+  const generation = useRef(0);
   const [users, setUsers] = useState<FollowUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
     setLoading(true);
-    const res = userId ? await getUserFollowers(userId) : await getMyFollowers();
-    if (res.ok && res.data) setUsers(res.data);
-    else setUsers([]);
-    // A failed read is said as one, not shown as an empty list.
-    setLoadError(!res.ok);
-    setLoading(false);
+    try {
+      const res = userId ? await getUserFollowers(userId) : await getMyFollowers();
+      if (request !== generation.current) return;
+      setUsers(res.ok && res.data ? res.data : []);
+      setLoadError(!res.ok);
+    } catch {
+      if (request !== generation.current) return;
+      setUsers([]); setLoadError(true);
+    } finally {
+      if (request === generation.current) setLoading(false);
+    }
   }, [userId]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); return () => { generation.current++; }; }, [load]));
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>

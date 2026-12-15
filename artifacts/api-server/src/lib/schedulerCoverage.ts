@@ -121,6 +121,9 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startPushRetryWorker" },
   { start: "startRankingDebugSamplePurgeScheduler", reportedAs: ["rankingDebugSamplePurge"], persists: ["rankingDebugSamplePurge"] }, // census-discovery §133 (DV-52): reports and writes job_health, so the 45 holds and 68 are started
   { start: "startRankingFatigueSweeper" },
+  { start: "startRoamCoordinator" },
+  { start: "startRoamDeliveryWorker" },
+  { start: "startRoamSlateRetention" },
   { start: "startSafeReturnScheduler" }, { start: "startSafetySignalRedriveScheduler", reportedAs: ["safetySignalRedrive"], persists: ["safetySignalRedrive"] }, { start: "startSchedulerHeartbeat", reportedAs: ["schedulerHeartbeat"], persists: ["scheduler_heartbeat"] }, // Fable pass 3 §1.1: reports and writes job_health, so the 45 holds; lib/schedulerHeartbeat.ts: one beat a minute for the whole process, so a stop of all 69 at once is measured (45 holds); line-neutral
   { start: "startSensingPublicationScheduler" },
   { start: "startSensingRetentionScheduler" },

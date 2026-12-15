@@ -1,3 +1,4 @@
+import type { IntentHandle as FareIntentHandle, RefundSnapshot as FareRefundSnapshot } from './PaymentProvider.js';
 /**
  * Payment provider registry — which PaymentProvider this process uses.
  *
@@ -411,6 +412,8 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
     cancelPaymentIntent: (r) => provider.cancelPaymentIntent(r),
     refundPayment: (r) => provider.refundPayment(r),
     reverseOrHoldPayout: (r) => provider.reverseOrHoldPayout(r),
+    ...(provider.readFareMovements && {readFareMovements: (h:FareIntentHandle) => provider.readFareMovements!(h)}),
+    ...(provider.readRefundParent && {readRefundParent: (r:FareRefundSnapshot) => provider.readRefundParent!(r)}),
     getPaymentIntent: (h) => provider.getPaymentIntent(h),
     validateRecipient: (ref) => provider.validateRecipient(ref),
     getPayoutStatus: (h) => provider.getPayoutStatus(h),

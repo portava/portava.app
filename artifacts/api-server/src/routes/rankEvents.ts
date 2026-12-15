@@ -21,7 +21,34 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 import { RankingEvent, OUTCOME_TO_ANALYTICS_EVENT } from "../services/ranking/rankingAnalytics.js";
 import { recordNegativeDistributionSignal } from "../services/ranking/DiscoveryRankingService.js";
 import { recommendationIdFor } from "../lib/discoveryRecommendationId.js";  import { RECOMMENDATION_ID_SHAPE, RECOMMENDATION_ARBITER, RECOMMENDATION_ID_MIGRATION, isMissingRecommendationIdSchema, noteRecommendationIdAbsent, recommendationIdSchemaAbsent, reportRankEventsRejection, _resetRecommendationIdSchemaLatch as _resetSharedRecommendationIdLatch } from "../lib/rankEventsProvenance.js";  /* one line ON PURPOSE — see WHY THIS FILE IS EDITED IN PLACE, below. */  import { bindOutcomeToExposure, checkEventSchemaVersion, canonicalServedAt, isDuplicateExposureReplay, type OutcomeBinding } from "../lib/discoveryRecommendationRecord.js";  /* census-discovery §48 — the shared served-recommendation contract */
+import { decodeRecommendationToken } from '../compass/CompassExplanationEngine.js';
+
 const router = Router();
+const visibleItem = z.string().min(1).max(256);
+const visibleServe = z.discriminatedUnion('surface', [
+  z.object({surface:z.literal('discovery'),item_id:visibleItem,recommendation_id:z.string().regex(RECOMMENDATION_ID_SHAPE),
+    session_id:z.string().uuid().nullable()}).strict(),
+  z.object({surface:z.literal('compass'),item_id:visibleItem,recommendation_id:z.string().min(23).max(4096).regex(/^[A-Za-z0-9_-]+$/),
+    session_id:z.null()}).strict(),
+]);
+router.post('/rank-events/visible',asyncHandler(async(req,res)=>{
+  const auth=await requireUser(req,res); if(!auth)return;
+  const input=visibleServe.safeParse(req.body);
+  if(!input.success)return sendError(res,'invalid_payload');
+  const sc=getServiceClient(); if(!sc)return sendError(res,'server_not_configured');
+  const {surface,item_id:item,recommendation_id:token}=input.data;
+  if (surface==='compass') {
+    const signed=decodeRecommendationToken(token);
+    if(signed?.userId!==auth.user.id || signed.itemId!==item) return sendError(res,'conflict','This pick belongs to a different recommendation.');
+  }
+  const {data,error}=surface==='compass'
+    ? await sc.rpc('compass_note_visible',{actor:auth.user.id,item,token})
+    : await sc.rpc('discovery_note_visible',{actor:auth.user.id,item,surface_name:surface,token,load_session:input.data.session_id});
+  if(error)return sendError(res,'degraded_unavailable');
+  if(data!==true)return sendError(res,'conflict','The served recommendation could not be matched.');
+  res.sendStatus(204);
+}));
+
 
 // ── POST /rank-events — direct impression write ───────────────────────────────
 //

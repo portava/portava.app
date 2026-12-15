@@ -1,0 +1,337 @@
+import {TripFareFollowup} from '../TrailFarePayments.tsx';
+import React from 'react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
+import { captureMessagingOwnerRequest } from '../../../../services/messagingOwnerRequest.ts';
+import { fetchOwnedApi } from '../../../../services/ownedApiRequest.ts';
+import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
+import { WholeTrailReviews } from '../WholeTrailReviews.tsx';
+
+jest.mock('../../../../services/messagingOwnerRequest', () => ({
+  ...jest.requireActual('../../../../services/messagingOwnerRequest'), captureMessagingOwnerRequest: jest.fn(),
+}));
+jest.mock('../../../../services/ownedApiRequest', () => ({
+  ...jest.requireActual('../../../../services/ownedApiRequest'), fetchOwnedApi: jest.fn(),
+}));
+const uid = (n: number) => 'af000000-0000-4000-8000-' + String(n).padStart(12, '0');
+const request = uid(1), version = uid(2), quote = uid(3), trip = uid(4), self = uid(5), sponsor = uid(6);
+const head = {
+  request, version, quote, scope: 'whole_trail', deadline: 1800001000, ready: 1800000000, currency: 'USD',
+  revision: 1, generation: 3, attending: true, paying: true, approved: false, facts_shared: true, can_approve: true,
+  attendance_decision: null, payment_decision: null, attendance_approved: false, payment_approved: false,
+  session_budget: 2000, session_requirements: [], my_facts: null, my_amount: 101, my_shares: [101,0,0,0,0],
+  stops: [7,8].map((n,i) => ({stop: uid(n), name: ['Market','Garden'][i], start: 1800000100+n, duration: 10, price: i ? 0 : 101})),
+  legs: [9,7,8].map((n,i) => ({ from_stop: uid(n), to_stop: uid([7,8,10][i]!), fare: 0, mode: 'walk',
+    provider: 'fixture', seconds: 10, depart_from: 1800000000, depart_until: 1800000900, until: 1800001000, party: 2 })),
+  allocation_editor: { payers: [{id: sponsor,name: 'Kai', approved:false}, {id: self,name:'Jo',approved:false}],
+    allocations: [{[self]:101},{},{},{},{}] },
+};
+const call = jest.mocked(fetchOwnedApi);
+const ok = (value: object) => ({ok:true,status:200,json:async()=>value});
+const list = ok({ requests: [{ request, current:true, title:'Food walk' }] });
+const tap = async (label: string) => fireEvent.press(await screen.findByRole('button',{name:label}));
+const write = () => call.mock.calls.filter(([,o]) => o?.method === 'POST');
+beforeEach(() => {
+  noteDiscoveryViewer('u:'+self);
+  call.mockReset();
+  jest.mocked(captureMessagingOwnerRequest).mockImplementation(() => {
+    let active = true;
+    return {ownerId:self,sessionId:uid(11),isCurrent:()=>active,invalidate:()=>{active=false;}};
+  });
+});
+async function open() {
+  await render(<WholeTrailReviews tripId={trip}/>);
+  await tap('Review Food walk');
+}
+it('sends only the chosen scope and resolves a lost reply from the current review', async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockRejectedValueOnce(new Error('lost'))
+    .mockResolvedValueOnce(ok({...head, revision:2, attendance_approved:true}));
+  await open(); await tap('Approve my attendance');
+  expect(await screen.findByText('Attendance approved')).toBeTruthy();
+  expect(screen.getByText('Proposed share awaiting approval')).toBeTruthy();
+  expect(write()).toHaveLength(1);
+  expect(write()[0]?.[1]?.body).toEqual({action:'approve_attendance',expected:1,version,generation:3,quote});
+});
+it('reserves the approved whole party against the displayed version and quote',async()=>{
+  const approved=ok({...head,payment_approved:true});
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(approved).mockResolvedValueOnce(ok({reserved:true})).mockResolvedValueOnce(approved);
+  await open(); await tap('Reserve funds for the whole party');
+  expect(await screen.findByText('Funds reserved for the whole party.')).toBeTruthy();
+  expect(write()[0]?.[0]).toBe('/api/trips/'+trip+'/plan/whole-trails/'+request+'/funding');
+  expect(write()[0]?.[1]?.body).toEqual({version,quote,generation:3,currency:'USD'});
+});
+it('records only the signed-in traveler’s choice on the displayed recurring rule',async()=>{
+  const rule=uid(50),revision='e'.repeat(64);
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
+    .mockResolvedValueOnce(ok({version,rules:[{rule,label:'Breakfast',local_time:'08:30',timezone:'UTC',revision,attending:null}]}))
+    .mockResolvedValueOnce(ok({saved:true})).mockResolvedValueOnce(ok(head));
+  await open();await tap('Review my recurring commitments');await tap('I attend');
+  expect(write()[0]?.[0]).toBe('/api/trips/'+trip+'/plan/whole-trails/'+request+'/routines');
+  expect(write()[0]?.[1]?.body).toEqual({version,rule,revision,attending:true});
+});
+it('shows the service destination and starts the next leg there before approval',async()=>{
+  const stops=head.stops.map((stop,i)=>i===0?{...stop,end_name:'Harbor',booking_service:{
+    kind:'transport',issuer:'local ferry',occurrence:'sailing',movement:{end_place:uid(901),mode:'transit',travel_seconds:10,walking:0}}}:stop);
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,stops}));
+  await open();
+  expect(await screen.findByText(/Market → Harbor · transport/)).toBeTruthy();
+  expect(screen.getByText(/Harbor → Garden/)).toBeTruthy();
+  expect(write()).toHaveLength(0);
+});
+it('asks for renewed payer consent after the original releases', async()=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,payment_approved:true,reapprove_payment:true}))
+    .mockResolvedValueOnce(ok({revision:2})).mockResolvedValueOnce(ok({...head,revision:2,payment_approved:true}));
+  await open(); await tap('Approve my replacement share');
+  expect(write()[0]?.[1]?.body).toEqual({action:'approve_payment',expected:1,version,generation:3,quote,amount:101,currency:'USD'});
+});
+it('lets an organizer balance uneven and zero-cost lines in exact minor units', async () => {
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockResolvedValueOnce(ok({})).mockResolvedValueOnce(ok(head));
+  await open(); await tap('Edit stop and fare splits'); await tap('Split Market equally');
+  expect(screen.getByLabelText('Market share for Jo (000005)').props.value).toBe('0.51');
+  expect(screen.getByLabelText('Market share for Kai (000006)').props.value).toBe('0.50');
+  await fireEvent.changeText(screen.getByLabelText('Market share for Kai (000006)'), '0.49');
+  await tap('Publish proposed split');
+  expect(write()).toHaveLength(0);
+  await fireEvent.changeText(screen.getByLabelText('Market share for Jo (000005)'), '0.52');
+  await tap('Publish proposed split');
+  expect(write()[0]?.[1]?.body).toEqual({id:expect.any(String),replaces:version,quote,allocations:[{[self]:52,[sponsor]:49},{},{},{},{}]});
+});
+it('shows a sponsor only their payment decision and rereads a conflict',async()=>{
+  const personal={...head,attending:false,allocation_editor:null};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(personal)).mockResolvedValueOnce({...ok({}),ok:false,status:409})
+    .mockResolvedValueOnce(ok({...personal,version:uid(12),my_amount:80}));
+  await open();
+  expect(screen.queryByText('Approve my attendance')).toBeNull();
+  expect(screen.queryByText('Edit stop and fare splits')).toBeNull();
+  await tap('Approve my proposed share');
+  expect(write()[0]?.[1]?.body).toEqual({action:'approve_payment',expected:1,generation:3,version,quote,amount:101,currency:'USD'});
+  await waitFor(()=>expect(screen.getByText('Your proposed total USD 0.80')).toBeTruthy());
+});
+it.each(['walk','transit'])('reviews a personal %s and leaves unconfirmed calendar coverage incomplete',async(mode)=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head, facts_shared:false,can_approve:false,private_walk_options:[{key:uid(70)+':outbound',from_name:'Workshop',to_name:'Market',seconds:55,until:head.deadline,...(mode==='transit'?{mode,fare:45,currency:'USD'}:{})}]}))
+    .mockResolvedValueOnce(ok({})).mockResolvedValueOnce(ok(head));
+  await open(); await tap('Share my planning constraints');
+  await fireEvent.changeText(screen.getByLabelText('Additional currency limits'),'JPY 2500 100\nEUR 50.00 5.50');
+  expect(screen.getByRole('button',{name:'Share reviewed constraints'})).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('Personal goal'),'Visit the market');
+  await fireEvent.changeText(screen.getByLabelText('Walking limit in meters'),'25');
+  await fireEvent.changeText(screen.getByLabelText('Additional reserves by day'),'2027-01-14 1.00\n2027-01-15 2.00');
+  await fireEvent.changeText(screen.getByLabelText('Budget including reserve'), '23.00');
+  await tap(mode==='walk'?'Use my measured walk from Workshop to Market (1 min)':'Use my transit for USD 0.45 from Workshop to Market (1 min)');
+  await tap('Start my day at Workshop using the '+mode+' to Market');
+  await tap('These route and personal constraints apply to me'); await tap('Share reviewed constraints');
+  expect(write()[0]?.[1]?.body).toMatchObject({action:'share',expected:1,version,facts:{budget_minor:2300,reserve_minor:300,currency_limits:{JPY:{budget_minor:2500,reserve_minor:100},EUR:{budget_minor:5000,reserve_minor:550}},reserve_schedule:[{day:"2027-01-14",minor:100},{day:"2027-01-15",minor:200}],walk_limit:25,modes:expect.arrayContaining([mode]),private_origin_walk:uid(70)+':outbound',private_walks:[uid(70)+':outbound'],
+    calendar_complete:false,recurrence_complete:false,goals:{'Visit the market':{target:1,weight:1}}}});
+});
+
+it('opens a proposal with independent named stop attendance, fare passengers and a nonattending sponsor',async()=>{
+  const other=uid(12);
+  const option={context:uid(30),layout:uid(31),plan:uid(32),title:'Food walk',surface:'pulse',party:2,
+    starts_s:1800000000,ends_s:1800001000,replaces:null,previous:null,
+    stops:head.stops.map(s=>({id:s.stop,name:s.name})), members:[{id:self,name:'Jo'},{id:other,name:'Alex'},{id:sponsor,name:'Kai'}]};
+  call.mockResolvedValueOnce(ok({requests:[]})).mockResolvedValueOnce(ok({choices:[option],truncated:false}))
+    .mockImplementationOnce(async (_path,o)=>ok({request:(o?.body as {id:string}).id,active:true})).mockResolvedValueOnce(list);
+  await render(<WholeTrailReviews tripId={trip}/>);
+  await tap('Start or revise a Trail review');
+  await fireEvent.press(await screen.findByRole('button',{name:/Food walk · Pulse/}));
+  expect(screen.getByRole('button',{name:'Propose party for review'})).toBeDisabled();
+  for(const row of ['Market','Garden','Origin → Market','Market → Garden','Garden → Return']) await tap(row+' · Jo (000005)');
+  await tap('Market · Alex (000012)'); await tap('Origin → Market · Alex (000012)');
+  await tap('Proposed payers · Kai (000006)'); await tap('Propose party for review');
+  expect(await screen.findByRole('button',{name:'Review Food walk'})).toBeTruthy();
+  expect(write()[0]?.[1]?.body).toMatchObject({attendees:[self,other],payers:[sponsor],stop_attendees:[[self,other],[self]],
+    leg_passengers:[[self,other],[self],[self]],context:option.context,replaces:null});
+});
+
+it('reviews separate visits without assigning anybody to the unused group leg',async()=>{
+  const other=uid(12);
+  const option={context:uid(30),layout:uid(31),plan:uid(32),title:'Independent visits',surface:'pulse',party:2,
+    starts_s:head.ready,ends_s:head.deadline,replaces:null,previous:null,
+    stops:head.stops.map(s=>({id:s.stop,name:s.name})),members:[{id:self,name:'Jo'},{id:other,name:'Alex'}]};
+  call.mockResolvedValueOnce(ok({requests:[]})).mockResolvedValueOnce(ok({choices:[option],truncated:false}))
+    .mockImplementationOnce(async (_path,o)=>ok({request:(o?.body as {id:string}).id,active:true})).mockResolvedValueOnce(list);
+  await render(<WholeTrailReviews tripId={trip}/>);
+  await tap('Start or revise a Trail review');
+  await fireEvent.press(await screen.findByRole('button',{name:/Independent visits · Pulse/}));
+  await tap('Market · Jo (000005)'); await tap('Garden · Alex (000012)');
+  await tap('Origin → Market · Jo (000005)'); await tap('Garden → Return · Alex (000012)');
+  await tap('Proposed payers · Jo (000005)'); await tap('Propose party for review');
+  expect(write()[0]?.[1]?.body).toMatchObject({stop_attendees:[[self],[other]],leg_passengers:[[self],[],[other]]});
+});
+
+it('opens a personal Compass preview only for the current review and shows no departure confirmation',async()=>{
+  const preview={scope:'private_trail_proposal',version,quote,request,generation:3,revision:1,
+    departure_ready:false,commitment:'unverified',funding:'unverified',currency:'USD',proposed_total:101,return_by:head.deadline,
+    fare_budget:{currency:'USD',reserve_minor:10,selected_credit_minor:'0',remaining_minor:'-5'},
+    additional_fare_budgets:[{currency:'JPY',remaining_minor:'-1'}],
+    fare_processor_exposure:[{currency:'USD',amount_minor:'9007199254740993123'}],
+    ready_at:head.ready,personal_window_reviewed:true,endpoint_prep:60,valid_until:Math.floor(Date.now()/1000)+600,stops:[{stop:uid(7),name:'Market',start:head.ready,end:head.deadline,attending:false,share:101}],legs:[]};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,attending:false})).mockResolvedValueOnce(ok(preview))
+    .mockResolvedValueOnce(ok({...preview,version:uid(20)}));
+  await open(); await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Market · Sponsoring/)).toBeTruthy();
+  expect(screen.getByText(/Allow 1 minute/)).toBeTruthy();
+  expect(screen.getByText(/-0.05 remaining/)).toBeTruthy();
+  expect(screen.getByText(/JPY -1 remaining/)).toBeTruthy();
+  expect(screen.getByText(/90071992547409931.23/)).toBeTruthy();
+  expect(screen.getByText(/Departure still needs confirmed bookings/)).toBeTruthy();
+  await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Could not verify this Compass view/)).toBeTruthy();
+  expect(screen.queryByText(/Market · Sponsoring/)).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+
+it('shows the reviewed personal connection mode and fare in Compass and drops an expired quote',async()=>{
+  const now=Math.floor(Date.now()/1000);
+  const route={from_name:'Station',to_name:'Museum',seconds:65,until:now+120};
+  const preview={scope:'private_trail_proposal',version,quote,request,generation:3,revision:1,
+    departure_ready:false,commitment:'unverified',funding:'unverified',currency:'KWD',proposed_total:145,
+    valid_until:now+120,return_by:head.deadline,stops:[],legs:[],private_walks:[
+      {...route,mode:'transit',fare:145,currency:'KWD'},
+      {...route,from_name:'Museum',to_name:'Garden'}]};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,currency:'KWD'})).mockResolvedValueOnce(ok(preview))
+    .mockResolvedValueOnce(ok({...preview,private_walks:[{...route,until:now}]}))
+    .mockResolvedValueOnce(ok({...preview,private_walks:[{...route,mode:'transit',fare:145}]}));
+  await open(); await tap('View my Trail in Compass');
+  expect(await screen.findByText(/transit from Station to Museum.*2 min.*KWD 0\.145/i)).toBeTruthy();
+  expect(screen.getByText(/reviewed walk from Museum to Garden/i)).toBeTruthy();
+  expect(screen.getByText(/Proposed total KWD 0\.145/)).toBeTruthy();
+  await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Could not verify this Compass view/)).toBeTruthy();
+  expect(screen.queryByText(/Station to Museum/)).toBeNull();
+  await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Could not verify this Compass view/)).toBeTruthy();
+  expect(screen.queryByText(/Proposed total KWD/)).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+
+it('shows the payer the changed lines when a revised split leaves their total unchanged',async()=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,previous_my_shares:[0,101,0,0,0],
+    stops:head.stops.map(s=>({...s,price:101})),allocation_editor:null}));
+  await open();
+  expect(await screen.findByText('Your share changed from USD 0.00 to 1.01.')).toBeTruthy();
+  expect(screen.getByText('Your share changed from USD 1.01 to 0.00.')).toBeTruthy();
+  expect(screen.getByText('Your proposed total USD 1.01')).toBeTruthy();
+  expect(screen.getByText('Proposed share awaiting approval')).toBeTruthy();
+});
+
+it('edits a member’s own return in the Trip timezone and keeps untouched start seconds and obligations',async()=>{
+  const originalStart=Date.UTC(2027,2,14,5,0,29)/1000;
+  const originalEnd=Date.UTC(2027,2,14,10,0,31)/1000;
+  const prior={ready_at:originalStart,deadline:originalEnd,endpoint_prep:90,
+    commitments:[{id:'private-appointment',place:uid(9),start:originalStart+300,end:originalStart+600}],
+    origin_confirmed:true,use_group_route:true,endpoint_access:{},stop_coverage:[{},{}],requirements:[],modes:['walk'],
+    budget_minor:1000,reserve_minor:50,walk_limit:10,goals:{food:{target:1,weight:1}}};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,ready:originalStart,deadline:originalEnd,
+    session_budget:null,my_facts:prior})).mockResolvedValueOnce(ok({})).mockResolvedValueOnce(ok(head));
+  await render(<WholeTrailReviews tripId={trip} zone="America/New_York"/>);
+  await tap('Review Food walk'); await tap('Review my private constraints');
+  await fireEvent.changeText(screen.getByTestId('trail-personal-return-time'),'02:30');
+  await tap('These route and personal constraints apply to me'); await tap('Share reviewed constraints');
+  expect(write()).toHaveLength(0);
+  await fireEvent.changeText(screen.getByTestId('trail-personal-return-time'),'04:15');
+  await fireEvent.changeText(screen.getByLabelText('Return preparation in seconds'),'120');
+  await tap('Share reviewed constraints');
+  expect(write()[0]?.[1]?.body).toMatchObject({facts:{ready_at:originalStart,deadline:Date.UTC(2027,2,14,8,15)/1000,
+    endpoint_prep:120,commitments:prior.commitments}});
+});
+
+const fareUntil=Math.floor(Date.now()/1000)+1200;
+const fareOffer={line:0,provider:'Test transit',from_stop:uid(9),to_stop:uid(7),party:1,amount:101,currency:'USD',
+  depart_from:fareUntil-100,depart_until:fareUntil-50,until:fareUntil,booking:'carrier-booking',token:'a'.repeat(64)};
+const fareView={request,version,quote,generation:3,revision:1,offers:[fareOffer],instructions:[]};
+const pending={id:uid(22),request,line:0,provider:'Test transit',amount:101,currency:'USD',withdrawn:true,state:'pending',processorExposure:101};
+it('records only the reviewed fare token and recovers an interrupted answer with a read',async()=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockResolvedValueOnce(ok(fareView))
+    .mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(ok({...fareView,instructions:[pending]}));
+  await open(); await tap('Review my fare payments'); await tap('Authorize USD 1.01 for fare 1');
+  expect(await screen.findByText('Payment pending')).toBeTruthy();
+  expect(screen.getByText('Permission withdrawn')).toBeTruthy();
+  expect(write()).toHaveLength(1);
+  expect(write()[0]?.[1]?.body).toEqual({action:'authorize',line:0,token:fareOffer.token});
+});
+it('pays the existing hold and requests only the reviewed carrier credit',async()=>{
+  const row={...pending,withdrawn:false,state:'held',can_capture:true};
+  const captured={...row,state:'captured',can_capture:false,refund_offer:{amount_minor:30,token:'c'.repeat(64)}};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head))
+    .mockResolvedValueOnce(ok({...fareView,instructions:[{...row,state:'authorized_by_payer',can_capture:false,can_place_hold:true}]}))
+    .mockResolvedValueOnce(ok({state:'held'})).mockResolvedValueOnce(ok({...fareView,instructions:[row]})).mockResolvedValueOnce(ok({state:'captured'}))
+    .mockResolvedValueOnce(ok({...fareView,instructions:[captured]})).mockRejectedValueOnce(new Error('lost'))
+    .mockResolvedValueOnce(ok({...fareView,instructions:[{...captured,refund_offer:null,refund_pending_minor:30}]}));
+  await open(); await tap('Review my fare payments');
+  await tap('Place fare hold USD 1.01'); await tap('Pay held fare USD 1.01'); await tap('Request fare refund USD 0.30');
+  expect(await screen.findByText('Fare refund awaiting reconciliation USD 0.30')).toBeTruthy();
+  expect(screen.getByText('Payment captured')).toBeTruthy();
+  expect(write().map(r=>r[1]?.body)).toEqual([{action:'place_hold',instruction:row.id},{action:'capture',instruction:row.id},
+    {action:'request_refund',instruction:row.id,token:captured.refund_offer.token}]);
+});
+it('keeps historical recovery available at closeout and clears it when the viewer changes',async()=>{
+  const row={...pending,can_capture:true,can_place_hold:true,withdrawn:false,refund_pending_minor:30};
+  call.mockResolvedValueOnce(ok({instructions:[row],next:null}));
+  await render(<TripFareFollowup tripId={trip}/>);
+  await tap('Review my post-trip fares');
+  expect(await screen.findByText('Fare refund awaiting reconciliation USD 0.30')).toBeTruthy();
+  expect(screen.queryByText('Pay held fare USD 1.01')).toBeNull();
+  expect(screen.queryByText('Place fare hold USD 1.01')).toBeNull();
+  expect(call.mock.calls.at(-1)![0]).toContain('/'+trip+'/plan/whole-trails/fare-instructions');
+  await act(async()=>{noteDiscoveryViewer('u:'+uid(901));});
+  expect(screen.queryByText('Fare refund awaiting reconciliation USD 0.30')).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+it('refuses stale review details and reads private history outside current proposals',async()=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockResolvedValueOnce(ok({...fareView,revision:2}))
+    .mockResolvedValueOnce(ok({requests:[]})).mockResolvedValueOnce(ok({instructions:[pending]}));
+  await open(); await tap('Review my fare payments');
+  await screen.findByText(/Current fare details are unavailable/);
+  expect(screen.queryByText('Booking carrier-booking')).toBeNull();
+  await tap('Back to Trail reviews'); await tap('My fare payment history');
+  expect(await screen.findByText('Payment pending')).toBeTruthy();
+  expect(write()).toHaveLength(0);
+});
+
+it('clears a visible fare and the previous private review when the viewer changes',async()=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockResolvedValueOnce(ok(fareView))
+    .mockResolvedValueOnce(ok({requests:[]}));
+  await open(); await tap('Review my fare payments');
+  await screen.findByText('Booking carrier-booking');
+  await act(async()=>{noteDiscoveryViewer('u:'+uid(901));});
+  expect(await screen.findByText('No current reviews for you on this trip.')).toBeTruthy();
+  expect(screen.queryByText('Booking carrier-booking')).toBeNull();
+  expect(screen.queryByText(/Your proposed total/)).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+
+it('loads older fare decisions with the returned cursor and can return to the newest page',async()=>{
+  const next={before:'2026-01-01T00:00:00+00:00',id:uid(44)};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({instructions:[pending],next}))
+    .mockResolvedValueOnce(ok({instructions:[{...pending,provider:'Older carrier'}],next:null}))
+    .mockResolvedValueOnce(ok({instructions:[pending],next}));
+  await render(<WholeTrailReviews tripId={trip}/>);
+  await tap('My fare payment history'); await tap('Older fare decisions');
+  expect(await screen.findByText(/Older carrier/)).toBeTruthy();
+  const query=call.mock.calls.at(-1)![0].split('?')[1];
+  expect(Object.fromEntries(new URLSearchParams(query))).toEqual(next);
+  await tap('My fare payment history');
+  await screen.findByRole('button',{name:'Older fare decisions'});
+  expect(screen.queryByText(/Older carrier/)).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+
+it('compares two current trip requests and opens the selected one for a fresh decision',async()=>{
+  const alternate=uid(77);
+  const options=ok({requests:[{request,title:'Thursday walk',current:true},{request:alternate,title:'Friday concert',current:true}]});
+  const other={...head,request:alternate,version:uid(78),deadline:head.deadline+86400,my_amount:55,
+    stops:head.stops.map((s,i)=>({...s,start:s.start+86400,name:i===0?'Concert':s.name}))};
+  call.mockResolvedValueOnce(options).mockResolvedValueOnce(ok({...head,selection_budget:{currency:'USD',remaining_minor:'970',selected_credit_minor:'101'},
+    additional_fare_budgets:[{currency:'EUR',remaining_minor:'4950'}]}))
+    .mockResolvedValueOnce(ok({...other,selection_budget:{currency:'USD',remaining_minor:'915',selected_credit_minor:'0'}}))
+    .mockResolvedValueOnce(ok({...other,revision:2,my_amount:60}));
+  await render(<WholeTrailReviews tripId={trip}/>);
+  await tap('Compare Thursday walk');await tap('Compare with Friday concert');
+  expect(await screen.findByText('Your proposed total USD 0.55')).toBeTruthy();
+  expect(screen.getByText('Your remaining budget with this choice USD 9.70')).toBeTruthy();
+  expect(screen.getByText('Your remaining budget with this choice EUR 49.50')).toBeTruthy();
+  expect(screen.getByText('Your remaining budget with this choice USD 9.15')).toBeTruthy();
+  fireEvent.press(screen.getAllByRole('button',{name:'Open this review for approval'})[1]!);
+  expect(await screen.findByText('Your proposed total USD 0.60')).toBeTruthy();
+  expect(write()).toHaveLength(0);
+});

@@ -102,6 +102,8 @@ const CORRECTED: ReadonlyArray<{ table: string; createdBy: string; cascade: stri
 const DELIBERATE_STATEMENT_TRIGGERS = new Set([
   "discovery_shadow_serves_no_update_stmt",
   "canonical_events_no_mutate_stmt",
+  // Serializes catalog changes and booking approvals. The callback only takes an advisory lock.
+  "rab_lock_criteria_update",
 ]);
 
 /** Every `CREATE TRIGGER` in the corpus, literal or built inside a DO/format(). */
@@ -214,6 +216,7 @@ describe("append-only guards vs the erasure cascade — the corpus", () => {
       for (const t of makes) created.set(t.name, t);
     }
 
+    assert.match(SQL.get("4025_rab_quote_consent.sql")!, /CREATE FUNCTION public\.rab_lock_criteria_update\(\)[\s\S]*?AS \$\$\s*BEGIN PERFORM pg_advisory_xact_lock\(4025,1\); RETURN NULL; END;\s*\$\$;/i);
     const survivors = [...created.values()].filter(
       (t) =>
         t.level === "statement" &&

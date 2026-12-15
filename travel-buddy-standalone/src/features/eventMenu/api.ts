@@ -90,8 +90,10 @@ export function minorAmount(text: string, currency: string) {
   if (!Number.isSafeInteger(amount)) throw new Error('The budget is too large.');
   return amount;
 }
-export function displayAmount(minor: number, currency: string) {
+export function displayAmount(minor: number | string, currency: string) {
   const digits = decimals(currency);
-  const raw = String(minor).padStart(digits + 1, '0');
-  return digits ? raw.slice(0, -digits) + '.' + raw.slice(-digits) : raw;
+  const value = String(minor);
+  const negative = value.startsWith('-');
+  const raw = (negative ? value.slice(1) : value).padStart(digits + 1, '0');
+  return (negative ? '-' : '') + (digits ? raw.slice(0, -digits) + '.' + raw.slice(-digits) : raw);
 }

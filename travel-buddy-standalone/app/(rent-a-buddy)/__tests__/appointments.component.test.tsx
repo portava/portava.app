@@ -5,13 +5,16 @@ import {
   appointmentCriteria,
   findExactBuddies,
   getPublishedAppointments,
+  getLaterBuddyTimes,
   type PublishedAppointment,
 } from '../../../src/services/rentABuddy';
 
+let mockParams: Record<string,string> = {};
+beforeEach(() => { mockParams = {}; });
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { back: jest.fn(), push: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -22,6 +25,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   appointmentCriteria: jest.fn(),
   findExactBuddies: jest.fn(),
   getPublishedAppointments: jest.fn(),
+  getLaterBuddyTimes: jest.fn(), changeSlotAlert:jest.fn(), openSlotAlert:jest.fn(), listSlotAlerts:jest.fn(),
 }));
 
 const appointment = {
@@ -92,4 +96,55 @@ it('displays a foreign-currency quote in search without opening a mismatched che
   await open('EUR');
   await screen.findByText('USD 40.00');
   expect(screen.queryByText('Review offer')).toBeNull();
+});
+
+it('keeps the original results and opens only the explicitly reviewed later quote', async () => {
+  mockParams = { buddyId: 'buddy', tripId: 'trip' };
+  const original = await open('USD');
+  const later = { ...original, termsDigest: 'later', sourceVersion: 7, appointment: {
+    ...original.appointment, start: original.appointment.start + 86400, end: original.appointment.end + 86400,
+  } };
+  const match = { buddyId: 'buddy', displayName: 'Maria', scoreBp: 7889, quoteMinor: 4200, currency: 'USD',
+    timeZone: 'UTC', meetingPlace: 'Station', arrivalKnown: true, features: {} };
+  jest.mocked(getLaterBuddyTimes).mockResolvedValueOnce({ ok: true, data: { options: [], next: 'page2' } })
+    .mockResolvedValueOnce({ ok: true, data: { options: [{ request: later, match, validUntil: Math.floor(Date.now()/1000)+60 }], next: null } });
+  await fireEvent.press(screen.getByText('Find later times for this Buddy'));
+  expect(getLaterBuddyTimes).toHaveBeenCalledWith('buddy', original, undefined);
+  await fireEvent.press(await screen.findByText('Check more published times'));
+  expect(getLaterBuddyTimes).toHaveBeenLastCalledWith('buddy', original, 'page2');
+  expect(await screen.findByText('USD 42.00')).toBeTruthy();
+  expect(screen.getByText('USD 40.00')).toBeTruthy();
+  const { router } = require('expo-router');
+  await fireEvent.press(screen.getByText('Review later offer'));
+  expect(router.push).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({
+    buddyId: 'buddy', tripId: 'trip', marketCity: 'Lisbon', exactDigest: 'later', exactSourceVersion: '7', exactPriceMinor: '4200',
+  }) }));
+  await fireEvent.press(screen.getByText('Review offer'));
+  expect(router.push).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ exactDigest: 'digest' }) }));
+});
+
+it('keeps the slot alert separate from booking and refuses a stale inbox link',async()=>{
+  mockParams={buddyId:'buddy',alertId:'watch'};
+  const rab=require('../../../src/services/rentABuddy'),{router}=require('expo-router');
+  router.push.mockClear();
+  rab.changeSlotAlert.mockResolvedValue({ok:true,data:{watchId:'watch'}});
+  rab.openSlotAlert.mockResolvedValue({ok:false,error:'inventory_refresh_required'});
+  await open('USD');
+  await fireEvent.press(screen.getByText('Alert me about this Buddy at the original time'));
+  expect(rab.changeSlotAlert).toHaveBeenCalledWith('watch','buddy','digest',2);
+  await fireEvent.press(screen.getByText('Review the alerted appointment'));
+  expect(await screen.findByText('This slot is no longer verified. Check the current appointments.')).toBeTruthy();
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it('displays partial publication for the selected window without mixing other requests',async()=>{
+  mockParams={requested:'1',occurrences:'picked,pending'};
+  jest.mocked(appointmentCriteria).mockResolvedValue({ok:true,data:{criteria:[]}});
+  jest.mocked(getPublishedAppointments).mockResolvedValue({ok:true,data:{appointments:[
+    {termsDigest:'picked',sourceVersion:2,appointment},
+    {termsDigest:'unrelated',sourceVersion:2,appointment:{...appointment,market:'Another market'}},
+  ],next:null}});
+  await render(<BuddyAppointments/>);
+  expect(await screen.findByText('Published results for 1 of 2 requested starts. Refresh to check the others.')).toBeTruthy();
+  expect(screen.queryByText(/Another market/)).toBeNull();
 });

@@ -201,7 +201,7 @@ export default function EventDetailScreen() {
     setError(null);
     setIsLocked(false);
     setPrivateEvent(null);
-    const res = await getEvent(id as string);
+    const res = await getEvent(id as string, evidence);
     if (!res.ok) {
       setError(res.message ?? 'Failed to load event');
     } else {
@@ -226,7 +226,7 @@ export default function EventDetailScreen() {
       }
     }
     setLoading(false);
-  }, [id]);
+  }, [id, evidence]);
 
   // Tracks when the last load fired so focus-driven reloads are skipped within
   // the TTL window (60 s) — avoids redundant fetches on rapid back-navigation.

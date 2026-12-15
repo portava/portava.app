@@ -1,10 +1,12 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import {
   getLateRescue,
   changeLateRescue,
+  setCashRescueWait,
   type BuddyBooking,
   type LateRescue,
 } from '../../../src/services/rentABuddy';
@@ -13,6 +15,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   getLateRescue: jest.fn(),
   changeLateRescue: jest.fn(),
+  setCashRescueWait: jest.fn(),
 }));
 const booking = {
   id: 'original',
@@ -107,4 +110,39 @@ it('lets the traveler shorten the firm return and stamps the reviewed case revis
   expect(call.slice(0, 4)).toEqual(['original', 'shorten', 1, 2]);
   expect(Date.parse(call[4]!)).toBeGreaterThanOrEqual(before + 300000);
   expect(Date.parse(call[4]!)).toBeLessThanOrEqual(Date.now() + 300000);
+});
+
+it('reviews responding Buddies before service and binds the cash selection and wait to this revision',async()=>{
+  jest.mocked(getLateRescue).mockResolvedValue({ok:true,data:{...report,arrivalBy:report.finish}});
+  jest.mocked(setCashRescueWait).mockResolvedValue({ok:true,data:{ok:true}});
+  await render(<LateRescuePanel booking={{...booking,startsAt:new Date(start*1000).toISOString(),paymentMode:'deposit_plus_cash',depositUsd:0}} reload={jest.fn()}/>);
+  await fireEvent.changeText(await screen.findByLabelText('Minutes you can wait'),'12');
+  await fireEvent.press(screen.getByText('Update arrival limit'));
+  expect(setCashRescueWait).toHaveBeenCalledWith('original',1,2,12);
+  await fireEvent.press(await screen.findByText('Show responding Buddies'));
+  await fireEvent.press(await screen.findByText(/Maria.*USD 40.00/));
+  expect(router.push).toHaveBeenCalledWith(expect.objectContaining({params:expect.objectContaining({
+    rescueCash:'1',exactPriceMinor:'4000',exactDigest:'digest',rescueRevision:'2',
+  })}));
+});
+
+it('keeps a reported pilot delay through a reread and sends an election only on confirmation', async () => {
+  const dialog = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const pilot = {...booking, quoteVersion:1, startsAt:new Date(Date.now()+600000).toISOString()};
+    jest.mocked(getLateRescue).mockResolvedValue({ok:true,data:{outcome:'unreported',revision:0,generation:1,options:[],
+      pilot:true,delayEta:new Date(Date.now()+1200000).toISOString()}});
+    jest.mocked(changeLateRescue).mockResolvedValue({ok:true,data:{ok:true}});
+    const panel=await render(<LateRescuePanel booking={pilot} reload={jest.fn()} />);
+    await fireEvent.press(await screen.findByText('Replace delayed Buddy'));
+    expect(changeLateRescue).not.toHaveBeenCalled();
+    await panel.unmount();
+    await render(<LateRescuePanel booking={pilot} reload={jest.fn()} />);
+    await fireEvent.press(await screen.findByText('Replace delayed Buddy'));
+    const confirm=dialog.mock.calls.at(-1)?.[2]?.find(button=>button.text==='Find a replacement');
+    expect(confirm).toBeDefined();
+    await act(async()=>{confirm!.onPress?.();});
+    expect(changeLateRescue).toHaveBeenCalledWith(pilot.id,'elect',1,0,null);
+    expect(changeLateRescue).toHaveBeenCalledTimes(1);
+  } finally { dialog.mockRestore(); }
 });

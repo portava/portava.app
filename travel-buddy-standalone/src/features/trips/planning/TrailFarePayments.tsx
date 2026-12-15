@@ -1,0 +1,124 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {Text, View} from 'react-native';
+import {z} from 'zod';
+import {Button} from '../../eventMenu/controls.tsx';
+import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
+import {displayAmount} from '../../eventMenu/api.ts';
+import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
+import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
+
+const id = z.string().uuid();
+const n = z.number().int().nonnegative().safe();
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const states = {
+  authorized_by_payer:'Permission recorded', withdrawn:'Permission withdrawn', expired:'Permission expired',
+  reconciling:'Checking the payment outcome', pending:'Payment pending', held:'Funds held', captured:'Payment captured',
+  partially_captured:'Payment partially captured', refunded:'Refund confirmed', partially_refunded:'Partial refund confirmed', canceled:'Payment canceled',
+};
+const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),
+  refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),can_place_hold:z.boolean().optional(),can_capture:z.boolean().optional(),refund_offer:z.object({token:z.string().regex(/^[a-f0-9]{64}$/),amount_minor:n.positive()}).nullable().optional(),
+  last_verified:z.object({at:z.string(),captured:n,refunded:n}).nullable().optional(),
+  state:z.enum(Object.keys(states) as [keyof typeof states,...(keyof typeof states)[]]),captured:n.optional(),refunded:n.optional(),processorExposure:n});
+const cursor=z.object({before:z.string().datetime({offset:true}),id});
+type Cursor=z.infer<typeof cursor>;
+const history = z.object({instructions:z.array(instruction),next:cursor.nullable().optional()});
+const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),amount:n,currency,from_stop:id,to_stop:id,depart_from:n,depart_until:n,
+  party:n,recorded:z.boolean().optional(),booking:z.string().nullable(),token:z.string().regex(/^[a-f0-9]{64}$/).nullable(),until:n});
+const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
+type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
+type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
+const time = (seconds:number) => new Date(seconds*1000).toLocaleString();
+const money = (value:number,code:string) => code+' '+displayAmount(value,code);
+
+export function TripFareFollowup({tripId}:{tripId:string}) {
+  const viewer=usePrivateSurfaceKey();
+  return <TrailFarePayments key={viewer+'/'+tripId} base={'/api/trips/'+encodeURIComponent(tripId)+'/plan/whole-trails'} recoveryOnly/>;
+}
+
+export function TrailFarePayments({base,head,names,recoveryOnly=false}:{base:string;head?:Head;names?:ReadonlyMap<string,string>;recoveryOnly?:boolean}) {
+  const [data,setData] = useState<Result|null>(null);
+  const [message,setMessage] = useState('');
+  const [busy,setBusy] = useState(false);
+  const active = useRef<ReturnType<typeof captureMessagingOwnerRequest>>(null);
+  const running = useRef(false);
+  const page = useRef<Cursor|null>(null);
+  useEffect(()=>()=>{active.current?.invalidate();},[]);
+  async function update(change?:{request:string;body:object},requestedPage:Cursor|null=page.current) {
+    if(running.current) return;
+    const previous=active.current;
+    if(change && !previous?.isCurrent()) {setData(null);return;}
+    previous?.invalidate();
+    const owner=captureMessagingOwnerRequest();
+    active.current=owner;
+    setData(null);setMessage('');
+    if(!owner || (change && (previous?.ownerId!==owner.ownerId || previous.sessionId!==owner.sessionId))) return;
+    running.current=true;setBusy(true);
+    let notice='';
+    try {
+      if(change) {
+        try {
+          const saved=await fetchOwnedApi(base+'/'+change.request+'/fare-payments',{owner,method:'POST',body:change.body});
+          if(!saved.ok) notice='The fare decision was refused. Review the current details.';
+        } catch {notice='The reply was interrupted. Check the recorded status below.';}
+      }
+      if(!owner.isCurrent()) return;
+      const search=requestedPage?'?'+new URLSearchParams(requestedPage).toString():'';
+      const response=await fetchOwnedApi(head?base+'/'+head.request+'/fare-payments':base+'/fare-instructions'+search,{owner});
+      if(!response.ok) throw new Error();
+      const body=await response.json();
+      let result:Result;
+      if(head) {
+        const view=review.parse(body);
+        if(view.request!==head.request || view.version!==head.version || view.quote!==head.quote ||
+          view.generation!==head.generation || view.revision!==head.revision) throw new Error();
+        result=view;
+      } else result={...history.parse(body),offers:[]};
+      if(owner.isCurrent()){page.current=requestedPage;setData(result);setMessage(notice);}
+    } catch {
+      if(owner.isCurrent()) setMessage('Current fare details are unavailable. Check your fare payment history before trying again.');
+    } finally {
+      running.current=false;
+      if(owner.isCurrent()) setBusy(false);
+    }
+  }
+  return <View>
+    <Button label={recoveryOnly?'Review my post-trip fares':head?'Review my fare payments':'My fare payment history'} onPress={()=>void update(undefined,null)} disabled={busy}/>
+    {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    {data?.offers.map(o=><View key={o.line}>
+      <Text>{(o.kind ? o.kind+' · '+(names?.get(o.from_stop)??'Service') : (names?.get(o.from_stop)??'Origin')+' → '+(names?.get(o.to_stop)??'Return'))+' · '+o.provider}</Text>
+      <Text>{o.party} riding · Depart {time(o.depart_from)} – {time(o.depart_until)}</Text>
+      <Text>Your fare share {money(o.amount,o.currency)} · Valid until {time(o.until)}</Text>
+      {o.booking && <Text>Booking {o.booking}</Text>}
+      {o.token && o.until*1000>Date.now() && head
+        ? <Button label={'Authorize '+money(o.amount,o.currency)+' for fare '+(o.line+1)} onPress={()=>{
+          if(o.until*1000<=Date.now()) {void update();return;}
+          void update({request:head.request,body:{action:'authorize',line:o.line,token:o.token}});
+        }}/>
+        : <Text>{o.recorded ? 'Your recorded fare decision appears below.' : 'Fare authorization unavailable for these terms.'}</Text>}
+    </View>)}
+    {data?.instructions.map(row=><View key={row.id}>
+      <Text>{row.provider} · Fare {row.line+1} · {money(row.amount,row.currency)}</Text>
+      <Text>{states[row.state]}</Text>
+      <Text>Collected or potentially outstanding {money(row.processorExposure,row.currency)}</Text>
+      {row.state==='reconciling' && row.last_verified && <Text>Last verified {new Date(row.last_verified.at).toLocaleString()} · Collected {
+        money(row.last_verified.captured,row.currency)} · Refunded {money(row.last_verified.refunded,row.currency)}</Text>}
+      {row.captured!==undefined && <Text>Collected {money(row.captured,row.currency)} · Refunded {money(row.refunded??0,row.currency)}</Text>}
+      {row.withdrawn && row.state!=='withdrawn' && <Text>Permission withdrawn</Text>}
+      {row.void_requested && <Text>Release of the uncaptured payment requested</Text>}
+      {!!row.refund_rejected_count && <Text>Declined fare refund requests: {row.refund_rejected_count}</Text>}
+      {!!row.refund_pending_minor && <Text>Fare refund awaiting reconciliation {money(row.refund_pending_minor,row.currency)}</Text>}
+      {!recoveryOnly && row.can_place_hold && <Button label={'Place fare hold '+money(row.amount,row.currency)} onPress={()=>void update({
+        request:row.request,body:{action:'place_hold',instruction:row.id}})}/>}
+      {!recoveryOnly && row.can_capture && <Button label={'Pay held fare '+money(row.amount,row.currency)} onPress={()=>void update({
+        request:row.request,body:{action:'capture',instruction:row.id}})}/>}
+      {row.refund_offer && <Button label={'Request fare refund '+money(row.refund_offer.amount_minor,row.currency)} onPress={()=>void update({
+        request:row.request,body:{action:'request_refund',instruction:row.id,token:row.refund_offer!.token}})}/>}
+      {row.can_void && <Button label={'Request release of fare hold '+row.id.slice(-6)} onPress={()=>void update({
+        request:row.request,body:{action:'request_void',instruction:row.id}})}/>}
+      {!row.withdrawn && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
+        request:row.request,body:{action:'withdraw',instruction:row.id}})}/>}
+    </View>)}
+    {!head && data?.next && <Button label="Older fare decisions" onPress={()=>void update(undefined,data.next)}/>}
+    {data && !data.instructions.length && <Text>No fare payment permissions recorded.</Text>}
+  </View>;
+}

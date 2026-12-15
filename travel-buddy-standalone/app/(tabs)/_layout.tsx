@@ -5,7 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { BlurView } from 'expo-blur';
 import { Tabs, router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Activity, Compass, Plus, Plane, Film, LayoutGrid } from 'lucide-react-native';
+import { Activity, Compass, Plus, Plane, Film, Users } from 'lucide-react-native';
 import { PassportIcon } from '../../src/components/icons/PassportIcon';
 import { NotificationBell } from '../../src/components/NotificationBell';
 import { color, space, type as t, shadow } from '../../src/theme/tokens';
@@ -16,7 +16,6 @@ import { getIncomingMessageRequests } from '../../src/services/messaging';
 import { getPendingTripInvites } from '../../src/services/trips';
 import { getMyProfile } from '../../src/services/profile';
 import { useSession } from '../../src/context/SessionContext';
-import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
@@ -26,31 +25,12 @@ import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../sr
 import { isTabPathActive } from '../../src/navigation/tabPath.ts';
 
 const NAV_ITEMS = [
-  { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)', '/(tabs)/'] },
+  { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
   { href: '/(tabs)/discovery', label: 'Discovery', icon: Compass, match: ['/(tabs)/discovery'] },
   { href: '/(tabs)/media', label: 'Roam', icon: Film, match: ['/(tabs)/media'] },
-  { href: '/(tabs)/trips', label: 'Trips', icon: Plane, match: ['/(tabs)/trips'] },
+  { href: '/(tabs)/rab', label: 'RAB', icon: Users, match: ['/(tabs)/rab'] },
   { href: '/(tabs)/passport', label: 'Passport', icon: PassportIcon, match: ['/(tabs)/passport'] },
 ] as const;
-
-/**
- * The Wall's nav entry, kept OUT of NAV_ITEMS because NAV_ITEMS is the
- * always-on set and this one is conditional on the server flag `wall_enabled`
- * — the same flag that gates every route in routes/wall.ts.
- *
- * Why this exists at all: setting `href` on <Tabs.Screen name="wall"> is NOT
- * enough. That controls expo-router's DEFAULT tab bar, and this app does not
- * render it — FloatingTabBar and DesktopSidebar draw the visible navigation
- * from NAV_ITEMS instead. A Wall that is mounted, flag-enabled and absent from
- * NAV_ITEMS is reachable only by deep link, which to a user is
- * indistinguishable from not existing.
- */
-const WALL_NAV_ITEM = {
-  href: '/(tabs)/wall',
-  label: 'Wall',
-  icon: LayoutGrid,
-  match: ['/(tabs)/wall'],
-} as const;
 
 /* ─── Desktop sidebar ──────────────────────────────────────────────────── */
 function DesktopSidebar({
@@ -66,13 +46,6 @@ function DesktopSidebar({
   const insets = useSafeAreaInsets();
   const [hubVisible, setHubVisible] = useState(false);
 
-  // isEnabled() is false for an unknown key and while the first fetch is in
-  // flight, so the Wall entry fails closed: no link until the server says yes.
-  const { isEnabled } = useFeatureFlags();
-  const sidebarItems = isEnabled('wall_enabled')
-    ? [...NAV_ITEMS, WALL_NAV_ITEM]
-    : [...NAV_ITEMS];
-
   return (
     <View style={[ds.sidebar, { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.lg }]}>
       <View style={ds.brand}>
@@ -81,7 +54,7 @@ function DesktopSidebar({
       </View>
 
       <View style={ds.navLinks}>
-        {sidebarItems.map(({ href, label, icon: Icon, match }) => {
+        {NAV_ITEMS.map(({ href, label, icon: Icon, match }) => {
           const active = isTabPathActive(pathname, match);
           return (
             <Pressable
@@ -125,15 +98,13 @@ interface FloatBarProps {
 }
 
 export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifications }: FloatBarProps) {
-  const { isEnabled } = useFeatureFlags();
-  const wallEnabled = isEnabled('wall_enabled');
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const { width, fontScale } = useWindowDimensions();
   const metrics = floatingTabBarMetrics(fontScale);
-  const compactLabels = wallEnabled && width < 360;
+  const compactLabels = width < 360;
 
   const pillBg      = isDark ? '#1a1a1a' : '#ffffff';
   const pillBorder  = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
@@ -263,25 +234,16 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
         )}
 
         {/* Pulse, Discovery */}
-        <TabItem href={NAV_ITEMS[0].href} label={NAV_ITEMS[0].label} icon={NAV_ITEMS[0].icon} match={NAV_ITEMS[0].match} badge={0} />
+        <TabItem href={NAV_ITEMS[0].href} label={NAV_ITEMS[0].label} icon={NAV_ITEMS[0].icon} match={NAV_ITEMS[0].match} badge={pendingTripInvites} />
         <TabItem href={NAV_ITEMS[1].href} label={NAV_ITEMS[1].label} icon={NAV_ITEMS[1].icon} match={NAV_ITEMS[1].match} badge={newHighlights} />
 
         {/* Center: Media */}
         <TabItem href={NAV_ITEMS[2].href} label={NAV_ITEMS[2].label} icon={NAV_ITEMS[2].icon} match={NAV_ITEMS[2].match} />
 
-        {/* Trips, Passport */}
-        <TabItem href={NAV_ITEMS[3].href} label={NAV_ITEMS[3].label} icon={NAV_ITEMS[3].icon} match={NAV_ITEMS[3].match} badge={pendingTripInvites} />
+        {/* RAB, Passport */}
+        <TabItem href={NAV_ITEMS[3].href} label={NAV_ITEMS[3].label} icon={NAV_ITEMS[3].icon} match={NAV_ITEMS[3].match} />
         <TabItem href={NAV_ITEMS[4].href} label={NAV_ITEMS[4].label} icon={NAV_ITEMS[4].icon} match={NAV_ITEMS[4].match} badge={unreadNotifications} />
 
-        {/* Wall — only once the server flag that gates its routes is on. */}
-        {wallEnabled && (
-          <TabItem
-            href={WALL_NAV_ITEM.href}
-            label={WALL_NAV_ITEM.label}
-            icon={WALL_NAV_ITEM.icon}
-            match={WALL_NAV_ITEM.match}
-          />
-        )}
       </Animated.View>
     </View>
   );
@@ -293,10 +255,6 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
   // The Wall's tab-bar entry is driven by the same server flag that gates its
   // routes, so the tab cannot appear while /wall would refuse to serve it.
-  // isEnabled() returns false for an unknown key and while the initial fetch is
-  // in flight, so this fails closed: no tab until the server says yes.
-  const { isEnabled } = useFeatureFlags();
-  const wallEnabled = isEnabled('wall_enabled');
   const isDesktop = useIsDesktop();
   const { messages: unreadMessages, notifications: unreadNotifications, newHighlights, refresh: refreshUnread } = useUnreadCounts();
   const [pendingRequests, setPendingRequests] = useState(0);
@@ -355,14 +313,14 @@ export default function TabLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-  // Prefetch Discovery data when the user is on an adjacent tab (Pulse or Trips).
+  // Prefetch Discovery data when the user is on Pulse or one of its planning screens.
   // Warms the client-side in-memory cache so the Discovery tab paints instantly
   // from cache when the user navigates there. Fires once per city change, after a
   // 300 ms delay so it doesn't compete with the active tab's own data fetches.
   const prefetchCity = resolvedLocation.place.city ?? null;
   useEffect(() => {
     if (!prefetchCity) return;
-    const onAdjacentTab = isTabPathActive(pathname, [...NAV_ITEMS[0].match, ...NAV_ITEMS[3].match]);
+    const onAdjacentTab = isTabPathActive(pathname, NAV_ITEMS[0].match);
     if (!onAdjacentTab) return;
     const timer = setTimeout(() => {
       // Warm the batch counts endpoint (1 request covers all 7 category tabs)
@@ -443,10 +401,11 @@ export default function TabLayout() {
         name="media"
         options={{ title: 'Roam' }}
       />
+      <Tabs.Screen name="rab" options={{ title: 'Rent a Buddy' }} />
       <Tabs.Screen name="events" options={{ title: 'Events', href: null }} />
       <Tabs.Screen
         name="trips"
-        options={{ title: 'Trips' }}
+        options={{ title: 'Trips', href: null }}
         listeners={{
           focus: () => {
             getPendingTripInvites().then((invites) => setPendingTripInvites(invites.length)).catch(() => {});
@@ -463,17 +422,7 @@ export default function TabLayout() {
         listeners={{ focus: refreshUnread, tabPress: refreshUnread }}
       />
       <Tabs.Screen name="ai" options={{ href: null, title: 'AI' }} />
-      {/* Wall — the tab-bar entry follows `wall_enabled`, the same flag that gates
-          routes/wall.ts. While it is OFF this is href: null exactly as before, so
-          the Pulse landing tab and every existing tab are unchanged; the route
-          stays reachable as a secondary surface (deep-link / push) either way.
-          Hardcoding href: null meant the flag could be turned on server-side and
-          the surface would still have no entry point — the Wall would be live and
-          invisible, which reads as "the feature does not work". */}
-      <Tabs.Screen
-        name="wall"
-        options={{ href: wallEnabled ? '/wall' : null, title: 'Wall' }}
-      />
+      <Tabs.Screen name="wall" options={{ href: null, title: 'Wall' }} />
     </Tabs>
   );
 

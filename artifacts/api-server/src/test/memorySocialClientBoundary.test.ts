@@ -482,7 +482,7 @@ describe("the premise: no client path reads or writes the four tables as a clien
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(p.slice(REPO_ROOT.length + 1))) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e) && !/database\.types\.ts$/.test(e)) yield p;

@@ -84,6 +84,22 @@ describe("§13.1 compileExperiences — the eight inputs, one verdict each", () 
     assert.deepEqual(e.participants, ["me", "ana"]); assert.ok(e.score > 0);
     assert.ok(!e.reasonCodes.includes("EXPERIENCE_COMPRESSED"));
   });
+  it("keeps the queue and entire visit inside one continuous opening interval", () => {
+    const review = (hours: NonNullable<ExperienceCandidate["openingWindows"]>) => compileExperiences(inputs({
+      travel: { minutes: () => ({minutes:0, mode:"walk"}) },
+      candidates: [cand("museum", { openingWindows:hours, liveConditions:{queueWaitMinutes:15}, properties:{minimumMinutes:30,idealMinutes:75} })],
+    })).experiences[0];
+    const first = {opensAt:T("11:00"),closesAt:T("12:25")};
+    const continuous = review([{opensAt:T("12:25"),closesAt:T("12:45")}, first]);
+    assert.equal(continuous.verdict,"EXECUTABLE");
+    assert.equal(continuous.stayMinutes,30);
+    assert.equal(continuous.leaveBy,T("12:45"));
+    assert.ok(continuous.reasonCodes.includes("EXPERIENCE_COMPRESSED"));
+    for (const hours of [[first,{opensAt:T("12:26"),closesAt:T("14:00")}],
+      [{opensAt:T("11:00"),closesAt:"2026-09-13T12:44:59.999Z"}]]) {
+      assert.ok(review(hours).reasonCodes.includes("EXPERIENCE_CLOSES_DURING_STAY"));
+    }
+  });
   it("§22.4: closed before arrival is NOT_EXECUTABLE, never promoted; closing during the minimum stay too; unknown hours are UNCERTAIN unless open-air", () => {
     const closed = compileExperiences(inputs({ candidates: [cand("late", { openingWindows: [{ opensAt: T("17:00"), closesAt: T("23:00") }] })] })).experiences[0];
     assert.equal(closed.verdict, "NOT_EXECUTABLE"); assert.ok(closed.reasonCodes.includes("EXPERIENCE_CLOSED_BEFORE_ARRIVAL")); assert.equal(closed.score, 0); assert.equal(closed.arriveAt, null);

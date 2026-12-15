@@ -135,6 +135,8 @@ export interface SandboxResultAvailable {
 }
 
 export interface TripReservation {
+  canReviewCalendar?:boolean;
+  version?:number;
   id: string;
   type: 'flight' | 'stay' | 'activity' | 'transport' | 'other';
   title: string;
@@ -374,6 +376,14 @@ export async function runBudgetSandbox(
 
 // ── Reservations ─────────────────────────────────────────────────────────────
 
+function readReservation(row:TripReservation & Record<string,unknown>):TripReservation{
+  const field=(value:unknown)=>typeof value==='string'?value:null;
+  return {...row,startsAt:row.startsAt??field(row.starts_at),endsAt:row.endsAt??field(row.ends_at),
+    locationName:row.locationName??field(row.location_name),confirmationRef:row.confirmationRef??field(row.confirmation_ref),
+    cancellationDeadlineAt:row.cancellationDeadlineAt??field(row.cancellation_deadline_at),
+    extractionConfidence:row.extractionConfidence??(typeof row.extraction_confidence==='number'?row.extraction_confidence:null)};
+}
+
 export async function listReservations(tripId: string, status?: string): Promise<TripReservation[] | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
@@ -381,7 +391,7 @@ export async function listReservations(tripId: string, status?: string): Promise
     const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations${qs}`);
     if (!res.ok) return null; // 404 feature_disabled or other error → honest null
     const json = await res.json();
-    return (json.reservations ?? []) as TripReservation[];
+    return (json.reservations ?? []).map(readReservation);
   } catch {
     return null;
   }
@@ -391,19 +401,22 @@ export async function importReservations(
   tripId: string,
   text: string,
   signal?: AbortSignal,
+  command?:string,
 ): Promise<{
   reservations: TripReservation[];
   error?: string;
+  ambiguousReferences?:number;
 } | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
     const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations/import`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text,command }),
       signal,
     });
     if (!res.ok) return null;
-    return await res.json();
+    const body=await res.json();
+    return {...body,reservations:(body.reservations??[]).map(readReservation)};
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw err;
     return null;
@@ -414,12 +427,13 @@ export async function confirmReservation(
   tripId: string,
   reservationId: string,
   addToPlan = false,
+  reviewed?:{version:number;type:TripReservation['type'];title:string;startsAt:string|null;endsAt:string|null},
 ): Promise<boolean> {
   if (!isSupabaseConfigured || !apiBase()) return false;
   try {
     const res = await authedFetch(
       `${apiBase()}/api/trips/${tripId}/reservations/${reservationId}/confirm`,
-      { method: 'POST', body: JSON.stringify({ addToPlan }) },
+      { method: 'POST', body: JSON.stringify({ addToPlan,reviewed }) },
     );
     return res.ok;
   } catch {

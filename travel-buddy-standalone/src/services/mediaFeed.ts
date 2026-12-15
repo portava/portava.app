@@ -26,6 +26,7 @@ async function freshToken(): Promise<string | null> {
   const { freshToken: _freshTokenReal } = await import('./apiToken.ts');
   return _freshTokenReal();
 }
+import { isPrivateMediaRefOf } from './playbackUri.ts';
 import type {
   MediaFeedItem,
   WatchFeedPage,
@@ -41,6 +42,29 @@ import type {
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+}
+
+// Feed photos can arrive as authenticated relay links. Native image loaders
+// cannot supply the session to this route. Give the existing image signer the
+// same bucket/key that the upload returned, scoped to our configured API.
+function feedImageRef(uri: string | null | undefined): string | null {
+  const relay = '/api/media/file/';
+  if (!uri || !uri.includes(relay)) return uri ?? null;
+  try {
+    let path: string;
+    if (uri.startsWith(relay)) {
+      path = uri.split(/[?#]/, 1)[0];
+    } else {
+      const url = new URL(uri);
+      if (url.origin !== new URL(apiBase()).origin || url.username || url.password) return uri;
+      path = url.pathname;
+    }
+    if (!path.startsWith(relay)) return uri;
+    const ref = decodeURIComponent(path.slice(relay.length));
+    return isPrivateMediaRefOf(ref) && !ref.includes('..') ? ref : null;
+  } catch {
+    return uri.startsWith(relay) ? null : uri;
+  }
 }
 
 // ── Server-side types (subset we care about) ──────────────────────────────────
@@ -165,7 +189,7 @@ export function mapServerFeedItem(raw: ServerFeedItem): MediaFeedItem {
   // Items without a video URL are filtered before this point by the server,
   // but guard anyway so the UI never receives an empty string.
   const videoUrl = firstVideo?.url ?? '';
-  const posterUrl = firstVideo?.thumbnailUrl ?? firstImage?.url ?? null;
+  const posterUrl = feedImageRef(firstVideo?.thumbnailUrl ?? firstImage?.url);
 
   return {
     id: raw.id,
@@ -287,7 +311,11 @@ export async function fetchGridFeed(params: FetchGridFeedParams): Promise<GridFe
       await res.json();
 
     const page: GridFeedPage = {
-      items: body.items,
+      items: body.items.map(item => ({
+        ...item,
+        posterUrl: feedImageRef(item.posterUrl),
+        thumbnailUrl: feedImageRef(item.thumbnailUrl),
+      })),
       nextCursor: body.nextCursor,
       sessionId: body.sessionId,
     };

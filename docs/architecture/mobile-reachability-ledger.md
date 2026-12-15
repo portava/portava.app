@@ -184,8 +184,9 @@ Guard: `src/context/__tests__/availabilityStore.noMockSeed.component.test.tsx`.
 
 | Site | Gate | Why it stays |
 | --- | --- | --- |
-| `src/hooks/useCityPulse.ts:83,99,113` | `__DEV__` | Stripped from production bundles; documented at `useCityPulse.ts:4`. |
 | `src/hooks/usePassport.ts:197` | `!isSupabaseConfigured` | Only reachable with no backend configured, where there is no real user to misrepresent. |
+
+City Pulse clears the event list when the authenticated fetch fails. See `src/hooks/useCityPulse.ts:80#if (!cancelled) setBatch`.
 
 ### NEVER-MOUNTED COMPONENT with a live backend
 

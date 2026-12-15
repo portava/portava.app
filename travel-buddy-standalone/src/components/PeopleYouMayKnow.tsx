@@ -23,6 +23,7 @@ import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import { resolveSuggestedTravelersDismissedKey } from '../services/suggestedTravelersDismissal.ts';
 
 const FOLLOWING_THRESHOLD = 10;
@@ -35,9 +36,8 @@ interface DismissedEntry {
   dismissedAt: number;
 }
 
-async function loadDismissed(): Promise<Map<string, number>> {
+async function loadDismissed(key: string | null): Promise<Map<string, number>> {
   try {
-    const key = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
     if (key === null) return new Map(); // no account resolvable — treat as nothing dismissed
 
     const raw = await AsyncStorage.getItem(key);
@@ -83,9 +83,8 @@ async function loadDismissed(): Promise<Map<string, number>> {
   }
 }
 
-async function saveDismissed(map: Map<string, number>): Promise<void> {
+async function saveDismissed(key: string | null, map: Map<string, number>): Promise<void> {
   try {
-    const key = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
     if (key === null) return; // no account resolvable — skip the write
     const entries: DismissedEntry[] = [...map.entries()].map(([id, dismissedAt]) => ({
       id,
@@ -264,7 +263,7 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
   const [followingCount, setFollowingCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [dismissed, setDismissed] = useState<Map<string, number>>(new Map());
+  const dismissals = useRef<{ key: string | null; entries: Map<string, number> }>({ key: null, entries: new Map() });
 
   // Undo state — ref holds live pending data to avoid stale closures in timer
   const pendingRef = useRef<{ user: TravelerSearchResult; index: number } | null>(null);
@@ -279,28 +278,38 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
     if (suggestions.length > 0) setHasHadSuggestions(true);
   }, [suggestions.length]);
 
+  const [readFailed, setReadFailed] = useState(false);
+  const readGeneration = useRef(0);
   const load = useCallback(async () => {
+    const generation = ++readGeneration.current;
+    setSuggestions([]);
+    setReadFailed(false);
+    setFollowingCount(null);
     if (!isAuthed || !userId) { setLoading(false); return; }
     setLoading(true);
-    const [statusRes, suggestRes, dismissedMap] = await Promise.all([
-      getFollowStatus(userId),
-      getSuggestedTravelers(STRIP_LIMIT),
-      loadDismissed(),
-    ]);
-    setDismissed(dismissedMap);
-    if (statusRes.ok && statusRes.data) {
-      setFollowingCount(statusRes.data.followingCount);
+    try {
+      const scope = currentDiscoveryScope();
+      const key = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
+      if (generation !== readGeneration.current || !isCurrentDiscoveryScope(scope)) return;
+      const [status, people, dismissedMap] = await Promise.all([
+        getFollowStatus(userId), getSuggestedTravelers(STRIP_LIMIT), loadDismissed(key),
+      ]);
+      if (generation !== readGeneration.current || !isCurrentDiscoveryScope(scope)) return;
+      dismissals.current = { key, entries: dismissedMap };
+      if (status.ok && status.data) setFollowingCount(status.data.followingCount);
+      if (people.ok && people.data) setSuggestions(people.data.filter(person => !dismissedMap.has(person.id)).slice(0, STRIP_LIMIT));
+      else setReadFailed(true);
+    } catch {
+      if (generation === readGeneration.current) setReadFailed(true);
+    } finally {
+      if (generation === readGeneration.current) setLoading(false);
     }
-    if (suggestRes.ok && suggestRes.data) {
-      const filtered = suggestRes.data
-        .filter((u) => !dismissedMap.has(u.id))
-        .slice(0, STRIP_LIMIT);
-      setSuggestions(filtered);
-    }
-    setLoading(false);
   }, [userId, isAuthed]);
 
-  useEffect(() => { load(); }, [load, refreshKey]);
+  useEffect(() => {
+    void load();
+    return () => { readGeneration.current++; };
+  }, [load, refreshKey]);
 
   const handleRefresh = useCallback(async () => {
     if (refreshing || loading) return;
@@ -308,22 +317,29 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
     // Clear locally-dismissed entries so previously-skipped people reappear.
     // Must happen before load() so loadDismissed() sees an empty store and the
     // filter in load() doesn't exclude anyone the user dismissed days ago.
-    const dismissedKey = await resolveSuggestedTravelersDismissedKey(AsyncStorage);
-    if (dismissedKey !== null) await AsyncStorage.removeItem(dismissedKey);
-    setDismissed(new Map());
-    await clearSuggestionsSeen();
-    await load();
-    setRefreshing(false);
+    const scope = currentDiscoveryScope();
+    const generation = readGeneration.current;
+    try {
+      const { key } = dismissals.current;
+      if (key !== null) await AsyncStorage.removeItem(key);
+      if (generation !== readGeneration.current || !isCurrentDiscoveryScope(scope)) return;
+      dismissals.current = { key, entries: new Map() };
+      await clearSuggestionsSeen();
+      if (generation === readGeneration.current && isCurrentDiscoveryScope(scope)) await load();
+    } catch {
+      if (generation === readGeneration.current) setReadFailed(true);
+    } finally {
+      setRefreshing(false);
+    }
   }, [refreshing, loading, load]);
 
   // Commit a pending dismissal to AsyncStorage + dismissed state
   const commitPending = useCallback((user: TravelerSearchResult) => {
-    setDismissed((prev) => {
-      const next = new Map(prev);
-      next.set(user.id, Date.now());
-      saveDismissed(next);
-      return next;
-    });
+    const { key, entries } = dismissals.current;
+    const next = new Map(entries);
+    next.set(user.id, Date.now());
+    dismissals.current = { key, entries: next };
+    void saveDismissed(key, next);
   }, []);
 
   const handleFollowed = useCallback((uid: string) => {
@@ -398,6 +414,11 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
   if (!isAuthed) return null;
   if (loading && suggestions.length === 0) return null;
   if (followingCount !== null && followingCount >= FOLLOWING_THRESHOLD) return null;
+  if (readFailed) return (
+    <Pressable style={styles.container} accessibilityRole="button" onPress={() => void load()}>
+      <Text style={styles.emptyText}>People suggestions unavailable · Retry</Text>
+    </Pressable>
+  );
   // Hide only if server returned 0 suggestions on first load with no prior interaction
   if (suggestions.length === 0 && !toastVisible && !hasHadSuggestions) return null;
 

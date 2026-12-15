@@ -335,6 +335,12 @@ export default function BuddyProfileScreen() {
           </View>
         )}
 
+        <Pressable accessibilityRole="button" style={styles.section} onPress={() => router.push({
+          pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
+        })}>
+          <Text style={styles.sectionTitle}>Compare appointment times for this Buddy</Text>
+        </Pressable>
+
         {/* Availability calendar */}
         {(data.availability.length > 0 || upcomingAway.length > 0) && (
           <View style={styles.section}>

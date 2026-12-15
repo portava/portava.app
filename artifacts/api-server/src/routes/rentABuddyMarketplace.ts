@@ -1,3 +1,4 @@
+import { z } from "zod";
 /**
  * Rent a Buddy — Marketplace Layer
  *
@@ -75,7 +76,7 @@
 import {checkoutOptions} from "../services/rentBuddy/AppointmentInventory.js";
 import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { Router } from "express";
-import { exactMatches, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
+import { appointmentProof, exactMatches, laterBuddyTimes, laterTimesQuery, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
 import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
 import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -499,6 +500,27 @@ router.post("/rent-a-buddy/appointment-requests", async (req, res) => {
   const start = Date.parse(instant) / 1000;
   const parsed = appointmentTerms.safeParse({ ...appointment, start, end: start + durationSeconds });
   if (!parsed.success) return res.status(400).json({ error: "invalid_appointment" });
+  if (req.body.flexible !== undefined) {
+    const window = req.body.flexible;
+    if (!window || !Number.isInteger(window.minutes) || !Number.isInteger(window.stepMinutes) ||
+        window.minutes < 1 || window.minutes > 7 * 1440 || window.stepMinutes < 1 ||
+        window.stepMinutes > window.minutes || Math.floor(window.minutes / window.stepMinutes) >= 48)
+      return res.status(400).json({ error: "invalid_flexible_window" });
+    const occurrences = [];
+    for (let offset = 0; offset <= window.minutes; offset += window.stepMinutes) {
+      const at = start + offset * 60;
+      if (!Number.isSafeInteger(at + durationSeconds)) return res.status(400).json({error:"invalid_appointment"});
+      const terms = { ...parsed.data, start: at, end: at + durationSeconds };
+      occurrences.push({ terms, digest: requestDigest(terms) });
+    }
+    const { error } = await db.rpc("rab_request_flexible_times", {
+      p_viewer: auth.user.id, p_rows: occurrences, p_zone: timeZone, p_label: meetingPlace.trim(),
+    });
+    if (error?.message === "unapproved_criterion") return res.status(400).json({ error: error.message });
+    if (error?.message === "meeting_details_changed") return res.status(409).json({ error: error.message });
+    if (error) return sendError(res, "degraded_unavailable", "Flexible appointment times could not be saved.");
+    return res.json({ termsDigest: occurrences[0]!.digest, occurrences: occurrences.map(row => row.digest) });
+  }
   const digest = requestDigest(parsed.data);
   const { error } = await db
     .from("rab_inventory_requests")
@@ -570,6 +592,100 @@ router.get("/rent-a-buddy/appointments", async (req, res) => {
       })),
     next: rows.length > 50 ? rows[49].terms_digest : null,
   });
+});
+
+router.post("/rent-a-buddy/appointments/slot-alert", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  res.set("Cache-Control", "private, no-store");
+  const query = z
+    .object({
+      action: z.enum(["watch", "cancel", "status"]),
+      buddyId: z.string().uuid(),
+      digest: z.string().regex(/^[a-f0-9]{64}$/),
+      sourceVersion: z.number().int().positive().optional(),
+    })
+    .strict()
+    .refine((q) => q.action !== "watch" || q.sourceVersion !== undefined)
+    .safeParse(req.body);
+  if (!query.success) return sendError(res, "invalid_payload");
+  const q = query.data;
+  const { data, error } = await db.rpc("rab_watch_slot", {
+    p_viewer: auth.user.id,
+    p_digest: q.digest,
+    p_buddy: q.buddyId,
+    p_version: q.sourceVersion ?? null,
+    p_action: q.action,
+  });
+  if (error?.message === "inventory_refresh_required") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "Slot alert could not be updated.");
+  return res.json({ watchId: data });
+});
+router.get("/rent-a-buddy/appointments/slot-alerts", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  res.set("Cache-Control", "private, no-store");
+  let query = db
+    .from("rab_slot_watches")
+    .select("id,buddy_id,digest,starts_at,notified_at")
+    .eq("viewer_id", auth.user.id)
+    .gt("starts_at", new Date().toISOString())
+    .order("id")
+    .limit(51);
+  if (req.query.after !== undefined) {
+    const cursor = z.string().uuid().safeParse(req.query.after);
+    if (!cursor.success) return sendError(res, "invalid_payload");
+    query = query.gt("id", cursor.data);
+  }
+  const { data, error } = await query;
+  if (error) return sendError(res, "degraded_unavailable", "Slot alerts could not be read.");
+  const rows = data ?? [];
+  return res.json({ watches: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null });
+});
+router.get("/rent-a-buddy/appointments/slot-alert/:id", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  res.set("Cache-Control", "private, no-store");
+  if (!z.string().uuid().safeParse(req.params.id).success) return sendError(res, "invalid_payload");
+  const { data, error } = await db
+    .from("rab_slot_watches")
+    .select("buddy_id,digest")
+    .eq("id", req.params.id)
+    .eq("viewer_id", auth.user.id)
+    .gt("starts_at", new Date().toISOString())
+    .maybeSingle();
+  if (error) return sendError(res, "degraded_unavailable", "Slot alert could not be read.");
+  if (!data) return res.status(404).json({ error: "slot_alert_unavailable" });
+  const proof = await appointmentProof(db, auth.user.id, data.digest, data.buddy_id);
+  if (!proof) return res.status(409).json({ error: "inventory_refresh_required" });
+  return res.json({
+    request: { termsDigest: data.digest, sourceVersion: proof.sourceVersion, appointment: proof.terms },
+    match: proof.match,
+    validUntil: proof.validUntil,
+  });
+});
+
+router.post("/rent-a-buddy/appointments/later-times", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!await requireRentBuddyEnabled(db, res)) return;
+  const input = laterTimesQuery.safeParse(req.body);
+  if (!input.success) return sendError(res, "invalid_payload");
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const result = await laterBuddyTimes(db, auth.user.id, input.data);
+    if (!result) return res.status(409).json({ error: "inventory_refresh_required" });
+    return res.json(result);
+  } catch {
+    return sendError(res, "degraded_unavailable", "Later appointment times could not be read.");
+  }
 });
 
 router.post("/rent-a-buddy/match", async (req, res) => {
@@ -3083,3 +3199,35 @@ export default router;
 // now" only while their payment-provider verification holds. Imported at the
 // foot so every cited line above keeps its number.
 import { requireBuddyPaymentReadyToPublish } from "../services/payments/bookingPayments/recipientReadiness.js";
+
+const rescueRouteSeconds = z.number().int().min(0).max(86400);
+const rescueRoute = z.object({
+  receipt:z.string().trim().min(1).max(240), generation:z.number().int().positive(), quote:z.number().int().positive(),
+  digest:z.string().regex(/^[a-f0-9]{64}$/), party:z.number().int().positive(),
+  origin:z.string().trim().min(1).max(200), meeting:z.string().trim().min(1).max(200), returnPlace:z.string().trim().min(1).max(200),
+  adultParty:z.literal(true), walkingOnly:z.literal(true), accessibilityVerified:z.literal(true),
+  outboundSeconds:rescueRouteSeconds, meetupSeconds:rescueRouteSeconds, returnSeconds:rescueRouteSeconds, bufferSeconds:rescueRouteSeconds,
+  observedAt:z.string().datetime({offset:true}), validUntil:z.string().datetime({offset:true}), returnBy:z.string().datetime({offset:true}),
+}).strict();
+router.post("/rent-a-buddy/sources/bookings/:id/:event",async(req,res)=>{
+  const auth=await requireUser(req,res);
+  if(!auth)return;
+  const booking=z.string().uuid().safeParse(req.params.id);
+  if(!booking.success)return res.status(400).json({error:"invalid_booking"});
+  const db=sc()??auth.client;
+  let result;
+  if(req.params.event==="reviewed-rescue-route"){
+    const plan=rescueRoute.safeParse(req.body);
+    if(!plan.success)return res.status(400).json({error:"invalid_rescue_route"});
+    result=await db.rpc("rab_publish_rescue_route",{actor:auth.user.id,booking:booking.data,plan:plan.data});
+  }else if(req.params.event==="assignment-unavailable"){
+    const loss=z.object({generation:z.number().int().positive()}).strict().safeParse(req.body);
+    if(!loss.success)return res.status(400).json({error:"invalid_publication"});
+    result=await db.rpc("rab_assignment_unavailable",{actor:auth.user.id,booking:booking.data,generation:loss.data.generation});
+  }else return res.status(404).json({error:"not_found"});
+  if(result.error?.message==="source_not_authorized")return res.status(403).json({error:"source_not_authorized"});
+  if(result.error?.message==="rescue_changed")return res.status(409).json({error:"rescue_changed"});
+  if(result.error)return res.status(503).json({error:"rescue_unavailable"});
+  return res.json({ok:true});
+});
+

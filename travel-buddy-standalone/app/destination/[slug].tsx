@@ -12,6 +12,7 @@
  * screen (spec §51). Empty sections hide; if everything is empty the page
  * says so honestly and offers Discover.
  */
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, RefreshControl,
@@ -146,8 +147,8 @@ export default function Destination() {
             <Text style={s.sectionTitle}>Hidden Gems</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}>
               {gems.items.map((g) => (
+                <VisibleRecommendation key={g.id} item={g.id} token={g.recommendationId}>
                 <Pressable
-                  key={g.id}
                   style={s.gemCard}
                   onPress={() => router.push(`/gems/${g.id}` as any)}
                   accessibilityRole="button"
@@ -161,6 +162,7 @@ export default function Destination() {
                   <Text style={s.gemName} numberOfLines={2}>{g.name}</Text>
                   {g.neighborhood ? <Text style={s.gemMeta} numberOfLines={1}>{g.neighborhood}</Text> : null}
                 </Pressable>
+                </VisibleRecommendation>
               ))}
             </ScrollView>
           </View>

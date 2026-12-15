@@ -17,6 +17,12 @@ python3 pilot_evidence.py check "$RUN" introduction
 
 Use the same `record` command with each step name. An incomplete or contradictory packet exits nonzero. The checker verifies links, chronology, monetary facts and artifact hashes. The release owner must independently verify the origin, tenant, mode and signatures of the exports. The synthetic collector tests exercise only this checking code.
 
+The Da Nang evidence packet also requires these fields. Use pseudonymous place and payer identifiers consistently in the redacted exports.
+
+- The traveler records `returnPlace`. The booking records `finishPlace`. The source provides `returnRoute` with `from`, `to`, `travelSeconds`, `allowanceSeconds`, `issuedAt`, `expiresAt` and `ownerReceipt`. The full trip back must fit after service.
+- The payment contains `payer`, the owner timestamp `authorizationUsedAt` and a `payerGrant` with `payer`, `acceptedBy`, `bookingId`, `termsDigest`, `currency`, `amountMinor`, `ownerReceipt`, `acceptedAt` and `expiresAt`. Record acceptance by that payer and verify validity at authorization use.
+- The nomination includes `recipientMarket`, `eligibilityReceipt`, `eligibilityIssuedAt` and `eligibilityExpiresAt`. The thread records the observed `automaticPayments` count and `sharedFullItinerary` boolean.
+
 ## 1. Trips gap with a firm return
 
 | Step | Participant action and owner evidence | Required facts |

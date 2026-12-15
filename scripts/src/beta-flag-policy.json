@@ -763,11 +763,9 @@
     {
       "flag": "disable_signups",
       "kind": "STOP",
-      "enabled": true,
-      "reason": "ENGAGED: no self-service sign-up in the private beta; testers are created by an operator, and POST /auth/signup answers 403 feature_disabled.",
-      "evidence": [
-        "OD-PAY-11"
-      ]
+      "enabled": false,
+      "reason": "OFF: the owner approved self-service beta registration on December 12, 2026.",
+      "evidence": []
     },
     {
       "flag": "disable_tagging",
@@ -1515,11 +1513,9 @@
     {
       "flag": "invite_only_beta",
       "kind": "CAPABILITY",
-      "enabled": true,
-      "reason": "ON: the beta is invite-only — POST /auth/signup answers 403 invite_required and the sign-up screen says so before anyone types.",
-      "evidence": [
-        "OD-PAY-11"
-      ]
+      "enabled": false,
+      "reason": "OFF: the owner approved self-service beta registration on December 12, 2026.",
+      "evidence": []
     },
     {
       "flag": "layover_activity_commitment_enabled",

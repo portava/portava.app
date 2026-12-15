@@ -155,29 +155,33 @@ export async function exactMatches(db: SupabaseClient, viewer: string, body: unk
 
 /** Turn a positive classification into a short-lived conditional write proof.
  * PostgreSQL checks the source head and deadline while holding the booking lock. */
-export async function appointmentProof(db: SupabaseClient, viewer: string, digest: string, buddyId: string) {
+async function currentInventory(db: SupabaseClient, viewer: string, digest: string, now: number) {
   const { data, error } = await db.rpc("rab_read_inventory", { p_viewer: viewer, p_digest: digest });
-  if (error) return null;
-  const src = envelope.safeParse(data);
+  if (error) throw error;
+  const source = envelope.safeParse(data);
+  if (!source.success || requestDigest(source.data.terms) !== digest ||
+      now < source.data.issuedAt || now >= source.data.expiresAt) return null;
+  return source.data;
+}
+
+export async function appointmentProof(db: SupabaseClient, viewer: string, digest: string, buddyId: string) {
   const now = Math.floor(Date.now() / 1000);
-  if (
-    !src.success ||
-    requestDigest(src.data.terms) !== digest ||
-    now < src.data.issuedAt ||
-    now >= src.data.expiresAt
-  )
-    return null;
-  const terms = src.data.terms;
-  const candidate = src.data.candidates.find((c) => c.id === buddyId);
+  const source = await currentInventory(db, viewer, digest, now).catch(() => null);
+  return source && proofForBuddy(source, buddyId, now);
+}
+
+function proofForBuddy(source: z.infer<typeof envelope>, buddyId: string, now: number) {
+  const terms = source.terms;
+  const candidate = source.candidates.find((c) => c.id === buddyId);
   if (!candidate?.provider_version || !candidate.provider_expires) return null;
   const [match] = rankAppointment(terms, [candidate], now);
   if (!match || match.currency !== terms.currency || match.quoteMinor === null) return null;
-  const validUntil = Math.min(src.data.expiresAt, decisionExpiresAt(candidate, now, terms.start, true));
+  const validUntil = Math.min(source.expiresAt, decisionExpiresAt(candidate, now, terms.start, true));
   if (validUntil <= now) return null;
   return {
     terms,
     match,
-    sourceVersion: src.data.sourceVersion,
+    sourceVersion: source.sourceVersion,
     validUntil,
     providerVersion: candidate.provider_version,
     zone: candidate.time_zone,
@@ -185,8 +189,59 @@ export async function appointmentProof(db: SupabaseClient, viewer: string, diges
   };
 }
 
+const digestKey = z.string().regex(/^[0-9a-f]{64}$/);
+export const laterTimesQuery = z.object({
+  buddyId: z.string().uuid(), original: digestKey, sourceVersion: revision, after: digestKey.optional(),
+}).strict();
+
+export async function laterBuddyTimes(db: SupabaseClient, viewer: string, query: z.infer<typeof laterTimesQuery>) {
+  const clock = () => Math.floor(Date.now() / 1000);
+  const original = await currentInventory(db, viewer, query.original, clock());
+  if (!original || original.sourceVersion !== query.sourceVersion) return null;
+  const terms = original.terms;
+  const batchSize = 12;
+  const { data, error } = await db.from("rab_inventory_batches").select("terms_digest,terms")
+    .eq("viewer_id", viewer).eq("terms->>market", terms.market).eq("terms->>service", terms.service)
+    .eq("terms->>place_id", terms.place_id).gt("expires_at", clock())
+    .gt("terms_digest", query.after ?? "").order("terms_digest").limit(batchSize + 1);
+  if (error) throw error;
+  const rows = data ?? [];
+  const page = rows.slice(0, batchSize);
+  const options = [];
+  for (const row of page) {
+    const later = appointmentTerms.safeParse(row.terms);
+    if (!later.success || later.data.start <= Math.max(clock(), terms.start) ||
+        later.data.end - later.data.start !== terms.end - terms.start ||
+        requestDigest({ ...later.data, start: terms.start, end: terms.end }) !== query.original) continue;
+    const source = await currentInventory(db, viewer, row.terms_digest, clock());
+    if (!source || requestDigest(later.data) !== row.terms_digest) continue;
+    const proof = proofForBuddy(source, query.buddyId, clock());
+    if (proof) options.push({ request: { termsDigest: row.terms_digest, sourceVersion: proof.sourceVersion,
+      appointment: proof.terms }, match: proof.match, validUntil: proof.validUntil });
+  }
+  const head = await currentInventory(db, viewer, query.original, clock());
+  if (!head || head.sourceVersion !== query.sourceVersion) return null;
+  return { options: options.filter(option => option.validUntil > clock()), next: rows.length > batchSize ? page[batchSize - 1].terms_digest : null };
+}
+
 // Checkout starts with civil time and a public meeting label supplied by the traveler.
 // Return only currently eligible offers from this traveler's published request inventory.
+export async function deliverSlotAlerts(db: SupabaseClient) {
+  const { data, error } = await db.rpc("rab_due_slot_watches");
+  if (error) throw error;
+  for (const watch of data ?? []) {
+    const proof = await appointmentProof(db, watch.viewer_id, watch.digest, watch.buddy_id);
+    if (!proof) continue;
+    const saved = await db.rpc("rab_notify_slot", {
+      p_watch: watch.id,
+      p_source: proof.sourceVersion,
+      p_provider: proof.providerVersion,
+      p_until: proof.validUntil,
+    });
+    if (saved.error) throw saved.error;
+  }
+}
+
 export const checkoutIntent = z
   .object({
     buddyId: z.string().uuid(),
@@ -302,12 +357,23 @@ export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId
 
 // Reads only candidate pools for the original traveler, criteria and firm finish.
 // Return the public comparison fields. Provider evidence and service history stay internal.
+/** Open waits publish immediately. The scheduled sweep retries interrupted delivery. */
+export async function refreshPrestartSignals(db:SupabaseClient,offer:string) {
+  const {data,error}=await db.from('rab_late_rescues').select('offer_id').eq('offer_id',offer)
+    .eq('outcome','waiting').not('arrival_by','is',null).maybeSingle();
+  if(error)throw error;
+  if(!data)return;
+  const booking=await db.from('rent_buddy_bookings').select('traveler_id').eq('id',offer).single();
+  if(booking.error)throw booking.error;
+  await lateRescueView(db,booking.data.traveler_id,offer);
+}
+
 export async function lateRescueView(db: SupabaseClient, viewer: string, offer: string) {
   const { data, error } = await db.rpc("rab_late_rescue_view", { p_actor: viewer, p_offer: offer });
   if (error) throw error;
   if (!data) return null;
   if (data.outcome === "unreported")
-    return { outcome: data.outcome, revision: 0, generation: data.generation, options: [] };
+    return { outcome: data.outcome, revision: 0, generation: data.generation, ...(data.pilot ? {pilot:true, delayEta:data.delayEta} : {}), options: [] };
   const now = Math.floor(Date.parse(data.asOf) / 1000);
   if (!Number.isFinite(now)) throw new Error("inventory_refresh_required");
   const served = new Set<string>(data.served);
@@ -319,9 +385,12 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
       terms = source.terms;
     if (source.issuedAt > now || source.expiresAt <= now || terms.start <= now || terms.currency !== "USD")
       continue;
+    if (data.pilot && (terms.end - terms.start !== Number(data.originalDurationH) * 3600
+      || terms.start < Date.parse(data.asOf) / 1000 + data.outboundSeconds)) continue;
+    const prestart = !!data.arrivalBy;
     const candidates = source.candidates.filter(
       (c) =>
-        !served.has(c.id) &&
+        (!data.pilot || c.quote_minor === data.maxPriceMinor) && !served.has(c.id) && (!prestart || (c.eta_s !== null && c.eta_as_of !== null && c.eta_as_of <= now && now-c.eta_as_of <= 900 && now+c.eta_s <= terms.start)) &&
         c.provider_version &&
         c.provider_expires &&
         c.provider_expires > now &&
@@ -330,6 +399,7 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
         c.time_zone === data.zone &&
         c.place_label === data.meetingLabel,
     );
+    const providerVersions = new Map(candidates.map(c => [c.id,c.provider_version!]));
     const evidenceExpiry = new Map(
       candidates.map((c) => [
         c.id,
@@ -352,10 +422,20 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
         termsDigest: requestDigest(terms),
         meetingPlace: m.meetingPlace,
         timeZone: m.timeZone,
+        sourceVersion:source.sourceVersion,
+        providerVersion:providerVersions.get(m.buddyId)!,
+        proof:createHash("sha256").update(JSON.stringify([offer,data.revision,m.buddyId,requestDigest(terms),source.sourceVersion,providerVersions.get(m.buddyId),m.quoteMinor])).digest("hex"),
         scoreBp: m.scoreBp,
       });
   }
-  options.sort((a, b) => a.start - b.start || b.scoreBp - a.scoreBp || a.buddyId.localeCompare(b.buddyId));
+  let visible = options;
+  if (data.arrivalBy && data.outcome === "waiting" && data.travelerView) {
+    const signals = await db.rpc("rab_publish_rescue_signals", {p_actor:viewer,p_offer:offer,p_revision:data.revision,options});
+    if (signals.error || !Array.isArray(signals.data)) throw new Error("inventory_refresh_required");
+    const responded = new Set(signals.data);
+    visible = options.filter(o=>responded.has(o.proof));
+  }
+  visible.sort((a, b) => a.start - b.start || b.scoreBp - a.scoreBp || a.buddyId.localeCompare(b.buddyId));
   return {
     outcome: data.outcome,
     revision: data.revision,
@@ -363,6 +443,8 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
     withdrawn: data.withdrawn,
     reason: data.reason,
     reportedAt: data.reportedAt,
+    openedAt: data.openedAt ?? null,
+    ...(data.pilot ? {pilot:true, trigger:data.trigger} : {}),
     eta: data.eta,
     cutoff: data.cutoff,
     finish: data.finish,
@@ -370,6 +452,7 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
     successor: data.successor,
     financeState: data.financeState,
     cashReported: data.cashReported,
-    options,
+    arrivalBy:data.arrivalBy ?? null,
+    options:visible.map(({proof,sourceVersion,providerVersion,...option})=>option),
   };
 }

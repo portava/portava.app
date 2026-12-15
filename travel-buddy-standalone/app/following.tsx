@@ -6,6 +6,7 @@ import {
 import { useFocusEffect, router, useLocalSearchParams } from 'expo-router';
 import { useSocialVersion } from '../src/hooks/useSocialVersion';
 import { UserPlus } from 'lucide-react-native';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { Avatar } from '../src/components/ui/Avatar';
 import { OfficialBadge } from '../src/components/OfficialBadge';
@@ -17,22 +18,34 @@ import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
 export default function FollowingScreen() {
   const { userId, title } = useLocalSearchParams<{ userId?: string; title?: string }>();
+  const scope = usePrivateSurfaceKey();
+  return <FollowingList key={scope + ':' + (userId ?? '')} userId={userId} title={title}/>;
+}
+
+function FollowingList({userId,title}: {userId?: string;title?: string}) {
+  const generation = useRef(0);
   const [users, setUsers] = useState<FollowUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
     setLoading(true);
-    const res = userId ? await getUserFollowing(userId) : await getMyFollowing();
-    if (res.ok && res.data) setUsers(res.data);
-    else setUsers([]);
-    // A failed read is said as one, not shown as an empty list.
-    setLoadError(!res.ok);
-    setLoading(false);
+    try {
+      const res = userId ? await getUserFollowing(userId) : await getMyFollowing();
+      if (request !== generation.current) return;
+      setUsers(res.ok && res.data ? res.data : []);
+      setLoadError(!res.ok);
+    } catch {
+      if (request !== generation.current) return;
+      setUsers([]); setLoadError(true);
+    } finally {
+      if (request === generation.current) setLoading(false);
+    }
   }, [userId]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); return () => { generation.current++; }; }, [load]));
 
   // Re-fetch whenever the social-version counter bumps (e.g. after onboarding
   // completes and the server-side @Portava auto-follow has been written), so

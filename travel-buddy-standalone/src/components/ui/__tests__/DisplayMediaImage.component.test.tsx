@@ -129,9 +129,24 @@ function fireOnLoad(root: TestRenderer.ReactTestInstance) {
   act(() => cb());
 }
 
+const mounted = new Set<TestRenderer.ReactTestRenderer>();
+
+function mountRenderer(element: React.ReactElement) {
+  const renderer = TestRenderer.create(element);
+  mounted.add(renderer);
+  return renderer;
+}
+
+afterEach(async () => {
+  await act(async () => {
+    for (const renderer of mounted) renderer.unmount();
+    mounted.clear();
+  });
+});
+
 function create(el: React.ReactElement) {
   let tr!: TestRenderer.ReactTestRenderer;
-  act(() => { tr = TestRenderer.create(el); });
+  act(() => { tr = mountRenderer(el); });
   return tr;
 }
 
@@ -277,16 +292,16 @@ describe('AvatarImage', () => {
     expect(textContent(tr.root)).toContain('?');
   });
 
-  it('renders expo-image (not initials) for a valid URL', () => {
-    const tr = create(
-      <AvatarImage
-        uri="profile-media/avatars/u/avatar.jpg" // PRIV-FIX-3: an avatar is Portava storage or nothing
-        user={{ displayName: 'Maria Santos' }}
-        size={40}
-      />,
-    );
-    expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
-    // Initials not shown while image is present
+  it('shows initials until the private avatar is authorized, then displays the signed image', async () => {
+    const uri = 'profile-media/avatars/u/avatar.jpg';
+    const signed = 'https://storage.example.test/signed/avatar.jpg?token=fixture';
+    let authorize!: (result: Record<string, string>) => void;
+    mockHydrateMediaUrls.mockImplementationOnce(() => new Promise(resolve => { authorize = resolve; }));
+    const tr = create(<AvatarImage uri={uri} user={{ displayName: 'Maria Santos' }} size={40} />);
+    expect(findExpoImages(tr.root)).toHaveLength(0);
+    expect(textContent(tr.root)).toContain('MS');
+    await act(async () => { authorize({ [uri]: signed }); });
+    expect(JSON.parse(findExpoImages(tr.root)[0].props['data-source']).uri).toBe(signed);
     expect(textContent(tr.root)).not.toContain('MS');
   });
 
@@ -317,7 +332,7 @@ describe('AvatarImage', () => {
 
     let tr!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      tr = TestRenderer.create(
+      tr = mountRenderer(
         <AvatarImage
           uri={originalUrl}
           user={{ displayName: 'Alex Kim' }}
@@ -353,7 +368,7 @@ describe('AvatarImage', () => {
 
     // Mount with URI A.
     await act(async () => {
-      tr = TestRenderer.create(<AvatarImage uri={uriA} size={40} />);
+      tr = mountRenderer(<AvatarImage uri={uriA} size={40} />);
     });
 
     // Update to URI B before A's promise resolves.
@@ -367,10 +382,7 @@ describe('AvatarImage', () => {
       await Promise.resolve();
     });
 
-    const imgs = findExpoImages(tr.root);
-    expect(imgs.length).toBeGreaterThan(0);
-    const srcAfterA = JSON.parse(imgs[0].props['data-source'] ?? 'null') as { uri: string } | null;
-    expect(srcAfterA?.uri).not.toBe(signedA);
+    expect(findExpoImages(tr.root)).toHaveLength(0);
 
     // Resolve B — should be applied.
     await act(async () => {
@@ -392,7 +404,7 @@ describe('AvatarImage', () => {
 
     let tr!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      tr = TestRenderer.create(
+      tr = mountRenderer(
         <AvatarImage
           uri={url}
           user={{ displayName: 'Sam Rivera' }}
@@ -430,7 +442,7 @@ describe('DisplayMediaImage — 403 re-hydrate sequence', () => {
 
     let tr!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      tr = TestRenderer.create(
+      tr = mountRenderer(
         <DisplayMediaImage
           uri={originalUrl}
           width={200}
@@ -480,7 +492,7 @@ describe('DisplayMediaImage — 403 re-hydrate sequence', () => {
 
     let tr!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      tr = TestRenderer.create(
+      tr = mountRenderer(
         <DisplayMediaImage
           uri={originalUrl}
           width={200}

@@ -23,6 +23,8 @@ import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturn
 import { MissedCheckinPrompt } from '../../src/components/safeReturn/MissedCheckinPrompt';
 import { getActiveSession, type SafeReturnSession } from '../../src/services/safeReturn';
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
+import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
+import { WholeTrailReviews } from '../../src/features/trips/planning/WholeTrailReviews';
 import { TripPlanSection } from '../../src/features/trips/planning/TripPlanSection';
 import { NeighborhoodMatchSection } from '../../src/components/trip/NeighborhoodMatchSection';
 import { TripAvailabilitySection } from '../../src/components/TripAvailabilitySection';
@@ -38,6 +40,7 @@ import { TripStageSpineCard } from '../../src/components/trip/TripStageSpineCard
 import { TripMapLayersCard } from '../../src/features/trips/map/TripMapLayersCard'; import { PrivatePlacesCard } from '../../src/features/trips/anchors/PrivatePlacesCard.tsx';
 import { TripTodayCard } from '../../src/features/trips/today/TripTodayCard.tsx';
 import { TripTimelineConflictsCard } from '../../src/features/trips/timeline/TripTimelineConflictsCard.tsx';
+import { TripFareFollowup } from '../../src/features/trips/planning/TrailFarePayments';
 import { TripCloseoutCard } from '../../src/features/trips/closeout/TripCloseoutCard.tsx'; import { TripPostTripCard } from '../../src/features/trips/closeout/TripPostTripCard.tsx';
 import { TripOfflineCard } from '../../src/features/trips/offline/TripOfflineCard.tsx'; import { TripSharedContentSection } from '../../src/features/trips/sharedContent/TripSharedContentSection.tsx';
 import { TripRescueEntry } from '../../src/features/trips/disruption/TripRescueEntry.tsx'; import { TripRegroupCard } from '../../src/features/trips/crew/TripRegroupCard.tsx'; import { TripFreeTimeCard } from '../../src/features/trips/opportunities/TripFreeTimeCard.tsx'; import { TripReplanCard } from '../../src/features/trips/opportunities/TripReplanCard.tsx';
@@ -602,7 +605,11 @@ function TripDetailScreen() {
             Asked once the trip is over or completed: "Did you make it to X?"
             with the two answers RECORD_OUTCOME takes. Recorded only on the
             server's word; refused by name without the kernel. */}
-        {live && trip.id && (deriveTripDisplayStatus(trip.status, trip.endDate, realTrip.timezone) === 'completed' || trip.status === 'completed') ? <TripCloseoutCard tripId={trip.id} /> : null}{live && trip.id && (deriveTripDisplayStatus(trip.status, trip.endDate, realTrip.timezone) === 'completed' || trip.status === 'completed') ? <TripPostTripCard tripId={trip.id} /> : null}
+        {live && trip.id && (deriveTripDisplayStatus(trip.status, trip.endDate, realTrip.timezone) === 'completed' || trip.status === 'completed') ? <>
+          <TripCloseoutCard tripId={trip.id} />
+          <TripFareFollowup tripId={trip.id} />
+          <TripPostTripCard tripId={trip.id} />
+        </> : null}
 
         {/* ── Trip Readiness — renders nothing when flag is off (null response) ── */}
         {live && trip.id ? (
@@ -681,6 +688,7 @@ function TripDetailScreen() {
           {live && !isPendingInvite && trip.destinationCity && <EventSession
             scope={{surface:'trip_planning',tripId:trip.id,city:trip.destinationCity}} zone={realTrip.timezone}
             onPublished={()=>refreshEventMenu(n=>n+1)}/>}
+          {live && userId && !isPendingInvite && <WholeTrailReviews key={trip.id + userId + eventOwnerEpoch} tripId={trip.id} zone={realTrip.timezone}/>}
           <TripPlanSection
             tripId={trip.id}
             currentUserId={userId ?? ''}
@@ -824,6 +832,7 @@ function TripDetailScreen() {
             onExtended={(s) => { setShowMissedPrompt(false); setActiveSafeReturnSession(s); }}
           />
         )}
+        {live && isAuthed && trip.id ? <TripContinuity tripId={trip.id} onChanged={()=>{setCrewRefreshKey(k=>k+1);void reloadTrip();}}/> : null}
         {live && isAuthed ? <TripLifecycleCard tripId={trip.id} isOwner={realTrip.ownerId === userId} storedStatus={realTrip.status} exclude={['complete']} onChanged={(action) => { if (action === 'delete' || action === 'archive') { leaveDeletedTrip(); return; } void reloadTrip(); }} /> : null}{/* Mark as complete — shown to trip owner when trip is not yet completed (WP-10: cancel/archive/delete live in TripLifecycleCard above) */}
         {live && isAuthed && realTrip?.ownerId === userId && realTrip?.status !== 'completed' && (
           <Pressable

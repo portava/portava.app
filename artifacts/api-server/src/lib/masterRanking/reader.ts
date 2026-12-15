@@ -1,3 +1,4 @@
+import { checkSelectedTrip, rememberTripsMenu } from './tripsHandoff.js';
 import { getServiceClient } from '../supabase.js';
 import { RankingError } from './contract.js';
 import type { MasterRankingShadow } from './shadow.js';
@@ -39,8 +40,24 @@ export function createEventMenuShadow(
  * delivered legacy page supplies the comparison digest, never the search pool. */
 export function createDiscoveryMenuShadow(observe: MasterRankingShadow['observe'],
   nowSeconds = () => Math.floor(Date.now()/1000)): MasterRankingShadow {
+  // An event can open before the background list comparison finishes. Join
+  // that specific in-flight receipt without delaying either public response.
+  const pending = new Map<string, { viewer: string; device?: string | null; done: Promise<void> }>();
   return {
-    catalog:'discovery', observe, nowSeconds,
+    trackResponse(id, completion, scope) {
+      const entry = { viewer: scope.viewerId, device: scope.deviceSession, done: completion };
+      pending.set(id, entry);
+      void completion.finally(() => { if (pending.get(id) === entry) pending.delete(id); });
+    },
+    async pendingForDevice(viewer, device) {
+      await Promise.all([...pending.values()].filter(entry => entry.viewer === viewer && entry.device === device)
+        .map(entry => entry.done));
+    },
+    catalog:'discovery', observe, nowSeconds, remember: rememberTripsMenu,
+    async reviewSelection(selection) {
+      await pending.get(selection.response)?.done;
+      return checkSelectedTrip(selection, undefined, nowSeconds);
+    },
     async read(scope) {
       if (!scope.deviceSession) throw new RankingError('MISSING_SESSION_SCOPE');
       const db = getServiceClient();

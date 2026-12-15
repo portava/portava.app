@@ -1,3 +1,5 @@
+const mockSession = jest.fn(() => ({ userId: 'fixture' as string | null, loading: false }));
+jest.mock('../../../src/context/SessionContext.tsx', () => ({ useSession: () => mockSession() }));
 /**
  * onboarding.socialBump.component.test.tsx
  *
@@ -7,7 +9,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -24,10 +26,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
-// NOTE: intentionally exhaustive — getMyProfile is the only function called
-// during render; the real module opens a Supabase connection at import time.
+// Stub the profile read and handle availability response at the service boundary.
 jest.mock('../../../src/services/profile', () => ({
   getMyProfile: jest.fn().mockResolvedValue({ ok: true, data: { interests: [] } }),
+  checkUsername: jest.fn().mockResolvedValue({ available: true }),
 }));
 
 // NOTE: intentionally exhaustive — runOnboardingFinish is stubbed so the
@@ -108,4 +110,33 @@ describe('Onboarding screen — social-version bump wiring', () => {
     // Exhaustive bump assertions live in onboardingFinish.test.ts.
     expect(screen).toBeDefined();
   });
+});
+
+it('lets a signed-in traveler advance after the availability check accepts their handle', async () => {
+  await render(<Onboarding />);
+  await fireEvent.changeText(await screen.findByPlaceholderText('e.g. Drae Torres'), 'Test Traveler');
+  await fireEvent.changeText(screen.getByPlaceholderText('@yourhandle'), 'testtraveler');
+  await screen.findByText('Username available');
+  expect(require('../../../src/services/profile').checkUsername).toHaveBeenCalledWith('testtraveler');
+  await fireEvent.press(screen.getByText('Next →'));
+  expect(await screen.findByText('Date of birth *')).toBeTruthy();
+});
+
+it('waits for session restoration and sends signed-out users to sign-in before reading their profile', async () => {
+  const router = require('expo-router').router;
+  const profile = require('../../../src/services/profile').getMyProfile;
+  router.replace.mockClear();
+  profile.mockClear();
+  mockSession.mockReturnValue({ loading: true, userId: null });
+  try {
+    const view = await render(<Onboarding />);
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(profile).not.toHaveBeenCalled();
+    mockSession.mockReturnValue({ loading: false, userId: null });
+    await view.rerender(<Onboarding />);
+    expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
+    expect(profile).not.toHaveBeenCalled();
+  } finally {
+    mockSession.mockReturnValue({ loading: false, userId: 'fixture' });
+  }
 });

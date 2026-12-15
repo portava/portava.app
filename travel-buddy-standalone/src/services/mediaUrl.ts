@@ -22,7 +22,8 @@
  *                               returns { resolved, loading }
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from './discoveryViewerScope.ts';
+import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { batchSignUrls, lastSignOutcome } from '../lib/batchSignMedia.ts';
 
 /** The two Supabase storage buckets that are private. */
@@ -90,6 +91,7 @@ export async function hydrateMediaUrls(
   // Call batchSignUrls (handles chunking ≤50 per request + LRU cache).
   // batchSignUrls returns the original URL when the server returns null or on
   // error; compare to detect those cases and surface them as null to the caller.
+  const scope = currentDiscoveryScope();
   const signed = await batchSignUrls(privateBucketUrls, transform);
   for (const url of privateBucketUrls) {
     const signedUrl = signed.get(url);
@@ -99,7 +101,8 @@ export async function hydrateMediaUrls(
   }
 
   const unsigned = privateBucketUrls.filter((u) => result[u] === null);
-  if (unsigned.length > 0) await applyOfflineCopies(unsigned, result);
+  if (unsigned.length > 0 && isCurrentDiscoveryScope(scope)) await applyOfflineCopies(unsigned, result);
+  if (!isCurrentDiscoveryScope(scope)) for (const url of privateBucketUrls) result[url] = null;
 
   return result;
 }
@@ -160,7 +163,10 @@ export function useHydratedMedia(
   urls: (string | null | undefined)[],
   transform?: { width?: number; quality?: number },
 ): { resolved: Record<string, string | null>; loading: boolean } {
-  const [resolved, setResolved] = useState<Record<string, string | null>>({});
+  const epoch = useSyncExternalStore(onDiscoveryScopeChange, () => currentDiscoveryScope().epoch, () => 0);
+  const [answer, setAnswer] = useState({ epoch, resolved: {} as Record<string, string | null> });
+  const resolved = answer.epoch === epoch ? answer.resolved : {};
+
   const [loading, setLoading] = useState(false);
 
   // Build a stable string key from the SORTED unique non-null URLs so the
@@ -183,7 +189,7 @@ export function useHydratedMedia(
     // Reconstruct the URL list from the stable key (avoids stale-closure issues).
     const unique = stableKey ? stableKey.split('\0') : [];
     if (unique.length === 0) {
-      setResolved({});
+      setAnswer({ epoch, resolved: {} });
       setLoading(false);
       return;
     }
@@ -192,14 +198,14 @@ export function useHydratedMedia(
     setLoading(true);
     hydrateMediaUrls(unique, transformRef).then((result) => {
       if (!cancelled) {
-        setResolved(result);
+        setAnswer({ epoch, resolved: result });
         setLoading(false);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [stableKey, transformRef]);
+  }, [stableKey, transformRef, epoch]);
 
   return { resolved, loading };
 }

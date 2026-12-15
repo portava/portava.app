@@ -137,6 +137,9 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
 
   const accountFor = async (e: LedgerEntry, posting: LedgerPosting): Promise<string | LedgerPostResult> => {
     switch (e.account) {
+      case "user_receivable":
+        return posting.fare ? ensure({kind:"user",profileId:posting.fare.payer},"user_receivable",posting.currency)
+          : {ok:false,reason:"rejected",detail:"Missing fare payer"};
       case "processor_clearing":
         return ensure({ kind: "processor", label: posting.processor }, "processor_clearing", posting.currency);
       case "platform_revenue":
@@ -174,13 +177,15 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
 
       const isPayout = posting.bookingId === null;
       const r = await postPaymentTransaction(sc, {
-        scope,
+        scope: posting.fare ? "trail_fare" : scope,
         idempotencyKey: posting.key,
         kind: KIND[posting.kind],
         currency: posting.currency,
         originalCurrency: posting.currency,
         originalAmountMinor: original,
-        attribution: isPayout
+        attribution: posting.fare
+          ? {causeKind:"booking",causeId:posting.subjectId,subjectKind:"trip",subjectId:posting.fare.trip,beneficiaryAccountId:beneficiary,attributionVersion:"trail_fare_v1"}
+          : isPayout
           ? { causeKind: "adjustment", causeId: `rab_payout:${posting.subjectId}`, subjectKind: "experience", subjectId: "rent_a_buddy", beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION }
           : { causeKind: "booking", causeId: posting.bookingId as string, subjectKind: "booking", subjectId: posting.bookingId as string, beneficiaryAccountId: beneficiary, attributionVersion: ATTRIBUTION_VERSION },
         externalRef: posting.externalRef && EXTERNAL_REF.test(posting.externalRef) ? posting.externalRef : null,

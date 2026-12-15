@@ -70,6 +70,7 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
 }));
 
 const mockRefreshCity = jest.fn();
+const mockOpenCityPicker = jest.fn();
 
 // ── Feed / city-pulse hooks ───────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
@@ -117,7 +118,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
       place: { city: 'Cebu City' },
       coords: null,
     },
-    openCityPicker: jest.fn(),
+    openCityPicker: mockOpenCityPicker,
   }),
 }));
 
@@ -166,7 +167,7 @@ jest.mock('../../../src/components/LocationPermissionPrompt',() => ({ LocationPe
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ManualCityPicker',        () => ({ ManualCityPicker:        () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet:       () => null }));
+jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet:       jest.fn(() => null) }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/ActiveLayoverPill',() => ({ ActiveLayoverPill:      () => null }));
 // NOTE: intentional stub — not under test here.
@@ -212,12 +213,14 @@ it('opens Pulse without rendering or loading a post wall', async () => {
 });
 
 
-it('opens Trips from the landing page even when there are no live cards', async () => {
+it('opens Trips and Events from the landing page even when there are no live cards', async () => {
   const Pulse = require('../index.tsx').default;
   const { router } = require('expo-router');
   const screen = await render(<Pulse />);
   await fireEvent.press(screen.getByText('Trips and plans'));
   expect(router.push).toHaveBeenCalledWith('/(tabs)/trips');
+  await fireEvent.press(screen.getByText('Events'));
+  expect(router.push).toHaveBeenCalledWith('/(tabs)/events');
 });
 
 
@@ -247,5 +250,32 @@ it('publishes preferences for the displayed city and refreshes its events', asyn
     expect(mockRefreshCity).toHaveBeenCalled();
   } finally {
     editor.mockRestore();
+  }
+});
+
+it('opens the city picker, recovers city events and returns from the Layover sheet to Pulse', async () => {
+  const Pulse = require('../index.tsx').default;
+  const { useCityPulse } = require('../../../src/hooks/useCityPulse');
+  const { LayoverModeSheet } = require('../../../src/components/layover/LayoverModeSheet');
+  const base = useCityPulse.getMockImplementation();
+  try {
+    useCityPulse.mockImplementation(() => ({ ...base(), error: 'offline' }));
+    const view = await render(<Pulse />);
+    await fireEvent.press(view.getByLabelText('Change city'));
+    expect(mockOpenCityPicker).toHaveBeenCalled();
+    await fireEvent.press(view.getByText('City events unavailable · Retry'));
+    expect(mockRefreshCity).toHaveBeenCalled();
+    useCityPulse.mockImplementation(base);
+    await view.rerender(<Pulse />);
+    expect(view.queryByText('City events unavailable · Retry')).toBeNull();
+    await fireEvent.press(view.getByText('Layover Mode'));
+    const sheet = LayoverModeSheet.mock.lastCall[0];
+    expect(sheet).toMatchObject({ visible: true, initialCity: 'Cebu City' });
+    const { act } = require('@testing-library/react-native');
+    await act(async () => { sheet.onClose(); });
+    expect(LayoverModeSheet.mock.lastCall[0].visible).toBe(false);
+    expect(view.getByText('Trips and plans')).toBeTruthy();
+  } finally {
+    useCityPulse.mockImplementation(base);
   }
 });

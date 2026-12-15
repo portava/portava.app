@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Tools from '../marketplace-tools';
-import { rabProduct } from '../../../src/services/rentABuddy';
+import { cashRescueAlerts, rabProduct } from '../../../src/services/rentABuddy';
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -15,11 +15,29 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   rabProduct: jest.fn(),
+  cashRescueAlerts: jest.fn(),
 }));
 const call = rabProduct as jest.Mock;
 const ok = (data: unknown) => ({ ok: true, data: { data } });
 beforeEach(() => {
   call.mockReset();
+  jest.mocked(cashRescueAlerts).mockReset().mockResolvedValue({ok:true,data:{alerts:[]}});
+});
+it('lets the Buddy accept and withdraw the exact cash alert shown',async()=>{
+  mockParams={mode:'radar'};
+  call.mockResolvedValue(ok({market:'Fixture',services:['culture'],prefs:null}));
+  const row={offer:'fixture-offer',proof:'fixture-proof',service:'culture',market:'Fixture',meeting:'Public station',
+    party:2,start:'2030-12-10T13:00:00Z',end:'2030-12-10T14:00:00Z',expires:'2030-12-10T12:59:00Z',price:5000,responded:false};
+  const alerts=jest.mocked(cashRescueAlerts);
+  alerts.mockResolvedValueOnce({ok:true,data:{alerts:[row]}})
+    .mockResolvedValueOnce({ok:true,data:{alerts:[{...row,responded:true}]}})
+    .mockResolvedValueOnce({ok:true,data:{alerts:[]}});
+  await render(<Tools/>);
+  await fireEvent.press(await screen.findByText('Accept this replacement alert'));
+  expect(alerts).toHaveBeenCalledWith({offer:row.offer,proof:row.proof,accept:true});
+  await fireEvent.press(await screen.findByText('Withdraw availability'));
+  expect(alerts).toHaveBeenCalledWith({offer:row.offer,proof:row.proof,accept:false});
+  await waitFor(()=>expect(screen.queryByText(/Public station/)).toBeNull());
 });
 it('keeps Radar disabled until the provider saves their preferences', async () => {
   mockParams = { mode: 'radar' };

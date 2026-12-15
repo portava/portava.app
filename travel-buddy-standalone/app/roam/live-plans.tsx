@@ -194,6 +194,7 @@ function Panel({ assisted }: { assisted: boolean }) {
             {c.remaining} places available. Meet at {c.meeting} before{" "}
             {new Date(c.meetUntil).toLocaleString()}.
           </Text>
+          <Button label="View outing details" run={() => router.push(("/roam/outing/" + c.id) as any)} />
           <Button
             label="Open outing recap"
             run={() => router.push(("/roam/recap/" + c.id) as any)}

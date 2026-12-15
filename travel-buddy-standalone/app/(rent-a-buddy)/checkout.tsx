@@ -148,9 +148,11 @@ function PolicyAccordion() {
 export default function RentABuddyCheckout() {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const params = useLocalSearchParams<{ buddyId?: string; marketOfferId?:string;previousOuting?:string;gapPreview?:string;marketVersion?:string;marketCity?:string;marketPrice?:string;marketPayment?:string;marketStartsAt?:string;marketServices?:string;marketAddons?:string;marketMessage?:string; tripId?:string; replacesId?:string; rescueId?:string; rescueRevision?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
+  const params = useLocalSearchParams<{ buddyId?: string; marketOfferId?:string;previousOuting?:string;gapPreview?:string;marketVersion?:string;marketCity?:string;marketPrice?:string;marketPayment?:string;marketStartsAt?:string;marketServices?:string;marketAddons?:string;marketMessage?:string; tripId?:string; replacesId?:string; rescueId?:string; rescueCash?:string; rescueRevision?:string; expectedQuote?:string; expectedGeneration?:string; exactDigest?:string; exactPriceMinor?:string; exactSourceVersion?:string; publicPlace?:string; exactService?:string; exactDate?:string; exactTime?:string; exactDuration?:string; exactParty?:string; exactFold?:string; packageId?: string; layoverSessionId?: string; bookingStartsAt?: string; bookingEndsBy?: string; timezone?: string }>();
   const buddyId = params.buddyId ?? '';
 
+  const [tip, setTip] = useState('');
+  const [milestones, setMilestones] = useState<{label:string; price:string}[]>([]);
   const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
   const [buddy, setBuddy] = useState<BuddyProfile | null>(null);
   const [selectedPackage, setSelectedPackage] = useState<BuddyPackage | null>(null);
@@ -268,9 +270,28 @@ export default function RentABuddyCheckout() {
   const durationH = bookingPackage?.durationH ?? duration / 3600;
   const totalUsd = params.marketOfferId ? Number(params.marketPrice)/100 : bookingPackage?.priceUsd ?? (hourlyRate == null ? null : hourlyRate * durationH);
   const reviewedTotalMinor = totalUsd == null ? null : Math.round(totalUsd * 100);
+  const reviewedCard = !!time && !params.layoverSessionId && params.rescueCash !== '1' &&
+    (!params.marketOfferId || params.marketPayment === 'full_in_app');
+  const fixedPrice = !!bookingPackage || !!params.marketOfferId;
+  const minor = (amount: string) => /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1;
+  const settlementTerms = reviewedCard && buddy && reviewedTotalMinor !== null ? {
+    buddyId:buddy.id, currency:'USD' as const, serviceMinor:reviewedTotalMinor, tipMinor:minor(tip || '0'),
+    milestones:fixedPrice ? milestones.map((m,i)=>({id:'m'+(i+1), label:m.label.trim(), amountMinor:minor(m.price)})) : [],
+  } : undefined;
   useEffect(() => { setIneligibleRefusal(null); }, [ageRequestContext]);
   const submitBooking = async (acceptSafety = false, offer?: AppointmentOption) => {
     if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;
+    if (settlementTerms && (settlementTerms.tipMinor < 0 || settlementTerms.milestones.some(m=>!m.label || m.amountMinor<0) ||
+        (settlementTerms.milestones.length>0 && settlementTerms.milestones.reduce((sum,m)=>sum+m.amountMinor,0)!==reviewedTotalMinor))) {
+      Alert.alert('Check the amounts', 'Enter USD amounts to the cent. The named milestones must add up to the service price.');
+      return;
+    }
+    const pinned = params.exactPriceMinor !== undefined || params.exactSourceVersion !== undefined;
+    if (pinned && (!params.exactDigest || !time || params.exactPriceMinor !== String(reviewedTotalMinor) ||
+        !/^[1-9]\d*$/.test(params.exactSourceVersion ?? '') || (!!offer && String(offer.sourceVersion) !== params.exactSourceVersion))) {
+      Alert.alert('Appointment changed', 'Return to the appointment list to review the current time and price.');
+      return;
+    }
     if(params.marketOfferId && !time){Alert.alert('Choose an exact appointment time');return;}
     setSubmitting(true); setActionableRefusal(null);
     if (time && !params.layoverSessionId && !offer) {
@@ -278,7 +299,9 @@ export default function RentABuddyCheckout() {
         service: category, meetingPlace: location.trim(), totalMinor: reviewedTotalMinor,
         bookingDate: date, startTime: time, timeZone, fold, durationH, party: groupSize });
       setSubmitting(false);
-      const options = result.ok ? result.data.options.filter(o => !params.exactDigest || o.termsDigest === params.exactDigest) : [];
+      const options = result.ok ? result.data.options.filter(o =>
+        (!params.exactDigest || o.termsDigest === params.exactDigest) &&
+        (!pinned || String(o.sourceVersion) === params.exactSourceVersion)) : [];
       if (!result.ok || !options.length) {
         Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
           ? 'Check the local time and choose an occurrence if the hour repeats.'
@@ -289,7 +312,7 @@ export default function RentABuddyCheckout() {
       return;
     }
     setOffers(null);
-    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold,...(params.marketOfferId?[params.marketOfferId,params.marketVersion]:[]),...(params.rescueId ? [params.rescueId,params.rescueRevision] : [])]) : null;
+    const material=offer ? JSON.stringify([offer.termsDigest,buddy.id,bookingPackage?.id,reviewedTotalMinor,linkTrip?params.tripId:null,priorOffer?.id,fold,...(settlementTerms ? [settlementTerms] : []),...(params.marketOfferId?[params.marketOfferId,params.marketVersion]:[]),...(params.rescueId ? [params.rescueId,params.rescueRevision] : [])]) : null;
     const storage=getStorage();
     const storageKey='rab-open-'+(material ?? '');
     let openKey:string|undefined;
@@ -303,6 +326,7 @@ export default function RentABuddyCheckout() {
       packageId: bookingPackage?.id,
       ...(params.marketOfferId && params.marketVersion ? {marketOffer:{id:params.marketOfferId,version:params.marketVersion},paymentMode:params.marketPayment} : {}),
       ...(params.tripId && linkTrip ? {tripId:params.tripId} : {}),
+      ...(params.rescueId && params.rescueCash==='1' ? {paymentMode:'deposit_plus_cash'} : {}),
       ...(params.rescueId ? {lateRescue:{offerId:params.rescueId,revision:Number(params.rescueRevision)},tripId:params.tripId} : {}),
       ...(priorOffer ? {replaces:{offerId:priorOffer.id,quoteVersion:priorOffer.quoteVersion!,generation:priorOffer.generation!},
         tripId:priorOffer.tripId ?? undefined} : {}),
@@ -312,6 +336,7 @@ export default function RentABuddyCheckout() {
       durationH,
       groupSize,
       reviewedTotalMinor,
+      ...(settlementTerms ? {settlementTerms} : {}),
       ...(!params.layoverSessionId && time ? { appointmentProtocol: 1 as const, openKey, timeZone, fold, termsDigest: offer?.termsDigest, sourceVersion: offer?.sourceVersion, placeId: offer?.placeId } : {}),
       city: params.marketCity ?? buddy.city,
       countryCode: (buddy as any).country_code ?? (buddy as any).country ?? undefined,
@@ -646,6 +671,20 @@ export default function RentABuddyCheckout() {
           />
         </Section>
 
+        {reviewedCard && <Section title="Payment terms">
+          <Text>Tip for {buddy.displayName || 'your Buddy'} (USD)</Text>
+          <TextInput style={styles.input} accessibilityLabel="Designated tip in USD" keyboardType="decimal-pad" value={tip} onChangeText={setTip} placeholder="0.00" />
+          {fixedPrice && <>
+            {milestones.map((m,i)=><View key={i}>
+              <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} name`} placeholder="Service milestone" maxLength={120} value={m.label}
+                onChangeText={label=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,label}:r))} />
+              <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} price in USD`} placeholder="USD" keyboardType="decimal-pad" value={m.price}
+                onChangeText={price=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,price}:r))} />
+              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>Remove milestone {i+1}</Text></Pressable>
+            </View>)}
+            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>Add a priced milestone</Text></Pressable>}
+          </>}
+        </Section>}
         <Section title="Booking total">
           <Text style={styles.pkgOptionText}>{reviewedTotalMinor === null ? 'Price unavailable' : `USD ${(reviewedTotalMinor / 100).toFixed(2)} for your group`}</Text>
         </Section>
@@ -748,6 +787,8 @@ export default function RentABuddyCheckout() {
               <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
               <Text>{option.startsAt ? new Date(option.startsAt).toUTCString() : null}</Text>
               <Text>{durationH} hours · {groupSize} travelers · USD {totalUsd?.toFixed(2)}</Text>
+              {settlementTerms && <Text>Designated tip for {buddy.displayName || 'your Buddy'} · USD {(settlementTerms.tipMinor/100).toFixed(2)}</Text>}
+              {settlementTerms?.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
               <Text>Service radius {option.radiusM} m{option.requireEta ? ' · Verified arrival required' : ''}</Text>
               {option.budgetMinor !== null && <Text>Budget USD {(option.budgetMinor/100).toFixed(2)}</Text>}
               {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}

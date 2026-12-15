@@ -703,6 +703,23 @@ async function exerciseSeats() {
       checkpoint: 1,
       scope: grantScope.scope,
     });
+  for (const reserveFirst of [false, true]) {
+    const abandoned = await enqueue();
+    const terms = {operation:abandoned.operation, review:(await owner.review(link)).review};
+    const lease = randomUUID();
+    const claimed = JSON.parse(sql(`select roam_core_claim('${f.users.manager}','${lease}')`));
+    assert.equal(claimed.operation, terms.operation);
+    if (reserveFirst) assert.equal((await owner.command(link,"reserve",terms)).state,"reserved");
+    assert.equal(sql(`select roam_core_finish_outcome('${terms.operation}','${lease}','needs_review',null)`),
+      reserveFirst ? "fenced" : "needs_review");
+    assert.equal((await owner.command(link,"reserve",terms)).state,"fenced");
+    await coordinate("manager",{action:"execute",...terms},409);
+    assert.equal((await owner.command(link,"fence",terms)).state,"fenced");
+    assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`),"0");
+    await coordinate("booker",{action:"undelegate"});
+    await coordinate("booker",{action:"delegate",checkpoint:1,scope:grantScope.scope});
+  }
+  log("Late grants and duplicate cancellation after Core closure issue zero admission receipts", {cases:2});
   const queued = await enqueue();
   assert.deepEqual(await enqueue(), queued);
   const op = {
@@ -734,6 +751,33 @@ async function exerciseSeats() {
       },
     );
   }
+  // Roll the owner flag back while the first worker holds a native reservation.
+  // A second process takes the expired lease while rollout is still paused.
+  const paused = startCoordinator("pause_before_execute");
+  const receive = child=>Promise.race([
+    once(child,"message").then(([message])=>message),
+    once(child,"exit").then(()=>{throw Error("Worker exited before reporting its outcome");}),
+  ]);
+  const pausedAt = await receive(paused);
+  assert.equal(pausedAt.ready,true);
+  const sharedFlag="update feature_flags set enabled=";
+  try {
+    sql(sharedFlag+"false where flag='shared_moments_enabled'");
+    const waiting=receive(paused);
+    paused.send({continue:true});
+    assert.equal((await waiting).state,"waiting");
+    sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
+    const second=await receive(startCoordinator("recover"));
+    assert.notEqual(second.pid,pausedAt.pid);
+    assert.equal(second.state,"waiting");
+    assert.equal(sql(`select state from roam_core_jobs where operation='${op.operation}'`),"queued");
+    assert.equal(sql(`select state from roam_coord_operations where operation='${op.operation}'`),"reserved");
+    assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`),"0");
+    log("Two workers preserved the pending reservation during flag rollback",{workers:2,newReceipts:0});
+  } finally {
+    sql(sharedFlag+"true where flag='shared_moments_enabled'");
+  }
+  sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
   const firstProcess = startCoordinator("interrupt");
   const [firstReply] = await Promise.race([
     once(firstProcess, "message"),
@@ -748,6 +792,22 @@ async function exerciseSeats() {
     sql(`select state from roam_core_jobs where operation='${op.operation}'`),
     "queued",
   );
+  // Check alternative recovery decisions against this actual committed receipt.
+  // Each check rolls back, leaving the interrupted operation for the fresh worker.
+  const probe = (changes, result, proof, lease = "lease") => sql(`begin;
+    ${changes};
+    select coalesce(roam_core_finish_outcome(operation,${lease},'${result}',${proof}),'refused')
+    from roam_core_jobs where operation='${op.operation}'; rollback;`);
+  const native = `(select receipt from roam_coord_operations where operation='${op.operation}')`;
+  assert.equal(probe("select null", "submitted", "null"), "refused");
+  assert.equal(probe("select null", "submitted", native+` || '{"unrelated":true}'::jsonb`), "refused");
+  assert.equal(probe("select null", "submitted", native, "gen_random_uuid()"), "refused");
+  assert.equal(probe("select null", "fenced", "null"), "refused");
+  assert.equal(probe(`update roam_coord_operations set review='different' where operation='${op.operation}'`, "submitted", native), "refused");
+  assert.equal(probe(`delete from roam_coord_operations where operation='${op.operation}'`, "needs_review", "null"), "needs_review");
+  assert.equal(probe("select null", "needs_review", "null"), "submitted");
+  assert.equal(probe(`update roam_coord_operations set state='fenced',receipt=null where operation='${op.operation}'`, "needs_review", "null"), "fenced");
+  log("Core refused missing, altered, stale and unrelated proofs and recovered the native outcome after loss of authority", {checks:8});
   sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
   const secondProcess = startCoordinator("recover"),
     restartExit = once(secondProcess, "exit");
@@ -920,6 +980,16 @@ async function exerciseSeats() {
     "post-check-in move and withdrawal propagated to Trips, Core and private Compass",
     { accepted: 2, current: 3 },
   );
+  const finish = cmd("end", { checkpoint: 3 });
+  const ended = await action("host", finish, 200, future);
+  assert.equal(ended.outcome, "ended");
+  assert.deepEqual(await action("host", finish, 200, future), ended);
+  assert.equal((await owner.command(link, "reconcile", op)).active, false);
+  assert.equal(sql(`select count(*) from roam_admission_receipts
+    where outing_id='${future}' and action_key='${link}'`), "1");
+  log("Trips outing closed at its current checkpoint with a single original request and replayable end receipt",
+    { outing: future, link, checkpoint: ended.checkpoint, endReceipt: ended.actionKey });
+
   sql(`update trip_plan_items set version=version+1 where id='${stop}'`);
   await linkAct("booker", "read", 404);
   sql(

@@ -39,11 +39,14 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 // ── Gem card ──────────────────────────────────────────────────────────────────
 
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
+
 function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
   const isApproximate = gem.coordsPrecision === 'approximate';
 
   return (
+    <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
@@ -116,6 +119,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         )}
       </View>
     </TouchableOpacity>
+    </VisibleRecommendation>
   );
 }
 

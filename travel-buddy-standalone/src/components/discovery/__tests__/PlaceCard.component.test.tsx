@@ -85,6 +85,12 @@ jest.mock('../../ui/DisplayMediaImage.tsx', () => ({
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
+// The attribution and opening-hours fixtures do not need a remote photo lookup.
+jest.mock('../../../hooks/useFsqPhoto', () => ({
+  ...jest.requireActual('../../../hooks/useFsqPhoto'),
+  useFsqPhoto: () => null,
+}));
+
 const BASE_PLACE: DiscoveryPlace = {
   id:           'place-fsq-1',
   name:         'Café du Marché',

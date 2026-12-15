@@ -1,0 +1,611 @@
+import { isDeepStrictEqual } from 'node:util';
+import { trailMovement } from '../../lib/masterRanking/trailMovement.js';
+import { z } from 'zod';
+import { getServiceClient } from '../../lib/supabase.js';
+import { fakePaymentProviderPermitted } from '../../lib/paymentsMode.js';
+import { evaluateReviewedTrip } from '../../lib/masterRanking/tripsHandoff.js';
+import { rankingDigest } from '../../lib/masterRanking/rank.js';
+import { getPaymentProvider } from './providerRegistry.js';
+import { intentCounters } from './paymentEventFold.js';
+import { PAYMENT_INTENT_STATES, intentHandle, type PaymentIntentSnapshot, type PaymentProvider, type CreatePaymentIntentRequest } from './PaymentProvider.js';
+
+const id=z.string().uuid(), n=z.number().int().nonnegative().safe();
+const amount=n.positive().max(9_000_000_000_000_000), currency=z.string().regex(/^[A-Z]{3}$/);
+const digest=z.string().regex(/^[0-9a-f]{64}$/);
+const name=z.string().min(1).max(256).regex(/^[^\u0000-\u001f\u007f]+$/);
+const locator=z.object({trip:id,request:id,quote:id,line:n,receipt:name});
+const allocation=z.object({trip_id:id,revision_digest:digest,quote_digest:digest,payer:id,currency,amount_minor:amount});
+const travelTerms=z.object({
+  leg:z.object({from_stop:id,to_stop:id,depart_from:n,depart_until:n,fare:amount,currency,mode:name,
+    provider:name}).passthrough(), passengers:z.array(id).min(1),from_place:id,to_place:id
+}).passthrough();
+const serviceTerms=z.object({service:z.object({kind:z.enum(['flight','stay','activity','transport','other']),
+  issuer:name, occurrence:name, movement:trailMovement.optional()}),stop:id,place:id,start:n,end:n,currency,price:amount,
+  passengers:z.array(id).min(1),source_revision:n,source_receipt:name}).strict();
+const line=z.object({line:n,provider:name,locator,allocation,shares:z.record(id,n),terms:z.union([serviceTerms,travelTerms])});
+const context=z.object({request:id,version:id,quote:id,generation:n,revision:n,valid_until:n,can_authorize:z.boolean(),lines:z.array(line)});
+const settlement=z.object({processor:name,chargeModel:z.enum(['platform','direct','destination']),recipientRef:name.nullable(),recipientCountry:z.string().length(2).nullable()}).strict();
+const cancellation=z.object({locator,issuer:name,booking:name,native_receipt:name,void_receipt:name,
+  state:z.literal('canceled'),billing:z.literal('void_uncaptured'),retained_minor:z.literal(0)});
+// Each carrier credit is one immutable, payer-specific cancellation adjustment.
+const credit = z.object({locator, issuer:name, booking:name, native_receipt:name, credit:name,
+  payer:id, currency, amount_minor:amount, state:z.literal('refund_authorized')});
+const receipt=z.object({locator,terms:z.unknown(),issuer:name,booking:name,receipt:name,settlement,billing:z.object({currency,amount_minor:amount,shares:z.record(id,n)}),valid_until:n,state:z.literal('confirmed')});
+const handle=z.object({processor:name,intentRef:name,chargeModel:z.enum(['direct','platform','destination']),recipientRef:name.nullable()});
+const observation=z.object({at:z.string().datetime({offset:true}),captured:n,refunded:n,capturable:n,state:z.enum(PAYMENT_INTENT_STATES as [string,...string[]])});
+const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
+  refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
+  binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement}),void_requested:z.boolean(),
+  withdrawn:z.boolean(),claimed:z.boolean(),intent:handle.nullable()});
+export const fareDecision=z.discriminatedUnion('action',[
+  z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
+  z.object({action:z.literal('withdraw'),instruction:id}).strict(),
+  z.object({action:z.literal('place_hold'),instruction:id}).strict(),
+  z.object({action:z.literal('capture'),instruction:id}).strict(),
+  z.object({action:z.literal('request_refund'),instruction:id,token:digest}).strict(),
+  z.object({action:z.literal('request_void'),instruction:id}).strict(),
+]);
+type Context=z.infer<typeof context>;
+type Line=z.infer<typeof line>;
+type History=z.infer<typeof instruction>;
+export interface FareOwner {
+  // Read from the carrier's booking system by the issuer's original quote locator.
+  // The expected booking, passengers, terms and price are deliberately not supplied.
+  lookup(ref:z.infer<typeof locator>):Promise<unknown>;
+  readRefundCredit?(ref:z.infer<typeof locator>,payer:string):Promise<unknown>;
+  readCancellation?(ref:z.infer<typeof locator>):Promise<unknown>;
+}
+type FarePricing=Omit<CreatePaymentIntentRequest,'idempotencyKey'|'reference'|'payerProfileId'|'capture'>;
+export interface TrailFareOwners {
+  // Only the configured local checkout owner supplies the payer method and the priced breakdown.
+  readonly checkout?: (scope:FareScope, instruction:string, invoice:z.infer<typeof allocation> & {native_receipt:string})=>
+    Promise<{pricing:FarePricing;paymentMethodRef:string}|null>;
+  readonly carriers:ReadonlyMap<string,FareOwner>;
+  readonly payments?:PaymentProvider;
+}
+
+export interface FareScope {actor:string;target:string;request_id:string}
+async function rpc(name:string,args:Record<string,unknown>) {
+  const client=getServiceClient();
+  if (!client) throw new Error('Trips storage unavailable');
+  const result=await client.rpc(name,args);
+  if(result.error) throw new Error('Trips storage unavailable');
+  return result.data;
+}
+async function current(scope:FareScope) {
+  const value=await rpc('trail_fare_context',{...scope});
+  if(value?.error) return null;
+  return context.parse(value);
+}
+async function verified(ctx:Context,l:Line,owners?:TrailFareOwners) {
+  const source=owners?.carriers.get(l.provider);
+  if(!source || !ctx.can_authorize) return null;
+  try {
+    const v=receipt.safeParse(await source.lookup(l.locator));
+    if(!v.success || v.data.issuer!==l.provider || !isDeepStrictEqual(v.data.locator,l.locator) ||
+      !isDeepStrictEqual(v.data.terms,l.terms) || v.data.billing.currency!==l.allocation.currency ||
+      v.data.billing.amount_minor!==('leg' in l.terms?l.terms.leg.fare:l.terms.price) || !isDeepStrictEqual(v.data.billing.shares,l.shares)) return null;
+    if(source.readCancellation) {
+      const canceled=await source.readCancellation(l.locator);
+      // This optional lookup is scoped to the original locator. Conflicting or
+      // unreadable cancellation evidence must never mint fresh payment authority.
+      if(canceled!=null) return null;
+    }
+    const until=Math.min(ctx.valid_until,v.data.valid_until);
+    if(until<=Math.floor(Date.now()/1000)) return null;
+    const p={version:ctx.version,quote:ctx.quote,generation:ctx.generation,revision:ctx.revision,line:l.line,
+      allocation:l.allocation,issuer:l.provider,booking:v.data.booking,receipt:v.data.receipt,settlement:v.data.settlement,until};
+    return {p,token:rankingDigest(p)};
+  } catch {return null;}
+}
+async function history(actor:string,target:string,request_id:string|null) {
+  const result=await rpc('trail_fare_instruction',{actor,target,request_id,op:'history',p:{}});
+  return z.array(instruction).parse(result.instructions);
+}
+async function recordObservation(provider:PaymentProvider,s:PaymentIntentSnapshot) {
+  const v=observation.safeParse({at:s.updatedAt,captured:s.amountCapturedMinor,refunded:s.amountRefundedMinor,capturable:s.amountCapturableMinor,state:s.state});
+  if(!v.success || v.data.refunded>v.data.captured || v.data.captured>s.amount.amountMinor-v.data.capturable ||
+    (['succeeded','canceled'].includes(s.state) && v.data.capturable!==0) || (s.state==='succeeded' && v.data.captured===0)) return null;
+  return observation.nullable().parse(await rpc('trail_link_fare_intent',{instruction_id:s.reference.id,provider:provider.id,
+    handle:intentHandle(s),observed:{...s.amount,...v.data,rank:intentCounters(s)[2]}}));
+}
+async function paymentStatus(row:History,provider:PaymentProvider) {
+  const unknown={state:'reconciling',processorExposure:row.amount};
+  if(!row.claimed) return {processorExposure:0,state:row.withdrawn?'withdrawn':row.until<=Math.floor(Date.now()/1000)?'expired':'authorized_by_payer'};
+  if(!row.intent || provider.id!==row.intent.processor) return unknown;
+  try {
+    const result=await provider.getPaymentIntent(row.intent);
+    if(result.status!=='ok' || result.provider!==provider.id) return unknown;
+    const s=result.value;
+    if(s.reference.kind!=='trail_fare' || s.reference.id!==row.id || s.amount.currency!==row.currency ||
+      s.amount.amountMinor!==row.amount || s.capture!=='manual' || !isDeepStrictEqual(intentHandle(s),intentHandle(row.intent)) ||
+      !n.safeParse(s.amountCapturedMinor).success || !n.safeParse(s.amountRefundedMinor).success ||
+      !n.safeParse(s.amountCapturableMinor).success || s.amountCapturableMinor>row.amount-s.amountCapturedMinor ||
+      s.amountCapturedMinor>row.amount || s.amountRefundedMinor>s.amountCapturedMinor) return unknown;
+    const recorded=await recordObservation(provider,s);
+    if(!recorded) return unknown;
+    const {captured,refunded,capturable,state:processorState}=recorded;
+    const state=refunded>0?(refunded===captured?'refunded':'partially_refunded'):
+      captured>0?(captured===row.amount?'captured':'partially_captured'):
+      processorState==='canceled'?'canceled':processorState==='requires_capture'?'held':'pending';
+    // A dispatched authorization with no definitive outcome encumbers the full approved amount.
+    // An authenticated capture replaces the hold. Only a confirmed refund reduces net spending.
+    const terminal=processorState==='canceled' || processorState==='succeeded';
+    if(terminal && (capturable!==0 || (processorState==='succeeded' && captured===0))) return unknown;
+    const held=terminal ? 0 : processorState==='requires_capture' && capturable>0
+      ? capturable : row.amount-captured;
+    const fullHold=state==='held' && capturable===row.amount && s.state==='requires_capture' && s.amountCapturableMinor===row.amount;
+    return {state,captured,refunded,fullHold,processorExposure:held+(captured-refunded)};
+  } catch {return unknown;}
+}
+export async function fareHistory(actor:string,target:string,request:string|null,owners?:TrailFareOwners) {
+  return summarizeFares(await history(actor,target,request),owners);
+}
+export const fareHistoryCursor=z.object({before:z.string().datetime({offset:true}),id}).strict();
+export async function fareHistoryPage(actor:string,target:string,cursor:z.infer<typeof fareHistoryCursor>|null,owners?:TrailFareOwners) {
+  const result=await rpc('trail_fare_instruction',{actor,target,request_id:null,op:'page',p:cursor??{}});
+  const rows=z.array(instruction).max(21).parse(result.instructions);
+  const page=rows.slice(0,20);
+  const last=page.at(-1);
+  return {instructions:await summarizeFares(page,owners),next:rows.length>20 && last ? {before:last.created_at,id:last.id} : null};
+}
+async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
+  const provider=owners?.payments??getPaymentProvider();
+  const summarize=async(row:History)=>{
+    const {intent:_,binding:__,...summary}=row;
+    const status=await paymentStatus(row,provider);
+    const canVoid=!['canceled','captured','partially_captured','refunded','partially_refunded'].includes(status.state) &&
+      owners?.payments?.id==='fake' && fakePaymentProviderPermitted() && Boolean(await cancellationFor(row.binding,owners));
+    const local = owners?.payments?.id==='fake' && fakePaymentProviderPermitted();
+    const refund = local && 'captured' in status && status.captured ? await fareCredit(row,owners) : null;
+    const previous=refund && await rpc('trail_fare_credit',{actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request,
+      p:{...refund,instruction:row.id,command_key:creditKey(row.id,refund.credit),mode:'read'}});
+    return {...summary,...status,can_void:canVoid,
+      can_place_hold:local && !!owners?.checkout && ['authorized_by_payer','pending','reconciling'].includes(status.state) &&
+        !row.withdrawn && !row.native_canceled && row.until>Math.floor(Date.now()/1000),can_capture:local && 'fullHold' in status && status.fullHold && !row.withdrawn &&
+      !row.native_canceled && row.until>Math.floor(Date.now()/1000),
+      refund_offer:refund && (previous?.state==='available' || previous?.state==='pending') ? {amount_minor:refund.amount_minor,token:rankingDigest(refund)} : null};
+
+  };
+  const summaries:Awaited<ReturnType<typeof summarize>>[]=[];
+  for(let start=0;start<rows.length;start+=4) {
+    summaries.push(...await Promise.all(rows.slice(start,start+4).map(summarize)));
+  }
+  return summaries;
+}
+
+// Keep currencies independent. An exact current fare can already be present in the
+// selected plan. Credit only that part of processor exposure, once, to its own payer.
+export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
+  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string})=>void) {
+  // Load both sets in one database snapshot so a concurrent payer registration
+  // cannot remove a share from one read before it appears in the other.
+  const snapshot=await rpc('trail_fare_instruction',{...scope,request_id:null,op:'budget',p:{}});
+  const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
+    await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
+  onSnapshot?.(snapshot,service);
+  const rows=z.array(instruction).parse(snapshot.instructions);
+  const nativeOnly=z.array(z.object({canceled:z.boolean(),provider:name,booking:name,native_receipt:name,settlement,locator,version:id,
+    currency,amount,quote_digest:digest,revision_digest:digest})).parse(snapshot.native);
+  const totals=new Map<string,bigint>();
+  const obligations=new Map<string,bigint>();
+  const provider=owners?.payments??getPaymentProvider();
+  const candidates=rows.filter(row=>row.request===scope.request_id && row.version===reviewed.version && row.quote===reviewed.quote);
+  const ctx=candidates.length || nativeOnly.some(row=>row.version===reviewed.version) ? await current(scope) : null;
+  let selected=0n;
+  for(const row of rows) {
+    const status=await paymentStatus(row,provider);
+    const processor=BigInt(status.processorExposure);
+    if(row.claimed) totals.set(row.currency,(totals.get(row.currency)??0n)+processor);
+    let native=BigInt(row.binding.native_amount_minor);
+    const release=row.native_canceled ? {unsubmitted:!row.claimed} : await recordRelease(scope,row.binding,owners);
+    if(row.void_requested || release) {
+      // Preserve the original booking. Only settled corrections or a durable
+      // pre-dispatch fence plus a carrier release can eliminate its exposure.
+      const confirmedRefund='refunded' in status ? status.refunded??0 : 0;
+      native-=BigInt(confirmedRefund);
+      if((status.state==='canceled' && 'captured' in status && status.captured===0) || release?.unsubmitted || (row.void_requested && !row.claimed)) native=0n;
+    }
+    if(!release && !row.void_requested) native-=BigInt(row.refund_credited_minor??0);
+    const value=native>processor?native:processor;
+    obligations.set(row.currency,(obligations.get(row.currency)??0n)+value);
+    if(release || row.void_requested || !ctx || row.currency!==reviewed.currency || row.version!==ctx.version || row.quote!==ctx.quote) continue;
+    const l=ctx.lines.find(x=>x.line===row.line);
+    if(!l) continue;
+    const proof=await verified(ctx,l,owners);
+    const b=row.binding;
+    if(proof && b.issuer===proof.p.issuer && b.booking===proof.p.booking && b.native_receipt===proof.p.receipt &&
+      isDeepStrictEqual(b.settlement,proof.p.settlement) && isDeepStrictEqual(allocation.parse(b),l.allocation)) selected+=value;
+  }
+  for(const row of nativeOnly) {
+    const release=row.canceled ? {unsubmitted:true} : await recordRelease(scope,{...row,issuer:row.provider},owners);
+    // A claim may have won while the carrier was being read. Carry the full
+    // amount for this snapshot. The next atomic budget read joins its intent.
+    const original=release?.unsubmitted ? 0n : BigInt(row.amount);
+    obligations.set(row.currency,(obligations.get(row.currency)??0n)+original);
+    if(release || !ctx || row.currency!==reviewed.currency || row.version!==ctx.version || row.locator.quote!==ctx.quote) continue;
+    const l=ctx.lines.find(x=>x.line===row.locator.line);
+    if(!l || row.quote_digest!==l.allocation.quote_digest || row.revision_digest!==l.allocation.revision_digest ||
+      row.amount!==l.allocation.amount_minor || row.currency!==l.allocation.currency) continue;
+    const proof=await verified(ctx,l,owners);
+    if(proof && row.provider===proof.p.issuer && row.booking===proof.p.booking && row.native_receipt===proof.p.receipt &&
+      isDeepStrictEqual(row.settlement,proof.p.settlement)) selected+=original;
+  }
+  const amounts=[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>({currency,amount_minor:value.toString()}));
+  const facts=reviewed.my_facts;
+  if(!facts || !n.safeParse(facts.budget_minor).success || !n.safeParse(facts.reserve_minor).success || !n.safeParse(reviewed.my_amount).success)
+    return {fare_processor_exposure:amounts,fare_budget:null,additional_fare_budgets:undefined};
+  const exposure=obligations.get(reviewed.currency)??0n;
+  const heldElsewhere=BigInt(z.string().regex(/^\d+$/).parse(await rpc('trail_other_reservations',{actor:scope.actor,target:scope.target,
+    version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency})));
+  const balance=BigInt(facts.budget_minor)-heldElsewhere-BigInt(facts.reserve_minor)-BigInt(reviewed.my_amount)-exposure+selected-BigInt(service.known)+BigInt(service.selected);
+  // Published selections currently spend only the session currency. Outstanding
+  // obligations in every other private limit still belong to this payer.
+  const otherLimits=Object.entries(facts.currency_limits??{}).filter(([c])=>c!==reviewed.currency);
+  const additionalBudgets=[];
+  if(!onSnapshot) for(const [unit,limit] of otherLimits) {
+    const args={actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:unit};
+    const [otherHolds,native]=await Promise.all([rpc('trail_other_reservations',args),rpc('trail_service_evidence',args)]);
+    const outstanding=(obligations.get(unit)??0n)+BigInt(z.string().regex(/^\d+$/).parse(otherHolds))
+      +BigInt(z.string().regex(/^\d+$/).parse(native.known));
+    additionalBudgets.push({currency:unit,remaining_minor:(BigInt(limit.budget_minor)-BigInt(limit.reserve_minor)-outstanding).toString()});
+  }
+  return {fare_processor_exposure:amounts,...(additionalBudgets.length?{additional_fare_budgets:additionalBudgets}:{}),
+    fare_budget:{currency:reviewed.currency,selected_credit_minor:selected.toString(),
+    known_exposure_minor:exposure.toString(),...(service.known!=='0'?{service_exposure_minor:service.known,service_selected_credit_minor:service.selected}:{}),party_reserved_minor:heldElsewhere.toString(),reserve_minor:facts.reserve_minor,remaining_minor:balance.toString()}};
+}
+
+export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
+  const ctx=await current(scope);
+  if(!ctx) return null;
+  const instructions=await fareHistory(scope.actor,scope.target,scope.request_id,owners);
+  const offers=await Promise.all(ctx.lines.map(async l=>{
+    const recorded=instructions.some(row=>row.quote===ctx.quote && row.line===l.line);
+    let proof=await verified(ctx,l,owners);
+    if(proof) {
+      // A carrier's confirmed invoice exists independently of permission to
+      // collect. Persisting its receipt creates no payer instruction or dispatch.
+      const saved=await rpc('trail_fare_instruction',{...scope,op:'observe',p:proof.p});
+      if(saved?.observed!==true) proof=null;
+    }
+    const terms=l.terms;
+    return {line:l.line,provider:l.provider,...('leg' in terms
+      ? {from_stop:terms.leg.from_stop,to_stop:terms.leg.to_stop,depart_from:terms.leg.depart_from,depart_until:terms.leg.depart_until}
+      : {kind:terms.service.kind,from_stop:terms.stop,to_stop:terms.stop,depart_from:terms.start,depart_until:terms.end}),
+      party:terms.passengers.length,
+      amount:l.allocation.amount_minor,currency:l.allocation.currency,recorded,token:recorded?null:proof?.token??null,
+      booking:proof?.p.booking??null,until:proof?.p.until??ctx.valid_until};
+  }));
+  // The owner read can take time. Recheck grants, quote and group facts before exposing results.
+  const latest=await current(scope);
+  if(!isDeepStrictEqual(ctx,latest)) return null;
+  return {request:ctx.request,version:ctx.version,quote:ctx.quote,generation:ctx.generation,revision:ctx.revision,offers,instructions};
+}
+async function decide(scope:FareScope,index:number,token:string,op:'authorize'|'claim',owners?:TrailFareOwners,instructionId?:string,checkout?:Omit<CreatePaymentIntentRequest,'idempotencyKey'|'reference'|'payerProfileId'|'capture'>,funding?:{plan:unknown;budgets:Record<string,unknown>}) {
+  const ctx=await current(scope);
+  const l=ctx?.lines.find(x=>x.line===index);
+  if(!ctx || !l) return null;
+  const proof=await verified(ctx,l,owners);
+  if(!proof || proof.token!==token) return null;
+  if(checkout && !isDeepStrictEqual(proof.p.settlement,{processor:(owners?.payments??getPaymentProvider()).id,
+    chargeModel:checkout.chargeModel,recipientRef:checkout.recipientRef,recipientCountry:checkout.recipientCountry})) return null;
+  const p={...proof.p,instruction:instructionId,checkout_digest:checkout ? rankingDigest(checkout) : undefined};
+  const result=funding ? await rpc('trail_claim_funded_fare',{...scope,p,...funding})
+    : await rpc('trail_fare_instruction',{...scope,op,p});
+  return result && !result.error ? result : null;
+}
+async function fareCredit(row:History,owners?:TrailFareOwners) {
+  if(row.binding.settlement.chargeModel!=='platform') return null;
+  const source=owners?.carriers.get(row.provider);
+  if(!source?.readRefundCredit) return null;
+  try {
+    const v=credit.safeParse(await source.readRefundCredit(row.binding.locator,row.binding.payer));
+    if(!v.success) return null;
+    const c=v.data, b=row.binding;
+    return c.issuer===b.issuer && c.booking===b.booking && c.native_receipt===b.native_receipt &&
+      isDeepStrictEqual(c.locator,b.locator) && c.payer===b.payer && c.currency===row.currency &&
+      c.amount_minor<=row.amount ? c : null;
+  } catch {return null;}
+}
+
+function creditKey(instruction:string,credit:string) {return 'trail-fare-credit:'+rankingDigest([instruction,credit]);}
+
+async function claimCollection(scope:FareScope,row:History,owners?:TrailFareOwners) {
+  const ctx=await current(scope), line=ctx?.lines.find(l=>l.line===row.line);
+  if(!ctx || !line || ctx.quote!==row.quote || ctx.version!==row.version) return null;
+  const funding=await reviewPartyFunding(scope,ctx,row.currency,owners);
+  const proof=funding && await verified(ctx,line,owners);
+  if(!proof) return null;
+  const claim=await rpc('trail_claim_fare_capture',{...scope,...funding,p:{...proof.p,instruction:row.id}});
+  return claim?.id===row.id;
+}
+
+async function placeFareHold(scope:FareScope,instructionId:string,owners?:TrailFareOwners) {
+  const provider=owners?.payments;
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted() || !owners?.checkout) return null;
+  const row=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===instructionId);
+  if(!row || row.withdrawn || row.native_canceled || row.until<=Math.floor(Date.now()/1000)) return null;
+  const before=await paymentStatus(row,provider);
+  if(before.state==='held' || ('captured' in before && before.captured)) return {state:before.state};
+  const ctx=await current(scope), line=ctx?.lines.find(l=>l.line===row.line);
+  const proof=ctx && line && await verified(ctx,line,owners);
+  if(!proof || proof.p.receipt!==row.binding.native_receipt || proof.p.booking!==row.binding.booking) return null;
+  const checkout=await owners.checkout(scope,row.id,{...allocation.parse(row.binding),native_receipt:row.binding.native_receipt});
+  if(!checkout || !name.safeParse(checkout.paymentMethodRef).success) return null;
+  const opened=await openTrailFareIntent(scope,row.line,proof.token,row.id,checkout.pricing,owners);
+  if(opened==='refused') return null;
+  if(opened!=='linked') return {state:'reconciling'};
+  const linked=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===row.id);
+  if(!linked?.intent || !await claimCollection(scope,linked,owners)) return null;
+  try {
+    await provider.confirmPaymentIntent({intent:linked.intent,idempotencyKey:'trail-fare-hold:'+row.id,
+      paymentMethodRef:checkout.paymentMethodRef,returnUrl:null});
+  } catch { /* Check the same authorization after an interrupted reply. */ }
+  return {state:(await paymentStatus(linked,provider)).state};
+}
+
+async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDecision>,{action:'capture'|'request_refund'}>,owners?:TrailFareOwners) {
+  const provider=owners?.payments;
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return null;
+  const row=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===command.instruction);
+  if(!row?.intent || row.intent.processor!==provider.id) return null;
+  const status=await paymentStatus(row,provider);
+  if(command.action==='capture') {
+    if('captured' in status && status.captured) return {state:status.state};
+    if(!('fullHold' in status) || !status.fullHold || row.withdrawn || row.native_canceled || row.void_requested) return null;
+    if(!await claimCollection(scope,row,owners)) return null;
+    try {
+      await provider.capturePaymentIntent({intent:row.intent,idempotencyKey:'trail-fare-capture:'+row.id,amountMinor:'full',partial:null});
+    } catch { /* Re-read the original intent even when the processor reply was lost. */ }
+    const after=await paymentStatus(row,provider);
+    return {state:after.state==='held'?'reconciling':after.state};
+  }
+
+  const approval=await fareCredit(row,owners);
+  if(!approval || command.token!==rankingDigest(approval) || !('captured' in status) || !status.captured) return null;
+  const p={...approval,instruction:row.id,command_key:creditKey(row.id,approval.credit)};
+  const claim=await rpc('trail_fare_credit',{...scope,p});
+  if(!claim?.reserved) return null;
+  if(claim.rejected) return {state:'refund_rejected'};
+  const pending={state:'refund_pending'};
+  if(claim.operation) {
+    const posted=await rpc('trail_fare_credit',{...scope,p:{...p,mode:'read'}});
+    if(posted?.state==='confirmed') return {state:status.state};
+  }
+  try {
+    const result=await provider.refundPayment({intent:row.intent,
+      idempotencyKey:p.command_key,amountMinor:approval.amount_minor,
+      reason:'service_unavailable',refundPlatformFee:false,reverseTransfer:false});
+    if(result.status!=='ok' || result.provider!==provider.id) return pending;
+    const refund=result.value;
+    if(refund.intentRef!==row.intent.intentRef || refund.recipientRef!==row.intent.recipientRef ||
+      refund.amount.currency!==row.currency || refund.amount.amountMinor!==approval.amount_minor || refund.livemode) return pending;
+    const linked=await rpc('trail_fare_credit',{...scope,p:{...p,operation:refund.refundRef}});
+    if(!linked?.reserved || refund.state!=='succeeded') return pending;
+    return {state:(await paymentStatus(row,provider)).state};
+  } catch {return pending;}
+}
+export async function decideFare(scope:FareScope,command:z.infer<typeof fareDecision>,owners?:TrailFareOwners) {
+  if(command.action==='place_hold') return placeFareHold(scope,command.instruction,owners);
+  if(command.action==='capture' || command.action==='request_refund') return settleFare(scope,command,owners);
+  if(command.action==='request_void') return requestFareVoid(scope,command.instruction,owners);
+  if(command.action==='withdraw') {
+    const r=await rpc('trail_fare_instruction',{...scope,op:'withdraw',p:{instruction:command.instruction}});
+    return r && !r.error ? {withdrawn:true} : null;
+  }
+  const r=await decide(scope,command.line,command.token,'authorize',owners);
+  return r ? {instruction:r.id} : null;
+}
+
+// A payer can request recovery for their historical instruction. Only a carrier
+// cancellation that explicitly releases the fare can permit a processor void.
+async function cancellationFor(binding:Pick<History['binding'],'issuer'|'booking'|'native_receipt'|'locator'>,owners?:TrailFareOwners) {
+  const source=owners?.carriers.get(binding.issuer);
+  if(!source?.readCancellation) return null;
+  try {
+    const v=cancellation.safeParse(await source.readCancellation(binding.locator));
+    return v.success && v.data.issuer===binding.issuer && v.data.booking===binding.booking &&
+      v.data.native_receipt===binding.native_receipt && isDeepStrictEqual(v.data.locator,binding.locator) ? v.data : null;
+  } catch {return null;}
+}
+async function recordRelease(scope:FareScope,binding:Parameters<typeof cancellationFor>[0],owners?:TrailFareOwners) {
+  const proof=await cancellationFor(binding,owners);
+  if(!proof) return null;
+  const saved=await rpc('trail_record_fare_release',{actor:scope.actor,target:scope.target,p:proof});
+  return z.object({unsubmitted:z.boolean()}).nullable().parse(saved);
+}
+async function requestFareVoid(scope:FareScope,id:string,owners?:TrailFareOwners) {
+  const row=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===id);
+  const proof=row && await cancellationFor(row.binding,owners);
+  const provider=owners?.payments;
+  if(!row || !proof || provider?.id!=='fake' || !fakePaymentProviderPermitted()) return null;
+  if(!await rpc('trail_record_fare_release',{actor:scope.actor,target:scope.target,p:proof})) return null;
+  const result=await rpc('trail_fare_instruction',{...scope,op:'request_void',p:{instruction:id,...proof}});
+  if(result?.error) return null;
+  const latest=instruction.parse(result.instructions.find((r:History)=>r.id===id));
+  if(!latest.claimed) return {state:'withdrawn'};
+  const before=await paymentStatus(latest,provider);
+  if(!latest.intent || before.state==='reconciling' || before.state==='canceled' || ('captured' in before && before.captured)) return {state:before.state};
+  try {
+    await provider.cancelPaymentIntent({intent:latest.intent,idempotencyKey:'trail-fare-void:'+id,reason:'service_unavailable'});
+  } catch { /* The current intent is the authority even after a lost reply. */ }
+  return {state:(await paymentStatus(latest,provider)).state};
+}
+
+async function reviewPartyFunding(scope:FareScope,ctx:Context,expectedCurrency:string,owners?:TrailFareOwners) {
+  const args={...scope,version_id:ctx.version};
+  const plan=await rpc('trail_fare_plan',args);
+  if(!plan || plan.generation!==ctx.generation || plan.quote!==ctx.quote) return null;
+  const verdict=await evaluateReviewedTrip({whole_trail:plan,now:Math.floor(Date.now()/1000)});
+  if('error' in verdict || verdict.status!=='FEASIBLE') return null;
+  // The accepted whole-plan job supplies its allocated payers. Reuse each
+  // payer's private review internally and expose only the aggregate decision.
+  const allocations = z.array(z.record(id,n)).safeParse(plan.allocations);
+  if (!allocations.success) return null;
+  const payers = new Set(allocations.data.flatMap(row => Object.keys(row).filter(payer => row[payer]! > 0)));
+  if (!payers.has(scope.actor)) return null;
+  const budgets:Record<string,unknown>={};
+  for (const actor of payers) {
+    const payerScope = {...scope,actor};
+    const personal = await rpc('trail_review_action',{...payerScope,device:null,op:'read',p:{}});
+    if (!personal?.payment_approved || personal.version !== ctx.version || personal.quote !== ctx.quote ||
+        personal.generation !== ctx.generation || personal.currency !== expectedCurrency ||
+        (actor === scope.actor && personal.revision !== ctx.revision)) return null;
+    let snapshot:unknown,service:{known:string;selected:string}|undefined;
+    const {fare_budget} = await personalFareExposure(payerScope,personal,owners,(s,native)=>{snapshot=s;service=native;});
+    if (!fare_budget || BigInt(fare_budget.remaining_minor) < 0n) return null;
+    budgets[actor]={snapshot,service,currency:personal.currency,remaining:(BigInt(fare_budget.remaining_minor)+BigInt(fare_budget.party_reserved_minor)).toString(),
+      extra:(BigInt(personal.my_amount)-BigInt(fare_budget.selected_credit_minor)-BigInt(service!.selected)).toString()};
+  }
+  if(!isDeepStrictEqual(plan,await rpc('trail_fare_plan',args))) return null;
+  return {plan,budgets};
+}
+/** The owner reads never leave the server. Compass receives one verdict for this viewer. */
+// A service confirmation is read from the configured owner with the original
+// quote locator. An imported itinerary or a captured fare alone cannot attest attendance.
+const serviceConfirmation=receipt.extend({billing:z.object({currency,amount_minor:n,shares:z.record(id,n)})});
+async function confirmedServices(plan:any,scope:FareScope,owners?:TrailFareOwners) {
+  const confirmations=[];
+  const {binding}=plan;
+  let complete=true;
+  for(const [index,stop] of binding.stops.entries()) {
+    if(!stop.booking_service) continue;
+    const issuer=stop.booking_service.issuer;
+    const owner=owners?.carriers.get(issuer);
+    if(!owner){complete=false;continue;}
+    const ref={trip:scope.target,request:scope.request_id,quote:plan.quote,line:plan.legs.length+index,receipt:stop.source_receipt};
+    const terms={service:stop.booking_service,stop:stop.stop,place:stop.place,start:stop.start,end:stop.start+stop.duration,
+      currency:binding.currency,price:stop.price,passengers:binding.stop_attendees?.[index]??plan.attendees,
+      source_revision:stop.source_revision,source_receipt:stop.source_receipt};
+    try {
+      const record=serviceConfirmation.safeParse(await owner.lookup(ref));
+      if(!record.success || record.data.issuer!==issuer || !isDeepStrictEqual(record.data.locator,ref)
+         || !isDeepStrictEqual(record.data.terms,terms) || record.data.valid_until<=Math.floor(Date.now()/1000)
+         || !isDeepStrictEqual(record.data.billing,{currency:binding.currency,amount_minor:stop.price,shares:plan.allocations[index]})
+         || await owner.readCancellation?.(ref)!=null){complete=false;continue;}
+      const retained=await rpc('trail_observe_service',{...scope,version_id:plan.version,p:{quote:plan.quote,stop:stop.stop,
+        source_receipt:stop.source_receipt,service:stop.booking_service,booking:record.data.booking,receipt:record.data.receipt}});
+      if(retained!==true){complete=false;continue;}
+      confirmations.push({line:ref.line,issuer,booking:record.data.booking,receipt:record.data.receipt});
+    } catch {complete=false;}
+  }
+  return complete?confirmations:null;
+}
+export async function trailDeparture(scope:FareScope,version:string,attending:boolean,owners?:TrailFareOwners) {
+  const unknown={departure_ready:false,commitment:'unverified',funding:'unverified'};
+  if(!attending)return unknown;
+  const args={...scope,version_id:version};
+  const first=await rpc('trail_departure_facts',args);
+  if(!first?.plan)return unknown;
+  const services=await confirmedServices(first.plan,scope,owners);
+  if(!first.booked || !services || services.some(service=>first.fares.some((fare:{line:number;issuer:string;booking:string;receipt:string})=>
+    fare.line===service.line && (fare.issuer!==service.issuer || fare.booking!==service.booking || fare.receipt!==service.receipt))))return unknown;
+  const verdict=await evaluateReviewedTrip({whole_trail:first.plan,now:Math.floor(Date.now()/1000)});
+  let funded=first.funded===true;
+  const shares=z.array(z.record(id,n)).parse(first.plan.allocations);
+  const payer=shares.flatMap(row=>Object.keys(row).filter(key=>row[key]!>0))[0];
+  if(funded && payer) {
+    const payerScope={...scope,actor:payer}, ctx=await current(payerScope);
+    funded=!!ctx && !!await reviewPartyFunding(payerScope,ctx,first.plan.binding.currency,owners);
+  }
+  for(const fare of first.fares) {
+    if(!funded)break;
+    const payerScope={...scope,actor:fare.payer};
+    const ctx=await current(payerScope), l=ctx?.lines.find(x=>x.line===fare.line);
+    const proof=ctx && l ? await verified(ctx,l,owners) : null;
+    const records=await history(fare.payer,scope.target,scope.request_id);
+    const instruction=records.find(row=>row.id===fare.instruction);
+    const status=instruction ? await paymentStatus(instruction,owners?.payments??getPaymentProvider()):null;
+    funded=!!proof && proof.p.issuer===fare.issuer && proof.p.booking===fare.booking && proof.p.receipt===fare.receipt &&
+      status?.state==='captured' && 'captured' in status && status.captured===fare.amount && 'refunded' in status && status.refunded===0;
+  }
+  if(!isDeepStrictEqual(first,await rpc('trail_departure_facts',args)) ||
+    !isDeepStrictEqual(services,await confirmedServices(first.plan,scope,owners)))return unknown;
+  return {commitment:'confirmed',funding:funded?'confirmed':'unverified',departure_ready:funded && 'status' in verdict && verdict.status==='FEASIBLE'
+    && first.plan.binding.until>Math.floor(Date.now()/1000)};
+}
+export async function reservePartyFunding(scope:FareScope,expected:{version:string;quote:string;generation:number;currency:string},owners?:TrailFareOwners) {
+  const ctx=await current(scope);
+  if(!ctx || ctx.version!==expected.version || ctx.quote!==expected.quote || ctx.generation!==expected.generation) return null;
+  const funding=await reviewPartyFunding(scope,ctx,expected.currency,owners);
+  if(!funding)return null;
+  const result=await rpc('trail_claim_funded_fare',{...scope,p:expected,...funding});
+  return result?.reserved ? result : null;
+}
+
+/** Internal checkout entry. Pricing and tax come from the existing Payments owner. A claim
+ * fences withdrawal before the first outbound operation. Any uncertain attempt retains its ID. */
+export async function openTrailFareIntent(scope:FareScope,index:number,token:string,instructionId:string,
+  pricing:FarePricing,owners:TrailFareOwners) {
+  // Ranking remains in shadow and only the local processor fixture may create an intent.
+  const provider=owners.payments;
+  if(!provider || provider.id!=='fake' || !fakePaymentProviderPermitted()) return 'refused';
+  const ctx=await current(scope);
+  const l=ctx?.lines.find(x=>x.line===index);
+  if(!ctx || !l || pricing.amount.amountMinor!==l.allocation.amount_minor || pricing.amount.currency!==l.allocation.currency) return 'refused';
+  const funding=await reviewPartyFunding(scope,ctx,pricing.amount.currency,owners);
+  if (!funding) return 'refused';
+  const claimed=await decide(scope,index,token,'claim',owners,instructionId,pricing,funding);
+  if(!claimed || claimed.id!==instructionId) return 'refused';
+  try {
+    const result=await provider.createPaymentIntent({...pricing,idempotencyKey:'trail-fare:'+instructionId,
+      reference:{kind:'trail_fare',id:instructionId},payerProfileId:scope.actor,capture:'manual'});
+    if(result.status!=='ok' && result.status!=='requires_action') return 'reconciling';
+    const s=result.value;
+    if(result.provider!==provider.id || s.reference.kind!=='trail_fare' || s.reference.id!==instructionId || s.capture!=='manual' ||
+      s.amount.amountMinor!==pricing.amount.amountMinor || s.amount.currency!==pricing.amount.currency ||
+      s.chargeModel!==pricing.chargeModel || s.recipientRef!==pricing.recipientRef) return 'reconciling';
+    const recorded=await recordObservation(provider,s);
+    return recorded?'linked':'reconciling';
+  } catch {return 'reconciling';}
+}
+
+export async function reconcileFareCredit(provider:PaymentProvider,parent:PaymentIntentSnapshot,
+  snap:import('./PaymentProvider.js').RefundSnapshot,eventId:string) {
+  if(provider.id!=='fake' || snap.livemode || parent.reference.kind!=='trail_fare') return true;
+  const key=await provider.readFareRefundRequest?.(snap);
+  if(!key?.startsWith('trail-fare-credit:')) return true;
+  return await rpc('trail_reconcile_fare_credit',{instruction_id:parent.reference.id,processor_id:provider.id,
+    handle:intentHandle(parent),p:{command_key:key,operation:snap.refundRef,event:eventId,state:snap.state,
+      currency:snap.amount.currency,amount_minor:snap.amount.amountMinor}})===true;
+}
+
+// The verified webhook establishes the handle. Only an authoritative fresh processor read
+// can attach a late reply to a claimed instruction. This path has no dispatch capability.
+export async function recoverTrailFareIntent(provider:PaymentProvider,event:PaymentIntentSnapshot,ledger:import('./bookingPayments/ledgerPostings.js').PaymentLedgerPort) {
+  if(event.reference.kind!=='trail_fare' || !id.safeParse(event.reference.id).success) return false;
+  const result=await provider.getPaymentIntent(intentHandle(event));
+  if(result.status!=='ok' || result.provider!==provider.id) return false;
+  const s=result.value;
+  if(s.capture!=='manual' || !isDeepStrictEqual(s.reference,event.reference) || !isDeepStrictEqual(intentHandle(s),intentHandle(event))) return false;
+  const observed=await recordObservation(provider,s);
+  if(!observed) return false;
+  if (observed.captured === 0 && observed.refunded === 0) return 'linked';
+  const moves = await provider.readFareMovements?.(intentHandle(s));
+  if (!moves || !moves.length || new Set(moves.map(m=>m.operation)).size !== moves.length) return 'posting_pending';
+  let captured=0n, refunded=0n;
+  for (const move of moves) {
+    if (!amount.safeParse(move.amount.amountMinor).success || move.amount.currency !== s.amount.currency ||
+        !['capture','refund'].includes(move.kind) || !/^[A-Za-z0-9_:-]{1,200}$/.test(move.operation) ||
+        !Number.isFinite(Date.parse(move.occurredAt))) return 'posting_pending';
+    if (move.kind === 'capture') captured+=BigInt(move.amount.amountMinor);
+    else refunded+=BigInt(move.amount.amountMinor);
+  }
+  if (captured!==BigInt(observed.captured) || refunded!==BigInt(observed.refunded)) return 'posting_pending';
+  const binding=await rpc('trail_fare_posting_binding',{instruction_id:s.reference.id,processor_id:provider.id,handle:intentHandle(s)});
+  if (!binding?.payer || !binding.trip) return 'posting_pending';
+  for (const m of [...moves].sort((a,b)=>Number(a.kind==='refund')-Number(b.kind==='refund'))) {
+    const debit=m.kind==='capture'?m.amount.amountMinor:-m.amount.amountMinor;
+    const reason=m.kind==='capture'?'principal':'refund';
+    const journalKey=rankingDigest([provider.id,s.recipientRef,m.operation]);
+    const posted=await ledger.post({key:journalKey,kind:m.kind,
+      fare:{payer:binding.payer,trip:binding.trip},subjectId:s.reference.id,bookingId:s.reference.id,processor:provider.id,
+      currency:m.amount.currency,occurredAt:m.occurredAt,externalRef:m.operation,entries:[
+        {account:'processor_clearing',partyId:null,amountMinor:debit,reason},
+        {account:'user_receivable',partyId:null,amountMinor:-debit,reason},
+      ]});
+    if (!posted.ok || !await rpc('trail_fare_posted',{instruction_id:s.reference.id,processor_id:provider.id,handle:intentHandle(s),
+      p:{operation:m.operation,kind:m.kind,minor:m.amount.amountMinor,currency:m.amount.currency,journal_key:journalKey}})) return 'posting_pending';
+  }
+  return 'linked';
+}

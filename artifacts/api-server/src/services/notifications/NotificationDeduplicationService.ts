@@ -67,9 +67,9 @@ export class NotificationDeduplicationService {
     // quietly acquiring a push path rather than a branch with live traffic.
     const ladderWindowMs = dedupeWindowFor(eventType);
     if (ladderWindowMs === null) {
-      logger.debug({ userId, eventType }, 'dedup: ephemeral band is not persisted');
+      logger.debug('dedup: ephemeral band is not persisted');
       return { isDuplicate: true, reason: 'ephemeral_not_persisted' };
-    } if (ladderWindowMs !== 0 && isCausalEventId(params.causalEventId) && await this.hasCausalDuplicate(userId, params.causalEventId, unreadable)) { logger.debug({ userId, eventType }, 'dedup: the same causal event already notified this user'); return { isDuplicate: true, reason: capped ? 'essential_attempt_cap' : 'causal_duplicate' }; } // 0b. census-telegraph T397 (§30A.6): one underlying event, one notification, whatever category reports it — see hasCausalDuplicate. P0 is exempt (never suppressed).
+    } if (ladderWindowMs !== 0 && isCausalEventId(params.causalEventId) && await this.hasCausalDuplicate(userId, params.causalEventId, unreadable)) { logger.debug('dedup: the same causal event already notified this user'); return { isDuplicate: true, reason: capped ? 'essential_attempt_cap' : 'causal_duplicate' }; } // 0b. census-telegraph T397 (§30A.6): one underlying event, one notification, whatever category reports it — see hasCausalDuplicate. P0 is exempt (never suppressed).
 
     // 1. Message coalescing: suppress repeated "new message" for the same thread.
     // The window comes from the ladder (P2 = 5 minutes, the same number this
@@ -77,7 +77,7 @@ export class NotificationDeduplicationService {
     if (category === 'telegraph' && eventType === 'telegraph.message' && sourceId) {
       const isDup = await this.hasRecentNotification(userId, category, sourceType ?? 'thread', sourceId, ladderWindowMs ?? COALESCE_WINDOW_MS);
       if (isDup) {
-        logger.debug({ userId, sourceId }, 'dedup: coalescing telegraph.message');
+        logger.debug('dedup: coalescing telegraph.message');
         return { isDuplicate: true, reason: 'message_coalesced' };
       }
     }
@@ -86,7 +86,7 @@ export class NotificationDeduplicationService {
     if (category === 'location' && (eventType === 'location.nearby_traveler' || eventType === 'airport.traveler_nearby')) {
       const isDup = await this.hasRecentNotification(userId, category, sourceType ?? 'area', sourceId ?? '', NEARBY_THROTTLE_MS);
       if (isDup) {
-        logger.debug({ userId }, 'dedup: throttling nearby recommendation');
+        logger.debug('dedup: throttling nearby recommendation');
         return { isDuplicate: true, reason: 'nearby_throttled' };
       }
     }
@@ -95,7 +95,7 @@ export class NotificationDeduplicationService {
     if (category === 'compass' && eventType === 'compass.recommendation') {
       const count = await this.countTodayNotifications(userId, category);
       if (count >= COMPASS_DAILY_LIMIT) {
-        logger.debug({ userId, count }, 'dedup: compass daily limit reached');
+        logger.debug({ count }, 'dedup: compass daily limit reached');
         return { isDuplicate: true, reason: 'compass_rate_limited' };
       }
     }
@@ -115,7 +115,7 @@ export class NotificationDeduplicationService {
       if (windowMs > 0) {
         const isDup = await this.hasRecentNotification(userId, category, sourceType, sourceId, windowMs, eventType, unreadable, params.notBefore);
         if (isDup) {
-          logger.debug({ userId, category, eventType, sourceType, sourceId, windowMs }, 'dedup: general dedup hit');
+          logger.debug({ windowMs }, 'dedup: general dedup hit');
           return { isDuplicate: true, reason: capped ? 'essential_attempt_cap' : 'general_dedup' };
         }
       }
@@ -179,17 +179,17 @@ export class NotificationDeduplicationService {
         .gt('created_at', since)
         .limit(1);
       if (error) {
-        if (onUnreadable === 'duplicate') { logger.warn({ err: error, userId, category }, 'dedup: DB check failed, suppressing as duplicate'); return true; }
-        const attempt = onUnreadable(); logger.warn({ err: error, userId, category, essential: true }, attempt ? 'dedup: DB check failed, ESSENTIAL warning attempted (bounded)' : 'dedup: DB check failed, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
+        if (onUnreadable === 'duplicate') { logger.warn('dedup: DB check failed, suppressing as duplicate'); return true; }
+        const attempt = onUnreadable(); logger.warn({ essential: true }, attempt ? 'dedup: DB check failed, ESSENTIAL warning attempted (bounded)' : 'dedup: DB check failed, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
       }
       const found = Array.isArray(data) && data.length > 0;
       if (found && notBefore === 'unknown' && onUnreadable !== 'duplicate') {
-        const attempt = onUnreadable(); logger.warn({ userId, category, essential: true }, attempt ? 'dedup: a prior row exists but whether it was superseded is unknown — ESSENTIAL warning attempted (bounded)' : 'dedup: superseded unknown, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
+        const attempt = onUnreadable(); logger.warn({ essential: true }, attempt ? 'dedup: a prior row exists but whether it was superseded is unknown — ESSENTIAL warning attempted (bounded)' : 'dedup: superseded unknown, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
       }
       return found;
     } catch (err) {
-      if (onUnreadable === 'duplicate') { logger.warn({ err }, 'dedup: DB check threw, suppressing as duplicate'); return true; }
-      const attempt = onUnreadable(); logger.warn({ err, essential: true }, attempt ? 'dedup: DB check threw, ESSENTIAL warning attempted (bounded)' : 'dedup: DB check threw, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
+      if (onUnreadable === 'duplicate') { logger.warn('dedup: DB check threw, suppressing as duplicate'); return true; }
+      const attempt = onUnreadable(); logger.warn({ essential: true }, attempt ? 'dedup: DB check threw, ESSENTIAL warning attempted (bounded)' : 'dedup: DB check threw, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
     }
   }
 
@@ -222,12 +222,12 @@ export class NotificationDeduplicationService {
         .eq('category', category)
         .gt('created_at', startOfDay.toISOString());
       if (error) {
-        logger.warn({ err: error, userId, category }, 'dedup: daily-count read failed, treating the daily budget as spent');
+        logger.warn('dedup: daily-count read failed, treating the daily budget as spent');
         return COMPASS_DAILY_LIMIT;
       }
       return Array.isArray(data) ? data.length : 0;
     } catch (err) {
-      logger.warn({ err, userId, category }, 'dedup: daily-count read threw, treating the daily budget as spent');
+      logger.warn('dedup: daily-count read threw, treating the daily budget as spent');
       return COMPASS_DAILY_LIMIT;
     }
   }
@@ -259,8 +259,8 @@ export class NotificationDeduplicationService {
     onUnreadable: 'duplicate' | (() => boolean),
   ): Promise<boolean> {
     const unknown = (err: unknown): boolean => {
-      if (onUnreadable === 'duplicate') { logger.warn({ err, userId }, 'dedup: causal-event read failed, suppressing as duplicate'); return true; }
-      const attempt = onUnreadable(); logger.warn({ err, userId, essential: true }, attempt ? 'dedup: causal-event read failed, ESSENTIAL warning attempted (bounded)' : 'dedup: causal-event read failed, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
+      if (onUnreadable === 'duplicate') { logger.warn('dedup: causal-event read failed, suppressing as duplicate'); return true; }
+      const attempt = onUnreadable(); logger.warn({ essential: true }, attempt ? 'dedup: causal-event read failed, ESSENTIAL warning attempted (bounded)' : 'dedup: causal-event read failed, ESSENTIAL warning NOT attempted: bounded-attempt cap reached'); return !attempt;
     };
     try {
       const since = new Date(Date.now() - CAUSAL_DEDUP_WINDOW_MS).toISOString();

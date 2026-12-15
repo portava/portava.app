@@ -21,6 +21,8 @@
  * READ-ONLY CARDS. The client has no Trail or emerging-place screen to open, so
  * a card names the item and does not navigate (register D-W11X2-6).
  */
+import {VisibleRecommendation} from './VisibleRecommendation.tsx';
+import {EventMenuScrollView} from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
@@ -98,16 +100,16 @@ export function DiscoveryOutputKindsRail({ kind, destination, enabled, refreshKe
         <Sparkles size={14} color={color.signal} />
         <Text style={styles.title}>{TITLE[kind]}</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+      <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
         {items.map((item) => {
           const id = outputKindItemId(kind, item);
           return (
-            <View key={id} style={styles.card} testID={`discovery-output-kind-item-${id}`}>
+            <VisibleRecommendation key={id} item={kind==='trails'?'trail/'+id:kind==='shared_moments'?'moment/'+id:id} token={item.recommendationId} style={styles.card} testID={`discovery-output-kind-item-${id}`}>
               <Text style={styles.cardTitle} numberOfLines={2}>{outputKindItemLabel(kind, item) ?? ''}</Text>
-            </View>
+            </VisibleRecommendation>
           );
         })}
-      </ScrollView>
+      </EventMenuScrollView>
     </View>
   );
 }

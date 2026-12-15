@@ -7,7 +7,8 @@ import { recordCardEvidence } from '../../services/eventMenuEvidence.ts';
 
 // Observe the native host element so nested scroll clips are included. Neither
 // mounting a row nor tapping it is a substitute for a viewport observation.
-export function useVisibleEvent(id: string, response?: string) {
+const publishEvent=(id:string,response:string)=>recordCardEvidence(id,response,'visible_impression');
+export function useVisibleEvent(id: string, response?: string, publishEvidence:(id:string,response:string)=>Promise<unknown>=publishEvent) {
   const scrollHosts = useContext(EventViewportContext);
   const ref = useRef<View>(null);
   const focused = useScreenFocused();
@@ -39,7 +40,7 @@ export function useVisibleEvent(id: string, response?: string) {
         return;
       pending = true;
       attempts++;
-      void recordCardEvidence(id, response, 'visible_impression')
+      void publishEvidence(id,response)
         .then(() => {
           current = false;
           stop();
@@ -64,6 +65,6 @@ export function useVisibleEvent(id: string, response?: string) {
       clearTimeout(retry);
       stop();
     };
-  }, [id, response, active, focused, scrollHosts]);
+  }, [id, response, active, focused, scrollHosts,publishEvidence]);
   return ref;
 }

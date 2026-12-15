@@ -66,6 +66,9 @@ describe("fitSlotToWindows — the verdicts", () => {
   it("an instant is a zero-length slot", () => {
     assert.equal(fitInstantToWindows(synthetic, "2026-09-13T11:00:00Z").verdict, "FITS");
     assert.equal(fitInstantToWindows(synthetic, "2026-09-13T15:45:00Z").verdict, "CONFLICT");
+    assert.equal(fitInstantToWindows(synthetic, "2026-09-13T15:30:00Z").verdict, "CONFLICT");
+    assert.equal(fitInstantToWindows(synthetic, "2026-09-13T10:00:00Z").windowId, "w1");
+    assert.equal(fitSlotToWindows(synthetic, { beginsAt: at("2026-09-13T15:00:00Z"), endsAt: at("2026-09-13T15:30:00Z") }).verdict, "FITS");
     assert.equal(fitInstantToWindows(synthetic, null).verdict, "UNPLACED");
     assert.equal(fitInstantToWindows(synthetic, "not a date").verdict, "UNPLACED");
   });

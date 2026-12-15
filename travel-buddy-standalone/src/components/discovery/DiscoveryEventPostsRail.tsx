@@ -33,6 +33,8 @@
  * is kept distinct from its "No recommendations yet". `coverage: "partial"` is
  * NOT routed there: the posts it carries are real and are shown.
  */
+import { VisibleRecommendation } from './VisibleRecommendation.tsx';
+import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { Radio } from 'lucide-react-native';
@@ -159,19 +161,19 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
         // §94 (DV-83; D-W10-S1-2): rows kept, one line says the list may be incomplete.
         <Text style={styles.partialText} testID="discovery-event-posts-rail-partial">{listPartialNotice('event posts')}</Text>
       )}
-      <ScrollView
+      <EventMenuScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.rail}
       >
         {posts.map((post) => (
+          <VisibleRecommendation key={post.id} item={post.id} token={post.recommendationId} session={sessionId}>
           <DiscoveryEventPostCard
-            key={post.id}
             post={post}
             onOpen={() => reportTap(post.id)}
-          />
+          /></VisibleRecommendation>
         ))}
-      </ScrollView>
+      </EventMenuScrollView>
     </View>
   );
 }

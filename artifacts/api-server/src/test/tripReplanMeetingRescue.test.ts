@@ -46,11 +46,64 @@ function inputs(o: Partial<ReplanInputs> = {}): ReplanInputs {
 }
 
 describe("§11.3 replanDay — a candidate diff, never a write", () => {
+  it("compares a named plan on a different trip day and preserves the original without a certified return window",()=>{
+    const alternative={...window(),beginsAt:'2026-09-14T14:00:00Z',endsAt:'2026-09-14T18:00:00Z',certified:true,reservedMinutes:30};
+    const plan=(certified:boolean)=>replanDay(inputs({windows:[{...alternative,certified}],constraints:{alternate:{planId:'walk',day:'2026-09-14'}}}));
+    assert.equal(plan(false).proposals.length,0);
+    const next=plan(true);
+    assert.equal(next.proposals.length,1);
+    assert.equal(next.proposals[0]!.to?.startsAt,'2026-09-14T14:00:00.000Z');
+    assert.ok(next.proposals[0]!.impact!.affectedParticipants.includes('ana'));
+    assert.equal(next.proposals[0]!.reason,'ALTERNATE_DATE');
+  });
+
+  it("preserves the exact visit duration and move limit across a local midnight", () => {
+    const plan = {...state().plans[0]!, startsAt: "2026-09-14T02:10:00Z", endsAt: "2026-09-14T02:20:05Z"};
+    const overnight = window({beginsAt:"2026-09-15T03:00:00Z", endsAt:"2026-09-15T06:00:00Z"});
+    const run = (maxMoves: number) => replanDay(inputs({plans:[plan], windows:[overnight], timezone:"America/New_York",
+      constraints:{alternate:{planId:plan.id,day:"2026-09-14"},maxMoves}}));
+    assert.deepEqual(run(1).proposals[0]?.to, {startsAt:"2026-09-15T03:00:00.000Z",endsAt:"2026-09-15T03:10:05.000Z"});
+    assert.equal(run(0).counts.move,0);
+  });
+  it("rejects higher scoring opportunities for another party, interval or window", () => {
+    const invalid = [{participants:["me"]},{arriveAt:T("13:10")},{leaveBy:T("17:10")},{windowId:"other"}];
+    const opportunities = invalid.map((patch,i)=>({...museum,...patch,id:"wrong"+i,score:1}));
+    const diff = replanDay(inputs({signals:[rainSignal],opportunities:[...opportunities,museum]}));
+    assert.deepEqual(diff.entries.filter(e=>e.op==="add").map(e=>e.experienceId), [museum.id]);
+  });
+
   it("nothing wrong: every plan is kept, no proposals, no confirmation", () => {
     const d = replanDay(inputs());
     assert.deepEqual([...REPLAN_OPS], ["keep", "move", "cancel", "add"]);
     assert.deepEqual(d.counts, { keep: 3, move: 0, cancel: 0, add: 0 }); assert.deepEqual(d.proposals, []); assert.equal(d.requiresUserConfirmation, false);
     assert.ok(d.entries.every((e) => e.op === "keep" && e.impact === null));
+  });
+  it("keeps a restricted plan and its replacement out of the trip-wide ballot",()=>{
+    const input=inputs({signals:[rainSignal]});
+    const plans=input.plans.map(p=>({...p,crewVisible:false}));
+    const diff=replanDay({...input,plans});
+    assert.ok(diff.entries.some(e=>e.op==="cancel"));
+    assert.deepEqual(diff.proposals,[]);
+  });
+  it("withholds a replacement that collides with another plan for one of its travelers",()=>{
+    const input=inputs({signals:[rainSignal],opportunities:[museum]});
+    assert.equal(replanDay(input).counts.add,1);
+    const added={...input.plans[0]!,id:"personal-obligation",participantIds:["ana"],startsAt:T("16:00"),endsAt:T("16:10")};
+    const plans=[...input.plans,added];
+    assert.equal(replanDay({...input,plans,state:{...input.state,plans}}).counts.add,0);
+  });
+  it("honors each traveler's outbound and return travel when selecting a fallback",()=>{
+    const input=inputs({signals:[rainSignal],opportunities:[museum]});
+    for(const [startsAt,endsAt,expected] of [
+      ["15:08","15:11",0],["17:05","17:15",0],["15:05","15:10",1],["17:10","17:20",1],
+    ] as const){
+      const obligation={...input.plans[0]!,id:"another-outing",participantIds:["ana"],startsAt:T(startsAt),endsAt:T(endsAt)};
+      const plans=[...input.plans,obligation];
+      assert.equal(replanDay({...input,plans,state:{...input.state,plans}}).counts.add,expected);
+    }
+    assert.equal(replanDay({...input,now:Date.parse(T("15:11"))}).counts.add,0);
+    assert.equal(replanDay({...input,windows:[window({endsAt:T("17:09")})]}).counts.add,0);
+    assert.equal(replanDay({...input,opportunities:[{...museum,travel:{...museum.travel,backMinutes:null}}]}).counts.add,0);
   });
   it("rain invalidates the shared booked walk: cancel with the §15.3 side effects, add the best executable fallback; both are shared mutations → proposals; confirmation required", () => {
     const d = replanDay(inputs({ signals: [rainSignal], opportunities: [museum] }));
@@ -72,6 +125,30 @@ describe("§11.3 replanDay — a candidate diff, never a write", () => {
     assert.equal(capped.entries.find((e) => e.planId === "coffee")!.op, "keep");
     const dropped = replanDay(inputs({ constraints: { dropPlanIds: ["coffee"] } }));
     assert.equal(dropped.entries.find((e) => e.planId === "coffee")!.reason, "CONSTRAINT_DROP"); assert.equal(dropped.entries.find((e) => e.planId === "coffee")!.sharedMutation, false, "a solo plan is nobody else's");
+  });
+  it("requires a certified window, all affected travelers and the return reserve for every proposed move",()=>{
+    const conflict = { reason:"TRIP_TEMPORAL_CONFLICT" as const,kind:"PLAN_OVERLAP" as const,commitmentIds:[],planIds:["coffee"],shortfallMinutes:15,overridden:false as const,detail:"overlap" };
+    const delay = {kind:"tight_arrival" as const,fired:true,affectedIds:["coffee"],participantIds:["me"],evidence:"",mitigation:"",magnitude:45};
+    for (const affected of [{conflicts:[conflict]}, {triggers:[delay]}]) {
+      for (const slot of [window({certified:false}), window({participants:["ana"]}),window({reservedMinutes:null}),
+        window({endsAt:T("14:00"),reservedMinutes:25})]) {
+        const d=replanDay(inputs({...affected,windows:[slot]}));
+        assert.notEqual(d.entries.find(e=>e.planId==="coffee")?.op,"move");
+      }
+      const valid=window({beginsAt:T("14:30")});
+      const d=replanDay(inputs({...affected,windows:[window({participants:["ana"]}),valid]}));
+      assert.equal(d.entries.find(e=>e.planId==="coffee")?.to?.startsAt,T("14:30"));
+    }
+  });
+  it("protects existing and proposed times for the same traveler and allows separate travelers in parallel",()=>{
+    const coffee=state().plans.find(p=>p.id==="coffee")!;
+    const plans=[coffee,{...coffee,id:"second"},{...coffee,id:"separate",participantIds:["ana"]},
+      {...coffee,id:"reserved",startsAt:T("13:30"),endsAt:T("13:40")}];
+    const conflict={reason:"TRIP_TEMPORAL_CONFLICT" as const,kind:"PLAN_OVERLAP" as const,commitmentIds:[],
+      planIds:["coffee","second","separate"],shortfallMinutes:30,overridden:false as const,detail:"overlap"};
+    const diff=replanDay(inputs({plans,state:{...state(),plans},conflicts:[conflict]}));
+    const starts=Object.fromEntries(diff.entries.filter(e=>e.op==="move").map(e=>[e.planId,e.to?.startsAt]));
+    assert.deepEqual(starts,{coffee:T("13:40"),second:T("14:10"),separate:T("13:30")});
   });
   it("downstream of a tight arrival: plans the trigger names move by the arrival's magnitude", () => {
     const trigger = { kind: "tight_arrival" as const, fired: true, affectedIds: ["flight", "coffee"], participantIds: [], evidence: "", mitigation: "", magnitude: 45 };

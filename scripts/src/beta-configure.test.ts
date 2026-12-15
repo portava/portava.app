@@ -178,9 +178,9 @@ describe("beta-flag-policy.json — every flag the beta database will hold, deci
     for (const e of policy.flags) for (const id of e.evidence) assert.equal(evidenceProblem(id, e), null, `${e.flag}: ${id}`);
   });
 
-  it("closes sign-up: invite_only_beta ON and the disable_signups stop ENGAGED", () => {
-    assert.equal(byFlag.get("invite_only_beta")?.enabled, true);
-    assert.equal(byFlag.get("disable_signups")?.enabled, true);
+  it("opens signup through both registration flags", () => {
+    assert.equal(byFlag.get("invite_only_beta")?.enabled, false);
+    assert.equal(byFlag.get("disable_signups")?.enabled, false);
     assert.equal(byFlag.get("disable_signups")?.kind, "STOP");
   });
 
@@ -244,11 +244,12 @@ describe("beta-flag-policy.json — every flag the beta database will hold, deci
     // seed TRUE that are newer than the snapshot. Changing any of these sets is a review decision, not a refresh.
     const SAFETY = [
       "RENT_BUDDY_ADMIN_ONLY_MODE", "disable_intel_live_labels", "disable_rab_bookings", "disable_rent_buddy_booking",
-      "disable_signups", "invite_only_beta",
     ];
     const SEEDED_TRUE_NEWER_THAN_SNAPSHOT = [...POST_SNAPSHOT_SEEDED_TRUE].filter(([, d]) => d.on).map(([f]) => f);
     const EXCEPTIONS = new Map<string, string>([
       ...policy.flags.filter((e) => RENT_A_BUDDY.test(e.flag) && e.kind === "CAPABILITY").map((e) => [e.flag, "(1) Rent-a-Buddy blocked by design"] as [string, string]),
+      ["invite_only_beta", "Self-service beta signup approved December 12"],
+      ["disable_signups", "Self-service beta signup approved December 12"],
       ["push_notifications_enabled", "(2) no Expo push credentials for the beta build yet"],
       ...DECISION_GATED.map((f) => [f, "(3) decision-gated"] as [string, string]),
       ["COMPASS_ACTIVE_REWARDS_ENABLED", "(4) N-6's surface, open on main"],
@@ -263,7 +264,7 @@ describe("beta-flag-policy.json — every flag the beta database will hold, deci
     }
     const on = policy.flags.filter((e) => e.enabled).map((e) => e.flag).sort();
     assert.deepEqual(on, [...expected].sort(), "the ON set changed: re-read the rationale and the lead's review before updating this rule");
-    assert.equal(on.length, 109, "pinned count (lead decision 2026-10-06; D2-RES 2026-10-09; owner directive 2026-10-24 for 3952): 6 safety controls + 100 production-TRUE flags + 3 newer seeded-TRUE flags (3513's crowd reports, 3952's two expiry sweeps)");
+    assert.equal(on.length, 107, "pinned count (lead decision 2026-10-06; D2-RES 2026-10-09; owner directive 2026-10-24 for 3952): 4 safety controls after the December 12 signup decision + 100 production-TRUE flags + 3 newer seeded-TRUE flags (3513's crowd reports, 3952's two expiry sweeps)");
     for (const f of EXCEPTIONS.keys()) assert.equal(byFlag.get(f)?.enabled ?? false, false, `${f}: ${EXCEPTIONS.get(f)}`);
     assert.equal(byFlag.get("COMPASS_FALLBACK_MODE_ENABLED")?.enabled, false, "production reads FALSE");
   });
@@ -377,9 +378,10 @@ function stubApi(opts: {
         return reply(created);
       }
       if (q.startsWith("WITH changed AS (")) {
-        const on = new Set([...q.matchAll(/'([A-Za-z0-9_]+)'/g)].map((m) => m[1]));
+        const on = new Set([...q.split('WHERE enabled')[0].matchAll(/'([A-Za-z0-9_]+)'/g)].map((m) => m[1]));
         const flipped: string[] = [];
         for (const f of Object.keys(flags)) {
+          if (q.includes("AND flag IN ('disable_signups', 'invite_only_beta')") && !["disable_signups", "invite_only_beta"].includes(f)) continue;
           const to = on.has(f);
           if (flags[f] !== to) { audit.push({ flag: f, old: flags[f], new: to }); flags[f] = to; flipped.push(f); }
         }
@@ -425,7 +427,7 @@ describe("beta-configure — the right calls, in order", () => {
     assert.match(api.calls[6].body.query, /^SELECT to_regclass\('public\.profiles'\) IS NOT NULL AS profiles_exists/, "the 3740 grant read is last");
     assert.match(api.calls[0].body.query, /^SELECT flag, enabled FROM public\.feature_flags/, "the first request is the read, before any write");
     assert.match(api.calls[4].body.query, /^WITH changed AS \(/);
-    assert.deepEqual(api.calls[2].body, BETA_AUTH_CONFIG);
+    assert.deepEqual(api.calls[2].body, { ...BETA_AUTH_CONFIG, disable_signup: true });
     assert.deepEqual(Object.keys(api.calls[2].body).sort(), ["disable_signup", "site_url", "uri_allow_list"]);
     assert.equal(api.calls[2].body.disable_signup, true);
     // the resulting state
@@ -1242,4 +1244,39 @@ describe("after a RESET rebuild — beta-config brings every chain-seeded flag t
       assert.ok(!api.audit.some((a) => a.old === a.new), "only real flips are audited");
     });
   }
+});
+
+describe("public beta registration", () => {
+  const publicPolicy = { ...TINY_POLICY, flags: TINY_POLICY.flags.map(f => ({ ...f, enabled: false })) };
+  const env = { SUPABASE_URL: BETA_URL, SUPABASE_PROJECT_TOKEN: "fixture" };
+  const flags = { disable_signups: true, invite_only_beta: true, rent_buddy_enabled: false, stories_enabled: true };
+  const auth = { disable_signup: true, site_url: "https://beta.example", uri_allow_list: "travelbuddy://**" };
+  const apply = (api: ReturnType<typeof stubApi>, extra: string[] = []) => runBetaConfigure({
+    argv: ["--confirm=CONFIGURE-BETA", "--signup-only", ...extra], env,
+    policy: publicPolicy, population: TINY_POPULATION, fetch: api.fetch, ...quiet,
+  });
+  it("changes only signup, audits the two flags and reads back Auth; a retry is idempotent", async () => {
+    const api = stubApi({ flags, auth });
+    assert.equal(await apply(api), 0);
+    assert.deepEqual(api.flags, { ...flags, disable_signups: false, invite_only_beta: false });
+    assert.deepEqual(api.auth, { ...auth, disable_signup: false });
+    assert.deepEqual(api.calls.find(c => c.method === "PATCH")?.body, { disable_signup: false });
+    assert.equal(await apply(api), 0);
+    assert.equal(api.audit.length, 2);
+  });
+  it("keeps registration closed when existing privacy protections cannot be verified", async () => {
+    const api = stubApi({ flags, auth, profilesGrant: { profiles_exists: false, findings: [] } });
+    assert.equal(await apply(api), 1);
+    assert.deepEqual(api.flags, flags);
+    assert.deepEqual(api.auth, auth);
+    assert.equal(api.audit.length, 0);
+  });
+  it("withholds the Auth change when flag read-back fails or a required flag is missing", async () => {
+    const drift = stubApi({ flags, auth, afterApply: rows => { rows.invite_only_beta = true; } });
+    assert.equal(await apply(drift), 1);
+    assert.deepEqual(drift.auth, auth);
+    const missing = stubApi({ flags: { disable_signups: true }, auth });
+    assert.equal(await apply(missing), 1);
+    assert.equal(missing.audit.length, 0);
+  });
 });

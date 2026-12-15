@@ -45,7 +45,7 @@ export const T_PAYOUTS = "rent_buddy_monthly_payouts";
 export const T_EVENTS = "payment_webhook_events";
 
 export const BOOKING_COLUMNS =
-  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, booking_date, start_time, rab_starts_at, rab_settlement_hold, rab_handoff_started_at, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
+  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, rab_settlement_terms, booking_date, start_time, rab_starts_at, rab_settlement_hold, rab_handoff_started_at, completed_at, dispute_window_expires_at, is_test_booking, payment_mode";
 export const RECIPIENT_COLUMNS =
   "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, requirements_due, provider_updated_at";
 export const PAYMENT_COLUMNS =
@@ -133,6 +133,10 @@ function toPayment(r: Record<string, unknown>): BookingPaymentRecord {
   return {
     id: String(r["id"]),
     bookingId: String(r["booking_id"]),
+    ...(r["rab_segment_correction_terms"] ? {refundAllocation: {
+      taxCreditMinor:num((r["rab_segment_correction_terms"] as Record<string, unknown>)["tax_credit_minor"]),
+      commissionCreditMinor:num((r["rab_segment_correction_terms"] as Record<string, unknown>)["commission_credit_minor"]),
+    }} : {}),
     attemptNo: num(r["attempt_no"]),
     provider: String(r["provider"]),
     idempotencyKey: String(r["idempotency_key"]),
@@ -361,6 +365,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
           buddyProfileId: String(b["buddy_id"]),
           buddyUserId: str((bp as Record<string, unknown> | null)?.["user_id"]),
           serviceCountry: typeof b["country_code"] === "string" && /^[A-Z]{2}$/.test(b["country_code"] as string) ? (b["country_code"] as string) : null,
+          reviewedTipMinor: (b["rab_settlement_terms"] as { tipMinor: number } | null)?.tipMinor,
           serviceMinor: majorDecimalToMinor(b["total_usd"]),
           currency: "USD",
           // In the booking city's zone when it is known; the earliest-possible
@@ -425,7 +430,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       }, { onConflict: "party_id" }).select("party_id")),
 
     listPaymentsForBooking: (bookingId) => many(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("booking_id", bookingId).order("attempt_no", { ascending: true }), toPayment),
-    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS).eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
+    findPaymentByIntent: (provider, intentRef) => one(sc.from("rent_buddy_booking_payments").select(PAYMENT_COLUMNS + ",rab_segment_correction_terms(tax_credit_minor,commission_credit_minor)").eq("provider", provider).eq("intent_ref", intentRef).maybeSingle(), toPayment),
     insertPayment: (rec) => touched(sc.from("rent_buddy_booking_payments").insert(paymentRow(rec)).select("id")),
     updatePayment: (id, patch) => touched(sc.from("rent_buddy_booking_payments").update(paymentRow({ ...patch, id: undefined })).eq("id", id).select("id")),
     updatePaymentIfUnchanged: (id, held, patch) => {

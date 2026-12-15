@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import { AssistancePanel } from "../AssistedOffers.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
+import OutingDetail from "../../../../app/roam/outing/[id].tsx";
+import { captureMessagingOwnerRequest } from "../../../services/messagingOwnerRequest.ts";
 import NamedOffer from "../../../../app/roam/offer/[token].tsx";
 import { VenueChoice, CohostInvitations } from "../PublicHosting.tsx";
 import { RoamMediaMatches } from "../RoamMediaMatches.tsx";
@@ -11,6 +13,7 @@ import { TripRoamPanel } from "../../trips/TripRoamPanel.tsx";
 import { getTripMembers } from "../../../services/friends.ts";
 import {
   actOnOuting,
+  openOutingDetail,
   assistance,
   findRoamVenues,
   updateCohost,
@@ -30,7 +33,7 @@ jest.mock("expo-router", () => ({
   useFocusEffect: (cb: () => () => void) =>
     require("react").useEffect(cb, [cb]),
   router: { ...jest.requireActual("expo-router").router, push: jest.fn() },
-  useLocalSearchParams: () => ({ token: "private-offer" }),
+  useLocalSearchParams: () => ({ token: "private-offer", id: "public" }),
 }));
 jest.mock("../../../context/SessionContext.tsx", () => ({
   ...jest.requireActual("../../../context/SessionContext.tsx"),
@@ -40,6 +43,10 @@ jest.mock("../../../context/FeatureFlagsContext.tsx", () => ({
   ...jest.requireActual("../../../context/FeatureFlagsContext.tsx"),
   useFeatureFlags: () => ({ isEnabled: () => true }),
 }));
+jest.mock("../../../services/messagingOwnerRequest.ts", () => ({
+  ...jest.requireActual("../../../services/messagingOwnerRequest.ts"),
+  captureMessagingOwnerRequest: jest.fn(jest.requireActual("../../../services/messagingOwnerRequest.ts").captureMessagingOwnerRequest),
+}));
 jest.mock("../../../services/friends.ts", () => ({
   ...jest.requireActual("../../../services/friends.ts"),
   getTripMembers: jest.fn(),
@@ -47,6 +54,7 @@ jest.mock("../../../services/friends.ts", () => ({
 jest.mock("../../../services/roamOutings.ts", () => ({
   ...jest.requireActual("../../../services/roamOutings.ts"),
   actOnOuting: jest.fn(),
+  openOutingDetail: jest.fn(),
   assistance: jest.fn(),
   openLivePlans: jest.fn(),
   cohostInvites: jest.fn(),
@@ -153,6 +161,9 @@ it("clears a public card on party edit and requires a second tap on a newly revi
   expect(screen.queryByText("Request 1 places")).toBeNull();
   expect(actOnOuting).not.toHaveBeenCalled();
   await tap("Show outings happening now");
+  await tap("View outing details");
+  expect(router.push).toHaveBeenCalledWith("/roam/outing/public");
+  expect(actOnOuting).not.toHaveBeenCalled();
   await tap("Request 2 places");
   expect(actOnOuting).toHaveBeenCalledWith(
     expect.objectContaining({ id: "public", checkpoint: 2 }),
@@ -349,4 +360,18 @@ describe("exclusive offer deadlines", () => {
     expect(actOnOuting).not.toHaveBeenCalled();
     expect(screen.getByText("Meeting confirmation expired")).toBeTruthy();
   });
+});
+
+it("opens the authorized outing detail and releases its owner on exit", async () => {
+  const owner={ownerId:"me",sessionId:"device",isCurrent:()=>true,invalidate:jest.fn()};
+  jest.mocked(captureMessagingOwnerRequest).mockReturnValueOnce(owner);
+  jest.mocked(openOutingDetail).mockResolvedValueOnce({id:"public",meeting:"Arch",remaining:3,
+    open:true,active:true,startsAt:"2040-06-01T10:00:00Z",endsAt:"2040-06-01T11:00:00Z",
+    meetUntil:"2040-06-01T10:00:00Z"} as Awaited<ReturnType<typeof openOutingDetail>>);
+  const view=await render(<OutingDetail />);
+  expect(await screen.findByText("Meeting place · Arch")).toBeTruthy();
+  expect(openOutingDetail).toHaveBeenCalledWith("public",owner);
+  expect(actOnOuting).not.toHaveBeenCalled();
+  await view.unmount();
+  expect(owner.invalidate).toHaveBeenCalledTimes(1);
 });

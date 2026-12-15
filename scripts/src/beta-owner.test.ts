@@ -94,7 +94,7 @@ function fakeGh(w: World) {
         if (row) { row.status = "completed"; row.conclusion = code === 0 ? "success" : "failure"; }
       }
       // A successful beta-config run is what closes Supabase Auth.
-      if (code === 0 && w.cfgRuns.some((r) => r.databaseId === id)) w.disableSignup = true;
+      if (code === 0 && w.cfgRuns.some((r) => r.databaseId === id)) w.disableSignup = false;
       return { code, stdout: "", stderr: "" };
     }
     throw new Error(`unexpected gh call: ${a}`);
@@ -119,7 +119,7 @@ function fakeFetch(w: World) {
       const path = url.replace(BASE, "");
       const routes: Record<string, [number, unknown]> = {
         "/api/healthz": [200, { status: "ok" }],
-        "/api/auth/signup-status": [200, { signupsEnabled: false, inviteOnly: true }],
+        "/api/auth/signup-status": [200, { signupsEnabled: true, inviteOnly: false }],
         "/api/verification/status": [401, { error: "unauthenticated" }],
         "/api/feature-flags": [200, { flags: POLICY_FLAGS }],
       };
@@ -137,7 +137,7 @@ const today = (): World => ({
   cfgRuns: [],
   migrationsSince: [],
   watchExit: {},
-  disableSignup: false,
+  disableSignup: true,
   apiDeployed: false,
   profiles: "absent",
 });
@@ -162,7 +162,7 @@ describe("beta:status — read-only", () => {
   });
 
   it("a fully provisioned and deployed beta: every automatable gate PASSES", async () => {
-    const w: World = { ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: true, apiDeployed: true, profiles: "closed" };
+    const w: World = { ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: false, apiDeployed: true, profiles: "closed" };
     const gates = await betaStatus(fakeGh(w).exec, fakeFetch(w).fetch, { publishableKey: KEY });
     assert.deepEqual(gates.filter((x) => x.state !== "PASS").map((x) => [x.id, x.state]), [["8", "MANUAL"], ["9", "MANUAL"]], formatGates(gates));
     assert.match(String(gates.find((x) => x.id === "3c")?.detail), /step f passed in beta-config\.yml run 2, after the last schema write/);
@@ -198,7 +198,7 @@ describe("beta:status — read-only", () => {
   });
 
   it("3740 gate: a built, configured, deployed beta whose anon key can read profiles' personal columns is OPEN at 3c, and testers wait for it", async () => {
-    const w: World = { ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: true, apiDeployed: true, profiles: "open" };
+    const w: World = { ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: false, apiDeployed: true, profiles: "open" };
     const gates = await betaStatus(fakeGh(w).exec, fakeFetch(w).fetch, { publishableKey: KEY });
     const g = gates.find((x) => x.id === "3c");
     assert.equal(g?.state, "OPEN");
@@ -210,7 +210,7 @@ describe("beta:status — read-only", () => {
   });
 
   it("an unreadable eas.json key leaves gate 3c OPEN ('not probed') and testers waiting — never a pass by absence (verifier F3)", async () => {
-    const w: World = { ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: true, apiDeployed: true, profiles: "closed" };
+    const w: World = { ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: false, apiDeployed: true, profiles: "closed" };
     const gates = await betaStatus(fakeGh(w).exec, fakeFetch(w).fetch, { readPublishableKey: () => { throw new Error("eas.json build.beta carries no publishable key"); } });
     const g3c = gates.find((x) => x.id === "3c");
     assert.equal(g3c?.state, "OPEN");
@@ -231,7 +231,7 @@ describe("beta:status — read-only", () => {
 describe("beta:status gate 3c — 3742's half: authority columns server-only and the trigger, proved by step f", () => {
   // Everything else about this beta passes: built, configured, deployed, and the anon probe (3740) closed.
   const ready = (over: Partial<World> = {}): World => ({
-    ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: true, apiDeployed: true, profiles: "closed", ...over,
+    ...today(), secrets: [TOKEN_SECRET], dbRuns: [run(1, "success")], cfgRuns: [cfgRun(2)], disableSignup: false, apiDeployed: true, profiles: "closed", ...over,
   });
   const gate3c = async (w: World) => {
     const gates = await betaStatus(fakeGh(w).exec, fakeFetch(w).fetch, { publishableKey: KEY });
@@ -712,11 +712,11 @@ describe("beta:provision — owner only", () => {
     // the fake closes Auth on a successful config watch; undo that to model a dry run or a drifted setting
     const exec: Exec = async (cmd, args, opts) => {
       const r = await g.exec(cmd, args, opts);
-      if (args[0] === "run" && args[1] === "watch") w.disableSignup = false;
+      if (args[0] === "run" && args[1] === "watch") w.disableSignup = true;
       return r;
     };
     assert.equal(await provisionBeta([`--confirm=${PROVISION_CONFIRMATION}`], { ...d, exec }), 1);
-    assert.match(log.join("\n"), /disable_signup=false; expected 200 and true/);
+    assert.match(log.join("\n"), /disable_signup=true; expected 200 and false/);
   });
 
   // Verifier BETA2b F4: the run history is read back to the newest SUCCESSFUL bootstrap, not just the 30 newest runs.

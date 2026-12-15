@@ -157,7 +157,7 @@ Not counted here. Checked because the brief asked what it marked wrong.
 | C11 | `getTrustProfile` "loads the current profile" (`:375`) — and a failed read is not a missing profile | **W** | `:376-410` never destructures `error`; `null` means both. Five readers collapse an unreachable engine into "New Traveler"/`score: null`: `getDisplayTrustScore:365`, `getSafeTrustSummary:91`, `getPublicTrustBadge:136`, `getRecoveryStatus:89`, `computeTrustScore:131`. **PR #467 adds `getTrustProfileResult()` (ok/absent/unavailable) and switches ONE reader — Passport's domain builder.** Not fixed here: a second error-aware read in the same file would duplicate #467's hunk. Recommended as a #467 follow-up (§4). |
 | C12 | Caps: create, enforce as ceilings, expire on schedule (`TrustCapService.ts:1-6`) | C | `TrustCapService.ts:35#createCap`, the ceiling applied at `TrustScoreService.ts:540#caps[cat]`, `TrustCapService.ts:149#expireOldCaps` driven by the scheduler (`lib/trustMaintenanceScheduler.ts:657#capsExpired = await expireOldCaps(db);`); `trust.test.ts:400-475`. |
 | C13 | `applyEventCaps` keys on the event vocabulary the emitters actually write (`:166-180`) | **W → C** | `coordinate_jump` named a type nobody emits; `recordLocationTrustEvent:375-396` writes `gps_coordinate_jump`. Corrected (`:186`). Residual, **owner decision**: `plan_no_show` and `fake_gps_confirmed` have ceilings and no emitter; `content_removed` and `message_report_confirmed` were wired by the emitter pass. **Correction (2026-09-07, second pass):** this row cited `event_host_no_show (serious, −15, routes/events.ts:3473)` as an emitter. Nothing emits it — `:3473` is the attendance route (`event_attendance_confirmed`), and the no-show emitter at `:3575` writes `event_no_show` (−5 moderate). Which serious findings deserve a ceiling is policy, listed in §5; the per-type evidence is in [trust-unproduced-vocabulary.md](trust-unproduced-vocabulary.md). |
-| C14 | Every cap a moderation finding created is lifted when the finding is reversed (`:93-108`) | C | `artifacts/api-server/src/services/trust/TrustCapService.ts:201#export async function liftCapsBySourceEvents(`; wired through `artifacts/api-server/src/services/trust/TrustAdminService.ts:166#export async function revokeModerationTrustConsequences(` from `routes/admin.ts:1836#void revokeModerationTrustConsequences(sc, adminUserId, userId, reason ?? "Account restore`. **Re-derived at §24, where the row's weakest point is now visible instead of silent.** The lift is deliberately non-fatal, so a failed one still leaves the ceiling standing — what changed is that it can no longer be mistaken for "there was nothing to lift": `artifacts/api-server/src/services/trust/TrustCapService.ts:198#failed: boolean;` and `artifacts/api-server/src/services/trust/TrustAdminService.ts:163#incomplete: boolean;`, with an ERROR log and an `incomplete` field on the `trust_admin_actions` metadata. Stays `C` — the wiring this row grades is intact and strengthened — with the measured limit named: the sole non-test caller DISCARDS the result (`void … .catch(() => {})`), so the restore endpoint still answers success whatever happened. §24.3. |
+| C14 | Every cap a moderation finding created is lifted when the finding is reversed (`:93-108`) | C | `artifacts/api-server/src/services/trust/TrustCapService.ts:201#export async function liftCapsBySourceEvents(`; wired through `artifacts/api-server/src/services/trust/TrustAdminService.ts:166#export async function revokeModerationTrustConsequences(` from `routes/admin.ts:1837#void revokeModerationTrustConsequences(sc, adminUserId, userId, reason ?? "Account restore`. **Re-derived at §24, where the row's weakest point is now visible instead of silent.** The lift is deliberately non-fatal, so a failed one still leaves the ceiling standing — what changed is that it can no longer be mistaken for "there was nothing to lift": `artifacts/api-server/src/services/trust/TrustCapService.ts:198#failed: boolean;` and `artifacts/api-server/src/services/trust/TrustAdminService.ts:163#incomplete: boolean;`, with an ERROR log and an `incomplete` field on the `trust_admin_actions` metadata. Stays `C` — the wiring this row grades is intact and strengthened — with the measured limit named: the sole non-test caller DISCARDS the result (`void … .catch(() => {})`), so the restore endpoint still answers success whatever happened. §24.3. |
 | C15 | `getRestrictionState()` is the enforcement seam — "never query trust_restrictions directly in route code" (`TrustRestrictionService.ts:175-179`) | **W** | `routes/admin.ts:1320-1323` selects `trust_restrictions` directly for the admin user view (read-only, includes `reason`). Low impact; **owner: admin route.** |
 | C16 | Degraded reads are labelled: fail-open (table missing) vs fail-closed (query error), and callers must never show a restriction message for a failed check (`:50-80`) | C | `getRestrictionState:180-250`; consumers honour it (`routes/trips.ts:220-229`, `interactionPermissions.ts:326-337`); `trust.test.ts:906-1043`. |
 | C17 | `expireOldRestrictions` — "call from cleanup job" (`:264`) | **W → C** | Had no caller. Enforcement already ignored expired rows, so nothing was over-enforced, but the row stayed `lifted_at IS NULL` and every admin view listed a lapsed restriction as active. Now step 1b of the pass (`trustMaintenanceScheduler.ts:308-318`) and the function reads its `error` (`:264-287`). `trustCensusRepairs.test.ts` §4. |
@@ -191,7 +191,7 @@ Not counted here. Checked because the brief asked what it marked wrong.
 | **TrustRecoveryService** | Yes | `getSafeTrustSummary` (every non-public Passport view), `getPublicTrustBadge` path | `trust_profiles` 2, `trust_caps` 0 | Runs; returns empty steps for 56 users and `overallProgress: 50` for them (C18). |
 | **TrustGamingDetectionService** | **Yes, every pass** — flag ON | Scheduler step 4 | `plan_attendance_events` **0** (no geofence check-in has ever happened: `plan_checkins` 0), counterparty-bearing `trust_events` **0** (0 bookings, 0 reviews, 0 accepted requests), `trust_events` 5 | Runs; all three detectors examine nothing. Not writerless — each input has a live writer that has never been exercised. `trust_reviews` 0. |
 | **TrustPrivacyGuard** | Yes | Every Passport trust projection; `lib/trustScore.ts` | `trust_profiles` 2 | Runs; 56 of 58 users read "New Traveler" (honest) with `confidence` from travel volume (P50, Passport's). |
-| **TrustAdminService** | Built; **never invoked in production** | `routes/trust-admin.ts`; `routes/admin.ts:1836#void revokeModerationTrustConsequences(sc, adminUserId, userId, reason ?? "Account restore` | `trust_admin_actions` **0** | No admin has ever used a trust admin route. `adminOverrideScore`/`adminRemoveOverride`/`getOpenReviews` have no route at all. |
+| **TrustAdminService** | Built; **never invoked in production** | `routes/trust-admin.ts`; `routes/admin.ts:1837#void revokeModerationTrustConsequences(sc, adminUserId, userId, reason ?? "Account restore` | `trust_admin_actions` **0** | No admin has ever used a trust admin route. `adminOverrideScore`/`adminRemoveOverride`/`getOpenReviews` have no route at all. |
 
 **The writerless-read check, done properly.** Per `checkWriterlessReads.ts:39-41` a `from("x")`
 grep is not attribution. Every trust table was checked for writers by reading the writer code and
@@ -226,8 +226,8 @@ an ABSENT profile a non-buddy's Buddy row reads "Not yet rated" rather than "Not
 **Coverage — does it reach every consumer?** **Yes, by construction, for the defect it targets.**
 There is one `buildTrust`; every consumer variant is projected from the one `PassportProjection`
 (`PassportConsumerProjections.buildConsumerProjection`). So the seven call sites —
-`routes/trips.ts:469#} catch {}`, `routes/rentABuddy.ts:1262`, `services/passport/EventPassportService.ts:423`,
-`routes/discoverySearch.ts:600#buildConsumerProjection(sc,`, `routes/compass.ts:5051#buildConsumerProjection(sc,`, `routes/telegraph.ts:386#buildConsumerProjection(sc,`,
+`routes/trips.ts:476#} catch {}`, `routes/rentABuddy.ts:1262`, `services/passport/EventPassportService.ts:423`,
+`routes/discoverySearch.ts:600#buildConsumerProjection(sc,`, `routes/compass.ts:5056#buildConsumerProjection(sc,`, `routes/telegraph.ts:386#buildConsumerProjection(sc,`,
 `routes/safeReturn.ts:1215#buildConsumerProjection` — all inherit the fix. *(Cited as line 852 of that file until 2026-09-12; that line was never the call, which is at the `buildConsumerProjection(db, "safety", …)` site — a range-only citation that stayed green while wrong, the §37 class. Anchored now. The old number is spelled out rather than written as a citation because it went dead on 2026-09-22, when the suggest handler above it grew by 30 lines and line 852 became a closing brace.)* *(Three more repointed 2026-09-13 while acknowledging this census's staleness on `routes/discoverySearch.ts` and `routes/messaging.ts`, each re-derived by SEARCHING FOR THE CALL rather than by adding the diff's offset. Discovery search was cited at line 2087, then at line 2350 after a merge re-derived it by offset; the call is at line 2578 and has been the file's only `buildConsumerProjection(sc, "discovery_card", …)` throughout. Compass was cited at line 4225, then at line 4276 by the same offset re-derivation — and `routes/compass.ts` was BYTE-IDENTICAL between 3ca68cb06 and 75cc31d9e, the tree this sentence was measured in, so no offset was owed at all; line 4276 is a bare closing brace, a line that occurs 38 times in that file, which is not a citation. The call was at line 4393 there. **UPDATED 2026-09-13, because this sentence stopped being true four commits later and a census must not keep asserting it:** the Compass lane's `fa5d7c25d` added 184 lines to this file (census-compass §12's CP-01/CT-13 pass), so the byte-identical claim no longer reaches HEAD and is narrowed here to the window it was actually measured over. The call was re-resolved by SEARCHING FOR IT again rather than by adding that diff's offset, and is at line 4559 — still the file's only `buildConsumerProjection(sc, "discovery_card", …)`, which the anchored citation in the list above names and which resolves line-exact at HEAD. No verdict moves; the `fa5d7c25d` diff is argued hunk by hunk in this census's entry in `artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json`. Both were already wrong at 3ca68cb06, so neither was broken by the diff being acknowledged; both, and Telegraph's, now carry a whitespace-free anchor that appears on exactly ONE line of the file it names. NOT repaired here, and still wrong, in files this census's scope shows UNCHANGED since 3ca68cb06 — so outside this acknowledgement's reach and owed a repointing pass of their own: Trips is cited at line 467, a route comment banner, for a call at line 590; Rent-a-Buddy at line 1248, a `.select()` chain, for a call at line 1386; and the variant ranges in the table below (PassportConsumerProjections 607-613, 666-672 and 770-773, plus computeTrustScore at rentABuddy line 1237) name unrelated code. No verdict rests on the numbers — every one of the seven is the same call it always was.)* But note what each actually ships:
 
 | Consumer | Variant | Carries `domains`? | Reached by the constant-50 "Established" defect? | Changed by #467? |
@@ -321,7 +321,7 @@ All in Trust-owned files. Nothing a user sees changes; no flag was flipped or ad
 | C27 — settings bounds | `routes/trust-admin.ts:43-94, 414-415` | §5 | R5 (bounds bypassed): **16/18, fail 2** |
 | A3 — evidence behind the score (migration 2371) | `services/trust/TrustScoreService.ts:233-258, 299, 326-341, 348-349, 390-401`; `migrations/2371_trust_profiles_evidence.sql`; `db/rollback/2026-09-07-2371-trust-profiles-evidence-rollback.sql` | §6 | R6a (evidence not persisted): **16/18, fail 2**. R6b (not exposed): **17/18, fail 1**. |
 | A8 — trust tables service-role-only (migration 2370) | `migrations/2370_trust_tables_privileges.sql`; `db/rollback/2026-09-07-2370-trust-tables-privileges-rollback.sql` | §7 | R7 (TRUNCATE re-granted): **17/18, fail 1** |
-| Cross-emitter double-charge (second pass, classification lane) — one report reaching both `hide-content` and `resolve {upheld}`, either order; two reports on one post; a message report hidden then upheld | `src/test/trustEmitterWiring.test.ts` §6 (4 tests; suite 24 → 28) | `trustEmitterWiring.test.ts` §6 | R1 (resolve emits for post targets too — the shape of a naive `pulse_post_reported` wiring, one-line edit to `routes/admin.ts:2271#if (parsed.data.upheld === true && targetType === "message" && auditR.audit === "recorded"`, restored): **25/28, fail 3**. R3 (`isDuplicate` always `"new"`, Trust-owned): **23/28, fail 5**. Baseline and final 28/28, exit 0. |
+| Cross-emitter double-charge (second pass, classification lane) — one report reaching both `hide-content` and `resolve {upheld}`, either order; two reports on one post; a message report hidden then upheld | `src/test/trustEmitterWiring.test.ts` §6 (4 tests; suite 24 → 28) | `trustEmitterWiring.test.ts` §6 | R1 (resolve emits for post targets too — the shape of a naive `pulse_post_reported` wiring, one-line edit to `routes/admin.ts:2272#if (parsed.data.upheld === true && targetType === "message" && auditR.audit === "recorded"`, restored): **25/28, fail 3**. R3 (`isDuplicate` always `"new"`, Trust-owned): **23/28, fail 5**. Baseline and final 28/28, exit 0. |
 
 Every revert was made against a pristine copy, the suite run under `timeout 300`, the file
 restored and the restore verified with `diff -q` (all seven files: "restored"). Baseline and
@@ -379,7 +379,7 @@ on `src/test/tripCrewRlsMembershipConvergence.test.ts`, a sibling's Trips file, 
 | Gaming / Cap / Restriction / Recovery built but never invoked | Gaming: **runs every 6 h on empty inputs.** Cap: **never invoked** (needs an admin confirm; 0 ever). Restriction: **read every request, never written.** Recovery: runs. (§3) |
 | `trustMaintenanceScheduler` registered and fires | **TRUE, with production evidence** (§2 C25). |
 | (second pass) Nine of the 13 unproduced types have "no triggering action anywhere" | **FALSE for three** (`plan_no_show` — owner override `routes/geofence.ts:1150#no_show`, on the owner-gated `POST /trips/:tripId/geofence/attendance/:userId/override` (`routes/geofence.ts:1044`, gate `routes/geofence.ts:1077`); `host_positive_review` / `host_negative_review` — `routes/reviews.ts:209`), **partly for four** (raw signal, no adjudication), **TRUE for two** (`event_host_no_show`, `plan_late_cancel`). [trust-unproduced-vocabulary.md](trust-unproduced-vocabulary.md) §0. |
-| (second pass) `plan_attendance_events` is read/written by four files | `routes/geofence.ts:154` writes; `routes/admin.ts:622#.from("plan_attendance_events")` and `TrustGamingDetectionService.ts:325#.from("plan_attendance_events")` read; `lib/crowdFlowProducer.ts` names it in comments only (`:155`, `:366`). 0 rows in production. |
+| (second pass) `plan_attendance_events` is read/written by four files | `routes/geofence.ts:154` writes; `routes/admin.ts:623#.from("plan_attendance_events")` and `TrustGamingDetectionService.ts:325#.from("plan_attendance_events")` read; `lib/crowdFlowProducer.ts` names it in comments only (`:155`, `:366`). 0 rows in production. |
 
 ---
 
@@ -717,7 +717,7 @@ not exist anywhere in this repository.
 | TV-0d | `[x]` Stripe/Persona stubs + env-driven factory (the prod-guard criterion is counted once, at TV-P4) | **C** | `providers.ts:99#const stripeProvider: IdentityVerificationProvider = {` and `providers.ts:131#const personaProvider: IdentityVerificationProvider = {` are stubs with the full integration mapped in comments (`services/identityVerification/stripeIdentity.ts:28# *   createSession            -> POST /v1/identity/verification_sessions`, `services/identityVerification/persona.ts:14# *   createSession            -> POST /api/v1/inquiries   (+ one-time link)`); `getIdentityProvider:102-117` selects on `IDENTITY_PROVIDER` and rejects an unknown name. "Stub" here means every method throws, which is what TV-P5 and TV-6b grade; as a *stub + factory* the box is true. |
 | TV-0e | `[x]` `VerifiedBadge` component (teal = ID verified, gold = ID + selfie) | **NB** | **No such file exists anywhere in the repository.** A case-insensitive search for `VerifiedBadge` returns four hits, all of them inside the two plan documents themselves (`docs/trust/verified-foundation-README.md:15#travel-buddy-standalone/src/components/VerifiedBadge.tsx`, `docs/trust/verified-foundation-README.md:27#VerifiedBadge`, `docs/trust/verified-foundation-plan.md:31#component (teal = ID verified, gold = ID + selfie)` and `docs/trust/verified-foundation-plan.md:58#beside names in: profile header, traveler cards,`). `travel-buddy-standalone/src/components/` holds `FeaturedBadge.tsx`, `OfficialBadge.tsx`, `PassportVerificationStamp.tsx`, `StampOverlayBadge.tsx` and `VerificationLevelsRail.tsx`; none of them reads `profiles.verification_level`. A `[x]` DONE box that was never true in this tree. |
 | TV-1a | `POST /api/verification/session` — auth required; creates the provider session for the caller; upserts the row in `created` status; returns `redirectUrl` | **W** | Four criteria, three pass. Auth required ✓ `routes/verification.ts:193-196#router.post("/verification/session", asyncHandler(async (req, res) => {` (`requireUser` first). Creates the caller's session ✓ `routes/verification.ts:238-243#session = await provider.createSession({` (`userId: user.id`). Returns `redirectUrl` ✓ `routes/verification.ts:303-307#res.status(201).json({`, and the 23505 branch returns the existing active session rather than a raw DB error `routes/verification.ts:265-286#if ((insertError as any).code === "23505") {`. **Status ✗:** the insert writes `status: "pending"` (`routes/verification.ts:257#status:`), not `created`. Both are legal values of the live CHECK and no consumer behaves differently (`travel-buddy-standalone/app/profile/verification.tsx:44#const POLL_INTERVAL_MS = 4_000;` treats `created`/`pending`/`processing` alike), so the effect is nil — but the stated criterion is `created` and it is not met, and a parent row cannot be `C` on three of four. |
-| TV-1b | `POST /api/verification/webhook` — raw-body route; passes to `provider.handleWebhook`; on a normalized result, updates the row | **C** | Raw body ✓ — mounted in `app.ts:129#app.post("/api/verification/webhook", verificationWebhookRawParser, verificationWebhookHan` with `express.raw` BEFORE the global JSON parser (`routes/verification.ts:314#export const webhookRawParser = express.raw({ type: () => true, limit: "512kb" });`), and deliberately not re-registered on the router (`routes/verification.ts:396-398#// NOTE: /verification/webhook is mounted in app.ts BEFORE the global JSON parser`). Passes the headers and raw body to the adapter ✓ `routes/verification.ts:363-366#result = await provider.handleWebhook({`. Updates the row on a normalized result ✓ `persistResult:128-132`, with the lookup-by-session error bound and rethrown at `routes/verification.ts:105#eventType: "identity_verified",` so an unreadable table cannot masquerade as an unknown session. Irrelevant events are acknowledged, not persisted ✓ `routes/verification.ts:376-379#if (!result) {`. |
+| TV-1b | `POST /api/verification/webhook` — raw-body route; passes to `provider.handleWebhook`; on a normalized result, updates the row | **C** | Raw body ✓ — mounted in `app.ts:138#app.post("/api/verification/webhook", verificationWebhookRawParser, verificationWebhookHan` with `express.raw` BEFORE the global JSON parser (`routes/verification.ts:314#export const webhookRawParser = express.raw({ type: () => true, limit: "512kb" });`), and deliberately not re-registered on the router (`routes/verification.ts:396-398#// NOTE: /verification/webhook is mounted in app.ts BEFORE the global JSON parser`). Passes the headers and raw body to the adapter ✓ `routes/verification.ts:363-366#result = await provider.handleWebhook({`. Updates the row on a normalized result ✓ `persistResult:128-132`, with the lookup-by-session error bound and rethrown at `routes/verification.ts:105#eventType: "identity_verified",` so an unreadable table cannot masquerade as an unknown session. Irrelevant events are acknowledged, not persisted ✓ `routes/verification.ts:376-379#if (!result) {`. |
 | TV-1c | …and, when `verified`, sets `profiles.verification_level` via `toVerificationLevel()` and `verified_at` *(SPLIT out of V-1's webhook bullet: separately testable, separately load-bearing, and separately broken)* | **W** | The code is right and **the database rejects it.** Measured read-only on production 2026-09-13: `profiles_verification_level_check` is `CHECK ((verification_level = ANY (ARRAY['none','basic_verified','trusted_traveler','host_verified','buddy_verified'])))`. `toVerificationLevel` returns `'id_verified'` or `'id_selfie_verified'` (`services/identityVerification/types.ts:139-143#export function toVerificationLevel(`), and `applyVerifiedProfile` writes exactly that (`routes/verification.ts:68-75#const { error } = await client`). Every successful verification is a 23514. The handler binds the error and throws, `webhookHandler` returns 5xx so the provider retries — **and the retry writes the same rejected value**. No user can reach a non-`none` level, which is the column `lib/travelerVerification.ts:85-88#(typeof row["verification_level"] === "string" && row["verification_level"] !== "none")` reads as the ID signal and `routes/rentABuddyRollout.ts` gates bookings on. Open as audit **H5** since 2026-08-30 (`docs/handoff/2026-08-30-session-handoff.md:117#**H5 — verification vocabulary mismatch.**`, proved on CI there), invisible to every existing test because they all use an injected fake with no schema knowledge (`test/verification.test.ts:280#it("returns verificationLevel from profiles when set to id_verified", async () => {` asserts `id_verified` round-trips through a double that would accept any string). **Staged this pass, not applied:** `migrations/2870_profiles_verification_level_identity_vocabulary.sql` widens the CHECK additively, with `db/rollback/2026-09-13-2870-profiles-verification-level-identity-vocabulary-rollback.sql` that REFUSES to run while any identity level exists. Stays `W` because the migration is applied to no database — grading it `C` on a staged file would be the "merged is not deployed" error this census made its name on. |
 | TV-1d | `GET /api/verification/status` — the caller's current verification row (poll fallback) | **C** | `routes/verification.ts:401-470#router.get("/verification/status", asyncHandler(async (req, res) => {`. Both reads bind `error`: the row read refuses at `routes/verification.ts:418-420#if (rowErr) {`, and the profile read refuses at `routes/verification.ts:441-443#if (profileErr) {` rather than letting `?? "none"` convert an unreadable `profiles` into "you are not verified" — a false statement the caller cannot act on, in a signal that gates bookings. Pinned by `test/verificationStatusUnreadableProfile.test.ts`. |
 | TV-1e | Rate limits: max 3 session creations per user per 24 h | **C** | `routes/verification.ts:32-33#const VERIFICATION_SESSION_LIMIT = 3;` (`VERIFICATION_SESSION_LIMIT = 3`, 24 h window), enforced first in the handler at `routes/verification.ts:199-205#const rl = checkRateLimit("verification_session", user.id, VERIFICATION_SESSION_LIMIT, VER` with a `Retry-After` header and an explicit retry timestamp. Covered by `test/verification.test.ts`. |
@@ -731,11 +731,11 @@ not exist anywhere in this repository.
 | TV-3b | Report sheet: category picker matching `moderation_reports.category`, optional details, confirmation; writes via a server route so the server can attach `subject_user_id` | **C** | `src/components/ReportSheet.tsx:2-10#* ReportSheet — unified 3-step report+block bottom sheet.` is a 3-step report+block sheet; the category union at `src/services/moderation.ts:30-38#export type ModerationCategory =` is exactly the eight values of the live CHECK (`artifacts/api-server/src/migrations/0176_moderation_reports.sql:22-24`); details are optional (`routes/moderation.ts:51#details:     z.string().max(500).optional().nullable(),`); step 3 is the confirmation. The write goes through `POST /api/moderation/report`, and `subject_user_id` is derived server-side at `routes/moderation.ts:162-163#const subjectOwner = await resolveSubjectOwner(sc, subjectType, subjectId);` via the shared resolver — never client-supplied (the schema at `routes/moderation.ts:47-56#const ReportSchema = z.object({` has no field for it). |
 | TV-3c | Block flow already exists platform-wide — each report entry point also offers Block, reusing the existing block service | **C** | The block is inside the same sheet every entry point mounts, so the coverage is structural rather than six separate wirings: `src/components/ReportSheet.tsx:6#* Step 3: Confirmation + optional "Also block" CTA` ("Step 3: Confirmation + optional 'Also block' CTA"), `src/components/ReportSheet.tsx:26#import { blockUser, unblockUser } from '../services/blocks.ts';` imports `blockUser`/`unblockUser` from the existing `services/blocks.ts`, `travel-buddy-standalone/src/components/ReportSheet.tsx:78-79#const { blockedIds, addBlock, removeBlock } = useBlockedIds();` reads `BlockedIdsContext` so an already-blocked subject shows "Unblock", `travel-buddy-standalone/src/components/ReportSheet.tsx:138-157#async function handleBlock() {` performs it. Gated on `subjectUserId` being known (`travel-buddy-standalone/src/components/ReportSheet.tsx:9#* "Block" is only available when subjectUserId is provided.`), which is correct: a place report has no user to block. |
 | TV-3d | Reporter sees "we received it"; no visibility into outcomes beyond a generic notification if actioned *(SPLIT: the reporter-facing direction; A7/C20 keep the do-not-expose-to-others direction)* | **C** | Both directions of the acknowledgement return the same string and nothing else: `routes/moderation.ts:140-142#reportId: (existing as any).id,` (duplicate collapse) and `routes/moderation.ts:269-272#reportId: (report as any).id as string,` (new report) answer `{ reportId, message: "Thanks — our team will review this." }`. `GET /moderation/reports/mine:265-272` selects `id, subject_type, category, status, created_at` — no `resolver_id`, no `resolver_note`, no `subject_user_id`, so the reporter learns that a report exists and its coarse state and nothing about the adjudication or the subject. |
-| TV-4a | Admin-only queue: list open reports, filter by category/status, view subject content snapshot, act (warn / remove content / suspend with expiry / ban / dismiss), every action writing `moderation_actions` | **W** | Five criteria, one and a half pass. **List ✓** `routes/admin.ts:2107#router.get("/admin/moderation/reports", async (req, res) => {`, `requireAdmin` first at `routes/admin.ts:2108#requireAdmin(req, res, { withDisplayName: true })`, with a client at `travel-buddy-standalone/app/admin/content-reports.tsx`. **Filter ✗ (half)** — the route filters `subject_type` and `status` (`routes/admin.ts:2136#query = query.eq("subject_type", subjectType);` — *repointed 2026-10-05 by lane L, whose TV-4a change put the filter on one line and added the category filter beside it*); there is **no category filter**, which is the axis the plan names and the axis a moderator triages on. **Subject content snapshot ✗** — only `place` reports are enriched, with name and address (the place-only enrichment this cited is gone — *superseded 2026-10-05, lane L: every subject type now carries a snapshot, place rows keep their two fields at* `routes/admin.ts:2152#place_name:    snap.state === "ok"`); a reported post, comment, message, event, review or buddy listing arrives as a bare UUID. **Act ✗** — no route acts on a `moderation_reports` row at all: `POST /admin/reports/:id/resolve` and `/dismiss` operate on the separate legacy `reports` table, and nothing updates `moderation_reports.status`, so the queue can only grow. **Every action writing `moderation_actions` ✓ at user level, ✗ as specified** — `/admin/users/:userId/{warn,restrict,suspend,ban,restore}` each call `logModerationAction` (`routes/admin.ts:1684#const auditR = await logModerationAction(sc, userId, adminUserId, "warn", reason, {` (warn), `routes/admin.ts:1713#const auditR = await logModerationAction(sc, userId, adminUserId, "message_limit", reason` (restrict), `routes/admin.ts:1734#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason` (suspend), `routes/admin.ts:1780#const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason` (ban) *(the restrict, suspend and ban anchors were each shortened by one `);` on 2026-10-14, lane w-trust-modlink: each call now also passes the report it answers, §41)*, `routes/admin.ts:1826#const auditR = await logModerationAction(sc, userId, adminUserId, "account_restored", reason);` (restore)`), but they are reached from a user, not from a report, and the row cannot name the report because the column does not exist (TV-0a). "Suspend with expiry" is likewise unrecordable: `routes/admin.ts:1730#null = (req.body as any)?.expires_at ?? null;` accepts `expires_at` and stores it in `user_account_states`, while `moderation_actions` has no `expires_at` at all. |
+| TV-4a | Admin-only queue: list open reports, filter by category/status, view subject content snapshot, act (warn / remove content / suspend with expiry / ban / dismiss), every action writing `moderation_actions` | **W** | Five criteria, one and a half pass. **List ✓** `routes/admin.ts:2108#router.get("/admin/moderation/reports", async (req, res) => {`, `requireAdmin` first at `routes/admin.ts:2109#requireAdmin(req, res, { withDisplayName: true })`, with a client at `travel-buddy-standalone/app/admin/content-reports.tsx`. **Filter ✗ (half)** — the route filters `subject_type` and `status` (`routes/admin.ts:2137#query = query.eq("subject_type", subjectType);` — *repointed 2026-10-05 by lane L, whose TV-4a change put the filter on one line and added the category filter beside it*); there is **no category filter**, which is the axis the plan names and the axis a moderator triages on. **Subject content snapshot ✗** — only `place` reports are enriched, with name and address (the place-only enrichment this cited is gone — *superseded 2026-10-05, lane L: every subject type now carries a snapshot, place rows keep their two fields at* `routes/admin.ts:2153#place_name:    snap.state === "ok"`); a reported post, comment, message, event, review or buddy listing arrives as a bare UUID. **Act ✗** — no route acts on a `moderation_reports` row at all: `POST /admin/reports/:id/resolve` and `/dismiss` operate on the separate legacy `reports` table, and nothing updates `moderation_reports.status`, so the queue can only grow. **Every action writing `moderation_actions` ✓ at user level, ✗ as specified** — `/admin/users/:userId/{warn,restrict,suspend,ban,restore}` each call `logModerationAction` (`routes/admin.ts:1685#const auditR = await logModerationAction(sc, userId, adminUserId, "warn", reason, {` (warn), `routes/admin.ts:1714#const auditR = await logModerationAction(sc, userId, adminUserId, "message_limit", reason` (restrict), `routes/admin.ts:1735#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason` (suspend), `routes/admin.ts:1781#const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason` (ban) *(the restrict, suspend and ban anchors were each shortened by one `);` on 2026-10-14, lane w-trust-modlink: each call now also passes the report it answers, §41)*, `routes/admin.ts:1827#const auditR = await logModerationAction(sc, userId, adminUserId, "account_restored", reason);` (restore)`), but they are reached from a user, not from a report, and the row cannot name the report because the column does not exist (TV-0a). "Suspend with expiry" is likewise unrecordable: `routes/admin.ts:1731#null = (req.body as any)?.expires_at ?? null;` accepts `expires_at` and stores it in `user_account_states`, while `moderation_actions` has no `expires_at` at all. |
 | TV-4b | Suspension enforcement middleware on auth: suspended users get a read-only state with an appeal contact; banned users are signed out | **W** | Three criteria, one passes. **Middleware on auth ✓** — `artifacts/api-server/src/lib/http.ts:370-375#if (accountStatus === "banned") {`, inside `requireUser`, so it covers every authenticated route, and `artifacts/api-server/src/lib/http.ts:352-364#if (statusRead.state === "unavailable") {` refuses outright when `account_status` is unreadable rather than serving an unchecked request. **Read-only state with an appeal contact ✗** — a suspended user gets a blanket 403 `"Your account is temporarily suspended"` on every authenticated request: not read-only, and naming no appeal contact, although `routes/appeals.ts` and `travel-buddy-standalone/app/appeals.tsx` both exist and nothing points at them from here. **Banned users signed out ✗** — also a 403 (`artifacts/api-server/src/lib/http.ts:371#sendError(res, "forbidden", "Your account has been banned");`); `src/components/AccountStatusGate.tsx` has branches for `deactivated` and pending deletion and none for suspended or banned, so the client has no state to render either. Owner decision **D-SUSPENSION-UX**. |
-| TV-4c | `verification_revoked` action clears `profiles.verification_level` | **C** | **Built this pass.** `POST /admin/users/:userId/unverify` is the platform's revoke action and cleared `verified`, `verification_status` and `verified_at` — the exact inverse of what `/verify` sets, which is why it looked complete. A fourth column carries the same claim and is written by a different path: `profiles.verification_level` has exactly ONE writer in the server (`routes/verification.ts:71#verification_level: level,`), and `lib/travelerVerification.ts:85-88#(typeof row["verification_level"] === "string" && row["verification_level"] !== "none")` reads it as a **sufficient** id-verified signal, ORed with the other two rather than ANDed. Clearing two of three disjuncts revoked nothing: an admin unverifying a user after a disputed document left them passing every gate that calls `loadTravelerIdentity`, including the Rent-a-Buddy MVP booking gate. And nothing else could clear it — the single writer only ever sets a verified level — so no code path in the product could take ID-verified standing away. Now cleared at `routes/admin.ts:1656#verification_level: "none",`. RED 5 tests/3 pass/2 fail → GREEN 5/5 (`test/adminUnverifyRevokesIdLevel.test.ts`); reverting the single added field returns it to 3/2. The test asserts the OUTCOME — it applies the patch the route actually sent and asks `travelerIdentityFromProfile` — plus a premise test, an audit assertion and a control. Reversing derived TRUST effects is deliberately not done here: that is **D-REVERSAL** and is `TRV2-10`'s CANNOT-VERIFY. |
+| TV-4c | `verification_revoked` action clears `profiles.verification_level` | **C** | **Built this pass.** `POST /admin/users/:userId/unverify` is the platform's revoke action and cleared `verified`, `verification_status` and `verified_at` — the exact inverse of what `/verify` sets, which is why it looked complete. A fourth column carries the same claim and is written by a different path: `profiles.verification_level` has exactly ONE writer in the server (`routes/verification.ts:71#verification_level: level,`), and `lib/travelerVerification.ts:85-88#(typeof row["verification_level"] === "string" && row["verification_level"] !== "none")` reads it as a **sufficient** id-verified signal, ORed with the other two rather than ANDed. Clearing two of three disjuncts revoked nothing: an admin unverifying a user after a disputed document left them passing every gate that calls `loadTravelerIdentity`, including the Rent-a-Buddy MVP booking gate. And nothing else could clear it — the single writer only ever sets a verified level — so no code path in the product could take ID-verified standing away. Now cleared at `routes/admin.ts:1657#verification_level: "none",`. RED 5 tests/3 pass/2 fail → GREEN 5/5 (`test/adminUnverifyRevokesIdLevel.test.ts`); reverting the single added field returns it to 3/2. The test asserts the OUTCOME — it applies the patch the route actually sent and asks `travelerIdentityFromProfile` — plus a premise test, an audit assertion and a control. Reversing derived TRUST effects is deliberately not done here: that is **D-REVERSAL** and is `TRV2-10`'s CANNOT-VERIFY. |
 | TV-5a | Safety Center screen: links to Safe Return, SOS, verification status, blocked-users list, community guidelines, report history | **W** | Four of six. The hub exists at `travel-buddy-standalone/app/profile/edit/safety.tsx` ("Safety & Verification"): verification status ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:83-94#<SettingsSection title="Identity Verification">` (read-only cards from `getMyProfile`), blocked-users ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:124-126#title="Blocked Users"`, report history ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:148-150#title="Your Reports"` → `/profile/edit/reports`, Safe Return ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:189-191#title="Safe Return"` (linked to Location & Availability rather than duplicated). **SOS ✗** and **community guidelines ✗** — neither appears on the screen, and a repository-wide search for a community-guidelines surface returns none. |
-| TV-5b | Age gating: 18+ features (nightlife-tagged events, Rent a Buddy) check `is_over_18` from the latest verified row; unverified users see a "verify to access" gate, not silent hiding | **NB** | `is_over_18` is written at `routes/verification.ts:150#is_over_18:     result.isOver18   ?? null,` and read by **no gate**. Every age gate in the product reads `profiles.date_of_birth` instead — `lib/travelerVerification.ts:66#const dateOfBirth = (row["date_of_birth"] as string`, `routes/meetups.ts:668#resolveGateAges(sc,` and `routes/meetups.ts:746#resolveGateAge(sc,`, `routes/requests.ts:457#.select("date_of_birth")` and `routes/requests.ts:488#const dob = (profileRes.data as any)?.date_of_birth ?? null;`, `routes/profile.ts:453#gateAgeFrom(`, `services/media/MediaProjectionService.ts:111#.select("location_country")`, `routes/mediaFeed.ts:1328#.select("location_country")` — which is TV-P2's violation seen from the consumer side. No nightlife-tagged-event gate exists at all, and there is no "verify to access" surface: `AgeGate.tsx` asks for a birthdate, which is the opposite mechanism. |
+| TV-5b | Age gating: 18+ features (nightlife-tagged events, Rent a Buddy) check `is_over_18` from the latest verified row; unverified users see a "verify to access" gate, not silent hiding | **NB** | `is_over_18` is written at `routes/verification.ts:150#is_over_18:     result.isOver18   ?? null,` and read by **no gate**. Every age gate in the product reads `profiles.date_of_birth` instead — `lib/travelerVerification.ts:66#const dateOfBirth = (row["date_of_birth"] as string`, `routes/meetups.ts:668#resolveGateAges(sc,` and `routes/meetups.ts:746#resolveGateAge(sc,`, `routes/requests.ts:457#.select("date_of_birth")` and `routes/requests.ts:488#const dob = (profileRes.data as any)?.date_of_birth ?? null;`, `routes/profile.ts:453#gateAgeFrom(`, `services/media/MediaProjectionService.ts:113#.select("location_country")`, `routes/mediaFeed.ts:1531#.select("location_country")` — which is TV-P2's violation seen from the consumer side. No nightlife-tagged-event gate exists at all, and there is no "verify to access" surface: `AgeGate.tsx` asks for a birthdate, which is the opposite mechanism. |
 | TV-6a | **OWNER:** choose Stripe Identity or Persona; create the account; obtain API keys; configure the webhook endpoint + signing secret; set Replit Secrets (`IDENTITY_PROVIDER`, provider keys, `IDENTITY_WEBHOOK_SECRET`) | **NB** (OWNER-BLOCKED) | Not started and not startable by a lane. `services/identityVerification/readiness.ts:67#const IMPLEMENTED_PROVIDERS = new Set<string>(["mock"]);` declares `IMPLEMENTED_PROVIDERS = new Set(["mock"])`; `services/identityVerification/readiness.ts:70#const REQUIRED_ENV: Record<string, string> = {` names the env vars that would have to exist (`STRIPE_IDENTITY_SECRET_KEY`, `PERSONA_API_KEY`). **Exactly what is needed, so the owner can act without reading code:** (1) a decision between Stripe Identity and Persona; (2) an account with that vendor; (3) the API key(s) — `STRIPE_IDENTITY_SECRET_KEY`, or `PERSONA_API_KEY` + `PERSONA_TEMPLATE_ID`; (4) a webhook endpoint registered at `POST https://<api-host>/api/verification/webhook`; (5) the signing secret from that registration, as `IDENTITY_WEBHOOK_SECRET`; (6) all of it in Replit Secrets, plus `IDENTITY_PROVIDER` set to the chosen name **in staging first**. Costs ~$1.50–3.00 per attempt at both vendors (plan, "Cost checkpoints"). Owner decision **D-PROVIDER**. |
 | TV-6b | **AGENT:** implement the chosen adapter per the mapped TODOs; sandbox-mode end-to-end test; then flip `IDENTITY_PROVIDER` staging → production *(the signature-verification criterion is counted once, at TV-P5)* | **NB** | Nothing implemented: both adapters throw from every method (`providers.ts:99#const stripeProvider: IdentityVerificationProvider = {`, `providers.ts:131#const personaProvider: IdentityVerificationProvider = {`). Genuinely blocked on TV-6a for the account-dependent half, and **that is not a reason this row is untouched** — the integration is mapped line by line in the file (`services/identityVerification/stripeIdentity.ts:28# *   createSession            -> POST /v1/identity/verification_sessions` Stripe, `services/identityVerification/persona.ts:14# *   createSession            -> POST /api/v1/inquiries   (+ one-time link)` Persona) and the normalization notes are written, so the remaining agent work is real and specified. It was not done here because implementing an adapter that cannot be sandbox-tested would produce exactly the mock-counted-as-complete this census forbids: `services/identityVerification/readiness.ts:41#* ── ADD YOUR PROVIDER HERE WHEN A SANDBOX RUN HAS CERTIFIED IT ──────────────` states the rule in the file itself — a provider joins `IMPLEMENTED_PROVIDERS` when its adapter stops throwing, and *"leaving a stub out of this set is what keeps the Rent-a-Buddy booking gate closed."* |
 | TV-7a | Account-deletion flow calls `provider.requestProviderDeletion()` **then** deletes the user's `identity_verifications` rows | **W** | Two criteria; the second passes and the first does not. Deletion ✓ `services/accountDeletion/AccountDeletionService.ts:1010-1015#const verOk = await step(steps, "delete_identity_verifications", async () => {` (`delete().eq("user_id", userId)`, as a named, checked step). **`requestProviderDeletion` ✗** — declared at `services/identityVerification/types.ts:135#requestProviderDeletion(providerVerificationRef: string): Promise<void>;`, implemented as a no-op by the mock (`mockProvider.ts:139-141#async requestProviderDeletion(): Promise<void> {`), mapped for both real vendors in comments (`services/identityVerification/stripeIdentity.ts:33# *   requestProviderDeletion  -> POST /v1/identity/verification_sessions/:id/redact` `verificationSessions.redact`, `services/identityVerification/persona.ts:19# *   requestProviderDeletion  -> POST /api/v1/inquiries/:id/redact` `POST /inquiries/:id/redact`), and **called from nowhere**: a repository-wide search returns only the declaration, the two stubs, the mock and the comments. So erasure deletes Portava's opaque reference and leaves the provider's copy of the government ID in place — the one direction of GDPR erasure that is not Portava's to keep. The ordering the plan specifies ("then") is also lost: once the row is deleted, `provider_verification_ref` is gone and the deletion can no longer be requested. |
@@ -778,9 +778,9 @@ their genuinely new clause; two are additions.
 |---|---|---|---|
 | TRV2-03 | Anomalies create only policy-eligible safety candidates, not automatic canonical danger; no suspension or reputation penalty from a crowd spike | **C** | The pipeline ends in a review queue, not an assertion. `routes/adminSafetyCandidates.ts:2-25#Safety candidates — Sensing §16`: each candidate "is FILED as a `moderation_reports` row — subject_type `place`, category `safety_concern`, no reporter", and the header states what it does not do — *"It asserts nothing: no snapshot is written, no notice is projected."* `lib/safetyCandidateStore.ts:7-14#— the platform's existing review — and` records that the queue is the platform's existing review and that the service client writes it. Gated fail-closed on `intel_safety_candidates_enabled` (migration 2803, seeded FALSE) and by `requireAdmin`. No person-trust write exists on that path: `recordTrustEvent` is not imported by either file. Cross-listed with census-sensing, whose lane owns the producer. |
 | TRV2-05 | No raw IDs, document numbers, selfies or dates of birth enter Portava **logs** | **C** | Every log statement on the verification path binds only the error object and, at most, a user id: `routes/verification.ts:229#req.log.error({ err }, "verification: provider unavailable");`, `routes/verification.ts:245#req.log.error({ err }, "verification: createSession failed");`, `routes/verification.ts:283#req.log.error({ err: activeErr }, "verification: active-session lookup failed after 23505` , `routes/verification.ts:298#req.log.error({ err: insertError }, "verification: insert failed");`, `routes/verification.ts:419#req.log.error({ err: rowErr }, "verification status: fetch failed");` and `routes/verification.ts:442#req.log.error({ err: profileErr, userId: user.id }, "verification status: profile level fetch failed");`, plus the 503 refusal added this pass at `routes/verification.ts:357#res.sendStatus(503);`. The raw webhook body is never logged — `webhookHandler` passes it to the adapter and discards it (`routes/verification.ts:317#const rawBody = Buffer.isBuffer(req.body)`). No `result`, `patch` or document field is ever a log argument. **One caveat recorded:** `routes/verification.ts:299#sendError(res, "db_error", insertError.message);` returns `insertError.message` to the caller, and a Postgres error can echo a rejected VALUE; for this table that is a status or a level string, never document data — but it is the one place a future column could leak through. |
-| TRV2-08 | Restrictions are applied at the actual consuming actions — Compass, Discovery, social and booking paths | **NB** | `getRestrictionState` has exactly five non-Trust callers, and none of them is any of the four: `services/interactionPermissions.ts:365#const restrictionState = await getRestrictionState(sc, viewerId);` (messaging), `lib/calls/callGatewayAdapter.ts:265#const state = await getRestrictionState(sc, userId);` (calls), `routes/trips.ts` (hosting), `routes/tripCrewLocation.ts` (crew live-share), and `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, which is a PROJECTION for display, not a gate. `src/compass/` and `routes/discovery*.ts` contain no call at all. The booking path enforces a different mechanism entirely — `rent_buddy_city_restrictions` and `rent_buddy_user_limits` (`routes/rentABuddy.ts:1588#let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);` and `routes/rentABuddy.ts:625-631#export async function getUserLimits(client: any, userId: string): Promise<any`) — which is city/category and rate policy, not trust restriction. A user restricted by an admin can still be recommended, discovered and booked. Owner decision **D-RESTRICTION-REACH**. |
+| TRV2-08 | Restrictions are applied at the actual consuming actions — Compass, Discovery, social and booking paths | **NB** | `getRestrictionState` has exactly five non-Trust callers, and none of them is any of the four: `services/interactionPermissions.ts:365#const restrictionState = await getRestrictionState(sc, viewerId);` (messaging), `lib/calls/callGatewayAdapter.ts:265#const state = await getRestrictionState(sc, userId);` (calls), `routes/trips.ts` (hosting), `routes/tripCrewLocation.ts` (crew live-share), and `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, which is a PROJECTION for display, not a gate. `src/compass/` and `routes/discovery*.ts` contain no call at all. The booking path enforces a different mechanism entirely — `rent_buddy_city_restrictions` and `rent_buddy_user_limits` (`routes/rentABuddy.ts:1604#let query = sc.from("rent_buddy_city_restrictions").select("*").eq("city", city);` and `routes/rentABuddy.ts:631-637#export async function getUserLimits(client: any, userId: string): Promise<any`) — which is city/category and rate policy, not trust restriction. A user restricted by an admin can still be recommended, discovered and booked. Owner decision **D-RESTRICTION-REACH**. |
 | TRV2-09 | Concurrency does not lose active restrictions | **C** | **Corrected in §22 — there IS now one read-then-write on this table, and it still cannot lose an active restriction.** `TrustRestrictionService` applies with a bare `insert` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:109-119#const { data, error } = await db`) and lifts with a single statement scoped to unlifted rows — `.update({lifted_at, lifted_by}).eq("user_id").eq("restriction_type").is("lifted_at", null)` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:154-159#const { error } = await db`) — so two concurrent lifts are idempotent and a lift cannot clear a row it did not match. Enforcement reads the timestamps directly rather than a cached flag (`artifacts/api-server/src/lib/stateMachines/registry.ts:931#"lifted_by => expired. Enforcement reads the timestamps directly (getRestrictionState, " +`), so no stale copy can outlive a write. **The expiry sweep is now SELECT-then-UPDATE** (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:427#.from("trust_restrictions")` reads the due ids, `artifacts/api-server/src/services/trust/TrustRestrictionService.ts:428#.update({ lifted_at: nowIso })` lifts them by id), which is literally a read followed by a write and is therefore argued rather than waved away. It cannot lose one, for a reason that is a property of the table and not of the timing: **`expires_at` is written exactly once, by the `insert` at `:111`, and by nothing else anywhere in non-test source** — the four writes to `trust_restrictions` outside `src/test/` are that insert and three `update`s that set `lifted_at`(`/lifted_by`) only — so a row that was due when the ids were read is still due when the lift runs, and no row can become active again in the window. The lift re-asserts `lifted_at IS NULL` (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:434#.is("lifted_at", null)`), so a concurrent admin lift keeps its own `lifted_by` and instant. The sweep also caps at 500 rows a pass and returns `truncated`; that errs toward LEAVING a lapsed row listed, never toward clearing a live one, which is the direction this requirement cares about. **Named rather than hidden:** a lift issued concurrently with an apply of the same type can clear the row the apply just inserted. That is last-writer-wins between two admins acting on the same subject at the same instant, which is the intended admin semantics, not a lost update — and `trust_restrictions` has held 0 rows for the life of production (read 2026-09-13). |
-| TRV2-10 | Derived effects of revocation, appeal and account deletion follow **the defined** reversal/retention policy | **CV** | **Correctness is not determinable, because the policy does not exist.** `Portava_Trust_Architecture_Upgrade_v2.md` says so itself: *"Also request unresolved public labels/brand decisions, provider choice and credentials, and retention/reversal policy. The verified-foundation plan's retention values apply to the stated verification records, not automatically to all Trust evidence."* The mechanisms exist and disagree about what should happen: `TrustCapService.liftCapsBySourceEvents:110-128` reverses caps when a moderation finding is reversed (C14), `routes/admin.ts:1656#verification_level: "none",` now clears the verification level (TV-4c), `services/accountDeletion/AccountDeletionService.ts:1010-1015#const verOk = await step(steps, "delete_identity_verifications", async () => {` deletes verification rows — and **nothing defines whether a revoked verification should also reverse the `identity_verified` trust award**, whether an upheld appeal reverses the charge it answers, or how long derived evidence survives a subject's erasure. Grading this `C` would promote whatever the code does today into approved specification, which the v2 document forbids by name. **Exact decision needed: D-REVERSAL (§12.7).** |
+| TRV2-10 | Derived effects of revocation, appeal and account deletion follow **the defined** reversal/retention policy | **CV** | **Correctness is not determinable, because the policy does not exist.** `Portava_Trust_Architecture_Upgrade_v2.md` says so itself: *"Also request unresolved public labels/brand decisions, provider choice and credentials, and retention/reversal policy. The verified-foundation plan's retention values apply to the stated verification records, not automatically to all Trust evidence."* The mechanisms exist and disagree about what should happen: `TrustCapService.liftCapsBySourceEvents:110-128` reverses caps when a moderation finding is reversed (C14), `routes/admin.ts:1657#verification_level: "none",` now clears the verification level (TV-4c), `services/accountDeletion/AccountDeletionService.ts:1010-1015#const verOk = await step(steps, "delete_identity_verifications", async () => {` deletes verification rows — and **nothing defines whether a revoked verification should also reverse the `identity_verified` trust award**, whether an upheld appeal reverses the charge it answers, or how long derived evidence survives a subject's erasure. Grading this `C` would promote whatever the code does today into approved specification, which the v2 document forbids by name. **Exact decision needed: D-REVERSAL (§12.7).** |
 | TRV2-11 | No historical stamp, inferred visit or passive contribution becomes a new award absent an explicitly approved backfill policy; test fixtures stay isolated | **C** | No backfill writes trust: the six `src/scripts/backfill*.ts` files contain no reference to `trust_events` or `recordTrustEvent`. No award was manufactured by this pass — the only trust-affecting change is TV-1f, which **removes** awards (it adds a dedup key), and it was measured by counting inserts, not by writing rows. Fixtures are isolated: every test above runs against an injected double (`test/helpers/failClosedSupabase.ts`, `_setTestServiceClient`) against `SUPABASE_URL=http://127.0.0.1:9`, and production carries 5 trust events with the newest dated 2026-08-16 — unchanged by this pass (read-only, 2026-09-13). Migration 2870 was staged and applied to nothing. |
 
 ### 12.7 CANNOT-VERIFY, and the owner decisions — stated as decisions, not made
@@ -831,7 +831,7 @@ sentence about it. **No verdict moves.** Two carry corrections to their evidence
 | A18 | `lib/intelScopedTrustApply.ts:141-151#if (error) throw error;` | **Stays `C`.** `bridgeEventFor` still bridges only a named signal subset into person trust, with its own deltas; scoped trust remains a separate store. |
 | A19 | `TrustEventService.ts:440-446#const delta = confidence === "high" ? -8 : confidence === "medium" ? -4 : -1;` | **Stays `C`.** The movement-derived deltas are still −8 / −4 / −1 and there is still no positive one; the positive location events require an explicit geofenced action. |
 | C26 | every handler in `routes/trust-admin.ts` | **Stays `C`.** 13 routes at `:107, 147, 168, 257, 278, 305, 338, 366, 399, 421, 442, 459, 556`; `requireAdmin` is the first statement in all 13, checked line by line rather than by counting occurrences. `check:route-auth-gate` exit 0. |
-| C30 | `grep` + `artifacts/api-server/src/index.ts:89#process.on("unhandledRejection", (reason) => {` | **Stays `C`, COUNT CORRECTED.** The cell says "the 19 unguarded `void recordTrustEvent(...)` sites"; there are now **22**. The `unhandledRejection` backstop still covers all of them, so the requirement holds and the number in the cell does not. |
+| C30 | `grep` + `artifacts/api-server/src/index.ts:92#process.on("unhandledRejection", (reason) => {` | **Stays `C`, COUNT CORRECTED.** The cell says "the 19 unguarded `void recordTrustEvent(...)` sites"; there are now **22**. The `unhandledRejection` backstop still covers all of them, so the requirement holds and the number in the cell does not. |
 | C32 | `pnpm check:trust-event-vocabulary` | **Stays `C`.** *"50 declared type(s); 36 emitted; 26 emitter site(s) with literal fields compared, 14 computed; 0 divergent, 0 undeclared, 14 unemitted with a written reason"*, exit 0. |
 | C1 | `TrustEventService.ts:234-262#async function isDuplicate(` | **Stays `C`, CAVEAT SHARPENED.** The dedup mechanism is correct and fails closed on a read error. What it cannot do is defend itself against a caller that passes no `sourceId`: `TrustEventService.ts:242#if (!sourceId) return "new";` returns `"new"` immediately, so an emitter without a key bypasses the window by omission and still receives `{ ok: true }`. That is what TV-1f was. C1 is not downgraded — the contract is about the mechanism, and the mechanism is right — but **no guard covers dedup keys**: `check:trust-event-vocabulary`'s own NOTE says it does not cover non-literal arguments, and it compares types and deltas, never sources. |
 | C22 | — | **Stays `W`.** D-OVERRIDE, pinned by §11. Not re-opened. |
@@ -846,7 +846,7 @@ enabled, no migration applied to any database, no backfill run.
 | TV-1f | `identity_verified` had no idempotency key, so every provider redelivery charged another +10 | `routes/verification.ts:42#const TRUST_SOURCE_TYPE = "identity_verification";`, `routes/verification.ts:103-108#await recordTrustEvent(client, {` | `test/verificationTrustIdempotency.test.ts` | **RED 3 tests / 1 pass / 2 fail** → **GREEN 3/3**. M3 (revert the two added lines, file restored and diffed): back to **1/2**. |
 | TV-1c | the level the service writes is rejected by the live CHECK — migration STAGED, guard added | `migrations/2870_profiles_verification_level_identity_vocabulary.sql`; `db/rollback/2026-09-13-2870-profiles-verification-level-identity-vocabulary-rollback.sql` | `test/verificationLevelVocabulary.test.ts` | **RED 3 / 2 / 1** with the 23514 diagnosis → **GREEN 3/3**. M2 (drop `id_selfie_verified` from the real ADD CONSTRAINT): **2/1**. Row stays `W` — staged is not applied. |
 | TV-P5 | the webhook answered 200 when the provider factory refused, discarding every delivery | `routes/verification.ts:357#res.sendStatus(503);` | `test/verificationWebhookProviderUnavailable.test.ts` | **RED 5 / 2 / 3** → **GREEN 5/5**, premise and control green throughout. |
-| TV-4c | `unverify` left the one column the booking gate reads | `routes/admin.ts:1656#verification_level: "none",` | `test/adminUnverifyRevokesIdLevel.test.ts` | **RED 5 / 3 / 2** → **GREEN 5/5**. M4 (revert the single added field): back to **3/2**. |
+| TV-4c | `unverify` left the one column the booking gate reads | `routes/admin.ts:1657#verification_level: "none",` | `test/adminUnverifyRevokesIdLevel.test.ts` | **RED 5 / 3 / 2** → **GREEN 5/5**. M4 (revert the single added field): back to **3/2**. |
 
 **One mutation stayed GREEN and it found a hole in my own guard, which is reported rather than
 buried.** M1 deleted `'buddy_verified'` from 2870's real `ADD CONSTRAINT` and
@@ -1218,7 +1218,7 @@ drifted, corrected here rather than left to rot.
 
 | Row | Correction |
 |---|---|
-| TV-0e / TV-2c | The cell says a case-insensitive search for `VerifiedBadge` "returns four hits, all of them inside the two plan documents themselves". At this tree it also matches **four client style keys** — `travel-buddy-standalone/src/components/BuddyCard.tsx:266#verifiedBadge: {`, `travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:389#verifiedBadge: {`, `travel-buddy-standalone/src/components/compass/CompassBuddyRow.tsx`, `travel-buddy-standalone/app/(rent-a-buddy)/offers.tsx:245#verifiedBadge: { backgroundColor:`. The component still does not exist and neither verdict moves — **but TV-2c's "zero criteria met" understates the problem in the direction that matters.** Buddy cards and Compass traveler rows DO render a verified indicator today, and it is driven by `profiles.verified`, a legacy boolean, not by `verification_level` — `artifacts/api-server/src/compass/CompassTools.ts:1959#verified:     row.verified === true,` and `artifacts/api-server/src/routes/profile.ts:117#verified: r.verified ?? false,`. So the placement surfaces are not merely unaware of verification (which is what the cell says); **they already show a badge sourced from something that is not the ID check.** That is TRV2-12's clause "verified badge reflects actual verification state" failing on a surface that looks finished, which is worse than one that looks empty. Recorded here; the fix is client- and Compass-lane work (§14.7). |
+| TV-0e / TV-2c | The cell says a case-insensitive search for `VerifiedBadge` "returns four hits, all of them inside the two plan documents themselves". At this tree it also matches **four client style keys** — `travel-buddy-standalone/src/components/BuddyCard.tsx:266#verifiedBadge: {`, `travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:389#verifiedBadge: {`, `travel-buddy-standalone/src/components/compass/CompassBuddyRow.tsx`, `travel-buddy-standalone/app/(rent-a-buddy)/offers.tsx:238#verifiedBadge: { backgroundColor:`. The component still does not exist and neither verdict moves — **but TV-2c's "zero criteria met" understates the problem in the direction that matters.** Buddy cards and Compass traveler rows DO render a verified indicator today, and it is driven by `profiles.verified`, a legacy boolean, not by `verification_level` — `artifacts/api-server/src/compass/CompassTools.ts:1961#verified:     row.verified === true,` and `artifacts/api-server/src/routes/profile.ts:117#verified: r.verified ?? false,`. So the placement surfaces are not merely unaware of verification (which is what the cell says); **they already show a badge sourced from something that is not the ID check.** That is TRV2-12's clause "verified badge reflects actual verification state" failing on a surface that looks finished, which is worse than one that looks empty. Recorded here; the fix is client- and Compass-lane work (§14.7). |
 | TV-0a | The cell says `migrations/` "holds 528 files and not one mentions `identity_verifications`". It now holds **529**, and one mentions the identity vocabulary — `migrations/2870_profiles_verification_level_identity_vocabulary.sql`, added by §12 and applied nowhere. The substantive claim is unchanged: no migration in the applied set creates `identity_verifications`; the table still reached production through the baseline. |
 | TV-7a / TV-P3 | New, and not previously recorded on either row: `routes/verification.ts`, which then read `patch.provider_verification_ref = result.providerVerificationRef ?? null;`, sits inside `if (result.status === "verified") {`, so `provider_verification_ref` is written **only on success**. A FAILED or EXPIRED attempt left a government ID with the vendor and no handle stored, so `requestProviderDeletionForUser` — which reads exactly that column — can never offer it for redaction. Both new adapters therefore set the redaction handle for **every** state (mutation N5 pins it), which is the half this lane owns; the persist-side condition is in `routes/verification.ts`, which it does not own. Cross-lane request in §14.7. Neither row's verdict moves: TV-7a's two criteria are about the ordered call, which holds. |
 | TRV2-10 | The cell's third mechanism is sharpened by a schema read at this tree. `trust_events.user_id` and `trust_profiles.user_id` are **`ON DELETE CASCADE` on `profiles`** (`artifacts/api-server/baseline/20260819_baseline_structure.sql:25389#ADD CONSTRAINT trust_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;`), so an erased subject's derived trust evidence *is* destroyed — by cascade, not by any step `AccountDeletionService` takes (it names no trust table at all). And the same file shows the mirror of D-MODACTION-FK inside Trust's own tables: `trust_events.reviewed_by` and `trust_caps.lifted_by` are plain NO ACTION references to `profiles`, so **erasing a moderator is blocked by the trust rows they adjudicated**. Still `CV`; the retention policy is what is missing, and now the three mechanisms it must reconcile are each measured rather than described. |
@@ -1517,7 +1517,7 @@ this tree**, not quoted.
 | # | Requirement (spec line) | Verdict | Evidence at this tree |
 |---|---|---|---|
 | (V2-P1 — NOT COUNTED) | Reuse canonical Trust events, score projection, caps, restrictions, admin actions, review queues, repair/scheduling and privacy guards — eight named subsystems (`docs/specs/upgrades-v2/03-TRUST-v2.md:7#Reuse canonical Trust events`) | **C** | *Not a new row — recorded here for completeness because §12 never stated it as a clause; it is carried by A5, A17, C10 and C31 and is NOT counted again below.* |
-| TV-U1 | "Keep these concepts separate … **Never merge them into one score**" — verified identity, person Trust, eligibility restrictions, source reliability, signal reliability, world confidence, personal fit, venue quality (`docs/specs/upgrades-v2/03-TRUST-v2.md:9#Keep these concepts separate`) | **W** | Separate for six of the eight: source/signal (A18), restrictions (four booleans), verified identity (a different column); `world confidence` and `venue quality` do not exist as scores at all, so there is nothing to keep apart. **Merged for the seventh.** `personal fit` folds person Trust into one emitted 0–100 number: `artifacts/api-server/src/services/rentBuddy/CompatibilityScoreService.ts:81#  trustScore:         8,` is a weight of 8 in a 14-input weighted sum, applied at `artifacts/api-server/src/services/rentBuddy/CompatibilityScoreService.ts:179#breakdown.trustScore = clamp(buddy.trustScore);`, and it is live — `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:467#toBuddyScoringData(r, trustMap.get(r.user_id) ?? 50)`, the P45 constant-substitution shape a third time. **The reading is contestable and is NOT settled here:** A16 already grades "the score as one ranking *input*" as acceptable, and a weighted term inside an emitted score is more than an input. Graded `W`, not `NB` on the strict reading nor `C` on the charitable one. **Owner files:** Rent-a-Buddy's, not this lane's — cross-lane request in §16.6. |
+| TV-U1 | "Keep these concepts separate … **Never merge them into one score**" — verified identity, person Trust, eligibility restrictions, source reliability, signal reliability, world confidence, personal fit, venue quality (`docs/specs/upgrades-v2/03-TRUST-v2.md:9#Keep these concepts separate`) | **W** | Separate for six of the eight: source/signal (A18), restrictions (four booleans), verified identity (a different column); `world confidence` and `venue quality` do not exist as scores at all, so there is nothing to keep apart. **Merged for the seventh.** `personal fit` folds person Trust into one emitted 0–100 number: `artifacts/api-server/src/services/rentBuddy/CompatibilityScoreService.ts:81#  trustScore:         8,` is a weight of 8 in a 14-input weighted sum, applied at `artifacts/api-server/src/services/rentBuddy/CompatibilityScoreService.ts:179#breakdown.trustScore = clamp(buddy.trustScore);`, and it is live — `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:783#toBuddyScoringData(r, trustMap.get(r.user_id) ?? 50)`, the P45 constant-substitution shape a third time. **The reading is contestable and is NOT settled here:** A16 already grades "the score as one ranking *input*" as acceptable, and a weighted term inside an emitted score is more than an input. Graded `W`, not `NB` on the strict reading nor `C` on the charitable one. **Owner files:** Rent-a-Buddy's, not this lane's — cross-lane request in §16.6. |
 | TV-U2 | Preserve current approved behavior while resolving specification gaps (`docs/specs/upgrades-v2/03-TRUST-v2.md:9#Keep these concepts separate`) | **CV** | **Awaiting D-SCORING**, and unverifiable by construction until it lands: twelve families of scoring parameters run in production and are ratified nowhere (`docs/trust/scoring-parameters-for-ratification.md`), so "current *approved* behavior" names an approval that does not exist. The non-scoring half holds — every suite in §16.5 is green — but a parent cannot be `C` on one criterion. **Evidence that would settle it:** a D-SCORING ruling; "all twelve, ratify as v1" is complete. **Who supplies it:** OWNER. |
 | TV-U3 | Before changing scoring behavior, **request** the authoritative policy for event eligibility, category weights, decay, caps, thresholds, serious findings, recovery, reversals and appeals (`docs/specs/upgrades-v2/03-TRUST-v2.md:34#Before changing scoring behavior`) | **C** | The request exists and is specific: `docs/trust/scoring-parameters-for-ratification.md` enumerates twelve families under §1–§12 and closes with *"What a ruling unblocks, precisely"*. No scoring behavior changed — `TrustScoreService.ts` carries no diff from the D-OVERRIDE pass (§15.7). **What would turn it red:** a diff to the nine weights, six thresholds, half-life or window landing without a ratification. |
 | TV-U4 | Inventory existing behavior as implementation evidence; **do not promote it to approved specification automatically** (`docs/specs/upgrades-v2/03-TRUST-v2.md:34#do not promote it to approved specification automatically`) | **C** | The inventory marks each family *overridable* or *HARD-CODED* and states its own status: *"Nothing here is a request to change a number"*, and *"Until a ruling lands, the dependent rows in `census-trust.md` stay `W`/`N` … They will not be moved on an assumption."* **Red:** any row moving to `C` citing that document as its specification. |
@@ -1674,7 +1674,7 @@ See §17.4 for what that does and does not entitle anyone to say.
 | id | Was | Now | Evidence at this tree |
 |---|---|---|---|
 | TV-1a | W | **C** | The fourth criterion is met and the other three were re-executed, not quoted. The session insert now writes the status the plan names: `routes/verification.ts:257#status:`. `created` is not an arbitrary pick between two legal values — it is the column default AND the first state of the lifecycle the schema documents in a comment directly above the CHECK (`db/migrations/0161_identity_verification.sql:28#status text not null default 'created'`, `db/migrations/0161_identity_verification.sql:29#check (status in ('created','pending','processing','verified','failed','expired','canceled'))`). Writing `pending` meant no row in the table was ever in the state the schema calls the beginning, so anything later asking how many sessions were opened but never started would measure zero of them forever — including §17.1's own TV-6c metric. **Behaviour is unchanged and this row does not pretend otherwise:** all three of `created`/`pending`/`processing` are live to `uq_identity_verifications_active`, to this route's own 23505 recovery read, to `retention.ts` (which purges neither), and to the client poll. What moves the row is that the stated criterion is now met. **RED 3 tests / 2 pass / 1 fail → GREEN 3/3** (`test/verificationSessionCreatedStatus.test.ts`); reverting the one literal returns it to **2/1**. The suite asserts the value the route actually SENT, read out of the recorded insert rather than out of the source, plus a control requiring that value to be one the route's own active-session recovery looks for — so a status outside the live set fails even though it is not `pending` — plus a no-regression control on the 201 and its `redirectUrl`. |
-| TV-6c | NB | **C** | Built. V-6 states two obligations in one sentence and only the control existed; this is the measurement. `services/identityVerification/attemptMetrics.ts:145#export async function computeAttemptsPerVerifiedUser(` computes attempts per verified user, with the plan's figure exported rather than re-typed (`services/identityVerification/attemptMetrics.ts:57#export const ATTEMPT_FRICTION_THRESHOLD = 2.0;`), and it has a **reachable caller** — `routes/admin.ts:3577#router.get("/admin/verification/attempt-metrics", async (req, res) => {`, behind `requireAdmin`. A module with no caller would be the exact defect TV-7a was, so the route is part of the row rather than a follow-up. **The definition is stated because it is a choice:** numerator and denominator are both scoped to users who reached `verified`. The plan calls >2.0 "UX friction worth fixing", and friction is what a user pushes through on the way to a result — including users who never verified would let abandonment (one session, then gone) pull the figure toward 1.0 and make a painful flow read as healthy, which is the wrong direction for a threshold meant to raise an alarm. **Both non-answers are distinguishable from "healthy", which is the whole of the fail-closed work here:** an unreadable table throws (`services/identityVerification/attemptMetrics.ts:124#REFUSING to report an attempts-per-verified-user figure`) and the route answers 503, because supabase-js resolves on a read error and an unbound one would render as `0 attempts, no friction` for as long as the fault lasted; and zero verified users is its own state with `average: null` and `exceedsThreshold: null` (`services/identityVerification/attemptMetrics.ts:167#state: "no_verified_users",`), **not** `0.0`/`false` — which matters on the first reading rather than in theory, because production holds 0 verification rows today (§17.3). **RED 9 tests / 6 pass / 3 fail → GREEN 9/9** (`test/verificationAttemptMetrics.test.ts`). Five mutations: M1 un-mount the route **6/3**; M2 drop the read-error throw **7/2**; M3 report `0.0`/`false` for an empty denominator **8/1**; M4 widen the denominator to all users **7/2**; M5 `>=` for `>` at the threshold **8/1**. |
+| TV-6c | NB | **C** | Built. V-6 states two obligations in one sentence and only the control existed; this is the measurement. `services/identityVerification/attemptMetrics.ts:145#export async function computeAttemptsPerVerifiedUser(` computes attempts per verified user, with the plan's figure exported rather than re-typed (`services/identityVerification/attemptMetrics.ts:57#export const ATTEMPT_FRICTION_THRESHOLD = 2.0;`), and it has a **reachable caller** — `routes/admin.ts:3587#router.get("/admin/verification/attempt-metrics", async (req, res) => {`, behind `requireAdmin`. A module with no caller would be the exact defect TV-7a was, so the route is part of the row rather than a follow-up. **The definition is stated because it is a choice:** numerator and denominator are both scoped to users who reached `verified`. The plan calls >2.0 "UX friction worth fixing", and friction is what a user pushes through on the way to a result — including users who never verified would let abandonment (one session, then gone) pull the figure toward 1.0 and make a painful flow read as healthy, which is the wrong direction for a threshold meant to raise an alarm. **Both non-answers are distinguishable from "healthy", which is the whole of the fail-closed work here:** an unreadable table throws (`services/identityVerification/attemptMetrics.ts:124#REFUSING to report an attempts-per-verified-user figure`) and the route answers 503, because supabase-js resolves on a read error and an unbound one would render as `0 attempts, no friction` for as long as the fault lasted; and zero verified users is its own state with `average: null` and `exceedsThreshold: null` (`services/identityVerification/attemptMetrics.ts:167#state: "no_verified_users",`), **not** `0.0`/`false` — which matters on the first reading rather than in theory, because production holds 0 verification rows today (§17.3). **RED 9 tests / 6 pass / 3 fail → GREEN 9/9** (`test/verificationAttemptMetrics.test.ts`). Five mutations: M1 un-mount the route **6/3**; M2 drop the read-error throw **7/2**; M3 report `0.0`/`false` for an empty denominator **8/1**; M4 widen the denominator to all users **7/2**; M5 `>=` for `>` at the threshold **8/1**. |
 
 ### 17.2 Headline
 
@@ -1822,7 +1822,7 @@ the first attempt was not: a new import line and a mid-file route insertion in `
 shifted 44 anchors in this census and 9 more in `11_API_Specification.md`, `census-sensing.md`,
 `trust-unproduced-vocabulary.md` and `compliance-v1.md` — three of which this lane may not edit.
 The import was folded onto an existing line and the route appended after the last cited line
-(`routes/admin.ts:3577#router.get("/admin/verification/attempt-metrics", async (req, res) => {`), which is why it sits at the end of the file rather than beside the
+(`routes/admin.ts:3587#router.get("/admin/verification/attempt-metrics", async (req, res) => {`), which is why it sits at the end of the file rather than beside the
 other moderation routes.
 
 ### 17.8 Checks, with exit codes
@@ -1866,7 +1866,7 @@ Implementation's own report was deliberately withheld from that role.
 Both halves are now true, and neither is taken on the builder's word:
 
 - The route is `artifacts/api-server/src/routes/trust-admin.ts:396#router.post("/admin/trust/users/:userId/score/override"` — behind
-  `requireAdmin`, mounted at `artifacts/api-server/src/routes/index.ts:234#trustAdminRouter`,
+  `requireAdmin`, mounted at `artifacts/api-server/src/routes/index.ts:236#trustAdminRouter`,
   **awaiting** `adminOverrideScore` and returning the read-back `persistedScore` and
   `ceilingBinding` rather than a bare `ok`.
 - Verification re-ran all four of §15.4's named mutations. **All four go red**, including P4
@@ -1882,7 +1882,7 @@ hold; the spelling difference is recorded rather than smoothed over.
 
 | id | was | now | evidence |
 |---|---|---|---|
-| C22 | W | **C** | **The row's own settlement condition, met and independently re-derived.** §15 wrote it in: *"a `POST /admin/trust/users/:userId/score-override` on `routes/trust-admin.ts` behind `requireAdmin`, plus a route test asserting the ceiling on the row."* The route is `artifacts/api-server/src/routes/trust-admin.ts:396#router.post("/admin/trust/users/:userId/score/override"`, behind `requireAdmin`, mounted at `artifacts/api-server/src/routes/index.ts:234#trustAdminRouter`; it **awaits** `adminOverrideScore` and returns the read-back `persistedScore` and `ceilingBinding` instead of a bare `ok`, so a ceiling that did not persist cannot be reported as one that did. An independent Verification role — given the checklist and the code but **not** the builder's report — re-ran all four of §15.4's named mutations and **all four go red**; P4, inverting the ceiling comparison at `artifacts/api-server/src/services/trust/TrustScoreService.ts:266#Math.min(cur, row.ceiling_score)`, reddens 16 cases across six describe blocks, so CAP semantics are pinned by behaviour rather than by a comment. The built path spells `/score/override` where the row wrote `/score-override`; the capability and its test are what the criterion names, and the spelling difference is recorded rather than smoothed over. **Turns red if** any of §14.4's four characterization assertions starts failing, if the route loses `requireAdmin`, if `adminOverrideScore` stops being awaited, or if `ceilingBinding` is reported unconditionally. |
+| C22 | W | **C** | **The row's own settlement condition, met and independently re-derived.** §15 wrote it in: *"a `POST /admin/trust/users/:userId/score-override` on `routes/trust-admin.ts` behind `requireAdmin`, plus a route test asserting the ceiling on the row."* The route is `artifacts/api-server/src/routes/trust-admin.ts:396#router.post("/admin/trust/users/:userId/score/override"`, behind `requireAdmin`, mounted at `artifacts/api-server/src/routes/index.ts:236#trustAdminRouter`; it **awaits** `adminOverrideScore` and returns the read-back `persistedScore` and `ceilingBinding` instead of a bare `ok`, so a ceiling that did not persist cannot be reported as one that did. An independent Verification role — given the checklist and the code but **not** the builder's report — re-ran all four of §15.4's named mutations and **all four go red**; P4, inverting the ceiling comparison at `artifacts/api-server/src/services/trust/TrustScoreService.ts:266#Math.min(cur, row.ceiling_score)`, reddens 16 cases across six describe blocks, so CAP semantics are pinned by behaviour rather than by a comment. The built path spells `/score/override` where the row wrote `/score-override`; the capability and its test are what the criterion names, and the spelling difference is recorded rather than smoothed over. **Turns red if** any of §14.4's four characterization assertions starts failing, if the route loses `requireAdmin`, if `adminOverrideScore` stops being awaited, or if `ceilingBinding` is reported unconditionally. |
 
 > **Trust, at this tree: 108 requirements · 85 BUILT-AND-CORRECT · 15 BUILT-BUT-WRONG ·
 > 6 NOT-BUILT · 2 CANNOT-VERIFY → CONSTRUCTED 100 / 108 = 92.6 % · CORRECT 85 / 108 = 78.7 %.**
@@ -1938,7 +1938,7 @@ discovery. **`TV-5b` stays `NB`.**
 `rent_buddy_bookings` row and never calls `enforceBookingCreationGates`, so it never reaches the
 new refusal; every age check it has sits inside its `if (launchCtrl)` branch. Verification proved
 a booking is seated for a verified minor when no launch control matches. The file states the
-invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1742#no`.
+invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1757#no`.
 **Exposure is latent, not live:** the bypass branch requires `rent_buddy_launch_controls` to be
 empty and production holds 13 rows — and `identity_verifications` holds 0 rows with no configured
 provider, so the rule has never fired against real data at all.
@@ -2250,13 +2250,13 @@ A THIRD class of refusal, beside the two `rentABuddyBookingErrors.ts` already ha
 | **actionable** | the person can clear this themselves | **persistent banner carrying the route, Book button LEFT ENABLED** |
 | genuine failure | something really broke | `Alert`, and "try again" is honest advice |
 
-- The registry: `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:91#route: '/profile/verification'`,
-  read through `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:102#export function bookingRefusalAction(`.
+- The registry: `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:93#route: '/profile/verification'`,
+  read through `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:104#export function bookingRefusalAction(`.
 - The three-way decision, which used to be two `if`s inside a screen and is now one function:
-  `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:165#export function classifyBookingRefusal(`.
+  `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:167#export function classifyBookingRefusal(`.
   Its ORDER is the behaviour — actionable must beat both of the others — and while it lived in a
   screen nothing could see that.
-- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:336#router.push(actionableRefusal.action.route`,
+- The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:441#router.push(actionableRefusal.action.route`,
   a "Verify my ID" button inside the banner, which does **not** disable Booking, because a person
   who verifies and comes back must be able to press Confirm without rebuilding the form.
 - The two application doors:
@@ -2580,7 +2580,7 @@ Consumers were counted, not assumed. `grep -rn` over `artifacts/api-server/src` 
 | signal | non-test consumers | reaches a response body? |
 |---|---|---|
 | `capsUnavailable` | 1 — the admin dossier that sets it | **yes**, `GET /admin/trust/users/:userId` |
-| `incomplete` | **0.** The sole caller is `routes/admin.ts:1836#void revokeModerationTrustConsequences(sc, adminUserId, userId, reason ?? "Account restore`, which DISCARDS the result | no — an ERROR log and the `trust_admin_actions` metadata only |
+| `incomplete` | **0.** The sole caller is `routes/admin.ts:1837#void revokeModerationTrustConsequences(sc, adminUserId, userId, reason ?? "Account restore`, which DISCARDS the result | no — an ERROR log and the `trust_admin_actions` metadata only |
 | `probationUnknown` | `getRecoveryStatus` has exactly ONE consumer, `getSafeTrustSummary`, which has exactly ONE consumer, `artifacts/api-server/src/services/passport/PassportProjectionService.ts:1404#  const summary = await getSafeTrustSummary(sc, userId);` — and that call forwards only `publicLevel`, `strengths` and `profileUnavailable` | **no** |
 | `activeCapsUnknown` | same chain, same answer | **no** |
 
@@ -2871,8 +2871,8 @@ component tests in this repository; no database was read or written and no flag 
 TRUST-F13 is "read reviews for a place / trip / user, and vote on a place". The catalogue listed
 the five routes as having no client caller; measured at this tree that is **stale** — the reviews
 list already renders on place, trip, event and gem detail
-(`travel-buddy-standalone/app/trip/[id].tsx:864#<ReviewsSection`), the Worth-It vote row on place
-and gem detail (`travel-buddy-standalone/app/place/[id].tsx:429#<WorthItVoteRow entityId={canonicalPlace.id} entityType="place" />`),
+(`travel-buddy-standalone/app/trip/[id].tsx:880#<ReviewsSection`), the Worth-It vote row on place
+and gem detail (`travel-buddy-standalone/app/place/[id].tsx:432#<WorthItVoteRow entityId={canonicalPlace.id} entityType="place" />`),
 and host reviews on a profile's About tab
 (`travel-buddy-standalone/app/u/[username].tsx:1193#<HostReviewsSummary userId={profile.id} />`).
 What was wrong was what those lists did with blocks and with failure.
@@ -3062,7 +3062,7 @@ can show it as its own state (the gate's name, and what unblocks it) instead of
 an empty list or a generic error:
 
 - the master switch's 403 carries `gate`:
-  `artifacts/api-server/src/routes/rentABuddy.ts:315#gate: "rent_buddy_enabled"`;
+  `artifacts/api-server/src/routes/rentABuddy.ts:321#gate: "rent_buddy_enabled"`;
 - the booking kill switches answered the same `feature_disabled` as the master
   switch; each refusal now names the engaged switch through
   `artifacts/api-server/src/lib/featureFlags.ts:179#export async function engagedRabBookingKillSwitch(`,
@@ -3125,13 +3125,13 @@ because `false` means "skip the gates". Three sites on `main` did this:
   gateway and the media resolver.
 
 All three now read the flag through one three-state helper
-(`artifacts/api-server/src/routes/events.ts:6925#eventTrustGatesRun`, over
+(`artifacts/api-server/src/routes/events.ts:6978#eventTrustGatesRun`, over
 `readFlagState`): `on` runs the gates, `off` and `absent` skip them exactly as before, and
 `unreadable` RUNS them. Running them over an unknown flag can only refuse more — each gate already
 fails closed on its own unread input (the trust seam, the age seam, the verified read). Sites:
-`artifacts/api-server/src/routes/events.ts:712#eventTrustGatesRun(sc)`,
-`artifacts/api-server/src/routes/events.ts:1139#eventTrustGatesRun(sc)`,
-`artifacts/api-server/src/routes/events.ts:3229#eventTrustGatesRun(sc)`. These were the only three reads
+`artifacts/api-server/src/routes/events.ts:717#eventTrustGatesRun(sc)`,
+`artifacts/api-server/src/routes/events.ts:1144#eventTrustGatesRun(sc)`,
+`artifacts/api-server/src/routes/events.ts:3260#eventTrustGatesRun(sc)`. These were the only three reads
 of the flag in the tree.
 
 ### §30.2 S3 — a failed banned-role read was "not banned"
@@ -3140,7 +3140,7 @@ of the flag in the tree.
 an event the viewer is banned from and seated a banned viewer on its waitlist. Both now refuse with the
 repository's retryable envelope, `503 degraded_unavailable`, before anything is listed or written
 (`artifacts/api-server/src/routes/events.ts:1124#rolesErr`,
-`artifacts/api-server/src/routes/events.ts:3225#bannedErrWl`). The list refuses rather than hiding
+`artifacts/api-server/src/routes/events.ts:3256#bannedErrWl`). The list refuses rather than hiding
 every event: the same read decides the staff bypass, and an empty list would state "there are no
 events", the false answer this route already refuses for an unreadable block list and trust profile.
 `checkEventEligibility`'s own ban arm was already closed.
@@ -3161,7 +3161,7 @@ Every gate read in the router was classified by which way a failed read falls:
   `POST /events/:id/invites/:inviteId/accept`, which ran `checkEventEligibility` only `if (ev && …)` over
   an event read that bound no error — a failed read skipped the gate and still marked the invite
   accepted (`200 {"ok":true,"status":"accepted"}`). It now refuses `503 degraded_unavailable` before any
-  write (`artifacts/api-server/src/routes/events.ts:5413#evErr`).
+  write (`artifacts/api-server/src/routes/events.ts:5444#evErr`).
 - **Recorded, not changed (not a gate this lane was asked about):** `getGoingCount` answers an unread
   RSVP count as 0, so a capacity check can overbook on an outage; the host safety summary answers an
   unread banned list as `blockedUsers: []`; `POST /events/:id/waitlist/accept` does not re-run the
@@ -3210,23 +3210,23 @@ blocked by the host, an age signal since verified — and on the pre-fix tree ea
 the seat and seated on accept (`200 {"status":"going"}`).
 
 - **Accept** runs the gate after the visibility re-check
-  (`artifacts/api-server/src/routes/events.ts:3333#checkEventEligibility`). A refusal writes nothing:
+  (`artifacts/api-server/src/routes/events.ts:3364#checkEventEligibility`). A refusal writes nothing:
   the gate's own `403`, or `503 degraded_unavailable` when a gate input could not be read
-  (`artifacts/api-server/src/routes/events.ts:6997#sendEligibilityRefusal`). The accept's event read now
-  names the gate columns and binds its error (`artifacts/api-server/src/routes/events.ts:3316#evCapErr`;
+  (`artifacts/api-server/src/routes/events.ts:7050#sendEligibilityRefusal`). The accept's event read now
+  names the gate columns and binds its error (`artifacts/api-server/src/routes/events.ts:3347#evCapErr`;
   a failed read was `404 "Event not found"`, now `503`).
 - **Both promoters** offer the seat to the first ELIGIBLE user in queue order through one helper
-  (`artifacts/api-server/src/routes/events.ts:6950#eligibleWaitlisted`; the route's call is
-  `artifacts/api-server/src/routes/events.ts:627#pickEligibleWaitlisted`, the sweeper's
+  (`artifacts/api-server/src/routes/events.ts:7003#eligibleWaitlisted`; the route's call is
+  `artifacts/api-server/src/routes/events.ts:632#pickEligibleWaitlisted`, the sweeper's
   `artifacts/api-server/src/lib/eventWaitlistSweeper.ts:255#eligibleWaitlisted`). An ineligible user is
   skipped and their row LEFT: a refusal can come from the fail-closed block read, and deleting over an
   outage would drop an innocent user from the queue for good. An unreadable event, or an unreadable
   verdict, offers nobody at or behind that user — skipping them would jump the queue over someone the
   gate could not judge; the sweeper counts that event `unreadable`.
 - To tell "could not read" from "refused", `checkEventEligibility`'s refusals over an unread input carry
-  `unavailable: true` (`artifacts/api-server/src/routes/events.ts:669#unavailable`): the ban read, the
+  `unavailable: true` (`artifacts/api-server/src/routes/events.ts:674#unavailable`): the ban read, the
   trust seam, the age seam, and the verified read, which bound no error and read a failure as "not
-  verified" (`artifacts/api-server/src/routes/events.ts:715#profileErr`; its
+  verified" (`artifacts/api-server/src/routes/events.ts:720#profileErr`; its
   `UNCHECKED_READS_ALLOWLIST.json` entry is deleted). The other callers still send `errorCode`/`message`,
   so no other route's answer changes. The block read still folds a failure into "blocked"
   (`isBlockedBetween`); at accept that is a `403`, not a `503` — closed, but not told apart.
@@ -3238,23 +3238,23 @@ deleted the banned user's waitlist row without binding the error and answered `{
 that failed. Both now bind it and answer `503 degraded_unavailable` ("the ban was recorded, but their
 waitlist place could not be removed"); the ban itself is still written, so the leftover row cannot be
 offered or accepted (§30.6)
-(`artifacts/api-server/src/routes/events.ts:3699#banWlDelErr`,
-`artifacts/api-server/src/routes/events.ts:6123#wlDelErrBu`). `block-user`'s ban upsert was unchecked too —
+(`artifacts/api-server/src/routes/events.ts:3730#banWlDelErr`,
+`artifacts/api-server/src/routes/events.ts:6162#wlDelErrBu`). `block-user`'s ban upsert was unchecked too —
 `{ok:true}` over a ban that was not written — and now refuses `db_error` before anything is removed
-(`artifacts/api-server/src/routes/events.ts:6120#banErrBu`), as the roles route already did.
+(`artifacts/api-server/src/routes/events.ts:6159#banErrBu`), as the roles route already did.
 
 ### §30.8 An unreadable going-count admits nobody
 
 `getGoingCount` answered a failed `event_rsvps` read as 0. It now answers `null`
-(`artifacts/api-server/src/routes/events.ts:348#null`), and every consumer was classified:
+(`artifacts/api-server/src/routes/events.ts:353#null`), and every consumer was classified:
 
 - **Capacity checks refuse `503 degraded_unavailable`, writing nothing:** join
-  (`artifacts/api-server/src/routes/events.ts:3077#sendCapacityUnavailable`), waitlist accept (row and
-  offer left; `artifacts/api-server/src/routes/events.ts:3335#sendCapacityUnavailable`), and both
-  join-request approvals (`artifacts/api-server/src/routes/events.ts:3608#sendCapacityUnavailable`,
-  `artifacts/api-server/src/routes/events.ts:5228#sendCapacityUnavailable`). The approvals have already
+  (`artifacts/api-server/src/routes/events.ts:3108#sendCapacityUnavailable`), waitlist accept (row and
+  offer left; `artifacts/api-server/src/routes/events.ts:3366#sendCapacityUnavailable`), and both
+  join-request approvals (`artifacts/api-server/src/routes/events.ts:3639#sendCapacityUnavailable`,
+  `artifacts/api-server/src/routes/events.ts:5259#sendCapacityUnavailable`). The approvals have already
   marked the request approved; the refusal says no seat was given and a retry seats them.
-- **`syncEventState` holds the state it has** (`artifacts/api-server/src/routes/events.ts:560#going`). A
+- **`syncEventState` holds the state it has** (`artifacts/api-server/src/routes/events.ts:565#going`). A
   count of 0 reopened a full event to walk-ins; an unknown count now writes no transition either way.
 - **No `going_count` write stamps an unread count**: the nine `update({ going_count })` sites are
   conditional on a read count, and the three combined updates send `going_count: undefined`, which
@@ -3269,8 +3269,8 @@ on a count; with the reopen arm closed, that state is the one the last READABLE 
 
 `GET /events/:id/safety-summary` answered each unread list as `[]` — for the banned list, "nobody is
 banned". Each list (`reports`, `noShows`, `blockedUsers`) is now `null` when its read failed, and a
-`failedSources` array names them (`artifacts/api-server/src/routes/events.ts:6195#blockedUsers`,
-`artifacts/api-server/src/routes/events.ts:7018#safetySummaryFailedSources`). The healthy body is
+`failedSources` array names them (`artifacts/api-server/src/routes/events.ts:6234#blockedUsers`,
+`artifacts/api-server/src/routes/events.ts:7071#safetySummaryFailedSources`). The healthy body is
 byte-identical — no `failedSources` key. No client consumes this route: a search of every tracked file
 (the Expo app, `travel-buddy-standalone`, `lib/`, `packages/`) finds none, and
 `docs/architecture/mobile-reachability-ledger.json` classifies it `DEAD ENDPOINT`. There is no screen to
@@ -3349,7 +3349,7 @@ Each of these granted access on a read that never answered. Each is now closed, 
    (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:245#canJoinLocationPlans: false,`),
    and both gates refuse retryably BEFORE the restriction message, because an outage is not a
    restriction on this person (`artifacts/api-server/src/routes/tripCrewLocation.ts:486#sendError(res, "degraded_unavailable",`,
-   `artifacts/api-server/src/routes/trips.ts:1362#sendError(res, "degraded_unavailable",`).
+   `artifacts/api-server/src/routes/trips.ts:1369#sendError(res, "degraded_unavailable",`).
 2. **Interaction permissions, two ways** (`resolveInteractionPermissions`, the gate 15+ routes call).
    (a) The same broad "does not exist" classifier turned column drift on a DENY table into "nobody has
    one of these". A banned or deleted target became interactable, a suspended viewer was unsuspended,
@@ -3408,7 +3408,7 @@ And one client-side fail-open, in the same class:
 
 **Not moved, and why.** `TV-5b` stays **W**. Its §19.5 condition now holds: every age refusal the server
 sends is named on a client surface. Rent a Buddy checkout gives `age_requirement` a fourth, persistent
-`ineligible` class (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:200#export function isBookingIneligible(`).
+`ineligible` class (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:202#export function isBookingIneligible(`).
 The meetup screen and the circle-invite pane name `not_verified_adult`
 (`travel-buddy-standalone/src/lib/ageRefusal.ts:56#export function ageRefusalPresentation(`), and event
 refusals carry the server's own sentence through `json.message`. But §19.5 called that condition
@@ -3620,7 +3620,7 @@ the gap in 32.2 cost no verdict.
 **The eight, counted outside `services/trust/` and the service's own file**: the Passport projection
 (display, not a gate), the call gateway, the open-thread seam, the hosting gate, the trip
 accept-invite gate and the crew live-share gate that §31.1 item 2(b) wired
-(`artifacts/api-server/src/routes/trips.ts:1360#const inviteTrust = await getRestrictionState(client, user.id);`
+(`artifacts/api-server/src/routes/trips.ts:1367#const inviteTrust = await getRestrictionState(client, user.id);`
 and
 `artifacts/api-server/src/routes/tripCrewLocation.ts:484#const locTrust = await getRestrictionState(sc, user.id);`),
 and the Telegraph conversation-capability policy
@@ -3858,17 +3858,17 @@ comment, message, event, review or listing **arrives as a bare UUID**, and that 
 `moderation_reports` row**. On this branch:
 
 - **Filter** — `category` is a filter, and an unknown category or status is refused by name rather than
-  answered with an empty page (`artifacts/api-server/src/routes/admin.ts:2138#if (category !== "all") query = query.eq("category", category);`).
+  answered with an empty page (`artifacts/api-server/src/routes/admin.ts:2139#if (category !== "all") query = query.eq("category", category);`).
 - **Subject snapshot** — every row carries a `subject_snapshot` for nine subject types, read in one
   error-checked query per type: `ok`, `not_found`, `unavailable` (a failed read — never shown as missing
   content) or `unsupported` (`artifacts/api-server/src/lib/moderationReportSnapshots.ts:141#export async function loadModerationSubjectSnapshots(`,
-  `artifacts/api-server/src/routes/admin.ts:2151#subject_snapshot: snap,`).
+  `artifacts/api-server/src/routes/admin.ts:2152#subject_snapshot: snap,`).
 - **Act** — `POST /admin/moderation/reports/:id/review` moves a report open → reviewing → actioned |
-  dismissed (`artifacts/api-server/src/routes/admin.ts:3647#router.post("/admin/moderation/reports/:id/review", async (req, res) => {`).
+  dismissed (`artifacts/api-server/src/routes/admin.ts:3657#router.post("/admin/moderation/reports/:id/review", async (req, res) => {`).
   For a closing decision the accountable user is resolved before any write (a lookup that cannot run
-  is a 503, `artifacts/api-server/src/routes/admin.ts:3691#if (resolution.outcome === "lookup_failed") {`),
+  is a 503, `artifacts/api-server/src/routes/admin.ts:3701#if (resolution.outcome === "lookup_failed") {`),
   the report is claimed by an update that must affect exactly one row
-  (`artifacts/api-server/src/routes/admin.ts:3714#if (rows.length !== 1) {`), and only then is the
+  (`artifacts/api-server/src/routes/admin.ts:3724#if (rows.length !== 1) {`), and only then is the
   `moderation_actions` row written — a failed audit reverses the claim. The moderator's id and note go
   only into `moderation_actions` (service-role only), never onto the report row the reporter can read.
 - **Correction to the cell:** its *"with a client at `travel-buddy-standalone/app/admin/content-reports.tsx`"*
@@ -3959,7 +3959,7 @@ owner's 2026-10-04 answers are cited by their ids in `docs/ops/owner-decisions-2
    (`fail_closed`) is a 503 "try again", never a restriction message
    (`artifacts/api-server/src/lib/rentBuddyIdentityEligibility.ts:128#if (travelerRestrictions.degradedReason === "fail_closed"`).
    It is called from the shared gate stack
-   (`artifacts/api-server/src/routes/rentABuddy.ts:1821#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
+   (`artifacts/api-server/src/routes/rentABuddy.ts:1837#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
    and from the spec request path
    (`artifacts/api-server/src/routes/rentABuddySpec.ts:508#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
    **Which restriction type covers booking is this lane's reading** of OD-TRUST-5's "limit each
@@ -3981,8 +3981,8 @@ owner's 2026-10-04 answers are cited by their ids in `docs/ops/owner-decisions-2
    and the queue no longer says it is blocked on a decision
    (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:146#blockedOn: null`).
 
-Proof: `artifacts/api-server/src/test/rentABuddyGateConsolidation.test.ts:687#a buddy under a Trust 'hosting' restriction cannot be booked`
-(four paths), `artifacts/api-server/src/test/rentABuddyGateConsolidation.test.ts:667#an UNVERIFIED traveller is refused`,
+Proof: `artifacts/api-server/src/test/rentABuddyGateConsolidation.test.ts:697#a buddy under a Trust 'hosting' restriction cannot be booked`
+(four paths), `artifacts/api-server/src/test/rentABuddyGateConsolidation.test.ts:677#an UNVERIFIED traveller is refused`,
 `artifacts/api-server/src/test/rentBuddyIdentityEligibility.test.ts:59#traveller under a private_plan_access restriction`,
 `artifacts/api-server/src/test/currentIdentityVerification.test.ts:1#/**`,
 `artifacts/api-server/src/test/appealRestorationPlan.test.ts:1#/**`. Mutations, each RED then restored:
@@ -4058,7 +4058,7 @@ read or written; migration 3932 is written and applied nowhere. Lead rulings are
    deletes its row. All five creation doors refuse with 503 `verification_unavailable` while verification
    is not operational, with the old row seeded TRUE. This holds on a production host, a dev host, a hosted
    deployment and a sandbox identity key
-   (`artifacts/api-server/src/test/rentABuddyGateConsolidation.test.ts:861#N-1: every booking door refuses while identity verification is not operational`;
+   (`artifacts/api-server/src/test/rentABuddyGateConsolidation.test.ts:871#N-1: every booking door refuses while identity verification is not operational`;
    the spec door is in `rentABuddySpecBookingBypass.test.ts`). The mock identity provider now runs under
    the test runner only, never on a dev host (N-2, lane B's `lib/paymentsMode.ts`, NOT-GRADED below).
 5. **A restricted person sees what is restricted, until when, and appeals THAT restriction** (OD-TRUST-4,
@@ -4255,8 +4255,8 @@ ban take no report id).
 - **Served on four of TV-2c's five surfaces:** the profile header (`GET /users/:username/passport`,
   `artifacts/api-server/src/routes/passport.ts:430#...(await readVerifiedBadgeField(sc, targetId))`), reviews
   (trip, place and host; `artifacts/api-server/src/routes/reviews.ts:334#const badges = await readVerifiedBadges(sc, reviewerIds);`),
-  Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1116#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
-  and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:3947#const badges = await readVerifiedBadges(sc, userIds);`).
+  Rent-a-Buddy search listings (`artifacts/api-server/src/routes/rentABuddy.ts:1128#const badges = await readVerifiedBadges(serviceClient, rows.map(`)
+  and the host's event attendee list (`artifacts/api-server/src/routes/events.ts:3978#const badges = await readVerifiedBadges(sc, userIds);`).
 - **The `VerifiedBadge` component (TV-0e)** draws teal (ID) or gold (ID + selfie) ONLY from `identityBadge`
   (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:63#export function VerifiedBadge(`); a tap shows
   the three criteria and the not-an-endorsement statement, word for word the server's (parity test), and nothing
@@ -4333,15 +4333,15 @@ No database was read or written, no flag was touched, and 3705 is used as writte
   database (probed) it ALSO writes the `moderation_actions.report_id` column. Without 3705 the row is today's row plus
   the metadata link; the route never answers 500 for it.
 - **The doors.** Every user-targeted action in `routes/admin.ts` takes the link: warn
-  (`artifacts/api-server/src/routes/admin.ts:1682#const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId);`),
-  restrict, suspend (`artifacts/api-server/src/routes/admin.ts:1734#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason, link.metadata);`),
+  (`artifacts/api-server/src/routes/admin.ts:1683#const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId);`),
+  restrict, suspend (`artifacts/api-server/src/routes/admin.ts:1735#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason, link.metadata);`),
   ban, restrict-bio, restrict-messaging, restrict-visibility, hide-posts, avatar and cover removal, and
   `PATCH /admin/users/:userId/moderation-action` (its hand-written insert goes through `reportLinkInsertFields`).
   Removing reported CONTENT takes it too: `POST /admin/media/:id/moderate` (post, post media, hidden gem) and
   `PATCH /admin/events/:eventId/moderate` check the report against the content's owner (an event's host), resolved
   before the content is touched
   (`artifacts/api-server/src/lib/moderationAudit.ts:309#export async function checkContentReportLink(`,
-  `artifacts/api-server/src/routes/admin.ts:2984#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, "event", eventId);`,
+  `artifacts/api-server/src/routes/admin.ts:2994#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, "event", eventId);`,
   `artifacts/api-server/src/routes/adminMedia.ts:679#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id);`).
   Acting does not close the report. The review route still does that, and its own row is linked too, so a report's
   trail reads "suspended (report R)" and then "report_actioned (report R)". Every `routes/admin.ts` and
@@ -4395,18 +4395,18 @@ solo trip". The owner half was already closed: lead ruling D-24 confirms the map
 Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
 
 - **Trips.** Trip creation reads no restriction state, because a new trip is its creator's alone
-  (`artifacts/api-server/src/routes/trips.ts:290#// Lead ruling D-24a (2026-10-06): a hosting restriction does NOT stop a solo`).
+  (`artifacts/api-server/src/routes/trips.ts:297#// Lead ruling D-24a (2026-10-06): a hosting restriction does NOT stop a solo`).
   What makes a trip a group trip carries the hosting gate: inviting, adding a member and approving a join request.
   Under `hosting`, a group-trip change is refused at every shared-plan door, and a solo trip goes through. The
   shared-plan doors are add, edit, remove, delete and reorder, plus add-to-plan from places, meetups, gems,
   reservations, events, the layover plan and Telegraph suggestions; the first is
-  `artifacts/api-server/src/routes/trips.ts:1854#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
+  `artifacts/api-server/src/routes/trips.ts:1861#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
   CREATE_PROPOSAL and `/replan`) refuse under `hosting` or `messaging`. Each refusal uses the restriction's own
   sentence.
 - **Compass.** The tools' create_proposal and add_to_trip, and both confirms (plan proposal and Autopilot), go through
   one gate, and that gate is the Trips decision
-  (`artifacts/api-server/src/compass/CompassTools.ts:1543#const restriction = await checkCompassActionRestriction(sc, userId, t.id, "create_proposal");`,
-  `artifacts/api-server/src/routes/compass.ts:2331#const restriction = await checkCompassActionRestriction(sc, user.id, proposal.tripId, "confirm_plan_proposal");`).
+  (`artifacts/api-server/src/compass/CompassTools.ts:1545#const restriction = await checkCompassActionRestriction(sc, userId, t.id, "create_proposal");`,
+  `artifacts/api-server/src/routes/compass.ts:2336#const restriction = await checkCompassActionRestriction(sc, user.id, proposal.tripId, "confirm_plan_proposal");`).
 - **Discovery.** Each door refuses in the restriction's own words. Under `hosting`: starting or linking a Trail.
   Under `messaging`: attaching or suggesting Trail content, submitting or contributing to a gem, and submitting a
   community place
@@ -4501,12 +4501,12 @@ exist. Two checkout defects nevertheless remain at this baseline:
   older `verification_required` understood by the client. The real booking service preserves the code,
   but the classifier answered it as a generic failure. It now offers the existing `/profile/verification`
   screen with copy that asks for a current check, without promising that one check lasts forever
-  (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:106#return BOOKING_REFUSAL_ACTIONS[code === 'identity_verification_required'`).
+  (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:108#return BOOKING_REFUSAL_ACTIONS[code === 'identity_verification_required'`).
 - The age-requirement banner existed, but Request Booking remained enabled. An earlier verification
   action also survived a later age refusal, outage, feature closure or successful booking. Submission
   now clears that stale action, and an age refusal disables and guards further submissions with the
   same age-relevant request context, including the safety-tutorial submission path (see §42.4)
-  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:236#if (!buddy || submitting || unavailableReason || ineligibleReason) return;`).
+  (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:283#if (!buddy || reviewedTotalMinor === null || submitting || unavailableReason || ineligibleReason) return;`).
 
 An actionable verification refusal still preserves the form and permits a new explicit request after
 visiting verification. Opening verification does not send a booking or claim success. Only a successful
@@ -4546,10 +4546,10 @@ separating those server contracts and their client treatment is outside this bou
 
 Independent review found that §42.1's initial disabling logic also blocked a subsequent city booking
 after a nightlife age refusal. The server can apply different minimum ages to those categories
-(`artifacts/api-server/src/routes/rentABuddy.ts:1882#const minAge = category === "nightlife"`).
+(`artifacts/api-server/src/routes/rentABuddy.ts:1898#const minAge = category === "nightlife"`).
 
 Checkout now records the buddy, service city/country and category associated with an age refusal
-(`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:188#const ageRequestContext = JSON.stringify`).
+(`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:199#const ageRequestContext = JSON.stringify`).
 Changing that context clears the refusal; a late response for a different context cannot disable the
 current form. Selecting a city package changes its category and permits a new explicit request, not
 automatic booking or assumed eligibility. The server still decides that new request. Package-ID-only
@@ -4851,9 +4851,9 @@ deactivated reviewer's event review therefore showed on the event page and was w
 
 **What changed.** The event page reads its page of `event_reviews` with no embed, then the reviewers in ONE batched
 read with `account_status`
-(`artifacts/api-server/src/routes/events.ts:4547#readEventReviewerProfiles(sc, (reviews as any[]) ?? []);`),
+(`artifacts/api-server/src/routes/events.ts:4578#readEventReviewerProfiles(sc, (reviews as any[]) ?? []);`),
 and withholds a row whose reviewer is not in good standing
-(`artifacts/api-server/src/routes/events.ts:7116#async function readEventReviewerProfiles(`, whose standing check is `account_status ?? "active"`): the same
+(`artifacts/api-server/src/routes/events.ts:7169#async function readEventReviewerProfiles(`, whose standing check is `account_status ?? "active"`): the same
 rule, anonymous reviews included, a missing profile row withheld, a NULL status read as active. The reviewer object
 keeps its four fields and `account_status` never leaves the route. An unreadable batch is 503
 `degraded_unavailable`, as on the other review lists. Withheld rows shorten the page, as on the trip and place lists.
@@ -4920,8 +4920,8 @@ No row of this census grades either route. This correction is recorded here beca
 **What changed, with no migration.** The resolver marks a read that failed for that column
 (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:556#export function isFeeScheduleSchemaAbsent(`). Both routes
 now answer `503 degraded_unavailable` and state the reason
-(`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2199#return feeSchedule.schemaAbsent ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED)`,
-`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2832#isFeeScheduleSchemaAbsent(feeErr) ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED_ADMIN)`).
+(`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2464#return feeSchedule.schemaAbsent ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED)`,
+`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3097#isFeeScheduleSchemaAbsent(feeErr) ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED_ADMIN)`).
 No rate is invented and nothing is written. Any other read failure is still a 500. Both route edits are line-neutral,
 so no citation into the route file moves. Both answers clear when 3601 is applied. Two other readers of the column
 are behind `rent_buddy_enabled` = FALSE and are unchanged: the dashboard summary in `routes/rentABuddy.ts` and the
@@ -4940,7 +4940,7 @@ Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
 
 ### Correction (2026-10-18, wave 5) — admin user detail: openReports is never 0 from nothing
 
-GET /admin/users rendered `openReports: count ?? 0` from an inline HEAD count; it now reads `artifacts/api-server/src/lib/moderationCounts.ts:39#export async function countOpenReportsAgainst(` (`artifacts/api-server/src/routes/admin.ts:1393#countOpenReportsAgainst(sc, userId).then((r) =>`, line-neutral), so a count-less, failed or thrown answer refuses the record naming openReports, as the route already did for its other moderation facts — `artifacts/api-server/src/test/adminUserDetailOpenReports.test.ts:192#describe("the admin user detail: a count-less, failed or thrown openReports read refuses the record — never 0"` (25 cases, 8 red before, 12 mutants killed). Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
+GET /admin/users rendered `openReports: count ?? 0` from an inline HEAD count; it now reads `artifacts/api-server/src/lib/moderationCounts.ts:39#export async function countOpenReportsAgainst(` (`artifacts/api-server/src/routes/admin.ts:1394#countOpenReportsAgainst(sc, userId).then((r) =>`, line-neutral), so a count-less, failed or thrown answer refuses the record naming openReports, as the route already did for its other moderation facts — `artifacts/api-server/src/test/adminUserDetailOpenReports.test.ts:192#describe("the admin user detail: a count-less, failed or thrown openReports read refuses the record — never 0"` (25 cases, 8 red before, 12 mutants killed). Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
 
 ### Correction (2026-10-18, wave 5) — report status: 'open' reports were invisible to the admin resolve routes
 
@@ -4977,32 +4977,32 @@ on another database.
 
 **What changed, with no migration.** Every routes/admin.ts edit is line-neutral, so no citation into the file moved.
 - Every reader that means "unresolved" reads that list: the trip queue
-  (`artifacts/api-server/src/routes/admin.ts:2640#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review (lib/moderationCounts.ts)`),
-  trip report-resolve (`artifacts/api-server/src/routes/admin.ts:2766#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
-  the events queue (`artifacts/api-server/src/routes/admin.ts:2880#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
-  the event moderate close (`artifacts/api-server/src/routes/admin.ts:3023#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
+  (`artifacts/api-server/src/routes/admin.ts:2641#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review (lib/moderationCounts.ts)`),
+  trip report-resolve (`artifacts/api-server/src/routes/admin.ts:2767#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
+  the events queue (`artifacts/api-server/src/routes/admin.ts:2881#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
+  the event moderate close (`artifacts/api-server/src/routes/admin.ts:3033#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
   the user detail's openReports (`artifacts/api-server/src/lib/moderationCounts.ts:42#.in("status", UNRESOLVED_REPORT_STATUSES)`)
   and Telegraph's send tier (`artifacts/api-server/src/domain/telegraph/policies/sendRateLimit.ts:195#.in("status", UNRESOLVED_REPORT_STATUSES)`).
 - Every transition moves only an unresolved report, checked at the read and again at the write: resolve
-  (`artifacts/api-server/src/routes/admin.ts:2232#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
-  dismiss (`artifacts/api-server/src/routes/admin.ts:2311#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
-  hide-content (`artifacts/api-server/src/routes/admin.ts:2499#.eq("id", req.params.id).in("status", UNRESOLVED_REPORT_STATUSES).select("id");`),
-  the moderation-action side effect (`artifacts/api-server/src/routes/admin.ts:1293#.eq("id", target_ref_id).in("status", UNRESOLVED_REPORT_STATUSES)`)
+  (`artifacts/api-server/src/routes/admin.ts:2233#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
+  dismiss (`artifacts/api-server/src/routes/admin.ts:2312#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
+  hide-content (`artifacts/api-server/src/routes/admin.ts:2500#.eq("id", req.params.id).in("status", UNRESOLVED_REPORT_STATUSES).select("id");`),
+  the moderation-action side effect (`artifacts/api-server/src/routes/admin.ts:1294#.eq("id", target_ref_id).in("status", UNRESOLVED_REPORT_STATUSES)`)
   and adminMedia (`artifacts/api-server/src/routes/adminMedia.ts:943#if (!(UNRESOLVED_REPORT_STATUSES as readonly string[]).includes(currentStatus)) {`).
   A report closed between the read and the write is a 409, not an overwrite. hide-content answers the status the row
   holds, and the side effect answers `already_closed`.
 - Counts are measured. trip report-resolve refuses a write that answers no rows to count
-  (`artifacts/api-server/src/routes/admin.ts:2771#resolvedCount: updated.length`). The event moderate route returns
+  (`artifacts/api-server/src/routes/admin.ts:2772#resolvedCount: updated.length`). The event moderate route returns
   `reportsResolved`, which is null when the close failed, instead of swallowing the failure. Both legacy list routes
   refuse a page whose total is not an exact count
   (`artifacts/api-server/src/lib/moderationCounts.ts:95#export function exactListCount(`,
-  `artifacts/api-server/src/routes/admin.ts:2141#const total = exactListCount(count, data);`,
-  `artifacts/api-server/src/routes/admin.ts:2195#const total = exactListCount(count, data);`). GET /admin/reports
+  `artifacts/api-server/src/routes/admin.ts:2142#const total = exactListCount(count, data);`,
+  `artifacts/api-server/src/routes/admin.ts:2196#const total = exactListCount(count, data);`). GET /admin/reports
   refuses, by name, a status outside the vocabulary
-  (`artifacts/api-server/src/routes/admin.ts:2184#if (!(LEGACY_REPORT_STATUSES as readonly string[]).includes(status))`).
+  (`artifacts/api-server/src/routes/admin.ts:2185#if (!(LEGACY_REPORT_STATUSES as readonly string[]).includes(status))`).
 - The two ignored reads now refuse: the events queue
-  (`artifacts/api-server/src/routes/admin.ts:2892#if (evErr || !Array.isArray(events))`) and, the same class, the trips
-  queue (`artifacts/api-server/src/routes/admin.ts:2657#if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }`).
+  (`artifacts/api-server/src/routes/admin.ts:2893#if (evErr || !Array.isArray(events))`) and, the same class, the trips
+  queue (`artifacts/api-server/src/routes/admin.ts:2658#if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }`).
 
 **Tests.** `artifacts/api-server/src/test/legacyReportStatusLifecycle.test.ts:212#describe("a trip report filed through POST /reports reaches the trip queue and trip report-resolve"`
 has 34 cases on schemaStrictSupabase. The double is given the live column defaults of `reports`, because the default
@@ -5076,25 +5076,25 @@ the vocabulary is a 400 that names it. Nothing falls open on moderation or safet
   `artifacts/api-server/src/routes/adminCompass.ts:379#if (unreadable.length > 0)`;
   `artifacts/api-server/src/lib/moderationCounts.ts:142#export function settledRows(`).
 - failedModerationReads requires a list from a list read and a count from a count read
-  (`artifacts/api-server/src/routes/admin.ts:1557#.filter(([, r]) => !r || Boolean((r as { error?: unknown }).error) ||`).
-  A failed profile read is db_error (`artifacts/api-server/src/routes/admin.ts:1501#if ((profileRes as { error?: { message?: string } | null }).error)`).
+  (`artifacts/api-server/src/routes/admin.ts:1558#.filter(([, r]) => !r || Boolean((r as { error?: unknown }).error) ||`).
+  A failed profile read is db_error (`artifacts/api-server/src/routes/admin.ts:1502#if ((profileRes as { error?: { message?: string } | null }).error)`).
 - The queues show a report on a deleted parent, marked missing
-  (`artifacts/api-server/src/routes/admin.ts:2666#tripId: id, tripMissing: !tripMap[id],`,
-  `artifacts/api-server/src/routes/admin.ts:2904#eventMissing: !ev`). The trips queue pages like /admin/reports and states
-  its total (`artifacts/api-server/src/routes/admin.ts:2635#const page = Math.max(1, Number(req.query.page) || 1);`).
+  (`artifacts/api-server/src/routes/admin.ts:2667#tripId: id, tripMissing: !tripMap[id],`,
+  `artifacts/api-server/src/routes/admin.ts:2905#eventMissing: !ev`). The trips queue pages like /admin/reports and states
+  its total (`artifacts/api-server/src/routes/admin.ts:2636#const page = Math.max(1, Number(req.query.page) || 1);`).
 - Every route that moves a legacy report now CLAIMS it first, then audits it, and undoes the claim if the audit fails
   (`artifacts/api-server/src/lib/legacyReportClose.ts:90#export async function moveLegacyReport(`). The claim is
   guarded on the status read (`artifacts/api-server/src/lib/legacyReportClose.ts:106#.eq("status", from)`). The undo is
   guarded on this request's own stamp (`artifacts/api-server/src/lib/legacyReportClose.ts:150#.eq("reviewed_at", now)`).
-  A failed undo is named. The callers are resolve (`artifacts/api-server/src/routes/admin.ts:2250#const moveR = await moveLegacyReport(sc, req, reportRow as LegacyReportRow, {`),
-  dismiss (`artifacts/api-server/src/routes/admin.ts:2329#const moveR = await moveLegacyReport(`), adminMedia
+  A failed undo is named. The callers are resolve (`artifacts/api-server/src/routes/admin.ts:2251#const moveR = await moveLegacyReport(sc, req, reportRow as LegacyReportRow, {`),
+  dismiss (`artifacts/api-server/src/routes/admin.ts:2330#const moveR = await moveLegacyReport(`), adminMedia
   (`artifacts/api-server/src/routes/adminMedia.ts:962#const moveR = await moveLegacyReport(`), trip report-resolve,
-  which now writes its `reason` (`artifacts/api-server/src/routes/admin.ts:2769#const moved = await moveLegacyReports(`),
-  and the event close (`artifacts/api-server/src/routes/admin.ts:3024#const closed = openErr`).
-- Trip hide checks its read, its write and its audit row (`artifacts/api-server/src/routes/admin.ts:2698#if (tripReadErr)`,
-  `artifacts/api-server/src/routes/admin.ts:2726#const legacyHide = kernelHidden`,
-  `artifacts/api-server/src/routes/admin.ts:2734#if (hideAuditErr)`). The audit row names the trip. The event route's
-  failed read is a 503 (`artifacts/api-server/src/routes/admin.ts:2953#if (evReadErr)`).
+  which now writes its `reason` (`artifacts/api-server/src/routes/admin.ts:2770#const moved = await moveLegacyReports(`),
+  and the event close (`artifacts/api-server/src/routes/admin.ts:3034#const closed = openErr`).
+- Trip hide checks its read, its write and its audit row (`artifacts/api-server/src/routes/admin.ts:2699#if (tripReadErr)`,
+  `artifacts/api-server/src/routes/admin.ts:2727#const legacyHide = kernelHidden`,
+  `artifacts/api-server/src/routes/admin.ts:2735#if (hideAuditErr)`). The audit row names the trip. The event route's
+  failed read is a 503 (`artifacts/api-server/src/routes/admin.ts:2963#if (evReadErr)`).
 
 **Tests.** `artifacts/api-server/src/test/adminListHonesty.test.ts:252#describe("adminMedia: the Reported and Wrong Place tabs list every UNRESOLVED report`
 (59 cases) and `artifacts/api-server/src/test/legacyReportClaimThenAudit.test.ts:164#describe("the single-report routes CLAIM the report first, then audit it"`
@@ -5158,8 +5158,8 @@ its prose.
   row is read and grouped by place, so a venue's count is its report rows
   (`artifacts/api-server/src/lib/reportedVenueQueue.ts:87#g.reportCount++;`). A place removed mid-read is kept, flagged
   (`artifacts/api-server/src/lib/reportedVenueQueue.ts:131#venueMissing: true as const`). A failed read refuses the page
-  (`artifacts/api-server/src/routes/admin.ts:464#if (!queue.ok)`), and `total` counts every reported venue
-  (`artifacts/api-server/src/routes/admin.ts:471#const total = queue.venues.length;`).
+  (`artifacts/api-server/src/routes/admin.ts:465#if (!queue.ok)`), and `total` counts every reported venue
+  (`artifacts/api-server/src/routes/admin.ts:472#const total = queue.venues.length;`).
 - One reader pages past the row cap
   (`artifacts/api-server/src/lib/moderationCounts.ts:185#export async function readEveryRow(`). It refuses, never
   shortens, when the count falls mid-read
@@ -5191,9 +5191,9 @@ its prose.
   on this request's own stamp (`artifacts/api-server/src/lib/eventModerationClaim.ts:125#.eq("updated_at", opts.now)`),
   and it removes the activity row this request wrote
   (`artifacts/api-server/src/lib/eventModerationClaim.ts:140#.from("event_activity_log").delete()`). The route still
-  writes both audit rows with literal bodies (`artifacts/api-server/src/routes/admin.ts:3006#writeAudit: () => sc.from("moderation_actions").insert({`).
-  It answers 409 or a named 500 (`artifacts/api-server/src/routes/admin.ts:3014#if (moveE.outcome === "conflict")`,
-  `artifacts/api-server/src/routes/admin.ts:3015#if (moveE.outcome === "failed")`).
+  writes both audit rows with literal bodies (`artifacts/api-server/src/routes/admin.ts:3016#writeAudit: () => sc.from("moderation_actions").insert({`).
+  It answers 409 or a named 500 (`artifacts/api-server/src/routes/admin.ts:3024#if (moveE.outcome === "conflict")`,
+  `artifacts/api-server/src/routes/admin.ts:3025#if (moveE.outcome === "failed")`).
 - Place-mismatch resolve claims the report first, guarded on the status it read
   (`artifacts/api-server/src/routes/adminPlaceMismatch.ts:137#.eq("status", (report as any).status)`). Zero rows is a
   409 with the post untouched (`artifacts/api-server/src/routes/adminPlaceMismatch.ts:141#if (claimed.length === 0)`).
@@ -5275,8 +5275,8 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
   as is a decision taken from another state (`artifacts/api-server/src/lib/eventModerationClaim.ts:214#d.from !== String(ev.state ?? "")`).
   The claim stays conditional on that state, as writeEventState's UPDATE is.
 - The route hands an intent to the authority and patches no state
-  (`artifacts/api-server/src/routes/admin.ts:3001#const decidedE = await decideModeratedEventState(sc, ev as ModeratedEventRow, stateIntent);`).
-  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3027#state: { from: decidedE.decision.from, to: decidedE.decision.to }`).
+  (`artifacts/api-server/src/routes/admin.ts:3011#const decidedE = await decideModeratedEventState(sc, ev as ModeratedEventRow, stateIntent);`).
+  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3037#state: { from: decidedE.decision.from, to: decidedE.decision.to }`).
 - The appeal goes through the same reversal
   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:425#const r = await reverseModeratedEventOnAppeal(sc,`).
   With no recorded moderation to reverse, the restoration is deferred to a person
@@ -5392,10 +5392,10 @@ resolveAppeal.ts are line-neutral.
   (`artifacts/api-server/src/lib/eventModerationClaim.ts:221#...visibilityRecordOf(changes, prior)`).
   The column is jsonb.
 - The route's restore no longer writes a literal
-  (`artifacts/api-server/src/routes/admin.ts:2970#// visibility: back ONLY to what the recorded hide / remove found`).
+  (`artifacts/api-server/src/routes/admin.ts:2980#// visibility: back ONLY to what the recorded hide / remove found`).
   It asks `decideRestoredEventVisibility` and writes only its decision
-  (`artifacts/api-server/src/routes/admin.ts:3002#if (decidedV?.decision) changes.visibility = decidedV.decision.to;`).
-  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3027#visibility: { from: decidedV.decision.from, to: decidedV.decision.to }`).
+  (`artifacts/api-server/src/routes/admin.ts:3012#if (decidedV?.decision) changes.visibility = decidedV.decision.to;`).
+  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3037#visibility: { from: decidedV.decision.from, to: decidedV.decision.to }`).
 - The reversal. The newest visibility moderation decides, read paged and newest first; a row that changed nothing is
   passed over (`artifacts/api-server/src/lib/eventModerationClaim.ts:481#if (m.from_visibility !== m.to_visibility)`).
   - A recorded hide or remove whose value the event still holds goes back to exactly the value it found
@@ -5426,9 +5426,9 @@ RSVPs, then their push tokens, unpaged, keeping `data` only.
 - A failed read became "nobody is going". Nobody was told, and nothing said so.
 
 Both reads now go through readEveryRow, ordered on a unique key
-(`artifacts/api-server/src/routes/events.ts:773#const rsvps = await readEveryRow((from, to, count) => sc`). The token
+(`../../artifacts/api-server/src/routes/events.ts:778#const rsvps = await readEveryRow((from, to, count) => sc`). The token
 read takes chunks of 100 ids. A failed read throws
-(`artifacts/api-server/src/routes/events.ts:778#if (rsvps.error || !rsvps.data) throw new Error(`)
+(`artifacts/api-server/src/routes/events.ts:783#if (rsvps.error || !rsvps.data) throw new Error(`)
 into the caller's own catch, which logs it at WARN with the event id. That is the house fan-out convention, the one the circle routes'
 logCircleFanoutFailure follows: a failed recipients read raises and is logged. The details-updated push's bare
 catch now logs (`artifacts/api-server/src/routes/events.ts:2635#"event-updated push notify failed"`). The host cancel's
@@ -5510,32 +5510,32 @@ cited lines are unchanged. lib/http.ts adds one code on its existing lines.
     (`artifacts/api-server/src/lib/eventModerationClaim.ts:615#if (!read.ok) return { ok: false, code: "degraded_unavailable"`).
 - Where it is asked. Every host write of a moderated column asks first:
   - PATCH /events/:id, before its state write and before any other write
-    (`artifacts/api-server/src/routes/events.ts:2557#const held = await refuseHostWriteUnderModeration(sc, id,`);
+    (`artifacts/api-server/src/routes/events.ts:2588#const held = await refuseHostWriteUnderModeration(sc, id,`);
   - POST /events/:id/link-circle with `setCircleVisibility`
-    (`artifacts/api-server/src/routes/events.ts:6527#refuseHostWriteUnderModeration(sc, id, { visibility: true, stateFrom: null })`);
-  - POST /events/:id/archive (`artifacts/api-server/src/routes/events.ts:5016#archHold = await refuseHostWriteUnderModeration(`).
+    (`artifacts/api-server/src/routes/events.ts:6580#refuseHostWriteUnderModeration(sc, id, { visibility: true, stateFrom: null })`);
+  - POST /events/:id/archive (`artifacts/api-server/src/routes/events.ts:5047#archHold = await refuseHostWriteUnderModeration(`).
   Every other host write to `events` sets counters, RSVP closure, the chat thread or a cover image, none of them a
   column a moderation sets. Every writeEventState call that can leave `cancelled` is PATCH or archive; syncEventState
   starts only from open, full or waitlist. The new suite's structural section pins both lists.
 - The host's own change. On an event that nothing holds, the visibility write is conditional on the visibility the
   host read. Unless the same request wrote state, it is also conditional on the `updated_at` read, which a moderator's
   claim stamps. A hide that lands between the hold read and the write therefore wins, and the host gets 409 `conflict`
-  (`artifacts/api-server/src/routes/events.ts:2614#visGuard && (error as any).code === "PGRST116"`).
+  (`artifacts/api-server/src/routes/events.ts:2645#visGuard && (error as any).code === "PGRST116"`).
   The change is recorded: a `visibility_changed` row with from and to
-  (`artifacts/api-server/src/routes/events.ts:2616#recordHostVisibilityChange(sc, { eventId: id, actorId: user.id`).
+  (`artifacts/api-server/src/routes/events.ts:2647#recordHostVisibilityChange(sc, { eventId: id, actorId: user.id`).
   The restore's reader reads that row as the host's own value since, and never reverses past it
   (`artifacts/api-server/src/lib/eventModerationClaim.ts:496#if (recorded.action === EVENT_HOST_VISIBILITY_ACTIVITY)`).
   This closes the case the correction above stated: a host who moved a hidden event away from `invite_only` and back.
 - The report's hide. hide-content's event branch is now the moderate route's hide. It is claimed, recorded
   (`admin_hide`, from and to, `via: "report"`), and undone if the record cannot be written
-  (`artifacts/api-server/src/routes/admin.ts:2454#applyEventModeration(sc, req, hEv as ModeratedEventRow`).
+  (`artifacts/api-server/src/routes/admin.ts:2455#applyEventModeration(sc, req, hEv as ModeratedEventRow`).
 - Failed reads. getEventRole now throws EventAccessUnavailableError. The global error handler answers it 503
   `degraded_unavailable`, the device TripAccessUnavailableError uses
-  (`artifacts/api-server/src/routes/events.ts:252#throw new EventAccessUnavailableError("events", evErr)`,
-  `artifacts/api-server/src/routes/events.ts:260#throw new EventAccessUnavailableError("event_roles", rErr)`).
+  (`artifacts/api-server/src/routes/events.ts:257#throw new EventAccessUnavailableError("events", evErr)`,
+  `artifacts/api-server/src/routes/events.ts:265#throw new EventAccessUnavailableError("event_roles", rErr)`).
   The two cancel routes, PATCH and archive answer a failed event read with 503 `degraded_unavailable`, nothing written
-  (`artifacts/api-server/src/routes/events.ts:2730#evErr } = await sc.from("events").select("title, state, starts_at")`,
-  `artifacts/api-server/src/routes/events.ts:4763#evErr } = await sc.from("events").select("title, state, starts_at")`). An event that is
+  (`artifacts/api-server/src/routes/events.ts:2761#evErr } = await sc.from("events").select("title, state, starts_at")`,
+  `artifacts/api-server/src/routes/events.ts:4794#evErr } = await sc.from("events").select("title, state, starts_at")`). An event that is
   not there answers as before. UNCHECKED_READS_ALLOWLIST.json loses getEventRole's two entries, which are fixed.
 
 **Tests.** `artifacts/api-server/src/test/eventHostModerationHold.test.ts:195#describe("B. PATCH /events/:id — a moderator's hide holds the host off"`
@@ -5604,7 +5604,7 @@ whole file is covered here. A read that failed became:
   user's queue place and offered their seat to the next person.
 
 **The rule, by class.** Every read in the file is now one of three
-(`artifacts/api-server/src/routes/events.ts:7148#Every read in this file now falls in one of three classes`):
+(`artifacts/api-server/src/routes/events.ts:7201#Every read in this file now falls in one of three classes`):
 - (a) an authorization or existence gate — 79 sites and the folds: refused with EventAccessUnavailableError, which the
   global handler answers 503 `degraded_unavailable`, retryable, logged at error. Never 404, never 403, never "allowed",
   and nothing is written after it.
@@ -5618,16 +5618,16 @@ whole file is covered here. A read that failed became:
 
 **The folds.**
 - isBlocked answered "blocked" when `blocks` could not be read. It now reads lib/exclusionSet's three-state pair read
-  and refuses (`artifacts/api-server/src/routes/events.ts:338#if (!pair.ok) throw new EventAccessUnavailableError("blocks", pair.reason)`).
+  and refuses (`artifacts/api-server/src/routes/events.ts:343#if (!pair.ok) throw new EventAccessUnavailableError("blocks", pair.reason)`).
 - checkEventEligibility (exported; mapSearch, collections, the call gateway and the sweeper ask it too) never throws.
   Its unread staff role and unread block are now `unavailable`, and every `unavailable` refusal carries
   `degraded_unavailable` instead of `forbidden`, so each route that sends `errorCode` answers 503
-  (`artifacts/api-server/src/routes/events.ts:687#if (staffErr) return { ok: false, errorCode: "degraded_unavailable"`).
+  (`artifacts/api-server/src/routes/events.ts:692#if (staffErr) return { ok: false, errorCode: "degraded_unavailable"`).
   Its callers outside this file still read `!ok` as "not eligible", as before.
 - The six list loops and the detail no longer drop an event, or 404, on an `unavailable` eligibility.
 - canViewEvent folds readEventViewAccess's `unavailable` into `false`. It stays exported unchanged for the other surfaces
   that ask it; the four route sites here ask viewableOrThrow
-  (`artifacts/api-server/src/routes/events.ts:7165#async function viewableOrThrow(`).
+  (`artifacts/api-server/src/routes/events.ts:7218#async function viewableOrThrow(`).
 - isTripEventMember, isGoingAttendee and isCircleMember answered "not a member" on an unread row; each now refuses.
 - The waitlist join's own trust and age gates sent "temporarily unavailable" as 403; now 503.
 - chat/join answered 404 "Event chat not found" when it lost the thread claim and the winning thread could not be read;
@@ -5663,7 +5663,7 @@ S4 (2), which check:silent-supabase-reads demanded. Two existing cases pinned th
 eventAgendaItems (an unread RSVP is now 503, still no items) and eventsFailClosedAuthorization (an unread blocks table
 is `unavailable`, still not ok).
 
-**Tests.** `artifacts/api-server/src/test/eventFailedReads.test.ts:275#describe("A. the feed, the city / nearby / search`
+**Tests.** `artifacts/api-server/src/test/eventFailedReads.test.ts:304#describe("A. the feed, the city / nearby / search`
 is one suite of 134 cases over the real events and admin routers, the real global error handler, and the schema-strict
 double with a real `.or()`, `.range()` and read faults: at least one case per route touched (74 routes), each class's
 answer, the item-3 restore, checkEventEligibility, and four structural pins (no read in the file ignores its error at
@@ -5900,7 +5900,7 @@ and the real sweeper on PGlite, in sequence and in two forced interleavings. Eac
 
 **The fix.** When 3906 is established, the sweeper claims each pick through `claim_waitlist_seat`, one person per call,
 in queue order (`artifacts/api-server/src/lib/eventWaitlistSweeper.ts:389#async function promoteUnderEventLock(`, through
-`artifacts/api-server/src/routes/events.ts:7537#export async function claimWaitlistSeatForSweeper(`). It uses the routes' own probe and process-wide memo: a route's verdict serves the sweeper, and the
+`artifacts/api-server/src/routes/events.ts:7590#export async function claimWaitlistSeatForSweeper(`). It uses the routes' own probe and process-wide memo: a route's verdict serves the sweeper, and the
 other way round. Each answer:
 - claimed: the person is offered and told (in-app, as before).
 - no free seat, or the row was not claimable: nothing is written. This counts as `contended` (neither stranded nor a

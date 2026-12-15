@@ -418,6 +418,7 @@ export interface AdminReview {
   communication_score: number | null;
   punctuality_score: number | null;
   moderation_status: ReviewModerationStatus | string;
+  releasePolicy?: {version: string} | null;
   is_public: boolean;
   created_at: string;
 }
@@ -429,6 +430,10 @@ export async function listAdminReviews(
     `/api/rent-a-buddy/admin/reviews?moderationStatus=${encodeURIComponent(moderationStatus)}`,
   );
   return res.ok ? { ok: true, data: { reviews: res.data?.reviews ?? [], total: res.data?.total ?? 0 } } : res;
+}
+
+export function holdServiceReview(reviewId: string, basis: 'attendance' | 'delivered_segment' | 'eligibility', reason: string) {
+  return adminPost<string>(`/api/rent-a-buddy/admin/reviews/${reviewId}/eligibility-hold`, {basis, reason});
 }
 
 export async function approveReview(reviewId: string): Promise<{ ok: boolean; error?: string }> {

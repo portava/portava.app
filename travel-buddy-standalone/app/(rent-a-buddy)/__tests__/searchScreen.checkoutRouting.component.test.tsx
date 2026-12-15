@@ -12,6 +12,9 @@
  */
 
 import React from 'react';
+import type { FlatListProps } from 'react-native';
+import type { BuddyProfile } from '../../../src/services/rentABuddy';
+import { searchBuddies } from '../../../src/services/rentABuddy';
 import { render, act } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
@@ -84,7 +87,7 @@ jest.mock('../../../src/components/ui/ErrorState', () => ({
 // coordinate fallback; provider is not under test here.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
-    resolvedLocation: { place: { city: null }, coords: null },
+    resolvedLocation: { place: { city: 'Tokyo' }, coords: { lat: 35.7, lng: 139.7 } },
   }),
 }));
 
@@ -101,6 +104,17 @@ jest.mock('../../../src/components/compass/CompassBuddyRow', () => ({
 }));
 // NOTE: intentional stub — theme tokens are exhaustive; avoids native
 // font/shadow resolution that crashes jest-expo.
+
+// Observe the real virtualized list inputs without replacing its rendering behavior.
+let mockResultList: FlatListProps<BuddyProfile> | undefined;
+jest.mock('react-native/Libraries/Lists/FlatList', () => {
+  const React = require('react');
+  const List = jest.requireActual('react-native/Libraries/Lists/FlatList').default;
+  return { __esModule: true, default: React.forwardRef((props: FlatListProps<BuddyProfile>, ref: unknown) => {
+    if (Array.isArray(props.data) && props.data[0]?.id) mockResultList = props;
+    return React.createElement(List, { ...props, ref });
+  }) };
+});
 
 import RentABuddySearch from '../search';
 
@@ -138,4 +152,46 @@ describe('search.tsx — results list onPress routing', () => {
     );
     expect(wentToRequestBuddy).toBe(false);
   });
+});
+
+it.each<[string, string, string, { lat?: number; lng?: number }]>([
+  ['Paris', 'arrival_help', 'arrival', {}],
+  ['Tokyo', 'city_tour', 'city', { lat: 35.7, lng: 139.7 }],
+  ['Tokyo', 'city', 'city', {}],
+])('resolves %s and the reviewed service for %s', async (city, category, canonical, coords) => {
+  mockParams = { city, category, ...(category === 'city' ? { lat: '35' } : {}) };
+  const { searchBuddies } = require('../../../src/services/rentABuddy');
+  searchBuddies.mockClear();
+  await render(<RentABuddySearch />);
+  await act(async () => {});
+  expect(searchBuddies.mock.calls[0][0]).toEqual({ city, category: canonical, page: 1, perPage: 10, ...coords });
+});
+
+it('opens the full results list for View all using the city from Pulse', async () => {
+  mockParams = { city: 'Paris', mode: 'results' };
+  const { searchBuddies } = require('../../../src/services/rentABuddy');
+  searchBuddies.mockClear();
+  await render(<RentABuddySearch />);
+  await act(async () => {});
+  expect(searchBuddies.mock.calls[0][0]).toEqual({ city: 'Paris', category: undefined, page: 1, perPage: 10 });
+  expect(capturedOnPress).toBeDefined();
+});
+
+it('keeps offscreen image sources deferred and activates the visible rows after a fast jump', async () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({
+    ...RESULT_BUDDY, id: 'fixture-' + i, coverPhotoUrl: 'profile-media/fixture-' + i + '.jpg',
+  }));
+  jest.mocked(searchBuddies).mockResolvedValueOnce({ ok: true, data: { buddies: rows, total: rows.length } } as Awaited<ReturnType<typeof searchBuddies>>);
+  await render(<RentABuddySearch />);
+  expect(mockResultList?.data).toBe(rows);
+  const source = (index: number) => mockResultList!.renderItem!({ item: rows[index]!, index, separators: {
+    highlight() {}, unhighlight() {}, updateProps() {},
+  } })?.props as { avatarUrl?: string };
+  expect(source(0).avatarUrl).toBe(rows[0].coverPhotoUrl);
+  expect(source(70).avatarUrl).toBeUndefined();
+  await act(() => mockResultList!.onViewableItemsChanged!({ changed: [], viewableItems: [70,71].map(index =>
+    ({ index, item: rows[index]!, key: rows[index]!.id, isViewable: true })) }));
+  expect(source(70).avatarUrl).toBe(rows[70].coverPhotoUrl);
+  expect(source(71).avatarUrl).toBe(rows[71].coverPhotoUrl);
+  expect(source(40).avatarUrl).toBeUndefined();
 });

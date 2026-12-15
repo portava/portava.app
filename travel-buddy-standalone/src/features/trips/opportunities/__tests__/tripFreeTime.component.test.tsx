@@ -104,7 +104,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
 describe('TRIP-F21 TripReplanCard', () => {
   const PULSE = { status: 200, body: { ...ENVELOPE(), tripId: TRIP, decisionId: 'd', attention: { mode: 'NORMAL' }, signals: [{}, {}], dropped: [{}], sources: [{ name: 'weather', status: 'ok' }, { name: 'transit', status: 'unread' }], transportReliability: [], context: {}, derivedFrom: {}, reading: 'two signals kept' } };
   const ENTRY = { op: 'move', planId: 'p1', title: 'Museum', from: { startsAt: '2026-09-29T14:00:00Z', endsAt: null }, to: { startsAt: '2026-09-29T15:30:00Z', endsAt: '2026-09-29T16:30:00Z' }, reason: 'PLAN_IN_CONFLICT', detail: 'clashes with lunch', sharedMutation: true, impact: null, experienceId: null };
-  const REPLAN = (created: unknown[] = [], skipped: string | null = null) => ({ status: 200, body: { tripId: TRIP, sourceTripVersion: 7, unread: [], diff: { day: '2026-09-29', entries: [{ ...ENTRY, op: 'keep' }, ENTRY], counts: {}, proposals: [ENTRY], requiresUserConfirmation: false, summary: '1 move' }, proposals: { created, skipped } } });
+  const REPLAN = (created: unknown[] = [], skipped: string | null = null) => ({ status: 200, body: { tripId: TRIP, sourceTripVersion: 7, reviewToken:'current', unread: [], diff: { day: '2026-09-29', entries: [{ ...ENTRY, op: 'keep' }, ENTRY], counts: {}, proposals: [ENTRY], requiresUserConfirmation: false, summary: '1 move' }, proposals: { created, skipped } } });
 
   it('pulse names the source it could not read', async () => {
     serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : undefined));
@@ -133,7 +133,7 @@ describe('TRIP-F21 TripReplanCard', () => {
     await waitFor(() => expect(getByTestId('trip-replan-entry-1-impact-result').props.children).toBe('Moves Museum; 2 people affected · decided by majority'));
     fireEvent.press(getByTestId('trip-replan-propose'));
     await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('1 proposal sent to the crew.'));
-    expect(calls.filter((c) => c.path.endsWith('/replan'))[1].body).toEqual({ createProposals: true });
+    expect(calls.filter((c) => c.path.endsWith('/replan'))[1].body).toEqual({ createProposals: true,day:'2026-09-29',reviewToken:'current' });
   });
 
   it('proposals the server skipped (kernel off) are said to be skipped, not sent', async () => {

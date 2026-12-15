@@ -1,3 +1,4 @@
+import { observeNativeDetail } from '../lib/masterRanking/nativeDetail.js';
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Router, type Request, type Response } from "express";
@@ -288,6 +289,7 @@ async function communityViewer(
       .eq("id", actor)
       .maybeSingle(),
   ]);
+  if (profile.error) throw new Error("Community viewer scope unavailable");
   return {
     actor,
     country: profile.data?.location_country ?? null,
@@ -481,14 +483,13 @@ router.get(
       sendError(res, "invalid_payload");
       return;
     }
-    respond(
-      res,
-      await ctx.client.rpc("roam_read_admission", {
-        p_outing: ctx.id,
-        p_actor: ctx.actor,
-        p_key: key.data ?? null,
-      }),
-    );
+    const result = await ctx.client.rpc("roam_read_admission", {
+      p_outing: ctx.id, p_actor: ctx.actor, p_key: key.data ?? null,
+    });
+    if (!key.data && !result.error && !result.data?.error && result.data?.id === ctx.id && Number.isInteger(result.data.checkpoint)) {
+      observeNativeDetail(req, res, ctx.actor, {kind:'roam', item:ctx.id, checkpoint:result.data.checkpoint});
+    }
+    respond(res, result);
   }),
 );
 router.get(
@@ -938,6 +939,9 @@ router.post(
     if (!ctx) return;
     const parsed = z
       .object({
+        mixed:z.object({id:z.string().uuid(),trip:z.string().uuid(),request:z.string().uuid(),version:z.string().uuid(),
+          generation:z.number().int().nonnegative().safe(),stop:z.string().uuid(),rab:z.string().uuid(),
+          rabReview:z.string().regex(/^[a-f0-9]{64}$/),previous:z.string().uuid().nullable()}).strict().optional(),
         checkpoint: positive,
         scope: z.string().regex(/^[a-f0-9]{64}$/),
       })
@@ -947,12 +951,13 @@ router.post(
       sendError(res, "invalid_payload");
       return;
     }
+    const {mixed,...terms}=parsed.data;
     respond(
       res,
-      await ctx.client.rpc("roam_core_enqueue", {
+      await ctx.client.rpc(mixed?"trail_enqueue_mixed":"roam_core_enqueue", {
         actor: ctx.actor,
         link_key: ctx.id,
-        terms: parsed.data,
+        terms,...(mixed?{p:mixed}:{}),
       }),
     );
   }),

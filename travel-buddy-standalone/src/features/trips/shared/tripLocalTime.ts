@@ -136,3 +136,23 @@ export function typedTimeProblem(r: TypedTimeReading, zone: string | null): stri
     case 'twice': return `That time happens twice that day in ${zone ?? 'this time zone'} — the clocks go back. Choose which one.`;
   }
 }
+
+export function typedTimeFromSeconds(epoch: number, zone: string) {
+  return typedTimeOf(new Date(Math.floor(epoch / 60) * 60000).toISOString(), zone);
+}
+export function reviewedTimeSeconds(value: TypedTime, zone: string, label: string, original?: number) {
+  // The field displays minutes. Keep the precise served instant on unrelated edits.
+  if (original !== undefined) {
+    const previous = typedTimeFromSeconds(original, zone);
+    if (
+      value.date &&
+      value.date === previous.date &&
+      value.time === previous.time &&
+      value.pick === previous.pick
+    )
+      return original;
+  }
+  const time = readTypedTime(value, zone);
+  if (time.kind !== 'ok') throw new Error('Choose a valid ' + label + '.');
+  return Math.floor(Date.parse(time.iso) / 1000);
+}

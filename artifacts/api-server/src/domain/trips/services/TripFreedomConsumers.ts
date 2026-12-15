@@ -34,6 +34,7 @@
 import { buildTripFreedomProjection, type TripFreedomProjection } from "../projections/TripFreedomProjection.js";
 import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../contracts/TripProjectionEnvelope.js";
 import { wallTimeToUtc, isValidTimezone } from "../../../services/airport/AirportTime.js";
+import { hasCompleteRoutineCoverage } from "./TripRoutineContext.js";
 import { isAcceptedTripMember } from "../../../lib/http.js";
 
 export const SLOT_FIT_VERDICTS = ["FITS", "CONFLICT", "OUTSIDE_TRIP", "UNPLACED", "NOT_CONSULTED"] as const;
@@ -63,33 +64,34 @@ const unplaced = (p: Pick<TripFreedomProjection, "tripId" | "decisionId">, info:
 
 /** Judge a slot against the windows. Pure. A zero-length slot judges an instant. */
 export function fitSlotToWindows(
-  p: Pick<TripFreedomProjection, "tripId" | "decisionId" | "windows">,
+  p: Pick<TripFreedomProjection, "tripId" | "decisionId" | "windows"> & Partial<Pick<TripFreedomProjection, "routine" | "tripBounds">>,
   slot: { beginsAt: Date; endsAt: Date },
 ): SlotFit {
   const b = slot.beginsAt.getTime();
   const e = slot.endsAt.getTime();
   if (!Number.isFinite(b) || !Number.isFinite(e) || e < b) return unplaced(p, "the slot has no usable begin and end");
+  if (p.routine && !hasCompleteRoutineCoverage(p.routine)) return unplaced(p, "the trip’s routine coverage is incomplete for this period");
   const iso = { beginsAt: slot.beginsAt.toISOString(), endsAt: slot.endsAt.toISOString() };
   const windows = [...p.windows]
     .map((w) => ({ w, b: Date.parse(w.beginsAt), e: Date.parse(w.endsAt) }))
     .filter((x) => Number.isFinite(x.b) && Number.isFinite(x.e))
     .sort((x, y) => x.b - y.b);
-  if (windows.length === 0) return unplaced(p, "the engine produced no windows for this trip (nothing on it is placed in time), so there is nothing to fit against");
+  const tripStart = p.tripBounds?.start ? Date.parse(p.tripBounds.start) : NaN;
+  const tripEnd = p.tripBounds?.end ? Date.parse(p.tripBounds.end) : NaN;
+  const outsideStart = Number.isFinite(tripStart) ? e <= tripStart && b < tripStart : windows.length > 0 && e <= windows[0]!.b && b < windows[0]!.b;
+  const outsideEnd = Number.isFinite(tripEnd) ? b >= tripEnd : windows.length > 0 && b >= windows[windows.length - 1]!.e;
+  if (outsideStart || outsideEnd) return {
+    verdict: "OUTSIDE_TRIP", consulted: true, tripId: p.tripId, windowId: null, conflictingCommitmentIds: [], reason: null,
+    slot: iso, decisionId: p.decisionId, info: outsideStart ? "the slot ends before the reviewed trip period" : "the slot begins after the reviewed trip period",
+  };
+  if (windows.length === 0) return unplaced(p, "the engine produced no windows for the reviewed period");
 
-  const inside = windows.find((x) => x.b <= b && e <= x.e);
+  const inside = windows.find((x) => x.b <= b && b < x.e && e <= x.e);
   if (inside) {
     return {
       verdict: "FITS", consulted: true, tripId: p.tripId, windowId: inside.w.id, conflictingCommitmentIds: [], reason: null,
       slot: iso, decisionId: p.decisionId,
       info: `the slot lies inside window ${inside.w.id} (${inside.w.position}, ${inside.w.confidence} confidence${inside.w.certified ? ", certified" : ", not certified"})`,
-    };
-  }
-  const first = windows[0]!; const last = windows[windows.length - 1]!;
-  if (e <= first.b || b >= last.e) {
-    return {
-      verdict: "OUTSIDE_TRIP", consulted: true, tripId: p.tripId, windowId: null, conflictingCommitmentIds: [], reason: null,
-      slot: iso, decisionId: p.decisionId,
-      info: e <= first.b ? "the slot ends before the trip's first window begins" : "the slot begins after the trip's last window ends",
     };
   }
   // Partly or wholly where no window is: name the commitments on either side

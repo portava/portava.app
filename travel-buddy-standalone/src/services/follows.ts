@@ -131,7 +131,7 @@ export async function getFollowStatus(userId: string): Promise<FollowResult<Foll
 /* ---------- My following list ---------- */
 
 export async function getMyFollowing(): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
@@ -141,7 +141,7 @@ export async function getMyFollowing(): Promise<FollowResult<FollowUser[]>> {
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
@@ -402,7 +402,7 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
 /* ---------- My followers list ---------- */
 
 export async function getMyFollowers(): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
@@ -412,7 +412,7 @@ export async function getMyFollowers(): Promise<FollowResult<FollowUser[]>> {
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
@@ -421,7 +421,7 @@ export async function getMyFollowers(): Promise<FollowResult<FollowUser[]>> {
 /* ---------- Any user's followers / following (public, read-only) ---------- */
 
 export async function getUserFollowers(userId: string): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
   try {
     const token = await freshToken();
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/followers`, {
@@ -429,14 +429,14 @@ export async function getUserFollowers(userId: string): Promise<FollowResult<Fol
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
 }
 
 export async function getUserFollowing(userId: string): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
   try {
     const token = await freshToken();
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/following`, {
@@ -444,7 +444,7 @@ export async function getUserFollowing(userId: string): Promise<FollowResult<Fol
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }

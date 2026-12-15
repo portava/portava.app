@@ -168,6 +168,7 @@ export type RecurrenceRejection =
   | "MALFORMED_LOCAL_TIME"
   | "MALFORMED_DATE_RANGE"
   | "UNKNOWN_FREQ"
+  | "INVALID_WEEKDAY"
   | "WEEKLY_WITHOUT_WEEKDAYS"
   | "INTERVAL_OUT_OF_RANGE";
 
@@ -181,7 +182,13 @@ export class RecurrenceHorizonError extends Error {
 // ── local wall clock ↔ instant ───────────────────────────────────────────────
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^(\d{2}):(\d{2})(?::(\d{2}))?/;
+function parseLocalTime(value: string): RegExpExecArray | null {
+  const clock = /^(\d{2}):([0-5]\d)(?::([0-5]\d)(?:\.0{1,6})?)?$/.exec(value);
+  if (!clock) return null;
+  const hour = Number(clock[1]);
+  if (hour < 24 || (hour === 24 && Number(clock[2]) === 0 && Number(clock[3] ?? 0) === 0)) return clock;
+  return null;
+}
 
 /** Cache of formatters. Constructing an Intl.DateTimeFormat is not cheap and a 45-day expansion builds one per occurrence otherwise. */
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
@@ -200,7 +207,7 @@ function zoneFormatter(timeZone: string): Intl.DateTimeFormat {
 
 /** True when the platform's ICU knows this zone. A rule with a zone it does not know expands to nothing, which must be a REJECTION and not a silent empty. */
 export function isKnownTimeZone(timeZone: string): boolean {
-  if (!timeZone || /[+]/.test(timeZone)) return false;
+  if (!timeZone || /^[+-]/.test(timeZone)) return false;
   try { zoneFormatter(timeZone); return true; } catch { return false; }
 }
 
@@ -216,19 +223,11 @@ export interface ZonedInstant { instant: Date; dst: OccurrenceDst }
 /**
  * `localDate` at `localTime` in `timeZone`, as an instant.
  *
- * The method: take the wanted wall clock as if it were UTC, ask the zone what
- * wall clock that instant really shows, and subtract the difference. Repeat
- * once — the first correction can cross a DST boundary into a different offset.
- * Then VERIFY: if the resulting instant does not read back as the wall clock we
- * asked for, that wall clock does not exist (spring forward) and what we have
- * is the first instant after the gap.
- *
- * Ambiguity (fall back) is detected by trying the pre-transition offset first:
- * if the instant one hour EARLIER also reads back as the wanted wall clock,
- * there are two and the earlier is returned.
+ * Use the zone’s offsets near the requested wall time. For a fold, choose
+ * the earlier matching instant. For a gap, shift forward by the gap.
  */
 export function zonedLocalToInstant(localDate: string, localTime: string, timeZone: string): ZonedInstant {
-  const t = TIME_RE.exec(localTime);
+  const t = parseLocalTime(localTime);
   if (!DATE_RE.test(localDate) || !t) throw new RangeError(`not a local date-time: ${localDate} ${localTime}`);
   const [y, mo, d] = localDate.split("-").map(Number) as [number, number, number];
   const wanted = Date.UTC(y, mo - 1, d, Number(t[1]), Number(t[2]), Number(t[3] ?? "0"));
@@ -251,13 +250,15 @@ export function zonedLocalToInstant(localDate: string, localTime: string, timeZo
   if (!ok1 && !ok2) return { instant: new Date(Math.max(cand1, cand2)), dst: "skipped_forward" };
 
   const chosen = ok1 ? cand1 : cand2;
-  // AMBIGUITY: on a fall-back day the wanted wall clock happens twice and both
-  // candidates collapse onto the LATER one, so the earlier is found by probing
-  // an hour back. (One hour, because every zone in tzdata but Lord Howe moves
-  // by an hour; a 30-minute repeat there reads as `normal`, which is the
-  // honest limit of this probe rather than a wrong instant.)
-  const earlier = chosen - 3_600_000;
-  if (wallClockMs(new Date(earlier), timeZone) === wanted) return { instant: new Date(earlier), dst: "ambiguous" };
+  // The first match can be either side of a fold. Nearby offset readings
+  // also cover half-hour and two-hour transitions without assuming a DST size.
+  for (const probe of [chosen - DAY_MS, chosen + DAY_MS]) {
+    const offset = wallClockMs(new Date(probe), timeZone) - probe;
+    const other = wanted - offset;
+    if (other !== chosen && wallClockMs(new Date(other), timeZone) === wanted) {
+      return { instant: new Date(Math.min(chosen, other)), dst: "ambiguous" };
+    }
+  }
   return { instant: new Date(chosen), dst: "normal" };
 }
 
@@ -299,9 +300,10 @@ function mondayOf(n: number): number {
 function validate(rule: RecurrenceRule): RecurrenceRejection | null {
   if (!DATE_RE.test(rule.effectiveFrom) || !DATE_RE.test(rule.effectiveUntil)
       || dayNumber(rule.effectiveUntil) < dayNumber(rule.effectiveFrom)) return "MALFORMED_DATE_RANGE";
-  if (!TIME_RE.test(rule.localTime)) return "MALFORMED_LOCAL_TIME";
+  if (!parseLocalTime(rule.localTime)) return "MALFORMED_LOCAL_TIME";
   if (rule.freq !== "daily" && rule.freq !== "weekly") return "UNKNOWN_FREQ";
   if (rule.freq === "weekly" && !(rule.byWeekday && rule.byWeekday.length > 0)) return "WEEKLY_WITHOUT_WEEKDAYS";
+  if (rule.freq === "weekly" && rule.byWeekday?.some(day => !Number.isInteger(day) || day < 1 || day > 7)) return "INVALID_WEEKDAY";
   if (!Number.isInteger(rule.intervalCount) || rule.intervalCount < 1 || rule.intervalCount > 52) return "INTERVAL_OUT_OF_RANGE";
   if (!isKnownTimeZone(rule.timezone)) return "UNKNOWN_TIMEZONE";
   return null;
@@ -384,6 +386,7 @@ export function expandRecurrences(
   rules: readonly RecurrenceRule[],
   rangeStart: Date,
   rangeEnd: Date,
+  window: "starts" | "protected" = "starts",
 ): ExpansionResult {
   const spanMs = rangeEnd.getTime() - rangeStart.getTime();
   const horizonDays = Math.ceil(spanMs / DAY_MS);
@@ -399,20 +402,32 @@ export function expandRecurrences(
     const bad = validate(rule);
     if (bad) { rejected.push({ ruleId: rule.id, reason: bad }); continue; }
 
-    // The local-date window this instant range covers IN THIS RULE'S ZONE, one
-    // day of slack at each end because an instant range rarely aligns with a
-    // local midnight and the occurrence at either edge belongs to the caller.
-    const firstDay = Math.max(dayNumber(zonedLocalDate(rangeStart, rule.timezone)) - 1, dayNumber(rule.effectiveFrom));
-    const lastDay = Math.min(dayNumber(zonedLocalDate(rangeEnd, rule.timezone)) + 1, dayNumber(rule.effectiveUntil));
+    // A protected window includes work that started earlier and preparation
+    // for a later start. Keep the occurrence ID tied to the original local date.
+    const protectedWindow = window === "protected";
+    const backDays = protectedWindow ? Math.ceil(minutesOr(rule.durationMinutes, 0) / 1440) : 0;
+    const aheadDays = protectedWindow ? Math.ceil((minutesOr(rule.arrivalLeadMinutes, 0) + minutesOr(rule.prepMinutes, 0)) / 1440) : 0;
+    const localStart = dayNumber(zonedLocalDate(rangeStart, rule.timezone));
+    const localEnd = dayNumber(zonedLocalDate(rangeEnd, rule.timezone));
+    const firstDay = Math.max(localStart - backDays - 1, dayNumber(rule.effectiveFrom));
+    const lastDay = Math.min(localEnd + aheadDays + 1, dayNumber(rule.effectiveUntil));
+    // Bound additional rule history as well as the requested horizon. The
+    // extra date on each side covers UTC offset transitions.
+    const extraDays = Math.max(0, localStart - 1 - firstDay) + Math.max(0, lastDay - localEnd - 1);
+    if (extraDays > MAX_HORIZON_DAYS) throw new RecurrenceHorizonError(extraDays);
 
     let produced = 0;
     for (let day = firstDay; day <= lastDay; day += 1) {
       const localDate = dayToLocalDate(day);
       if (!occursOn(rule, localDate)) continue;
       const occ = materialiseOne(rule, localDate);
-      // The slack days are a search window, not an output window: an occurrence
-      // outside the caller's actual instant range is dropped here.
-      if (occ.startsAt.getTime() < rangeStart.getTime() || occ.startsAt.getTime() > rangeEnd.getTime()) continue;
+      const start = occ.startsAt.getTime();
+      if (protectedWindow) {
+        const from = occ.requiredArrivalAt.getTime() - occ.prepMinutes * 60_000;
+        const until = occ.endsAt?.getTime() ?? start;
+        const startsInside = start >= rangeStart.getTime() && start < rangeEnd.getTime();
+        if (spanMs === 0 || (!startsInside && !(from < rangeEnd.getTime() && until > rangeStart.getTime()))) continue;
+      } else if (start < rangeStart.getTime() || start > rangeEnd.getTime()) continue;
       if (occurrences.length >= MAX_OCCURRENCES) { truncated = true; break; }
       occurrences.push(occ);
       produced += 1;
@@ -532,9 +547,9 @@ export function summariseRoutine(rules: readonly RecurrenceRule[], asOf: Date): 
     const active = dayNumber(today) >= dayNumber(rule.effectiveFrom) && dayNumber(today) <= dayNumber(rule.effectiveUntil);
     const weekdays = (rule.freq === "daily"
       ? [1, 2, 3, 4, 5, 6, 7]
-      : [...(rule.byWeekday ?? [])].sort((a, b) => a - b)) as IsoWeekday[];
+      : [...new Set(rule.byWeekday ?? [])].sort((a, b) => a - b)) as IsoWeekday[];
     const perWeek = (rule.freq === "daily" ? 7 : weekdays.length) / rule.intervalCount;
-    const hour = Number(TIME_RE.exec(rule.localTime)?.[1] ?? "0");
+    const clock = parseLocalTime(rule.localTime)!;
 
     entries.push({
       recurrenceId: rule.id, label: rule.label ?? null, type: rule.type,
@@ -552,11 +567,17 @@ export function summariseRoutine(rules: readonly RecurrenceRule[], asOf: Date): 
     // The hours the obligation OCCUPIES: from the moment the traveller must
     // start preparing to the end of the thing. A routine that claims 09:00–10:30
     // has not left the traveller free at 09:30.
-    const startMin = hour * 60 + Number(TIME_RE.exec(rule.localTime)?.[2] ?? "0") - minutesOr(rule.prepMinutes, 0) - minutesOr(rule.arrivalLeadMinutes, 0);
-    const endMin = hour * 60 + Number(TIME_RE.exec(rule.localTime)?.[2] ?? "0") + (rule.durationMinutes ?? 0);
-    for (const d of weekdays) {
-      for (let m = Math.max(startMin, 0); m <= Math.min(endMin, 24 * 60 - 1); m += 60) claimed[d].add(Math.floor(m / 60));
-      claimed[d].add(Math.floor(Math.min(Math.max(endMin, 0), 24 * 60 - 1) / 60));
+    const at = Number(clock[1]) * 60 + Number(clock[2]) + Number(clock[3] ?? 0) / 60;
+    const firstHour = Math.floor((at - minutesOr(rule.prepMinutes, 0) - minutesOr(rule.arrivalLeadMinutes, 0)) / 60);
+    const lastHour = Math.max(Math.floor(at / 60), Math.ceil((at + minutesOr(rule.durationMinutes, 0)) / 60) - 1);
+    // Map every occupied local hour back into the weekly pattern. A longer
+    // interval already occupies every hour after the first complete week.
+    const count = Math.min(168, lastHour - firstHour + 1);
+    for (const weekday of weekdays) {
+      for (let offset = 0; offset < count; offset++) {
+        const hourInWeek = (((weekday - 1) * 24 + firstHour + offset) % 168 + 168) % 168;
+        claimed[(Math.floor(hourInWeek / 24) + 1) as IsoWeekday].add(hourInWeek % 24);
+      }
     }
   }
 
@@ -612,4 +633,13 @@ export function routineAttentionEvent(
     actionable: deviated || lapsing,
     deadlineAt: occ.requiredArrivalAt.toISOString(),
   };
+}
+
+/** Civil day bounds in the trip timezone. The upper bound is exclusive. */
+export function dayBound(iso: string | null, edge: "start" | "end", timezone: string): Date | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const civil = new Date(iso + "T00:00:00.000Z");
+  if (!Number.isFinite(civil.getTime()) || civil.toISOString().slice(0, 10) !== iso) return null;
+  if (edge === "end") civil.setUTCDate(civil.getUTCDate() + 1);
+  return zonedLocalToInstant(civil.toISOString().slice(0, 10), "00:00", timezone).instant;
 }

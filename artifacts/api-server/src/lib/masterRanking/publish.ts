@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { trailMovement } from './trailMovement.js';
 import { z } from 'zod';
 import type { Request, Response } from 'express';
 import { requireUser, safeSecretEquals, sendError } from '../http.js';
@@ -25,7 +26,7 @@ const session = z.object({
   hidden_ids: z.array(uuid).max(2048).refine(ids => new Set(ids).size === ids.length),
 }).strict();
 const source = z.object({
-  ...header, observed_s: number, receipt: text, event_revision: timestamp, revision: number.positive(),
+  ...header, reviewed_creator:uuid.optional(), observed_s: number, receipt: text, event_revision: timestamp, revision: number.positive(),
   place: uuid, safety: z.enum(['PASS','FAIL','UNKNOWN']), categories: z.array(category).min(1).max(6).refine(ids => new Set(ids).size===ids.length),
   requirements: identifiers, quality_bp: basisPoints, trend_bp: basisPoints, exposures: number, successes: number,
   quote: z.object({ minor: number,currency,party }).strict().nullable(),
@@ -112,19 +113,32 @@ export async function commitSourceReview(res: Response, reviewer: string, eventI
     return;
   }
   const {command, ...terms} = input.data;
+  if(terms.reviewed_creator) {
+    const db=getServiceClient();
+    if(!db) return sendError(res,'server_not_configured','Owner storage is unavailable');
+    return publicationResult(res,command,await db.rpc('publish_menu_creator_review',{
+      p_actor:reviewer,p_kind:'event',p_object:eventId,p_command:command,p:terms}));
+  }
   await publish(res, 'source', reviewer, null, command, {...terms, event: eventId});
 }
 
 const visitReview = z.object({
-  checkpoint:number.positive().optional(),
-  channels:z.array(z.enum(['nearby','interest','emerging','curated'])).min(1).max(4).refine(v=>new Set(v).size===v.length),
+  booking_service:z.object({kind:z.enum(['flight','stay','activity','transport','other']),
+    issuer:z.string().trim().min(1).max(128),occurrence:z.string().trim().min(1).max(128), movement:trailMovement.optional()}).strict().optional(),
+  reviewed_creator:uuid.optional(),checkpoint:number.positive().optional(),
+  channels:z.array(z.enum(['nearby','interest','emerging','curated'])).max(4).refine(v=>new Set(v).size===v.length),
   ...header, receipt:text, revision:number.positive(), object_revision:timestamp, place_revision:timestamp,
   place:uuid, party, currency, cost_minor:number, available_from_s:number, available_until_s:number,
   duration_s:number.positive(), capacity:number.nullable(), observed_s:number,
   availability:z.enum(['PASS','FAIL','UNKNOWN']), safety:z.enum(['PASS','FAIL','UNKNOWN']),
   categories:z.array(category).min(1).max(6).refine(values=>new Set(values).size===values.length),
   requirements:identifiers, quality_bp:basisPoints, exposures:number, successes:number, trend_bp:basisPoints,
-}).strict().refine(v=>v.available_from_s<v.available_until_s && v.successes<=v.exposures);
+}).strict().refine(v=>v.available_from_s<v.available_until_s && v.successes<=v.exposures)
+  .refine(v => {
+    const move = v.booking_service?.movement;
+    return move ? move.end_place !== v.place.toLowerCase() && move.travel_seconds <= v.duration_s && v.channels.length === 0
+      : v.channels.length > 0;
+  });
 
 export const publishVisitReview = asyncHandler(async (req,res) => {
   const reviewer = await requireAdmin(req,res);
@@ -132,11 +146,12 @@ export const publishVisitReview = asyncHandler(async (req,res) => {
   const input = visitReview.safeParse(req.body);
   const kind = z.enum(['place','trail','roam']).safeParse(req.params.kind);
   if (!input.success || !kind.success || (kind.data==='roam')!==(input.data.checkpoint!==undefined) ||
+      (kind.data!=='place' && input.data.booking_service?.movement!==undefined) ||
       (kind.data==='roam' && input.data.capacity!==null) || !uuid.safeParse(req.params.id).success) {
     sendError(res,'invalid_payload','Invalid reviewed visit'); return;
   }
   const {command,...terms} = input.data;
-  const {data,error} = await reviewer.sc.rpc('publish_discovery_menu_visit',{
+  const {data,error} = await reviewer.sc.rpc(terms.reviewed_creator?'publish_menu_creator_review':'publish_discovery_menu_visit',{
     p_actor:reviewer.userId,p_kind:kind.data,p_object:req.params.id,p_command:command,p:terms,
   });
   publicationResult(res,command,{data,error});
@@ -155,7 +170,7 @@ export const readSourceReview = asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(data);
 });
 
-function authorizedFareProducer(req: Request, res: Response) {
+export function authorizedFareProducer(req: Request, res: Response) {
   const secret = process.env.EVENT_MENU_FARE_PRODUCER_SECRET;
   if (!secret) {
     sendError(res, 'server_not_configured', 'Fare publication is unconfigured');
@@ -180,6 +195,8 @@ export const publishMeasuredFare = asyncHandler(async (req,res) => {
 // entire party. The traveler and the optimizer never supply measured prices.
 const pricedLeg = direction.extend({
   from_stop: uuid, to_stop: uuid, receipt: text, is_approximated: z.literal(false),
+  walking_meters: number.optional(), depart_from: number.optional(), depart_until: number.optional(),
+  access: z.record(text,z.enum(['yes','no','unknown'])).optional(),
   party, currency, fare_minor: number, observed_s: number, until_s: number,
 }).strict();
 const completedQuote = z.object({

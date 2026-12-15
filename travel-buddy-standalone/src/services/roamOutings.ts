@@ -146,6 +146,9 @@ async function call<T>(
     );
   return (await response.json()) as T;
 }
+export const openOutingDetail = (id: string, owner: MessagingOwnerRequest) =>
+  call<RoamOuting>(`/api/roam/outings/${encodeURIComponent(id)}?planningOpen=1`, undefined, owner);
+
 export const listOutings = (id: string) =>
   call<{ outings: RoamOuting[]; eligibleCohosts?: OutingMember[] }>(
     `/api/shared-moments/${id}/outings`,

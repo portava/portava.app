@@ -1,3 +1,4 @@
+import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
@@ -467,7 +468,7 @@ export function HiddenGemsSection({ gems, onAddToRoute }: { gems: DiscoveryItem[
         <TravelEmptyState title="No hidden gems yet" sub="Be the first to share a spot travelers should know about." />
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
-          {gems.slice(0, 5).map((gem) => <HiddenGemCard key={gem.id} gem={gem} onAddToRoute={onAddToRoute} />)}
+          {gems.slice(0, 5).map((gem) => <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}><HiddenGemCard gem={gem} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
         </ScrollView>
       )}
     </View>
@@ -591,7 +592,7 @@ export function TravelerPicksSection({ picks, onAddToRoute }: { picks: TravelerP
         <TravelEmptyState title="No traveler picks yet" sub="Recommendations from travelers will show up here." />
       ) : (
         <View style={tpk.strip}>
-          {picks.slice(0, 3).map((p) => <TravelerPickCard key={p.id} pick={p} onAddToRoute={onAddToRoute} />)}
+          {picks.slice(0, 3).map((p) => <VisibleRecommendation key={p.id} item={p.id} token={p.recommendationId}><TravelerPickCard pick={p} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
         </View>
       )}
     </View>

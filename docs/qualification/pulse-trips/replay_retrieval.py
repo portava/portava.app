@@ -16,6 +16,7 @@ for package in (ref / 'retrieval', ref / 'vendor/discovery/pde'):
 sys.path[:0] = [str(ref), str(ref / 'vendor/discovery')]
 from retrieval.engine import RetrievalEngine
 from retrieval.store import SourceStore
+from retrieval.portfolio import select_portfolio
 from retrieval.fixtures import seed_offer
 from pde.evidence import EvidenceStore
 from pde.ranking import rank, score_candidates
@@ -52,8 +53,20 @@ for surface in ('pulse', 'trip_planning'):
         engine = RetrievalEngine(store, evidence_store=evidence)
         offers = {}
 
+        def has_reviewed_creator(row):
+            cid, creator = row['candidate_id'], row['creator_id']
+            if not creator:
+                return False
+            event = next((e for e in facts.get('events', []) if e['event_id'] == cid), None)
+            if event and event['reviewed_creator'] == creator and event['creator_review_revision'] == event['revision']:
+                return True
+            visit = visits.get(cid, {})
+            terms = visit.get('terms', {})
+            return (terms.get('reviewed_creator') == creator and terms.get('creator_object') == cid
+                    and terms.get('creator_kind') == visit.get('kind'))
+
         def add(row, channels):
-            refs = seed_offer(store, row, context, channels=channels)
+            refs = seed_offer(store, row, context, channels=channels, creator_verified=has_reviewed_creator(row))
             offers[refs['offer']] = row['candidate_id']
 
         for cid, row in base.items():
@@ -74,6 +87,9 @@ for surface in ('pulse', 'trip_planning'):
                     add(row, v['terms']['channels'])
             case = cases[surface+'/'+stage]
             batch = engine.run(case['context'], channel_limit=case['channelLimit'], pool_limit=case['poolLimit'])
+            if 'events' in facts:
+                expected = {r['candidate_id']: r['creator_id'] for r in case['candidates'] if has_reviewed_creator(r)}
+                assert case['reviewed_creators'] == expected, case['name']
             examined = [offers[k] for k in batch['guard_refs'] if k in offers]
             assert examined == [r['candidate_id'] for r in case['candidates']], case['name']
             for key in ('examined','truncated_channels','pool_truncated'):
@@ -84,6 +100,26 @@ for surface in ('pulse', 'trip_planning'):
 
 for case in cases.values():
     ctx, rows = case['context'], case['candidates']
-    _, rejected = score_candidates(rows,ctx)
-    assert {'result':rank(rows,ctx),'rejections':rejected} == case['shadow'], case['name']
+    scored, rejected = score_candidates(rows, ctx)
+    receipt = case['retrieval']
+    if 'ranking_scope' not in receipt:
+        result = rank(rows, ctx)  # Historical captures from the direct-PDE reader.
+    else:
+        portfolio_rows = [dict(id=s['item']['candidate_id'], place_id=s['item']['place_id'],
+                               creator_id=s['item']['creator_id'], creator_verified=s['item']['creator_id'] is not None and case.get('reviewed_creators', {}).get(s['item']['candidate_id']) == s['item']['creator_id'],
+                               categories=s['item']['categories'], exposures=s['item']['evidence']['exposures'],
+                               utility_bp=s['utility_bp'], tie=s['tie']) for s in scored]
+        portfolio = select_portfolio(portfolio_rows, ctx['k'], 256, ctx['session_interests'])
+        chosen, seed = set(portfolio['selected_ids']), set(portfolio['seed_ids'])
+        selected = [row for row in rows if row['candidate_id'] in chosen]
+        final_ctx = dict(ctx, routes={row['place_id']: ctx['routes'][row['place_id']] for row in selected})
+        full_rank = rank(selected, final_ctx)
+        seed_rank = rank([row for row in selected if row['candidate_id'] in seed], final_ctx)
+        keys = ('cardinality', 'exploration', 'utility_and_coverage_bp')
+        repaired = tuple(seed_rank['objective'][k] for k in keys) > tuple(full_rank['objective'][k] for k in keys)
+        result = seed_rank if repaired else full_rank
+        assert receipt['ranking_scope'] == ('protected_seed' if repaired else 'portfolio'), case['name']
+        assert receipt['ranking_optimal_for_portfolio'] == (full_rank['optimal'] and not repaired), case['name']
+        assert receipt['portfolio_size'] == len(chosen), case['name']
+    assert {'result': result, 'rejections': rejected} == case['shadow'], case['name']
 print(json.dumps({'retrieval_cases':checks,'pde_menus_matched':len(cases),'mismatches':0},indent=2))

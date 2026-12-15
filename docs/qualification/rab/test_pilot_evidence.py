@@ -30,6 +30,17 @@ class PilotEvidenceTest(unittest.TestCase):
             "recipient_acceptance":dict(recipient="C",briefDigest="brief",accepted=True),
             "thread":dict(traveler="T",recipient="C",briefDigest="brief",threadId="thread",replayedThreadId="thread",threadCount=1,openedBeforeConsent=False,automaticBookings=0),
         }
+        g["returnPlace"]="return"
+        cases["booking_receipt"].update(finishPlace="finish",end="2040-01-03T09:45Z")
+        cases["trip_projection"]["end"]=cases["booking_receipt"]["end"]
+        cases["fresh_source"]["returnRoute"]=dict(ownerReceipt="route",issuedAt="2040-01-01T00:00Z",
+            expiresAt="2040-01-03T09:00Z",travelSeconds=600,allowanceSeconds=300,to="return",**{"from":"finish"})
+        cases["payment"].update(payer="P",authorizationUsedAt="2040-01-02T00:03Z",payerGrant=dict(acceptedBy="P",payer="P",amountMinor=4400,
+            currency="USD",bookingId="book",termsDigest="terms",ownerReceipt="grant",acceptedAt="2040-01-02T00:02Z",
+            expiresAt="2040-01-03T09:00Z"))
+        cases["nomination"].update(recipientMarket="B",eligibilityReceipt="eligibility",
+            eligibilityIssuedAt="2040-01-04T00:00Z",eligibilityExpiresAt="2040-01-05T00:00Z")
+        cases["thread"].update(automaticPayments=0,sharedFullItinerary=False)
         for i,(step,facts) in enumerate(cases.items()):
             if step in ("nomination","sharing_consent","recipient_acceptance","thread"): facts["introductionId"]="intro"
             receipt=("synthetic "+step).encode()
@@ -68,3 +79,31 @@ class PilotEvidenceTest(unittest.TestCase):
     def test_changed_raw_receipt(self):
         (self.run/"thread.receipt").write_text("different receipt")
         with self.assertRaises(ValueError): verify(self.run,"introduction")
+
+
+    def test_organizer_cannot_authorize_for_payer(self):
+        row=json.loads((self.run/"payment.json").read_text())["facts"]["payerGrant"]
+        self.change("payment",payerGrant={**row,"acceptedBy":"T"})
+        with self.assertRaisesRegex(ValueError,"independent payer"): verify(self.run,"gap")
+
+    def test_short_return(self):
+        self.change("booking_receipt",end="2040-01-03T09:45:01Z")
+        with self.assertRaisesRegex(ValueError,"sourced return"): verify(self.run,"gap")
+
+    def test_expired_receiving_market(self):
+        self.change("nomination",eligibilityExpiresAt="2040-01-04T00:12Z")
+        with self.assertRaises(ValueError): verify(self.run,"introduction")
+
+    def test_introduction_has_no_payment_or_itinerary_authority(self):
+        self.change("thread",automaticPayments=1)
+        with self.assertRaises(ValueError): verify(self.run,"introduction")
+        self.change("thread",automaticPayments=0,sharedFullItinerary=True)
+        with self.assertRaises(ValueError): verify(self.run,"introduction")
+
+
+    def test_late_collection_receipt_after_valid_use(self):
+        row=json.loads((self.run/"payment.json").read_text())["facts"]["payerGrant"]
+        self.change("payment",payerGrant={**row,"expiresAt":"2040-01-02T00:03:01Z"})
+        verify(self.run,"gap")
+        self.change("payment",authorizationUsedAt="2040-01-02T00:03:01Z")
+        with self.assertRaisesRegex(ValueError,"authority unavailable"): verify(self.run,"gap")

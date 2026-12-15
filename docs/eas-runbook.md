@@ -43,6 +43,16 @@ bash scripts/pre-release-check.sh
 
 The script exits immediately with a list of missing tools and their install commands if anything is absent.
 
+### Verify a local iPhone Release before installation
+
+For a physical device build using precompiled React Native pods, compare the signed app's three runtime binaries with the Release archives from the same build. Use the React Native version in its Podfile.lock. From the repository root run:
+
+```sh
+python3 scripts/verify-ios-release-runtime.py "$BUILT_APP" "$PODS_ROOT" "$REACT_NATIVE_VERSION"
+```
+
+A reused Pods directory can record Release even when its installed Hermes binary comes from the debug archive. If the UUIDs disagree, regenerate the affected pod from the locked Release archive, rebuild and verify the signed output before installing. Check on-device launch separately.
+
 ## Applied EAS monorepo fixes (already in the repo)
 
 Four fixes are applied so EAS cloud builds detect pnpm and use the correct node-linker for React Native native modules (MapLibre, etc.):

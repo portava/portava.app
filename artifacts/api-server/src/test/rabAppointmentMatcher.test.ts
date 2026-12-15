@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { exactMatches, appointmentProof } from "../services/rentBuddy/AppointmentInventory.js";
+import { deliverSlotAlerts, exactMatches, appointmentProof, laterBuddyTimes } from "../services/rentBuddy/AppointmentInventory.js";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
@@ -248,4 +248,62 @@ it("expires checkout proof when a future ETA becomes known and excludes a late a
   assert.equal((await proof())?.match.arrivalKnown, true);
   candidate.provider_expires = now;
   assert.equal(await proof(), null);
+});
+
+it("finds later verified times for the named Buddy without widening the original request", async t => {
+  t.mock.method(Date, "now", () => 1000_000);
+  const original = requestDigest(terms);
+  const later = { ...terms, start: 12000, end: 15600 };
+  const candidate = { ...linh, availability_layers: [[[12000,15600]]], provider_version: 1, provider_expires: 1800 };
+  const wider = { ...later, radius_m: terms.radius_m + 1 };
+  const short = { ...later, end: later.end - 1 };
+  const rows = [terms, wider, short, later].map(item => ({ terms: item, terms_digest: requestDigest(item) }));
+  let active = true, failRead = false;
+  const query = {
+    eq(key: string, value: string) {
+      if (key === 'viewer_id') assert.equal(value, minh.id);
+      return this;
+    },
+    gt() { return this; }, order() { return this; }, select() { return this; },
+    limit: async () => ({ data: rows, error: null }),
+  };
+  const db = {
+    from: () => query,
+    rpc: async (_name: string, args: {p_viewer: string; p_digest: string}) => {
+      assert.equal(args.p_viewer, minh.id);
+      if (args.p_digest === original) return { data: { terms, candidates: [], sourceVersion: active ? 1 : 2, issuedAt: 100, expiresAt: 4000 } };
+      assert.equal(args.p_digest, requestDigest(later));
+      return { data: { terms: later, candidates: [candidate], sourceVersion: 8, issuedAt: 100, expiresAt: 4000 }, error: failRead ? Error('unavailable') : null };
+    },
+  } as unknown as SupabaseClient;
+  const search = () => laterBuddyTimes(db, minh.id, { buddyId: linh.id, original, sourceVersion: 1 });
+  const answer = await search();
+  assert.equal(answer?.next, null);
+  assert.deepEqual(answer?.options.map(option => [option.request.termsDigest,option.request.sourceVersion,
+    option.match.buddyId,option.match.quoteMinor,option.validUntil]), [[requestDigest(later),8,linh.id,500000,1800]]);
+  candidate.provider_expires = 1000;
+  assert.deepEqual((await search())?.options, []);
+  failRead = true;
+  await assert.rejects(search, /unavailable/);
+  active = false;
+  assert.equal(await search(), null);
+});
+
+it("checks an exact slot against current eligibility before issuing its alert",async t=>{
+  t.mock.method(Date,"now",()=>1000_000);
+  const candidate={...linh,provider_version:3,provider_expires:1800};
+  const digest=requestDigest(terms);
+  let present=false;
+  const notified:unknown[]=[];
+  const db={rpc:async(name:string,args:any)=>{
+    if(name==="rab_due_slot_watches") return {data:[{id:"watch",viewer_id:minh.id,buddy_id:linh.id,digest}]};
+    if(name==="rab_read_inventory"){
+      assert.deepEqual(args,{p_viewer:minh.id,p_digest:digest});
+      return {data:{terms,candidates:present?[candidate]:[],sourceVersion:8,issuedAt:100,expiresAt:4000}};
+    }
+    assert.equal(name,"rab_notify_slot"); notified.push(args); return {data:true};
+  }} as unknown as SupabaseClient;
+  await deliverSlotAlerts(db);assert.equal(notified.length,0);
+  present=true;await deliverSlotAlerts(db);
+  assert.deepEqual(notified,[{p_watch:"watch",p_source:8,p_provider:3,p_until:1800}]);
 });

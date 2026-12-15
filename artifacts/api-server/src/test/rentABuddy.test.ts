@@ -5335,6 +5335,19 @@ describe("ordinary checkout package terms", () => {
 });
 
 describe("ordinary exact appointment checkout", () => {
+  it("accepts only a party-owned agenda and rejects price or assignment edits in its payload",async()=>{
+    const id="00000000-0000-4000-8000-000000008151";
+    const calls:Record<string,unknown>[]=[];
+    setupState({},async(name,args)=>{
+      if(name==="rab_session_agenda"){calls.push(args);return {data:null,error:{message:"agenda_not_found"}};}
+      return {data:null,error:{message:"unavailable"}};
+    });
+    const path="/api/rent-a-buddy/bookings/"+id+"/agenda";
+    assert.equal((await req("POST",path,{action:"propose",revision:1,generation:1,stops:[{name:"Garden",price:1}]})).status,400);
+    assert.equal((await req("POST",path,{action:"read",buddyId:BUDDY_PROF})).status,400);
+    assert.equal((await req("POST",path,{action:"read"})).status,404);
+    assert.deepEqual(calls.map(x=>[x.p_actor,x.p_booking,x.p_action]),[[USER_ID,id,"read"]]);
+  });
   const buddyId = "00000000-0000-4000-8000-000000008152";
   const start = Date.parse("2030-12-10T13:00:00Z") / 1000;
   const terms = appointmentTerms.parse({
@@ -5372,6 +5385,27 @@ describe("ordinary exact appointment checkout", () => {
     buddyProfiles()[buddyId] = { ...buddyProfiles()[BUDDY_PROF], id: buddyId, verified: true };
     return calls;
   }
+  if(process.env.RAB_COMPASS_REPLAY==="1") it("receives the exact checkout command from the running Compass handset test",async()=>{
+    setupOffer();
+    const {execFile}=await import("node:child_process");
+    const {promisify}=await import("node:util");
+    const {fileURLToPath}=await import("node:url");
+    const mobile=fileURLToPath(new URL("../../../../travel-buddy-standalone/",import.meta.url));
+    const {stderr}=await promisify(execFile)(process.execPath,["node_modules/jest/bin/jest.js","--runInBand","--watchman=false",
+      "--detectOpenHandles","--testNamePattern=carries a Compass choice","--runTestsByPath",
+      "app/(rent-a-buddy)/__tests__/checkout.ageRefusal.component.test.tsx"],{
+      cwd:mobile,env:{...process.env,RAB_COMPASS_FIXTURE:JSON.stringify({base,token:FAKE_TOKEN,digest,buddyId})},
+    });
+    assert.match(stderr,/1 passed/);
+    const opened=Object.values(state.bookings??{}).filter(row=>row.rab_terms_digest===digest);
+    assert.equal(opened.length,1);
+    assert.equal(opened[0]!.traveler_id,USER_ID);
+    assert.equal(opened[0]!.buddy_id,buddyId);
+    assert.equal(opened[0]!.reviewed_total_minor,5000);
+    assert.equal(opened[0]!.rab_source_version,4);
+    assert.ok(opened[0]!.rab_open_key);
+    assert.equal(opened[0]!.status,"requested");
+  });
   it("returns only public replacement options for the traveler and detects stale inventory", async () => {
     const id = "00000000-0000-4000-8000-000000001010";
     const inventory = { terms, sourceVersion: 4, issuedAt: 1, expiresAt: start, candidates: [{
@@ -5482,11 +5516,7 @@ describe("ordinary exact appointment checkout", () => {
     assert.equal((await req("POST", path, { action: "acceptRemainder", token })).status, 403);
   });
 
-  it("compares revised windows privately and fences a stale delay report", async () => {
-    const id = "00000000-0000-4000-8000-000000001010";
-    const previousBuddy = "00000000-0000-4000-8000-000000008199";
-    const path = "/api/rent-a-buddy/bookings/" + id + "/late-rescue";
-    const candidate = {
+  const rescueCandidate = {
       id: buddyId,
       display_name: "Maria",
       provider_version: 1,
@@ -5508,6 +5538,11 @@ describe("ordinary exact appointment checkout", () => {
       quote_minor: 5000,
       currency: "USD",
     };
+  it("compares revised windows privately and fences a stale delay report", async () => {
+    const id = "00000000-0000-4000-8000-000000001010";
+    const previousBuddy = "00000000-0000-4000-8000-000000008199";
+    const path = "/api/rent-a-buddy/bookings/" + id + "/late-rescue";
+    const candidate=rescueCandidate;
     setupState({}, async (name, args) => {
       if (name === "rab_report_delay") return { data: null, error: { message: "rescue_changed" } };
       if (name === "rab_meetup_summary") return { data: { available: true }, error: null };
@@ -5563,6 +5598,40 @@ describe("ordinary exact appointment checkout", () => {
       400,
     );
   });
+  it("signals every immediately eligible skilled Buddy and shows only current acceptances",async()=>{
+    const now=start-300;
+    const skilled={...rescueCandidate,attributes:{"skill:food":4},eta_as_of:now,eta_s:300};
+    const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+    const eligible=[skilled,{...skilled,id:id(2)}];
+    let replied=false;
+    setupState({},async(name,args)=>{
+      if(name==="rab_meetup_summary") return {data:{available:true},error:null};
+      if(name==="rab_late_rescue_view") return {data:{outcome:"waiting",revision:1,generation:1,served:[],travelerView:true,
+        asOf:new Date(now*1000).toISOString(),arrivalBy:new Date(start*1000).toISOString(),zone:"UTC",meetingLabel:"Station",
+        pools:[{terms:{...terms,required:{"skill:food":3}},sourceVersion:1,issuedAt:1,expiresAt:start,candidates:[
+          ...eligible,{...skilled,id:id(3),attributes:{"skill:food":2}},{...skilled,id:id(4),eta_s:301},
+          {...skilled,id:id(5),eta_as_of:now-901},{...skilled,id:id(6),eta_s:null}]}]},error:null};
+      assert.equal(name,"rab_publish_rescue_signals");assert.equal(args.p_actor,USER_ID);
+      const rows=args.options as {buddyId:string;proof:string}[];
+      assert.deepEqual(rows.map(r=>r.buddyId).sort(),eligible.map(c=>c.id).sort());
+      return {data:replied?[rows.find(r=>r.buddyId===buddyId)!.proof]:[],error:null};
+    });
+    const path="/api/rent-a-buddy/bookings/"+id(7)+"/late-rescue";
+    const before=await req("GET",path);assert.equal(before.status,200,JSON.stringify(before.body));
+    assert.deepEqual(before.body.options,[]);replied=true;
+    const after=await req("GET",path);assert.deepEqual(after.body.options.map((o:{buddyId:string})=>o.buddyId),[buddyId]);
+  });
+  it("passes the signed-in traveler's replacement election to the booking owner",async()=>{
+    const receipt:Record<string,unknown>[]=[];
+    setupState({},async(name,args)=>{
+      if(name==="rab_elect_replacement") receipt.push(args);
+      return {data:null,error:null};
+    });
+    const booking="00000000-0000-4000-8000-000000000019";
+    const result=await req("POST","/api/rent-a-buddy/bookings/"+booking+"/late-rescue",{action:"elect",generation:2,revision:0,p_actor:"another-traveler"});
+    assert.equal(result.status,200);
+    assert.deepEqual(receipt,[{p_actor:USER_ID,p_offer:booking,p_generation:2,p_revision:0}]);
+  });
   it("opens the reviewed offer, replays its receipt, and detects conflicting key reuse", async () => {
     const calls = setupOffer();
     const path = "/api/rent-a-buddy/bookings";
@@ -5580,6 +5649,20 @@ describe("ordinary exact appointment checkout", () => {
     assert.equal(changed.status, 409);
     assert.equal(changed.body.error, "action_key_conflict");
     assert.equal(calls.length, before);
+  });
+  it("binds the requested tip and beneficiary to the appointment receipt and retry key",async()=>{
+    setupOffer();
+    const path="/api/rent-a-buddy/bookings";
+    const terms={buddyId:body.buddyId,currency:"USD",serviceMinor:body.reviewedTotalMinor,tipMinor:225,milestones:[]};
+    const offer={...body,settlementTerms:terms};
+    const rejected=await req("POST",path,{...offer,settlementTerms:{...terms,buddyId:USER_ID}});
+    assert.equal(rejected.status,400);
+    const opened=await req("POST",path,offer);
+    assert.equal(opened.status,201,JSON.stringify(opened.body));
+    assert.deepEqual(opened.body.booking.settlementTerms,terms);
+    assert.deepEqual((await req("POST",path,offer)).body.booking.settlementTerms,terms);
+    const changed=await req("POST",path,{...offer,settlementTerms:{...terms,tipMinor:250}});
+    assert.equal(changed.body.error,"action_key_conflict");
   });
   it("refreshes evidence for Buddy acceptance and traveler confirmation and refuses a swapped actor", async () => {
     const writes: Record<string, unknown>[] = [];

@@ -3,7 +3,7 @@
  * Avatar, display name, handle, trust score, follow button.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet, PixelRatio } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
@@ -13,6 +13,7 @@ export interface ProfileCardProps {
   displayName: string;
   handle?: string | null;
   avatarUrl?: string | null;
+  avatarPriority?: 'high' | 'normal';
   trustScore?: number | null;
   isVerified?: boolean;
   bio?: string | null;
@@ -28,7 +29,7 @@ export interface ProfileCardProps {
 }
 
 export function ProfileCard({
-  displayName, handle, avatarUrl, trustScore, isVerified, bio,
+  displayName, handle, avatarUrl, avatarPriority, trustScore, isVerified, bio,
   isFollowing, isPrivate, requestPending, onPress, onFollow, onRequest,
 }: ProfileCardProps) {
   return (
@@ -43,6 +44,8 @@ export function ProfileCard({
           uri={avatarUrl ?? undefined}
           user={{ displayName }}
           size={52}
+          priority={avatarPriority}
+          thumbnailWidth={PixelRatio.getPixelSizeForLayoutSize(52)}
           style={styles.avatar}
         />
         <View style={styles.info}>

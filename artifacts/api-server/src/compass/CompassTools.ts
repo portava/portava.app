@@ -51,6 +51,7 @@ import { buildTripCompassRosterProjection } from "../domain/trips/projections/Tr
 import { buildTripCompassRangeProjection, type TripCompassRangeItem } from "../domain/trips/projections/TripCompassRangeProjection.js";
 import { buildTripCompassSavedIdeasProjection } from "../domain/trips/projections/TripCompassSavedIdeasProjection.js"; import { buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassCommitmentsProjection } from "../domain/trips/projections/TripCompassCommitmentsProjection.js"; // CT-02: on this line so no cited line moves
 import { resolveCurrentTrip, resolveUserTrips, TOOL_TRIP_STATUSES, isWellFormedTripId, MALFORMED_TRIP_ID_INFO } from "./CompassCurrentTrip.js";
+import { hasCompleteRoutineCoverage } from "../domain/trips/services/TripRoutineContext.js";
 import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
 import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js";
@@ -1306,6 +1307,7 @@ export async function toolGetFreedomWindows(sc: SupabaseClient, userId: string, 
   return {
     tripId: p.tripId,
     windows: p.windows.map(brief),
+    ...(!hasCompleteRoutineCoverage(p.routine) ? { info: "Routine coverage is incomplete for this period." } : {}),
     current: current ? brief(current) : null,
     conflicts: p.conflicts.map((c) => ({ kind: c.kind, commitmentIds: c.commitmentIds, shortfallMinutes: c.shortfallMinutes, detail: c.detail })),
     disclosure: p.disclosure,

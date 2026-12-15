@@ -991,6 +991,7 @@ router.get(
       return;
     }
     const { mode, cursor, session_intent } = parsed.data;
+    const evaluatedAt = Date.now();
     const limit = parsed.data.limit ?? DEFAULT_LIMIT;
 
     const [inputIntelEnabled, discoveryEnabled, liveEnabled, compassHandoffEnabled, rabEnabled] =
@@ -1334,7 +1335,7 @@ router.get(
             sc,
             user.id,
             social,
-            Date.now(),
+            evaluatedAt,
           );
           let index = 0;
           const combined = mixed.flatMap((p) =>
@@ -1508,7 +1509,7 @@ router.get(
       caughtUp,
       // Omitted entirely when nothing failed — see WallResponse.degraded.
       degraded: degradedLanes.length > 0 ? degradedLanes : undefined,
-      generatedAt: new Date().toISOString(),
+      generatedAt: new Date(evaluatedAt).toISOString(),
     };
     res.status(200).json(body);
   }),

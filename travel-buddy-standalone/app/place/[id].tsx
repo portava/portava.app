@@ -13,11 +13,11 @@
  *    render a full detail view without a second network round-trip.
  *    Falls back to "Place not available" only when neither source has data.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Pressable, Linking,
 } from 'react-native';
-import { useLocalSearchParams, Stack } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, ListPlus, Bell } from 'lucide-react-native';
@@ -320,7 +320,7 @@ export default function PlaceDetailScreen() {
   // Parse discovery-place fallback from URL param (set by map/index.tsx placeEntities).
   const discoveryPlace = parsePlaceJson(params.placeJson);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     // When external_places_enabled flag is off, skip the canonical fetch entirely
     // and fall through to the discovery fallback — fail-soft, no crash.
     if (!id || !isFlagEnabled('external_places_enabled')) {
@@ -330,14 +330,17 @@ export default function PlaceDetailScreen() {
     }
     // Canonical discovery remains independent; the experiential living page
     // requires the reversible Live Places master switch.
+    let current = true;
     void Promise.all([
-      getCanonicalPlace(id),
+      getCanonicalPlace(id, undefined, true),
       isLivePlacesEnabled('live_places_enabled') ? getPlaceLiving(id) : Promise.resolve(null),
     ]).then(([place, livingData]) => {
+      if (!current) return;
       setCanonicalPlace(place);
       setLiving(livingData);
     });
-  }, [id, isFlagEnabled, isLivePlacesEnabled]);
+    return () => { current = false; };
+  }, [id, isFlagEnabled, isLivePlacesEnabled]));
 
   // ── Place engagement signal — write a place_view rank event on mount ─────────
   // Fire-and-forget: failures are non-fatal. A missed signal never blocks the UI.

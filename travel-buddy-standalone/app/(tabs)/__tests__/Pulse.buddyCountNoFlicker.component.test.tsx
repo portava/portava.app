@@ -26,7 +26,7 @@
  */
 
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { render, act, fireEvent } from '@testing-library/react-native';
 
 // ── Reanimated ────────────────────────────────────────────────────────────────
 jest.mock('react-native-reanimated', () => {
@@ -223,6 +223,31 @@ describe('Pulse screen — buddy card count no-flicker during rapid city changes
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('carries the displayed city and supported service into every Buddy search link', async () => {
+    mockActiveCity = 'Cebu & Mandaue';
+    const Pulse = require('../index.tsx').default;
+    const { router } = require('expo-router');
+    const view = await render(<Pulse />);
+    const base = '/(rent-a-buddy)/search?city=Cebu%20%26%20Mandaue';
+    for (const [label, query] of [
+      ['View all →', '&mode=results'], ['Browse local buddies in Cebu & Mandaue', ''],
+      ['Arrival Help', '&category=arrival'], ['City Tour', '&category=city'], ['Nightlife', '&category=nightlife'],
+      ['Language', '&category=language'], ['Content', '&category=content'],
+    ]) {
+      await fireEvent.press(view.getByText(label));
+      expect(router.push).toHaveBeenLastCalledWith(base + query);
+    }
+  });
+
+  it.each([undefined, -1, 0.5])('keeps an unverified count unavailable (%s)', async count => {
+    mockGetLaunchStatus.mockResolvedValue({ ok: true, data: { availableNowCount: count } });
+    const Pulse = require('../index.tsx').default;
+    const view = await render(<Pulse />);
+    await act(async () => { jest.advanceTimersByTime(350); });
+    expect(view.getByText('Availability unavailable')).toBeTruthy();
+    expect(view.queryByText(/No buddies online/)).toBeNull();
   });
 
   it('shows "Checking availability…" while the initial request is pending', async () => {

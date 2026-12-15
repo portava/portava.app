@@ -1,3 +1,4 @@
+import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -926,10 +927,10 @@ export default function SearchScreen() {
           data={results}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (
-            <SearchResultCard
+            <VisibleRecommendation item={item.id} token={item.recommendationId}><SearchResultCard
               result={item}
               onActionStateChange={handleActionStateChange} onSearchTerm={submitSearch}
-            />
+            /></VisibleRecommendation>
           )}
           contentContainerStyle={{ paddingBottom: plainInset }}
           keyboardShouldPersistTaps="handled"

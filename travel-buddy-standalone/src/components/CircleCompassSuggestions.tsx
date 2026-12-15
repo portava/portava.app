@@ -9,7 +9,7 @@
  * Each card row maps to one CompassCircleCard returned by the endpoint.
  * Tapping "Invite" navigates to the /circle-presence screen for that context.
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -92,22 +92,22 @@ function CardRow({ card }: CardRowProps) {
   );
 }
 
-export function CircleCompassSuggestions() {
-  const { isAuthed } = useSession();
+export function CircleCompassSuggestions({ refreshKey = 0 }: { refreshKey?: number } = {}) {
+  const { isAuthed, userId } = useSession();
   const [cards, setCards] = useState<CompassCircleCard[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    if (!isAuthed) { setLoading(false); return; }
-    setLoading(true);
-    const res = await getCompassSuggestions();
-    if (res.ok) {
-      setCards((res.data.cards ?? []).slice(0, MAX_CARDS));
+  useEffect(() => {
+    let current = true;
+    setCards([]);
+    if (isAuthed && userId) {
+      setLoading(true);
+      void getCompassSuggestions().then(result => {
+        if (current && result.ok) setCards((result.data.cards ?? []).slice(0, MAX_CARDS));
+      }).catch(() => {}).finally(() => { if (current) setLoading(false); });
     }
-    setLoading(false);
-  }, [isAuthed]);
-
-  useEffect(() => { load(); }, [load]);
+    return () => { current = false; };
+  }, [isAuthed, userId, refreshKey]);
 
   if (!isAuthed) return null;
   if (loading) return null;

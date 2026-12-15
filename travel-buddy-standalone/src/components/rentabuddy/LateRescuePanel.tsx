@@ -3,6 +3,7 @@ import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   changeLateRescue,
+  setCashRescueWait,
   verifyRescueMeetup,
   getLateRescue,
   type BuddyBooking,
@@ -54,6 +55,9 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
   }, []);
   const start = Date.parse(booking.startsAt ?? '');
   const due = now >= start;
+  const prestart = !due && booking.paymentMode==='deposit_plus_cash' && booking.depositUsd===0;
+  const checkPilot = !!booking.quoteVersion;
+  const [wait,setWait]=useState('');
   const read = useCallback(async () => {
     const request = ++sequence.current;
     const result = await getLateRescue(booking.id);
@@ -67,15 +71,16 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
     }
   }, [booking.id]);
   useEffect(() => {
-    if (!due) return;
+    if (!due && !prestart && !checkPilot) return;
     void read();
     const refresh = setInterval(() => void read(), 15000);
     return () => {
       clearInterval(refresh);
       sequence.current++;
     };
-  }, [due, read]);
-  if (!due) return null;
+  }, [due, prestart, checkPilot, read]);
+  if (!due && !prestart && !state?.pilot) return null;
+  if (!due && booking.viewerIsTraveler && !state?.arrivalBy && !state?.pilot) return null;
   const traveler = booking.viewerIsTraveler === true;
   const format = (v: string | number) =>
     new Date(v).toLocaleString(undefined, {
@@ -91,7 +96,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
   const fullDurationFits = remainingMs >= booking.durationH * 3600000;
   const active = ['scheduled', 'confirmed'].includes(booking.status);
   if (!active && (!state || state.outcome === 'unreported') && !state?.meetup?.verifiedAt) return null;
-  async function change(action: 'report' | 'close' | 'withdraw' | 'shorten') {
+  async function change(action: 'report' | 'close' | 'withdraw' | 'shorten' | 'elect') {
     if (!state || busy) return;
     const input = (action === 'shorten' ? returnMinutes : minutes).trim();
     if (
@@ -168,9 +173,16 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
   }
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
-      <Text style={typography.bodyStrong}>Late meetup</Text>
+      <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? "Find a replacement Buddy" : "Late meetup"}</Text>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
-      {state?.outcome === 'unreported' && traveler && <Text>Your Buddy has not reported a delay.</Text>}
+      {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>Your Buddy has not reported a delay.</Text>}
+      {state?.outcome === 'unreported' && state.delayEta && traveler && <>
+        <Text>Buddy’s estimated arrival · {format(state.delayEta)}</Text>
+        <Button label="Replace delayed Buddy" disabled={busy} onPress={() =>
+          Alert.alert('Replace your Buddy?', 'This releases the current assignment. If a replacement cannot meet your return time, recovery closes and any payment goes to reconciliation.', [
+            {text:'Keep my Buddy',style:'cancel'}, {text:'Find a replacement',onPress:()=>void change('elect')},
+          ])} />
+      </>}
       {state?.outcome === 'closing' && (
         <Text>The recovery cutoff has passed. Refresh to see closure and payment status.</Text>
       )}
@@ -189,7 +201,21 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
             {fullDurationFits ? 'The full service fits.' : 'The full service no longer fits.'}
           </Text>
           {state.withdrawn && <Text>The Buddy released this assignment before service.</Text>}
+          {state.openedAt && <Text>Recovery opened · {format(state.openedAt)}</Text>}
           <Text>Recovery cutoff · {format(state.cutoff!)}</Text>
+          {traveler && state.arrivalBy && <>
+            <Text>How long can you wait for a Buddy to arrive? The current arrival limit is {format(state.arrivalBy)}. Confirm your choice by {format(state.cutoff!)}.</Text>
+            <TextInput accessibilityLabel="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
+            <Button label="Update arrival limit" disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={async()=>{
+              setBusy(true);
+              try {
+                const result=await setCashRescueWait(booking.id,state.generation,state.revision,Number(wait));
+                if(!result.ok)setError('The search changed. Review the current deadline.');
+                await read();
+              }finally{setBusy(false);}
+            }}/>
+            <Text>Only Buddies who accept the alert appear. If the search expires, start a new booking.</Text>
+          </>}
           {traveler && (
             <>
               <Button
@@ -208,7 +234,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
               />
               <Button label="Set earlier return" disabled={busy} onPress={() => void change('shorten')} />
               <Button
-                label="Compare revised offers"
+                label={state.arrivalBy ? "Show responding Buddies" : "Compare revised offers"}
                 onPress={() => {
                   setCompare(true);
                   void read();
@@ -245,6 +271,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
                             buddyId: o.buddyId,
                             tripId: booking.tripId ?? undefined,
                             rescueId: booking.id,
+                            ...(state.arrivalBy ? {exactPriceMinor:String(o.totalMinor), ...(booking.paymentMode==='deposit_plus_cash' ? {rescueCash:'1'} : {})} : {}),
                             rescueRevision: String(state.revision),
                             exactDigest: o.termsDigest,
                             publicPlace: o.meetingPlace,
@@ -267,7 +294,7 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
                 onPress={() =>
                   Alert.alert(
                     'Close this appointment?',
-                    'This releases the assignment and sends any collected payment to Finance for a full refund.',
+                    state.arrivalBy ? 'This closes the cash booking. Any reported cash transfer stays on the original receipt for review.' : 'This releases the assignment and sends any collected payment to Finance for a full refund.',
                     [
                       { text: 'Keep waiting', style: 'cancel' },
                       { text: 'Close appointment', onPress: () => void change('close') },
@@ -288,7 +315,8 @@ export function LateRescuePanel({ booking, reload }: { booking: BuddyBooking; re
             keyboardType="number-pad"
             placeholder="Arrival in minutes (optional)"
           />
-          <Button label="Report updated arrival" disabled={busy} onPress={() => void change('report')} />
+          {state.pilot && state.outcome==='unreported' && <Text>Enter your arrival estimate in minutes. An on-time estimate clears a previous delay.</Text>}
+          <Button label="Report updated arrival" disabled={busy || (state.pilot===true && !minutes.trim())} onPress={() => void change('report')} />
         </>
       )}
       {!traveler && active && state?.outcome === 'waiting' && (

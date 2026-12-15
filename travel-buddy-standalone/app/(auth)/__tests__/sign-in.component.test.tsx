@@ -239,6 +239,20 @@ describe('SignIn screen — invite-only sign-up', () => {
     expect(msg.props.children).toMatch(/temporarily closed/);
   });
 
+  it('keeps confirmation instructions visible and withholds onboarding when signup has no session', async () => {
+    auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+    auth.signUp.mockResolvedValueOnce({ userId: null, error: null });
+    const replace = jest.mocked(require('expo-router').router.replace);
+    replace.mockClear();
+    await openSignup();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'someone@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'fixture-password');
+    await fireEvent.press(screen.getByText('Create Account'));
+    expect(await screen.findByText('Check your email to confirm your account, then sign in.')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalledWith('/(auth)/onboarding');
+    expect(screen.getByLabelText('Password').props.value).toBe('');
+  });
+
   it('OPEN: no message, and Create Account submits', async () => {
     auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
     await openSignup();

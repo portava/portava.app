@@ -38,7 +38,8 @@ import type { DerivedEventsReport } from "../events/tripDerivedEvents.js"; // re
 import {
   computeFreedomWindows, type EngineCommitment, type FreedomWindow, type HopTravel, type TemporalConflict,
 } from "../invariants/TripFreedomEngine.js";
-import { buildTripRoutineContext, type TripRoutineContext } from "../services/TripRoutineContext.js";
+import { isKnownTimeZone, dayBound } from "../invariants/TripRecurrence.js";
+import { buildTripRoutineContext, hasCompleteRoutineCoverage, type TripRoutineContext } from "../services/TripRoutineContext.js";
 
 const log = logger.child({ mod: "tripFreedomProjection" });
 /** The BOUND. The departure-time assumption is layered per trip, below. */
@@ -49,6 +50,8 @@ export interface TripFreedomProjection extends TripProjectionEnvelope {
   /** §21.2: the ledger record this projection was computed as; explain it at GET /trips/:id/decisions/:decisionId/explain. */
   decisionId: string;
   windows: FreedomWindow[];
+  /** Dated trip boundaries, in the declared zone. The end is exclusive. */
+  tripBounds?: { start: string | null; end: string | null; timezone: string };
   /** §4.2: what the engine recorded as domain events for this read (2785), or why nothing was. */
   derivedEvents: DerivedEventsReport;
   conflicts: TemporalConflict[];
@@ -138,13 +141,6 @@ function dateOrNull(v: string | null | undefined): Date | null {
   return Number.isFinite(d.getTime()) ? d : null;
 }
 
-/** `YYYY-MM-DD` → the first instant of that day (start) or the last (end), UTC. */
-function dayBound(iso: string | null, edge: "start" | "end"): Date | null {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const d = new Date(`${iso}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
-  return Number.isFinite(d.getTime()) ? d : null;
-}
-
 export async function buildTripFreedomProjection(
   sc: any,
   tripId: string,
@@ -188,8 +184,11 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
   // about; a trip with no dates gets a fortnight from now rather than an
   // unbounded ask, because the expander refuses an unbounded ask by design and
   // a refusal here would be this file's bug, not the traveller's.
-  const routineFrom = dayBound(t.start_date ?? null, "start") ?? now;
-  const routineToRaw = dayBound(t.end_date ?? null, "end");
+  const timezone = typeof t.timezone === "string" && isKnownTimeZone(t.timezone) ? t.timezone : "UTC";
+  const tripStart = dayBound(t.start_date ?? null, "start", timezone);
+  const tripEnd = dayBound(t.end_date ?? null, "end", timezone);
+  const routineFrom = tripStart ?? now;
+  const routineToRaw = tripEnd;
   const routineTo = routineToRaw && routineToRaw.getTime() > routineFrom.getTime()
     ? routineToRaw
     : new Date(routineFrom.getTime() + 14 * 86_400_000);
@@ -285,8 +284,10 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
 
   const result = computeFreedomWindows({
     commitments: engineCommitments, hops, participants: [...participants],
-    tripStart: dayBound(t.start_date ?? null, "start"), tripEnd: dayBound(t.end_date ?? null, "end"),
+    tripStart, tripEnd,
   });
+  const routineCoverageComplete = hasCompleteRoutineCoverage(routine);
+  if (!routineCoverageComplete) result.windows = [];
   for (const c of result.conflicts) incrementTripMetric("temporal_conflict_total", { kind: c.kind });
 
   // §4.2: the engine's judgement (commitment_at_risk per conflicting
@@ -312,9 +313,9 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
       : ["trips", "trip_commitments", "places", "trip_members"],
     assumptions: [
       "a commitment has no end column (2761); a window begins at the commitment's start, never before its latest allowed arrival",
-      routine.rules.status === "ok"
+      routineCoverageComplete
         ? `${routine.occurrences.length} of the fixed points are expanded recurrence occurrences (2797), computed for this range and not stored`
-        : `recurring commitments were not read (${routine.rules.reason}); any standing routine is NOT reflected in these windows`,
+        : "routine coverage is incomplete for this range; availability is withheld and known conflicts are retained",
       `travel term per hop from ${provider.id}: ${hops.filter((h) => h.routed).length} of ${hops.length} routed (MEDIUM), the rest its fastest-mode straight-line LOWER BOUND at the feasibility percentile; ${result.windows.filter((w) => w.certified).length} window(s) certified`,
       `expected arrival applies ${provider.assumptionsModel}'s factor over the bound (§14.2); the bound alone is what windows and conflicts are judged on`,
     ],
@@ -322,7 +323,7 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
     result: { windows: result.windows.length, conflicts: result.conflicts.map((c) => c.kind), unplaced: result.unplacedCommitmentIds.length },
     confidence: result.windows.reduce<"HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT">((worst, w) => {
       const order = ["INSUFFICIENT", "LOW", "MEDIUM", "HIGH"]; return order.indexOf(w.confidence) < order.indexOf(worst) ? w.confidence : worst;
-    }, "HIGH"),
+    }, routineCoverageComplete && result.windows.length > 0 ? "HIGH" : "INSUFFICIENT"),
     engineVersions: { TripFreedomEngine: TRIP_ENGINE_VERSIONS.TripFreedomEngine, TripFeasibilityEngine: TRIP_ENGINE_VERSIONS.TripFeasibilityEngine, TravelTimeProvider: TRIP_ENGINE_VERSIONS.TravelTimeProvider, TripDepartureAssumptions: TRIP_ENGINE_VERSIONS.TripDepartureAssumptions },
     calculatedAt: envelope.generatedAt, sourceTripVersion: envelope.sourceTripVersion,
   });
@@ -336,6 +337,7 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
       tripId,
       decisionId: decision.decisionId,
       windows: result.windows,
+      tripBounds: { start: tripStart?.toISOString() ?? null, end: tripEnd?.toISOString() ?? null, timezone },
       conflicts: result.conflicts,
       derivedEvents,
       commitmentCount: commitments.length,

@@ -53,6 +53,8 @@ describe("every column the store names exists", () => {
     if (/ADD COLUMN rab_starts_at timestamptz/.test(m4025)) booking.add("rab_starts_at");
     const m4032 = readFileSync(join(here, "../migrations/4032_rab_service_plans.sql"), "utf8");
     for (const match of m4032.matchAll(/ADD COLUMN (rab_[a-z_]+) (?:boolean|timestamptz)/g)) booking.add(match[1]!);
+    const m4140 = readFileSync(join(here, "../migrations/4140_rab_reviewed_settlement.sql"), "utf8");
+    if (/ALTER TABLE public.rent_buddy_bookings ADD COLUMN rab_settlement_terms jsonb/.test(m4140)) booking.add("rab_settlement_terms");
     for (const c of list(BOOKING_COLUMNS)) assert.ok(booking.has(c), `rent_buddy_bookings.${c}`);
     assert.ok(booking.has("payment_status"), "the one booking column the slice writes");
     assert.ok(columnsOf(baseline, "rent_buddy_profiles").has("user_id"));

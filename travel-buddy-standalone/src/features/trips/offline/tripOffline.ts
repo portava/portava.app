@@ -27,6 +27,7 @@
  * unmarked, for a later reconnect. Nothing is replayed twice by the client
  * on its own authority.
  */
+import {currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope} from '../../../services/discoveryViewerScope.ts';
 import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 
 /* ── types, the server's ────────────────────────────────────────────────── */
@@ -53,6 +54,7 @@ export interface BundleContents {
   };
 }
 export interface TripOfflineBundle {
+  viewerId?: string;
   bundleSchemaVersion: number;
   tripId: string;
   sourceTripVersion: number;
@@ -66,6 +68,7 @@ export interface SignedBundle { bundle: TripOfflineBundle; signature: string; al
 export type BundleRead =
   | { state: 'ok'; signed: SignedBundle }
   | { state: 'off' }
+  | { state: 'revoked' }
   | { state: 'unavailable'; detail: string; reason?: string };
 
 export interface BundleStaleness { stale: boolean; because: 'expired' | 'version_behind' | null; detail: string }
@@ -90,19 +93,36 @@ function looksLikeSigned(b: unknown): b is SignedBundle {
     && !!bd.contents && Array.isArray(bd.contents.plans) && Array.isArray(bd.contents.criticalAddresses);
 }
 
+async function discardRevokedCopy(tripId:string,scope:DiscoveryScope,status:number,body:{reason?:string;error?:string}|null) {
+  if (!((status===403 && body?.reason==='TRIP_AUTH_NOT_CREW') || (status===404 && body?.error==='not_found'))) return false;
+  const key=storageKey('bundle',tripId,scope);
+  latestBundleRead.delete(key);
+  await (await store()).removeItem(key);
+  const map = await import('../../map/cache/offlineBaseMap.ts');
+  await map.removeBaseMapRegion('trip:'+encodeURIComponent(scope.viewer!)+':'+tripId);
+  return true;
+}
+
 export async function fetchOfflineBundle(tripId: string): Promise<BundleRead> {
   if (!isConfigured() || !apiBase()) return { state: 'off' };
+  const scope = currentDiscoveryScope();
   const token = await bearerToken();
-  if (!token) return { state: 'off' };
+  if (!token || !signedIn(scope) || viewerKeyForToken(token) !== scope.viewer || !isCurrentDiscoveryScope(scope)) return { state: 'off' };
+  const key=storageKey('bundle',tripId,scope);
+  const request=Symbol();
+  latestBundleRead.set(key,request);
   try {
     const res = await fetch(`${apiBase()}/api/trips/${tripId}/offline-bundle`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: string; reason?: string; message?: string } | null;
+      if (await discardRevokedCopy(tripId,scope,res.status,body)) return {state:'revoked'};
       if (res.status === 404 && (body?.error === 'feature_disabled' || body?.reason === 'FEATURE_DISABLED')) return { state: 'off' };
       return { state: 'unavailable', detail: body?.message ?? `HTTP ${res.status}`, reason: body?.reason };
     }
     const body: unknown = await res.json().catch(() => null);
-    if (!looksLikeSigned(body)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!looksLikeSigned(body) || body.bundle.tripId !== tripId ||
+      (body.bundle.viewerId !== undefined && 'u:'+body.bundle.viewerId !== scope.viewer) || latestBundleRead.get(key)!==request || !isCurrentDiscoveryScope(scope)) return { state: 'unavailable', detail: 'unreadable response' };
+    issuedTo.set(body,{scope,request});
     return { state: 'ok', signed: body };
   } catch (e: any) {
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
@@ -128,23 +148,35 @@ async function store(): Promise<KeyValueStore> {
   const mod = await import('@react-native-async-storage/async-storage');
   return (mod.default ?? mod) as unknown as KeyValueStore;
 }
-const KEY_VER = 'v1';
-const bundleKey = (tripId: string) => `trips:offline:bundle:${KEY_VER}:${tripId}`;
-const queueKey = (tripId: string) => `trips:offline:queue:${KEY_VER}:${tripId}`;
+const issuedTo = new WeakMap<SignedBundle,{scope:DiscoveryScope;request:symbol}>();
+const latestBundleRead = new Map<string,symbol>();
+const signedIn = (scope:DiscoveryScope) => Boolean(scope.viewer?.startsWith('u:'));
+function storageKey(kind:'bundle'|'queue',tripId:string,scope:DiscoveryScope) {
+  if (!signedIn(scope)) throw new Error('Sign in to access this offline trip.');
+  return 'trips:offline:'+kind+':v2:'+encodeURIComponent(scope.viewer!)+':'+tripId;
+}
 
 export interface StoredBundle { signed: SignedBundle; storedAt: string }
 
 export async function storeBundle(tripId: string, signed: SignedBundle, now = Date.now()): Promise<StoredBundle> {
+  const issued = issuedTo.get(signed);
+  const scope = issued?.scope ?? currentDiscoveryScope();
+  const storage=await store();
+  if (!isCurrentDiscoveryScope(scope) || signed.bundle.tripId !== tripId) throw new Error('Trip or account changed.');
   const rec: StoredBundle = { signed, storedAt: new Date(now).toISOString() };
-  await (await store()).setItem(bundleKey(tripId), JSON.stringify(rec));
+  const key=storageKey('bundle',tripId,scope);
+  if (issued && latestBundleRead.get(key)!==issued.request) throw new Error('The saved copy was superseded.');
+  await storage.setItem(key, JSON.stringify(rec));
   return rec;
 }
 export async function loadStoredBundle(tripId: string): Promise<StoredBundle | null> {
-  const raw = await (await store()).getItem(bundleKey(tripId));
-  if (!raw) return null;
+  const scope = currentDiscoveryScope();
+  if (!signedIn(scope)) return null;
+  const raw = await (await store()).getItem(storageKey('bundle',tripId,scope));
+  if (!raw || !isCurrentDiscoveryScope(scope)) return null;
   try {
     const rec = JSON.parse(raw) as StoredBundle;
-    return looksLikeSigned(rec?.signed) && typeof rec.storedAt === 'string' ? rec : null;
+    return looksLikeSigned(rec?.signed) && rec.signed.bundle.tripId === tripId && typeof rec.storedAt === 'string' ? rec : null;
   } catch { return null; }
 }
 
@@ -172,13 +204,27 @@ function uuid(): string {
   return `${h()}${h()}-${h()}-4${h().slice(1)}-${(8 + Math.floor(Math.random() * 4)).toString(16)}${h().slice(1)}-${h()}${h()}${h()}`;
 }
 
-export async function loadQueue(tripId: string): Promise<QueuedEntry[]> {
-  const raw = await (await store()).getItem(queueKey(tripId));
-  if (!raw) return [];
-  try { const q = JSON.parse(raw); return Array.isArray(q) ? (q as QueuedEntry[]) : []; } catch { return []; }
+export async function loadQueue(tripId:string, scope=currentDiscoveryScope()):Promise<QueuedEntry[]> {
+  if (!signedIn(scope) || !isCurrentDiscoveryScope(scope)) return [];
+  const raw = await (await store()).getItem(storageKey('queue',tripId,scope));
+  if (!raw || !isCurrentDiscoveryScope(scope)) return [];
+  try { const q=JSON.parse(raw); return Array.isArray(q) ? q.filter(e=>e?.op?.tripId===tripId) : []; } catch { return []; }
 }
-async function saveQueue(tripId: string, q: QueuedEntry[]): Promise<void> {
-  await (await store()).setItem(queueKey(tripId), JSON.stringify(q));
+const queueWrites = new Map<string,Promise<void>>();
+async function editQueue<T>(tripId:string,scope:DiscoveryScope,edit:(rows:QueuedEntry[])=>{rows:QueuedEntry[];result:T}):Promise<T> {
+  const key = storageKey('queue',tripId,scope);
+  const work = (queueWrites.get(key) ?? Promise.resolve()).then(async()=>{
+    const storage = await store();
+    const rows = await loadQueue(tripId,scope);
+    if (!isCurrentDiscoveryScope(scope)) throw new Error('The signed-in traveler changed.');
+    const update = edit(rows);
+    await storage.setItem(key,JSON.stringify(update.rows));
+    return update.result;
+  });
+  const done = work.then(()=>{},()=>{});
+  queueWrites.set(key,done);
+  try { return await work; }
+  finally { if (queueWrites.get(key)===done) queueWrites.delete(key); }
 }
 
 /**
@@ -190,9 +236,9 @@ async function saveQueue(tripId: string, q: QueuedEntry[]): Promise<void> {
 export async function enqueueOperation(
   tripId: string,
   input: { type: string; payload?: Record<string, unknown>; idempotencyKey?: string; expectedTripVersion?: number | null; now?: number; operationId?: string },
-): Promise<{ ok: true; entry: QueuedEntry } | { ok: false; reason: 'QUEUE_FULL'; detail: string }> {
-  const q = await loadQueue(tripId);
-  if (q.length >= QUEUE_MAX_OPERATIONS) return { ok: false, reason: 'QUEUE_FULL', detail: `the queue holds ${QUEUE_MAX_OPERATIONS} operations; reconnect before queuing more` };
+): Promise<{ ok: true; entry: QueuedEntry } | { ok: false; reason: 'QUEUE_FULL'|'ACCOUNT_CHANGED'; detail: string }> {
+  const scope=currentDiscoveryScope();
+  if (!signedIn(scope)) return {ok:false,reason:'ACCOUNT_CHANGED',detail:'Sign in before queuing a trip change.'};
   const stored = input.expectedTripVersion === undefined ? await loadStoredBundle(tripId) : null;
   const op: QueuedTripOperation = {
     operationId: input.operationId ?? uuid(), tripId, type: input.type, payload: input.payload ?? {},
@@ -201,8 +247,15 @@ export async function enqueueOperation(
     idempotencyKey: input.idempotencyKey ?? `offline:${tripId}:${input.operationId ?? uuid()}`,
   };
   const entry: QueuedEntry = { op, state: 'pending', note: null };
-  await saveQueue(tripId, [...q, entry]);
-  return { ok: true, entry };
+  try {
+    return await editQueue<Awaited<ReturnType<typeof enqueueOperation>>>(tripId,scope,rows=>{
+      if(rows.length>=QUEUE_MAX_OPERATIONS) return {rows,result:{ok:false,reason:'QUEUE_FULL',detail:'Reconnect before queuing more changes.'}};
+      return {rows:[...rows,entry],result:{ok:true,entry}};
+    });
+  } catch (error) {
+    if(isCurrentDiscoveryScope(scope)) throw error;
+    return {ok:false,reason:'ACCOUNT_CHANGED',detail:'The signed-in traveler changed.'};
+  }
 }
 
 export interface ReplayOutcome {
@@ -214,7 +267,7 @@ export interface ReplayOutcome {
   remaining: QueuedEntry[];
   reading: string | null;
 }
-export type ReplayResult = ReplayOutcome | { state: 'nothing_queued' } | { state: 'off' } | { state: 'unavailable'; detail: string; reason?: string };
+export type ReplayResult = ReplayOutcome | {state:'revoked'} | { state: 'nothing_queued' } | { state: 'off' } | { state: 'unavailable'; detail: string; reason?: string };
 
 interface ServerResult { operationId: string; type: string; decision: 'replay' | 'revalidate' | 'reject'; ok?: boolean; duplicate?: boolean; reasonCode?: string | null; detail?: string | null; version?: number }
 
@@ -237,13 +290,15 @@ export function applyReplayResults(queue: QueuedEntry[], results: ServerResult[]
 
 /** Replay the queue through POST /operations with the stored bundle, and keep what the server said to keep. */
 export async function replayQueue(tripId: string, opts: { onlyPending?: boolean } = {}): Promise<ReplayResult> {
-  const queue = await loadQueue(tripId);
+  const scope=currentDiscoveryScope();
+  const queue = await loadQueue(tripId,scope);
   const toSend = queue.filter((e) => (opts.onlyPending ?? true) ? e.state !== 'revalidate' : true);
   if (toSend.length === 0) return { state: 'nothing_queued' };
   if (!isConfigured() || !apiBase()) return { state: 'off' };
   const token = await bearerToken();
-  if (!token) return { state: 'off' };
+  if (!token || viewerKeyForToken(token)!==scope.viewer || !isCurrentDiscoveryScope(scope)) return {state:'off'};
   const stored = await loadStoredBundle(tripId);
+  if (!isCurrentDiscoveryScope(scope)) return {state:'off'};
   try {
     const res = await fetch(`${apiBase()}/api/trips/${tripId}/operations`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -251,12 +306,17 @@ export async function replayQueue(tripId: string, opts: { onlyPending?: boolean 
     });
     const body = (await res.json().catch(() => null)) as { results?: ServerResult[]; currentVersion?: number; counts?: Record<string, number>; reading?: string; error?: string; reason?: string; message?: string } | null;
     if (!res.ok) {
+      if (await discardRevokedCopy(tripId,scope,res.status,body)) return {state:'revoked'};
       if (res.status === 404 && (body?.error === 'feature_disabled' || body?.reason === 'FEATURE_DISABLED')) return { state: 'off' };
       return { state: 'unavailable', detail: body?.message ?? `HTTP ${res.status}`, reason: body?.reason };
     }
     if (!body || !Array.isArray(body.results)) return { state: 'unavailable', detail: 'unreadable response' };
-    const { remaining, settled } = applyReplayResults(queue, body.results);
-    await saveQueue(tripId, remaining);
+    const sent = new Set(toSend.map(entry=>entry.op.operationId));
+    const results = body.results.filter(r=>sent.has(r.operationId));
+    const {remaining,settled} = await editQueue(tripId,scope,rows=>{
+      const result=applyReplayResults(rows,results);
+      return {rows:result.remaining,result};
+    });
     return { state: 'replayed', currentVersion: typeof body.currentVersion === 'number' ? body.currentVersion : null, counts: body.counts ?? {}, settled, remaining, reading: body.reading ?? null };
   } catch (e: any) {
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
@@ -265,9 +325,15 @@ export async function replayQueue(tripId: string, opts: { onlyPending?: boolean 
 
 /** A revalidated operation is re-queued as pending with the version the user confirmed against. */
 export async function revalidateOperation(tripId: string, operationId: string, currentTripVersion: number): Promise<boolean> {
-  const q = await loadQueue(tripId);
-  let found = false;
-  const next = q.map((e) => e.op.operationId === operationId ? (found = true, { op: { ...e.op, expectedTripVersion: currentTripVersion }, state: 'pending' as const, note: null }) : e);
-  if (found) await saveQueue(tripId, next);
-  return found;
+  const scope=currentDiscoveryScope();
+  if(!signedIn(scope)) return false;
+  return editQueue(tripId,scope,rows=>{
+    let found=false;
+    const next=rows.map(entry=>{
+      if(entry.op.operationId!==operationId || entry.state!=='revalidate') return entry;
+      found=true;
+      return {...entry,op:{...entry.op,expectedTripVersion:currentTripVersion},state:'pending' as const,note:null};
+    });
+    return {rows:next,result:found};
+  });
 }

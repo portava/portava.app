@@ -296,14 +296,16 @@ export function candidateProperties(c: ExperienceCandidate): CandidateProperties
   return { ...base, ...(c.properties ?? {}), accessibilityConstraints: [...(c.properties?.accessibilityConstraints ?? base.accessibilityConstraints)], failureRecoveryRoutes: [...(c.properties?.failureRecoveryRoutes ?? base.failureRecoveryRoutes)] };
 }
 
-function openingCovers(windows: OpeningWindow[], arriveMs: number, leaveMs: number): { arrivalOpen: boolean; staysOpen: boolean } {
-  let arrivalOpen = false; let staysOpen = false;
-  for (const w of windows) {
-    const o = Date.parse(w.opensAt); const cl = Date.parse(w.closesAt);
-    if (!Number.isFinite(o) || !Number.isFinite(cl)) continue;
-    if (o <= arriveMs && arriveMs < cl) { arrivalOpen = true; if (leaveMs <= cl) staysOpen = true; }
+function openMinutesAfterArrival(windows: OpeningWindow[], arrival: number): number {
+  const intervals = windows.map(w => [Date.parse(w.opensAt), Date.parse(w.closesAt)])
+    .filter(([open, close]) => Number.isFinite(open) && Number.isFinite(close) && close > open)
+    .sort(([a], [b]) => a - b);
+  let until = arrival;
+  for (const [open, close] of intervals) {
+    if (open > until) break;
+    until = Math.max(until, close);
   }
-  return { arrivalOpen, staysOpen };
+  return (until - arrival) / 60_000;
 }
 
 /**
@@ -392,18 +394,18 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     } else if (availableMinutes < props.minimumMinutes + queueP90) {
       fail("EXPERIENCE_QUEUE_EXCEEDS_WINDOW", `a ${queueP90} min queue leaves ${availableMinutes - queueP90} min, under the ${props.minimumMinutes} min minimum`);
     }
-    const stayMinutes = v.verdict === "NOT_EXECUTABLE" ? null : Math.min(props.idealMinutes, Math.max(props.minimumMinutes, availableMinutes - queueP90));
-    if (stayMinutes !== null && stayMinutes < props.idealMinutes) { reasons.push("EXPERIENCE_COMPRESSED"); explanation.push(`${stayMinutes} min of an ideal ${props.idealMinutes}`); }
+    let stayMinutes = v.verdict === "NOT_EXECUTABLE" ? null : Math.min(props.idealMinutes, Math.max(props.minimumMinutes, availableMinutes - queueP90));
 
     // opening hours (§22.4) and live closure
     if (c.openingWindows === undefined || c.openingWindows === null) {
       if (!OPEN_AIR_PRIMITIVES.includes(primitive)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours are not known`);
     } else {
-      const stayEnd = arriveMs + queueP90 * 60_000 + (stayMinutes ?? props.minimumMinutes) * 60_000;
-      const cov = openingCovers(c.openingWindows, arriveMs, Math.min(stayEnd, arriveMs + props.minimumMinutes * 60_000));
-      if (!cov.arrivalOpen) fail("EXPERIENCE_CLOSED_BEFORE_ARRIVAL", `${c.name} is closed at ${new Date(arriveMs).toISOString()} (§22.4)`);
-      else if (!cov.staysOpen) fail("EXPERIENCE_CLOSES_DURING_STAY", `${c.name} closes before the ${props.minimumMinutes} min minimum stay`);
+      const openMinutes = openMinutesAfterArrival(c.openingWindows, arriveMs);
+      if (openMinutes <= 0) fail("EXPERIENCE_CLOSED_BEFORE_ARRIVAL", `${c.name} is closed at ${new Date(arriveMs).toISOString()} (§22.4)`);
+      else if (openMinutes < queueP90 + props.minimumMinutes) fail("EXPERIENCE_CLOSES_DURING_STAY", `${c.name} closes before the queue and minimum visit fit`);
+      else if (stayMinutes !== null) stayMinutes = Math.min(stayMinutes, Math.floor(openMinutes - queueP90));
     }
+    if (stayMinutes !== null && stayMinutes < props.idealMinutes) { reasons.push("EXPERIENCE_COMPRESSED"); explanation.push(`${stayMinutes} min of an ideal ${props.idealMinutes}`); }
     if (c.liveConditions?.closure && CLOSED_STATES.has(c.liveConditions.closure)) fail("EXPERIENCE_CLOSED_LIVE", `a live claim says ${c.liveConditions.closure}`);
     if (c.liveConditions?.crowdLevel === "unsafe_density") fail("EXPERIENCE_UNSAFE_DENSITY", "a live claim says unsafe density");
     if (props.reservationRequired === true) fail("EXPERIENCE_RESERVATION_REQUIRED", `${c.name} requires a reservation and none is held`);

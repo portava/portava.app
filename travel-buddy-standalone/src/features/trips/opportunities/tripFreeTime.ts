@@ -110,19 +110,19 @@ export interface ReplanEntry {
   reason: string; detail: string; sharedMutation: boolean; experienceId: string | null;
 }
 export interface ReplanView {
-  day: string; entries: ReplanEntry[]; proposals: number; requiresUserConfirmation: boolean; summary: string;
+  day: string; reviewToken: string; entries: ReplanEntry[]; proposals: number; requiresUserConfirmation: boolean; summary: string;
   unread: string[]; created: { proposalId: string | null; duplicate: boolean; reason: string | null }[]; skipped: string | null;
 }
 
-export async function replanToday(tripId: string, opts: { createProposals?: boolean } = {}): Promise<TripWrite<ReplanView>> {
-  const call = await liveRequest<any>('POST', `/api/trips/${tripId}/replan`, opts.createProposals ? { createProposals: true } : {});
+export async function replanToday(tripId: string, opts: { alternate?:{planId:string;day:string};day?: string; reviewToken?:string; createProposals?: boolean } = {}): Promise<TripWrite<ReplanView>> {
+  const call = await liveRequest<any>('POST', `/api/trips/${tripId}/replan`, opts);
   if (call.kind !== 'ok') return writeFailure(call);
   const d = call.body.diff;
   if (!d || !Array.isArray(d.entries)) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable replan' };
   return {
     ok: true,
     value: {
-      day: String(d.day ?? ''), entries: d.entries, proposals: Array.isArray(d.proposals) ? d.proposals.length : 0,
+      reviewToken:String(call.body.reviewToken??''), day: String(d.day ?? ''), entries: d.entries, proposals: Array.isArray(d.proposals) ? d.proposals.length : 0,
       requiresUserConfirmation: d.requiresUserConfirmation === true, summary: String(d.summary ?? ''),
       unread: Array.isArray(call.body.unread) ? call.body.unread.map(String) : [],
       created: call.body.proposals?.created ?? [], skipped: call.body.proposals?.skipped ?? null,

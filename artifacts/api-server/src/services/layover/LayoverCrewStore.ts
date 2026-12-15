@@ -170,7 +170,7 @@ export async function activeCrewForUser(
     .is("left_at", null)
     .limit(CREW_READ_LIMIT);
   if (memErr) {
-    logger.warn({ err: memErr.message, userId }, "crew membership read failed — refusing rather than reporting no crew");
+    logger.warn("crew membership read failed — refusing rather than reporting no crew");
     return FAILED;
   }
   const memberships = (mem ?? []).map((r) => toMember(r as Record<string, any>));
@@ -184,7 +184,7 @@ export async function activeCrewForUser(
     .neq("status", "disbanded")
     .limit(CREW_READ_LIMIT);
   if (crewErr) {
-    logger.warn({ err: crewErr.message, userId }, "crew read failed — refusing rather than reporting no crew");
+    logger.warn("crew read failed — refusing rather than reporting no crew");
     return FAILED;
   }
   const live = (crews ?? []).map((r) => toCrew(r as Record<string, any>));
@@ -211,7 +211,7 @@ export async function crewMembers(
     .order("joined_at", { ascending: true })
     .limit(CREW_READ_LIMIT);
   if (error) {
-    logger.warn({ err: error.message, crewId }, "crew member read failed — refusing rather than serving an empty crew");
+    logger.warn("crew member read failed — refusing rather than serving an empty crew");
     return FAILED;
   }
   return { ok: true, value: (data ?? []).map((r) => toMember(r as Record<string, any>)) };
@@ -248,7 +248,7 @@ export async function liveMembersOfCrews(
     .is("left_at", null)
     .limit(ceiling + 1);
   if (error) {
-    logger.warn({ err: error.message, crews: crewIds.length }, "crew member read failed — refusing rather than clearing crews against nobody");
+    logger.warn({ crews: crewIds.length }, "crew member read failed — refusing rather than clearing crews against nobody");
     return FAILED;
   }
   const rows = (data ?? []).map((r) => toMember(r as Record<string, any>));
@@ -280,7 +280,7 @@ export async function openCrewsInCity(
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) {
-    logger.warn({ err: error.message, city }, "open crew read failed — refusing rather than serving an empty city");
+    logger.warn({ city }, "open crew read failed — refusing rather than serving an empty city");
     return FAILED;
   }
   return { ok: true, value: (data ?? []).map((r) => toCrew(r as Record<string, any>)) };
@@ -358,7 +358,7 @@ export async function createCrew(
     .select("id,city,airport_ref,created_by,created_session_id,title,meeting_point_label,status,max_members,expires_at,created_at")
     .maybeSingle();
   if (crewErr || !crewData) {
-    logger.warn({ err: crewErr?.message }, "crew insert failed");
+    logger.warn("crew insert failed");
     return { ok: false, reason: "write_failed" };
   }
   const crew = toCrew(crewData as Record<string, any>);
@@ -370,7 +370,7 @@ export async function createCrew(
     role: "owner",
   });
   if (memErr) {
-    logger.warn({ err: memErr.message, crewId: crew.id }, "owner membership insert failed — disbanding the ownerless crew");
+    logger.warn("owner membership insert failed — disbanding the ownerless crew");
     // Best effort, and its failure is logged rather than swallowed: if this
     // also fails the crew is open with no members, which `certifyCrewPlan`
     // reports as `no_members` and therefore infeasible — visible, not silent.
@@ -378,7 +378,7 @@ export async function createCrew(
       .from("layover_crews")
       .update({ status: "disbanded", updated_at: nowIso })
       .eq("id", crew.id);
-    if (undoErr) logger.error({ err: undoErr.message, crewId: crew.id }, "could not disband ownerless crew");
+    if (undoErr) logger.error("could not disband ownerless crew");
     return { ok: false, reason: "write_failed" };
   }
 
@@ -461,7 +461,7 @@ export async function joinCrew(
     .gt("expires_at", nowIso)
     .maybeSingle();
   if (crewErr) {
-    logger.warn({ err: crewErr.message, crewId: input.crewId }, "crew read failed on join");
+    logger.warn("crew read failed on join");
     return { ok: false, reason: "read_failed" };
   }
   if (!crewData) return { ok: false, reason: "crew_unavailable" };
@@ -471,7 +471,7 @@ export async function joinCrew(
   // any write, so a mismatched join costs one read and leaves nothing behind.
   if (crew.city !== canonCity(input.city)) {
     logger.warn(
-      { crewId: crew.id, crewCity: crew.city, joinerCity: canonCity(input.city) },
+      { crewCity: crew.city, joinerCity: canonCity(input.city) },
       "crew join refused — the joiner's layover is in another city",
     );
     return { ok: false, reason: "city_mismatch" };
@@ -492,7 +492,7 @@ export async function joinCrew(
   if (admission === "refuse") {
     // No user ids in the log line: that two people are in a block relation is
     // not something an operational log needs to carry.
-    logger.warn({ crewId: crew.id }, "crew join refused — a member is in a block relation with the joiner");
+    logger.warn("crew join refused — a member is in a block relation with the joiner");
     return { ok: false, reason: "crew_unavailable" };
   }
 
@@ -512,7 +512,7 @@ export async function joinCrew(
     // the outcome they asked for. Anything else is a real failure.
     const duplicate = !!error && (error as { code?: string }).code === "23505";
     if (error && !duplicate) {
-      logger.warn({ err: error.message, crewId: crew.id }, "crew member insert failed");
+      logger.warn("crew member insert failed");
       return { ok: false, reason: "write_failed" };
     }
   }
@@ -546,7 +546,7 @@ export async function leaveCrew(
     .is("left_at", null)
     .maybeSingle();
   if (memErr) {
-    logger.warn({ err: memErr.message, crewId: input.crewId }, "crew membership read failed on leave");
+    logger.warn("crew membership read failed on leave");
     return { ok: false, reason: "read_failed" };
   }
   if (!memData) return { ok: false, reason: "crew_unavailable" };
@@ -559,7 +559,7 @@ export async function leaveCrew(
     .eq("user_id", input.userId)
     .is("left_at", null);
   if (leaveErr) {
-    logger.warn({ err: leaveErr.message, crewId: input.crewId }, "crew leave failed");
+    logger.warn("crew leave failed");
     return { ok: false, reason: "write_failed" };
   }
 
@@ -573,7 +573,7 @@ export async function leaveCrew(
     // The owner IS out — that write succeeded. Reporting success here would
     // leave an ownerless crew still advertised as open, so this is a failure
     // even though half of it worked, and the message says which half.
-    logger.error({ err: disbandErr.message, crewId: input.crewId }, "owner left but crew could not be disbanded");
+    logger.error("owner left but crew could not be disbanded");
     return { ok: false, reason: "write_failed" };
   }
   return { ok: true, value: { disbanded: true } };

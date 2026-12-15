@@ -518,6 +518,24 @@ describe("refunds follow the owner's rules; fees come back with them", () => {
     assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus, "refunded");
   });
 
+  it("retries a rescue refund claim through the worker and reconciles one full refund", async () => {
+    const {reconcileRescueFinance}=await import("../lib/rentBuddyRequestSweeper.js");
+    await paidBooking(w);
+    let claims = 0;
+    const db = {rpc: async(name:string) => {
+      assert.equal(name,"rab_claim_rescue_finance");
+      return {data: ++claims<=2 ? {offerId:BOOKING,traveler:TRAVELER,state:claims===1?"reconcile":"requested"} : null,error:null};
+    }} as unknown as Parameters<typeof reconcileRescueFinance>[0];
+    await reconcileRescueFinance(db,w.deps);
+    assert.equal(w.store.refunds.size,1);
+    const [refund]=w.store.refunds.values();
+    assert.equal(refund!.reason,"service_unavailable");
+    assert.equal(refund!.refundPlatformFee,true);
+    await deliverAll(w);
+    assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus,"refunded");
+    assert.equal(w.store.refunds.size,1);
+  });
+
   it("only support issues service_unavailable / safety_issue_upheld refunds", async () => {
     await paidBooking(w);
     const denied = await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: TRAVELER, actorIsAdmin: false, trigger: "safety_issue_upheld" });
@@ -1389,4 +1407,56 @@ describe("M5: sameInstant compares instants and fails closed on an unparsable st
     assert.equal(sameInstant("2026-10-07T12:00:00.000Z", "garbage"), false);
     assert.equal(sameInstant("garbage", "garbage"), false);
   });
+});
+
+it("requires review of the gross price and keeps the tip with the accepted Buddy", async () => {
+  const w=world();
+  seedBooking(w,{reviewedTipMinor:225});
+  await onboardBuddy(w);
+  const request={bookingId:BOOKING,actorUserId:TRAVELER};
+  const quote=await quoteBookingPayment(w.deps,request);
+  assert.equal(quote.httpStatus,200);
+  for(const extra of [{tipMinor:224,expectedTotalMinor:4624},{expectedTotalMinor:4400},{}]){
+    const refused=await startBookingCheckout(w.deps,{...request,...extra});
+    assert.ok(refused.httpStatus>=400);
+    assert.equal(w.store.payments.size,0);
+  }
+  const charge=await startBookingCheckout(w.deps,{...request,expectedTotalMinor:4625});
+  assert.equal(charge.httpStatus,201);
+  const saved=w.store.payments.get(String(charge.body["paymentId"]));
+  assert.equal(saved?.recipientPartyId,BUDDY_PARTY);
+  assert.equal(saved?.components.tipMinor,225);
+  assert.equal(saved?.platformFee.commissionMinor,400);
+});
+
+it("reconciles signed local refund and capture events against the two Buddies' separate balances",async()=>{
+  const w=world();
+  const original=await paidBooking(w);
+  const first=w.store.payments.get(original)!;
+  w.store.payments.set(original,{...first,refundAllocation:{taxCreditMinor:280,commissionCreditMinor:280}});
+  const successor=seedBooking(w,{bookingId:"replacement-occurrence",buddyUserId:"replacement-buddy",
+    buddyProfileId:"replacement-profile",serviceMinor:2000,reviewedTipMinor:225});
+  const onboarding=await startRecipientOnboarding(w.deps,{userId:"replacement-buddy",country:"US",settlementCurrency:"USD",returnUrl:"app://ok",refreshUrl:"app://again"});
+  assert.equal(onboarding.httpStatus,200);
+  w.fake.control.setRecipientOnboarding(String(onboarding.body["recipientRef"]),"verified");
+  await deliverAll(w);
+  const request={bookingId:successor.bookingId,actorUserId:TRAVELER};
+  const opened=await startBookingCheckout(w.deps,{...request,expectedTotalMinor:2425});
+  assert.equal(opened.httpStatus,201,JSON.stringify(opened.body));
+  assert.equal((await confirmBookingPayment(w.deps,{...request,paymentMethodRef:"fake_pm_card",returnUrl:null})).httpStatus,200);
+  await deliverAll(w);
+  const decision={bookingId:BOOKING,actorUserId:ADMIN,actorIsAdmin:true,trigger:"support_decision" as const,amountMinor:3080};
+  assert.equal((await requestBookingRefund(w.deps,decision)).httpStatus,202);
+  await requestBookingRefund(w.deps,decision);
+  const events=w.fake.control.webhooks.pending();
+  await deliverAll(w);
+  for(const event of events) assert.equal((await processPaymentWebhook(w.deps,w.fake.control.webhooks.redeliver(event.providerEventId))).httpStatus,200);
+  assert.equal(w.store.refunds.size,1);
+  assert.equal(w.store.payments.get(original)?.platformFeeRefundedMinor,560);
+  assert.equal(w.ledger.balance("user_payable",BUDDY_PARTY,"USD"),-1080);
+  assert.equal(w.ledger.balance("user_payable",partyIdFor("replacement-buddy"),"USD"),-2025);
+  assert.equal(w.ledger.balance("platform_revenue",null,"USD"),-320);
+  assert.equal(w.ledger.balance("tax_withheld",null,"USD"),-320);
+  assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus,"partial");
+  assert.equal(w.store.bookings.get(successor.bookingId)?.paymentStatus,"captured");
 });

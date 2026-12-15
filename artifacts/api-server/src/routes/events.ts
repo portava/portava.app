@@ -2523,6 +2523,15 @@ router.get("/events/:id", async (req, res) => {
 
   const myRole = (ev as any).host_id === user.id ? "host" : ((roleResult as any).data?.role ?? null);
 
+  const responseId = evidenceResponse(req);
+  const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
+  const shadow = req.app.locals.masterRankingShadow as import("../lib/masterRanking/shadow.js").MasterRankingShadow | undefined;
+  if (shadow?.reviewSelection && responseId && device) {
+    void shadow.reviewSelection({ viewer: user.id, device, response: responseId, item: id })
+      .then(result => req.log?.info({ mode: "SHADOW", served: false,
+        outcome: "status" in result ? result.status : result.error }, "Trips proposal review"))
+      .catch(() => req.log?.warn("Trips shadow review unavailable"));
+  }
   // Use the explicit AuthorizedEventView serializer — field gates for coords,
   // priceUrl, and safetyNotes are applied server-side, not client-side.
   res.json({

@@ -46,6 +46,7 @@
  *   RAB_REQUEST_SWEEP_STARTUP_DELAY_MS  — delay before first run (default: 60 000)
  */
 
+import { deliverSlotAlerts, lateRescueView } from "../services/rentBuddy/AppointmentInventory.js";
 import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
@@ -571,32 +572,18 @@ async function tickOnce(): Promise<void> {
         if (missedHandoffs.error) logger.warn({err:missedHandoffs.error},"RAB handoff expiry awaits retry");
         const expired = await db.rpc("rab_expire_late_rescues");
         if (expired.error) throw expired.error;
-        for (let i = 0; i < 50; i++) {
-          const claim = await db.rpc("rab_claim_rescue_finance");
-          if (claim.error) throw claim.error;
-          if (!claim.data) break;
-          if (!["reconcile", "requested"].includes(claim.data.state)) continue;
-          const { productionPaymentDeps } = await import("../routes/rentABuddyPayments.js");
-          const { requestBookingRefund } = await import("../services/payments/bookingPayments/refunds.js");
-          const result = await requestBookingRefund(productionPaymentDeps(db), {
-            bookingId: claim.data.offerId,
-            actorUserId: claim.data.traveler,
-            actorIsAdmin: true,
-            trigger: "service_unavailable",
-            requestKey: "rab-rescue/" + claim.data.offerId,
-          });
-          // Finance persists its request before contacting the provider. The next claim
-          // reads that record and the reconciled payment, including an owed cancellation.
-          if (result.httpStatus !== 200 && result.httpStatus !== 202)
-            logger.warn(
-              { offerId: claim.data.offerId, status: result.httpStatus },
-              "RAB rescue payment awaits reconciliation",
-            );
+        const searches = await db.rpc("rab_cash_search_queue");
+        if (searches.error) logger.warn({err:searches.error},"Cash rescue inbox refresh awaits retry");
+        for (const search of searches.data ?? []) {
+          try { await lateRescueView(db,search.traveler,search.offer); }
+          catch (err) { logger.warn({err,offer:search.offer},"Cash rescue search awaits retry"); }
         }
+        await reconcileRescueFinance(db);
       } catch (err) {
         logger.warn({ err }, "RAB late rescue awaits retry");
       }
     }
+    if(db && await isFlagEnabled(db,RAB_MASTER_FLAG)) await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry"));
     if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry"));
     if(db) {
       for(let i=0;i<50;i++) {
@@ -647,4 +634,32 @@ export function startBuddyRequestSweeper(): void {
 
 export function stopBuddyRequestSweeper(): void {
   _generation += 1; if (_timer !== null) { clearTimeout(_timer); _timer = null; }
+}
+
+export async function reconcileRescueFinance(
+  db: NonNullable<ReturnType<typeof getServiceClient>>,
+  deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
+): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    const claim = await db.rpc("rab_claim_rescue_finance");
+    if (claim.error) throw claim.error;
+    if (!claim.data) break;
+    if (!["reconcile", "requested"].includes(claim.data.state)) continue;
+    deps ??= (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+    const { requestBookingRefund } = await import("../services/payments/bookingPayments/refunds.js");
+    const result = await requestBookingRefund(deps, {
+      bookingId: claim.data.offerId,
+      actorUserId: claim.data.traveler,
+      actorIsAdmin: true,
+      trigger: "service_unavailable",
+      requestKey: "rab-rescue/" + claim.data.offerId,
+    });
+    // Finance persists its request before contacting the provider. The next claim
+    // reads that record and the reconciled payment, including an owed cancellation.
+    if (result.httpStatus !== 200 && result.httpStatus !== 202)
+      logger.warn(
+        { status: result.httpStatus },
+        "RAB rescue payment awaits reconciliation",
+      );
+  }
 }

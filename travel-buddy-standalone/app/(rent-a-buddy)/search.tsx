@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, Component } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Component } from 'react';
 import {
   View, Text, TextInput, Pressable, FlatList, ScrollView,
   StyleSheet, RefreshControl,
@@ -82,26 +82,32 @@ export default function RentABuddySearch() {
   // blank manual field) — so this screen's "All" tab never contradicts the
   // Compass-matched row rendered a few lines above it on the same screen.
   const fallbackCity = resolvedLocation.place.city ?? null;
-  const fallbackLat = resolvedLocation.coords?.lat;
-  const fallbackLng = resolvedLocation.coords?.lng;
+  const sameCity = !params.city || params.city.trim().toLowerCase() === fallbackCity?.trim().toLowerCase();
+  const hasRouteCoords = params.lat !== undefined || params.lng !== undefined;
+  const lat = hasRouteCoords ? (params.lat?.trim() ? Number(params.lat) : undefined) : sameCity ? resolvedLocation.coords?.lat : undefined;
+  const lng = hasRouteCoords ? (params.lng?.trim() ? Number(params.lng) : undefined) : sameCity ? resolvedLocation.coords?.lng : undefined;
+  const validCoords = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)
+    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  // Older Pulse cards used the display labels as deeplink keys.
+  const category = params.category === 'arrival_help' ? 'arrival' : params.category === 'city_tour' ? 'city' : params.category;
 
   const [bookingDate] = useState<string | undefined>(params.bookingDate);
 
   const [mode, setMode] = useState<ScreenMode>(
     params.mode === 'quiz' ? 'quiz'
-      : params.category ? 'results'
+      : (params.category || params.mode === 'results') ? 'results'
         : 'categories'
   );
   const [city, setCity] = useState(params.city ?? fallbackCity ?? '');
   const [cityLat, setCityLat] = useState<number | undefined>(
-    params.lat ? Number(params.lat) : fallbackLat,
+    validCoords ? lat : undefined,
   );
   const [cityLng, setCityLng] = useState<number | undefined>(
-    params.lng ? Number(params.lng) : fallbackLng,
+    validCoords ? lng : undefined,
   );
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<BuddyCategory | undefined>(
-    params.category as BuddyCategory | undefined
+    category as BuddyCategory | undefined
   );
 
   const [quizStep, setQuizStep] = useState(0);
@@ -131,8 +137,22 @@ export default function RentABuddySearch() {
   const [quizMatches, setQuizMatches] = useState<Array<BuddyProfile & { compatibilityScore: number }>>([]);
   const [quizRanBadge, setQuizRanBadge] = useState(false);
 
+  const searchGeneration = useRef(0);
+  const paging = useRef(false);
+  const [imageWindow, setImageWindow] = useState({ first: 0, last: 5 });
+  const updateImageWindow = useRef(({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
+    const indices = viewableItems.flatMap(row => row.index == null ? [] : [row.index]);
+    if (!indices.length) return;
+    const first = Math.max(0, Math.min(...indices) - 2);
+    const last = Math.max(...indices) + 2;
+    setImageWindow(old => old.first === first && old.last === last ? old : { first, last });
+  }).current;
+
   const doSearch = useCallback(async (reset = true) => {
-    if (!city.trim()) return;
+    if (!city.trim() || (!reset && paging.current)) return;
+    const generation = reset ? ++searchGeneration.current : searchGeneration.current;
+    paging.current = true;
+    if (reset) { setImageWindow({ first: 0, last: 5 }); setElsewhereLoading(false); }
     const nextPage = reset ? 1 : page + 1;
     if (reset) { setLoading(true); setError(null); setElsewhereBuddies([]); }
     try {
@@ -146,6 +166,7 @@ export default function RentABuddySearch() {
       perPage: 10,
       ...(bookingDate ? { date: bookingDate } : {}),
     });
+    if (generation !== searchGeneration.current) return;
     if (!res.ok) { setError(res.error); return; }
     const newBuddies = res.data.buddies;
     setBuddies(reset ? newBuddies : prev => [...prev, ...newBuddies]);
@@ -157,6 +178,7 @@ export default function RentABuddySearch() {
     if (reset && newBuddies.length === 0) {
       setElsewhereLoading(true);
       const elsewhereRes = await searchBuddies({ city: '', category: selectedCategory, perPage: 6 });
+      if (generation !== searchGeneration.current) return;
       setElsewhereLoading(false);
       setElsewhereBuddies(elsewhereRes.ok ? elsewhereRes.data.buddies.filter(b => b.city !== city) : []);
     }
@@ -164,16 +186,19 @@ export default function RentABuddySearch() {
     } catch {
       // A rejected promise must never strand the results on skeletons
       // with no error (beta-audit P2 fix).
-      setError('Search failed. Please try again.');
+      if (generation === searchGeneration.current) setError('Search failed. Please try again.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (generation === searchGeneration.current) {
+        paging.current = false; setLoading(false); setRefreshing(false); setElsewhereLoading(false);
+      }
     }
   }, [city, cityLat, cityLng, selectedCategory, page, bookingDate]);
 
   useEffect(() => {
-    if (mode === 'results') doSearch(true);
-  }, [mode, selectedCategory]);
+    setImageWindow({ first: 0, last: 5 });
+    if (mode === 'results') void doSearch(true);
+    return () => { searchGeneration.current++; paging.current = false; };
+  }, [mode, selectedCategory, city, cityLat, cityLng, bookingDate]);
 
   /** Quiz answers -> the backend's MatchPreferences shape, plus the raw Q&A for editing/reference. */
   const buildPreferencesFromQuiz = (answers: string[]): MatchPreferences => {
@@ -474,6 +499,9 @@ export default function RentABuddySearch() {
           ) : (
             <FlatList
               data={buddies}
+              onViewableItemsChanged={updateImageWindow}
+              initialNumToRender={8}
+              extraData={imageWindow}
               keyExtractor={item => item.id}
               contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 40 + insets.bottom }}
               ListHeaderComponent={
@@ -484,11 +512,12 @@ export default function RentABuddySearch() {
 
                 </View>
               }
-              renderItem={({ item }) => (
+              renderItem={({ item, index }) => (
                 <ProfileCard
                   id={item.id}
                   displayName={item.displayName ?? 'Buddy'}
-                  avatarUrl={item.coverPhotoUrl}
+                  avatarUrl={index >= imageWindow.first && index <= imageWindow.last ? item.coverPhotoUrl : undefined}
+                  avatarPriority={index < 4 ? 'high' : 'normal'}
                   trustScore={item.trustScore}
                   isVerified={item.verified}
                   bio={item.tagline ?? item.bio}
@@ -526,6 +555,9 @@ export default function RentABuddySearch() {
           ) : quizMatches.length > 0 ? (
             <FlatList
               data={quizMatches}
+              onViewableItemsChanged={updateImageWindow}
+              initialNumToRender={8}
+              extraData={imageWindow}
               keyExtractor={item => item.id}
               contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 40 + insets.bottom }}
               ListHeaderComponent={
@@ -541,11 +573,12 @@ export default function RentABuddySearch() {
                   )}
                 </View>
               }
-              renderItem={({ item }) => (
+              renderItem={({ item, index }) => (
                 <ProfileCard
                   id={item.id}
                   displayName={item.displayName ?? 'Buddy'}
-                  avatarUrl={item.coverPhotoUrl}
+                  avatarUrl={index >= imageWindow.first && index <= imageWindow.last ? item.coverPhotoUrl : undefined}
+                  avatarPriority={index < 4 ? 'high' : 'normal'}
                   trustScore={item.trustScore}
                   isVerified={item.verified}
                   bio={item.verified ? `Matches your quiz answers for ${city}` : item.tagline ?? item.bio}

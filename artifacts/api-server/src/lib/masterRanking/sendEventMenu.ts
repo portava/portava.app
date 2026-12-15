@@ -22,8 +22,18 @@ export function sendEventMenu(
   }
   if (serialized !== undefined && res.statusCode === 200) {
     const digest = createHash('sha256').update(serialized, 'utf8').digest('hex');
-    void Promise.resolve().then(() => compareEventMenu(shadow, scope(), digest))
-      .catch(() => res.req.log?.warn('Master ranking shadow observer unavailable'));
+    const responseId = 'evidenceResponse' in body && typeof body.evidenceResponse === 'string'
+      ? body.evidenceResponse : undefined;
+    let read: SurfaceRead;
+    try {
+      read = { ...scope(), responseId };
+    } catch {
+      res.req.log?.warn('Master ranking shadow scope unavailable');
+      return res;
+    }
+    const completion = Promise.resolve().then(() => compareEventMenu(shadow, read, digest))
+      .catch(() => { res.req.log?.warn('Master ranking shadow observer unavailable'); });
+    if (responseId) shadow.trackResponse?.(responseId, completion, read);
   }
   return res;
 }

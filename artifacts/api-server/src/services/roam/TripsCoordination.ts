@@ -11,6 +11,7 @@ const status = z.object({
   memberCheckpoint: z.number().int().nullable(),
 });
 export class RoamOwnerRefusal extends Error {}
+export class RoamOwnerPaused extends Error {}
 export function roamTripsOwner(
   base: string,
   accessToken: () => Promise<string>,
@@ -25,10 +26,10 @@ export function roamTripsOwner(
       !(origin.protocol === "http:" && origin.hostname === "127.0.0.1"))
   )
     throw new Error("Invalid Roam owner origin");
-  async function post(link: string, body: object) {
+  async function post(link: string, body: object, path = "/roam/coordination/") {
     z.string().uuid().parse(link);
     const res = await fetch(
-      base.replace(/\/$/, "") + "/roam/coordination/" + link,
+      base.replace(/\/$/, "") + path + link,
       {
         method: "POST",
         redirect: "error",
@@ -40,12 +41,24 @@ export function roamTripsOwner(
         body: JSON.stringify(body),
       },
     );
-    if ([403, 404, 409].includes(res.status))
-      throw new RoamOwnerRefusal("Roam owner requires a fresh review");
+    if ([403, 404, 409].includes(res.status)) {
+      const refusal = z.object({ error: z.string() }).safeParse(await res.json().catch(() => null));
+      if (refusal.success) {
+        if (refusal.data.error === "feature_disabled") throw new RoamOwnerPaused("Roam owner is paused");
+        throw new RoamOwnerRefusal("Roam owner requires a fresh review");
+      }
+      throw new Error("Roam owner outcome is unavailable");
+    }
     if (!res.ok) throw new Error("Roam owner returned " + res.status);
     return res.json();
   }
   return {
+    async rabCommand(booking:string,action:"reconcile"|"execute",operation:string) {
+      const data=z.object({operation:z.string().uuid(),state:z.string(),receipt:z.record(z.string(),z.unknown()).nullable().optional()}).parse(
+        await post(booking,{action,operation},"/rent-a-buddy/coordination/"));
+      if(data.operation!==operation) throw new Error("Mismatched RAB operation");
+      return data;
+    },
     async review(link: string) {
       return z
         .object({

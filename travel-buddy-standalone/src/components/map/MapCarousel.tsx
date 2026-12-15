@@ -12,6 +12,7 @@
  *   Active card is full scale + full opacity; adjacent cards are 96% scale +
  *   80% opacity, interpolated from the scroll offset via Reanimated.
  */
+import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
 import React, {
   forwardRef,
   useCallback,
@@ -1328,6 +1329,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
             index,
           })}
           renderItem={({ item, index }) => (
+            <VisibleProjectedRecommendation recommendation={item.recommendation}>
             <MapEntityCard
               entity={item}
               index={index}
@@ -1339,6 +1341,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
                 if (index !== activeIndex) onIndexChange(index);
               }}
             />
+            </VisibleProjectedRecommendation>
           )}
         />
       );

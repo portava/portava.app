@@ -114,7 +114,7 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
   // same gate, each as its own §21.2 decision; either failing to read is said,
   // not refused — the plan and the addresses still travel.
   const routeAndContext = await withRoutesRequestBudget({ userId: user.id, tripId }, () => readRouteAndContextForBundle(sc, tripId, gate.enabled, user.id)); // §82: the chain and the windows share one routing budget
-  const bundle = buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, reservations, meetingPoints, ...routeAndContext }, Date.now());
+  const bundle = { ...buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, reservations, meetingPoints, ...routeAndContext }, Date.now()), viewerId: user.id };
   const signed = signOfflineBundle(bundle, secret);
   res.json({ ...signed, readings: { commitments: commitmentsReading, selectedRoute: bundle.notCarried.selectedRoute, certifiedContext: bundle.contents.certifiedContext.windowsReading, staleness: bundleStaleness(bundle, Date.now(), version).detail } });
 }));
@@ -217,6 +217,8 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
     const verified = secret ? verifyOfflineBundle(b, parsed.data.bundle.signature, secret) : false;
     if (!verified) {
       bundleReport = { verified: false, stale: null, reasonCode: "TRIP_OFFLINE_BUNDLE_STALE", detail: secret ? "the bundle's signature does not verify; it is not a bundle this server issued" : "no signing secret is configured; the bundle cannot be verified" };
+    } else if (b.tripId !== tripId || b.viewerId !== user.id) {
+      bundleReport = { verified:false, stale:null, reasonCode:"TRIP_OFFLINE_BUNDLE_STALE", detail:"Refresh the offline copy for this traveler and trip." };
     } else {
       const st = bundleStaleness(b, now, currentVersion);
       bundleReport = { verified: true, stale: st.stale, reasonCode: st.reasonCode, because: st.because, detail: st.detail };

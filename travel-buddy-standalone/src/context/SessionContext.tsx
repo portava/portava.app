@@ -310,6 +310,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Clear per-user caches before wiping the userId so we can still
     // reference the outgoing user's id inside the clear calls.
     if (userId) {
+      await import('../services/rabMeetingCard').then(m=>m.forgetMeetingCard(userId)).catch(()=>{});
       await clearTelegraphOutboxForOwner(userId).catch(() => {
         console.warn('Telegraph local cleanup could not finish; pending messages remain account-bound.');
       });

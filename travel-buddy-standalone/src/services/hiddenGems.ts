@@ -36,6 +36,7 @@ export type GemVerificationLevel =
 export type GemStatus = 'pending' | 'active' | 'hidden' | 'merged';
 
 export interface HiddenGem {
+  recommendationId?: string;
   id: string;
   name: string;
   category: GemCategory;
@@ -134,6 +135,7 @@ async function apiFetch<T>(
 function mapGem(r: any): HiddenGem {
   return {
     id:                    r.id,
+    ...(typeof r.recommendationId === "string" ? { recommendationId: r.recommendationId } : {}),
     name:                  r.name,
     category:              r.category,
     city:                  r.city,

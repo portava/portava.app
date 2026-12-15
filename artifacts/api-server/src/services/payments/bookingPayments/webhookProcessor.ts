@@ -203,11 +203,18 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   return "applied";
 }
 
-async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Promise<WebhookEventOutcome | string> {
+async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId:string): Promise<WebhookEventOutcome | string> {
   // The MONEY of a refund is booked from the intent's refunded counter (applyIntent); this records the refund's own state.
   const found = await deps.store.findRefundByRef(deps.provider.id, snap.refundRef);
   if (!found.ok) return "store unreadable";
-  if (!found.value) return "ignored";
+  if (!found.value) {
+    const parent = await deps.provider.readRefundParent?.(snap);
+    if (parent?.reference.kind !== "trail_fare") return "ignored";
+    const { recoverTrailFareIntent, reconcileFareCredit } = await import("../trailFareAuthority.js");
+    const result = await recoverTrailFareIntent(deps.provider, parent, deps.ledger);
+    if(result==='linked' && !await reconcileFareCredit(deps.provider,parent,snap,eventId)) return 'fare refund identity unresolved';
+    return result === "linked" ? "applied" : "fare refund reconciliation pending";
+  }
   if (!isNewer(refundBody(found.value.lastSnapshot), { kind: "refund", refund: snap }, bodyTime)) return "stale";
   const w = await deps.store.updateRefund(found.value.id, { state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
   return w.ok ? "applied" : "refund write failed";
@@ -324,8 +331,15 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
 
     let result: WebhookEventOutcome | string;
     switch (event.body.kind) {
-      case "payment_intent": result = await applyIntent(deps, event.body.intent, event.occurredAt); break;
-      case "refund": result = await applyRefund(deps, event.body.refund); break;
+      case "payment_intent":
+        if(event.body.intent.reference.kind==="trail_fare") {
+          const { recoverTrailFareIntent } = await import("../trailFareAuthority.js");
+          const recovered=await recoverTrailFareIntent(deps.provider,event.body.intent,deps.ledger);
+          result = recovered==="linked" ? "applied" : recovered==="posting_pending"
+            ? "fare accounting reconciliation pending" : "fare intent reconciliation pending";
+        } else result = await applyIntent(deps, event.body.intent, event.occurredAt);
+        break;
+      case "refund": result = await applyRefund(deps, event.body.refund,event.providerEventId); break;
       case "recipient": result = await applyRecipient(deps, event.body.recipient); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
       case "dispute": result = await applyDispute(deps, event.body.dispute, event.occurredAt); break;

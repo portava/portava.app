@@ -31,6 +31,7 @@ import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
 import { type IdentityInput, fallbackInitials } from '../../utils/identity.ts';
 import { resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { hydrateMediaUrls, useHydratedMedia } from '../../services/mediaUrl.ts';
 import { _evictBatchSignEntry } from '../../lib/batchSignMedia.ts';
 import { resolveFilterStyle, type FilterStyle } from '../../lib/media/filters.ts';
@@ -222,23 +223,27 @@ export function DisplayMediaImage({
   // told; rejected URL → the parent is told. Both components follow that rule.
   const [phase, setPhase] = useState<Phase>(resolved ? 'loading' : 'error');
 
-  // Re-evaluate when the URI prop changes (e.g. list recycling).
-  const prevUri = useRef(uri);
-  const reHydrated = useRef(false);
-  if (prevUri.current !== uri) {
-    prevUri.current = uri;
-    setPhase(resolved ? 'loading' : 'error');
-    reHydrated.current = false;
-  }
-
   // Initialized with the plain URI so ExpoImage mounts immediately (correct for
   // flag-OFF, the common case, and required for component tests). useHydratedMedia
   // updates to the signed URL once the async call resolves.
   const [resolvedSource, setResolvedSource] = useState<{ uri: string } | null>(
-    resolved ? { uri: resolved } : null,
+    resolved && !PRIVATE_BUCKET_ERROR_RE.test(resolved) ? { uri: resolved } : null,
   );
 
   // Hydrate via signed-URL layer — replaces the old mediaSource() useEffect.
+  // Re-evaluate when the URI prop changes (e.g. list recycling).
+  const prevUri = useRef(uri);
+  const reHydrated = useRef(false);
+  const scopeEpoch = currentDiscoveryScope().epoch;
+  const previousEpoch = useRef(scopeEpoch);
+  if (prevUri.current !== uri || previousEpoch.current !== scopeEpoch) {
+    previousEpoch.current = scopeEpoch;
+    prevUri.current = uri;
+    setResolvedSource(resolved && !PRIVATE_BUCKET_ERROR_RE.test(resolved) ? { uri: resolved } : null);
+    setPhase(resolved ? 'loading' : 'error');
+    reHydrated.current = false;
+  }
+
   const { resolved: hydratedMap } = useHydratedMedia(resolved ? [resolved] : []);
 
   useEffect(() => {
@@ -249,18 +254,7 @@ export function DisplayMediaImage({
     const hydratedUrl = hydratedMap[resolved];
     if (typeof hydratedUrl === 'string') {
       setResolvedSource({ uri: hydratedUrl });
-      // Lift a prior error latch. The prevUri resync above only fires when the
-      // `uri` PROP changes — but in the private-bucket flow the prop never
-      // changes: what changes is this hydration resolving the same bare
-      // `post-media/...` reference into a signed URL. The component mounts
-      // ExpoImage on the bare path first (line ~219), that path is unsigned and
-      // returns HTTP 400, handleError drives phase → 'error', and the render at
-      // line ~312 then unmounts the image on `phase !== 'error'`. Without this
-      // reset the signed URL lands in resolvedSource with nothing left to
-      // render it, and the postcard stays blank permanently.
-      //
-      // Only 'error' is lifted — flipping a 'loaded' image back to 'loading'
-      // would flash a skeleton over an image that is already on screen.
+      // A fresh signed URL also recovers a failed image.
       setPhase((p) => (p === 'error' ? 'loading' : p));
     } else if (hydratedUrl === null) {
       // Server explicitly rejected the URL — show the designed fallback.
@@ -285,7 +279,9 @@ export function DisplayMediaImage({
     if (isPrivateBucket && !reHydrated.current) {
       reHydrated.current = true;
       _evictBatchSignEntry(resolved);
+      const scope = currentDiscoveryScope();
       hydrateMediaUrls([resolved]).then((result) => {
+        if (!isCurrentDiscoveryScope(scope) || prevUri.current !== uri) return;
         const newUrl = result[resolved];
         if (newUrl == null) {
           setPhase('error');
@@ -340,14 +336,14 @@ export function DisplayMediaImage({
           extend ViewStyle), and the wrapper also keeps the skeleton and the
           fallback — which are siblings — untinted. The wrapper is only
           introduced when a filter is actually active. */}
-      {phase !== 'error' && resolved && resolvedSource && (
+      {phase !== 'error' && resolved && resolvedSource && (!PRIVATE_BUCKET_ERROR_RE.test(resolved) || !!hydratedMap[resolved]) && (
         withFilter(
           filterStyle,
           <ExpoImage
             source={resolvedSource}
             style={StyleSheet.absoluteFill}
             contentFit={contentFit}
-            cachePolicy="memory-disk"
+            cachePolicy={PRIVATE_BUCKET_ERROR_RE.test(resolved) ? 'none' : 'memory-disk'}
             transition={200}
             placeholder={blurhash ? { blurhash } : undefined}
             accessibilityLabel={label}
@@ -388,6 +384,10 @@ const dm = StyleSheet.create({
 // ── AvatarImage ─────────────────────────────────────────────────────────────
 
 export interface AvatarImageProps {
+  /** Request priority for visible list avatars. */
+  priority?: 'high' | 'normal' | 'low';
+  /** Physical pixels requested from the existing private-media signer. */
+  thumbnailWidth?: number;
   /** Explicit URI override. When omitted, user.avatarUrl is used. */
   uri?: string | null;
   /** User data — used for initials fallback and resolving avatarUrl. */
@@ -411,7 +411,7 @@ export interface AvatarImageProps {
  * On a 403/onError the cache entry is evicted and one re-hydration attempt is
  * made before falling back to the initials chip.
  */
-export function AvatarImage({ uri, user, size, style, bg, testID }: AvatarImageProps) {
+export function AvatarImage({ uri, user, size, style, bg, testID, priority, thumbnailWidth }: AvatarImageProps) {
   const resolvedUri = resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)]); // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing (initials)
   const initials = user ? fallbackInitials(user) : (uri ? '?' : '?');
   const [imgError, setImgError] = useState(false);
@@ -420,19 +420,23 @@ export function AvatarImage({ uri, user, size, style, bg, testID }: AvatarImageP
   // Reset error state AND source when the URI changes so no stale relay URL
   // from the previous avatar is briefly shown for the new one.
   const [resolvedSource, setResolvedSource] = useState<{ uri: string } | null>(
-    resolvedUri ? { uri: resolvedUri } : null,
+    resolvedUri && !PRIVATE_BUCKET_ERROR_RE.test(resolvedUri) ? { uri: resolvedUri } : null,
   );
 
   const prevUri = useRef(resolvedUri);
-  if (prevUri.current !== resolvedUri) {
+  const scopeEpoch = currentDiscoveryScope().epoch;
+  const previousEpoch = useRef(scopeEpoch);
+  if (prevUri.current !== resolvedUri || previousEpoch.current !== scopeEpoch) {
+    previousEpoch.current = scopeEpoch;
     prevUri.current = resolvedUri;
     setImgError(false);
-    setResolvedSource(resolvedUri ? { uri: resolvedUri } : null);
+    setResolvedSource(resolvedUri && !PRIVATE_BUCKET_ERROR_RE.test(resolvedUri) ? { uri: resolvedUri } : null);
     reHydrated.current = false;
   }
 
   // Hydrate via signed-URL layer — replaces the old mediaSource() useEffect.
-  const { resolved: hydratedMap } = useHydratedMedia(resolvedUri ? [resolvedUri] : []);
+  const transform = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
+  const { resolved: hydratedMap } = useHydratedMedia(resolvedUri ? [resolvedUri] : [], transform);
 
   useEffect(() => {
     if (!resolvedUri) {
@@ -442,15 +446,7 @@ export function AvatarImage({ uri, user, size, style, bg, testID }: AvatarImageP
     const hydratedUrl = hydratedMap[resolvedUri];
     if (typeof hydratedUrl === 'string') {
       setResolvedSource({ uri: hydratedUrl });
-      // Fourth instance of the same latch (CachedImage had the fix; MediaCard,
-      // DisplayMediaImage and this did not). The prevUri resync above only fires
-      // when the avatar URL PROP changes — but in the private-bucket flow it
-      // never does: what changes is hydration turning the same bare
-      // `profile-media/...` reference into a signed URL. The first paint is on
-      // the unsigned path, that returns HTTP 400, imgError latches true, and
-      // `showImage = !!resolvedUri && !imgError` then pins the avatar to its
-      // initials chip permanently even though the signed URL arrived moments
-      // later. Clearing it here is what lets the real photo render.
+      // Retry rendering when the signer supplies a usable source.
       setImgError(false);
     } else if (hydratedUrl === null) {
       // Server explicitly rejected — fall back to initials.
@@ -470,7 +466,9 @@ export function AvatarImage({ uri, user, size, style, bg, testID }: AvatarImageP
     if (isPrivateBucket && !reHydrated.current) {
       reHydrated.current = true;
       _evictBatchSignEntry(resolvedUri);
-      hydrateMediaUrls([resolvedUri]).then((result) => {
+      const scope = currentDiscoveryScope();
+      hydrateMediaUrls([resolvedUri], transform).then((result) => {
+        if (!isCurrentDiscoveryScope(scope) || prevUri.current !== resolvedUri) return;
         const newUrl = result[resolvedUri];
         if (newUrl == null) {
           setImgError(true);
@@ -485,7 +483,8 @@ export function AvatarImage({ uri, user, size, style, bg, testID }: AvatarImageP
     }
   }, [resolvedUri]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const showImage = !!resolvedUri && !imgError;
+  const privateSource = !!resolvedUri && PRIVATE_BUCKET_ERROR_RE.test(resolvedUri);
+  const showImage = !!resolvedUri && !imgError && (!privateSource || !!hydratedMap[resolvedUri]);
   const bgColor = bg ?? color.deep;
   const fontSize = Math.max(10, Math.round(size * 0.36));
 
@@ -501,9 +500,11 @@ export function AvatarImage({ uri, user, size, style, bg, testID }: AvatarImageP
       {showImage && resolvedSource ? (
         <ExpoImage
           source={resolvedSource}
+          priority={priority}
+          recyclingKey={resolvedUri ?? undefined}
           style={[StyleSheet.absoluteFill, { borderRadius: size / 2 }]}
           contentFit="cover"
-          cachePolicy="memory-disk"
+          cachePolicy={privateSource ? 'none' : 'memory-disk'}
           transition={150}
           onError={handleAvatarError}
         />

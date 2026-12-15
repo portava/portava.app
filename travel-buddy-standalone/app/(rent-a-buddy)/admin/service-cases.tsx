@@ -5,6 +5,8 @@ import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { RabAdminScaffold, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 import {
   updateFinanceFollowup,
+  recordPayoutDecision,
+  type PayoutDisposition,
   getPaymentCaseEvidence,
   type PaymentCaseEvidence,
   listServiceAppeals,
@@ -31,6 +33,7 @@ function Appeal({ item, refresh }: { item: ReviewAppealCase; refresh: () => void
   return (
     <View style={c.card}>
       <Text style={c.title}>Review {item.review_id}</Text>
+      {item.hold_basis && <Text>Eligibility hold · {item.hold_basis.replace(/_/g, ' ')}</Text>}
       <Text>{item.reason}</Text>
       <TextInput
         accessibilityLabel="Decision reason"
@@ -48,6 +51,22 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
   const [evidence, setEvidence] = useState<PaymentCaseEvidence | null>(null);
   const served = item.rab_served_segments;
   const [deadline, setDeadline] = useState('');
+  const [payoutReference, setPayoutReference] = useState('');
+  const [savingPayout, setSavingPayout] = useState(false);
+  async function classify(paymentId: string, payoutId: string, disposition: PayoutDisposition) {
+    if (!evidence || savingPayout || !payoutReference.trim()) return;
+    const revision = Math.max(0, ...(evidence.payoutDecisions ?? []).filter(d => d.paymentId === paymentId).map(d => d.revision)) + 1;
+    setSavingPayout(true);
+    try {
+      const result = await recordPayoutDecision(item.id, {paymentId, payoutId, revision, disposition, reference: payoutReference.trim()});
+      if (!result.ok) Alert.alert('Decision could not be saved', bookingErrorCopy(result.error));
+      const latest = await getPaymentCaseEvidence(item.id);
+      if (latest.ok) setEvidence(latest.data);
+      if (result.ok) setPayoutReference('');
+    } finally {
+      setSavingPayout(false);
+    }
+  }
   async function follow(body: { nextUpdate: string } | { transactionId: string }) {
     const saved = await updateFinanceFollowup(item.id, body);
     if (!saved.ok) {
@@ -59,11 +78,28 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
   }
   const [amount, setAmount] = useState(served.agreed_minor == null ? '' : String(served.agreed_minor));
   const [reference, setReference] = useState('');
+  const [delivered, setDelivered] = useState<string[]>([]);
+  const [taxCredit, setTaxCredit] = useState('');
+  const [taxReference, setTaxReference] = useState('');
+  const captures = evidence?.payments.filter(p=>p.capturedMinor>0 && ['succeeded','partially_refunded','refunded'].includes(p.state)) ?? [];
+  const tax = captures.length===1 ? evidence?.taxReceipts?.find(r=>r.paymentId===captures[0].paymentId) : undefined;
+  const milestones = evidence?.acceptedTerms?.milestones ?? [];
+  const recorded = evidence?.reviewedCorrection;
+  const decisionReference = recorded?.reference ?? reference.trim();
+  const due = recorded ? String(recorded.dueMinor) : milestones.length ? String(milestones.filter(m=>delivered.includes(m.id)).reduce((sum,m)=>sum+m.amountMinor,0)) : amount;
+  const correction = recorded ? {
+    paymentId:recorded.paymentId, deliveredMilestones:recorded.deliveredMilestones, taxCreditMinor:recorded.taxCreditMinor, taxReference:recorded.taxReference,
+  } : evidence?.acceptedTerms && tax ? {
+    paymentId:tax.paymentId, deliveredMilestones:delivered, taxCreditMinor:tax.taxMinor ? Number(taxCredit) : 0,
+    taxReference:tax.taxMinor ? taxReference.trim() : null,
+  } : undefined;
+  const incomplete = !recorded && evidence?.acceptedTerms && (!tax || (tax.taxMinor>0 && (!/^\d+$/.test(taxCredit) ||
+    Number(taxCredit)>tax.taxMinor || !taxReference.trim())));
   const [busy, setBusy] = useState(false);
   async function submit() {
     setBusy(true);
     try {
-      const r = await decideSegmentCase(item.id, Number(amount), reference.trim());
+      const r = await decideSegmentCase(item.id, Number(due), decisionReference, correction);
       if (r.ok) {
         Alert.alert('Settlement status', r.data.state.replace(/_/g, ' '));
         refresh();
@@ -103,6 +139,12 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
       {evidence?.followup && (
         <Text>Next update · {new Date(evidence.followup.nextUpdate).toLocaleString()}</Text>
       )}
+      {evidence?.allocation?.state === 'calculated' && (
+        <Text>Verified service {evidence.allocation.deliveredServiceMinor} · undelivered {evidence.allocation.undeliveredServiceMinor}
+          {' · commission '}{evidence.allocation.commissionMinor} · Buddy service earnings {evidence.allocation.serviceEarningsMinor}
+          {' · designated tip '}{evidence.allocation.tipDesignatedMinor} ({evidence.allocation.currency} minor units)</Text>
+      )}
+      {evidence?.allocation?.state === 'finance_review' && <Text>Finance review required · {evidence.allocation.reason.replace(/_/g, ' ')}</Text>}
       {evidence?.payments.map((p) => (
         <View key={p.paymentId}>
           <Text>
@@ -114,6 +156,18 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
               Payout {p.payoutId} · {p.payoutState}
             </Text>
           )}
+          {evidence.payoutDecisions?.filter(d => d.paymentId === p.paymentId).map(d => (
+            <Text key={d.revision}>Decision {d.revision} · {d.disposition.replace(/_/g, ' ')} · {d.reference}</Text>
+          ))}
+          {p.payoutId && p.payoutState === 'paid' && <>
+            <TextInput accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
+              maxLength={500} value={payoutReference} onChangeText={setPayoutReference} />
+            {(['unresolved','platform_funded','provider_responsibility'] as const).map(disposition => (
+              <Button key={disposition} title={'Record ' + disposition.replace(/_/g, ' ')}
+                disabled={savingPayout || !payoutReference.trim()}
+                onPress={() => void classify(p.paymentId,p.payoutId!,disposition)} />
+            ))}
+          </>}
           {p.refunds.map((r) => (
             <Text key={r.id}>
               Refund {r.id} · {r.amountMinor} · {r.state}
@@ -141,30 +195,43 @@ function Settlement({ item, refresh }: { item: SegmentCase; refresh: () => void 
           {l.kind} · {l.amountMinor} {l.currency} minor units · {l.id}
         </Text>
       ))}
+      {recorded && <Text>Recorded decision · {recorded.reference} · tax credit {recorded.taxCreditMinor} {served.currency} minor units
+        {recorded.taxReference ? ' · '+recorded.taxReference : ''}</Text>}
+      {!recorded && evidence?.acceptedTerms && <View>
+        <Text>Tip for the original Buddy · {evidence.acceptedTerms.tipMinor} {served.currency} minor units</Text>
+        {milestones.map(m=><Button key={m.id} title={(delivered.includes(m.id)?'Delivered':'Mark delivered')+' · '+m.label+' · '+m.amountMinor}
+          onPress={()=>setDelivered(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}/>)}
+        {tax && tax.taxMinor>0 && <>
+          <Text>Original tax · {tax.taxMinor} {served.currency} minor units · {tax.references.join(', ')}</Text>
+          <TextInput accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
+          <TextInput accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
+        </>}
+      </View>}
       <TextInput
         accessibilityLabel="Service amount due in minor units"
         placeholder="Amount due in minor units"
-        value={amount}
+        value={due}
         keyboardType="number-pad"
-        editable={served.agreed_minor == null}
+        editable={!recorded && !milestones.length && served.agreed_minor == null}
         onChangeText={setAmount}
       />
       <TextInput
         accessibilityLabel="Finance decision reference"
         placeholder="Finance decision reference"
-        value={reference}
+        value={recorded?.reference ?? reference}
+        editable={!recorded}
         onChangeText={setReference}
         maxLength={500}
       />
       <Button
         title="Review settlement decision"
         disabled={
-          busy || !/^\d+$/.test(amount) || Number(amount) > item.reviewed_total_minor || !reference.trim()
+          busy || !!incomplete || !/^\d+$/.test(due) || Number(due) > item.reviewed_total_minor || !decisionReference
         }
         onPress={() =>
           Alert.alert(
             'Apply this Finance decision?',
-            `${amount} ${served.currency} minor units for the verified service. Any excess card payment eligible for a refund will be submitted to the processor.`,
+            `${due} ${served.currency} minor units for the verified service. Any excess card payment eligible for a refund will be submitted to the processor.`,
             [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Apply decision', onPress: submit },

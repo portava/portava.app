@@ -3,6 +3,8 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import type { ImageStyle, StyleProp, ViewStyle } from 'react-native';
+import { currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { isPrivateMediaRefOf } from '../services/playbackUri.ts';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { MediaFallback } from './ui/DisplayMediaImage.tsx';
 import { resolveFilterStyle } from '../lib/media/filters.ts';
@@ -124,7 +126,7 @@ export function CachedImage({
   // Initialised with the plain URI so the common case paints without waiting
   // on the async resolve; useHydratedMedia swaps in the signed URL.
   const [resolvedSource, setResolvedSource] = useState<{ uri: string } | null>(
-    uri ? { uri } : null,
+    uri && !isPrivateMediaRefOf(uri) ? { uri } : null,
   );
 
   // When `uri` changes to a different value (e.g. a caller that pre-hydrates
@@ -137,10 +139,13 @@ export function CachedImage({
   // once `uri` stabilized — even after this component's own hydration below
   // resolved the correct signed URL, permanently blanking the tile.
   const prevUri = useRef(uri);
-  if (prevUri.current !== uri) {
+  const epoch = currentDiscoveryScope().epoch;
+  const previousEpoch = useRef(epoch);
+  if (prevUri.current !== uri || previousEpoch.current !== epoch) {
+    previousEpoch.current = epoch;
     prevUri.current = uri;
     setFailed(false);
-    setResolvedSource(uri ? { uri } : null);
+    setResolvedSource(uri && !isPrivateMediaRefOf(uri) ? { uri } : null);
   }
 
   // ## Null policy (deliberate, and deliberately different from DisplayMediaImage)
@@ -182,7 +187,8 @@ export function CachedImage({
     // undefined = still resolving; keep the plain URI.
   }, [uri, hydrated]);
 
-  if (!uri || failed || !resolvedSource) {
+  const privateSource = !!uri && isPrivateMediaRefOf(uri);
+  if (!uri || failed || !resolvedSource || (privateSource && !hydrated[uri])) {
     return (
       <View style={sizedStyle as any} testID={testID}>
         <MediaFallback style={{ flex: 1 }} label={fallbackLabel} {...(fallbackBg !== undefined ? { bg: fallbackBg } : {})} />
@@ -195,7 +201,7 @@ export function CachedImage({
       source={resolvedSource}
       style={filterStyle ? StyleSheet.absoluteFill : (sizedStyle as any)}
       contentFit={contentFit}
-      cachePolicy="disk"
+      cachePolicy={privateSource ? 'none' : 'disk'}
       transition={200}
       onLoad={onLoad ? () => onLoad() : undefined}
       onError={() => {

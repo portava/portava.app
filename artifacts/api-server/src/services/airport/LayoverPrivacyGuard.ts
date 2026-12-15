@@ -303,7 +303,6 @@ export async function readTripGhostMode(
     .maybeSingle();
   if (error) {
     privacyLogger.warn(
-      { err: error, tripId, userId },
       "trip_crew_location_preferences unreadable — ghost mode assumed ON (closed); this traveller is not published",
     );
     return readDegraded(true, ["ghost_mode_unreadable"]);
@@ -354,7 +353,7 @@ export async function evaluateSharingGate(
     locationMode: prefs.locationMode,
     sharingPaused: prefs.sharingPaused,
     ghostMode,
-  }; const degraded = prefs.degraded || ghost.kind === "degraded"; if (degraded) { const failures = reasons.filter((r) => r === "preferences_unreadable" || r === "ghost_mode_unreadable") as [SharingDenialReason, ...SharingDenialReason[]]; privacyLogger.warn({ userId: ctx.userId, tripId: ctx.tripId ?? null, operation: "evaluateSharingGate", reasons: failures }, "sharing gate inputs unreadable; sharing refused"); return readDegraded(result, failures); } return readValue(result); } catch (err) { privacyLogger.warn({ err, userId: ctx.userId, operation: "evaluateSharingGate", reason: "sharing_gate_read_threw" }, "sharing gate read threw; sharing refused"); return readDegraded({ allowed: false, reasons: ["preferences_unreadable", "ghost_mode_unreadable"], locationMode: "off", sharingPaused: true, ghostMode: true }, ["sharing_gate_read_threw"]); }
+  }; const degraded = prefs.degraded || ghost.kind === "degraded"; if (degraded) { const failures = reasons.filter((r) => r === "preferences_unreadable" || r === "ghost_mode_unreadable") as [SharingDenialReason, ...SharingDenialReason[]]; privacyLogger.warn({ operation: "evaluateSharingGate", reasons: failures }, "sharing gate inputs unreadable; sharing refused"); return readDegraded(result, failures); } return readValue(result); } catch (err) { privacyLogger.warn({ operation: "evaluateSharingGate", reason: "sharing_gate_read_threw" }, "sharing gate read threw; sharing refused"); return readDegraded({ allowed: false, reasons: ["preferences_unreadable", "ghost_mode_unreadable"], locationMode: "off", sharingPaused: true, ghostMode: true }, ["sharing_gate_read_threw"]); }
 }
 
 /**
@@ -392,7 +391,7 @@ export async function publishableUserIds(
     .in("user_id", userIds);
   if (error) {
     privacyLogger.error(
-      { err: error, candidates: userIds.length },
+      { candidates: userIds.length },
       "location_preferences unreadable — no traveller is published; a failed read is not consent",
     );
     return readDegraded({ allowed: [], denied: [...userIds] }, ["sharing_preferences_unreadable"]);
@@ -580,7 +579,7 @@ export async function withAccountStanding(db: SupabaseClient, allowed: string[],
   if (allowed.length === 0) return readValue({ allowed, denied });
   const { data, error } = await db.from("profiles").select("id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)").in("id", allowed); // = `id, ${ACCOUNT_STATE_GATE_SELECT}`, spelled out so check:write-path-columns can read it (pinned in layoverStandingDoors.test.ts)
   if (error || !Array.isArray(data)) {
-    privacyLogger.error({ err: error, candidates: allowed.length }, "account standing unreadable — no traveller is published; a failed read is not good standing");
+    privacyLogger.error({ candidates: allowed.length }, "account standing unreadable — no traveller is published; a failed read is not good standing");
     return readDegraded({ allowed: [], denied: [...denied, ...allowed] }, ["account_standing_unreadable"]);
   }
   const nowMs = Date.now();

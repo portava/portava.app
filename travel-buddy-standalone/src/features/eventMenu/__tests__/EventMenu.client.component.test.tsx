@@ -9,7 +9,7 @@ import { fetchCityEvents } from '../../../hooks/cityPulseUtils.ts';
 import { recordCardEvidence } from '../../../services/eventMenuEvidence.ts';
 import { observeEventCard } from '../observeEventCard.ts';
 import { requestRoundTripFare } from '../../../services/routePlan.ts';
-import { getEventsNearTrip, saveEvent, addEventToTrip } from '../../../services/events.ts';
+import { getEvent, getEventsNearTrip, saveEvent, addEventToTrip } from '../../../services/events.ts';
 
 // Real client serializers, controls and owned request transport. A local
 // NOTE: the fixture supplies both account identity and bearer for the loopback server.
@@ -56,6 +56,7 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
     const tripId = process.env.EVENT_MENU_CLIENT_TRIP!;
     const inst = new Date((Number(process.env.EVENT_MENU_CLIENT_CLOCK) + 2400) * 1000).toISOString();
     const menuBodies: string[] = [];
+    const detailReceipts = new Map<string, string>();
     let loseSave = true;
     let unavailableConsent = '';
     // Only replace the native network implementation. Even a malformed client
@@ -64,6 +65,8 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
       const url = new URL(String(input));
       if (url.origin !== origin || !url.pathname.startsWith('/api/'))
         throw new Error('Unexpected fixture target ' + url.pathname);
+      const receipt = (options.headers as Record<string,string> | undefined)?.['x-event-menu-response'];
+      if (receipt && options.method === undefined) detailReceipts.set(url.pathname, receipt);
       if (
         unavailableConsent &&
         url.pathname.endsWith('/' + unavailableConsent + '/consent') &&
@@ -211,6 +214,8 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
           expect(await pending).toBe(true);
           stop();
         } finally {globalThis.IntersectionObserver=originalObserver;}
+        expect(await getEvent(item,list.evidenceResponse)).toMatchObject({ok:true});
+        expect(detailReceipts.get('/api/events/'+item)).toBe(list.evidenceResponse);
         expect(await saveEvent(item,list.evidenceResponse)).toMatchObject({ok:true});
         expect(await saveEvent(item,list.evidenceResponse)).toMatchObject({ok:true});
         expect(await addEventToTrip(item,tripId,list.evidenceResponse)).toMatchObject({ok:true});

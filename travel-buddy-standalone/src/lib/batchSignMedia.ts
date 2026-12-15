@@ -34,6 +34,8 @@
  *   _getCacheSize()          — current cache size (tests only)
  */
 
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken } from '../services/discoveryViewerScope.ts';
+
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
 // ── Token provider (test seam) ───────────────────────────────────────────────
@@ -99,7 +101,9 @@ export function _getCacheSize(): number {
  * batchSignUrls call for that URL fetches a fresh signed URL from the server.
  */
 export function _evictBatchSignEntry(url: string): void {
-  _cache.delete(url);
+  for (const key of _cache.keys()) {
+    if (key === url || key.startsWith(url + '\0')) _cache.delete(key);
+  }
 }
 
 /**
@@ -165,6 +169,16 @@ export async function batchSignUrls(
   const result = new Map<string, string>();
   if (urls.length === 0) return result; if (transform && urls.some(isVideoRef)) { const [videos, stills] = await Promise.all([batchSignUrls(urls.filter(isVideoRef)), batchSignUrls(urls.filter((u) => !isVideoRef(u)), transform)]); return new Map([...videos, ...stills]); } // Supabase's image transform answers 400 for a video: sign videos plainly
 
+  const scope = currentDiscoveryScope();
+  const token = await signToken();
+  const viewer = viewerKeyForToken(token);
+  const unchanged = () => isCurrentDiscoveryScope(scope) && (scope.viewer === undefined || scope.viewer === viewer);
+  const withheld = () => new Map(urls.map(url => [url, url]));
+  if (!unchanged()) return withheld();
+  if (viewer !== cacheViewer) {
+    _cache.clear(); _lastOutcome.clear(); cacheViewer = viewer;
+  }
+  if (!token) return withheld();
   const now = Date.now();
 
   // Build a stable cache-key suffix that encodes the transform so that the
@@ -176,7 +190,7 @@ export async function batchSignUrls(
 
   // Partition: cached vs. needs fetch
   const toFetch: string[] = [];
-  for (const url of urls) {
+  for (const url of new Set(urls)) {
     const cacheKey = url + transformSuffix;
     const entry = _cacheGet(cacheKey, now);
     if (entry) {
@@ -187,15 +201,6 @@ export async function batchSignUrls(
   }
 
   if (toFetch.length === 0) return result;
-
-  // The sign endpoint is authenticated. No session → no signed URLs; pass the
-  // originals back so callers fall through to their designed empty state
-  // rather than waiting on a request that can only 401.
-  const token = await signToken();
-  if (!token) {
-    for (const url of toFetch) result.set(url, url);
-    return result;
-  }
 
   // Batch into ≤BATCH_SIZE chunks
   for (let i = 0; i < toFetch.length; i += BATCH_SIZE) {
@@ -214,6 +219,13 @@ export async function batchSignUrls(
             : undefined),
         }),
       });
+      if (!unchanged() || viewer !== cacheViewer) return withheld();
+      if (r.status === 401 || r.status === 403) {
+        for (const url of batch) {
+          _evictBatchSignEntry(url); noteSignOutcome(url, 'denied'); result.set(url, url);
+        }
+        continue;
+      }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       // Server returns { signed: { [url]: string | null }, ttlSeconds: number }
       const body = (await r.json()) as {
@@ -222,12 +234,9 @@ export async function batchSignUrls(
       };
       // Use the server-reported TTL minus the safety buffer so the cache evicts
       // entries before the actual signed URL expires, preventing mid-session 403s.
-      const serverTtlS =
-        typeof body.ttlSeconds === 'number' && body.ttlSeconds > SIGN_TTL_SAFETY_BUFFER_S
-          ? body.ttlSeconds
-          : undefined;
-      const cacheTtlMs = serverTtlS !== undefined
-        ? (serverTtlS - SIGN_TTL_SAFETY_BUFFER_S) * 1000
+      if (!unchanged() || viewer !== cacheViewer) return withheld();
+      const cacheTtlMs = typeof body.ttlSeconds === 'number'
+        ? Math.max(0, body.ttlSeconds - SIGN_TTL_SAFETY_BUFFER_S) * 1000
         : FALLBACK_CACHE_TTL_MS;
       const expiresAt = now + cacheTtlMs;
       for (const url of batch) {
@@ -235,14 +244,16 @@ export async function batchSignUrls(
         const signedUrl = body.signed?.[url] ?? null;
         noteSignOutcome(url, signedUrl ? 'signed' : 'denied');
         if (signedUrl) {
-          _cacheSet(cacheKey, { url: signedUrl, expiresAt });
+          if (cacheTtlMs > 0) _cacheSet(cacheKey, { url: signedUrl, expiresAt });
           result.set(url, signedUrl);
         } else {
+          _evictBatchSignEntry(url);
           // null = unauthorized or unrecognized — fall back to original per-URL
           result.set(url, url);
         }
       }
     } catch {
+      if (!unchanged() || viewer !== cacheViewer) return withheld();
       // Silently fall back: pass through the original URLs for this batch.
       // On 429 the caller already has the cached value; new URLs fall back.
       for (const url of batch) {
@@ -265,6 +276,8 @@ export async function batchSignUrls(
 // Appended at the tail so no line above moves.
 const _lastOutcome = new Map<string, 'signed' | 'denied' | 'unreachable'>();
 const MAX_OUTCOMES = 2000;
+let cacheViewer: string | undefined;
+onDiscoveryScopeChange(() => { _cache.clear(); _lastOutcome.clear(); cacheViewer = undefined; });
 
 function noteSignOutcome(url: string, outcome: 'signed' | 'denied' | 'unreachable'): void {
   _lastOutcome.delete(url);

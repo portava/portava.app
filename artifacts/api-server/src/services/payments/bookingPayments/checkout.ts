@@ -126,12 +126,15 @@ export interface QuoteRequest {
   readonly tipMinor?: number;
 }
 
-async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, recipient: RecipientRecord, tipMinor: number): Promise<SliceOutcome | BookingQuote> {
+async function buildQuote(deps: PaymentSliceDeps, booking: BookingForPayment, recipient: RecipientRecord, requestedTip?: number): Promise<SliceOutcome | BookingQuote> {
   if (booking.serviceMinor === null) return READ_FAILED();
   // Place of supply: an in-person service is supplied where it is performed, so
   // the buyer market is the booking's service country. Which jurisdiction taxes
   // what is the TaxProvider's answer per market; this only states the facts.
   const buyerMarket = booking.serviceCountry ?? recipient.country;
+  if (booking.reviewedTipMinor !== undefined && requestedTip !== undefined && booking.reviewedTipMinor !== requestedTip)
+    return refusal(409, "fresh_payer_approval_required", "Review a new booking offer to change the designated tip.");
+  const tipMinor = booking.reviewedTipMinor ?? requestedTip ?? 0;
   const q = await quoteBookingCharge(
     { serviceMinor: booking.serviceMinor, tipMinor, currency: booking.currency, buyerMarket, sellerMarket: recipient.country },
     deps.tax,
@@ -153,7 +156,7 @@ export async function quoteBookingPayment(deps: PaymentSliceDeps, req: QuoteRequ
   if (!payableNow(loaded.booking)) return refusal(409, "booking_not_payable", "This booking can't be paid for in its current state."); if (loaded.booking.paymentMode !== "full_in_app") return NOT_IN_APP();
   const recipient = await readyRecipient(deps, loaded.booking);
   if (!isRecipient(recipient)) return recipient;
-  const q = await buildQuote(deps, loaded.booking, recipient, req.tipMinor ?? 0);
+  const q = await buildQuote(deps, loaded.booking, recipient, req.tipMinor);
   if (!isQuote(q)) return q;
   return outcome(200, { quote: quoteBody(q) });
 }
@@ -190,9 +193,9 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
   const recipient = await readyRecipient(deps, booking);
   if (!isRecipient(recipient)) return recipient;
 
-  const quote = await buildQuote(deps, booking, recipient, req.tipMinor ?? 0);
+  const quote = await buildQuote(deps, booking, recipient, req.tipMinor);
   if (!isQuote(quote)) return quote;
-  if (req.expectedTotalMinor !== undefined && req.expectedTotalMinor !== quote.amount.amountMinor) {
+  if ((booking.reviewedTipMinor !== undefined || req.expectedTotalMinor !== undefined) && req.expectedTotalMinor !== quote.amount.amountMinor) {
     return refusal(422, "quote_changed", "The price changed since it was shown. Please review the new total. No charge was made.", { quote: quoteBody(quote) });
   }
 
@@ -209,7 +212,9 @@ export async function startBookingCheckout(deps: PaymentSliceDeps, req: StartChe
 
   let record: BookingPaymentRecord;
   if (open) {
-    if (open.amount.amountMinor !== quote.amount.amountMinor || open.amount.currency !== quote.amount.currency) {
+    if (open.amount.amountMinor !== quote.amount.amountMinor || open.amount.currency !== quote.amount.currency ||
+        open.recipientPartyId !== recipient.partyId || open.components.tipMinor !== quote.components.tipMinor ||
+        open.components.taxMinor !== quote.components.taxMinor || open.components.serviceMinor !== quote.components.serviceMinor) {
       // An open attempt was created for a different total. It must not be confirmed for an amount nobody sees now.
       return refusal(409, "payment_in_progress", "A payment for a different amount is already in progress for this booking. Please contact support.");
     }

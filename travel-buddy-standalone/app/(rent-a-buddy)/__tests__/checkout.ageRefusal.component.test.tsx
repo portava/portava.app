@@ -65,6 +65,7 @@ jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
 // NOTE: intentional stub — the screen's three network calls. The refusal
 // classifier is the shipped one, so the class under test is the real class.
 jest.mock('../../../src/services/rentABuddy', () => ({
+  appointmentCriteria:jest.fn(), findExactBuddies:jest.fn(), getPublishedAppointments:jest.fn(),
   getBuddyProfile: jest.fn(),
   getBooking: jest.fn(),
   getBuddyBlockedDates: jest.fn(),
@@ -362,6 +363,28 @@ it('layover checkout shows airport time, keeps its specialism, and sends the ses
 });
 
 describe('fixed appointment consent',()=>{
+  it('requires the milestone prices to match the fixed service total before showing an offer', async()=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,packageId:PACKAGES[1].id,exactTime:'10:00',timezone:'UTC'});
+    (getBuddyProfile as jest.Mock).mockResolvedValue({ok:true,data:{buddy:BUDDY,packages:PACKAGES,addons:[],availability:[],reviews:[],savedByMe:false}});
+    const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Station',required:{},preferred:{},budgetMinor:null,radiusM:5000};
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[option]}});
+    (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
+    const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    await fillForm();
+    await fireEvent.press(screen.getByText('Add a priced milestone'));
+    await fireEvent.changeText(screen.getByLabelText('Milestone 1 name'),'Arrival');
+    await fireEvent.changeText(screen.getByLabelText('Milestone 1 price in USD'),'11.07');
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    expect(alert.mock.calls[0]?.[0]).toBe('Check the amounts');
+    expect(checkoutAppointmentOptions).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Add a priced milestone'));
+    await fireEvent.changeText(screen.getByLabelText('Milestone 2 name'),'Walk');
+    await fireEvent.changeText(screen.getByLabelText('Milestone 2 price in USD'),'54.93');
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await fireEvent.press(await screen.findByText('Request this offer'));
+    expect((createBooking as jest.Mock).mock.calls[0][0].settlementTerms).toEqual({buddyId:BUDDY.id,currency:'USD',serviceMinor:6600,tipMinor:0,
+      milestones:[{id:'m1',label:'Arrival',amountMinor:1107},{id:'m2',label:'Walk',amountMinor:5493}]});
+  });
   it('shows the scoped offer before creating it and reuses the open key after a lost response',async()=>{
     (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
     const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Zócalo, by the flagpole',
@@ -370,6 +393,7 @@ describe('fixed appointment consent',()=>{
     (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
     jest.spyOn(Alert,'alert').mockImplementation(()=>{});
     await fillForm();
+    await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), '2.25');
     for(let attempt=0;attempt<2;attempt++){
       await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
       await waitFor(()=>expect(screen.getByText('Request this offer')).toBeTruthy());
@@ -379,9 +403,25 @@ describe('fixed appointment consent',()=>{
     }
     const [first,second]=(createBooking as jest.Mock).mock.calls;
     expect(first[0]).toMatchObject({appointmentProtocol:1,termsDigest:option.termsDigest,sourceVersion:7,placeId:'station',reviewedTotalMinor:4400});
+    expect(first[0].settlementTerms).toEqual({buddyId:BUDDY.id,serviceMinor:4400,currency:"USD",tipMinor:225,milestones:[]});
     expect(first[0].openKey).toBeTruthy();
     expect(second[0].openKey).toBe(first[0].openKey);
   });
+  it.each([
+    ['4200', 7, 'Appointment changed'],
+    ['4400', 8, 'Appointment unavailable'],
+  ] as const)('requires a fresh selection after a later offer changes (%s, %s)', async (price, currentVersion, title) => {
+    const digest = 'a'.repeat(64);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ buddyId: BUDDY.id, exactTime: '10:00', timezone: 'UTC',
+      exactDigest: digest, exactPriceMinor: price, exactSourceVersion: '7' });
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[{termsDigest:digest,sourceVersion:currentVersion}]}});
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fillForm();
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(title, expect.any(String)));
+    expect(createBooking).not.toHaveBeenCalled();
+  });
+
   it('refuses a timed booking when there is no verified offer',async()=>{
     (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
     (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[]}});
@@ -403,4 +443,176 @@ it('requires another review when the original assignment changes before replacem
   await render(<RentABuddyCheckout />);
   await screen.findByText('The appointment changed. Return to the booking to review current offers.');
   expect(createBooking).not.toHaveBeenCalled();
+});
+
+jest.mock('../../../src/services/compass', () => ({
+  ...jest.requireActual('../../../src/services/compass'),
+  fetchCompassSettings: jest.fn(),
+  fetchCompassBuddyMatches: jest.fn(),
+}));
+it('carries a Compass choice through profile, exact offer review and booking receipt', async () => {
+  const { CompassBuddyRow } = require('../../../src/components/compass/CompassBuddyRow');
+  const compass = require('../../../src/services/compass');
+  const rab = require('../../../src/services/rentABuddy');
+  const Profile = require('../buddy/[id]').default;
+  const Appointments = require('../appointments').default;
+  const fixture = process.env.RAB_COMPASS_FIXTURE ? JSON.parse(process.env.RAB_COMPASS_FIXTURE) : null;
+  const buddy = {
+    ...BUDDY,
+    id: fixture?.buddyId ?? BUDDY.id,
+    city: 'Tokyo',
+    country: 'JP',
+    hourlyRateUsd: 25,
+  };
+  (getBuddyProfile as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: { buddy, packages: [], addons: [], availability: [], reviews: [], savedByMe: false },
+  });
+  const start = Date.parse('2030-12-10T13:00:00Z') / 1000;
+  const appointment = {
+    market: buddy.city,
+    service: 'city',
+    start,
+    end: start + 7200,
+    party: 1,
+    preferred: {},
+    required: {},
+    currency: 'USD',
+  };
+  const termsDigest = fixture?.digest ?? 'b'.repeat(64);
+  compass.fetchCompassSettings.mockResolvedValue({ ok: true, data: { show_buddy_recommendations: true } });
+  compass.fetchCompassBuddyMatches.mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: buddy.id,
+        title: buddy.displayName,
+        city: buddy.city,
+        category: 'city',
+        reason: 'Private recommendation reason',
+        data: buddy,
+      },
+    ],
+  });
+  rab.appointmentCriteria.mockResolvedValue({ ok: true, data: { criteria: [] } });
+  rab.getPublishedAppointments.mockResolvedValue({
+    ok: true,
+    data: { appointments: [{ termsDigest, sourceVersion: 4, appointment }], next: null },
+  });
+  rab.findExactBuddies.mockResolvedValue({
+    ok: true,
+    data: {
+      total: 1,
+      snapshot: 'review',
+      results: [
+        {
+          buddyId: buddy.id,
+          displayName: buddy.displayName,
+          scoreBp: 8000,
+          timeZone: 'UTC',
+          meetingPlace: 'Station',
+          quoteMinor: 5000,
+          currency: 'USD',
+          features: {},
+        },
+      ],
+    },
+  });
+  (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: {
+      options: [
+        {
+          termsDigest,
+          sourceVersion: 4,
+          placeId: 'station',
+          meetingPlace: 'Station',
+          required: {},
+          preferred: {},
+          budgetMinor: null,
+          radiusM: 100,
+          requireEta: false,
+        },
+      ],
+    },
+  });
+  (createBooking as jest.Mock).mockResolvedValue({ ok: true, data: { booking: { id: 'local-receipt' } } });
+  let receiptId = 'local-receipt';
+  if (fixture) {
+    const endpoint = new URL(fixture.base);
+    expect(endpoint.hostname).toBe('127.0.0.1');
+    const http = require('node:http') as typeof import('node:http');
+    (createBooking as jest.Mock).mockImplementation(
+      jest.requireActual('../../../src/services/rentABuddy').createBooking,
+    );
+    jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+      expect(String(url)).toMatch(/\/api\/rent-a-buddy\/bookings$/);
+      const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(
+          new URL('/api/rent-a-buddy/bookings', endpoint),
+          {
+            method: init?.method,
+            headers: { 'content-type': 'application/json', authorization: 'Bearer ' + fixture.token },
+          },
+          (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (data) => {
+              body += data;
+            });
+            res.on('end', () => resolve({ status: res.statusCode!, body }));
+          },
+        );
+        req.on('error', reject);
+        req.end(String(init?.body));
+      });
+      expect(response.status).toBe(201);
+      const body = JSON.parse(response.body);
+      receiptId = body.booking.id;
+      return { ok: true, json: async () => body } as Response;
+    });
+  }
+  let view = await render(<CompassBuddyRow city={buddy.city} />);
+  await fireEvent.press(await screen.findByText(buddy.displayName));
+  const path = routerPush.mock.lastCall![0];
+  expect(path).toBe('/(rent-a-buddy)/buddy/' + buddy.id);
+  await view.unmount();
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ id: path.split('/').pop() });
+  view = await render(<Profile />);
+  await fireEvent.press(await screen.findByText('Compare appointment times for this Buddy'));
+  expect(routerPush.mock.lastCall![0].params).toEqual({ buddyId: buddy.id, market: buddy.city });
+  await view.unmount();
+  (useLocalSearchParams as jest.Mock).mockReturnValue(routerPush.mock.lastCall![0].params);
+  view = await render(<Appointments />);
+  await fireEvent.press(await screen.findByText(/2030-12-10/));
+  await fireEvent.press(await screen.findByText('Review offer'));
+  const selected = routerPush.mock.lastCall![0].params;
+  expect(selected).toMatchObject({
+    buddyId: buddy.id,
+    exactDigest: termsDigest,
+    exactPriceMinor: '5000',
+    exactSourceVersion: '4',
+  });
+  await view.unmount();
+  (useLocalSearchParams as jest.Mock).mockReturnValue(selected);
+  await render(<RentABuddyCheckout />);
+  await fireEvent.press(await screen.findByText(/I confirm this booking is for cultural/));
+  await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+  expect(createBooking).not.toHaveBeenCalled();
+  await fireEvent.press(await screen.findByText('Request this offer'));
+  await waitFor(() =>
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: '/(rent-a-buddy)/booking/[id]',
+      params: { id: receiptId, fromCheckout: '1' },
+    }),
+  );
+  const payload = (createBooking as jest.Mock).mock.lastCall![0];
+  expect(payload).toMatchObject({
+    buddyId: buddy.id,
+    termsDigest,
+    sourceVersion: 4,
+    reviewedTotalMinor: 5000,
+    appointmentProtocol: 1,
+  });
+  expect(JSON.stringify(payload)).not.toContain('Private recommendation reason');
 });

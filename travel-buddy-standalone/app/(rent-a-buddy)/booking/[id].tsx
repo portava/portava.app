@@ -26,6 +26,9 @@ import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePi
 import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset';
+import { OfflineMeetingCard } from '../../../src/components/rentBuddy/OfflineMeetingCard';
+import { updateMeetingCard, forgetMeetingCard } from '../../../src/services/rabMeetingCard';
+import { SessionAgendaEditor } from '../../../src/components/rentBuddy/SessionAgendaEditor';
 import { useSession } from '../../../src/context/SessionContext';
 import { BookingLifecyclePanel } from '../../../src/components/rentabuddy/BookingLifecyclePanel';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
@@ -386,6 +389,11 @@ const disputeStyles = StyleSheet.create({
 });
 
 export default function BookingDetail() {
+  const {userId}=useSession();
+  const {id}=useLocalSearchParams<{id:string}>();
+  return <BookingForViewer key={[userId,id].join('/')} />;
+}
+function BookingForViewer() {
   const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
   const { id, fromCheckout } = useLocalSearchParams<{ id: string; fromCheckout?: string }>();
@@ -407,20 +415,34 @@ export default function BookingDetail() {
   const [disputeSubmitting, setDisputeSubmitting] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
 
-  const load = useCallback(async () => {
+  const reads=useRef(0);
+  const [offline,setOffline]=useState(false);
+  const [cardNotice,setCardNotice]=useState('');
+  const load = useCallback(async (saveCard=false) => {
+    const generation=++reads.current;
+    setOffline(false);
     setLoading(true); setError(null); setLoadGate(null);
     const res = await getBooking(id);
+    if(generation!==reads.current)return;
     setLoading(false);
     if (!res.ok) {
+      setBooking(null);
+      setOffline(res.transportFailed===true);
+      if(userId && !res.transportFailed && (res.gate || [401,403,404,410].includes(res.httpStatus??0) || ['forbidden','not_found','unauthorized','feature_disabled'].includes(res.error)))
+        void forgetMeetingCard(userId,id).catch(()=>{});
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setLoadGate(g); return; }
       setError(bookingErrorCopy(res.error, "Couldn't load this booking."));
       return;
     }
     setBooking(res.data.booking);
-  }, [id]);
+    if(userId && res.data.booking) {
+      const saved=await updateMeetingCard(userId,res.data.booking,saveCard===true).catch(()=>false);
+      if(generation===reads.current && saveCard===true)setCardNotice(saved?'Meeting card saved on this device.':'Meeting card could not be saved.');
+    } else if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
+  }, [id,userId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); return ()=>{reads.current++;}; }, [load]);
 
   // Auto-dismiss the post-checkout confirmation banner after 4 seconds.
   useEffect(() => {
@@ -451,6 +473,7 @@ export default function BookingDetail() {
     setCancelling(false);
     setCancelVisible(false);
     if (res.ok) {
+      if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       await load();
       Alert.alert('Booking cancelled', 'Your booking has been cancelled.');
     } else {
@@ -465,6 +488,7 @@ export default function BookingDetail() {
     setDisputeSubmitting(false);
     setDisputeVisible(false);
     if (res.ok) {
+      if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       setBooking(prev => prev ? { ...prev, status: 'disputed' } : prev);
       Alert.alert('Dispute opened', 'Our team will review this booking and follow up with you.');
     } else if (res.error === 'no_show_in_progress') {
@@ -479,7 +503,10 @@ export default function BookingDetail() {
 
   if (loading) return <TravelLoadingState label="Loading booking…" />;
   if (loadGate) return <RabGateRefusalState refusal={loadGate} onRetry={load} />;
-  if (error || !booking) return <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={load} />;
+  if (error || !booking) return <View style={{flex:1}}>
+    {offline && <OfflineMeetingCard bookingId={id}/>}
+    <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
+  </View>;
 
   const party = bookingParty(booking, userId);
   const isActive = booking.status === 'in_progress';
@@ -551,6 +578,10 @@ export default function BookingDetail() {
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}
             <Text>{booking.bookingDate} · {booking.startTime} {booking.timeZone} · {booking.groupSize} travelers · USD {booking.totalUsd.toFixed(2)}</Text>
+            {booking.settlementTerms && <View>
+              <Text>Tip for the Buddy on this booking · USD {(booking.settlementTerms.tipMinor/100).toFixed(2)}</Text>
+              {booking.settlementTerms.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
+            </View>}
             {booking.startsAt && <Text>{new Date(booking.startsAt).toUTCString()}</Text>}
             {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {new Date(booking.quoteExpiresAt).toLocaleString()}</Text>}
             {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && planManagedBooking!==booking.id && (
@@ -579,6 +610,12 @@ export default function BookingDetail() {
           <LateRescuePanel key={booking.id + '/' + booking.generation + '/' + booking.status} booking={booking} reload={load} />
         )}
 
+        {!!booking.quoteVersion && !booking.quoteRetired && ['scheduled','confirmed','in_progress'].includes(booking.status) && <View style={{padding:16}}>
+          <Pressable accessibilityRole="button" onPress={()=>void load(true)}><Text>Save as my offline meeting card</Text></Pressable>
+          <Text>{cardNotice || 'Stores the latest selected meeting on this device for up to 24 hours.'}</Text>
+        </View>}
+        {['confirmed','scheduled','in_progress'].includes(booking.status) &&
+          <SessionAgendaEditor key={[userId,booking.id,booking.generation].join('/')} id={booking.id} />}
         {booking.quoteVersion && <ServicePlanPanel key={booking.id+'/'+booking.status} booking={booking} reload={load} onManaged={setPlanManagedBooking}/>}
         {booking.settlementHold && <Text style={{paddingHorizontal:space.lg}}>Payment is on hold. The original quote and any collected amount remain on your receipt.</Text>}
 

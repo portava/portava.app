@@ -218,6 +218,7 @@ export interface FakePendingEvent {
 }
 
 export interface FakePaymentScript {
+  rejectNextFareRefund(): void;
   declineNextConfirm(reason?: DeclineReason): void;
   requireActionOnNextConfirm(): void;
   /** `at_request`: the next payout or transfer is rejected outright. `after_instruction`: the next payout is accepted, then fails in transit. */
@@ -387,10 +388,12 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
 
   let clockMs = FAKE_EPOCH_MS;
   const counters: Record<string, number> = {};
+  const fareCaptures = new Map<string, import("./PaymentProvider.js").ConfirmedFareMovement>();
   const intents = new Map<string, IntentRecord>();
   const recipients = new Map<string, RecipientRecord>();
   const payouts = new Map<string, PayoutRecord>();
   const disputes = new Map<string, DisputeRecord>();
+  const fareRefundRequests = new Map<string,string>();
   const refunds = new Map<string, RefundSnapshot>();
   const idempotent = new Map<string, { fingerprint: string; result: PaymentResult<unknown> }>();
   const platformBalance = new Map<string, number>();
@@ -402,6 +405,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
 
   const scripted = {
     confirm: [] as Array<{ kind: "decline"; reason: DeclineReason } | { kind: "requires_action" }>,
+    rejectFareRefund: false,
     payoutAtRequest: [] as string[],
     payoutPath: [] as Array<{ path: PayoutState[]; failureCode: string }>,
     operations: new Map<PaymentProviderOperation, Array<"provider_unreachable" | "rate_limited">>(),
@@ -642,6 +646,9 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
     r.platformFeeCollectedMinor = feeMinor;
     r.state = "succeeded";
     r.updatedAt = tick();
+    if (r.reference.kind === "trail_fare") fareCaptures.set(r.intentRef, {
+      kind: "capture", operation: nextRef("ch"), amount: {currency, amountMinor:captureMinor}, occurredAt:r.updatedAt,
+    });
     emitIntent("succeeded", r);
     return null;
   };
@@ -831,6 +838,27 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       });
     },
 
+    async readFareRefundRequest(snapshot:RefundSnapshot) {
+      const current=refunds.get(snapshot.refundRef);
+      if(!current || current.state!==snapshot.state || current.intentRef!==snapshot.intentRef ||
+        current.recipientRef!==snapshot.recipientRef || current.amount.amountMinor!==snapshot.amount.amountMinor ||
+        current.amount.currency!==snapshot.amount.currency) return null;
+      return fareRefundRequests.get(snapshot.refundRef)??null;
+    },
+    async readRefundParent(snapshot: RefundSnapshot) {
+      const refund=refunds.get(snapshot.refundRef), parent=intents.get(snapshot.intentRef);
+      if(!refund || !parent || refund.intentRef!==parent.intentRef || refund.recipientRef!==snapshot.recipientRef ||
+        parent.recipientRef!==snapshot.recipientRef) return null;
+      return intentSnapshot(parent);
+    },
+    async readFareMovements(handle: IntentHandle) {
+      const target = findIntent(handle);
+      if (isRefusal(target) || target.reference.kind !== "trail_fare") return null;
+      const capture = fareCaptures.get(target.intentRef);
+      return structuredClone([...(capture ? [capture] : []), ...[...refunds.values()]
+        .filter(r => r.intentRef === target.intentRef && r.recipientRef === target.recipientRef && r.state === "succeeded")
+        .map(r => ({kind:"refund" as const, operation:r.refundRef, amount:r.amount, occurredAt:r.updatedAt}))]);
+    },
     async getPaymentIntent(handle: IntentHandle): Promise<PaymentResult<PaymentIntentSnapshot>> {
       const refused = gate("getPaymentIntent");
       if (refused) return refused;
@@ -852,6 +880,16 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         const full = req.amountMinor === "full" || req.amountMinor === remaining;
         const refundMinor = full ? remaining : (req.amountMinor as number);
         if (!full && !capabilities.partialRefund) return paymentUnavailable(id, "capability_not_supported", "this provider cannot refund part of a payment");
+        if(r.reference.kind==='trail_fare' && scripted.rejectFareRefund) {
+          scripted.rejectFareRefund=false;
+          const refund:RefundSnapshot={refundRef:nextRef("re"),intentRef:r.intentRef,recipientRef:r.recipientRef,
+            state:'failed',amount:{amountMinor:refundMinor,currency},platformFeeRefundedMinor:0,fullyRefunded:false,
+            reason:req.reason,livemode:false,updatedAt:tick()};
+          refunds.set(refund.refundRef,refund);
+          fareRefundRequests.set(refund.refundRef,req.idempotencyKey);
+          emit('refund.failed',r.chargeModel==='direct'?r.recipientRef:null,{kind:'refund',refund});
+          return paymentOk(id,refund);
+        }
         const feeRemaining = r.platformFeeCollectedMinor - r.platformFeeRefundedMinor;
         const feeRefundMinor = !req.refundPlatformFee
           ? 0
@@ -892,6 +930,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
           updatedAt: r.updatedAt,
         });
         refunds.set(refund.refundRef, refund);
+        if(r.reference.kind==='trail_fare') fareRefundRequests.set(refund.refundRef,req.idempotencyKey);
         const account = r.chargeModel === "direct" ? r.recipientRef : null;
         emit("refund.succeeded", account, { kind: "refund", refund });
         emitIntent("refunded", r);
@@ -1126,6 +1165,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
   // ── the controls ──────────────────────────────────────────────────────────
   const control: FakePaymentControl = {
     script: {
+      rejectNextFareRefund: () => {scripted.rejectFareRefund=true;},
       declineNextConfirm: (reason: DeclineReason = "card_declined") => { scripted.confirm.push({ kind: "decline", reason }); },
       requireActionOnNextConfirm: () => { scripted.confirm.push({ kind: "requires_action" }); },
       failNextPayout: (when, failureCode = "account_closed") => {

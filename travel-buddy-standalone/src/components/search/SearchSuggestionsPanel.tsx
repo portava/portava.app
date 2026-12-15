@@ -12,6 +12,7 @@
  * (thin spinner in the "Search for" row signals activity). Taps navigate
  * via the same resolveRoute used by full search results.
  */
+import {VisibleRecommendation} from '../discovery/VisibleRecommendation.tsx';
 import React from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
@@ -143,8 +144,8 @@ export function SearchSuggestionsPanel({
             <Text style={styles.groupLabel}>{group.label}</Text>
           </View>
           {group.items.map((item) => (
+            <VisibleRecommendation key={`${item.type}:${item.id}`} item={item.id} token={item.recommendationId}>
             <Pressable
-              key={`${item.type}:${item.id}`}
               style={styles.row}
               onPress={() => onPickResult(item)}
             >
@@ -158,7 +159,7 @@ export function SearchSuggestionsPanel({
                 )}
               </View>
               <TypeIcon type={item.type} size={13} tint={color.faint} />
-            </Pressable>
+            </Pressable></VisibleRecommendation>
           ))}
         </View>
       ))}

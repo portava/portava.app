@@ -265,8 +265,8 @@ export async function listMyEvents(
 
 // ── Get event detail ──────────────────────────────────────────────────────────
 
-export async function getEvent(eventId: string): Promise<ApiResult<EventDetail>> {
-  const r = await apiCall<EventDetail>(`/api/events/${eventId}`);
+export async function getEvent(eventId: string, menuResponse?: string): Promise<ApiResult<EventDetail>> {
+  const r = await apiCall<EventDetail>(`/api/events/${eventId}`, menuResponse ? { headers: { "x-event-menu-response": menuResponse } } : undefined);
   return r.ok ? { ok: true, data: normalizeEventDetail(r.data!) } : r;
 }
 

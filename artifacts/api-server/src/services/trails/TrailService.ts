@@ -65,7 +65,7 @@ import {
 import { trailAffinityMap, trailMomentumFromRankEvents, type TrailMembershipRow } from "../../lib/discoveryTrailAffinity.js";
 import { commitTrailProposal } from "./trailProposal.js"; // census-discovery §61: DC-03's serialised creation decision
 import { verifyAttachSources, type AttachSourceRefusal } from "./trailAttachIntegrity.js"; // §61: DC-20's check that attached content exists
-import { requireTripMember, TripAccessUnavailableError } from "../../lib/http.js"; // §64: a trip route's crew, as 2334's RLS and GET /route-plans/:id decide it
+import { readAcceptedTripIds } from "../../lib/http.js"; // §64: a trip route's crew, as 2334's RLS and GET /route-plans/:id decide it
 import { logger as rootLogger } from "../../lib/logger.js"; import { isAbsentTableError } from "../../lib/absentTableError.js";
 import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js";
 import { decidePostReadable, isPostPublished } from "../../lib/postVisibility.js";
@@ -1788,27 +1788,23 @@ async function memberAccessFor(
     }
   }
 
-  // Trip crew: one requireTripMember per trip that could admit this viewer.
+  // Resolve only trips that could admit this viewer on this page.
   const crewTrips = viewerId
     ? [...new Set([...(routes?.values() ?? [])]
       .filter((r) => r.owner_user_id !== viewerId && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)))
       .map((r) => r.trip_id as string))]
     : [];
-  const crewOf = new Map<string, boolean>(); // absent ⇒ unread ⇒ not crew
-  await Promise.all(crewTrips.map(async (tripId) => {
-    try {
-      crewOf.set(tripId, (await requireTripMember(sc, tripId, viewerId!)) !== null);
-    } catch (err) {
-      unread?.add(err instanceof TripAccessUnavailableError ? err.input : "trip_members");
-      logger.warn({ tripId, err: (err as Error)?.message }, "trail route crew unread — the trip's routes withheld from this viewer");
-    }
-  }));
+  const crew = viewerId ? await readAcceptedTripIds(sc, crewTrips, viewerId) : null;
+  for (const input of crew?.unread ?? []) {
+    unread?.add(input);
+    logger.warn({ input }, "trail route crew unread — affected routes withheld");
+  }
 
   return {
     event: (e) => (viewerId !== null && e.host_id === viewerId)
       || (eventIsPubliclyReadable(e) && (viewerId === null || (banned !== null && !banned.has(String(e.id))))),
     route: (r) => (viewerId !== null && r.owner_user_id === viewerId)
-      || (viewerId !== null && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)) && crewOf.get(r.trip_id) === true),
+      || (viewerId !== null && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)) && crew?.accepted.has(r.trip_id) === true),
   };
 }
 

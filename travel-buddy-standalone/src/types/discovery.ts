@@ -6,6 +6,7 @@
  */
 
 export interface DiscoveryEventPost {
+  recommendationId?: string;
   id: string;
   authorId: string;
   content: string;

@@ -1,3 +1,5 @@
+import {noteDiscoveryViewer} from '../../../../services/discoveryViewerScope.ts';
+beforeEach(()=>noteDiscoveryViewer('u:fixture'));
 /**
  * TripOfflineCard — §18 reaching a screen. census-trips TR334, TR421, TR432.
  *
@@ -144,7 +146,7 @@ describe('TripOfflineCard — the offline map of the trip area (TR340)', () => {
     const r = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} destination={PARIS} tiles={t} {...seams({ stored: stored() })} />);
     expect((await r.findByTestId('trip-offline-tiles')).props.children).toMatch(/saved for offline use/);
     expect(t.cacheTiles).not.toHaveBeenCalled();
-    expect(t.tileStatus).toHaveBeenCalledWith(TRIP_ID);
+    expect(t.tileStatus).toHaveBeenCalledWith('u%3Afixture:'+TRIP_ID);
   });
 
   it('a refresh packs the trip area: the destination and the NEW copy\'s meeting points, with the device\'s data-saver answer', async () => {
@@ -155,7 +157,7 @@ describe('TripOfflineCard — the offline map of the trip area (TR340)', () => {
     t.tileStatus.mockResolvedValue({ state: 'downloading', percentage: 37 } as any);
     await fireEvent.press(await r.findByTestId('trip-offline-refresh'));
     await waitFor(() => expect(t.cacheTiles).toHaveBeenCalledTimes(1));
-    expect(t.cacheTiles).toHaveBeenCalledWith(TRIP_ID, { destination: PARIS, meetingPoints: withPoints().bundle.contents.meetingPoints }, { mediaAllowed: true });
+    expect(t.cacheTiles).toHaveBeenCalledWith('u%3Afixture:'+TRIP_ID, { destination: PARIS, meetingPoints: withPoints().bundle.contents.meetingPoints }, { mediaAllowed: true });
     await waitFor(() => expect(r.getByTestId('trip-offline-tiles').props.children).toMatch(/37%/));
   });
 
@@ -166,7 +168,7 @@ describe('TripOfflineCard — the offline map of the trip area (TR340)', () => {
     await r.findByTestId('trip-offline-card');
     await fireEvent.press(await r.findByTestId('trip-offline-refresh'));
     await waitFor(() => expect(r.getByTestId('trip-offline-tiles').props.children).toMatch(/data saver is on/));
-    expect(t.cacheTiles).toHaveBeenCalledWith(TRIP_ID, expect.anything(), { mediaAllowed: false });
+    expect(t.cacheTiles).toHaveBeenCalledWith('u%3Afixture:'+TRIP_ID, expect.anything(), { mediaAllowed: false });
     expect(r.getByText('Offline copy ready')).toBeTruthy();
   });
 

@@ -137,7 +137,7 @@ test('the trip screen hands the card the trip\'s own destination coordinates (wi
   const src = readFileSync(`${__dir}/../../../../../app/trip/[id].tsx`, 'utf8');
   assert.match(src, /<TripOfflineCard tripId=\{trip\.id\} destination=\{\{ lat: \(realTrip as any\)\?\.destinationLat, lng: \(realTrip as any\)\?\.destinationLng \}\} \/>/);
   const card = readFileSync(`${__dir}/../TripOfflineCard.tsx`, 'utf8');
-  assert.match(card, /<TripOfflineTiles tripId=\{tripId\} stored=\{stored\} destination=\{destination\} \{\.\.\.tiles\} \/>/);
+  assert.match(card, /<TripOfflineTiles tripId=\{tileOwner\} stored=\{stored\} destination=\{destination\} \{\.\.\.tiles\} \/>/);
 });
 
 test('each trip has its OWN pack: refreshing one trip never replaces another trip\'s map', async () => {

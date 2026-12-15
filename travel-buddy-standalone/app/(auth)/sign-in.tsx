@@ -296,8 +296,9 @@ export default function SignIn() {
         : await signUp(email.trim(), password, { name: name.trim() || email.split('@')[0] });
       if (res.error) { setError(res.error); return; }
       if (mode === 'signup' && !res.userId) {
-        setNotice('Check your email to confirm your account, then sign in.');
         switchMode('signin');
+        setPassword('');
+        setNotice('Check your email to confirm your account, then sign in.');
         return;
       }
       if (mode === 'signup' && res.userId) {

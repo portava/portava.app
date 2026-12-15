@@ -221,3 +221,20 @@ describe('getSavedListIds — trip-scope isolation', () => {
     assert.equal(result.size, 0);
   });
 });
+
+it('coalesces concurrent visible badge reads, gives each caller its own set and rereads on refresh', async () => {
+  const storage = fakeStorage({ [BOOKMARKS_KEY]: JSON.stringify([makeEntry('a', 'trip-a'), makeEntry('b', 'trip-b')]) });
+  const get = storage.getItem;
+  let reads = 0;
+  storage.getItem = key => { reads++; return get(key); };
+  _setTestStorage(storage);
+  const [a, b, anotherA] = await Promise.all([getSavedListIds('a'), getSavedListIds('b'), getSavedListIds('a')]);
+  assert.equal(reads, 1);
+  assert.deepEqual([...a], ['trip-a']);
+  assert.deepEqual([...b], ['trip-b']);
+  a.clear();
+  assert.deepEqual([...anotherA], ['trip-a']);
+  storage.store.delete(BOOKMARKS_KEY);
+  assert.equal((await getSavedListIds('a')).size, 0);
+  assert.equal(reads, 2);
+});

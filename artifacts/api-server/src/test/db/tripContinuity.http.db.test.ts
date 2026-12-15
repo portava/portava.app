@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHmac,randomBytes,randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:net';
+import {it} from 'node:test';
+import express from 'express';
+import {z} from 'zod';
+import {createClient} from '@supabase/supabase-js';
+import {command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
+import {_setTestClient} from '../../lib/http.ts';
+import {_setTestServiceClient} from '../../lib/supabase.ts';
+import trips from '../../routes/trips.ts';
+import reservations from '../../routes/tripReservations.ts';
+
+const binary=process.env['TRIPS_LOCAL_POSTGREST'];
+it('serves accepted succession, private copies and dated exports over the installed Trips routes', {skip:!binary||!LOCAL_DB_URL},async()=>{
+  assert.match(LOCAL_DB_URL,/^v2_[a-z0-9_]+$/);
+  assert.ok(process.env['PGHOST']?.startsWith('/'));
+  const portProbe=createServer().listen(0,'127.0.0.1'); await once(portProbe,'listening');
+  const address=portProbe.address(); assert.ok(address && typeof address==='object');
+  await new Promise<void>(resolve=>portProbe.close(()=>resolve()));
+  const origin='http://127.0.0.1:'+address.port, secret=randomBytes(32).toString('hex');
+  const token=[{alg:'HS256',typ:'JWT'},{role:'service_role',exp:Math.floor(Date.now()/1000)+120}].map(p=>Buffer.from(JSON.stringify(p)).toString('base64url')).join('.');
+  const service=token+'.'+createHmac('sha256',secret).update(token).digest('base64url');
+  const pg=spawn(binary!,[],{env:{...process.env,PGRST_DB_URI:'postgresql:///'+LOCAL_DB_URL+'?host='+encodeURIComponent(process.env['PGHOST']!)+'&port='+process.env['PGPORT'],
+    PGRST_DB_ANON_ROLE:'anon',PGRST_SERVER_HOST:'127.0.0.1',PGRST_SERVER_PORT:String(address.port),PGRST_JWT_SECRET:secret},stdio:'ignore'});
+  const ended=once(pg,'exit');
+  const people=[seedUser('owner'),seedUser('successor'),seedUser('outside')];
+  const [owner,successor,outsider]=people as [string,string,string];
+  const trip=randomUUID(),place=randomUUID();
+  const client=createClient(origin,service,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:(url,init)=>fetch(String(url).replace('/rest/v1/','/'),init)}});
+  client.auth.getUser=(async(token?:string)=>({data:{user:token && people.includes(token)?{id:token,app_metadata:{},user_metadata:{}}:null},error:null})) as typeof client.auth.getUser;
+  _setTestClient(client,true); _setTestServiceClient(client);
+  const app=express();
+  app.use(express.json());
+  app.use((req,_res,next)=>{Object.assign(req,{log:{warn(){},error(){},debug(){},info(){}}});next();});
+  app.use('/api',trips,reservations);
+  const server=app.listen(0,'127.0.0.1');
+  try {
+    await once(server,'listening');
+    let ready=false;
+    for(let i=0;i<100 && pg.exitCode===null;i++){
+      try{ready=(await fetch(origin+'/feature_flags?limit=0',{headers:{Authorization:'Bearer '+service}})).ok;}catch{}
+      if(ready)break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.ok(ready,'Local database gateway is available');
+    const bound=server.address();assert.ok(bound && typeof bound==='object');
+    const appPort=bound.port;
+    async function call(actor:string, path:string, body?:object, expected=200){
+      const res=await fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/continuity'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:body && JSON.stringify(body)});
+      const result=await res.json();assert.equal(res.status,expected,JSON.stringify(result));return result;
+    }
+    function issue(actor:string,type:string,payload:object){
+      const result=kernel(command({actor_user_id:actor,trip_id:trip,type,payload}));assert.ok(result.ok,JSON.stringify(result));return result;
+    }
+    issue(owner,'CREATE_TRIP',{title:'Continuity',destination_city:'Lisbon',visibility:'private'});
+    issue(owner,'INVITE_PARTICIPANT',{user_id:successor});issue(successor,'ACCEPT_INVITE',{});
+    exec(`INSERT INTO places(id,name,normalized_name,city,status) VALUES('${place}','Garden','garden','Lisbon','active')`);
+    const item=issue(owner,'ADD_PLAN',{title:'Private note',source_type:'place',source_id:place,location_is_private:false}).result.id;
+    const head=z.object({version:z.number().int(),organizer:z.string().uuid(),pending:z.object({offer:z.string().uuid()}).nullable()});
+    const draftResult=z.object({trip:z.string().uuid()});
+    const before=head.parse(await call(owner,''));
+    await call(outsider,'',undefined,403);
+    const selection={version:before.version,items:[item]};
+    const doc=z.object({places:z.array(z.object({name:z.string()})),created_at:z.string(),timezone:z.string()}).parse(await call(successor,'/export',selection));
+    assert.equal(doc.places[0]?.name,'Garden');assert.ok(doc.created_at && doc.timezone);
+    const copy={...selection,command:randomUUID()};
+    const draft=draftResult.parse(await call(successor,'/copy',copy));assert.ok(draft.trip);
+    assert.equal(draftResult.parse(await call(successor,'/copy',copy)).trip,draft.trip);
+    exec("INSERT INTO feature_flags(flag,enabled) VALUES ('reservation_import_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
+    const booking=randomUUID(),start='2031-02-13T16:00:00Z',end='2031-02-13T17:00:00Z';
+    exec(`INSERT INTO trip_reservations(id,trip_id,user_id,type,title,status,starts_at,ends_at)
+      VALUES('${booking}','${trip}','${owner}','activity','Original','confirmed','${start}','${end}')`);
+    const linked=issue(owner,'ADD_PLAN',{source_type:'manual',source_id:booking,title:'Private title',notes:'Personal note',starts_at:start,ends_at:end}).result.id;
+    const reviewed={version:0,type:'activity',title:'Reviewed import',startsAt:'2031-02-14T16:00:00Z',endsAt:'2031-02-14T17:00:00Z'};
+    const sync=async()=>fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/reservations/'+booking+'/confirm',{
+      method:'POST',headers:{authorization:'Bearer '+owner,'content-type':'application/json'},body:JSON.stringify({addToPlan:true,reviewed})});
+    const done=await sync();assert.equal(done.status,200,await done.text());assert.equal((await sync()).status,409);
+    assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE id='${linked}' AND starts_at='${reviewed.startsAt}' AND ends_at='${reviewed.endsAt}' AND notes='Personal note' AND title='Private title'`),'1');
+    const dest=randomUUID();assert.ok(kernel(command({actor_user_id:owner,trip_id:dest,type:'CREATE_TRIP',payload:{title:'Other itinerary',destination_city:'Lisbon'}})).ok);
+    async function linkCall(actor:string,target:string,path:string,body?:object){
+      return fetch('http://127.0.0.1:'+appPort+'/api/trips/'+target+'/'+path,{method:body?'POST':'GET',
+        headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:body&&JSON.stringify(body)});
+    }
+    const source='reservations/'+booking+'/links',version=Number(scalar(`SELECT version FROM trip_reservations WHERE id='${booking}'`));
+    const fields={action:'link',trip:dest,version,note:'Destination only'};
+    assert.equal((await linkCall(successor,trip,source,fields)).status,403);
+    assert.equal((await linkCall(owner,trip,source,fields)).status,200);
+    const {links:shared}=z.object({links:z.array(z.object({id:z.string(),note:z.string()}))}).parse(
+      await (await linkCall(owner,dest,'linked-reservations')).json());
+    assert.deepEqual(shared.map(row=>[row.id,row.note]),[[booking,'Destination only']]);
+    assert.equal((await linkCall(outsider,dest,'linked-reservations')).status,403);
+    const current=head.parse(await call(owner,''));
+    const proposal={action:'offer',successor,offer:randomUUID(),command:randomUUID(),version:current.version};
+    const proposed=z.object({version:z.number().int()}).parse(await call(owner,'/handover',proposal));
+    assert.equal(head.parse(await call(successor,'')).pending?.offer,proposal.offer);
+    const acceptance={...proposal,action:'accept',command:randomUUID(),version:proposed.version};
+    await call(owner,'/handover',acceptance,403);
+    const accepted=await call(successor,'/handover',acceptance);
+    assert.deepEqual(await call(successor,'/handover',acceptance),accepted);
+    assert.equal(head.parse(await call(owner,'')).organizer,successor);
+  } finally {
+    server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
+    pg.kill();await ended;_setTestServiceClient(null);_setTestClient(null,false);
+    people.forEach(deleteUser);exec(`DELETE FROM places WHERE id='${place}'`);
+  }
+});

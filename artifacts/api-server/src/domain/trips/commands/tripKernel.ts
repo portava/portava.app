@@ -268,6 +268,7 @@ export type TripTripCommandType =
  * the JOINER holding a claimed slot on an invite link of this trip.
  */
 export type TripParticipantCommandType =
+  | "ORGANIZER_HANDOVER"
   | "INVITE_PARTICIPANT"
   | "ADD_PARTICIPANT"
   | "SET_PARTICIPANT_ROLE"
@@ -301,7 +302,7 @@ export function tripCommandFamily(type: TripCommandType): TripCommandFamily {
   switch (type) {
     case "CREATE_TRIP": case "UPDATE_TRIP": case "CANCEL_TRIP": case "COMPLETE_TRIP": case "ARCHIVE_TRIP":
       return "trip";
-    case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
+    case "ORGANIZER_HANDOVER": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
     case "REMOVE_PARTICIPANT": case "ACCEPT_INVITE": case "DECLINE_INVITE": case "JOIN_VIA_LINK":
       return "participant";
     case "ADMIN_HIDE_TRIP": case "ADMIN_RESTORE_PARTICIPANT":

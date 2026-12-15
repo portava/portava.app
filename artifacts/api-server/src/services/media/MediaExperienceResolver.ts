@@ -290,11 +290,12 @@ export async function readVisibleMediaTrip(
 ) {
   let trip: any = null;
   try {
-    const { data } = await (sc as any)
+    const { data, error } = await (sc as any)
       .from("trips")
       .select("id, title, owner_id, visibility, start_date, end_date")
       .eq("id", tripId)
       .maybeSingle();
+    if (error) return null;
     trip = data ?? null;
   } catch {
     return null;
@@ -305,7 +306,7 @@ export async function readVisibleMediaTrip(
   let mayView = visibility === "public" || trip.owner_id === viewer.viewerId;
   if (!mayView) {
     try {
-      const { data: member } = await (sc as any)
+      const { data: member, error } = await (sc as any)
         .from("trip_members")
         .select("role")
         .eq("trip_id", tripId)
@@ -313,7 +314,7 @@ export async function readVisibleMediaTrip(
         .in("role", TRIP_MEMBER_ROLES)
         .eq("status", "accepted")
         .maybeSingle();
-      mayView = Boolean(member);
+      mayView = !error && Boolean(member);
     } catch {
       mayView = false;
     }

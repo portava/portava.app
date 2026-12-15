@@ -10,7 +10,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 const mockParams: { userId?: string; title?: string } = {};
 // NOTE: intentionally exhaustive — useFocusEffect runs the load once on mount
@@ -48,6 +48,7 @@ jest.mock('../../src/hooks/useNavBarCollapse', () => ({
 }));
 
 import FollowersScreen from '../followers';
+import {noteDiscoveryViewer} from '../../src/services/discoveryViewerScope';
 import FollowingScreen from '../following';
 
 const FAILED = { ok: false, data: null, errorKind: 'db_error' };
@@ -100,4 +101,15 @@ describe('Followers and Following — a failed read is not an empty list', () =>
     expect(screen.queryByText('People who follow you will appear here.')).toBeNull();
     expect(mockMyFollowers).not.toHaveBeenCalled();
   });
+});
+
+it.each([['followers',FollowersScreen,mockMyFollowers],['following',FollowingScreen,mockMyFollowing]] as const)('discards a late %s read after the account changes',async(_,Screen,read)=>{
+  noteDiscoveryViewer('u:first');
+  let finish!: (value: typeof ONE)=>void;
+  read.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;})).mockResolvedValueOnce(EMPTY);
+  await render(<Screen/>);
+  await act(()=>noteDiscoveryViewer('u:second'));
+  await act(()=>finish(ONE));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Mira')).toBeNull();
 });

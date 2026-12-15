@@ -1,3 +1,4 @@
+import { publishTrailFares, pendingTrailFares } from '../lib/masterRanking/wholeTrail.js';
 /**
  * Route Plan API
  *
@@ -38,6 +39,8 @@ import { logger } from "../lib/logger.js";
 
 import { completeRouteQuote, publishMeasuredFare, requestRouteQuote, pendingRouteQuotes } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get("/route-plans/trail-quote-requests/pending",pendingTrailFares);
+router.post("/route-plans/:planId/trail-quotes",publishTrailFares);
 router.get("/route-plans/quote-requests/pending", pendingRouteQuotes);
 router.post("/route-plans/:planId/quote-requests", requestRouteQuote);
 router.post("/route-plans/:planId/quotes", completeRouteQuote);

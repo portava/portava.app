@@ -3,7 +3,8 @@ import { Text, View, TextInput, Pressable, ScrollView, Switch } from 'react-nati
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uuid } from 'expo-modules-core';
-import { rabProduct } from '../../src/services/rentABuddy';
+import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens';
 type Row = Record<string, any>;
@@ -33,6 +34,29 @@ function Action({
       <Text style={{ fontWeight: '600', color: color.deep }}>{label}</Text>
     </Pressable>
   );
+}
+function RescueAlerts() {
+  return <ScopedRescueAlerts key={usePrivateSurfaceKey()}/>;
+}
+function ScopedRescueAlerts() {
+  const [rows,setRows]=useState<CashRescueAlert[]>([]);
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const seq=useRef(0);
+  const read=useCallback(async(response?:{offer:string;proof:string;accept:boolean})=>{
+    const current=++seq.current;
+    setBusy(true);
+    try {
+      const result=await cashRescueAlerts(response);
+      if(current!==seq.current)return;
+      setRows(result.ok?result.data.alerts:[]);
+      setError(result.ok?'':'Refresh to see current replacement requests.');
+    }finally{if(current===seq.current)setBusy(false);}
+  },[]);
+  useEffect(()=>{void read();const timer=setInterval(()=>void read(),30000);return()=>{clearInterval(timer);seq.current++;};},[read]);
+  return <View><Action label="Refresh replacement alerts" disabled={busy} onPress={()=>void read()}/>
+    {!!error && <Text>{error}</Text>}
+    {rows.map(r=><View key={r.proof}><Text>{r.service} · {r.market} · {r.meeting} · Party of {r.party} · {new Date(r.start).toLocaleString()} – {new Date(r.end).toLocaleTimeString()} · Cash USD {(r.price/100).toFixed(2)} · Respond by {new Date(r.expires).toLocaleTimeString()}</Text>
+      <Action label={r.responded?'Withdraw availability':'Accept this replacement alert'} disabled={busy} onPress={()=>void read({offer:r.offer,proof:r.proof,accept:!r.responded})}/></View>)}</View>;
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
   return (
@@ -415,6 +439,7 @@ export default function MarketplaceTools() {
       )}
       {mode === 'radar' && (
         <>
+          <RescueAlerts/>
           <Text>{data?.market}</Text>
           <Toggle
             label="Show eligible nearby requests"

@@ -10,6 +10,9 @@
  * Run: npx jest src/components/__tests__/LivePulseRail.component.test.ts
  */
 
+// NOTE: this suite tests the local dismissal store, so it has no signed-in token or refresh worker.
+jest.mock('../../services/apiToken.ts', () => ({ freshToken: jest.fn().mockResolvedValue(null) }));
+
 import assert from "node:assert/strict";
 
 import { buildSummaryText, filterItems } from "../LivePulseRail.machine.ts";

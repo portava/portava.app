@@ -64,10 +64,10 @@ function route(value: unknown) {
     cost_minor: integer(v.cost_minor), ...dated(v) };
 }
 export type RankingSurface = 'pulse' | 'trip_planning';
-export function parseContext(value: unknown) {
+export function parseContext(value: unknown, portfolio = false) {
   const v = fields(value, 'viewer_id request_id session_id now_s surface city_id origin_id window_start_s window_end_s budget_minor currency party_size k session_interests history_interests personalization_consent seen_ids hidden_ids blocked_creators requirements routes trail_id');
   const identity = { viewer_id: id(v.viewer_id), request_id: id(v.request_id), session_id: id(v.session_id), city_id: id(v.city_id), origin_id: id(v.origin_id) };
-  const surface = choice(v.surface, ['pulse','trip_planning'], 'INVALID_SURFACE');
+  const surface = choice(v.surface, portfolio ? ['pulse','trip_planning','discovery'] : ['pulse','trip_planning'], 'INVALID_SURFACE');
   const now_s = integer(v.now_s), window_start_s = integer(v.window_start_s), window_end_s = integer(v.window_end_s), budget_minor = integer(v.budget_minor);
   if (window_start_s < now_s || window_end_s <= window_start_s) return fail('INVALID_INTERVAL');
   const limits = { currency: currency(v.currency), party_size: integer(v.party_size,1,32), k: integer(v.k,1,8) };
@@ -76,7 +76,7 @@ export function parseContext(value: unknown) {
     personalization_consent: v.personalization_consent, seen_ids: ids(v.seen_ids), hidden_ids: ids(v.hidden_ids),
     blocked_creators: ids(v.blocked_creators), requirements: ids(v.requirements) };
   if (optionalId(v.trail_id) !== null) return fail('INVALID_TRAIL_CONTEXT');
-  if (!record(v.routes) || Object.keys(v.routes).length > 256) return fail('INVALID_ROUTES');
+  if (!record(v.routes) || Object.keys(v.routes).length > (portfolio ? 4096 : 256)) return fail('INVALID_ROUTES');
   const routes: Record<string, ReturnType<typeof route>> = Object.fromEntries(Object.entries(v.routes).map(([k, r]) => [id(k), route(r)]));
   return { ...identity, surface, now_s, window_start_s, window_end_s, budget_minor, ...limits, ...preferences, routes, trail_id: null };
 }
@@ -99,8 +99,8 @@ function candidate(value: unknown) {
   const evidence = { exposures, successes: integer(ev.successes,0,exposures), trend_bp: integer(ev.trend_bp,0,10000) };
   return { ...identity, ...terms, available_from_s, available_until_s, ...facts, source, evidence };
 }
-export function parseCatalog(value: unknown) {
-  if (!Array.isArray(value) || value.length > 256) return fail('CATALOG_LIMIT');
+export function parseCatalog(value: unknown, portfolio = false) {
+  if (!Array.isArray(value) || value.length > (portfolio ? 4096 : 256)) return fail('CATALOG_LIMIT');
   const seen = new Set<string>();
   return value.map(row => {
     const item = candidate(row);

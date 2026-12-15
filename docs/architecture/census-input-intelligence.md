@@ -919,7 +919,7 @@ narrow resolver extension rather than a new architecture).
 | G302 | `add_to_trip` | C | `semanticIntent.ts:349`; the only client-dispatchable action (`search/smartActions.ts:41-43`). |
 | G303 | `share_entity` | N | Unchanged: declared at `types.ts:223` and client `types/suggestionAction.ts:24`, and a repo-wide search at this commit still finds **no producer**. §21's Telegraph action row depends on it, as does G133 and §54's worked example (G362). **Deliberately not built this pass, and the reason is the rule about no-ops rather than effort.** A producer is small — the §21 trigger, the eligibility read and the row are perhaps an hour — but the row would reach nothing: `telegraph_message` has a policy (`policyRegistry.ts:300-307`) and **no registered field**, and no Telegraph composer imports the platform (`app/telegraph/new.tsx` is the RECIPIENT picker only; the message composer is a different screen and consumes none of this). Producing a `share_entity` row into a context nothing mounts would add a second unreachable artifact beside `open_compass`'s old one, not a capability. WHAT WOULD TURN THIS RED, in order: a registered `telegraph_message` field on the composer screen (G362's half), then a producer that resolves the shared entity from rows the privacy gate ALREADY returned — never a fresh read — and restricts the shared classes to ones the recipient's own access can be decided for, then a test that a non-shareable entity class is refused. |
 | G304 | `drop_pin` | C | `validationSuite.ts:310`. |
-| G305 | `open_compass` | C | The action the server emits now reaches a screen. It was produced (`semanticIntent.ts:318`) and discarded by every client surface: the grouped-row bridge cannot render it (no entity id, no route, not a submit) and `search/smartActions.ts` excluded it from `DISPATCHABLE_ACTION_TYPES`, so every one of them was dropped silently. The pair moved in lock-step, which is what that module's header requires of any addition: `travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:54#'open_compass',` lifts the row into the action-chip lane (and the bridge therefore skips it, so it lands in exactly one lane), `travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:147#export function getOpenCompassTarget` resolves it to a prompt, and `travel-buddy-standalone/app/search.tsx:508#const compass = getOpenCompassTarget(suggestion);` dispatches it through `prefillMessage` — the handoff the Compass screen ALREADY accepts from Layover's "Ask locals", reused rather than a second mechanism invented beside it. The prompt handed over is `replacementText`, the user's OWN words, not the structured restatement in the row's label: handing Compass the restatement would be the layer putting words in the user's mouth. Proven end-to-end with only the network stubbed at `travel-buddy-standalone/app/__tests__/search.openCompassDispatch.component.test.tsx:291#lifts the row into the action lane and dispatches it to Compass`, plus the lift itself at `travel-buddy-standalone/src/platform/input-assistance/search/__tests__/smartActions.test.ts:150#an open_compass row is lifted into the dispatchable action lane`; mutation-proven three ways (remove the set member; delete the dispatcher branch; hand over the label). `share_entity` and `drop_pin` are still refused by that set, asserted, so this did not widen it into a bucket. |
+| G305 | `open_compass` | C | The action the server emits now reaches a screen. It was produced (`semanticIntent.ts:318`) and discarded by every client surface: the grouped-row bridge cannot render it (no entity id, no route, not a submit) and `search/smartActions.ts` excluded it from `DISPATCHABLE_ACTION_TYPES`, so every one of them was dropped silently. The pair moved in lock-step, which is what that module's header requires of any addition: `travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:54#'open_compass',` lifts the row into the action-chip lane (and the bridge therefore skips it, so it lands in exactly one lane), `travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:147#export function getOpenCompassTarget` resolves it to a prompt, and `travel-buddy-standalone/app/search.tsx:510#const compass = getOpenCompassTarget(suggestion);` dispatches it through `prefillMessage` — the handoff the Compass screen ALREADY accepts from Layover's "Ask locals", reused rather than a second mechanism invented beside it. The prompt handed over is `replacementText`, the user's OWN words, not the structured restatement in the row's label: handing Compass the restatement would be the layer putting words in the user's mouth. Proven end-to-end with only the network stubbed at `travel-buddy-standalone/app/__tests__/search.openCompassDispatch.component.test.tsx:291#lifts the row into the action lane and dispatches it to Compass`, plus the lift itself at `travel-buddy-standalone/src/platform/input-assistance/search/__tests__/smartActions.test.ts:150#an open_compass row is lifted into the dispatchable action lane`; mutation-proven three ways (remove the set member; delete the dispatcher branch; hand over the label). `share_entity` and `drop_pin` are still refused by that set, asserted, so this did not widen it into a bucket. |
 
 ### §44 Telemetry and Observability
 
@@ -3019,7 +3019,7 @@ owner.**
 | G173 | W | **C** | The claim became a mechanism. `travel-buddy-standalone/src/platform/input-assistance/components/SuggestionOverlay.tsx:82#export function overlayHeightBudget` + the real keyboard subscription at `travel-buddy-standalone/src/platform/input-assistance/components/SuggestionOverlay.tsx:99#export function useKeyboardHeight` + the safe-area inset on the list's own padding. The row's complaint was exact — no inset read, no keyboard listener anywhere in the layer — and all three are now there and asserted. |
 | G211 | W | **C** | `travel-buddy-standalone/src/platform/input-assistance/components/SuggestionOverlay.tsx:254#<FlatList` replaces the plain `ScrollView`, over a flattened row stream so a section header is a list row. Under jest a VirtualizedList mounts `initialNumToRender` and a ScrollView mounts all 40, which makes the test a direct discriminator between the two containers. **§11.7 left this row deliberately, calling it "an afternoon that would move a row"; that assessment was right.** |
 | G240 | W | **C** | §37's own empty-state mock has its missing element: `artifacts/api-server/src/lib/inputAssistance/validationSuite.ts:360#label:` — the "Add a new …" row, gated under policy at `artifacts/api-server/src/lib/inputAssistance/creation.ts:411#const creatable = CREATABLE_ENTITY_BY_CONTEXT[context];`. No new §43 action type was minted to do it. |
-| G305 | W | **C** | The server-emitted action reaches a screen. `travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:54#'open_compass',` and `travel-buddy-standalone/app/search.tsx:508#const compass = getOpenCompassTarget(suggestion);` moved in lock-step, which is what §11.7 said the row needed. It routes through `prefillMessage`, the handoff the Compass screen already accepts from Layover — not a second mechanism beside it. |
+| G305 | W | **C** | The server-emitted action reaches a screen. `travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:54#'open_compass',` and `travel-buddy-standalone/app/search.tsx:510#const compass = getOpenCompassTarget(suggestion);` moved in lock-step, which is what §11.7 said the row needed. It routes through `prefillMessage`, the handoff the Compass screen already accepts from Layover — not a second mechanism beside it. |
 
 **§11.7 is not edited.** It is a truthful record of what THAT pass examined and
 left, and two of its entries — `G211` and `G305` — named exactly what would
@@ -3116,7 +3116,7 @@ down rather than papered over.
 evidence change.** Editing `SmartInput.tsx`, `smartActions.ts`,
 `creation.ts` and `app/search.tsx` moved lines underneath pointers held by
 rows in §44, §46, §9.3, §11 and §12 — and by one row in `census-discovery.md`
-(`app/search.tsx:690#{!suggestActive && !error && partialSources && (` → `:690`, `#Some of this search could not run.`). Each
+(`app/search.tsx:693#{!suggestActive && !error && partialSources && (` → `:690`, `#Some of this search could not run.`). Each
 was repointed by mapping the OLD line through this branch's own diff and then
 confirming the anchor text is on the NEW line; the anchor text itself is
 untouched in every case, which is what makes these repairs rather than
@@ -3687,7 +3687,7 @@ neither able to run the other's tests:
 | `§44: the installed sink carries NO raw text onto the wire` | The §44 lane's test passed `{ events: 'all', captureRawText: false }`. The §48 lane had removed the `'all'` sentinel in the same wave (G33) and `isEventAllowed` now does `policy.events.includes(name)` — which on the *string* `'all'` is false. The event never reached the sink; the assertion read `p.batches[0]` of an empty array. `captureRawText` has never been a field of that type either; the scrub reads `logRawText`. | The test now uses the real shape. **The code was right and the test was two versions stale.** |
 | `the §35 in-memory buffer finally has a writer` | see below | fixture |
 | `§29: a PERSONAL field retains nothing and reads nothing back` | **A real leak. See §21.2.** | allowlist |
-| `§48: the global search bar declares LESS than the shared overlay` | The §48 lane asserted `open_compass` "has no dispatch target in the search bar and must not be claimed". §43/G305 gave it one in the same wave — `app/search.tsx:508#getOpenCompassTarget`, routing through `prefillMessage`, the handoff Compass already accepts from Layover. Verified dispatchable before touching the test. | `open_compass` removed from the dead list, and the stale sentence in `clientCapabilities.ts`'s header corrected. `share_entity` and `drop_pin` remain genuinely dead, so the test still proves the search bar declares *less* rather than becoming a tautology. |
+| `§48: the global search bar declares LESS than the shared overlay` | The §48 lane asserted `open_compass` "has no dispatch target in the search bar and must not be claimed". §43/G305 gave it one in the same wave — `app/search.tsx:510#getOpenCompassTarget`, routing through `prefillMessage`, the handoff Compass already accepts from Layover. Verified dispatchable before touching the test. | `open_compass` removed from the dead list, and the stale sentence in `clientCapabilities.ts`'s header corrected. `share_entity` and `drop_pin` remain genuinely dead, so the test still proves the search bar declares *less* rather than becoming a tautology. |
 
 **6443 / 6443 now**, both client typechecks at exactly their baselines
 (173/60 and 863/115).
@@ -6850,7 +6850,7 @@ fits, leave the action unproduced and keep the row `W` with the reason.
   - The route names the entity, its title and `entry=search`, and never a coordinate (G187/G129 are structural).
   - The client lifts only an ACTION row of this shape. Entity rows also carry `open_entity` and stay in the grouped
     lane (`travel-buddy-standalone/src/platform/input-assistance/search/smartActions.ts:169#export function getOpenOnMapTarget(`).
-  - `app/search.tsx` routes it (`travel-buddy-standalone/app/search.tsx:514#const onMap = getOpenOnMapTarget(suggestion);`).
+  - `app/search.tsx` routes it (`travel-buddy-standalone/app/search.tsx:516#const onMap = getOpenOnMapTarget(suggestion);`).
   - Proof, end to end on both sides:
     `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1416#global_search offers ONE 'Open on map'`,
     `artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts:1468#never a gem, person or protected position`,
@@ -7686,11 +7686,11 @@ not run; it is left as recorded.
 **The reservation-import door (V-D2f F-G; lead ruling D2-RES, 2026-10-09).** PR-D2-7c's "no pasted text reaches a
 third-party provider" is true of the Input-Intelligence paste path only. A second hotel-confirmation paste surface
 exists: the Trip's "Paste a confirmation" posts to
-`artifacts/api-server/src/routes/tripReservations.ts:145#router.post("/trips/:tripId/reservations/import"`, which
+`artifacts/api-server/src/routes/tripReservations.ts:184#router.post("/trips/:tripId/reservations/import"`, which
 hands the WHOLE pasted text to a third-party model
-(`artifacts/api-server/src/server/trips/integrationAdapters/reservationExtract.ts:86#export async function extractReservations(`).
+(`artifacts/api-server/src/server/trips/integrationAdapters/reservationExtract.ts:89#export async function extractReservations(`).
 The door is gated by `reservation_import_enabled`
-(`artifacts/api-server/src/routes/tripReservations.ts:73#isFlagEnabled(sc, "reservation_import_enabled")`), seeded
+(`artifacts/api-server/src/routes/tripReservations.ts:74#isFlagEnabled(sc, "reservation_import_enabled")`), seeded
 FALSE in 0172 and TRUE in the 2026-09-22 production snapshot. By D2-RES the flag stays OFF until a redaction pass
 (the paste path's name / card / phone / e-mail / locator / date-of-birth stripping) runs on the text BEFORE the
 provider call, with a provider-payload test proving no personal data leaves. The beta flag policy pins it OFF with
@@ -7911,9 +7911,9 @@ context gate.
   directs where the meaning is equal.
 
 PROPOSE-ONLY: no row names a Trip or writes. The search screen dispatches
-(`travel-buddy-standalone/app/search.tsx:514#const tripAct = getTripActionTarget(suggestion)`): invite opens the
+(`travel-buddy-standalone/app/search.tsx:516#const tripAct = getTripActionTarget(suggestion)`): invite opens the
 existing picker of the viewer's own open Trips and writes through `POST /trips/:tripId/invite` (owner-only, block
-guard, Trust restriction gate) (`travel-buddy-standalone/app/search.tsx:991#<TripInvitePickerSheet`); reorder lands
+guard, Trust restriction gate) (`travel-buddy-standalone/app/search.tsx:994#<TripInvitePickerSheet`); reorder lands
 on the chosen Trip's edit screen.
 
 Proof: `artifacts/api-server/src/test/inputAssistanceTripActions.test.ts:158#it("invite_crew: an EXACT handle` and
@@ -7974,7 +7974,7 @@ the narrowed policy (`entityTypes: ['event']`, `entity` rows only) already guara
 | --- | --- | --- | --- |
 | G46 | N | **W** | Produced, policy-declared and applied on the event create screen (`artifacts/api-server/src/lib/inputAssistance/structuredValues.ts:321#export async function buildStructuredValueRows(`, `travel-buddy-standalone/app/events/create/index.tsx:760#<StructuredValueChips`); flag `input_structured_values_enabled` seeded FALSE (3690). 43.1. |
 | G229 | N | **W** | The viewer's own successful searches, from the store they already own and erase (`artifacts/api-server/src/lib/inputAssistance/previousQueries.ts:86#export async function buildPreviousQueryCompletions(`); flag `input_previous_queries_enabled` seeded FALSE (3690). 43.2. |
-| G135 | N | **W** | All four actions, propose-only, dispatched by the search screen (`artifacts/api-server/src/lib/inputAssistance/tripActions.ts:86#export async function buildTripActionRows(`, `travel-buddy-standalone/app/search.tsx:514#const tripAct = getTripActionTarget(suggestion)`); flag `input_trip_actions_enabled` seeded FALSE (3692). 43.3. |
+| G135 | N | **W** | All four actions, propose-only, dispatched by the search screen (`artifacts/api-server/src/lib/inputAssistance/tripActions.ts:86#export async function buildTripActionRows(`, `travel-buddy-standalone/app/search.tsx:516#const tripAct = getTripActionTarget(suggestion)`); flag `input_trip_actions_enabled` seeded FALSE (3692). 43.3. |
 | G158 | N | **W** | `artifacts/api-server/src/lib/inputAssistance/pasteEventLinks.ts:87#export async function readLinkedEvent(`; flag `input_paste_event_links_enabled` seeded FALSE (3691). 43.4. |
 | G303 | N | **W** | `artifacts/api-server/src/lib/inputAssistance/telegraphActions.ts:244#action: { type: 'share_entity', entityType: 'event', entityId: e.entityId! },`; flag `input_telegraph_share_entity_enabled` seeded FALSE (3691). 43.5. |
 

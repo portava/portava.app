@@ -13,6 +13,7 @@ import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { checkSaved, saveItem, unsaveItem } from '../../services/collections.ts';
+import { onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { getSavedListIds } from '../../services/discoveryBookmarks.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
@@ -156,34 +157,62 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
       ? liveStatus.openNow
       : null;
 
-  // `checkSaved` is the bookmark icon — must be accurate so fires immediately.
-  useEffect(() => {
-    let cancelled = false;
-    setSaved(false);
-    checkSaved('place', place.id)
-      .then(({ saved, ok }) => { if (!cancelled && ok !== false) setSaved(saved); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [place.id]);
+  const revision = useRef(0);
+  const saving = useRef(false);
+  const [savePending, setSavePending] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const itemGeneration = useRef(0);
 
-  // `getSavedListIds` drives the "Saved to N trips" badge — secondary info.
-  // Defer 800 ms so it doesn't compete with the initial list-paint requests.
-  useEffect(() => {
-    savedCountTimer.current = setTimeout(() => {
-      getSavedListIds(place.id)
-        .then((ids) => setSavedCount(ids.size))
-        .catch(() => {});
-    }, 800);
-    return () => {
-      if (savedCountTimer.current) clearTimeout(savedCountTimer.current);
-    };
+  const readSaved = useCallback(async (ticket: number) => {
+    try {
+      const answer = await checkSaved('place', place.id);
+      if (ticket === revision.current && answer.ok !== false) setSaved(answer.saved);
+    } catch { /* An unreadable result cannot replace the last confirmed state. */ }
   }, [place.id]);
 
   const refreshSavedCount = useCallback(() => {
-    getSavedListIds(place.id)
-      .then((ids) => setSavedCount(ids.size))
-      .catch(() => {});
+    const ticket = itemGeneration.current;
+    getSavedListIds(place.id).then(ids => {
+      if (ticket === itemGeneration.current) setSavedCount(ids.size);
+    }).catch(() => {});
   }, [place.id]);
+
+  useEffect(() => {
+    const refresh = () => {
+      itemGeneration.current++;
+      saving.current = false;
+      setSavePending(false); setSaveError(false); setSaved(false); setSavedCount(0);
+      void readSaved(++revision.current);
+      if (savedCountTimer.current) clearTimeout(savedCountTimer.current);
+      savedCountTimer.current = setTimeout(refreshSavedCount, 800);
+    };
+    refresh();
+    const unsubscribe = onDiscoveryScopeChange(refresh);
+    return () => {
+      unsubscribe(); revision.current++; itemGeneration.current++;
+      if (savedCountTimer.current) clearTimeout(savedCountTimer.current);
+    };
+  }, [readSaved, refreshSavedCount]);
+
+  const toggleSaved = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    const ticket = ++revision.current;
+    const next = !saved;
+    setSavePending(true); setSaveError(false); setSaved(next);
+    try {
+      const ok = await (next ? saveItem('place', place.id) : unsaveItem('place', place.id));
+      if (revision.current !== ticket) return;
+      if (!ok) throw new Error('unacknowledged bookmark');
+      if (next) reportSave(place.id, place.recommendationId);
+    } catch {
+      if (revision.current !== ticket) return;
+      setSaved(!next); setSaveError(true);
+      await readSaved(ticket);
+    } finally {
+      if (revision.current === ticket) { saving.current = false; setSavePending(false); }
+    }
+  };
 
   // Honest coordinates only — no name-only fallback. A name-only Google Maps
   // query silently anchored on the viewer's own location and frequently
@@ -287,17 +316,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         <Pressable
           style={({ pressed }) => [styles.stampOverlay, pressed && { opacity: 0.7 }]}
           hitSlop={8}
-          onPress={() => {
-            const next = !saved;
-            setSaved(next);
-            (next ? saveItem('place', place.id) : unsaveItem('place', place.id))
-              .then((ok) => {
-                if (!ok) { setSaved(!next); return; }
-                // Outcomes follow the API, not the tap: only a CONFIRMED save.
-                if (next) reportSave(place.id, place.recommendationId);
-              })
-              .catch(() => setSaved(!next));
-          }}
+          onPress={toggleSaved}
+              disabled={savePending}
           accessibilityRole="button"
           accessibilityLabel={saved ? 'Remove stamp' : 'Stamp this place'}
           testID={`place-card-stamp-${place.id}`}
@@ -407,6 +427,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             </View>
           )}
 
+          {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}
           {/* Saved-to-trips badge */}
           {savedCount > 0 && (
             <View style={styles.savedBadge}>
@@ -490,21 +511,12 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             */}
             <Pressable
               style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
-              onPress={() => {
-                const next = !saved;
-                setSaved(next);
-                (next ? saveItem('place', place.id) : unsaveItem('place', place.id))
-                  .then((ok) => {
-                    if (!ok) { setSaved(!next); return; }
-                    // Outcomes follow the API, not the tap: only a CONFIRMED save.
-                    if (next) reportSave(place.id, place.recommendationId);
-                  })
-                  .catch(() => setSaved(!next));
-              }}
+              onPress={toggleSaved}
+              disabled={savePending}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel={saved ? `Remove ${place.name} from saved` : `Save ${place.name}`}
-              accessibilityState={{ selected: saved }}
+              accessibilityState={{ selected: saved, busy: savePending }}
               testID={`place-card-save-${place.id}`}
             >
               <Bookmark size={14} color={saved ? color.signal : color.faint} fill={saved ? color.signal : 'none'} />

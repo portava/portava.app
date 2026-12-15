@@ -1,3 +1,4 @@
+import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet, RefreshControl, Switch, Animated,
@@ -400,14 +401,17 @@ export function DiscoveryCategoryTab({
   mapBottomInset,
   onRefresh,
 }: DiscoveryCategoryTabProps) {
+  const nearest = resolveNearestFetchCoords(filters.sortBy, userLat, userLng);
+  const pageOptions = { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng,
+    userLat: nearest.nearestUserLat, userLng: nearest.nearestUserLng };
   // SWR: seed from in-memory client cache so second opens paint instantly.
   const [places, setPlaces]         = useState<DiscoveryPlace[]>(() => {
     if (!destination) return [];
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode)?.places ?? [];
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions)?.places ?? [];
   });
   const [loading, setLoading]       = useState<boolean>(() => {
     if (!destination) return false;
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode) === null;
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions) === null;
   });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
@@ -552,13 +556,13 @@ export function DiscoveryCategoryTab({
     // Replace on page-1 (new query), append on subsequent pages (pagination).
     setPlaces((prev) => nextPage === 1 ? filtered : [...prev, ...filtered]);
     setPage(nextPage);
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, contextMode, intentMode, lat, lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // SWR: immediately hydrate with the cache for the active destination/category
     // so city or tab switches never show stale content from the previous query.
     const cachedResult = destination
-      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode)
+      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions)
       : null;
     if (cachedResult) {
       setPlaces(cachedResult.places); setPartial(cachedResult.refusal?.coverage === 'partial');
@@ -670,7 +674,7 @@ export function DiscoveryCategoryTab({
           data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
-            <PlaceCard
+            <VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
               place={item}
               onPress={() => onSelectPlace(item)}
               onAddToPlan={() => onAddToPlan(item)}
@@ -697,7 +701,7 @@ export function DiscoveryCategoryTab({
                   return next;
                 });
               }}
-            />
+            /></VisibleRecommendation>
           )}
           contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset }] : styles.list}
           showsVerticalScrollIndicator={false}

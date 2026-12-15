@@ -4,6 +4,7 @@ import { integer, parseCatalog, parseContext, type Candidate, type Context } fro
 const policyVersion = 'rumazi-pde/1.0.0';
 const featureNames = ['relevance', 'fit', 'quality', 'freshness', 'interest', 'novelty', 'trend'] as const;
 const weights = {
+  discovery: [35, 20, 15, 10, 10, 10, 0],
   pulse: [25, 15, 15, 20, 10, 5, 10],
   trip_planning: [30, 35, 15, 5, 10, 5, 0],
 } as const;
@@ -66,7 +67,7 @@ function score(candidate: Candidate, context: Context, timing: Exclude<ReturnTyp
   const tie = rankingDigest([policyVersion, context.viewer_id, Math.floor(context.now_s / 86400), candidate.candidate_id]);
   return { candidate, features, utility, timing, tie, session, explorer: false };
 }
-type Scored = ReturnType<typeof score>;
+export type Scored = ReturnType<typeof score>;
 interface Slate {
   rows: Scored[];
   tie: string[];
@@ -126,12 +127,12 @@ function select(rows: Scored[], context: Context): Slate {
 }
 
 /** Internal scoring stage shared by selection and the offline differential replay. */
-export function scoreMasterCandidates(candidates: unknown, rawContext: unknown) {
-  const context = parseContext(rawContext);
+export function scoreMasterCandidates(candidates: unknown, rawContext: unknown, portfolio = false) {
+  const context = parseContext(rawContext, portfolio);
   const rows: Scored[] = [];
   const rejections: Record<string, number> = {};
   const rejected = new Map<string, string>();
-  for (const candidate of parseCatalog(candidates)) {
+  for (const candidate of parseCatalog(candidates, portfolio)) {
     const timing = eligible(candidate, context);
     if (typeof timing === 'string') {
       rejected.set(candidate.candidate_id, timing);
@@ -149,6 +150,11 @@ export function scoreMasterCandidates(candidates: unknown, rawContext: unknown) 
 /** Only the local observer receives this result. Rejected identities stay out of the menu. */
 export function rankMasterMenu(candidates: unknown, rawContext: unknown) {
   const { context, rows, rejections } = scoreMasterCandidates(candidates, rawContext);
+  return { rejections, result: rankScoredMenu(rows, context) };
+}
+
+/** Rows retain their full-pool utility order and exploration threshold. */
+export function rankScoredMenu(rows: Scored[], context: Context) {
   const selected = select(rows, context);
   const items = selected.rows.map(({ candidate, features, utility, session, explorer, timing }) => {
     const reason_codes = ['current_source', 'fits_available_window', 'within_budget'];
@@ -160,10 +166,10 @@ export function rankMasterMenu(candidates: unknown, rawContext: unknown) {
       proposed_start_s: timing.start, proposed_end_s: timing.end };
   });
   const exact = rows.length <= 18;
-  return { rejections, result: {
+  return {
     policy_version: policyVersion, context_digest: rankingDigest(context.personalization_consent ? context : { ...context, history_interests: {} }),
     status: items.length ? 'ok' : 'no_recommendations', items, solver: exact ? 'exact' : 'beam',
     optimal: exact, eligible_count: rows.length, exploration_selected: selected.explorer,
     objective: { cardinality: items.length, exploration: Number(selected.explorer), utility_and_coverage_bp: value(selected) },
-  } };
+  };
 }

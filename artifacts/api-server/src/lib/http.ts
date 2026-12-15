@@ -485,17 +485,51 @@ export async function requireTripMember(
 
   const row = data as { role: string; status?: string | null };
 
-  if (status === "accepted") {
-    // Exclude pending "invited" rows by role.
-    const acceptedRoles = ["owner", "co_host", "member", "viewer"];
-    if (!acceptedRoles.includes(row.role)) return null;
-    // Also exclude rows with an explicit non-accepted status.
-    // Rows with no status column (null/undefined) are treated as accepted
-    // for backwards compatibility with pre-migration data.
-    if (row.status != null && row.status !== "accepted") return null;
-  }
+  if (status === "accepted" && !isAcceptedMembership(row)) return null;
 
   return { role: row.role };
+}
+
+function isAcceptedMembership(row: { role: string; status?: string | null }): boolean {
+  return ["owner", "co_host", "member", "viewer"].includes(row.role)
+    && (row.status == null || row.status === "accepted");
+}
+
+/** The list equivalent of requireTripMember. Only a confirmed absent membership
+ * may fall back to the trip owner. A truncated page cannot establish absence. */
+export async function readAcceptedTripIds(client: SupabaseClient, tripIds: readonly string[], userId: string) {
+  const accepted = new Set<string>();
+  const unread = new Set<"trip_members" | "trips">();
+  const ids = [...new Set(tripIds)];
+  for (let offset = 0; offset < ids.length; offset += 64) {
+    const batch = ids.slice(offset, offset + 64);
+    try {
+      const members = await client.from("trip_members").select("trip_id, role, status", { count: "exact" })
+        .eq("user_id", userId).in("trip_id", batch).limit(batch.length);
+      if (members.error || !members.data || members.count !== members.data.length) {
+        unread.add("trip_members");
+        continue;
+      }
+      const present = new Set<string>();
+      for (const row of members.data) {
+        present.add(row.trip_id);
+        if (isAcceptedMembership(row)) accepted.add(row.trip_id);
+      }
+      const missing = batch.filter(id => !present.has(id));
+      if (!missing.length) continue;
+      try {
+        const owned = await client.from("trips").select("id", { count: "exact" })
+          .eq("owner_id", userId).in("id", missing).limit(missing.length);
+        if (owned.error || !owned.data || owned.count !== owned.data.length) unread.add("trips");
+        else for (const row of owned.data) accepted.add(row.id);
+      } catch {
+        unread.add("trips");
+      }
+    } catch {
+      unread.add("trip_members");
+    }
+  }
+  return { accepted, unread };
 }
 
 /**

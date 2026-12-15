@@ -9,6 +9,8 @@
  * nothing, as long as it is not drawn as current). An operation the server
  * asks to revalidate stays visible until the traveller confirms it.
  */
+import {currentDiscoveryScope} from '../../../services/discoveryViewerScope.ts';
+import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { Download, RefreshCw, CloudOff } from 'lucide-react-native';
@@ -33,7 +35,12 @@ interface Props {
   revalidate?: typeof revalidateOperation; /** census-trips TR340: the trip's destination, the centre of the offline map, and the tile seams. */ destination?: { lat: number | null | undefined; lng: number | null | undefined } | null; tiles?: TripTileSeams;
 }
 
-export function TripOfflineCard({
+export function TripOfflineCard(props:Props) {
+  const key=usePrivateSurfaceKey();
+  return <OfflineTrip key={key+'/'+props.tripId} {...props}/>;
+}
+
+function OfflineTrip({
   tripId, currentTripVersion = null, now = () => Date.now(),
   fetchBundle = fetchOfflineBundle, loadStored = loadStoredBundle, store = storeBundle, queue = loadQueue, replay = replayQueue, revalidate = revalidateOperation, destination = null, tiles,
 }: Props) {
@@ -51,11 +58,14 @@ export function TripOfflineCard({
 
   const refresh = useCallback(async () => {
     setBusy('refresh'); setNote(null);
-    const r = await fetchBundle(tripId);
-    if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setNote(r.signed.readings?.staleness ?? 'offline copy refreshed'); }
-    else if (r.state === 'off') setNote('Offline copies are not issued here.');
-    else setNote(`Could not refresh: ${r.reason ? `${r.reason}: ` : ''}${r.detail}. The stored copy, if any, is unchanged.`);
-    setBusy(null);
+    try {
+      const r = await fetchBundle(tripId);
+      if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setNote(r.signed.readings?.staleness ?? 'Offline copy refreshed.'); }
+      else if (r.state === 'revoked') { setStored(null); setPending([]); setNote('Access ended. The saved itinerary was removed.'); }
+      else if (r.state === 'off') setNote('Offline copies are not issued here.');
+      else setNote(`Could not refresh: ${r.reason ? `${r.reason}: ` : ''}${r.detail}. The stored copy, if any, is unchanged.`);
+    } catch { setNote('Could not save the offline copy for this traveler.'); }
+    finally { setBusy(null); }
   }, [tripId, fetchBundle, store, now]);
 
   const doReplay = useCallback(async () => {
@@ -63,6 +73,7 @@ export function TripOfflineCard({
     const r = await replay(tripId);
     setLastReplay(r);
     if (r.state === 'replayed') { setPending(r.remaining); }
+    else if (r.state === 'revoked') { setStored(null); setPending([]); setNote('Access ended. The saved itinerary was removed.'); }
     else if (r.state === 'unavailable') setNote(`Could not replay: ${r.detail}. Nothing was dropped.`);
     else if (r.state === 'off') setNote('Replay is not available here; the queue is kept.');
     setBusy(null);
@@ -80,6 +91,8 @@ export function TripOfflineCard({
 
   const staleness = stored ? bundleStaleness(stored.signed.bundle, now(), currentTripVersion) : null;
   const c = stored?.signed.bundle.contents;
+  const viewer=currentDiscoveryScope().viewer;
+  const tileOwner=viewer?.startsWith('u:') ? encodeURIComponent(viewer)+':'+tripId : null;
 
   return (
     <View style={[s.wrap, staleness?.stale && s.wrapWarn]} testID="trip-offline-card">
@@ -110,7 +123,7 @@ export function TripOfflineCard({
                 : `No free windows offline — ${c.certifiedContext.windowsReading}.`}
             </Text>
           ) : null}
-          {staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}<TripOfflineTiles tripId={tripId} stored={stored} destination={destination} {...tiles} />{/* census-trips TR340 */}
+          {staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
         </View>
       </View>
 

@@ -4,6 +4,7 @@
  * Shows a guide's profile, stats, level, city expertise, and their contributed gems.
  * Route: /gems/guide/[userId]
  */
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
 import { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView,
@@ -161,8 +162,8 @@ export default function GuideProfileScreen() {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Gems by this guide</Text>
             {contributedGems.map((gem) => (
+              <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}>
               <TouchableOpacity
-                key={gem.id}
                 style={styles.gemRow}
                 onPress={() => router.push(`/gems/${gem.id}`)}
               >
@@ -172,6 +173,7 @@ export default function GuideProfileScreen() {
                 </View>
                 <Ionicons name="chevron-forward" size={18} color="#8A9BB5" />
               </TouchableOpacity>
+              </VisibleRecommendation>
             ))}
           </View>
         )}
