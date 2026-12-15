@@ -269,41 +269,41 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `idx_tcs_owner_pending` | `trail_content_suggestions` | 3488 | not a hot path: GET /v1/discovery/trail-suggestions/pending, one owner's open rows newest first | partial on `state = 'pending'` |
 | index | `recommendations_created_at` | `recommendations` | 3501 | not a hot path: the hourly serve-log retention purge (`purge_expired_discovery_recommendations`), `WHERE created_at < now() - keep_days ORDER BY created_at LIMIT n` plus the "more remain?" probe, at most 25 statements an hour | census-discovery §120: the owner's 30-day TESTING retention clock; one entry per row (the table's cardinality). Harness, `enable_seqscan=off`: Bitmap Index Scan on it, `Index Cond: (created_at < (now() - '30 days'))` |
 
-| table | `discovery_menu_visits` | `discovery_menu_visits` | 4088 | QP-31 | One current reviewed entry per source kind and item. The source revision and scope are rechecked during menu retrieval. |
-| index | `discovery_menu_visits_place` | `discovery_menu_visits` | 4088 | QP-31 | Looks up published candidates by place when reviewing an itinerary stop. |
-| table | `trail_itinerary_layouts` | `trail_itinerary_layouts` | 4092 | QP-31 | One row per authored layout revision with an ordered list of 2–16 places. |
-| table | `trail_itinerary_requests` | `trail_itinerary_requests` | 4092 | QP-31 | One row per submitted group request links layout, trip, party and session. |
-| table | `trail_itinerary_quotes` | `trail_itinerary_quotes` | 4092 | QP-31 | One row per route quote revision on a group request. |
-| table | `trail_itinerary_versions` | `trail_itinerary_versions` | 4092 | QP-31 | One row per allocation revision on a route quote. |
-| table | `trail_itinerary_contributions` | `trail_itinerary_contributions` | 4092 | QP-31 | One personal response per allocation version and participant. |
-| table | `trail_itinerary_decisions` | `trail_itinerary_decisions` | 4092 | QP-31 | One immutable decision per participant revision and allocation version. |
-| index | `trail_current_layout` | `trail_itinerary_layouts` | 4092 | QP-31 | The partial unique index permits one current layout per Trail. |
-| index | `trail_requests_scope` | `trail_itinerary_requests` | 4092 | QP-31 | Finds active requests for a session and layout during retrieval. |
-| index | `trail_current_quote` | `trail_itinerary_quotes` | 4092 | QP-31 | The partial unique index permits one current quote per request. |
-| index | `trail_current_split` | `trail_itinerary_versions` | 4092 | QP-31 | The partial unique index permits one current allocation revision per quote. |
-| table | `trail_fare_bookings` | `trail_fare_bookings` | 4101 | QP-32 | One native booking per issuer and booking identity. The source receipt survives revisions. |
-| table | `trail_fare_instructions` | `trail_fare_instructions` | 4101 | QP-32 | One collection authority per native booking and payer. |
-| table | `trail_fare_intent_links` | `trail_fare_intent_links` | 4101 | QP-32 | Links each payment instruction to its processor intent. |
-| table | `trail_fare_observations` | `trail_fare_observations` | 4101 | QP-32 | Retains distinct observed processor snapshots so redelivery preserves the original amounts. |
-| index | `trail_fare_bookings_by_trip` | `trail_fare_bookings` | 4101 | QP-32 | Finds existing native obligations when calculating a trip budget. |
-| index | `trail_fare_payer_history` | `trail_fare_instructions` | 4101 | QP-32 | Pages one payer’s trip history by descending creation time and instruction ID. |
-| index | `trail_fare_single_intent` | `trail_fare_intent_links` | 4101 | QP-32 | Prevents one processor and recipient intent from being attached to multiple instructions. |
-| index | `trail_fare_bookings_quote_id_line_index_key` | `trail_fare_bookings` | 4101 | QP-32 | Enforces one native booking for a particular quote line. |
-| index | `trail_fare_instructions_issuer_booking_payer_key` | `trail_fare_instructions` | 4101 | QP-32 | Prevents repeated registration of the same native booking for the same payer. |
-| table | `trail_party_funding` | `trail_party_funding` | 4104 | QP-32 | One group reservation share per trip, allocation revision, generation and payer. |
-| table | `trail_party_funding_releases` | `trail_party_funding_releases` | 4104 | QP-32 | Records each release of a previously reserved share. |
-| index | `trail_party_funding_payer` | `trail_party_funding` | 4104 | QP-32 | Locates the payer’s existing trip holds in the requested currency. |
-| table | `trail_personal_routine_decisions` | `trail_personal_routine_decisions` | 4105 | QP-31 | One private participation decision per trip, person and recurring rule. |
-| table | `trail_mixed_recoveries` | `trail_mixed_recoveries` | 4106 | QP-32 | One replacement workflow for a reviewed stop binds the original and both replacement owners. |
-| index | `trail_mixed_recoveries_rab_key` | `trail_mixed_recoveries` | 4106 | QP-32 | Each RAB recovery operation can belong to one mixed replacement. |
-| index | `trail_mixed_recoveries_roam_key` | `trail_mixed_recoveries` | 4106 | QP-32 | Each Roam recovery operation can belong to one mixed replacement. |
-| index | `trail_mixed_recoveries_previous_key` | `trail_mixed_recoveries` | 4106 | QP-32 | A predecessor can have only one successor in the recovery chain. |
-| index | `trail_fare_credit_requests_command_key_key` | `trail_fare_credit_requests` | 4108 | QP-32 | Retrying the same command resolves the original fare credit. |
-| index | `trail_mixed_recoveries_version_generation_stop_key` | `trail_mixed_recoveries` | 4106 | QP-32 | Serializes replacement registration for one stop in one approved generation. |
-| table | `trail_posted_fare_movements` | `trail_posted_fare_movements` | 4107 | QP-32 | One posted movement per instruction and native operation. |
-| table | `trail_fare_credit_requests` | `trail_fare_credit_requests` | 4108 | QP-32 | One refund request per instruction and authorized credit. |
-| index | `trail_fare_credit_requests_instruction_operation_key` | `trail_fare_credit_requests` | 4108 | QP-32 | Prevents recording one processor refund operation as distinct credits on one instruction. |
-| table | `trail_service_observations` | `trail_service_observations` | 4119 | QP-32 | One confirmed service receipt per itinerary version and stop. |
+| table | `discovery_menu_visits` | `discovery_menu_visits` | 4265 | QP-31 | One current reviewed entry per source kind and item. The source revision and scope are rechecked during menu retrieval. |
+| index | `discovery_menu_visits_place` | `discovery_menu_visits` | 4265 | QP-31 | Looks up published candidates by place when reviewing an itinerary stop. |
+| table | `trail_itinerary_layouts` | `trail_itinerary_layouts` | 4269 | QP-31 | One row per authored layout revision with an ordered list of 2–16 places. |
+| table | `trail_itinerary_requests` | `trail_itinerary_requests` | 4269 | QP-31 | One row per submitted group request links layout, trip, party and session. |
+| table | `trail_itinerary_quotes` | `trail_itinerary_quotes` | 4269 | QP-31 | One row per route quote revision on a group request. |
+| table | `trail_itinerary_versions` | `trail_itinerary_versions` | 4269 | QP-31 | One row per allocation revision on a route quote. |
+| table | `trail_itinerary_contributions` | `trail_itinerary_contributions` | 4269 | QP-31 | One personal response per allocation version and participant. |
+| table | `trail_itinerary_decisions` | `trail_itinerary_decisions` | 4269 | QP-31 | One immutable decision per participant revision and allocation version. |
+| index | `trail_current_layout` | `trail_itinerary_layouts` | 4269 | QP-31 | The partial unique index permits one current layout per Trail. |
+| index | `trail_requests_scope` | `trail_itinerary_requests` | 4269 | QP-31 | Finds active requests for a session and layout during retrieval. |
+| index | `trail_current_quote` | `trail_itinerary_quotes` | 4269 | QP-31 | The partial unique index permits one current quote per request. |
+| index | `trail_current_split` | `trail_itinerary_versions` | 4269 | QP-31 | The partial unique index permits one current allocation revision per quote. |
+| table | `trail_fare_bookings` | `trail_fare_bookings` | 4278 | QP-32 | One native booking per issuer and booking identity. The source receipt survives revisions. |
+| table | `trail_fare_instructions` | `trail_fare_instructions` | 4278 | QP-32 | One collection authority per native booking and payer. |
+| table | `trail_fare_intent_links` | `trail_fare_intent_links` | 4278 | QP-32 | Links each payment instruction to its processor intent. |
+| table | `trail_fare_observations` | `trail_fare_observations` | 4278 | QP-32 | Retains distinct observed processor snapshots so redelivery preserves the original amounts. |
+| index | `trail_fare_bookings_by_trip` | `trail_fare_bookings` | 4278 | QP-32 | Finds existing native obligations when calculating a trip budget. |
+| index | `trail_fare_payer_history` | `trail_fare_instructions` | 4278 | QP-32 | Pages one payer’s trip history by descending creation time and instruction ID. |
+| index | `trail_fare_single_intent` | `trail_fare_intent_links` | 4278 | QP-32 | Prevents one processor and recipient intent from being attached to multiple instructions. |
+| index | `trail_fare_bookings_quote_id_line_index_key` | `trail_fare_bookings` | 4278 | QP-32 | Enforces one native booking for a particular quote line. |
+| index | `trail_fare_instructions_issuer_booking_payer_key` | `trail_fare_instructions` | 4278 | QP-32 | Prevents repeated registration of the same native booking for the same payer. |
+| table | `trail_party_funding` | `trail_party_funding` | 4281 | QP-32 | One group reservation share per trip, allocation revision, generation and payer. |
+| table | `trail_party_funding_releases` | `trail_party_funding_releases` | 4281 | QP-32 | Records each release of a previously reserved share. |
+| index | `trail_party_funding_payer` | `trail_party_funding` | 4281 | QP-32 | Locates the payer’s existing trip holds in the requested currency. |
+| table | `trail_personal_routine_decisions` | `trail_personal_routine_decisions` | 4282 | QP-31 | One private participation decision per trip, person and recurring rule. |
+| table | `trail_mixed_recoveries` | `trail_mixed_recoveries` | 4283 | QP-32 | One replacement workflow for a reviewed stop binds the original and both replacement owners. |
+| index | `trail_mixed_recoveries_rab_key` | `trail_mixed_recoveries` | 4283 | QP-32 | Each RAB recovery operation can belong to one mixed replacement. |
+| index | `trail_mixed_recoveries_roam_key` | `trail_mixed_recoveries` | 4283 | QP-32 | Each Roam recovery operation can belong to one mixed replacement. |
+| index | `trail_mixed_recoveries_previous_key` | `trail_mixed_recoveries` | 4283 | QP-32 | A predecessor can have only one successor in the recovery chain. |
+| index | `trail_fare_credit_requests_command_key_key` | `trail_fare_credit_requests` | 4285 | QP-32 | Retrying the same command resolves the original fare credit. |
+| index | `trail_mixed_recoveries_version_generation_stop_key` | `trail_mixed_recoveries` | 4283 | QP-32 | Serializes replacement registration for one stop in one approved generation. |
+| table | `trail_posted_fare_movements` | `trail_posted_fare_movements` | 4284 | QP-32 | One posted movement per instruction and native operation. |
+| table | `trail_fare_credit_requests` | `trail_fare_credit_requests` | 4285 | QP-32 | One refund request per instruction and authorized credit. |
+| index | `trail_fare_credit_requests_instruction_operation_key` | `trail_fare_credit_requests` | 4285 | QP-32 | Prevents recording one processor refund operation as distinct credits on one instruction. |
+| table | `trail_service_observations` | `trail_service_observations` | 4296 | QP-32 | One confirmed service receipt per itinerary version and stop. |
 
 ## 5. What would turn this red
 

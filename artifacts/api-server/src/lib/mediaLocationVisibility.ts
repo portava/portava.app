@@ -584,7 +584,7 @@ export function gemCeilingForItem(
 const RESTRICTIVE_GEM_COLUMNS =
   "id, canonical_place_id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
 
-// Historical Gem links are text. Match both UUID spellings accepted by migration 4081.
+// Historical Gem links are text. Match both UUID spellings accepted by migration 4258.
 function canonicalGemPlaceId(value: string | null): string | null {
   if (!value) return null;
   if (/^[0-9a-f]{32}$/i.test(value)) {
