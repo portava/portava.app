@@ -88,4 +88,13 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   })) as unknown as typeof window.matchMedia;
 }
 
-export {};
+// Component suites can load the real client with local fixture settings.
+// Stop its refresh timer before React Native's storage module is torn down.
+// Looking only at loaded modules avoids initializing auth in unrelated suites.
+import { afterAll } from '@jest/globals';
+
+afterAll(async () => {
+  const loaded = require.cache[require.resolve('./lib/supabase.ts')];
+  // A lightweight test double may provide query methods only.
+  await loaded?.exports?.supabase?.auth?.stopAutoRefresh?.();
+});
