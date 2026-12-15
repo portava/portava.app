@@ -7,23 +7,39 @@ import {it} from 'node:test';
 import express from 'express';
 import {z} from 'zod';
 import {createClient} from '@supabase/supabase-js';
-import {command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
+import {pressedPostgresServer} from './pressedPostgres.ts';
+import {setFlag,command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
 import {_setTestClient} from '../../lib/http.ts';
 import {_setTestServiceClient} from '../../lib/supabase.ts';
 import trips from '../../routes/trips.ts';
 import reservations from '../../routes/tripReservations.ts';
 
 const binary=process.env['TRIPS_LOCAL_POSTGREST'];
-it('serves accepted succession, private copies and dated exports over the installed Trips routes', {skip:!binary||!LOCAL_DB_URL},async()=>{
-  assert.match(LOCAL_DB_URL,/^v2_[a-z0-9_]+$/);
-  assert.ok(process.env['PGHOST']?.startsWith('/'));
+it('serves accepted succession, private copies and dated exports over the installed Trips routes', {skip:!LOCAL_DB_URL},async t=>{
+  assert.ok(binary, 'Set TRIPS_LOCAL_POSTGREST to the installed local PostgREST executable');
+  let uri:string;
+  if(/^v2_[a-z0-9_]+$/.test(LOCAL_DB_URL)) {
+    const socket=process.env['PGHOST'];
+    assert.ok(socket?.startsWith('/'));
+    const port=process.env['PGPORT'];
+    assert.ok(port && /^\d+$/.test(port));
+    uri='postgresql:///'+LOCAL_DB_URL+'?host='+encodeURIComponent(socket!)+'&port='+port;
+  } else {
+    // The kernel job supplies a loopback URL. Keep the isolated socket mode
+    // and refuse remote databases, alternate destinations and query overrides.
+    const target=pressedPostgresServer(LOCAL_DB_URL);
+    assert.ok(/^\/(portava_local|v2_[a-z0-9_]+)$/.test(target.pathname) && !target.search && !target.hash);
+    uri=target.toString();
+  }
+  setFlag(t,'trip_kernel_enabled',true);
+  setFlag(t,'reservation_import_enabled',true);
   const portProbe=createServer().listen(0,'127.0.0.1'); await once(portProbe,'listening');
   const address=portProbe.address(); assert.ok(address && typeof address==='object');
   await new Promise<void>(resolve=>portProbe.close(()=>resolve()));
   const origin='http://127.0.0.1:'+address.port, secret=randomBytes(32).toString('hex');
   const token=[{alg:'HS256',typ:'JWT'},{role:'service_role',exp:Math.floor(Date.now()/1000)+120}].map(p=>Buffer.from(JSON.stringify(p)).toString('base64url')).join('.');
   const service=token+'.'+createHmac('sha256',secret).update(token).digest('base64url');
-  const pg=spawn(binary!,[],{env:{...process.env,PGRST_DB_URI:'postgresql:///'+LOCAL_DB_URL+'?host='+encodeURIComponent(process.env['PGHOST']!)+'&port='+process.env['PGPORT'],
+  const pg=spawn(binary,[],{env:{...process.env,PGRST_DB_URI:uri,
     PGRST_DB_ANON_ROLE:'anon',PGRST_SERVER_HOST:'127.0.0.1',PGRST_SERVER_PORT:String(address.port),PGRST_JWT_SECRET:secret},stdio:'ignore'});
   const ended=once(pg,'exit');
   const people=[seedUser('owner'),seedUser('successor'),seedUser('outside')];
@@ -69,7 +85,6 @@ it('serves accepted succession, private copies and dated exports over the instal
     const copy={...selection,command:randomUUID()};
     const draft=draftResult.parse(await call(successor,'/copy',copy));assert.ok(draft.trip);
     assert.equal(draftResult.parse(await call(successor,'/copy',copy)).trip,draft.trip);
-    exec("INSERT INTO feature_flags(flag,enabled) VALUES ('reservation_import_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
     const booking=randomUUID(),start='2031-02-13T16:00:00Z',end='2031-02-13T17:00:00Z';
     exec(`INSERT INTO trip_reservations(id,trip_id,user_id,type,title,status,starts_at,ends_at)
       VALUES('${booking}','${trip}','${owner}','activity','Original','confirmed','${start}','${end}')`);

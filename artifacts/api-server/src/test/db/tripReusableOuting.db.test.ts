@@ -1,13 +1,15 @@
 import {it} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {HAVE_DB,exec,scalar,command,kernel,seedUser,deleteUser} from './localDb.ts';
-it('copies a public Roam occurrence without seats or meeting details and rechecks withdrawn sharing',{skip:!HAVE_DB},()=>{
+import {setFlag,HAVE_DB,exec,scalar,command,kernel,seedUser,deleteUser} from './localDb.ts';
+it('copies a public Roam occurrence without seats or meeting details and rechecks withdrawn sharing',{skip:!HAVE_DB},t=>{
+ setFlag(t,'trip_kernel_enabled',true);
+ setFlag(t,'roam_activity_enabled',true);
+ setFlag(t,'roam_public_live_plans_enabled',true);
  const actor=seedUser('outing_copy'), place=randomUUID(),post=randomUUID(),outing=randomUUID(),trip=randomUUID();
  const issue=(type:string,payload:object)=>kernel(command({actor_user_id:actor,trip_id:trip,type,payload}));
  try{
-  exec(`INSERT INTO feature_flags(flag,enabled) VALUES('roam_activity_enabled',true),('roam_public_live_plans_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true;
-   INSERT INTO places(id,name,normalized_name,city,status) VALUES('${place}','Public park','public park','Lisbon','active');
+  exec(`INSERT INTO places(id,name,normalized_name,city,status) VALUES('${place}','Public park','public park','Lisbon','active');
    UPDATE profiles SET is_private=false WHERE id='${actor}';
    INSERT INTO posts(id,author_id,canonical_place_id) VALUES('${post}','${actor}','${place}')`);
   assert.equal(scalar(`SELECT roam_public_source('${post}','${place}','${actor}','${actor}')`),'t');

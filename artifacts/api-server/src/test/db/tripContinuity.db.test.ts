@@ -2,15 +2,8 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
-import {it,type TestContext} from 'node:test';
-import {HAVE_DB,LOCAL_DB_URL,command,kernel,exec,scalar,seedUser,deleteUser} from './localDb.ts';
-
-function setFlag(t:TestContext,flag:'trip_kernel_enabled'|'reservation_import_enabled',enabled:boolean) {
-  const previous=scalar(`SELECT enabled::text FROM feature_flags WHERE flag='${flag}'`);
-  t.after(()=>{exec(previous===null ? `DELETE FROM feature_flags WHERE flag='${flag}'`
-    : `UPDATE feature_flags SET enabled=${previous} WHERE flag='${flag}'`);});
-  exec(`INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',${enabled}) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled`);
-}
+import {it} from 'node:test';
+import {setFlag,HAVE_DB,LOCAL_DB_URL,command,kernel,exec,scalar,seedUser,deleteUser} from './localDb.ts';
 
 it('uses accepted succession and exports or copies only selected public place facts', {skip:!HAVE_DB},(t)=>{
   setFlag(t,'trip_kernel_enabled',true);

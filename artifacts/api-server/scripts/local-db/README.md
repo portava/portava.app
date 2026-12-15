@@ -10,6 +10,13 @@ pnpm --filter @workspace/api-server db:local:up       # just the database (write
 pnpm --filter @workspace/api-server db:local:down     # stop a cluster up.sh booted
 ```
 
+The mounted Trips test starts PostgREST on a random loopback port. Set
+`TRIPS_LOCAL_POSTGREST` to the absolute path of the local PostgREST executable
+before running the full suite (CI verifies the Linux v16.8 archive by SHA-256).
+The gateway uses the disposable local database and a generated test signing key.
+A missing executable fails the database job. With no local database selected,
+the general unit run still leaves this test to the dedicated database job.
+
 ## What `up.sh` builds
 
 1. **`shim.sql`** — the Supabase surface the chain references and nothing more:
@@ -30,7 +37,7 @@ pnpm --filter @workspace/api-server db:local:down     # stop a cluster up.sh boo
    `KNOWN_UNREPLAYABLE.json`
    names it with its verbatim error, and a listed file that replays in order
    aborts the run so the list can only shrink. The three listed files are one
-   PostgreSQL 17 privilege, one seed-row precondition and one extension the CI image lacks (pgvector, 3982) — none an order
+   PostgreSQL 17 privilege (must apply on 17 and later), one seed-row precondition and one extension the CI image lacks (pgvector, 3982) — none an order
    defect (docs/migrations.md § "Apply-order overrides" records the ten that
    were, and how each was resolved); every `trip_*` object, the kernel and the
    projection worker replay cleanly, and `up.sh` refuses to finish unless they
