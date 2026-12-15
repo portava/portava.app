@@ -8,15 +8,16 @@ import { VideoSegmentNativeCluster } from '../memoryVideoSegmentsPostgresFixture
 
 export async function openNativeTrailFixture(binaryDirectory: string) {
   const cluster = new VideoSegmentNativeCluster(binaryDirectory);
-  let main: Client;
+  let main: Client | undefined;
   try {
     await cluster.start(false);
     const connection = { host:join(cluster.root,'socket'), port:55433, database:'postgres', user:'postgres' };
     main = new Client(connection);
     await main.connect();
+    const db = main;
     return {
-      exec: async (sql:string) => { await main.query(sql); },
-      query: async <T=Record<string,unknown>>(sql:string, params?: unknown[]) => ({ rows:(await main.query(sql,params)).rows as T[] }),
+      exec: async (sql:string) => { await db.query(sql); },
+      query: async <T=Record<string,unknown>>(sql:string, params?: unknown[]) => ({ rows:(await db.query(sql,params)).rows as T[] }),
       async concurrent(sql:string, args:unknown[][]) {
         const sessions=args.map(()=>new Client(connection));
         try {
@@ -40,12 +41,12 @@ export async function openNativeTrailFixture(binaryDirectory: string) {
           const answers=results.map(r=>r.rows[0].value);
           assert.equal(answers.filter(r=>r.revision===Number(terms.expected)+1).length,1);
           assert.equal(answers.filter(r=>r.error==='conflict').length,1);
-          const journal=await main.query("SELECT action,amount FROM trail_itinerary_decisions WHERE version=$1 AND person=$2 AND revision>$3",
+          const journal=await db.query("SELECT action,amount FROM trail_itinerary_decisions WHERE version=$1 AND person=$2 AND revision>$3",
             [terms.version,actor,terms.expected]);
           assert.deepEqual(journal.rows.map(r=>[r.action,Number(r.amount)]),[['approve_payment',terms.amount]]);
         } finally {await Promise.allSettled(sessions.map(c=>c.end()));}
       },
-      async close(){try{await main.end();}finally{await cluster.close();}},
+      async close(){try{await db.end();}finally{await cluster.close();}},
     };
   } catch(error){await main?.end().catch(()=>{}); await cluster.close(); throw error;}
 }

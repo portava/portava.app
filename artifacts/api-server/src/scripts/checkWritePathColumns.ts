@@ -785,9 +785,19 @@ let liveCols: LiveCol[];
 let liveRels: { name: string }[];
 try {
   [liveCols, liveRels] = await Promise.all([
+    // PostgREST also exposes a one-argument function over a table's row type as a
+    // column of that table (a computed field), selectable and filterable by name.
     liveQuery<LiveCol>(
       `select table_name as t, column_name as c
-       from information_schema.columns where table_schema = 'public'`,
+       from information_schema.columns where table_schema = 'public'
+       union
+       select c.relname as t, p.proname as c
+       from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace
+       join pg_type ty on ty.oid = p.proargtypes[0]
+       join pg_class c on c.oid = ty.typrelid
+       join pg_namespace cn on cn.oid = c.relnamespace
+       where n.nspname = 'public' and cn.nspname = 'public' and p.pronargs = 1`,
     ),
     liveQuery<{ name: string }>(
       `select c.relname as name from pg_class c
