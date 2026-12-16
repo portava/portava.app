@@ -191,7 +191,7 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
         externalRef: posting.externalRef && EXTERNAL_REF.test(posting.externalRef) ? posting.externalRef : null,
         occurredAt: posting.occurredAt,
         entries,
-      });
+      }, posting.fare && posting.kind === "chargeback" ? "trail_post_fare_chargeback" : "payment_post_transaction");
       if (r.ok) return { ok: true, replayed: r.replayed };
       switch (r.reason) {
         case "ledger_unavailable":
@@ -199,6 +199,8 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
         case "db_error":
           // Not an answer about this posting: the provider re-delivers and the same key is posted again.
           return { ok: false, reason: "ledger_unavailable", detail: `${r.reason}: ${r.detail}` };
+        case "held":
+          return { ok: false, reason: "held", detail: r.detail };
         case "idempotency_conflict":
           return { ok: false, reason: "idempotency_conflict", detail: r.detail };
         case "transaction_unbalanced":

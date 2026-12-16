@@ -322,7 +322,8 @@ async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): 
     // once one is lost, posts its chargeback.
     const { recordFareDispute } = await import("../trailFareAuthority.js");
     const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
-    return fare === "recorded" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
+    // A held loss is stored and withholds the fare's credit; a retry would not settle it, so it is acknowledged.
+    return fare === "recorded" || fare === "held" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
   }
   const held = await deps.store.readDisputeEvidence(payment.id);
   if (!held.ok) return "dispute evidence unreadable";

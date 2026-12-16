@@ -918,10 +918,12 @@ export async function openTrailFareIntent(scope:FareScope,index:number,token:str
   } catch {return 'reconciling';}
 }
 
-// The recorder's answer: the dispute's current state, and for a lost dispute
-// the fare its chargeback is posted against.
-const recordedDispute=fareDispute.extend({chargeback:z.object({instruction:id,payer:id,trip:id}).strict().optional()})
-  .refine(d=>(d.state==='lost')===(d.chargeback!==undefined));
+// The recorder's answer (4347): the dispute's current state, and for a lost
+// dispute either the fare its chargeback is posted against or why it is held.
+const chargedFare=z.object({instruction:id,payer:id,trip:id}).strict();
+const lossHold=z.enum(['conflicting_reports','exceeds_fare','journal_differs','fare_differs']);
+const recordedDispute=fareDispute.extend({chargeback:chargedFare.optional(),held:lossHold.optional()})
+  .refine(d=>Number(d.chargeback!==undefined)+Number(d.held!==undefined)===Number(d.state==='lost'));
 type LedgerPort=import('./bookingPayments/ledgerPostings.js').PaymentLedgerPort;
 type LedgerPosting=import('./bookingPayments/ledgerPostings.js').LedgerPosting;
 
@@ -945,24 +947,77 @@ export function planFareChargeback(processor:string,recipientRef:string|null,dis
  * Records a processor dispute on a trail fare charge, under the trip's funding
  * lock, and posts the chargeback once the dispute is lost. 'unknown': no trail
  * fare holds this intent. 'mismatch': an unclaimed fare, another currency, more
- * than the fare, or a dispute already bound to another fare. 'unposted': the
- * dispute is lost but the journal did not take its chargeback, so the webhook
- * is retried. Throws when storage is unavailable, for the same reason.
+ * than the fare, or a dispute already bound to another fare. 'held': the loss
+ * contradicts other evidence, so it is stored for a person and nothing is
+ * posted. 'unposted': the dispute is lost but the journal did not take its
+ * chargeback, so the webhook is retried. Throws when storage is unavailable,
+ * for the same reason.
  */
 export async function recordFareDispute(provider:PaymentProvider,snap:import('./PaymentProvider.js').DisputeSnapshot,
-  ledger:LedgerPort):Promise<'recorded'|'unknown'|'mismatch'|'invalid'|'unposted'> {
+  ledger:LedgerPort):Promise<'recorded'|'held'|'unknown'|'mismatch'|'invalid'|'unposted'> {
+  // postsLoss: this worker posts what a loss owes. The recorder refuses a lost dispute to one that does not say so.
   const result=await rpc('trail_record_fare_dispute',{provider:provider.id,p:{disputeRef:snap.disputeRef,intentRef:snap.intentRef,
-    recipientRef:snap.recipientRef,state:snap.state,amount:snap.amount,updatedAt:snap.updatedAt}});
+    recipientRef:snap.recipientRef,state:snap.state,amount:snap.amount,updatedAt:snap.updatedAt,postsLoss:true}});
   if(result===null) return 'unknown';
   if(result?.error==='mismatch') return 'mismatch';
   const current=recordedDispute.safeParse(result);
   if(!current.success) return 'invalid';
   // The recorded state decides, not this delivery's: a late opening event after
   // the loss still finds the chargeback posted, or posts it.
+  if(current.data.held) return 'held';
   if(!current.data.chargeback) return 'recorded';
   const posted=await ledger.post(planFareChargeback(provider.id,snap.recipientRef,snap.disputeRef,
     {...current.data,chargeback:current.data.chargeback}));
-  return posted.ok ? 'recorded' : 'unposted';
+  // The journal checks the loss again under the recorder's lock: a report stored since the answer above still holds it.
+  return posted.ok ? 'recorded' : posted.reason==='held' ? 'held' : 'unposted';
+}
+
+const unpostedLosses=z.object({losses:z.array(z.object({processor:name,recipient:name.nullable(),dispute:name,journal_key:digest,
+  amount_minor:amount,currency,at:z.string().datetime({offset:true}),chargeback:chargedFare}).strict()),
+  owed:n,posted:n,held:z.array(z.object({fare:id,reason:lossHold}).strict())}).strict();
+export type FareChargebackRecovery={
+  /** Recorded losses the journal lacked when the run began. */
+  found:number;
+  /** Posted by this run, and found already posted by another one meanwhile. */
+  posted:number; replayed:number;
+  /** What the journal would not take, by its reason. Still owed. */
+  refused:Record<string,number>;
+  /** Read back from the journal after the run. */
+  after:{owed:number;posted:number};
+  held:{fare:string;reason:z.infer<typeof lossHold>}[];
+};
+
+/**
+ * Posts every recorded trail fare loss the journal lacks: one a previous worker
+ * acknowledged, or one whose delivery never came back. It needs no webhook and
+ * keeps no state. What is owed is read from the journal, and each posting
+ * carries the key the webhook would use, so a repeat, a restart or a second
+ * runner cannot book a loss twice. Contradictory losses are returned in `held`
+ * and never posted. With apply false it only reads. Throws when storage is
+ * unavailable: what was posted stays, and the next run finds the rest.
+ */
+export async function recoverFareChargebacks(ledger:LedgerPort,apply:boolean):Promise<FareChargebackRecovery> {
+  const read=async(after:string|null)=>unpostedLosses.parse(await rpc('trail_unposted_fare_losses',{after_key:after,page:100}));
+  let page=await read(null);
+  const run:FareChargebackRecovery={found:page.owed,posted:0,replayed:0,refused:{},after:{owed:page.owed,posted:page.posted},held:page.held};
+  if(!apply) return run;
+  const refuse=(reason:string)=>{run.refused[reason]=(run.refused[reason]??0)+1;};
+  pages: while(page.losses.length) {
+    for(const loss of page.losses) {
+      const planned=planFareChargeback(loss.processor,loss.recipient,loss.dispute,{state:'lost',amount_minor:loss.amount_minor,
+        currency:loss.currency,at:loss.at,chargeback:loss.chargeback});
+      // The database looked for this loss under its own key. Posting under any other could book it twice.
+      if(planned.key!==loss.journal_key) {refuse('key_differs');continue;}
+      const result=await ledger.post(planned);
+      if(result.ok) {if(result.replayed) run.replayed++; else run.posted++;continue;}
+      if(result.reason==='held') continue; // Contradicted since the page was read: the last read returns it in `held`.
+      refuse(result.reason);
+      if(result.reason==='ledger_unavailable') break pages; // It would refuse the rest too.
+    }
+    page=await read(page.losses.at(-1)!.journal_key);
+  }
+  const last=await read(null);
+  return {...run,after:{owed:last.owed,posted:last.posted},held:last.held};
 }
 export async function reconcileFareCredit(provider:PaymentProvider,parent:PaymentIntentSnapshot,
   snap:import('./PaymentProvider.js').RefundSnapshot,eventId:string) {
