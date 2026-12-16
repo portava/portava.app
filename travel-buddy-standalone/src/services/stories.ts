@@ -1,4 +1,5 @@
-import { messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, ownedApiEndpoint } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Stories service — wraps /api/stories and /api/users/me/close-friends endpoints.
  */
@@ -95,27 +96,25 @@ async function authHeader(): Promise<Record<string, string>> {
  *
  * Returns null on failure (caller shows error).
  */
-export async function uploadStoryMedia(localUri: string, mediaType: string): Promise<string | null> {
+export async function uploadStoryMedia(localUri: string, mediaType: string, owner = captureMessagingOwnerRequest()): Promise<string | null> {
+  if (!owner?.isCurrent()) return null;
   try {
-    const token = await freshApiToken();
-    if (!token) return null;
-
-    // Fetch the local file as a blob
-    const response = await fetch(await videoUriForUpload(localUri, mediaType.startsWith('video/'))); // §37 MD282: localUri itself unless a compressor module is in the binary and switched on
-    const blob = await response.blob();
-
-    const uploadRes = await fetch(`${apiBase()}/api/media/upload`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': mediaType,
-        Authorization: `Bearer ${token}`,
-      },
-      body: blob,
-    });
-
-    if (!uploadRes.ok) return null;
-    const json = await uploadRes.json(); if (mediaType.startsWith('video/')) void attachPosterInBackground(json?.path, localUri, token); // §37 poster
-    return typeof json?.url === 'string' ? json.url : null;
+    const endpoint = ownedApiEndpoint('/api/media/upload');
+    const token = await messagingOwnerToken(owner);
+    if (!token || !owner.isCurrent()) return null;
+    const uri = await videoUriForUpload(localUri, mediaType.startsWith('video/'));
+    const uploadRes = await postLocalBinary(endpoint.href, uri,
+      { 'Content-Type': mediaType, Authorization: `Bearer ${token}` }, { isCurrent: owner.isCurrent });
+    if (!owner.isCurrent() || uploadRes.status !== 201 || !uploadRes.ok) return null;
+    const json = await uploadRes.json();
+    if (!owner.isCurrent() || typeof json?.path !== 'string' || !json.path.startsWith(owner.ownerId + '/')
+      || json.url !== 'post-media/' + json.path) return null;
+    if (mediaType.startsWith('video/')) {
+      const { extract, postPoster } = deviceGeneralPosterDeps(endpoint.origin, token, extractVideoPoster,
+        (url, frame, headers) => postLocalBinary(url, frame, headers, { isCurrent: owner.isCurrent }));
+      void attachPosterInBackground(json.path, localUri, token, { extract, postPoster });
+    }
+    return json.url;
   } catch {
     return null;
   }
@@ -125,13 +124,16 @@ export async function uploadStoryMedia(localUri: string, mediaType: string): Pro
 
 export async function getStoriesFeed(): Promise<StoryFeedResult | { ok: false; message: string }> {
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/stories/feed`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
+    const res = await fetchOwnedApi('/api/stories/feed');
+    if (!res.ok || res.status !== 200) return { ok: false, message: 'Stories could not be loaded.' };
     const json = await res.json();
-    return { ok: true, users: json.users ?? [] };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    if (!Array.isArray(json?.users) || !json.users.every((u: StoryFeedUser) =>
+      !!u?.userId && Array.isArray(u.stories) && u.stories.every(s => s?.owner_id === u.userId))) {
+      return { ok: false, message: 'Stories could not be read.' };
+    }
+    return { ok: true, users: json.users };
+  } catch {
+    return { ok: false, message: 'Please check your sign-in and try again.' };
   }
 }
 
@@ -160,15 +162,29 @@ export interface CreateStoryInput {
   hideViewerList?: boolean;
 }
 
-export async function createStory(input: CreateStoryInput, owner?: MessagingOwnerRequest): Promise<{ ok: true; story: Story } | { ok: false; message: string }> {
+/** The upload path identifies the file, never a grant to publish it to a
+ * different audience. Both the write and any later read must match. */
+function matchesPublication(row: unknown, input: CreateStoryInput, owner: MessagingOwnerRequest): row is Story {
+  const s = row as Record<string, unknown> | null;
+  return !!s && typeof s.id === 'string' && !!s.id.trim() && s.owner_id === owner.ownerId
+    && s.media_url === input.mediaUrl && s.media_type === input.mediaType && s.caption === (input.caption ?? null)
+    && s.visibility === (input.visibility ?? 'public') && s.close_friends_only === (input.closeFriendsOnly ?? false)
+    && s.hide_viewer_list === (input.hideViewerList ?? false) && s.trip_id === (input.tripId ?? null)
+    && s.event_id === null && s.place_id === null && s.state === 'active'
+    && Array.isArray(s.hidden_user_ids) && !s.hidden_user_ids.length
+    && Array.isArray(s.allowed_user_ids) && !s.allowed_user_ids.length
+    && typeof s.expires_at === 'string' && Date.parse(s.expires_at) > Date.now();
+}
+
+export async function createStory(input: CreateStoryInput, owner = captureMessagingOwnerRequest()): Promise<
+  { ok: true; story: Story } | { ok: false; message: string; uncertain?: boolean }
+> {
+  if (!owner?.isCurrent()) return { ok: false, message: 'Sign in again before posting your story.' };
+  const uncertain = { ok: false, uncertain: true, message: 'Publication could not be confirmed.' } as const;
   try {
-    const token = owner ? await messagingOwnerToken(owner) : await freshApiToken();
-    if (!token || (owner && !owner.isCurrent())) return { ok: false, message: 'Sign in again before posting your story.' };
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/stories`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
+    const res = await fetchOwnedApi('/api/stories', {
+      owner, method: 'POST',
+      body: {
         mediaUrl: input.mediaUrl,
         mediaType: input.mediaType,
         caption: input.caption ?? null,
@@ -176,18 +192,25 @@ export async function createStory(input: CreateStoryInput, owner?: MessagingOwne
         closeFriendsOnly: input.closeFriendsOnly ?? false,
         tripId: input.tripId ?? null,
         hideViewerList: input.hideViewerList ?? false,
-      }),
+      },
     });
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      return { ok: false, message: j.message ?? `HTTP ${res.status}` };
-    }
     const story = await res.json();
-    if (owner && !owner.isCurrent()) return { ok: false, message: 'Your signed-in session changed.' };
-    return typeof story?.id === 'string' ? { ok: true, story } : { ok: false, message: 'Publication could not be confirmed.' };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
-  }
+    if (!owner.isCurrent()) return uncertain;
+    if (res.ok && res.status === 201 && matchesPublication(story, input, owner)) return { ok: true, story };
+    if (!res.ok && [400, 401, 403, 413, 429].includes(res.status) && typeof story?.error === 'string') {
+      return { ok: false, message: typeof story.message === 'string' ? story.message : 'Story refused. Check your draft and try again.' };
+    }
+  } catch { /* The server may have committed before the connection ended. */ }
+  return uncertain;
+}
+
+/** Read only. A missing, truncated or ambiguous result never authorizes a second POST. */
+export async function confirmStoryPublication(input: CreateStoryInput, owner: MessagingOwnerRequest): Promise<Story | null> {
+  if (!owner.isCurrent()) return null;
+  const mine = await getMyStories(owner);
+  if (!owner.isCurrent() || !mine.ok || mine.user.userId !== owner.ownerId || mine.user.stories.length >= 100) return null;
+  const candidates = mine.user.stories.filter(row => row?.media_url === input.mediaUrl);
+  return candidates.length === 1 && matchesPublication(candidates[0], input, owner) ? candidates[0]! : null;
 }
 
 // ── Delete story ──────────────────────────────────────────────────────────────
@@ -292,7 +315,9 @@ export async function removeCloseFriend(userId: string): Promise<{ ok: boolean }
 
 // §37 (census-media §22): a story video gets its poster, attached in the
 // background. Imported at the TAIL so no line above moves; ESM hoists it.
-import { attachPosterInBackground } from './media/generalVideoPoster.ts';
+import { postLocalBinary } from './media/postLocalBinary.ts';
+import { extractVideoPoster } from './media/mediaProcessing.ts';
+import { attachPosterInBackground, deviceGeneralPosterDeps } from './media/generalVideoPoster.ts';
 // §37 MD282 (census-media §37): the device compression seam. At the TAIL for the same reason.
 import { videoUriForUpload } from './media/videoCompression.ts';
 
@@ -300,12 +325,14 @@ import { videoUriForUpload } from './media/videoCompression.ts';
 // GET /me/stories. The feed never includes the viewer's own stories, so this is
 // how the owner opens the story they posted (and reaches save-to-highlight).
 // Appended at the foot so no cited line above moves.
-export async function getMyStories(): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string }> {
+export async function getMyStories(owner = captureMessagingOwnerRequest()): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string }> {
   try {
-    const res = await fetch(`${apiBase()}/api/me/stories`, { headers: await authHeader() });
+    if (!owner?.isCurrent()) return { ok: false, disabled: false, message: 'Please sign in again.' };
+    const res = await fetchOwnedApi('/api/me/stories', { owner });
     const j = await res.json().catch(() => null) as { error?: string; message?: string; author?: StoryAuthor; stories?: Story[] } | null;
     if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', message: j?.message ?? 'Your stories could not be loaded.' };
-    if (!j?.author || !Array.isArray(j.stories)) return { ok: false, disabled: false, message: 'Your stories could not be read.' };
+    if (res.status !== 200 || !owner.isCurrent() || j?.author?.userId !== owner.ownerId || !Array.isArray(j.stories)
+        || j.stories.some(row => row?.owner_id !== owner.ownerId)) return { ok: false, disabled: false, message: 'Your stories could not be read.' };
     return { ok: true, user: { ...j.author, stories: j.stories, hasUnviewed: false } };
   } catch {
     return { ok: false, disabled: false, message: 'You appear to be offline. Check your connection and try again.' };

@@ -412,3 +412,50 @@ it('validates crew presence against the requested trip, room type, state and cou
   fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ session: crew, participantCount: 0 }) });
   expect((await getCrewCall('market', { owner })).data?.session?.id).toBe(crew.id);
 });
+
+import { createStory, confirmStoryPublication } from '../stories.ts';
+describe('Story publication receipts', () => {
+  const input = { mediaUrl: 'post-media/owner-a/item.jpg', mediaType: 'image/jpeg', tripId: 'trip',
+    caption: 'My trip', visibility: 'trip_crew' as const, hideViewerList: true };
+  const row = { id: 'story', owner_id: 'owner-a', media_url: input.mediaUrl, media_type: input.mediaType, trip_id: input.tripId,
+    caption: input.caption, event_id: null, place_id: null, hidden_user_ids: [], allowed_user_ids: [],
+    close_friends_only: false, visibility: input.visibility, hide_viewer_list: true, state: 'active', expires_at: '2099-05-01T00:00:00Z' };
+  function response(status: number, body: unknown) {
+    fetchMock.mockResolvedValueOnce({ ok: status < 300, status, json: async () => body });
+  }
+  function mine(stories: unknown[], userId = 'owner-a') { response(200, { author: { userId }, stories }); }
+  it('accepts a matching creation receipt and can recover the same result using only the owner read', async () => {
+    const owner = captureMessagingOwnerRequest()!;
+    response(201, row);
+    expect(await createStory(input, owner)).toEqual({ ok: true, story: row });
+    fetchMock.mockRejectedValueOnce(new Error('dropped connection'));
+    expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
+    mine([row]);
+    expect(await confirmStoryPublication(input, owner)).toEqual(row);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ['https://api.test/api/stories', 'POST'], ['https://api.test/api/stories', 'POST'], ['https://api.test/api/me/stories', 'GET'],
+    ]);
+  });
+  it('withholds pending, unreadable, truncated, duplicate, missing and wrong-owner results', async () => {
+    const owner = captureMessagingOwnerRequest()!;
+    response(202, row);
+    expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
+    response(400, { error: 'invalid_payload' });
+    expect(await createStory(input, owner)).toMatchObject({ ok: false });
+    response(503, {});
+    mine([row], 'other');
+    mine([row, row]); mine([]); mine([row, ...Array(99).fill({ media_url: 'another' })]);
+    for (let i = 0; i < 5; i++) expect(await confirmStoryPublication(input, owner)).toBeNull();
+    expect(fetchMock.mock.calls.slice(2).every(([, init]) => init.method === 'GET')).toBe(true);
+  });
+  for (const change of [{ owner_id: 'other' }, { media_type: 'video/mp4' }, { trip_id: null }, { visibility: 'public' },
+    { caption: null }, { allowed_user_ids: ['another'] }, { hidden_user_ids: ['someone'] }, { close_friends_only: true },
+    { hide_viewer_list: false }, { media_url: 'post-media/owner-a/different.jpg' }, { expires_at: '2020-01-01T00:00:00Z' }, { state: 'deleted' }]) {
+    it('refuses a different ' + Object.keys(change)[0] + ' on both paths', async () => {
+      const owner = captureMessagingOwnerRequest()!;
+      response(201, { ...row, ...change }); mine([{ ...row, ...change }]);
+      expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
+      expect(await confirmStoryPublication(input, owner)).toBeNull();
+    });
+  }
+});

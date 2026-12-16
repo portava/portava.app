@@ -14,6 +14,7 @@
  */
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { changeSession } from '../../src/context/__tests__/callOwnerFixture.ts';
 
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator.
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() } }));
@@ -32,7 +33,8 @@ jest.mock('../../src/components/StoryViewer.tsx', () => {
 // NOTE: intentionally exhaustive — the composer reaches the camera/picker.
 jest.mock('../../src/components/StoryComposer.tsx', () => {
   const { Text: T } = jest.requireActual('react-native');
-  return { StoryComposer: ({ visible }: { visible: boolean }) => (visible ? <T>composer-open</T> : null) };
+  return { StoryComposer: ({ visible, onClose, onCheckLater }: any) =>
+    (visible ? <T onPress={() => { onClose(); onCheckLater(); }}>composer-open</T> : null) };
 });
 // NOTE: intentionally exhaustive — avatars resolve through the media cache.
 jest.mock('../../src/components/ui/DisplayMediaImage.tsx', () => ({ AvatarImage: () => null, DisplayMediaImage: () => null }));
@@ -94,4 +96,30 @@ it('stories switched off says so', async () => {
   mockFeed.mockResolvedValue({ ok: false, message: 'HTTP 404' });
   await render(<StoriesRoute />);
   expect(await screen.findByTestId('stories-disabled')).toBeTruthy();
+});
+
+it('closing an uncertain publication rereads the owner and retries a failed read instead of reopening the composer', async () => {
+  mockMine.mockResolvedValueOnce({ ok: true, user: { ...me, stories: [] } })
+    .mockResolvedValueOnce({ ok: false, message: 'Cannot confirm.' })
+    .mockResolvedValueOnce({ ok: true, user: { ...me, stories: [st('posted','me')] } });
+  mockFeed.mockResolvedValue({ ok: true, users: [] });
+  await render(<StoriesRoute />);
+  await fireEvent.press(await screen.findByTestId('stories-mine'));
+  await fireEvent.press(screen.getByText('composer-open'));
+  expect(await screen.findByText(/Tap to retry/)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('stories-mine'));
+  expect(screen.queryByText('composer-open')).toBeNull();
+  await fireEvent.press(await screen.findByTestId('stories-mine'));
+  expect(screen.getByText('viewing:me')).toBeTruthy();
+});
+it('keeps delayed results for the previous account out of the current list', async () => {
+  let finish!: (value: unknown) => void;
+  mockMine.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ ok: true, user: { ...me, userId: 'new', stories: [] } });
+  mockFeed.mockResolvedValue({ ok: true, users: [] });
+  await render(<StoriesRoute />);
+  await act(async () => { changeSession('new'); });
+  await act(async () => { finish({ ok: true, user: { ...me, stories: [st('old','me')] } }); });
+  expect(screen.queryByText(/1 live/)).toBeNull();
+  expect(await screen.findByText('Tap to post a story')).toBeTruthy();
 });

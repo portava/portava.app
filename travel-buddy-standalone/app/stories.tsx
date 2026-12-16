@@ -14,6 +14,7 @@
  * A feed that could not be read is an error with a retry, never "no stories";
  * stories switched off says so.
  */
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -33,14 +34,22 @@ type State =
   | { kind: 'ready'; mine: StoryFeedUser | null; mineError: string | null; others: StoryFeedUser[] };
 
 export default function StoriesRoute() {
+  const scope = usePrivateSurfaceKey();
+  return <StoriesForViewer key={scope} />;
+}
+
+function StoriesForViewer() {
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [viewing, setViewing] = useState<StoryFeedUser | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
 
+  const revision = React.useRef(0);
   const load = useCallback(async () => {
+    const request = ++revision.current;
     setState({ kind: 'loading' });
     const [mine, feed] = await Promise.all([getMyStories(), getStoriesFeed()]);
+    if (request !== revision.current) return;
     if (!mine.ok && mine.disabled) { setState({ kind: 'disabled' }); return; }
     if (!feed.ok) { setState({ kind: 'error', message: 'Stories could not be loaded right now.' }); return; }
     setState({
@@ -51,10 +60,11 @@ export default function StoriesRoute() {
     });
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { revision.current++; }; }, [load]);
 
   const openMine = () => {
     if (state.kind !== 'ready') return;
+    if (state.mineError) { void load(); return; }
     if (state.mine && state.mine.stories.length > 0) setViewing(state.mine);
     else setComposerOpen(true);
   };
@@ -96,7 +106,7 @@ export default function StoriesRoute() {
                 <View style={s.rowText}>
                   <Text style={s.strong}>Your story</Text>
                   <Text style={s.caption}>
-                    {state.mineError ?? (state.mine && state.mine.stories.length > 0
+                    {state.mineError ? `${state.mineError} Tap to retry.` : (state.mine && state.mine.stories.length > 0
                       ? `${state.mine.stories.length} live · tap to view, react to viewers or save to a highlight`
                       : 'Tap to post a story')}
                   </Text>
@@ -125,7 +135,7 @@ export default function StoriesRoute() {
       )}
 
       <StoryViewer visible={viewing !== null} feedUser={viewing} onClose={() => setViewing(null)} />
-      <StoryComposer visible={composerOpen} onClose={() => setComposerOpen(false)} onPosted={() => { setComposerOpen(false); void load(); }} />
+      <StoryComposer visible={composerOpen} onCheckLater={() => { void load(); }} onClose={() => setComposerOpen(false)} onPosted={() => { setComposerOpen(false); void load(); }} />
     </View>
   );
 }
