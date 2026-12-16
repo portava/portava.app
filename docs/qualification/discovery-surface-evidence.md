@@ -73,6 +73,12 @@ The saved row still previews page one. A complete first page establishes all boo
 
 [Local checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-bookmark-pages/README.md) covered a viewer with 51 saves, a different viewer's save, a withdrawn card, denied access and failed reads. The mounted screen sent one extra request for two distinct IDs repeated across sections, none on a complete page. A canceled nearby check can run again after location access returns. Deploy the API before the client. Older APIs without status support leave unconfirmed controls unavailable. Device latency and cross-device changes after the last successful check remain open.
 
+## Event self check-in
+
+The server retains the existing Going RSVP requirement, time window and [TM-EV-01](../ops/testing-mode-flows.md) self-report rule. It checks event access at submission. A Going participant can still see a live friends-only event without a friendship. Blocks, bans, lost circle or trip access and a failed verification check bar attendance. The event and user key protects the first arrival. A conditional fill covers a host-created attendance record with no arrival and preserves host fields.
+
+On a lost response the mobile card reads the existing event detail once for the initiating session and attendee. An unknown result allows explicit retry. A confirmed self-report alone does not establish host confirmation. [Local results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-attendance-retry/README.md) distinguish simulated HTTP calls, mounted controls and a PostgreSQL concurrency experiment. The SQL run uses the baseline table and primary key. It does not exercise a hosted API or serialize access withdrawal with the write. RSVP changes during the write, host corrections, waitlist and actual device interruption remain separate checks.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
