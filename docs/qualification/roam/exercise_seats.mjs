@@ -578,6 +578,23 @@ async function exerciseSeats() {
     client,
     log,
   });
+  const earlierCard = (await picker("b")).cards.find(card => card.id === live);
+  assert.ok(earlierCard);
+  const delayed = cmd("request", { card: earlierCard.card, party: 2 });
+  sql(`insert into blocks(blocker_id,blocked_id) values ('${f.users.host}','${f.users.b}')`);
+  try {
+    await action("b", delayed, 404, live);
+    assert.deepEqual((await picker("b")).cards, []);
+    await call("b", "/roam/outings/" + live, null, 404);
+    assert.equal(sql(`select count(*) from roam_admission_receipts where action_key='${delayed.key}'`), "0");
+  } finally {
+    sql(`delete from blocks where blocker_id='${f.users.host}' and blocked_id='${f.users.b}'`);
+  }
+  const reopened = (await picker("b")).cards.find(card => card.id === live);
+  assert.ok(reopened);
+  assert.equal(reopened.remaining, 3);
+  log("Blocked Live Plan refused an issued card and hid the outing until access returned",
+    { newReceipts: 0, availableSeats: reopened.remaining });
   const picked = (await picker("a")).cards;
   assert.equal(picked.length, 1);
   assert.equal(picked[0].remaining, 3);

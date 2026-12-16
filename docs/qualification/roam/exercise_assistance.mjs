@@ -58,12 +58,12 @@ export async function exerciseAssistance({
   assert.ok(denials.some((x) => x.denial === full.actionKey));
   const target = await create(6, "0"),
     base = { source, denial: full.actionKey, venue: f.place };
-  async function grant(lane) {
+  async function grant(lane, outing = target) {
     const id = randomUUID(),
       body = {
         action: "grant",
         id,
-        outing: target,
+        outing,
         checkpoint: 1,
         lane,
         opens: now(-60000),
@@ -347,4 +347,70 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
       simulatedLostReply: true,
     },
   );
+  // A new denial and occurrence leave the successful receipt above untouched.
+  await action("host", cmd("end"), 200, target);
+  const nextSource = await create(3, "return");
+  const again = await request("recover", nextSource, 2);
+  const other = await request("first", nextSource, 3);
+  assert.equal((await approve("first", nextSource, other)).outcome, "approved");
+  const denial = await approve("recover", nextSource, again);
+  assert.equal(denial.outcome, "full");
+  await action("host", cmd("end"), 200, nextSource);
+  const next = await create(6, "return");
+  const panel = async (lane) => (await run("recover", {
+    action: "open", lane, source: nextSource, denial: denial.actionKey, venue: f.place,
+  })).cards;
+  const revoke = async (grant) => {
+    const result = await run("host", {action: "revoke_grant", outing: next, checkpoint: 1, grant});
+    assert.equal(result.outcome, "revoked");
+  };
+  const stale = async (token) => {
+    for (const action of ["inspect", "file"])
+      assert.equal((await run("recover", { action, token }, 409)).error, "offer_unavailable");
+    assert.equal((await call("recover", "/roam/outings/" + next)).remaining, 6);
+  };
+  const earlyGrant = await grant("early", next);
+  const shown = (await panel("early"))[0];
+  assert.equal(shown.outing, next);
+  await consent("early", false);
+  await stale(shown.token);
+  await consent("early", true);
+  await stale(shown.token);
+  assert.deepEqual(await panel("early"), []);
+  await revoke(earlyGrant);
+  const renewed = await grant("early", next);
+  const fresh = (await panel("early"))[0];
+  assert.notEqual(fresh.token, shown.token);
+  await stale(shown.token);
+  assert.equal((await run("recover", {action: "file", token: fresh.token})).outcome, "filed");
+  await revoke(renewed);
+  await run("host", {action: "release", outing: next, checkpoint: 1, grant: renewed,
+    accepted: [fresh.token], reviewed: [fresh.token]}, 404);
+  assert.deepEqual(await panel("last"), []);
+  await consent("last", true);
+  const finalGrant = await grant("last", next);
+  const delayed = (await panel("last"))[0];
+  assert.equal(delayed.outing, next);
+  // The worker has accepted the job but has not written a notification yet.
+  const delayedInbox = {
+    lookup: inbox.lookup,
+    async settle(token, user, authorized) {
+      assert.equal(token, delayed.token);
+      assert.equal(await authorized(), true);
+      await revoke(finalGrant);
+      await grant("last", next);
+      assert.equal(await authorized(), false);
+      return inbox.settle(token, user, authorized);
+    },
+  };
+  assert.equal(await dispatch(client, delayedInbox, "app_inbox"), "suppressed");
+  assert.equal(await dispatch(client, inbox, "app_inbox"), "idle");
+  await stale(delayed.token);
+  assert.deepEqual(await panel("last"), []);
+  assert.equal(sql(`select count(*) from notifications where action_url='/roam/offer/${delayed.token}'`), "0");
+  assert.equal(sql(`select count(*) from roam_parties where outing_id='${next}'`), "0");
+  assert.equal(await inbox.lookup(named.token), acceptedReceipt);
+  await action("host", cmd("end"), 200, next);
+  log("Reopened backup and last-call grants rejected old actions and suppressed the delayed inbox notice",
+    { extraNotifications: 0, extraParties: 0, seatsFree: 6, previousReceiptPreserved: true });
 }

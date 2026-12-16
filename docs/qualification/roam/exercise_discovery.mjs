@@ -83,6 +83,21 @@ export async function exerciseDiscovery({ sql, f, call, log, src, client }) {
       traces,
     }),
   );
+  // Reuse issued continuation tokens after the remaining author blocks
+  // the reader. A frozen ordering never grants permission to redisplay.
+  sql(`insert into blocks(blocker_id,blocked_id) values ('${author}','${viewer}')`);
+  try {
+    for (const [i, route] of routes.entries()) {
+      const afterBlock = await call("first", route + "&cursor=" + first[i].nextCursor);
+      assert.equal(afterBlock.items.length, 0, "blocked Following page " + i);
+      assert.equal((await call("first", route)).items.length, 0, "blocked Following reopen " + i);
+    }
+    log("Author block removed continuation and reopened results in all three Following feeds",
+      { feeds: routes.length, disclosed: 0 });
+  } finally {
+    sql(`delete from blocks where blocker_id='${author}' and blocked_id='${viewer}';
+      insert into user_follows(follower_id,following_id) values('${viewer}','${author}') on conflict do nothing`);
+  }
   const world = await src("services/media/MediaProjectionService.ts");
   const context = await world.resolveViewer(client, viewer, {
     needFollows: false,
