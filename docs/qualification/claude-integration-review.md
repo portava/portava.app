@@ -50,6 +50,8 @@ At `57b48ef18`, [the original scan](/Users/areyouok/build/rumazi-local-qualifica
 
 The [timer checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-plan-timer/README.md) at `555e4af68` reproduced eight failures, then passed all 34. The [crosswalk](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-plan-timer/crosswalk.csv) marks the plan-end selection fixed. Both checkers still exit 1 with 295 open locations and 331 confirmed controls.
 
+At `510ebeeca`, [the next 398-location comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/menu-focus/crosswalk.csv) shows 11 more fixed, 283 open and ten stale. The old Watch backdrop marker no longer uniquely identifies a control. [Mounted checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/menu-focus/README.md) verify the separate sibling actions, screen reader timeout, late profile replies and the accessible paths through the location and chat sheets. Both source scans still require review. The broad run logged one Watch list timing warning. The focused rerun was clean.
+
 ## Safe Return grant and mobile review
 
 At `57b48ef18`, [sender recovery](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-sender/README.md) connects the existing stop action to a private list of the current traveler's open shares. An interrupted start or stop triggers a read. The application does not retry a write automatically. The new API coverage went from 15 failures to 15 passes. All 19 focused mobile tests passed. Local PostgreSQL recorded one stop event for two concurrent requests. Device restart and deployed database checks remain open.
