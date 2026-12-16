@@ -157,7 +157,7 @@ export async function exerciseRoster({
   });
 }
 
-async function delayed(sql,routine,lock,finish,send,refusal) {
+export async function delayed(sql,routine,lock,finish,send,refusal) {
   const holder=spawn("psql",["-XAtq","-v","ON_ERROR_STOP=1"],{stdio:["pipe","pipe","inherit"]});
   const exit=once(holder,"exit");
   const ready=once(holder.stdout,"data",{signal:AbortSignal.timeout(6000)});

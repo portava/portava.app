@@ -1,3 +1,4 @@
+import { delayed } from "./exercise_roster.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
@@ -9,8 +10,12 @@ import { randomUUID } from "node:crypto";
 // private Compass projection. The independent database suite covers the real
 // Trips review inputs with a simulated admission owner.
 export async function exerciseMixedDispatch({
-  sql, log, call, trip, stop, booker, manager, propose, publish, owner, approve, compass, action, cmd,
+  sql, log, call, trip, stop, booker, manager, propose, publish, owner, compass, action, cmd, install, migrate, upgrade,
 }) {
+  const up="src/migrations/4348_trail_host_admission.sql";
+  const down="../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql";
+  const installed=()=>sql("select to_regprocedure('public.trail_host_admission_current(public.roam_parties)') is not null")==="t";
+  if (!upgrade && !installed()) install(up);
   const target=await propose(await publish("Delayed mixed dispatch",60));
   const {operation}=await target.enqueue();
   const {review}=await owner.review(target.id);
@@ -144,7 +149,87 @@ export async function exerciseMixedDispatch({
     assert.equal(receipt.state,"submitted");
     assert.equal(receipt.receipt.actionKey,target.id);
     assert.equal(recorded(),"1");
-    await approve(target);
+    // A pending submission survives worker rotation and a paused rollback.
+    // Neither operation may rewrite the claim that identifies the original terms.
+    const dispatchClaim=()=>sql(`select roam_dispatch_claim from trail_mixed_recoveries where id='${pair}'`);
+    if(!installed()) install(up);
+    assert.equal(dispatchClaim(),third);
+    assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
+      from unnest(array['anon','authenticated','service_role']) r,
+        unnest(array['trail_host_admission_current(public.roam_parties)','trail_save_dispatch_claim()']) f`),"t");
+    sql(`update trail_mixed_recoveries set due=now() where id='${pair}'`);
+    const rotated=claim();
+    assert.notEqual(rotated,third);
+    assert.equal(dispatchClaim(),third);
+    const baseline=unchanged();
+    const unsafe=migrate(down);
+    assert.notEqual(unsafe.status,0);
+    assert.match(unsafe.stderr,/Pause the Roam owner/);
+    sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
+    try {
+      install(down);
+      assert.equal(installed(),false);
+      assert.equal(unchanged(),baseline);
+      install(up);
+      assert.equal(unchanged(),baseline);
+    } finally {
+      sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
+    }
+    assert.equal(recorded(),"1");
+    log("Preserved the submitted request, dispatch evidence and new worker through paused rollback",
+      {rotated:true,requests:1,privateHelpers:2,unsafeRollback:"refused"});
+    const decision=cmd("approve",{requestId:target.id,bookerId:booker,party:2});
+    const proofCount=()=>Number(sql(`select count(*) from roam_admission_receipts where outing_id='${target.outing}' and action_key='${decision.key}'`));
+    const host=status=>action("host",decision,status,target.outing);
+    // The host command was valid at start. Revoke the Trips review as a
+    // second transaction commits, while the owner waits for the party row.
+    await delayed(sql,"roam_admission_command",
+      `do $$ begin perform 1 from roam_parties where request_id='${target.id}' for update; end $$`,
+      "update fixture_review set approved=false",()=>host(409),"party_review_required");
+    const retained=async()=>{
+      assert.equal(proofCount(),0);
+      assert.equal(recorded(),"1");
+      assert.deepEqual(await owner.command(target.id,"reconcile",{operation,review}),receipt);
+      await seats();
+      await compass();
+    };
+    await retained();
+    assert.equal((await host(409)).error,"party_review_required");
+    await retained();
+    sql("update fixture_review set approved=true");
+    log("Host approval refused after withdrawal during party lock",{requests:1,seats:0,hostReceipts:0,calendarEntries:0});
+    const refuse=async()=>{
+      assert.equal((await host(409)).error,"party_review_required");
+      await retained();
+    };
+    sql(`update trail_party_funding set closed_at=now() ${funding}`);
+    await refuse();
+    sql(`update trail_party_funding set closed_at=null,planned=101 ${funding}`);
+    await refuse();
+    sql(`update trail_party_funding set planned=100 ${funding};
+         update fixture_review set evidence='{"id":"different-partner-receipt"}'`);
+    await refuse();
+    sql(`update fixture_review set evidence='{"id":"prior-confirmation","units":1.000}',
+      plan=jsonb_set(plan,'{generation}','2')`);
+    await refuse();
+    sql(`update fixture_review set plan=jsonb_set(plan,'{generation}','1');
+      update trail_mixed_recoveries set roam_dispatch_claim=lease where id='${pair}'`);
+    await refuse();
+    sql(`update trail_mixed_recoveries set roam_dispatch_claim='${third}' where id='${pair}';
+      update roam_core_jobs set state='submitted',receipt='{}' where operation='${operation}'`);
+    await refuse();
+    sql(`update roam_core_jobs set state='queued',receipt=null where operation='${operation}'`);
+    assert.equal(unchanged(),baseline);
+    log("Held the same request after funding, partner, review, claim and published receipt changes",
+      {refusals:6,hostReceipts:0,seats:0});
+    const accepted=await host(200);
+    assert.equal(accepted.outcome,"approved");
+    assert.equal(proofCount(),1);
+    assert.equal((await target.link("attendee",{action:"read"})).wholePartyApproved,true);
+    assert.equal((await call("booker","/roam/outings/"+target.outing)).remaining,1);
+    sql("update fixture_review set approved=false");
+    assert.deepEqual(await host(200),accepted);
+    assert.equal(proofCount(),1);
     await compass(target);
     const withdrawal=cmd("withdraw",{requestId:target.id});
     const withdraw=()=>action("booker",withdrawal,200,target.outing);

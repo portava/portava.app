@@ -128,4 +128,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4343_roam_trip_access.sql", "23925a0aa1a97941ce1ce548c1b4c627f02b6ff283da8af90007016291dd7291", ["roam_activity_page()", "roam_activity_snapshot()", "roam_admission_command()", "roam_compass_outings()", "roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "roam_group_upload()", "roam_open_activity()", "roam_people_peers()", "roam_trip_action()", "roam_trip_panel()", "roam_viewer_trips()", "roam_watch_trip_choice()", "roam_watch_trips()", "trail_departure_facts()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
   ["4345_compass_visible_withdrawal.sql", "a4655bddb5f5d78fe98e5f773a97515f79f013e9c41814507d5e06c13e025ca7", ["compass_note_visible()"]],
   ["4346_roam_draft_party.sql", "82655dd2219731b6c9969e560f8d1a59d5f92b127bbd6de52e0aeb7456bcc6dc", ["roam_replace_trip_draft()"]],
+  ["4348_trail_host_admission.sql", "fe32727008a0b03c0f318717cc71cfa35a8acf311a2cc12e9f0ac123faa049a1", ["roam_admission_command()", "trail_mixed_effect_permit()"]],
 ];

@@ -167,6 +167,10 @@ export async function exerciseReplacements({
   }
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
+    // Remove the newest dependent guard first on templates already upgraded
+    // through 4348. The mixed dispatch exercise restores it after roster drills.
+    if (integrated && sql("select to_regprocedure('public.trail_host_admission_current(public.roam_parties)') is not null")==="t")
+      install("../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql");
     if (rosterInstalled) { install(draftDown); install(rosterDown); }
     if (integrated) {
       const wrongOrder=migrate(receiptDown);
@@ -333,6 +337,6 @@ export async function exerciseReplacements({
     install,migrate,draftUp,draftDown,at});
   if (integrated) {
     const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
-    await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,approve,compass,action,cmd});
+    await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,compass,action,cmd,install,migrate,upgrade:f.upgradeReplacements});
   }
 }

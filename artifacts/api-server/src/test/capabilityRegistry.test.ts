@@ -356,7 +356,7 @@ describe("v2 migration checks on the service client", () => {
             const request = new Request(url+"rpc/roam_trip_action", {method:"POST", body:JSON.stringify({op})});
             assert.equal((await guarded(request)).status,200,op);
           }
-          assert.equal((await rpc("roam_admission_command","withdraw")).status,200);
+          assert.equal((await guarded(url+"rpc/roam_admission_command",{method:"POST",body:JSON.stringify({p_command:{action:"withdraw"}})})).status,200);
         }
         assert.equal((await rpc("trail_mixed_status")).status,200);
       }
@@ -416,7 +416,7 @@ describe("v2 migration checks on the service client", () => {
           assert.equal((await rpc(name)).status,prefix==="4331_"?503:200,name);
         for(const op of ["undelegate","fence","reconcile"])
           assert.equal((await rpc("roam_coordinate",op)).status,200,op);
-        assert.equal((await rpc("roam_admission_command","withdraw")).status,200);
+        assert.equal((await guarded(url+"rpc/roam_admission_command",{method:"POST",body:JSON.stringify({p_command:{action:"withdraw"}})})).status,200);
       }
     });
   }
@@ -449,6 +449,33 @@ describe("v2 migration checks on the service client", () => {
       for (const action of ["withdraw","end","pause","unpublish","revoke_cohost"])
         assert.equal((await rpc("roam_admission_command",{p_command:{action}})).status,200);
       assert.equal((await rpc("roam_core_finish_outcome")).status,200);
+    }
+  });
+  it("requires the dispatch and host checks to acquire seats while preserving stop and receipt recovery", async () => {
+    for (const prefix of ["4333_", "4348_"]) for (const mismatch of [false,true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+            ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, body: unknown) =>
+        guarded(url+"rpc/"+name, {method:"POST",body:JSON.stringify(body)});
+      const endpoint="roam_admission_command";
+      for (const action of ["approve","offer","take_offer","unknown",null]) {
+        assert.equal((await rpc(endpoint,{op:"withdraw",p_command:{action}})).status,503,prefix);
+      }
+      assert.equal((await rpc("trail_mixed_effect_permit",{})).status,503,prefix);
+      assert.deepEqual(sent,[]);
+      for (const action of ["withdraw","end","pause","unpublish","revoke_cohost","checkin","request"]) {
+        const request=new Request(url+"rpc/"+endpoint,{method:"POST",body:JSON.stringify({p_command:{action}})});
+        assert.equal((await guarded(request)).status,200,action);
+        assert.equal(request.bodyUsed,false);
+      }
+      assert.equal((await rpc("roam_coordinate",{op:"reconcile"})).status,200);
+      assert.equal((await rpc("roam_coordinate",{op:"fence"})).status,200);
     }
   });
   it("requires current draft, dispatch, consent and roster contracts to change travelers", async () => {
@@ -500,7 +527,7 @@ describe("v2 migration checks on the service client", () => {
         for(const op of ["read","consent","propose","revoke"])
           assert.equal((await rpc("roam_trip_action",op)).status,200,op);
         assert.equal((await rpc("trail_mixed_status")).status,200);
-        assert.equal((await rpc("roam_admission_command","withdraw")).status,200);
+        assert.equal((await guarded(url+"rpc/roam_admission_command",{method:"POST",body:JSON.stringify({p_command:{action:"withdraw"}})})).status,200);
       }
     });
   }

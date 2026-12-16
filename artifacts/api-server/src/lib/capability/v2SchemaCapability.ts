@@ -57,6 +57,19 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
         }
       } catch { /* Malformed requests retain the new prerequisite. */ }
     }
+    // Only approval, an offer and taking a hold can first acquire seats.
+    // Keep withdrawal and other existing actions available during rollout.
+    if (path === "rpc/roam_admission_command" && typeof body === "string") {
+      try {
+        const action = JSON.parse(body)?.p_command?.action;
+        if (["withdraw","end","pause","unpublish","revoke_cohost","move","open","start","enable_waitlist",
+             "disable_waitlist","request","waitlist","accept_move","checkin","resize"].includes(action)) {
+          files.delete("4348_trail_host_admission.sql");
+        } else {
+          need("trail_mixed_effect_permit()");
+        }
+      } catch { /* An unknown command still needs the admission guard. */ }
+    }
     // Keep the previous owner's stop and recovery commands available.
     // A host approving a named party still needs current Trips access.
     if (files.has("4343_roam_trip_access.sql") && typeof body === "string") {
@@ -159,7 +172,8 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const url = new URL(request?.url ?? String(input));
     if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
-    const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
+    const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/roam_admission_command"
+      || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);
     if (files.size) {
