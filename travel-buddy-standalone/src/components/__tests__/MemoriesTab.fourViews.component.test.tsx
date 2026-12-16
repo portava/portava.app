@@ -17,7 +17,7 @@
  * View, and every native/service dep the tree pulls is stubbed.
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react-native';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -41,10 +41,44 @@ jest.mock('expo-image-picker', () => ({
 }));
 // NOTE: intentionally exhaustive — media.ts calls the API server + Supabase; not exercised by the view switcher under test.
 jest.mock('../../services/media', () => ({ uploadMedia: jest.fn() }));
-// NOTE: intentionally exhaustive — passportStamps reaches the API server + Supabase; only updatePassportMemory is touched (visibility change) and is stubbed.
-jest.mock('../../services/passportStamps', () => ({
-  createPassportMemory: jest.fn(),
-  updatePassportMemory: jest.fn(async () => ({ ok: true })),
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+jest.mock('../../services/apiToken.ts', () => ({
+  ...jest.requireActual('../../services/apiToken.ts'),freshToken:async()=>mockToken,
+}));
+
+let mockToken='';
+const savedFetch=global.fetch;
+const savedOrigin=process.env.EXPO_PUBLIC_API_BASE_URL;
+function signIn(user:string){
+  mockToken=observedOwnerAccessToken(user,'s-'+user);
+  setDiscoveryViewerFromSession(user);
+  seedObservedOwnerSession(user,'s-'+user);
+}
+beforeEach(()=>{
+  process.env.EXPO_PUBLIC_API_BASE_URL='https://api.test';
+  signIn('owner');
+});
+afterEach(async()=>{
+  await cleanup();
+  jest.restoreAllMocks();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  global.fetch=savedFetch;
+  if(savedOrigin===undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL=savedOrigin;
+});
+function checkButton(name:string) {
+  const button=screen.getByRole('button',{name});
+  for(let parent=button.parent;parent;parent=parent.parent) expect(parent.props.accessible).not.toBe(true);
+  return button;
+}
+const result=(status:number,data:unknown)=>({status,ok:status>=200&&status<300,json:async()=>data});
+
+// Keep bookmark hydration out of the visibility transport assertions.
+jest.mock('../../services/collections.ts', () => ({
+  ...jest.requireActual('../../services/collections.ts'), checkSaved:jest.fn(async()=>false),
 }));
 jest.mock('../CachedImage.tsx', () => {
   const R = jest.requireActual('react');
@@ -201,4 +235,81 @@ it('adds fullscreen photo viewing while preserving the Memory photo edit action'
   await fireEvent.press(screen.getByLabelText('Close full-screen photo'));
   expect(screen.queryByTestId('fullscreen-photo-canvas')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Edit Memory photo')); expect(screen.getByText('Edit Memory')).toBeTruthy();
+});
+
+describe('Memory audience',()=>{
+  let save:jest.Mock;
+  const reload=jest.fn();
+  beforeEach(()=>{
+    save=jest.fn();
+    global.fetch=save;
+    reload.mockClear();
+  });
+  async function open(){
+    await render(<MemoriesTab memories={[mem({title:'Sky Bar'})]} onReload={reload} />);
+    await fireEvent.press(screen.getByText('Public'));
+    await screen.findByText('Memory visibility');
+  }
+  test('closing leaves the audience alone, and every option is separate',async()=>{
+    await open();
+    for(const label of ['Public','Circle','Crew','Private']) {
+      const choice=screen.getByRole('radio',{name:label,checked:label==='Public'});
+      for(let p=choice.parent;p;p=p.parent) expect(p.props.accessible).not.toBe(true);
+    }
+    await fireEvent.press(checkButton('Cancel visibility change'));
+    expect(save).not.toHaveBeenCalled();
+    expect(checkButton('Memory visibility, Sky Bar, Public')).toBeTruthy();
+  });
+
+  test.each(['refusal','lost','wrong memory','wrong status'])('keeps the last confirmed audience on %s, then allows a retry',async reason=>{
+    if(reason==='lost') save.mockRejectedValueOnce(new Error('connection lost'));
+    else save.mockResolvedValueOnce(result(reason==='refusal'?403:200,{id:reason==='wrong memory'?'other':'m',updated:reason!=='wrong status'}));
+    await open();
+    await fireEvent.press(screen.getByText('Private'));
+    await screen.findByText(/Could not confirm visibility/);
+    expect(screen.getByRole('radio',{name:'Public',checked:true})).toBeTruthy();
+    expect(save).toHaveBeenCalledTimes(1);
+    save.mockResolvedValueOnce(result(200,{id:'m',updated:true}));
+    await fireEvent.press(screen.getByRole('radio',{name:'Private'}));
+    await waitFor(()=>expect(screen.queryByText('Memory visibility')).toBeNull());
+    expect(checkButton('Memory visibility, Sky Bar, Private')).toBeTruthy();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][0]).toBe('https://api.test/api/me/passport/memories/m');
+    expect(save.mock.calls[1][1].method).toBe('PATCH');
+    expect(JSON.parse(save.mock.calls[1][1].body)).toEqual({visibility:'private'});
+    expect(reload).toHaveBeenCalled();
+  });
+  test('while a write is pending repeated taps cannot submit twice and a new account cannot receive the result',async()=>{
+    let release!:(v:unknown)=>void;
+    save.mockImplementation(()=>new Promise(done=>{release=done;}));
+    await open();
+    const target=screen.getByText('Private');
+    await act(async()=>{void fireEvent.press(target);void fireEvent.press(target);});
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('radio',{name:'Private',checked:false,busy:true,disabled:true})).toBeTruthy();
+    expect(screen.getByRole('radio',{name:'Public',checked:true,disabled:true})).toBeTruthy();
+    await act(async()=>{signIn('other');release(result(200,{id:'m',updated:true}));});
+    expect(screen.queryByText('Memory visibility')).toBeNull();
+    expect(screen.queryByLabelText('Memory visibility, Sky Bar, Private')).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+it('the named close and edit controls work without writing a change',async()=>{
+  const spy=jest.fn();global.fetch=spy;
+  await render(<MemoriesTab memories={[mem({title:'My photo',mediaType:'image',photoUrl:'https://example.test/photo'})]} onReload={jest.fn()}/>);
+  await fireEvent.press(checkButton('Edit memory, My photo'));
+  await fireEvent.press(checkButton('Remove memory photo'));
+  await fireEvent.press(checkButton('Close memory editor'));
+  await fireEvent.press(screen.getByText('Add'));
+  await fireEvent.press(checkButton('Close new memory'));
+  expect(spy).not.toHaveBeenCalled();
+});
+
+it.each([false,true])('the video action returns to the memory list (collapsed=%s)',async collapsed=>{
+  await render(<MemoriesTab collapsed={collapsed} memories={[mem({title:'My video',mediaType:'video',photoUrl:'https://example.test/clip'})]} onReload={jest.fn()}/>);
+  if(collapsed) await fireEvent.press(screen.getByText('Memories (1)'));
+  await fireEvent.press(checkButton('Play memory video, My video'));
+  await fireEvent.press(checkButton('Close memory video'));
+  expect(screen.queryByLabelText('Close memory video')).toBeNull();
 });

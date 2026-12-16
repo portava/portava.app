@@ -22,7 +22,7 @@
  * Two renders only (RNTL v14 + React 19 render-count limit).
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import type { PassportStampNew } from '../../src/services/passportStamps.ts';
 
@@ -89,10 +89,41 @@ const STAMP = {
 
 const fetchMock = jest.fn();
 
-beforeAll(() => {
-  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
-  jest.requireActual('../../src/services/passportStamps')._setTestAuthToken('tok');
+import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
+jest.mock('../../src/lib/supabase.ts', () => require('../../src/services/__tests__/observedAuthStub.ts'));
+jest.mock('../../src/services/apiToken.ts', () => ({
+  ...jest.requireActual('../../src/services/apiToken.ts'),freshToken:async()=>mockToken,
+}));
+
+let mockToken='';
+const savedFetch=global.fetch;
+const savedOrigin=process.env.EXPO_PUBLIC_API_BASE_URL;
+function signIn(user:string){
+  mockToken=observedOwnerAccessToken(user,'s-'+user);
+  setDiscoveryViewerFromSession(user);
+  seedObservedOwnerSession(user,'s-'+user);
+}
+beforeEach(()=>{
+  process.env.EXPO_PUBLIC_API_BASE_URL='https://api.test';
+  signIn('owner');
 });
+afterEach(async()=>{
+  await cleanup();
+  jest.restoreAllMocks();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  global.fetch=savedFetch;
+  if(savedOrigin===undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL=savedOrigin;
+});
+function checkButton(name:string) {
+  const button=screen.getByRole('button',{name});
+  for(let parent=button.parent;parent;parent=parent.parent) expect(parent.props.accessible).not.toBe(true);
+  return button;
+}
+const result=(status:number,data:unknown)=>({status,ok:status>=200&&status<300,json:async()=>data});
+
 beforeEach(() => {
   mockGetMyPassportStamps.mockResolvedValue({ ok: true, data: [STAMP], total: 1 });
   fetchMock.mockReset();
@@ -126,7 +157,7 @@ describe('Stamps page — the visibility control', () => {
     await act(async () => { fireEvent.press(screen.getByText('Friends')); });
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('http://api.test/api/stamps/us-1/visibility');
+    expect(url).toBe('https://api.test/api/stamps/us-1/visibility');
     expect(init.method).toBe('PATCH');
     expect(JSON.parse(init.body)).toEqual({ visibility: 'friends_only' });
     expect(screen.queryByText(/Not saved/)).toBeNull();
@@ -138,4 +169,83 @@ describe('Stamps page — the visibility control', () => {
     await act(async () => { fireEvent.press(screen.getByText('Private')); });
     await waitFor(() => expect(screen.getByText('Not saved — this stamp keeps its current visibility. Please try again.')).toBeTruthy());
   });
+});
+
+test('all stamp audience choices and close stay independently reachable',async()=>{
+  await openSheet();
+  for(const name of ['Public','Friends','Private']){
+    const choice=screen.getByRole('radio',{name,checked:name==='Public'});
+    for(let p=choice.parent;p;p=p.parent) expect(p.props.accessible).not.toBe(true);
+  }
+  await fireEvent.press(checkButton('Close stamp details'));
+  expect(screen.queryByText('Visibility')).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+test.each([{id:'wrong',visibility:'private'},{id:'us-1',visibility:'public'},{}])('a mismatched stamp receipt cannot change the displayed audience (%j)',async reply=>{
+  fetchMock.mockResolvedValueOnce(result(200,reply));
+  await openSheet();
+  await fireEvent.press(screen.getByText('Private'));
+  await screen.findByText(/Could not confirm/);
+  expect(screen.getByRole('radio',{name:'Public',checked:true})).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockResolvedValueOnce(result(200,{id:'us-1',visibility:'private'}));
+  await fireEvent.press(screen.getByText('Private'));
+  expect(screen.getByRole('radio',{name:'Private',checked:true})).toBeTruthy();
+});
+test('a late stamp decision does not follow a different user',async()=>{
+  let release!:(v:unknown)=>void;
+  fetchMock.mockImplementationOnce(()=>new Promise(done=>{release=done;}));
+  await openSheet();
+  await act(async()=>{void fireEvent.press(screen.getByText('Private'));});
+  await waitFor(()=>expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('radio',{name:'Private',busy:true,disabled:true})).toBeTruthy();
+  mockGetMyPassportStamps.mockResolvedValue({ok:true,data:[],total:0});
+  await act(async()=>{signIn('other');release(result(200,{id:'us-1',visibility:'private'}));});
+  expect(screen.queryByText('Visibility')).toBeNull();
+  expect(screen.queryByTestId('stamp-Tokyo')).toBeNull();
+});
+
+test('a decision for the previous stamp cannot mark another stamp busy or attach its failure',async()=>{
+  mockGetMyPassportStamps.mockResolvedValue({ok:true,total:2,data:[STAMP,{...STAMP,id:'us-2',city:'Osaka'}]});
+  let finish!:(v:unknown)=>void;
+  fetchMock.mockImplementationOnce(()=>new Promise(done=>{finish=done;}));
+  await openSheet();
+  const privateOption=screen.getByText('Private');
+  await act(async()=>{void fireEvent.press(privateOption);void fireEvent.press(privateOption);});
+  await waitFor(()=>expect(fetchMock).toHaveBeenCalledTimes(1));
+  await fireEvent.press(checkButton('Close stamp details'));
+  await fireEvent.press(screen.getByTestId('stamp-Osaka'));
+  expect(screen.getByRole('radio',{name:'Private',busy:false,disabled:false})).toBeTruthy();
+  await act(async()=>finish(result(403,{})));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('radio',{name:'Public',checked:true})).toBeTruthy();
+});
+
+test('a lost stamp response reads the audience instead of resubmitting',async()=>{
+  fetchMock.mockRejectedValueOnce(new Error('connection lost'));
+  await openSheet();
+  const reads=mockGetMyPassportStamps.mock.calls.length;
+  mockGetMyPassportStamps.mockResolvedValue({ok:true,total:1,data:[{...STAMP,visibility:'private'}]});
+  await fireEvent.press(screen.getByText('Private'));
+  await waitFor(()=>expect(screen.getByRole('radio',{name:'Private',checked:true})).toBeTruthy());
+  expect(mockGetMyPassportStamps.mock.calls.length).toBe(reads+1);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [{...STAMP, visibility:undefined}],
+  [{...STAMP, visibility:'unknown'}],
+  [{...STAMP, visibility:'public'}, {...STAMP, visibility:'private'}],
+])('an incomplete read cannot establish a public audience %#',async(...stamps)=>{
+  mockGetMyPassportStamps.mockResolvedValue({ok:true,total:1,data:[{...STAMP,visibility:'private'}]});
+  await openSheet();
+  mockGetMyPassportStamps.mockImplementationOnce(jest.requireActual('../../src/services/passportStamps').getMyPassportStamps);
+  fetchMock.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(result(200,{stamps}));
+  await fireEvent.press(screen.getByText('Public'));
+  expect(screen.getByText(/Could not confirm/)).toBeTruthy();
+  expect(screen.getByRole('radio',{name:'Private',checked:true})).toBeTruthy();
+  expect(fetchMock.mock.calls.map(([url,init])=>[url,init.method])).toEqual([
+    ['https://api.test/api/stamps/us-1/visibility','PATCH'],
+    ['https://api.test/api/stamps/me','GET'],
+  ]);
 });
