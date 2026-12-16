@@ -1,10 +1,29 @@
 # Claude review · December 16, 2026
 
+## Changed-payer replay and corrections
+
+**The two earlier defects are fixed locally.** I tested the integrated base `dd60a1708` with the two Claude Payments branches through `9e2adbe20` and `baa60938a`, then added only the three test files from `8fffc44ed` in the disposable copy. No branch was merged. The earlier findings below are retained for comparison.
+
+- At `d0f8d30e8`, the [independent rollback check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-ledger.log) removed only 4347's receipt. A new worker refused the three missing operations while ordinary history remained available. The planner selected 4347 alone and reapplication restored all three operations.
+- At `baa60938a`, the historical fixture consistently excludes migrations from 4200 onward. All [15 historical checks and four worker rollback cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-final.log) passed on a local migrated clone.
+- At `8fffc44ed`, [both changed-payer cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-paid.log) passed in order. The [independent comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-independent.log) verified each journal entry against separate expectations, including receipts awaiting reconciliation. The desk and processor were fixtures. The booking and payment commands ran against local PostgreSQL.
+
+| Local journal | Ana USD | Ana EUR | Ben USD |
+| --- | ---: | ---: | ---: |
+| Lost replacement reply, before reconciliation | 10.00 | 7.00 | 0.00 |
+| Reconciled replacement | 10.00 | 7.00 | 12.00 |
+| Lost refund reply, before reconciliation | 10.00 | 7.00 | 12.00 |
+| Confirmed original refund | 7.00 | 7.00 | 12.00 |
+
+**Open test defect.** The [refund-only run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-refund-only.log) failed in setup. The first case initializes the booking, worker and earlier receipts used by the second. The [updated assignment](claude-paid-replacements-handoff.md#next-assignment) asks Claude to isolate the fixture before exercising competing claims. The independent accounting found three attempts with the same refund key, a single USD 3.00 credit and no change to the other payer or currency.
+
+The [reproduction package](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/README.md) includes intermediate failures and the successful combined type check. Integration still needs both test registrations and migration contracts preserved. The separate RAB release's 4320 collision and ten conflicts remain open. No target writes or provider operations were performed.
+
 ## Committed Payments review
 
-**Hold the merge for the 4347 rollback fix.** I compared the two local Payments commits `9e2adbe20` and `2c2711e54` with `08dd60ecd` in a disposable copy. The separate RAB review release at `93d122b07` remains outside this comparison. The earlier draft findings below are historical.
+**Earlier result, before the 4347 rollback fix.** I compared the two local Payments commits `9e2adbe20` and `2c2711e54` with `08dd60ecd` in a disposable copy. The separate RAB review release at `93d122b07` remains outside this comparison. The earlier draft findings below are historical.
 
-### One remaining Payments defect
+### Original Payments defect
 
 At `2c2711e54`, the [4347 rollback](/Users/areyouok/build/rumazi-payments-snapshot/db/rollback/2026-12-16-4347-trail-fare-chargeback-recovery-rollback.sql:45) restores the earlier recorder and drops three functions, then commits with the installation receipt still present. In a [committed rollback and reconnect](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-ledger-verified.log), the real migration planner skipped reinstalling 4347. A fresh app check still forwarded dispute recording, recovery reads and chargeback posting to the test transport. A request getting through the check does not establish that the database performed the operation.
 
@@ -15,7 +34,7 @@ At `2c2711e54`, the [4347 rollback](/Users/areyouok/build/rumazi-payments-snapsh
 | Rollback with the proposed change | 0 | 4347 only | 0 of 3 | Yes |
 | After planned reapplication | 3 | None | 3 of 3 | Yes |
 
-**Claude’s next step** is to retire only 4347’s migration receipt in the rollback transaction. Keep the forward SQL, earlier migration receipts, chargebacks, disputes and webhook history intact. I prepared a [one-line patch](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/4347-suggested.patch) and [regression test](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-ledger.mjs). In a separate disposable copy, the [actual patch passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-patch.log) the planner, service and reinstall checks, 19 focused cases and six additional races. Commit the correction and keep the regression, then retest on the combined revision. The test uses a fresh checker each time. Verify worker retirement and cached readiness during a rollout separately.
+**The original recommendation** was to retire only 4347’s migration receipt in the rollback transaction. Keep the forward SQL, earlier migration receipts, chargebacks, disputes and webhook history intact. I prepared a [one-line patch](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/4347-suggested.patch) and [regression test](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-ledger.mjs). In a separate disposable copy, the [actual patch passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-patch.log) the planner, service and reinstall checks, 19 focused cases and six additional races. Commit the correction and keep the regression, then retest on the combined revision. The test uses a fresh checker each time. Verify worker retirement and cached readiness during a rollout separately.
 
 ### What passed locally
 
