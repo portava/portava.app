@@ -171,6 +171,46 @@ describe("v2 migration checks on the service client", () => {
     for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
     assert.equal(probes, 1);
   });
+  it("guards invitation decisions and return history while leaving unrelated requests alone", async () => {
+    for (const prefix of ["4325_","4326_","4327_","4328_","4329_"]) {
+      for (const mode of ["missing","wrong","present"]) {
+        const sent:string[]=[];
+        let probes=0;
+        const guarded=withV2SchemaCapability(base,async input=>{
+          const path=input instanceof Request ? input.url : String(input);
+          if(path.includes("schema_migration_ledger")) {
+            probes++;
+            return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix) && mode!=="present"
+              ? mode==="missing" ? [] : [{...row,checksum:"old"}] : [row]));
+          }
+          sent.push(path);
+          return Response.json({});
+        });
+        const kernel=(type:string)=>new Request(url+"rpc/trip_kernel_execute",{
+          method:"POST",body:JSON.stringify({p_command:{type,payload:{}}}),
+        });
+        for (const input of [kernel("ADD_PLAN"),kernel("UPDATE_TRIP"),url+"message_thread_members?select=left_at,visible_from_at"])
+          assert.equal((await guarded(input)).status,200);
+        assert.equal(probes,0);
+        sent.length=0;
+        const required=mode==="present"?200:503;
+        for(const name of ["trip_invitation_response_once","trip_open_return_invite","trip_legacy_invitation_response"])
+          assert.equal((await guarded(url+"rpc/"+name,{method:"POST",body:"{}"})).status,required,prefix+name);
+        if (required===503) assert.deepEqual(sent,[]);
+        for(const type of ["INVITE_PARTICIPANT","ADD_PARTICIPANT","ACCEPT_INVITE","DECLINE_INVITE","REMOVE_PARTICIPANT"])
+          assert.equal((await guarded(kernel(type))).status,required,prefix+type);
+        assert.equal((await guarded(url+"rpc/trip_kernel_execute",{method:"POST",body:"{"})).status,required);
+        const expected=prefix==="4329_"?required:200;
+        const member=url+"message_thread_members";
+        for(const input of [member+"?select=user_id,trip_return_from_at",member+"?or=(left_at.is.null,trip_access_ended_at.not.is.null)",
+          new Request(member,{method:"PATCH",body:JSON.stringify({trip_access_ended_at:null})}),
+          url+"message_threads?select=members:message_thread_members(user_id,trip_return_from_at)"])
+          assert.equal((await guarded(input)).status,expected,prefix+mode);
+        assert.equal(probes,1);
+        if (expected===503) assert.deepEqual(sent,[]);
+      }
+    }
+  });
   for (const prefix of ["4309_", "4323_", "4330_"]) {
     it("keeps Roam effects closed without the " + prefix.slice(0, 4) + " receipt, including stale checksums", async () => {
       for (const mismatch of [false, true]) {

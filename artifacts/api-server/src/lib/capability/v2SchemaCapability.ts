@@ -19,10 +19,24 @@ for (const [file, hash, objects] of migrationContracts) {
   }
 }
 
+// Only the membership branches of the shared kernel depend on the
+// invitation changes. A malformed or ambiguous command keeps every check.
+const invitationCommands = new Set([
+  "INVITE_PARTICIPANT", "ADD_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "REMOVE_PARTICIPANT",
+]);
+function outsideInvitations(body?: RequestInit["body"]): boolean {
+  if (typeof body !== "string") return false;
+  try {
+    const type: unknown = JSON.parse(body)?.p_command?.type;
+    return typeof type === "string" && /^[A-Z][A-Z_]+$/.test(type) && !invitationCommands.has(type);
+  } catch { return false; }
+}
+
 function required(url: URL, path: string, body?: RequestInit["body"]) {
   const files = new Set<string>();
   const need = (key: string) => byObject.get(key)?.forEach(file => files.add(file));
   if (path.startsWith("rpc/")) {
+    if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
     // The previous owner already supports withdrawing authority and fencing
     // an operation. Never require a new dispatch migration to stop an effect.
@@ -52,6 +66,11 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   // Embedded tables and computed fields can also be selected through an alias.
   const projection = url.searchParams.get("select") ?? "";
   for (const token of projection.matchAll(/\b([a-z_]\w*)\s*(?:![\w!]+)?\s*\(/gi)) need(token[1]!);
+  if (/\bmessage_thread_members\b/.test(projection)) {
+    for (const column of fields.get("message_thread_members") ?? []) {
+      if (projection.includes(column)) need("message_thread_members." + column);
+    }
+  }
   const columns = fields.get(path);
   if (!columns) return files;
   const names = new Set<string>(url.searchParams.keys());
@@ -98,7 +117,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const url = new URL(request?.url ?? String(input));
     if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
-    const inspectBody = fields.has(path) || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
+    const inspectBody = fields.has(path) || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);
     if (files.size) {
