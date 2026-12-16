@@ -54,6 +54,13 @@ describe('Compass preferences — rent_buddy_enabled gate', () => {
   it('R1: flag off → no Rent a Buddy section; the rest of the screen is there', async () => {
     await render(<CompassPreferencesScreen />);
     expect(screen.getByText('Notification Preferences')).toBeTruthy();
+    for (const name of ['New personalized recommendations', 'Travelers nearby with shared interests',
+      'Trending spots in your city', 'Buddies available in your city', 'Events that match your interests']) {
+      expect(screen.getByRole('switch', {name})).toBeTruthy();
+    }
+    const names = screen.getAllByRole('switch').map(row => row.props.accessibilityLabel);
+    expect(names.every(label => typeof label === 'string' && label.trim().length > 0)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
     expect(screen.queryByText('Rent a Buddy')).toBeNull();
     expect(screen.queryByText('Show my Buddy profile in recommendations')).toBeNull();
     expect(screen.queryByText('Edit Buddy profile & pricing →')).toBeNull();

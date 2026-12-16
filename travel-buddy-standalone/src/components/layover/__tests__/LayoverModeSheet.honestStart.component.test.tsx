@@ -119,6 +119,19 @@ beforeEach(() => {
 });
 
 describe('LayoverModeSheet — starting a layover', () => {
+  it('each situation switch has its own visible name and changes independently', async () => {
+    await mount();
+    const labels = ['I go through immigration', 'I have lounge access', 'I want to leave the airport'];
+    const values = () => labels.map(name => screen.getByRole('switch', {name}).props.value);
+    const before = values();
+    for (const [index,name] of labels.entries()) {
+      expect(typeof before[index]).toBe('boolean');
+      await fireEvent(screen.getByRole('switch', {name}),'valueChange',!before[index]);
+      expect(values()).toEqual(before.map((v,i) => i === index ? !v : v));
+      await fireEvent(screen.getByRole('switch', {name}),'valueChange',before[index]);
+    }
+  });
+
   it('1. a refusal shows the SERVER\'s sentence and does not navigate', async () => {
     await mount();
     await pickAirportAndTimes();
