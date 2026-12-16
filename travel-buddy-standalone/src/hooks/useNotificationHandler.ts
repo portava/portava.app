@@ -9,7 +9,8 @@
  *
  * Routing priority:
  *   a. `data.actionUrl` — the canonical field used by NotificationTemplateService
- *   b. Legacy `data.screen` shim (availability → /trip/:id, meetup → /meetup/:id)
+ *   b. Existing local event, Layover and trip reminder payloads
+ *   c. Legacy `data.screen` shim (availability → /trip/:id, meetup → /meetup/:id)
  *
  * Call this hook once inside a component that is always mounted (e.g. PushSetup
  * in the root layout). It is a no-op on web.
@@ -22,54 +23,68 @@ import {
   getLastNotificationResponseAsync,
   addNotificationResponseReceivedListener,
 } from '../lib/safeNotifications.ts';
+import { useSession } from '../context/SessionContext.tsx';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
 
 type NotifData = Record<string, unknown> | null | undefined;
 
+const safeId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
+
 function resolveRoute(data: NotifData): string | null {
   if (!data) return null;
-
-  if (typeof data.actionUrl === 'string' && data.actionUrl.length > 0) {
+  // A rejected canonical path must not fall through to an alternate destination.
+  if (data.actionUrl != null) {
+    if (typeof data.actionUrl !== 'string') return null;
     return normalizeNotificationRoute(data.actionUrl);
   }
 
-  if (data.screen === 'availability' && typeof data.tripId === 'string') {
-    return `/trip/${data.tripId}`;
+  // Previously scheduled local alerts cannot be rewritten. Only the two
+  // local schedulers below used "url", each with a single resource ID.
+  if (typeof data.url === 'string' && /^\/(?:event|layover)\/[A-Za-z0-9_-]+$/.test(data.url)) {
+    return normalizeNotificationRoute(data.url);
   }
-  if (data.screen === 'meetup' && typeof data.meetupId === 'string') {
-    return `/meetup/${data.meetupId}`;
-  }
-
+  if (safeId(data.tripReminderId) && safeId(data.tripId)) return `/trip/${data.tripId}`;
+  if (data.screen === 'availability' && safeId(data.tripId)) return `/trip/${data.tripId}`;
+  if (data.screen === 'meetup' && safeId(data.meetupId)) return `/meetup/${data.meetupId}`;
   return null;
 }
 
-function handleResponse(response: NotificationResponse): void {
-  const data = response.notification.request.content.data as NotifData;
-  const route = resolveRoute(data);
-  if (route) {
-    router.push(route as any);
-  }
-}
-
 export function useNotificationHandler(): void {
-  // Hooks must be called unconditionally — platform guard is inside each effect.
-  const coldStartHandled = useRef(false);
+  const { userId, sessionRevision, loading } = useSession();
+  const startup = useRef<{ account: string; handled: boolean } | null>(null);
+  const lastTap = useRef<string | null>(null);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
-    if (coldStartHandled.current) return;
-    coldStartHandled.current = true;
-
-    getLastNotificationResponseAsync()
-      .then((response) => {
-        if (response) handleResponse(response);
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const sub = addNotificationResponseReceivedListener(handleResponse);
-    return () => sub.remove();
-  }, []);
+    if (Platform.OS === 'web' || loading) return;
+    const account = JSON.stringify([userId, sessionRevision]);
+    let mounted = true;
+    const initial = startup.current ??= { account, handled: false };
+    function open(response: NotificationResponse) {
+      if (!mounted) return;
+      const { request, date } = response.notification;
+      const route = resolveRoute(request.content.data);
+      if (!route) return;
+      // The native listener and launch lookup can deliver the same tap.
+      // Repeating alerts reuse an identifier, so include the delivery time.
+      const key = request.identifier ? JSON.stringify([request.identifier, date, response.actionIdentifier]) : null;
+      if (key && key === lastTap.current) return;
+      lastTap.current = key;
+      router.push(route as never);
+    }
+    const sub = addNotificationResponseReceivedListener(response => {
+      if (!mounted) return;
+      initial.handled = true;
+      open(response);
+    });
+    if (initial.account !== account) initial.handled = true;
+    if (!initial.handled) {
+      void getLastNotificationResponseAsync().then(response => {
+        if (!mounted || initial.handled) return;
+        initial.handled = true;
+        if (response) open(response);
+      }).catch(() => {});
+    }
+    return () => { mounted = false; sub.remove(); };
+  }, [loading, userId, sessionRevision]);
 }

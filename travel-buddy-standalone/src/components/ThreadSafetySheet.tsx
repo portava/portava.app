@@ -41,7 +41,7 @@ import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts';
 interface Props {
   visible: boolean;
   onClose: () => void;
-  threadType: 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking';
+  threadType: undefined | 'event' | 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking';
   otherUserId?: string | null;
   otherUserName?: string | null;
   isMuted: boolean;

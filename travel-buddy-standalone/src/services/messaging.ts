@@ -785,7 +785,11 @@ export async function muteThread(
 export async function leaveThread(
   threadId: string,
 ): Promise<MsgResult<{ ok: boolean }>> {
-  return apiPost(`/api/threads/${threadId}/leave`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const result = await apiPost<{ ok: boolean }>(`/api/threads/${encodeURIComponent(threadId)}/leave`, undefined, owner);
+  if (result.ok && result.data?.ok !== true) return { ok: false, data: null, errorKind: 'db_error' };
+  return result;
 }
 
 export async function sendDiscoveryCard(

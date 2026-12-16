@@ -81,6 +81,7 @@ import { useThreadReadState } from '../../src/features/telegraph/lifecycle/useTh
 import { OwnMessageStatusRow, MessageMetadata } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
 import { useReaderAvatars } from '../../src/features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../../src/features/telegraph/lifecycle/readState.ts'; import { TelegraphConnectionBanner } from '../../src/features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { headerSubtitle } from '../../src/features/telegraph/header/headerAxes.ts';
+import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
@@ -1239,10 +1240,39 @@ interface MeetupSheetCtx {
   initialLocation?: string;
 }
 
-export default function TelegraphThread() { const { palette, styles } = useTelegraphTheme(makeStyles); // census T123: every colour on this screen is the scheme's
-  const { id, title, threadType, contextId, otherUserId, muted } = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; otherUserId?: string; muted?: string }>();
-  const insets = useSafeAreaInsets();
+export default function TelegraphThread() {
+  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string }>();
   const { userId, sessionRevision } = useSession();
+  // Do not retain drafts, open sheets or pending prompts across navigations or logins.
+  return <ThreadContent key={JSON.stringify([params.id, userId, sessionRevision])}
+    params={params} userId={userId} sessionRevision={sessionRevision} />;
+}
+
+function ThreadContent({ params, userId, sessionRevision }: {
+  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string };
+  userId: string | null;
+  sessionRevision: number;
+}) {
+  const { palette, styles } = useTelegraphTheme(makeStyles);
+  const { id, muted } = params;
+  const insets = useSafeAreaInsets();
+  const telegraphHeader = useConversationHeader(id);
+  const activeRoute = useRef(false);
+  useFocusEffect(useCallback(() => {
+    activeRoute.current = true;
+    return () => { activeRoute.current = false; };
+  }, []));
+  const threadType = telegraphHeader.response?.threadType;
+  const otherUserId = telegraphHeader.other?.userId;
+  const isDirect = threadType === 'direct' || threadType === 'rent_buddy_booking';
+  const { blockedIds, blockerIds, isLoading: checkingBlocks, loadFailed } = useBlockedIds();
+  const isDmBlocked = !!otherUserId && (blockedIds.has(otherUserId) || blockerIds.has(otherUserId));
+  const dmProfile = isDmBlocked ? null : telegraphHeader.other?.identity ?? null;
+  // Never fall back to a stale URL name when a direct identity is withheld.
+  const sameContext = !!threadType && threadType === params.threadType;
+  const contextId = sameContext ? params.contextId : undefined;
+  const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
+    : sameContext ? params.title : undefined;
   const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
@@ -1254,7 +1284,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const [mentionVisible, setMentionVisible] = useState(false);
   const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<TelegraphSuggestion | null>(null);
   const [meetupSheetCtx, setMeetupSheetCtx] = useState<MeetupSheetCtx | null>(null);
-  const isDirect = threadType === 'direct' || threadType === 'rent_buddy_booking';
   // §24 / census T295: the plan control, the E2EE badge/edit affordance and the member count come
   // from GET /threads/:id/capabilities (server-built), not from message_thread_members / message_threads.
   const conversationProjection = useConversationProjection(id ?? null);
@@ -1281,8 +1310,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // Fetch trip end date so TelegraphSuggestionTray can expire cached suggestions
   const { data: tripData } = useTrip(threadType === 'trip' ? contextId : undefined);
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
-  // DM profile for richer header
-  const [dmProfile, setDmProfile] = useState<{ name: string | null; avatarUrl: string | null; handle: string | null } | null>(null);
   // DM receipts come from useThreadReadState (server receipts, re-read when a read lands); this
   // used to hold the other party's last_read_at, read once when the thread opened and never again.
   // Member count for trip/circle threads — measured by the server, or null (never a guess).
@@ -1309,8 +1336,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
+            if (!telegraphHeader.isCurrent()) return;
             setBlockingUser(true);
-            const blocked = await blockUser(otherUserId); // a block that failed must not look like one
+            const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
             setBlockingUser(false);
             if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
           },
@@ -1452,7 +1480,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     return () => { alive = false; };
   }, [threadType, contextId, bookingTransitionKey]);
   const callContextType = threadCallContextType(threadType);
-  const canShowCallButtons = canShowThreadCallButtons({
+  const canShowCallButtons = !isDmBlocked && !checkingBlocks && !loadFailed && canShowThreadCallButtons({
     threadType, otherUserId, isWaitingForReply, rabBookingStatus,
     rabStayConnectedTraveler: rabStayConnected.traveler,
     rabStayConnectedBuddy: rabStayConnected.buddy,
@@ -1465,9 +1493,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
   const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
     const owner = captureMessagingOwnerRequest();
-    if (!id || !otherUserId || !owner || owner.ownerId !== userId || !canShowCallButtons) return;
+    if (!id || !otherUserId || !owner || owner.ownerId !== userId || !canShowCallButtons || !telegraphHeader.isCurrent()) return;
     const prompt = ++callPrompt.current;
-    const current = () => callPrompt.current === prompt && owner.isCurrent();
+    const current = () => callPrompt.current === prompt && owner.isCurrent() && telegraphHeader.isCurrent();
     const start = async () => {
       if (!current()) return;
       const allowed = await ensureCallMediaPermissions(requested, current);
@@ -1492,7 +1520,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       { text: 'Cancel', style: 'cancel' },
     ]);
   }, [id, userId, otherUserId, callState.phase, callActions, callContextType, canShowCallButtons,
-    dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle]);
+    dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle, telegraphHeader.isCurrent]);
 
   // Build list items with day separators interspersed. Consecutive messages
   // from the same sender (within the same day) are visually grouped:
@@ -1536,14 +1564,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
    */
   const [showRecap, setShowRecap] = useState(false);
   const threadRecap = useThreadRecap(id ?? null);
-  /** §2.2's availability + safe presence axes for the header. One read. */
-  const telegraphHeader = useConversationHeader(id ?? null);
-  useEffect(() => {
-    if ((threadType !== 'direct' && threadType !== 'rent_buddy_booking') || !otherUserId) { setDmProfile(null); return; }
-    const who = telegraphHeader.other && telegraphHeader.other.userId === otherUserId ? telegraphHeader.other.identity ?? null : null;
-    // A failed or absent projection discloses nothing: the header shows the thread title alone.
-    setDmProfile(who ? { name: who.name, handle: who.handle, avatarUrl: who.avatarUrl } : null);
-  }, [threadType, otherUserId, telegraphHeader.other]);
   // Telegraph §6.1: the composer's + menu, and the two typed-compose sheets.
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [showGifPicker,setShowGifPicker]=useState(false);
@@ -1790,8 +1810,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
   // Shared back + title header element (used in loading/error states too)
   function ThreadHeader({ compact }: { compact?: boolean }) {
-    const { blockedIds: dmBlockedIds, blockerIds: dmBlockerIds } = useBlockedIds();
-    const isDmBlocked = isDirect && !!otherUserId && (dmBlockedIds.has(otherUserId) || dmBlockerIds.has(otherUserId));
     const displayName = isDirect
       ? (dmProfile?.name ?? headerTitle)
       : headerTitle;
@@ -1806,8 +1824,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // it. The presence claim is now the server's two consent-gated axes, and says
     // nothing when they say nothing. The city went with the raw profiles read
     // (census-telegraph T295 §45c): no server identity projection carries it.
-    const directSubtitle =
-      headerSubtitle(telegraphHeader.other, []);
+    const directSubtitle = isDmBlocked ? null : headerSubtitle(telegraphHeader.other, []);
     const subtitle = threadType === 'trip'
       ? (memberCount !== null ? `${memberCount} members` : 'Trip Chat')
       : threadType === 'circle'
@@ -1978,7 +1995,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
             >
               <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
             </Pressable>
-            <Pressable style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Conversation safety and settings" style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
               <MoreVertical size={18} color={palette.mute} />
             </Pressable>
           </View>
@@ -2052,6 +2069,12 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   return (
     <KeyboardSafeScrollView style={styles.screen}>
       <ThreadHeader />
+      {!telegraphHeader.loading && !threadType && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Retry conversation details"
+          onPress={telegraphHeader.retry} style={styles.waitingBanner}>
+          <Text style={styles.waitingBannerText}>Conversation details unavailable. Tap to retry.</Text>
+        </Pressable>
+      )}
       {threadType === 'rent_buddy_booking' && contextId && (
         <RentABuddyThreadHeader key={bookingTransitionKey ?? 'booking'}
           bookingId={contextId}
@@ -2555,7 +2578,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       <ThreadSafetySheet
         visible={showSafetySheet}
         onClose={() => setShowSafetySheet(false)}
-        threadType={(threadType as 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking') ?? 'direct'}
+        threadType={threadType}
         onAddPeople={threadType === 'direct' && !isE2ee && flagEnabled('telegraph_dm_group_formation_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'add' } } as never) : undefined}
         onManageGroup={isGroupThread && flagEnabled('telegraph_group_controls_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'manage' } } as never) : undefined}
         otherUserId={otherUserId}
@@ -2568,23 +2591,30 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
         onBlock={isDirect && otherUserId ? async () => {
+          if (!telegraphHeader.isCurrent()) return;
           setShowSafetySheet(false);
           setBlockingUser(true);
-          const blocked = await blockUser(otherUserId); // a block that failed must not look like one
+          const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
           setBlockingUser(false);
           if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
         } : undefined}
-        onLeave={!isDirect ? async () => {
+        onLeave={isGroupThread ? async () => {
+          if (!telegraphHeader.isCurrent()) return;
           await clearTelegraphSuggestionsCache(id ?? '');
-          const left = await leaveThread(id ?? ''); // leave the screen only once the server has let you go
+          if (!telegraphHeader.isCurrent()) return;
+          const left = await leaveThread(id ?? '');
+          if (!telegraphHeader.isCurrent()) return; // leave the screen only once the server has let you go
           if (left.ok) router.replace('/messages'); else Alert.alert('Could not leave', left.message ?? 'You are still in this conversation. Please try again.');
         } : undefined}
         onDeleteForMe={isDirect ? async () => {
           // Direct threads only: leaving a DM removes it from your inbox
           // without affecting the other person. Group threads already have
           // "Leave group" — a second identical destructive item was misleading.
+          if (!telegraphHeader.isCurrent()) return;
           await clearTelegraphSuggestionsCache(id ?? '');
-          const left = await leaveThread(id ?? ''); // remove it only once the server has
+          if (!telegraphHeader.isCurrent()) return;
+          const left = await leaveThread(id ?? '');
+          if (!telegraphHeader.isCurrent()) return; // remove it only once the server has
           if (left.ok) router.replace('/messages'); else Alert.alert('Could not delete', left.message ?? 'The conversation is still in your inbox. Please try again.');
         } : undefined}
         onReport={async (reason: string) => {
@@ -2607,7 +2637,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
             else Alert.alert('Error', r.message ?? 'Could not save message.');
           });
         }}
-        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { setBlockingUser(true); const blocked = await blockUser(otherUserId); setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
+        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
         receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}

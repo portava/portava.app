@@ -285,6 +285,7 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     ['unmuteUser', () => unmuteUser('author-z')],
   ])('%s succeeds ⇒ the place is not re-shown from the cache', async (_name, act) => {
     await cacheWithBlockedAuthorsPlace();
+    if (_name === 'blockUser') respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
     const res = await act();
     expect(res.ok).toBe(true);
     expect(getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1)).toBeNull();
@@ -305,8 +306,8 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     const inFlight = getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     for (let i = 0; i < 10 && calls.length === 0; i++) await Promise.resolve();
 
-    respond = () => json({ ok: true });
-    await blockUser('author-z');
+    respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
+    expect((await blockUser('author-z')).ok).toBe(true);
     release(json(page('db/by-author-z')));
     const res = await inFlight;
 
@@ -321,8 +322,8 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     const stale = getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     for (let i = 0; i < 10 && calls.length === 0; i++) await Promise.resolve();
 
-    respond = () => json({ ok: true });
-    await blockUser('author-z');
+    respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
+    expect((await blockUser('author-z')).ok).toBe(true);
     respond = () => json(page('node/fresh'));
     await getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     expect(getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1)?.places.map((p) => p.id)).toEqual(['node/fresh']);

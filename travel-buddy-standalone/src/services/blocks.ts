@@ -1,7 +1,9 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { serviceFailure, thrownFailure } from './serviceFailure.ts';
-import { invalidateDiscoveryCaches } from './discoveryViewerScope.ts';  // a block/mute changes what Discovery serves
+import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
+import { messagingOwnerToken } from './messagingOwnerRequest.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, invalidateDiscoveryCaches } from './discoveryViewerScope.ts';  // a block/mute changes what Discovery serves
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
@@ -32,8 +34,11 @@ export interface BlockStatus {
 
 export async function blockUser(userId: string): Promise<BlockResult> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  const owner = captureObservedOwnerSnapshot();
+  const scope = currentDiscoveryScope();
+  const current = () => owner ? owner.isCurrent() : isCurrentDiscoveryScope(scope);
+  const token = owner ? await messagingOwnerToken(owner) : await freshToken();
+  if (!token || !current()) return { ok: false, error: 'Not authenticated' };
 
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/block`, {
@@ -44,7 +49,15 @@ export async function blockUser(userId: string): Promise<BlockResult> {
       const body = await res.json().catch(() => ({}));
       return { ok: false, error: (body as any).message ?? 'Failed to block user' };
     }
-    invalidateDiscoveryCaches(); return { ok: true };  // the next Discovery request reflects it; no cached page may predate it
+    const receipt = await res.json().catch(() => null);
+    if (!current()) return { ok: false, error: 'Session changed' };
+    // Even an unreadable success may have committed. Do not reuse cached
+    // visibility or tell the user that a different person's block succeeded.
+    invalidateDiscoveryCaches();
+    if (receipt?.blocked !== true || receipt.userId !== userId) {
+      return { ok: false, error: 'Block not confirmed. Check blocked accounts before trying again.' };
+    }
+    return { ok: true };
   } catch (e: any) {
     return { ok: false, error: thrownFailure('blocks', e) };
   }

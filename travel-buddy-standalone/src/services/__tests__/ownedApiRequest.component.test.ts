@@ -12,6 +12,8 @@ import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
 import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
+import { blockUser } from '../blocks.ts';
+import { leaveThread } from '../messaging.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -43,6 +45,38 @@ for (const name of ['account', 'session'] as const) {
     expect(await result).toBeNull(); expect(fetchMock).not.toHaveBeenCalled();
   });
 }
+it.each(['block', 'leave'])('stops a conversation %s if login changes during token lookup', async action => {
+  const pending = deferred<unknown>();
+  sdk(() => pending.promise);
+  const attempt = action === 'block' ? blockUser('other') : leaveThread('thread');
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+  pending.resolve(tokenReply());
+  expect((await attempt).ok).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each(['block', 'leave'])('accepts a conversation %s for the same signed-in owner', async action => {
+  if (action === 'block') fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({
+    blocked: true, userId: 'other', cleanup: { complete: false, residual: ['thread'] },
+  }) });
+  const result = action === 'block' ? await blockUser('other') : await leaveThread('thread');
+  expect(result.ok).toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/api/' +
+    (action === 'block' ? 'users/other/block' : 'threads/thread/leave'));
+});
+
+it.each([{ blocked: true, userId: 'stranger' }, { blocked: false, userId: 'other' }, { ok: true }])(
+  'refuses to report a block with the wrong receipt %p', async body => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => body });
+    expect((await blockUser('other')).ok).toBe(false);
+  });
+
+it('does not report departure from an indeterminate response', async () => {
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ok: false }) });
+  expect((await leaveThread('thread')).ok).toBe(false);
+});
+
 it('sends only the changed title and requires an acknowledgement for the edited trip', async () => {
   const target = { viewerId:'owner-a', isCurrent: () => true };
   const reply = (id:string) => ({ ok:true, status:200, json: async () => ({ id, title:'Lisboa', owner_id:'owner-a' }) });

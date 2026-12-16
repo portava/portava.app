@@ -467,7 +467,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const notifId = await scheduleLocalNotificationAt(remindAt, {
       title: event.title,
       body: `Starting soon — ${formatEventLocationLine(event.locationName, event.city)}`.trim(),
-      data: { url: `/event/${event.id}` },
+      data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
     });
     reminderNotifIdRef.current = notifId;
   }

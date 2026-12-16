@@ -554,7 +554,7 @@ export default function LayoverDashboardScreen() {
         const notifId = await scheduleLocalNotificationAt(new Date(res.reminderAt), {
           title: `Time to head back to ${overview.airport.iataCode}`,
           body: `Be back at the airport by ${fmtClock(res.hardReturnTime, overview.airport.timezone)} for your flight.`,
-          data: { url: `/layover/${id}` },
+          data: { actionUrl: `/layover/${id}`, url: `/layover/${id}` },
         });
         if (notifId) { notifIdRef.current = notifId; scheduled = true; }
       }

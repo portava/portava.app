@@ -355,7 +355,7 @@ export async function syncReturnAlerts(
     const content = {
       title: a.title,
       body: a.body,
-      data: { url: `/layover/${plan.sessionId}`, rung: a.rung },
+      data: { actionUrl: `/layover/${plan.sessionId}`, url: `/layover/${plan.sessionId}`, rung: a.rung },
     };
     const delivery = alertDelivery(a.loudness, { channelReady, timeSensitive });
     const id = Object.keys(delivery).length > 0
