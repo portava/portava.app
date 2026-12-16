@@ -1493,7 +1493,7 @@ the reason it is the service client's is a fact read off the object, not
 the sentence: `public.messages` carries `msg_insert … WITH CHECK (false)`
 (`baseline/20260819_baseline_structure.sql:29369#msg_insert`; the same row
 on the lane's replica of the 2026-09-08 snapshot, pinned in
-`test/db/telegraphLiveReferences.db.test.ts:108#msg_insert`), so an
+`test/db/telegraphLiveReferences.db.test.ts:109#msg_insert`), so an
 authenticated member cannot INSERT a message through PostgREST at all.
 Telegraph's own route files are untouched; the new router sits beside them.
 Every rule went red under a mutation before its commit; the mutations are
@@ -1516,7 +1516,7 @@ listed in §4.3.
   was at share time as if it were current — the test walks every claim's
   value and asserts it is absent from the line
   (`test/liveReference.test.ts:136#text must not carry`;
-  `test/telegraphLiveReferencesRoute.test.ts:271#includes`). A sender's own
+  `test/telegraphLiveReferencesRoute.test.ts:272#includes`). A sender's own
   note is bounded and never the state's words (`lib/liveReference.ts:197#NOTE_MAX`).
   The kinds are exactly the three objects the tree has a canonical producer
   for — `experience_state` (lib/mapExperienceState, S53), `world_moment`
@@ -1560,53 +1560,53 @@ listed in §4.3.
   refusal on it — never false, which would read as "still true"
   (`lib/liveReference.ts:331#refusedComparison(`; `test/liveReference.test.ts:278#null`).
 
-- **the routes** — `routes/telegraphLiveReferences.ts:104#router.post(` is
+- **the routes** — `routes/telegraphLiveReferences.ts:105#router.post(` is
   `POST /api/telegraph/threads/:threadId/live-references`: requireUser, the
-  flag read fail-closed (`routes/telegraphLiveReferences.ts:114#isFlagEnabled`),
+  flag read fail-closed (`routes/telegraphLiveReferences.ts:116#isFlagEnabled`),
   membership by the predicate `authz.is_active_thread_member` uses — a
   present member row with `left_at IS NULL`
-  (`lib/liveReferenceMessages.ts:35#isActiveThreadMember(`;
-  `lib/liveReferenceMessages.ts:46#left_at`;
-  `routes/telegraphLiveReferences.ts:134#forbidden`) — an ACTIVE, unmerged
-  place (`routes/telegraphLiveReferences.ts:77#readReferenceablePlace(`), then
+  (`lib/liveReferenceMessages.ts:40#isActiveThreadMember(`;
+  `lib/liveReferenceMessages.ts:52#left_at`;
+  `routes/telegraphLiveReferences.ts:136#forbidden`) — an ACTIVE, unmerged
+  place (`routes/telegraphLiveReferences.ts:78#readReferenceablePlace(`), then
   `liveLabelsServable` and `readLiveClaimEnvelopes` — the one gated read
   path, with live intelligence not servable a refusal and not a card
-  (`routes/telegraphLiveReferences.ts:145#liveLabelsServable`;
-  `routes/telegraphLiveReferences.ts:150#readLiveClaimEnvelopes`;
-  `test/telegraphLiveReferencesRoute.test.ts:330#live_intelligence_unavailable`).
+  (`routes/telegraphLiveReferences.ts:147#liveLabelsServable`;
+  `routes/telegraphLiveReferences.ts:152#readLiveClaimEnvelopes`;
+  `test/telegraphLiveReferencesRoute.test.ts:331#live_intelligence_unavailable`).
   A world moment takes the newest transition lib/wallMoments detects against
-  the previous readings (`routes/telegraphLiveReferences.ts:98#readPreviousReadings`;
-  `routes/telegraphLiveReferences.ts:96#detectTransitions`). The newest
+  the previous readings (`routes/telegraphLiveReferences.ts:99#readPreviousReadings`;
+  `routes/telegraphLiveReferences.ts:97#detectTransitions`). The newest
   privacy-eligible version per claim type is read to pin to, newest-first
   asserted in code as well as asked of the query
-  (`lib/liveReferenceMessages.ts:66#readLatestVersions(`;
-  `lib/liveReferenceMessages.ts:83#sort`), and an unreadable record is a pin
-  withheld, not a share refused (`routes/telegraphLiveReferences.ts:167#versions`;
-  `routes/telegraphLiveReferences.ts:186#versionsPinned`). The card is
+  (`lib/liveReferenceMessages.ts:78#readLatestVersions(`;
+  `lib/liveReferenceMessages.ts:95#sort`), and an unreadable record is a pin
+  withheld, not a share refused (`routes/telegraphLiveReferences.ts:169#versions`;
+  `routes/telegraphLiveReferences.ts:195#versionsPinned`). The card is
   written as the service client — `card` / `live_reference`, the body the
   reference — after membership is established, for the reason in the
   module header (`lib/liveReferenceMessages.ts:7#WHY THE WRITE`;
-  `lib/liveReferenceMessages.ts:106#insert(`; `lib/liveReferenceMessages.ts:110#msg_type`;
-  `test/telegraphLiveReferencesRoute.test.ts:254#rows.length`;
-  `test/telegraphLiveReferencesRoute.test.ts:267#ver-now`). Nothing to
+  `lib/liveReferenceMessages.ts:118#insert(`; `lib/liveReferenceMessages.ts:122#msg_type`;
+  `test/telegraphLiveReferencesRoute.test.ts:255#rows.length`;
+  `test/telegraphLiveReferencesRoute.test.ts:268#ver-now`). Nothing to
   reference is the same named refusal on the wire and no card
-  (`routes/telegraphLiveReferences.ts:173#refusal`;
-  `test/telegraphLiveReferencesRoute.test.ts:295#nothing_to_reference`).
-  `routes/telegraphLiveReferences.ts:192#router.get(` is
+  (`routes/telegraphLiveReferences.ts:175#refusal`;
+  `test/telegraphLiveReferencesRoute.test.ts:296#nothing_to_reference`).
+  `routes/telegraphLiveReferences.ts:201#router.get(` is
   `GET /api/telegraph/live-references/:messageId`: the card by id — absent,
   deleted or another subtype reads as not found
-  (`lib/liveReferenceMessages.ts:148#subtype`) — membership on ITS thread,
+  (`lib/liveReferenceMessages.ts:167#subtype`) — membership on ITS thread,
   a non-member answered exactly as an absent card so membership is not
-  disclosed (`routes/telegraphLiveReferences.ts:224#not_found`;
-  `test/telegraphLiveReferencesRoute.test.ts:404#absent`), the stored body
+  disclosed (`routes/telegraphLiveReferences.ts:223#not_found`;
+  `test/telegraphLiveReferencesRoute.test.ts:474#absent`), the stored body
   parsed, then the current envelopes through the same gate and the
   comparison (`routes/telegraphLiveReferences.ts:246#compareLiveReference`;
   `routes/telegraphLiveReferences.ts:247#current`), or the refused
   comparison when live intelligence is not servable
   (`routes/telegraphLiveReferences.ts:243#refusedComparison`;
-  `test/telegraphLiveReferencesRoute.test.ts:399#null`). The wire carries
+  `test/telegraphLiveReferencesRoute.test.ts:469#null`). The wire carries
   the current claims only through that gate; nothing person-shaped is on it
-  (`test/telegraphLiveReferencesRoute.test.ts:282#forbidden`). Registered at
+  (`test/telegraphLiveReferencesRoute.test.ts:283#forbidden`). Registered at
   the tail of `routes/index.ts:386#telegraphLiveReferencesRouter`.
 
 - **2802 and its rollback** — `migrations/2802_telegraph_live_references_flag.sql:47#INSERT`
@@ -1623,21 +1623,30 @@ listed in §4.3.
   (FALSE); then the row set TRUE by hand, and BOTH files refused (exit 3
   each), then FALSE restored (DB-5).
 
-- **executed on a database** — `test/db/telegraphLiveReferences.db.test.ts:63#real database`
+- **executed on a database** — `test/db/telegraphLiveReferences.db.test.ts:64#real database`
   runs against the replica as the roles the policies name: the
   `msg_insert` policy reads `false` in `pg_policies` and an authenticated
   active member's INSERT is refused with 42501
-  (`test/db/telegraphLiveReferences.db.test.ts:109#msg_insert`;
-  `test/db/telegraphLiveReferences.db.test.ts:121#42501`); the service role
+  (`test/db/telegraphLiveReferences.db.test.ts:110#msg_insert`;
+  `test/db/telegraphLiveReferences.db.test.ts:122#42501`); the service role
   writes the card and the body the database holds parses back as the
-  reference (`test/db/telegraphLiveReferences.db.test.ts:125#service role`);
-  `msg_select` — as re-created by
-  `migrations/2402_telegraph_membership_rls_recursion.sql:176#msg_select`, the
-  definition in force — serves it to the active member and to neither the
-  stranger nor the member who left (`test/db/telegraphLiveReferences.db.test.ts:144#stranger`;
-  `test/db/telegraphLiveReferences.db.test.ts:145#leaver`); and the
-  module's membership predicate agrees with `authz.is_active_thread_member`
-  for all three (`test/db/telegraphLiveReferences.db.test.ts:154#is_active_thread_member`).
+  reference (`test/db/telegraphLiveReferences.db.test.ts:126#service role`);
+  The ordinary message rule from
+  `migrations/2402_telegraph_membership_rls_recursion.sql:176#msg_select`
+  still grants access to the active member alone
+  (`test/db/telegraphLiveReferences.db.test.ts:142#msg_select`).
+  Migration 4324 adds a restrictive read policy for the stored live reference
+  (`migrations/4324_telegraph_live_reference_visibility.sql:15#messages_live_reference_service_read`).
+  Even an active member must use the service for these claims. A retained
+  reference prevents removing that protection during rollback
+  (`test/db/telegraphLiveReferences.db.test.ts:152#authorized service reader`,
+  `test/db/telegraphLiveReferences.db.test.ts:161#rollback`).
+  The membership predicate agrees with the database for all three roles
+  (`test/db/telegraphLiveReferences.db.test.ts:178#is_active_thread_member`).
+  The service also applies the conversation's time and sequence bounds and
+  checks blocks in both directions (`lib/liveReferenceMessages.ts:57#withinSequenceWindow`,
+  `lib/liveReferenceMessages.ts:185#readPairExclusion`). It checks again after
+  resolving the claims (`routes/telegraphLiveReferences.ts:251#currentMessage`).
 
 - **what is NOT here** — no Opportunity kind (S56 has no object); no
   dispatcher, no push, no unread count; no change to `routes/telegraph.ts`,
@@ -1645,7 +1654,7 @@ listed in §4.3.
   `intel_observations`, `distinct_actors` or `source_count` — the reference
   carries a coarse source class and a band, and the S89 pin walks the
   stored body for every count- or person-shaped key
-  (`test/telegraphLiveReferencesRoute.test.ts:282#forbidden`). A ceiling the
+  (`test/telegraphLiveReferencesRoute.test.ts:283#forbidden`). A ceiling the
   header states outright (`lib/liveReference.ts:35#SAME GATE`): a safety
   reference resolves through lib/liveClaimRead, which applies the per-scope
   pilot allowlist that the map's `readSafetyNotices` deliberately skips, so
@@ -1709,9 +1718,9 @@ members' message, which is a heavier decision than the read-only surfaces of
 §2 and §3. In production every intel table holds zero rows and
 `intel_live_promoted_scopes` is empty, so a share there answers
 `live_intelligence_unavailable` or `nothing_to_reference` for every place
-and writes nothing. No client renders a `live_reference` card; until one
-does, a recipient sees whatever their client shows for an unknown card
-subtype. The Opportunity kind does not exist because the Opportunity object
+and writes nothing. Generic previews now show a neutral sentence.
+The dedicated card reader is available through the API. A dedicated client
+renderer remains unverified. The Opportunity kind does not exist because the Opportunity object
 does not (S56). The safety ceiling in §4.1 stands. And the comparison is
 stateless by design — the reference carries its own baseline — so nothing
 here records that a recipient ever resolved it; "changed since sharing" is

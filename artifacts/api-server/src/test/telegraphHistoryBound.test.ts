@@ -304,6 +304,33 @@ describe("groupChatHistoryBound helpers", () => {
 // ── GET /threads/:id/messages ─────────────────────────────────────────────────
 
 describe("GET /threads/:id/messages — §14.3 bound", () => {
+  it("keeps stored live claims out of thread, reply, inbox and saved previews", async () => {
+    const c = useState({ flag: true });
+    const secret = "RETIRED_MARKET_LABEL";
+    const stored = JSON.stringify({type:"live_reference",subject:{name:secret},note:secret,claims:[{value:secret}]});
+    const messages = c._db.messages!;
+    for (const id of [M3,M4,M5]) {
+      Object.assign(messages.find(m=>m.id===id), {msg_type:"card",subtype:"live_reference",body:stored});
+    }
+    Object.assign(messages.find(m=>m.id===M4), {reply_to_id:M3});
+    for (const path of [`/threads/${THREAD_T}/messages`, "/me/saved-messages", "/me/threads"]) {
+      const r = await get(path, BOB);
+      assert.equal(r.status,200,path);
+      assert.ok(!JSON.stringify(r.body).includes(secret),path);
+      if (path.endsWith("/messages")) {
+        const reply = r.body.messages.find((m:{id:string})=>m.id===M4);
+        assert.equal(reply.replyToId,M3);
+        assert.equal(reply.subtype,"live_reference");
+        assert.equal(reply.body,"Shared a live update.");
+      }
+      if (path==="/me/saved-messages") {
+        assert.equal(r.body.saved[0].messageId,M4);
+        assert.equal(r.body.saved[0].body,"Shared a live update.");
+      }
+    }
+    assert.equal(messages.find(m=>m.id===M4)?.body,stored);
+  });
+
   it("flag OFF (the seed): the new member reads the whole history, the query is byte-identical, the column is never named", async () => {
     const c = useState({ flag: false });
     const r = await get(`/threads/${THREAD_T}/messages`, BOB);

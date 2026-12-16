@@ -171,6 +171,7 @@ function row(msg_type: string, subtype: string | null, body: unknown, extra: Rec
 /** A stored body for each kind, with the snapshot fields all carrying SNAP. */
 function snapshotBody(kind: SharedCardKind, ref: Record<string, unknown>): Record<string, unknown> {
   switch (kind) {
+    case "live_reference": return { type: "live_reference", subject: { name: SNAP }, note: SNAP, ...ref };
     case "discovery_card":
       return { sourceId: PLACE_LIVE, sourceType: "place", title: `${SNAP} title`, category: `${SNAP} cat`, city: `${SNAP} city`, blurb: `${SNAP} blurb`, imageUrl: `https://x/${SNAP}.jpg`, priceLevel: `${SNAP}$`, caption: "you'd love this", ...ref };
     case "post_card":
@@ -191,6 +192,7 @@ function snapshotBody(kind: SharedCardKind, ref: Record<string, unknown>): Recor
 }
 
 const ROW_SHAPE: Record<SharedCardKind, [string, string | null]> = {
+  live_reference: ["card", "live_reference"],
   discovery_card: ["system", "discovery_card"],
   post_card: ["system", "post_card"],
   compass_card: ["system", "compass_card"],
@@ -216,7 +218,20 @@ describe("T448 — which rows are legacy shared cards", () => {
     assert.equal(sharedCardKindOf({ msg_type: "portava_object", subtype: "meetup", body: "{}" }), null);
     assert.equal(sharedCardKindOf({ msg_type: "action", subtype: "meetup", body: "{}" }), null);
     assert.equal(sharedCardKindOf({ msg_type: "text", subtype: null, body: "hello" }), null);
-    assert.equal(sharedCardKindOf({ msg_type: "card", subtype: "live_reference", body: "{}" }), null);
+    assert.equal(sharedCardKindOf({ msg_type: "card", subtype: "unrelated", body: "{}" }), null);
+  });
+
+  it("serves live references only through the dedicated authorized read, never from a stored snapshot", async () => {
+    const message = row("card","live_reference",{
+      type:"live_reference", subject:{id:PLACE_LIVE,name:SNAP},claims:[{value:SNAP}],note:SNAP,
+    });
+    const {client}=makeClient();
+    const page=await applySharedCardTruth(client,VIEWER,[message]);
+    assert.ok(!JSON.stringify(page.rows).includes(SNAP));
+    assert.equal(page.truth.get(message.id)?.state,"withheld");
+    assert.equal(withheldCardBody(message),page.rows[0]?.body);
+    assert.equal(sharedCardIndexText(page.truth.get(message.id),message),null);
+    assert.ok(message.body.includes(SNAP),"the original message is preserved");
   });
 
   it("reads a text row whose JSON is a meetup_card as one — the thread screen draws it as one", () => {

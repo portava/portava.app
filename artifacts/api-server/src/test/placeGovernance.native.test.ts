@@ -113,6 +113,92 @@ describe('canonical place governance: real PostgreSQL17',{skip:!binary?'PORTAVA_
     assert.equal(sql('SELECT count(*) FROM place_governance_actions'),'1');
     refuses(command(c,operation,'Different reason'),/PT409/);
   });
+  test('one audited correction reaches cached Map, guide, Saved and membership-bound Telegraph reads',async t=>{
+    const {makeFakeClient,startRouter,call}=await import('./telegraphCertificationHarness.js');
+    const {_setTestClient,_clearTestClient}=await import('../lib/http.js');
+    const {filterMapPlaceGovernance}=await import('../lib/mapPlaceGovernance.js');
+    const {projectSavedPlace,resolveDiscoveryVenue}=await import('../lib/mapProducers/savedPlaceProducer.js');
+    const {applyGemPrivacyBatch}=await import('../services/hiddenGems/HiddenGemPrivacyGuard.js');
+    const {default:collections}=await import('../routes/collections.js');
+    const {default:references}=await import('../routes/telegraphLiveReferences.js');
+    const saved=await startRouter(collections);
+    t.after(()=>saved.close());
+    const cards=await startRouter(references);
+    t.after(()=>cards.close());
+    t.after(_clearTestClient);
+    const author=randomUUID(),allowed=randomUUID(),removed=randomUUID(),outsider=randomUUID();
+    const viewers=[author,allowed,removed,outsider];
+    const thread=randomUUID(),collection=randomUUID(),entry=randomUUID();
+    const at=(seconds:number)=>new Date(Date.now()+seconds*1000).toISOString();
+    sql(`UPDATE places SET status='active',name='Market' WHERE id='${place}'`);
+    // The real moderation owner supplies every revision. The other domains
+    // use synthetic people and messages in the existing HTTP test client.
+    const catalog=()=>JSON.parse(sql(`SELECT row_to_json(p) FROM places p WHERE id='${place}'`));
+    const venue={id:randomUUID(),name:'Market',city:'Lisbon',lat:38.71,lng:-9.13,status:'active',canonical_location_id:place};
+    const pin=projectSavedPlace({key:'dp:'+venue.id,savedAt:at(-7200)},resolveDiscoveryVenue(venue));
+    assert.ok(pin);
+    const gem={id:randomUUID(),name:'Market walk',status:'active',submitted_by:author,sensitivity_level:'public',
+      canonical_place_id:place,latitude:venue.lat,longitude:venue.lng};
+    const db=makeFakeClient({
+      profiles:viewers.map(id=>({id,account_status:'active'})),places:[catalog()],discovery_places:[venue],
+      feature_flags:['telegraph_live_references_enabled','telegraph_history_bound_enabled','intel_live_label_crowd',
+        'intel_claim_projection_crowd','intel_capture_quick_signal','intel_limited_live'].map(flag=>({flag,enabled:true})),
+      collections:[{id:collection,owner_id:author}],
+      collection_items:[{id:entry,collection_id:collection,entity_type:'place',entity_id:venue.id,saved_at:at(-7200)}],
+      message_thread_members:[author,allowed,removed].map(user_id=>({user_id,thread_id:thread,left_at:null,visible_from_at:at(-3600)})),
+      intel_live_promoted_scopes:[{scope_key:'|crowd.level'}],
+      intel_state_snapshots:[{id:randomUUID(),subject_id:place,zone_id:null,claim_type:'crowd.level',value:{level:'packed'},
+        confidence:0.85,source_count:30,observed_at:at(-120),expires_at:at(1500),privacy_eligible:true,
+        conflict_state:'none',source_class:'firsthand_unverified',computed_at:at(-120)}],
+    },{columnDefaults:{messages:{created_at:at(-1),deleted_at:null}}});
+    _setTestClient(db,true);
+    const shared=await call(cards.base,'POST','/telegraph/threads/'+thread+'/live-references',author,
+      {subjectId:place,kind:'experience_state',note:'Original private note'});
+    assert.equal(shared.status,201,JSON.stringify(shared.body));
+    const path='/telegraph/live-references/'+shared.body.messageId;
+    const original=db._store.messages![0]!.body;
+    const member=db._store.message_thread_members!.find(r=>r.user_id===removed)!;
+    const check=async(phase:string,visible:boolean,admitted:string[])=>{
+      db._store.places=[catalog()];
+      const map=await filterMapPlaceGovernance(db,[pin]);
+      assert.ok(map.readable);
+      assert.deepEqual(map.objects,visible?[pin]:[]);
+      for(const viewer of viewers){
+        const guide=await applyGemPrivacyBatch([gem],db as never,viewer);
+        assert.equal(guide.length,Number(visible));
+        const list=await call(saved.base,'GET','/users/me/collections/'+collection+'/items',viewer);
+        if(viewer===author){
+          assert.equal(list.status,200);
+          assert.equal(list.body.items[0].id,entry);
+          assert.equal(list.body.items[0].title,visible?venue.name:null);
+        }else assert.equal(list.status,404);
+        const card=await call(cards.base,'GET',path,viewer);
+        if(visible && admitted.includes(viewer)){
+          assert.equal(card.status,200,JSON.stringify(card.body));
+          assert.equal(card.body.reference.note,'Original private note');
+        }else{
+          assert.equal(card.status,404);
+          assert.doesNotMatch(JSON.stringify(card.body),/Market|private note|packed/);
+        }
+      }
+      assert.equal(db._store.messages![0]!.body,original);
+      t.diagnostic(phase+' | Map and public guide '+(visible?'visible':'withheld')+' | private collection owner only | eligible card readers '+(visible?admitted.length:0));
+    };
+    await check('before',true,[author,allowed,removed]);
+    member.left_at=at(0);
+    await check('member left',true,[author,allowed]);
+    const receipt=execute(context());
+    assert.equal(receipt.action,'withhold');
+    await check('withheld',false,[]);
+    const restored=execute(context('restore'),randomUUID());
+    assert.equal(restored.action,'restore');
+    assert.notEqual(restored.auditId,receipt.auditId);
+    await check('restored',true,[author,allowed]);
+    Object.assign(member,{left_at:null,visible_from_at:at(0)});
+    await check('rejoined with later history',true,[author,allowed]);
+    assert.equal(sql('SELECT count(*) FROM place_governance_actions'),'2');
+  });
+
   test('withheld ancestor suppresses clients and provider refs through multiple merge hops',()=>{
     execute(context('merge',report,target));
     sql(`UPDATE places SET moderation_status='withheld' WHERE id='${target}';`);

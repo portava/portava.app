@@ -11,8 +11,8 @@
  * cannot INSERT a message through PostgREST at all. So the row is written
  * with the service client AFTER membership is established here, by the same
  * predicate `authz.is_active_thread_member` uses — a present member row with
- * `left_at IS NULL`. `msg_select` then serves it to active members and to
- * nobody else; that is the database's rule, and this module does not weaken it.
+ * `left_at IS NULL`. Migration 4324 keeps the stored reference behind the
+ * service reader so membership alone cannot disclose historical claims.
  *
  * The client is injected; this module names no credential.
  */
@@ -23,6 +23,11 @@ import {
   type LiveReference,
 } from "./liveReference.js"; import { isTableAbsentError } from "./tableAbsence.js"; // one line: census-sensing cites this file by line
 
+import { readPairExclusion, isExcluded } from "./exclusionSet.js";
+import { readFlagState } from "./featureFlags.js";
+import { membershipSelect, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js";
+import { withinSequenceWindow } from "../services/telegraph/sequenceState.js";
+
 export const MESSAGES_TABLE = "messages";
 export const THREAD_MEMBERS_TABLE = "message_thread_members";
 export const SNAPSHOT_VERSIONS_TABLE = "intel_state_snapshot_versions";
@@ -32,18 +37,25 @@ export const VERSIONS_PER_TYPE = 5;
 export type MembershipResult = { ok: true; member: boolean } | { ok: false; reason: "no_client" | "error" };
 
 /** Is `userId` an ACTIVE member of `threadId` — present and not left. Mirrors authz.is_active_thread_member. */
-export async function isActiveThreadMember(sc: any, threadId: string, userId: string): Promise<MembershipResult> {
+export async function isActiveThreadMember(sc: any, threadId: string, userId: string,
+  window?: { message: LiveReferenceMessageRow; history: boolean; sequence: boolean },
+): Promise<MembershipResult> {
   if (!sc) return { ok: false, reason: "no_client" };
   try {
     const { data, error } = await sc
       .from(THREAD_MEMBERS_TABLE)
-      .select("user_id, left_at")
+      .select(membershipSelect(window?.sequence ? "user_id, left_at, visible_from_sequence, visible_until_sequence" : "user_id, left_at", !!window?.history))
       .eq("thread_id", threadId)
       .eq("user_id", userId)
       .maybeSingle();
     if (error) return { ok: false, reason: "error" };
-    if (!data) return { ok: true, member: false };
-    return { ok: true, member: (data as { left_at?: unknown }).left_at == null };
+    if (!data || data.user_id !== userId || data.left_at !== null) return { ok: true, member: false };
+    if (!window) return { ok: true, member: true };
+    const { message, history, sequence } = window;
+    const visible = withinWindow(message.createdAt, visibleFromOf(data, history),
+      { senderId: message.senderId, viewerId: userId });
+    return { ok: true, member: visible && (!sequence || withinSequenceWindow(
+      { sequence: message.sequence, sender_id: message.senderId ?? "" }, data, userId)) };
   } catch {
     return { ok: false, reason: "error" };
   }
@@ -125,6 +137,7 @@ export interface LiveReferenceMessageRow {
   threadId: string;
   senderId: string | null;
   createdAt: string | null;
+  sequence?: number | string | null;
   /** The stored body, unparsed — lib/liveReference.parseLiveReference decides what it is. */
   body: string;
 }
@@ -133,30 +146,47 @@ export type ReadReferenceResult =
   | { ok: true; message: LiveReferenceMessageRow }
   | { ok: false; reason: "no_client" | "not_found" | "error" };
 
-/** The card by id. Not found when absent, deleted, or not a live-reference card. Membership is the caller's check. */
-export async function readLiveReferenceMessage(sc: any, messageId: string): Promise<ReadReferenceResult> {
+/** Apply the same viewer history and sequence windows as the conversation, even for a direct message link. */
+export async function readLiveReferenceMessage(sc: any, messageId: string, viewerId: string): Promise<ReadReferenceResult> {
   if (!sc) return { ok: false, reason: "no_client" };
   try {
+    const [history, sequence] = await Promise.all([
+      readFlagState(sc, "telegraph_history_bound_enabled"), readFlagState(sc, "telegraph_sequence_state_enabled"),
+    ]);
+    if (history === "unknown" || sequence === "unknown") return { ok: false, reason: "error" };
     const { data, error } = await sc
       .from(MESSAGES_TABLE)
-      .select("id, thread_id, sender_id, body, msg_type, subtype, created_at, deleted_at")
+      .select(sequence === "on"
+        ? "id, thread_id, sender_id, body, msg_type, subtype, created_at, deleted_at, sequence"
+        : "id, thread_id, sender_id, body, msg_type, subtype, created_at, deleted_at")
       .eq("id", messageId)
       .maybeSingle();
     if (error) return { ok: false, reason: "error" };
     if (!data) return { ok: false, reason: "not_found" };
     const row = data as Record<string, unknown>;
-    if (row.subtype !== LIVE_REFERENCE_MSG_SUBTYPE || row.deleted_at != null) return { ok: false, reason: "not_found" };
+    if (row.msg_type !== LIVE_REFERENCE_MSG_TYPE || row.subtype !== LIVE_REFERENCE_MSG_SUBTYPE || row.deleted_at !== null) return { ok: false, reason: "not_found" };
     if (typeof row.body !== "string" || typeof row.thread_id !== "string") return { ok: false, reason: "not_found" };
-    return {
-      ok: true,
-      message: {
-        id: String(row.id),
-        threadId: row.thread_id,
-        senderId: typeof row.sender_id === "string" ? row.sender_id : null,
-        createdAt: typeof row.created_at === "string" ? row.created_at : null,
-        body: row.body,
-      },
+    const message: LiveReferenceMessageRow = {
+      id: String(row.id),
+      threadId: row.thread_id,
+      senderId: typeof row.sender_id === "string" ? row.sender_id : null,
+      createdAt: typeof row.created_at === "string" ? row.created_at : null,
+      sequence: typeof row.sequence === "number" || typeof row.sequence === "string" ? row.sequence : null,
+      body: row.body,
     };
+    const access = await isActiveThreadMember(sc, message.threadId, viewerId, {
+      message, history: history === "on", sequence: sequence === "on",
+    });
+    if (!access.ok) return access;
+    if (!access.member) return { ok: false, reason: "not_found" };
+    // The service role bypasses messages_hide_blocked_sender. Reapply the
+    // viewer/sender check here before resolving any private part of the card.
+    if (message.senderId && message.senderId !== viewerId) {
+      const blocked = await readPairExclusion(sc, viewerId, message.senderId);
+      if (!blocked.ok) return { ok: false, reason: "error" };
+      if (isExcluded(blocked, message.senderId)) return { ok: false, reason: "not_found" };
+    }
+    return { ok: true, message };
   } catch {
     return { ok: false, reason: "error" };
   }
