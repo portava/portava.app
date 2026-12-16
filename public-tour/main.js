@@ -187,6 +187,25 @@
 
     const setZoom = (tf) => zooms.forEach((z) => z.setAttribute("transform", tf));
     if (MOTION) {
+      const film = world.querySelector(".hero-motion");
+      let fullFrame = false;
+      let onScreen = true;
+      function syncFilm() {
+        if (fullFrame && onScreen && !document.hidden) {
+          film.play().catch(() => {});
+        } else {
+          film.pause();
+          if (!fullFrame && film.currentTime > 0) film.currentTime = 0;
+        }
+      }
+      film.addEventListener("loadeddata", () => film.classList.add("ready"), {once:true});
+      film.src = "assets/video/tokyo-hero.mp4";
+      film.preload = "auto";
+      new IntersectionObserver(([entry]) => {
+        onScreen = entry.isIntersecting;
+        syncFilm();
+      }).observe(pin);
+      document.addEventListener("visibilitychange", syncFilm);
       heroScene = scene(hero, {
         pointer: true,
         update(px) {
@@ -199,7 +218,12 @@
           const tx = lerp(g.cx, W / 2, m) + ptr.sx * 7 * rest, ty = lerp(g.cy, H / 2, m) + ptr.sy * 5 * rest;
           setZoom(`translate(${f(tx, 2)} ${f(ty, 2)}) scale(${f(s, 4)}) translate(${f(-g.cx, 2)} ${f(-g.cy, 2)})`);
           edges.style.opacity = f(1 - sstep(0.3, 0.7, t));
-          veil.style.display = t >= 0.999 ? "none" : "";
+          const open = t >= 0.999;
+          veil.style.display = open ? "none" : "";
+          if (open !== fullFrame) {
+            fullFrame = open;
+            syncFilm();
+          }
           world.style.setProperty("--ws", f(lerp(1.16, 1.02, easeOut(t)), 4));
           world.style.setProperty("--wx", f(-ptr.sx * 22 * rest, 2) + "px");
           world.style.setProperty("--wy", f(-ptr.sy * 14 * rest, 2) + "px");
