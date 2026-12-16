@@ -967,9 +967,141 @@ describe("F. attendance, chat, memory, reviews, lifecycle", () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
+describe("Saved events and direct trip adds use current access", () => {
+  const write = (action: string, receipt?: string) =>
+    call("POST", `/events/${EV}/${action}`, "viewer", { tripId: TRIP },
+      receipt === undefined ? {} : { "x-event-menu-response": receipt });
+  for (const action of ["save", "add-to-trip"]) {
+    for (const value of ["", "invalid", EV + ", " + EV]) {
+      it(`${action} refuses a malformed receipt (${value.length} characters) before dispatch`, async () => {
+        const d = install(world());
+        const result = await write(action, value);
+        assert.equal(result.status, 400, result.raw);
+        assert.equal(d.strict.writes.length, 0);
+      });
+    }
+    it(`${action} requires a device when acting on a menu`, async () => {
+      const d = install(world());
+      const result = await write(action, EV);
+      assert.equal(result.status, 401, result.raw);
+      assert.equal(d.strict.writes.length, 0);
+    });
+  }
+  const changes: Record<string,(s: Seed) => void> = {
+    "host block": s => { s.blocks = [{ blocker_id: HOST, blocked_id: VIEWER }]; },
+    "viewer block of cohost's host": s => {
+      s.blocks = [{ blocker_id: VIEWER, blocked_id: HOST }];
+      s.event_roles = [{ event_id: EV, user_id: VIEWER, role: "co_host" }];
+    },
+    "ban": s => { s.event_roles = [{ event_id: EV, user_id: VIEWER, role: "banned" }]; },
+    "lost friendship": s => { ev(s).visibility = "friends_only"; s.user_friendships = []; },
+    "invite only": s => { ev(s).visibility = "invite_only"; },
+    "circle removal": s => { ev(s).visibility = "circle"; ev(s).circle_id = HOST; },
+    "trip removal": s => { ev(s).visibility = "trip"; ev(s).trip_id = TRIP; s.trip_members![0]!.status = "left"; },
+    "draft": s => { ev(s).state = "draft"; },
+    "verification withdrawal": s => {
+      s.feature_flags!.push({ flag: "events_trust_gates_enabled", enabled: true });
+      ev(s).verified_only = true;
+      s.profiles!.find(p => p.id === VIEWER)!.verified = false;
+    },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    for (const action of ["save","add-to-trip","saved"]) it(`${name} bars ${action}`, async () => {
+      const s = world();
+      change(s);
+      const d = install(s);
+      if (action === "saved") {
+        const result = await call("GET", "/events/saved", "viewer");
+        assert.equal(result.status, 200, result.raw);
+        assert.deepEqual(result.body.events, []);
+        assert.doesNotMatch(result.raw, /Ameyoko|Night market/);
+      } else {
+        const result = await write(action);
+        assert.equal(result.status, 404, result.raw);
+      }
+      assert.equal(d.strict.writes.length, 0);
+    });
+  }
+  for (const action of ["save", "add-to-trip", "saved"]) {
+    it(`${action} refuses an unread block check`, async () => {
+      const d = install(world(), { faults: [{ table: "blocks" }] });
+      assertRefused(action === "saved" ? await call("GET", "/events/saved", "viewer") : await write(action));
+      assert.equal(d.strict.writes.length, 0);
+    });
+  }
+  for (const status of ["left", "removed", "declined", "invited"]) {
+    it(`a ${status} membership cannot add a public event to the destination`, async () => {
+      const s = world();
+      s.trip_members![0]!.status = status;
+      const d = install(s);
+      const result = await write("add-to-trip");
+      assert.equal(result.status, 403, result.raw);
+      assert.equal(writesTo(d, "trip_plan_items").length, 0);
+    });
+  }
+  it("permits an independent save and the original owner on a trip without a membership", async () => {
+    const s = world();
+    s.event_saves = [];
+    s.trip_members = [];
+    const d = install(s);
+    assert.equal((await write("save")).status, 201);
+    assert.equal(writesTo(d, "event_saves").length, 1);
+    const result = await write("add-to-trip");
+    assert.equal(result.status, 201, result.raw);
+    assert.equal(writesTo(d, "trip_plan_items").length, 1);
+  });
+  it("batches a full saved page and retains only the current viewer's allowed cards in saved order", async () => {
+    const s = world();
+    const baseEvent = ev(s);
+    s.events = [];
+    s.event_saves = [];
+    s.circle_memberships = [{ user_id: HOST, other_id: VIEWER }];
+    s.event_rsvps = [];
+    const expected: string[] = [];
+    for (let n = 1; n <= 51; n++) {
+      const id = EV.slice(0,-3) + String(n).padStart(3, "0");
+      const visibility = ["public","circle","trip","invite_only","friends_only"][n%5]!;
+      s.events.push({ ...baseEvent, id, visibility, circle_id: HOST, trip_id: TRIP });
+      s.event_saves.push({ event_id:id, user_id: VIEWER, saved_at: at(Math.max(2, n)) });
+      if (visibility === "invite_only" && n !== 3) s.event_rsvps.push({ event_id:id, user_id:VIEWER, status:"going" });
+      if (n !== 3) expected.unshift(id);
+    }
+    // Items 1 and 2 share the same time at the page boundary. Tie break by ID.
+    expected.push(expected.splice(-2, 1)[0]!);
+    s.event_saves.reverse();
+    const d = install(s);
+    const page = await call("GET", "/events/saved?limit=50", "viewer");
+    assert.equal(page.status, 200, page.raw);
+    assert.equal(page.cacheControl, "private, no-store");
+    assert.deepEqual(page.body.events.map((e: Row) => e.id), expected.slice(0,-1));
+    for (const table of ["event_roles","event_rsvps","circle_memberships","trip_members"]) {
+      assert.equal(d.statements.filter(st => st.table === table).length, 1, table);
+    }
+    const next = await call("GET", "/events/saved?limit=50&page=2", "viewer");
+    assert.deepEqual(next.body.events.map((e: Row) => e.id), expected.slice(-1));
+  });
+  for (const [visibility,table] of [["trip","trip_members"],["circle","circle_memberships"],["friends_only","user_friendships"],["public","event_roles"]] as const) {
+    it(`saved ${visibility} refuses unavailable ${table}`, async () => {
+      const s = world();
+      Object.assign(ev(s), { visibility, circle_id: HOST, trip_id: TRIP });
+      install(s, { faults: [{ table }] });
+      assertRefused(await call("GET", "/events/saved", "viewer"));
+    });
+  }
+  it("withdrawal does not prevent removal of a bookmark", async () => {
+    const s = world();
+    changes["host block"]!(s);
+    const d = install(s);
+    const result = await call("DELETE", `/events/${EV}/save`, "viewer");
+    assert.equal(result.status, 200, result.raw);
+    assert.equal(d.statements.filter(st => st.table === "event_saves" && has(st.calls,"delete") &&
+      has(st.calls,"eq","event_id",EV) && has(st.calls,"eq","user_id",VIEWER)).length, 1);
+  });
+});
+
 describe("G. save, content, reports, block, reminders, cross-system", () => {
   it("RED before: POST /events/:id/save — an unread event is 503, not 404; nothing saved", async () => {
-    const d = install(world(), { faults: [evRead("id, state")] });
+    const d = install(world(), { faults: [evRead("id, state, host_id, visibility, circle_id, trip_id, age_min, age_max, verified_only, trust_score_min")] });
     assertRefused(await call("POST", `/events/${EV}/save`, "att"), /events/);
     assert.equal(writesTo(d, "event_saves").length, 0);
   });
@@ -1051,7 +1183,7 @@ describe("G. save, content, reports, block, reminders, cross-system", () => {
   });
 
   it("RED before: add-to-trip — an unread trip membership is 503, not 403; nothing added", async () => {
-    const d = install(world(), { faults: [{ table: "trip_members", when: sel("role") }] });
+    const d = install(world(), { faults: [{ table: "trip_members", when: sel("role, status") }] });
     assertRefused(await call("POST", `/events/${EV}/add-to-trip`, "viewer", { tripId: TRIP }), /trip_members/);
     assert.equal(writesTo(d, "trip_plan_items").length, 0);
   });

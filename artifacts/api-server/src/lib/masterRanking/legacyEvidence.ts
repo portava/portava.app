@@ -8,6 +8,23 @@ const uuid = z.string().uuid();
 const device = (req: Request) => sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
 export const evidenceResponse = (req: Request) => uuid.safeParse(req.get('x-event-menu-response')).data;
 
+// Direct event actions predate recommendations. A supplied receipt must
+// never fall back to that independent path, even on an idempotent retry.
+export function menuWriteContext(req: Request, res: Response) {
+  if (req.get('x-event-menu-response') === undefined) return { batch: undefined, device: undefined };
+  const batch = evidenceResponse(req);
+  if (!batch) {
+    sendError(res, 'invalid_payload', 'Invalid event list receipt');
+    return null;
+  }
+  const session = device(req);
+  if (!session) {
+    sendError(res, 'unauthenticated', 'A verified device session is required');
+    return null;
+  }
+  return { batch, device: session };
+}
+
 // Postgres preserves microseconds. Date.parse alone would equate two
 // corrections made within the same millisecond.
 function utcStamp(raw: unknown) {

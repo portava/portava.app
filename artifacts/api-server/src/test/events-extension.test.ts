@@ -1589,8 +1589,8 @@ describe("POST /api/events/:id/add-to-trip — membership gates", () => {
       trip_members:     { rows: opts.tripMember
         ? [{ trip_id: TRIP_ID, user_id: ID.user1, role: "member" }]
         : [] },
-      // The door's Trust gate reads the trip (census-trips §85); user1 alone on it is a solo trip, not gated.
-      trips:            { rows: [{ id: TRIP_ID, owner_id: ID.user1 }] },
+      // A non-member must also be a non-owner. Older trip owners can lack a crew row.
+      trips:            { rows: [{ id: TRIP_ID, owner_id: opts.tripMember ? ID.user1 : ID.host1 }] },
       trip_plan_items:  { rows: opts.alreadyAdded
         ? [{ id: "existing-plan-item", trip_id: TRIP_ID, source_type: "event", source_id: ID.ev1, removed_at: null, creator_id: ID.user1, location_is_private: true }] // census-trips §87.3 (D-65): the caller's own
         : [] },

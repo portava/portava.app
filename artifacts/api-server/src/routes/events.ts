@@ -182,14 +182,14 @@
  */
 
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
-import { legacyPage, recordCardAction, evidenceResponse } from "../lib/masterRanking/legacyEvidence.js";
+import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
 import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
+import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -989,6 +989,166 @@ router.post("/events", async (req, res) => {
   res.status(201).json(formatEvent(ev as any, user.id, { goingRsvp: true }));
 });
 
+// Saved cards and browse cards share the host, ban and eligibility checks.
+// A saved card can also have a private invitation or a scoped membership.
+async function filterEventCards(
+  req: import("express").Request, res: import("express").Response,
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  rows: any[], saved?: Map<string, string>,
+) {
+  // ── Batched visibility filtering ────────────────────────────────────────────
+  // Same rules as the old per-row loop (block → friends_only → eligibility with
+  // staff bypass, ban, and trust/age/verified gates) but with a fixed number of
+  // queries regardless of page size — important now that city is optional and
+  // the default feed can return a full unfiltered page.
+  const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h !== user.id);
+
+  // Blocks in either direction. Both queries discarded `error`, so an
+  // unreadable `blocks` table produced an EMPTY blockedHosts set — identical to
+  // "nobody is blocked" — and the feed served events hosted by people the
+  // caller has blocked, or who have blocked them.
+  //
+  // Every row in this response is attributable to a host and every host is
+  // block-scoped, so there is no narrower honest answer available here: showing
+  // the page unfiltered leaks, and showing an empty page is a false statement
+  // ("there are no events") that the client renders and caches as fact. This is
+  // shape 3 in lib/exclusionSet — refuse, retryably.
+  const blockExclusions = await readBlockExclusions(sc, user.id, { among: otherHostIds });
+  if (!blockExclusions.ok) {
+    sendExclusionsUnavailable(req, res, blockExclusions, saved ? "GET /events/saved host filter" : "GET /events feed host filter");
+    return;
+  }
+  const blockedHosts = blockExclusions.ids;
+
+  // Friendships, only for hosts of friends_only events
+  const friendsOnlyHosts = [...new Set(
+    rows.filter((e: any) => e.visibility === "friends_only" && e.host_id !== user.id)
+        .map((e: any) => e.host_id as string),
+  )];
+  const friendHosts = new Set<string>();
+  if (friendsOnlyHosts.length > 0) {
+    const [f1, f2] = await Promise.all([
+      sc.from("user_friendships").select("user_b").eq("user_a", user.id).in("user_b", friendsOnlyHosts),
+      sc.from("user_friendships").select("user_a").eq("user_b", user.id).in("user_a", friendsOnlyHosts),
+    ]); if ((f1 as any).error || (f2 as any).error) throw new EventAccessUnavailableError("user_friendships", (f1 as any).error ?? (f2 as any).error); // wave 5 (event reads): an unread friendship hid every friends-only event in silence
+    for (const f of (((f1 as any).data as any[]) ?? [])) friendHosts.add(f.user_b as string);
+    for (const f of (((f2 as any).data as any[]) ?? [])) friendHosts.add(f.user_a as string);
+  }
+
+  // Viewer's roles across the listed events (staff bypass / banned)
+  const allEventIds = rows.map((e: any) => e.id as string);
+
+  // BUG AY fix: `events.going_count` is a cached counter maintained by the
+  // RSVP write paths, but it can drift from the real event_rsvps rows (e.g.
+  // seeded/demo data, or a write path that updates one but not the other).
+  // The detail endpoint (GET /api/events/:id) always computes its `going`
+  // count live from event_rsvps, so the list/card endpoint must do the same
+  // — otherwise the Pulse card and the detail screen can show two different
+  // numbers for the same event. Overwrite the cached column with a live
+  // per-event count before ranking/formatting.
+  if (!saved && allEventIds.length > 0) {
+    const { data: liveGoingRows, error: liveGoingErr } = await sc
+      .from("event_rsvps")
+      .select("event_id")
+      .in("event_id", allEventIds)
+      .eq("status", "going"); if (liveGoingErr) req.log?.warn({ err: liveGoingErr }, "list events: live going counts unreadable — serving the stored going_count, never 0");
+    const liveGoingCounts = new Map<string, number>();
+    for (const r of ((liveGoingRows as any[]) ?? [])) {
+      const eid = r.event_id as string;
+      liveGoingCounts.set(eid, (liveGoingCounts.get(eid) ?? 0) + 1);
+    }
+    if (!liveGoingErr) for (const ev of rows) {
+      (ev as any).going_count = liveGoingCounts.get(ev.id as string) ?? 0;
+    }
+  }
+
+  const eventRoles = new Map<string,string>();
+  if (allEventIds.length > 0) {
+    const { data: roles, error: rolesErr } = await sc.from("event_roles")
+      .select("event_id, role").eq("user_id", user.id).in("event_id", allEventIds);
+    if (rolesErr || !Array.isArray(roles)) {
+      req.log?.error({ err: rolesErr }, "list events: event_roles unreadable — refusing");
+      sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
+      return;
+    }
+    for (const r of roles) {
+      if (!r.event_id || typeof r.role !== "string" || !r.role || eventRoles.has(r.event_id))
+        throw new EventAccessUnavailableError("event_roles", "ambiguous role");
+      eventRoles.set(r.event_id, r.role);
+    }
+  }
+  const visible = saved ? await savedEventIds(sc, rows, user.id, eventRoles, friendHosts, saved) : undefined;
+
+  // Viewer gate inputs — fetched once, only when some event actually has gates
+  const needsGates = rows.some((e: any) =>
+    e.host_id !== user.id && (e.verified_only || e.trust_score_min != null || e.age_min != null || e.age_max != null));
+  let trustGatesEnabled = false;
+  let viewerVerified = false;
+  let viewerAge: number | null = null;
+  let viewerTrust = 50;
+  if (needsGates) {
+    trustGatesEnabled = await eventTrustGatesRun(sc);  // census-trust §30: an UNREAD flag keeps the gates on
+    if (trustGatesEnabled) {
+      // THE EIGHTH GATE, and it was already here. The brief for this change
+      // named seven; this file carries a third age gate — the one that decides
+      // which age-restricted events a viewer SEES — and it read
+      // `date_of_birth` the same way the other two did. It is routed through
+      // the seam with them, because a fix that leaves a known sibling behind is
+      // the shape of defect being fixed.
+      const [profileRes, tpRes, ageSignal] = await Promise.all([
+        sc.from("profiles").select("verified, date_of_birth").eq("id", user.id).maybeSingle(),
+        getTrustProfileResult(sc, user.id),
+        // Only the SIGNAL is read here, not a second copy of the profile:
+        // `resolveGateAge` would have read `profiles` again alongside the read
+        // on the line above. This is the seam's "caller already holds the row"
+        // path — the same one routes/requests.ts and routes/profile.ts use —
+        // and it keeps this gate at two reads rather than three.
+        readVerifiedAgeSignal(sc, user.id),
+      ]);
+      if ((profileRes as any).error) throw new EventAccessUnavailableError("profiles", (profileRes as any).error); const profile = (profileRes as any).data; // wave 5 (event reads): an unread profile hid every verified-only / age-gated event in silence
+      viewerVerified = !!profile?.verified;
+      // WAS: "Ranking/visibility input rather than an authorization gate, so
+      // this one is left substituting rather than failing closed." It is not a
+      // ranking input. Sixteen lines down, `viewerTrust < ev.trust_score_min`
+      // DECIDES WHETHER AN EVENT IS SHOWN — the same predicate the join gate at
+      // :726 and the waitlist gate at :3187 both fail CLOSED on, in this file.
+      // Substituting the neutral 50 for an unreadable table admits the viewer to
+      // every event with a threshold at or below 50, which is most of them.
+      //
+      // The three now agree: unreadable is refused, absent is 50.
+      if (tpRes.state === "unavailable") {
+        sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
+        return;
+      }
+      viewerTrust = (tpRes.state === "ok" ? tpRes.profile.overall_score : null) ?? TRUST_SCORE_WHEN_NO_PROFILE;
+      // `null` here already means "hide every age-restricted event" (the filter
+      // below returns false on it), so collapsing a contradiction or an outage
+      // to null is the fail-closed answer and tells the viewer nothing untrue —
+      // the events simply are not listed.
+      viewerAge = ageForFailClosedFilter(gateAgeFrom(profile?.date_of_birth, ageSignal));
+    }
+  }
+
+  return rows.filter((ev: any) => {
+    if (ev.host_id === user.id) return true;
+    if (blockedHosts.has(ev.host_id as string)) return false;
+    if (visible ? !visible.has(ev.id) : ev.visibility === "friends_only" && !friendHosts.has(ev.host_id)) return false;
+    const role = eventRoles.get(ev.id);
+    if (role === "co_host" || role === "moderator") return true;
+    if (role === "banned") return false;
+    if (trustGatesEnabled) {
+      if (ev.verified_only && !viewerVerified) return false;
+      if (ev.trust_score_min != null && viewerTrust < ev.trust_score_min) return false;
+      if (ev.age_min != null || ev.age_max != null) {
+        if (viewerAge == null) return false;
+        if (ev.age_min != null && viewerAge < ev.age_min) return false;
+        if (ev.age_max != null && viewerAge > ev.age_max) return false;
+      }
+    }
+    return true;
+  });
+}
+
 // ── GET /api/events ───────────────────────────────────────────────────────────
 
 router.get("/events", async (req, res) => {
@@ -1051,155 +1211,8 @@ router.get("/events", async (req, res) => {
 
   if (error) { req.log.error({ err: error }, "list events"); sendError(res, "db_error", error.message); return; }
 
-  // ── Batched visibility filtering ────────────────────────────────────────────
-  // Same rules as the old per-row loop (block → friends_only → eligibility with
-  // staff bypass, ban, and trust/age/verified gates) but with a fixed number of
-  // queries regardless of page size — important now that city is optional and
-  // the default feed can return a full unfiltered page.
-  const rows = (events as any[]) ?? [];
-  const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h !== user.id);
-
-  // Blocks in either direction. Both queries discarded `error`, so an
-  // unreadable `blocks` table produced an EMPTY blockedHosts set — identical to
-  // "nobody is blocked" — and the feed served events hosted by people the
-  // caller has blocked, or who have blocked them.
-  //
-  // Every row in this response is attributable to a host and every host is
-  // block-scoped, so there is no narrower honest answer available here: showing
-  // the page unfiltered leaks, and showing an empty page is a false statement
-  // ("there are no events") that the client renders and caches as fact. This is
-  // shape 3 in lib/exclusionSet — refuse, retryably.
-  const blockExclusions = await readBlockExclusions(sc, user.id, { among: otherHostIds });
-  if (!blockExclusions.ok) {
-    sendExclusionsUnavailable(req, res, blockExclusions, "GET /events feed host filter");
-    return;
-  }
-  const blockedHosts = blockExclusions.ids;
-
-  // Friendships, only for hosts of friends_only events
-  const friendsOnlyHosts = [...new Set(
-    rows.filter((e: any) => e.visibility === "friends_only" && e.host_id !== user.id)
-        .map((e: any) => e.host_id as string),
-  )];
-  const friendHosts = new Set<string>();
-  if (friendsOnlyHosts.length > 0) {
-    const [f1, f2] = await Promise.all([
-      sc.from("user_friendships").select("user_b").eq("user_a", user.id).in("user_b", friendsOnlyHosts),
-      sc.from("user_friendships").select("user_a").eq("user_b", user.id).in("user_a", friendsOnlyHosts),
-    ]); if ((f1 as any).error || (f2 as any).error) throw new EventAccessUnavailableError("user_friendships", (f1 as any).error ?? (f2 as any).error); // wave 5 (event reads): an unread friendship hid every friends-only event in silence
-    for (const f of (((f1 as any).data as any[]) ?? [])) friendHosts.add(f.user_b as string);
-    for (const f of (((f2 as any).data as any[]) ?? [])) friendHosts.add(f.user_a as string);
-  }
-
-  // Viewer's roles across the listed events (staff bypass / banned)
-  const allEventIds = rows.map((e: any) => e.id as string);
-
-  // BUG AY fix: `events.going_count` is a cached counter maintained by the
-  // RSVP write paths, but it can drift from the real event_rsvps rows (e.g.
-  // seeded/demo data, or a write path that updates one but not the other).
-  // The detail endpoint (GET /api/events/:id) always computes its `going`
-  // count live from event_rsvps, so the list/card endpoint must do the same
-  // — otherwise the Pulse card and the detail screen can show two different
-  // numbers for the same event. Overwrite the cached column with a live
-  // per-event count before ranking/formatting.
-  if (allEventIds.length > 0) {
-    const { data: liveGoingRows, error: liveGoingErr } = await sc
-      .from("event_rsvps")
-      .select("event_id")
-      .in("event_id", allEventIds)
-      .eq("status", "going"); if (liveGoingErr) req.log?.warn({ err: liveGoingErr }, "list events: live going counts unreadable — serving the stored going_count, never 0");
-    const liveGoingCounts = new Map<string, number>();
-    for (const r of ((liveGoingRows as any[]) ?? [])) {
-      const eid = r.event_id as string;
-      liveGoingCounts.set(eid, (liveGoingCounts.get(eid) ?? 0) + 1);
-    }
-    if (!liveGoingErr) for (const ev of rows) {
-      (ev as any).going_count = liveGoingCounts.get(ev.id as string) ?? 0;
-    }
-  }
-
-  const staffEvents  = new Set<string>();
-  const bannedEvents = new Set<string>();
-  if (allEventIds.length > 0) {
-    const { data: roles, error: rolesErr } = await sc
-      .from("event_roles")
-      .select("event_id, role")
-      .eq("user_id", user.id)
-      .in("event_id", allEventIds)
-      .in("role", ["co_host", "moderator", "banned"]); if (rolesErr) { req.log?.error({ err: rolesErr }, "list events: event_roles unreadable — refusing"); sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again."); return; }  // census-trust §30: a failed read is not "banned from nothing"
-    for (const r of ((roles as any[]) ?? [])) {
-      if ((r as any).role === "banned") bannedEvents.add((r as any).event_id as string);
-      else staffEvents.add((r as any).event_id as string);
-    }
-  }
-
-  // Viewer gate inputs — fetched once, only when some event actually has gates
-  const needsGates = rows.some((e: any) =>
-    e.host_id !== user.id && (e.verified_only || e.trust_score_min != null || e.age_min != null || e.age_max != null));
-  let trustGatesEnabled = false;
-  let viewerVerified = false;
-  let viewerAge: number | null = null;
-  let viewerTrust = 50;
-  if (needsGates) {
-    trustGatesEnabled = await eventTrustGatesRun(sc);  // census-trust §30: an UNREAD flag keeps the gates on
-    if (trustGatesEnabled) {
-      // THE EIGHTH GATE, and it was already here. The brief for this change
-      // named seven; this file carries a third age gate — the one that decides
-      // which age-restricted events a viewer SEES — and it read
-      // `date_of_birth` the same way the other two did. It is routed through
-      // the seam with them, because a fix that leaves a known sibling behind is
-      // the shape of defect being fixed.
-      const [profileRes, tpRes, ageSignal] = await Promise.all([
-        sc.from("profiles").select("verified, date_of_birth").eq("id", user.id).maybeSingle(),
-        getTrustProfileResult(sc, user.id),
-        // Only the SIGNAL is read here, not a second copy of the profile:
-        // `resolveGateAge` would have read `profiles` again alongside the read
-        // on the line above. This is the seam's "caller already holds the row"
-        // path — the same one routes/requests.ts and routes/profile.ts use —
-        // and it keeps this gate at two reads rather than three.
-        readVerifiedAgeSignal(sc, user.id),
-      ]);
-      if ((profileRes as any).error) throw new EventAccessUnavailableError("profiles", (profileRes as any).error); const profile = (profileRes as any).data; // wave 5 (event reads): an unread profile hid every verified-only / age-gated event in silence
-      viewerVerified = !!profile?.verified;
-      // WAS: "Ranking/visibility input rather than an authorization gate, so
-      // this one is left substituting rather than failing closed." It is not a
-      // ranking input. Sixteen lines down, `viewerTrust < ev.trust_score_min`
-      // DECIDES WHETHER AN EVENT IS SHOWN — the same predicate the join gate at
-      // :726 and the waitlist gate at :3187 both fail CLOSED on, in this file.
-      // Substituting the neutral 50 for an unreadable table admits the viewer to
-      // every event with a threshold at or below 50, which is most of them.
-      //
-      // The three now agree: unreadable is refused, absent is 50.
-      if (tpRes.state === "unavailable") {
-        sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
-        return;
-      }
-      viewerTrust = (tpRes.state === "ok" ? tpRes.profile.overall_score : null) ?? TRUST_SCORE_WHEN_NO_PROFILE;
-      // `null` here already means "hide every age-restricted event" (the filter
-      // below returns false on it), so collapsing a contradiction or an outage
-      // to null is the fail-closed answer and tells the viewer nothing untrue —
-      // the events simply are not listed.
-      viewerAge = ageForFailClosedFilter(gateAgeFrom(profile?.date_of_birth, ageSignal));
-    }
-  }
-
-  const filtered: any[] = rows.filter((ev: any) => {
-    if (ev.host_id === user.id) return true;
-    if (blockedHosts.has(ev.host_id as string)) return false;
-    if (ev.visibility === "friends_only" && !friendHosts.has(ev.host_id as string)) return false;
-    if (staffEvents.has(ev.id as string)) return true;   // co-hosts/moderators bypass viewer gates
-    if (bannedEvents.has(ev.id as string)) return false;
-    if (trustGatesEnabled) {
-      if (ev.verified_only && !viewerVerified) return false;
-      if (ev.trust_score_min != null && viewerTrust < ev.trust_score_min) return false;
-      if (ev.age_min != null || ev.age_max != null) {
-        if (viewerAge == null) return false;
-        if (ev.age_min != null && viewerAge < ev.age_min) return false;
-        if (ev.age_max != null && viewerAge > ev.age_max) return false;
-      }
-    }
-    return true;
-  });
+  const filtered = await filterEventCards(req, res, sc, user, events ?? []);
+  if (!filtered) return;
 
   // Fetch user RSVPs and waitlist positions for these events
   const eventIds = filtered.map((e: any) => e.id as string);
@@ -1799,6 +1812,7 @@ router.get("/events/circles", async (req, res) => {
 // ── GET /api/events/saved ─────────────────────────────────────────────────────
 
 router.get("/events/saved", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -1812,7 +1826,7 @@ router.get("/events/saved", async (req, res) => {
 
   const { data: saves, error: savesErr } = await sc.from("event_saves").select("event_id")
     .eq("user_id", user.id)
-    .order("saved_at", { ascending: false })
+    .order("saved_at", { ascending: false }).order("event_id", { ascending: true })
     .range(offset, offset + limit - 1); if (savesErr) { req.log.error({ err: savesErr }, "saved events"); sendError(res, "db_error", savesErr.message); return; } // wave 5 (event reads): was "nothing saved"
 
   const ids = ((saves as any[]) ?? []).map((r: any) => r.event_id as string);
@@ -1824,16 +1838,19 @@ router.get("/events/saved", async (req, res) => {
   // For saved events, determine per-event whether viewer is a participant (going/maybe or host)
   const { data: savedRsvps, error: savedRsvpsErr } = await sc.from("event_rsvps").select("event_id, status")
     .eq("user_id", user.id).in("event_id", ids); if (savedRsvpsErr) throw new EventAccessUnavailableError("event_rsvps", savedRsvpsErr);
-  const savedRsvpSet = new Set<string>(
-    ((savedRsvps as any[]) ?? [])
-      .filter((r: any) => r.status === "going" || r.status === "maybe")
-      .map((r: any) => r.event_id as string),
-  );
-
+  const rsvps = new Map<string, string>();
+  for (const row of savedRsvps ?? []) {
+    if (!row.event_id || typeof row.status !== "string" || !row.status || rsvps.has(row.event_id))
+      throw new EventAccessUnavailableError("event_rsvps", "ambiguous RSVP");
+    rsvps.set(row.event_id, row.status);
+  }
+  // IN does not preserve bookmark order. A withdrawn item leaves a gap in
+  // this page, never an extra unbounded scan or a shift into the next page.
+  const byId = new Map((events ?? []).map(event => [event.id, event]));
+  const filtered = await filterEventCards(req, res, sc, user, ids.map(id => byId.get(id)).filter(Boolean), rsvps);
+  if (!filtered) return;
   res.json({
-    events: ((events as any[]) ?? []).map((e: any) =>
-      formatEvent(e, user.id, { goingRsvp: savedRsvpSet.has(e.id as string) }),
-    ),
+    events: filtered.map(e => formatEvent(e, user.id, { goingRsvp: ["going", "maybe"].includes(rsvps.get(e.id) ?? "") })),
     page,
     limit,
   });
@@ -5647,6 +5664,15 @@ router.patch("/events/:id/cohosts/:userId/permissions", async (req, res) => {
 
 router.post("/events/:id/menu-evidence", recordCardAction);
 
+// A bookmark or trip edit grants no extra access to its source. Preserve
+// the detail reader's block precedence even for a moderator or co-host.
+async function canUseEvent(sc: any, event: any, viewer: string) {
+  if (await isBlocked(sc, viewer, event.host_id) || !await viewableOrThrow(sc, event, viewer)) return false;
+  const eligibility = await checkEventEligibility(sc, event, viewer);
+  if (!eligibility.ok && eligibility.unavailable) throw new EventAccessUnavailableError("eligibility", eligibility.message);
+  return eligibility.ok;
+}
+
 router.post("/events/:id/save", async (req, res) => {
   const ctx = await requireUser(req, res);
   if (!ctx) return;
@@ -5658,14 +5684,17 @@ router.post("/events/:id/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("id, state").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || ["cancelled","archived"].includes((ev as any).state)) {
+  const context = menuWriteContext(req, res);
+  if (!context) return;
+  const { batch, device } = context;
+  const { data: ev, error: evErr } = await sc.from("events").select("id, state, host_id, visibility, circle_id, trip_id, age_min, age_max, verified_only, trust_score_min").eq("id", id).maybeSingle();
+  if (evErr) throw new EventAccessUnavailableError("events", evErr);
+  if (!ev || ["cancelled","archived"].includes(ev.state) || !await canUseEvent(sc, ev, user.id)) {
     sendError(res, "not_found", "Event not found"); return;
   }
 
-  const batch=evidenceResponse(req);
   if (batch) {
-    const {error}=await sc.rpc('event_menu_owned_save',{v:user.id,d:sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim()),b:batch,i:id});
+    const {error}=await sc.rpc('event_menu_owned_save',{v:user.id,d:device,b:batch,i:id});
     if (error?.code==='42501') { sendError(res,'forbidden','Event list is unavailable');return; }
     if (error) { req.log.error({err:error},'save event'); sendError(res,'db_error',error.message); return; }
   } else {
@@ -6391,22 +6420,24 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
   if (!parsed.success) { sendError(res, "invalid_payload", "tripId is required"); return; }
   const { tripId } = parsed.data;
 
+  const context = menuWriteContext(req, res);
+  if (!context) return;
+  const { batch, device } = context;
+
   // Fetch the full event row so canViewEvent has all visibility/circle/trip fields
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
   if (!ev) { sendError(res, "not_found", "Event not found"); return; }
 
   // Enforce event visibility — caller must be permitted to see this event
-  const canView = await viewableOrThrow(sc, ev as any, user.id);
-  if (!canView) { sendError(res, "not_found", "Event not found"); return; }
+  if (!await canUseEvent(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; }
 
   if (["cancelled", "archived"].includes((ev as any).state)) {
     sendError(res, "forbidden", "Cannot add a cancelled or archived event to a trip"); return;
   }
 
   // Verify user is an accepted trip member (owner or member)
-  const { data: membership, error: membershipErr } = await sc.from("trip_members").select("role")
-    .eq("trip_id", tripId).eq("user_id", user.id).maybeSingle(); if (membershipErr) throw new EventAccessUnavailableError("trip_members", membershipErr); // wave 5 (event reads): was 403
-  if (!membership || !["owner", "member"].includes((membership as any).role)) {
+  const membership = await requireTripMember(sc, tripId, user.id);
+  if (!membership || !["owner", "member"].includes(membership.role)) {
     sendError(res, "forbidden", "You must be an accepted trip member to add events"); return;
   } if (await refuseTripActionIfRestricted(res, sc, tripId, user.id, "change_shared_plan")) return; // census-trips §85 (lead ruling D-24/D-24a): adding to a group trip's plan is hosting it
 
@@ -6457,9 +6488,6 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
   // that check races with itself, the key does not.
   const kernel = await tripKernelClient(sc);
   let it: any;
-  const batch=evidenceResponse(req);
-  const device=sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
-  if (batch && !device) { sendError(res,'unauthenticated','A verified device session is required');return; }
   const evidence=batch && device ? {response:batch,device,actionAt} : undefined;
   if (kernel) {
     const r = await executeTripCommand(kernel, {
