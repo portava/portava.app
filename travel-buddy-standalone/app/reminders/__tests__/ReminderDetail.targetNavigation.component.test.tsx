@@ -12,10 +12,10 @@
  *
  * Run with: pnpm test:component
  */
+import '../../../__mocks__/reminderSessionFixture.ts';
 import React from 'react';
-import { render, act, screen, fireEvent, cleanup } from '@testing-library/react-native';
+import { render, act, screen, fireEvent } from '@testing-library/react-native';
 
-afterEach(cleanup);
 
 const mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
 jest.mock('../../../src/context/SessionContext', () => ({
@@ -43,10 +43,10 @@ function makeReminder(overrides: Record<string, unknown>) {
 }
 
 let mockReminder = makeReminder({});
-const mockGetReminder = jest.fn(async () => ({ ...mockReminder }));
+const mockGetReminder = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').getReminder>) => ({ ...mockReminder }));
 jest.mock('../../../src/services/reminders.ts', () => ({
   ...jest.requireActual('../../../src/services/reminders.ts'),
-  getReminder: (...args: unknown[]) => mockGetReminder(...args),
+  getReminder: (...args: Parameters<typeof mockGetReminder>) => mockGetReminder(...args),
 }));
 
 const mockPush = jest.fn();

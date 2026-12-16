@@ -16,6 +16,7 @@ import {
 } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
+import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import {
@@ -48,6 +49,10 @@ function combineDateAndTime(date: Date, time: Date): Date {
 }
 
 export default function ReminderDetailScreen() {
+  return <ReminderSession>{current => <OpenedScreen current={current} />}</ReminderSession>;
+}
+
+function OpenedScreen({ current }: { current: () => boolean }) {
   const insets = useSafeAreaInsets();
   const { isAuthed, configured } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -63,10 +68,11 @@ export default function ReminderDetailScreen() {
   const [time, setTime] = useState<Date | null>(null);
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id || !current()) return;
     if (!configured || !isAuthed) return;
     setLoading(true);
     const r = await getReminder(id);
+    if (!current()) return;
     setReminder(r);
     if (r) {
       setTitle(r.title);
@@ -76,12 +82,12 @@ export default function ReminderDetailScreen() {
       setTime(d);
     }
     setLoading(false);
-  }, [id]);
+  }, [configured, isAuthed, id, current]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   async function handleSaveEdit() {
-    if (!reminder) return;
+    if (!reminder || !current() || busy) return;
     if (!title.trim()) {
       Alert.alert('Add a title', 'This reminder needs a title.');
       return;
@@ -106,7 +112,7 @@ export default function ReminderDetailScreen() {
   }
 
   async function handleSnooze(minutes: number) {
-    if (!reminder) return;
+    if (!reminder || !current() || busy) return;
     setBusy(true);
     const newAt = new Date(Date.now() + minutes * 60_000);
     const updated = await snoozeReminder(reminder.id, newAt.toISOString());
@@ -115,7 +121,7 @@ export default function ReminderDetailScreen() {
   }
 
   async function handleToggleComplete() {
-    if (!reminder) return;
+    if (!reminder || !current() || busy) return;
     setBusy(true);
     const updated = reminder.status === 'upcoming'
       ? await completeReminder(reminder.id)
@@ -125,12 +131,13 @@ export default function ReminderDetailScreen() {
   }
 
   function confirmDelete() {
-    if (!reminder) return;
+    if (!reminder || !current() || busy) return;
     const doDelete = async () => {
+      if (!current()) return;
       setBusy(true);
       await deleteReminder(reminder.id);
       setBusy(false);
-      router.back();
+      if (current()) router.back();
     };
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm('Delete this reminder? This cannot be undone.')) doDelete();
@@ -192,7 +199,7 @@ export default function ReminderDetailScreen() {
           <Pressable
             style={styles.targetRow}
             disabled={!targetRouteFn}
-            onPress={() => { if (targetRouteFn) router.push(targetRouteFn(reminder) as any); }}
+            onPress={() => { if (current() && targetRouteFn) router.push(targetRouteFn(reminder) as any); }}
           >
             <Icon size={16} color={color.signal} />
             <Text style={styles.targetText} numberOfLines={1}>{reminder.targetLabel}</Text>

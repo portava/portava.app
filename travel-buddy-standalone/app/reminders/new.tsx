@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
+import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { createReminder, type ReminderTargetType } from '../../src/services/reminders.ts';
@@ -42,6 +43,10 @@ function combineDateAndTime(date: Date, time: Date): Date {
 }
 
 export default function NewReminderScreen() {
+  return <ReminderSession>{current => <OpenedScreen current={current} />}</ReminderSession>;
+}
+
+function OpenedScreen({ current }: { current: () => boolean }) {
   const insets = useSafeAreaInsets();
   const { isAuthed, configured } = useSession();
   const params = useLocalSearchParams<{
@@ -72,7 +77,7 @@ export default function NewReminderScreen() {
   const locked = !!presetTargetType; // came in preselected from a contextual entry point
 
   useEffect(() => {
-    if (locked) return;
+    if (!current() || locked) return;
     if (targetType === 'trip' || targetType === 'plan_item') {
       setTripsLoading(true);
       listMyTrips().then(setTrips).catch(() => setTrips([])).finally(() => setTripsLoading(false));
@@ -81,7 +86,7 @@ export default function NewReminderScreen() {
       setPlacesLoading(true);
       listSaved().then(setPlaces).catch(() => setPlaces([])).finally(() => setPlacesLoading(false));
     }
-  }, [targetType, locked]);
+  }, [targetType, locked, current]);
 
   const loadPlanItems = useCallback((forTripId: string) => {
     setPlanItemsLoading(true);
@@ -125,6 +130,7 @@ export default function NewReminderScreen() {
   }
 
   async function handleCreate() {
+    if (!current() || saving) return;
     if (!title.trim()) {
       Alert.alert('Add a title', 'Give this reminder a title first.');
       return;
@@ -158,9 +164,9 @@ export default function NewReminderScreen() {
         tripId: targetType === 'plan_item' ? tripId : null,
         targetLabel,
       });
-      router.back();
+      if (current()) router.back();
     } catch (e: any) {
-      Alert.alert('Could not create reminder', e?.message ?? 'Something went wrong.');
+      if (current()) Alert.alert('Could not create reminder', e?.message ?? 'Something went wrong.');
     } finally {
       setSaving(false);
     }
