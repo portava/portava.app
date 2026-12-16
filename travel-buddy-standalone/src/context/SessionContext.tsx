@@ -12,16 +12,16 @@ import { fetchMySavedPostIds } from '../services/postEngagement.ts';
 import { clearCachedFeed } from '../services/compass.ts';
 import { SECURE_KEYS, deleteSecure } from '../lib/secureStore.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
-import { setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
+import { clearScopedRemindersForLogout, reconcileReminderNotifications } from '../services/reminders.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
 import { clearTelegraphOutboxForOwner } from '../features/telegraph/outbox/runtime.ts';
-// Prefixes of the per-account scoped keys introduced for reminders,
+// Prefixes of the per-account scoped keys introduced for
 // discoveryBookmarks, and the checkpoint-arrival queue (see each service's
 // scoped*Key() helper). Telegraph's suggestion cache is per-(thread,account)
 // and is swept by suffix instead, since thread ids aren't enumerable here.
 // Only relevant while isAccountScopedStorageEnabled() is true — no such keys
 // are ever created while the flag is off, so this sweep is a no-op then.
 const SCOPED_KEY_PREFIXES = [
-  '@travel_buddy/reminders_scoped_v1:',
   'discovery_bookmarks_scoped_v1:',
   '@travel_buddy/pending_checkpoint_arrivals_scoped_v1:',
 ] as const;
@@ -30,7 +30,8 @@ const TELEGRAPH_SCOPED_PREFIX = 'telegraph_suggestions_scoped_v1_';
 /**
  * Removes every account-scoped storage key belonging to the outgoing user, so
  * a different account signing in later on this device never inherits its
- * reminders, bookmarks, checkpoint queue, or Telegraph suggestion cache.
+ * bookmarks, checkpoint queue, or Telegraph suggestion cache. Personal
+ * reminders require confirmed notification cancellation before removal.
  * Only does anything while the flag is on (matches the pattern of
  * PRIVATE_ASYNC_KEYS below, extended to the newer per-account key shapes).
  */
@@ -317,6 +318,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await fetchAccountStatus(userId);
   }, [userId, fetchAccountStatus]);
 
+  // Local alerts can survive process death and account changes. Reconcile
+  // off the sign-in path, without prompting or holding up session publication.
+  useEffect(() => {
+    if (loading) return;
+    const check = () => {
+      if (publishedEpoch === sessionEpoch.current) void reconcileReminderNotifications(userId).catch(() => {});
+    };
+    check();
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => foreground.remove();
+  }, [userId, loading, publishedEpoch]);
+
   // Pre-warm the saved-posts cache as soon as we have a userId so bookmark
   // indicators are correct from the first feed paint. Fire-and-forget.
   useEffect(() => {
@@ -356,7 +369,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Remove the personalised Compass feed cache so it doesn't persist
       // private recommendation data (event addresses, place details) to disk.
       void clearCachedFeed(userId).catch(() => {});
-      // Remove this account's scoped reminders/bookmarks/checkpoint-queue/
+      // Remove this account's scoped bookmarks/checkpoint-queue/
       // Telegraph-cache keys (no-op while the flag is off — see helper doc).
       void clearScopedStorageForUser(userId).catch(() => {}); void clearRailSeenForUser(userId).catch(() => {}); clearThreadCursors(); // T264; §71: no conversation cursor outlives the account on this device. T264: what this account last saw in each conversation's rail
     }
@@ -386,6 +399,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await unregisterPushDeviceOnSignOut().catch(() => 'failed');
     if (!stillOutgoing()) return;
     await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    if (userId && isAccountScopedStorageEnabled() && currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) {
+      void clearScopedRemindersForLogout(userId).catch(() => {});
+    }
     if (!stillOutgoing()) return;
     setUserId(null);
     setAccountStatus(null);

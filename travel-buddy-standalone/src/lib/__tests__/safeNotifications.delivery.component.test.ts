@@ -111,3 +111,28 @@ describe('getScheduledNotificationIds — what the OS still holds, or "cannot sa
     expect(await n.lib.getScheduledNotificationIds()).toBeNull();
   });
 });
+
+describe('personal reminder recovery', () => {
+  it('separates old and current reminder payloads from unrelated device alerts', async () => {
+    const { lib, mod } = load('ios');
+    const reminderId = 'rem_abc_123';
+    Object.assign(mod, { getAllScheduledNotificationsAsync: async () => [
+      { identifier: 'old', content: { data: { reminderId } } },
+      { identifier: 'new', content: { data: { reminderId, actionUrl: '/reminders/' + reminderId } } },
+      { identifier: 'trip', content: { data: { reminderId, tripId: 'trip-a' } } },
+      { identifier: 'layover', content: { data: { reminderId, actionUrl: '/layover/one' } } },
+      { identifier: 'event', content: { data: { reminderId: 'event-reminder' } } },
+    ] });
+    expect(await lib.pendingPersonalReminders()).toEqual(new Map([['old', reminderId], ['new', reminderId]]));
+    Object.assign(mod, { getAllScheduledNotificationsAsync: async () => { throw Error('unavailable'); } });
+    expect(await lib.pendingPersonalReminders()).toBeNull();
+  });
+
+  it('never asks for permissions during reconciliation', async () => {
+    const { lib, mod } = load('android');
+    mod.getPermissionsAsync.mockResolvedValue({ granted: false });
+    expect(await lib.scheduleLocalNotificationAt(AT, CONTENT, {}, false)).toBeNull();
+    expect(mod.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(mod.scheduleNotificationAsync).not.toHaveBeenCalled();
+  });
+});

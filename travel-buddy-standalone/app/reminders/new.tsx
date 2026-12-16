@@ -129,8 +129,9 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     if (!title) setTitle(place.name);
   }
 
+  const creating = React.useRef(false);
   async function handleCreate() {
-    if (!current() || saving) return;
+    if (!current() || saving || creating.current) return;
     if (!title.trim()) {
       Alert.alert('Add a title', 'Give this reminder a title first.');
       return;
@@ -153,9 +154,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       return;
     }
 
+    creating.current = true;
     setSaving(true);
     try {
-      await createReminder({
+      const saved = await createReminder({
         title: title.trim(),
         note: note.trim() || null,
         remindAt: remindAt.toISOString(),
@@ -164,11 +166,17 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         tripId: targetType === 'plan_item' ? tripId : null,
         targetLabel,
       });
-      if (current()) router.back();
-    } catch (e: any) {
-      if (current()) Alert.alert('Could not create reminder', e?.message ?? 'Something went wrong.');
-    } finally {
-      setSaving(false);
+      if (!current()) return;
+      if (!saved.notificationId) {
+        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+      }
+      router.back();
+    } catch {
+      creating.current = false;
+      if (current()) {
+        setSaving(false);
+        Alert.alert('Could not create reminder', 'Check your reminders before trying again.');
+      }
     }
   }
 
@@ -331,7 +339,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
 
         <Text style={styles.disclaimer}>
-          This reminder lives on this device only. It won't sync to your other devices or survive a reinstall.
+          This reminder lives on this device only. Alerts hide your title and notes. Reinstalling the app removes your reminders.
         </Text>
 
         <Pressable style={[styles.createBtn, saving && styles.createBtnDisabled]} onPress={handleCreate} disabled={saving}>

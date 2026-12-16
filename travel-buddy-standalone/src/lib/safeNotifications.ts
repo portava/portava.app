@@ -145,12 +145,14 @@ export async function scheduleLocalNotificationAt(
   date: Date,
   content: { title: string; body?: string; data?: Record<string, unknown> },
   delivery: LocalNotificationDelivery = {},
+  allowPrompt = true,
 ): Promise<string | null> {
   const mod = getModule();
   if (!mod) return null;
   try {
     const perms = await mod.getPermissionsAsync();
     if (!perms?.granted) {
+      if (!allowPrompt) return null;
       const req = await mod.requestPermissionsAsync();
       if (!req?.granted) return null;
     }
@@ -166,7 +168,7 @@ export async function scheduleLocalNotificationAt(
       trigger: { type: 'date', date, ...(delivery.channelId ? { channelId: delivery.channelId } : {}) },
     });
   } catch (e) {
-    if (__DEV__) console.warn('[safeNotifications] scheduleLocalNotificationAt failed', e);
+    if (__DEV__) console.warn('[safeNotifications] scheduleLocalNotificationAt failed');
     return null;
   }
 }
@@ -284,4 +286,28 @@ export async function getScheduledNotificationIds(): Promise<Set<string> | null>
     if (__DEV__) console.warn('[safeNotifications] getAllScheduledNotificationsAsync failed', e);
     return null;
   }
+}
+
+/** Only personal reminders. Never cancel a Trip, event, call or return alert
+ * by trusting a device storage identifier alone. Null means unknown. */
+export async function pendingPersonalReminders(): Promise<Map<string, string> | null> {
+  const mod = getModule();
+  if (!mod?.getAllScheduledNotificationsAsync) return null;
+  try {
+    const requests = await mod.getAllScheduledNotificationsAsync();
+    if (!Array.isArray(requests)) return null;
+    const result = new Map<string, string>();
+    for (const req of requests) {
+      const fields = req?.content?.data;
+      const id = fields?.reminderId;
+      if (typeof id !== 'string' || !/^rem_[a-z0-9]+_[a-z0-9]+$/.test(id)) continue;
+      // Original personal reminders had only reminderId. Current requests
+      // add an actionUrl to the existing authenticated detail screen.
+      if (Object.keys(fields).some(k => k !== 'reminderId' && k !== 'actionUrl')
+        || ('actionUrl' in fields && fields.actionUrl !== '/reminders/' + id)) continue;
+      if (typeof req.identifier !== 'string' || !req.identifier) return null;
+      result.set(req.identifier, id);
+    }
+    return result;
+  } catch { return null; }
 }

@@ -86,6 +86,29 @@ function OpenedScreen({ current }: { current: () => boolean }) {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const inFlight = React.useRef(false);
+  async function update(work: () => Promise<Reminder | null | void>) {
+    if (!current() || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      const result = await work();
+      if (!current()) return;
+      if (result === undefined) { router.back(); return; }
+      if (!result) { setReminder(null); return; }
+      setReminder(result);
+      setEditing(false);
+      if (result.status === 'upcoming' && !result.notificationId) {
+        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+      }
+    } catch {
+      if (current()) Alert.alert('Could not update reminder', 'Check the reminder and try again.');
+    } finally {
+      inFlight.current = false;
+      if (current()) setBusy(false);
+    }
+  }
+
   async function handleSaveEdit() {
     if (!reminder || !current() || busy) return;
     if (!title.trim()) {
@@ -101,44 +124,29 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       Alert.alert('That time has passed', 'Pick a date and time in the future.');
       return;
     }
-    setBusy(true);
-    const updated = await editReminder(reminder.id, {
+    await update(() => editReminder(reminder.id, {
       title: title.trim(),
       note: note.trim() || null,
       remindAt: remindAt.toISOString(),
-    });
-    setBusy(false);
-    if (updated) { setReminder(updated); setEditing(false); }
+    }));
   }
 
   async function handleSnooze(minutes: number) {
     if (!reminder || !current() || busy) return;
-    setBusy(true);
     const newAt = new Date(Date.now() + minutes * 60_000);
-    const updated = await snoozeReminder(reminder.id, newAt.toISOString());
-    setBusy(false);
-    if (updated) setReminder(updated);
+    await update(() => snoozeReminder(reminder.id, newAt.toISOString()));
   }
 
   async function handleToggleComplete() {
     if (!reminder || !current() || busy) return;
-    setBusy(true);
-    const updated = reminder.status === 'upcoming'
-      ? await completeReminder(reminder.id)
-      : await reopenReminder(reminder.id);
-    setBusy(false);
-    if (updated) setReminder(updated);
+    await update(() => reminder.status === 'upcoming'
+      ? completeReminder(reminder.id)
+      : reopenReminder(reminder.id));
   }
 
   function confirmDelete() {
     if (!reminder || !current() || busy) return;
-    const doDelete = async () => {
-      if (!current()) return;
-      setBusy(true);
-      await deleteReminder(reminder.id);
-      setBusy(false);
-      if (current()) router.back();
-    };
+    const doDelete = () => update(() => deleteReminder(reminder.id));
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm('Delete this reminder? This cannot be undone.')) doDelete();
       return;

@@ -15,107 +15,28 @@
  *    `notificationId` tracks it so edits/completion/deletion can cancel the
  *    old notification instead of leaving an orphan.
  *
- * Storage shape is a flat JSON array under REMINDERS_STORAGE_KEY. All mutating
+ * Both layouts store flat JSON arrays. Only explicitly owned rows are visible. All mutating
  * functions are read-modify-write over the whole array — reminder counts are
  * small (a personal list, not a feed), so this is simpler and safer than a
  * partial-update scheme.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
-import { getCurrentAccountId } from './accountId.ts';
+import { captureLocalAccount } from './accountId.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 
 export const REMINDERS_STORAGE_KEY = '@travel_buddy/reminders_v1';
 
-/**
- * Per-account key, used only when isAccountScopedStorageEnabled() is true.
- * The legacy REMINDERS_STORAGE_KEY above is untouched and remains the sole
- * key in use while the flag is off, so flag-off behavior stays byte-identical.
- */
+// The switch chooses where new reminders go. Existing rows stay in place.
+// No account may claim pre-upgrade data by being the first to read it.
 function scopedRemindersKey(accountId: string): string {
   return `@travel_buddy/reminders_scoped_v1:${accountId}`;
 }
 
-// Tracks account ids that have already had a migration attempt this process,
-// so repeated calls don't re-check the legacy key on every read/write. Purely
-// a perf guard — migrateLegacyRemindersIfNeeded is itself idempotent (it
-// no-ops once the scoped key exists or the legacy key is gone).
-const migratedAccountIds = new Set<string>();
-
-/** Test seam — clear the migration-attempted cache between test cases. */
-export function _resetMigratedRemindersAccountIds(): void {
-  migratedAccountIds.clear();
-}
-
-/**
- * One-time migration: attribute the existing unscoped reminders blob to
- * whichever account is currently signed in, then delete the legacy key.
- *
- * THIS IS A ONE-TIME BEST GUESS. The legacy storage format has no field
- * identifying which account created each reminder, so if two different
- * accounts previously used this device, all of the legacy data is attributed
- * to whichever one happens to be signed in the first time this code runs
- * post-upgrade — there is no way to do better with the data available.
- *
- * Every notification scheduled by the legacy reminders is cancelled as part
- * of migration, regardless of attribution correctness. Leaving live OS
- * notifications scheduled after attribution is a strictly worse outcome than
- * cancelling them: if the guess is wrong, the (possibly wrong) new owner
- * would receive notifications for reminders they never created and cannot
- * see any context for. The reminder records themselves are preserved
- * (so the migrated account still sees its list) — only the previously
- * scheduled OS notification is cleared; reminders keep notificationId: null
- * until the user next edits/snoozes them, at which point a fresh notification
- * is scheduled under the new owner.
- */
-async function migrateLegacyRemindersIfNeeded(storage: StorageLike, accountId: string): Promise<void> {
-  if (migratedAccountIds.has(accountId)) return;
-  migratedAccountIds.add(accountId);
-
-  const scopedKey = scopedRemindersKey(accountId);
-  const existingScoped = await storage.getItem(scopedKey);
-  if (existingScoped !== null) return; // already migrated, or this account already has its own scoped data — never clobber
-
-  const legacyRaw = await storage.getItem(REMINDERS_STORAGE_KEY);
-  if (!legacyRaw) return; // nothing to migrate
-
-  let legacy: Reminder[];
-  try {
-    const parsed = JSON.parse(legacyRaw);
-    legacy = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    legacy = [];
-  }
-
-  if (legacy.length > 0) {
-    const notifier = await getNotifier();
-    await Promise.all(legacy.map((r) => notifier.cancel(r.notificationId)));
-  }
-  const migrated = legacy.map((r) => ({ ...r, notificationId: null }));
-  await storage.setItem(scopedKey, JSON.stringify(migrated));
-  await storage.removeItem(REMINDERS_STORAGE_KEY);
-}
-
-/**
- * Resolves which key to read/write for this call.
- *  - Flag off: always the legacy unscoped key (unchanged behavior).
- *  - Flag on, account resolvable: the per-account scoped key (running the
- *    one-time migration first if needed).
- *  - Flag on, no account resolvable: null. Callers must treat this as "no
- *    data available" for reads and refuse to write — never fall back to the
- *    unscoped legacy key, which would leak this account's writes into (or
- *    read another account's data from) the shared legacy slot.
- */
-async function resolveKey(storage: StorageLike): Promise<string | null> {
-  if (!isAccountScopedStorageEnabled()) return REMINDERS_STORAGE_KEY;
-  const accountId = await getCurrentAccountId();
-  if (!accountId) return null;
-  await migrateLegacyRemindersIfNeeded(storage, accountId);
-  return scopedRemindersKey(accountId);
-}
-
 /** Minimal notification-scheduling surface this service needs. */
 export interface NotifierLike {
-  scheduleAt(date: Date, content: { title: string; body?: string; data?: Record<string, unknown> }): Promise<string | null>;
+  scheduleAt(date: Date, content: { title: string; body?: string; data?: Record<string, unknown> }, allowPrompt?: boolean): Promise<string | null>;
+  pending(): Promise<Map<string, string> | null>;
   cancel(id: string | null | undefined): Promise<void>;
 }
 
@@ -133,7 +54,8 @@ async function getNotifier(): Promise<NotifierLike> {
   if (_testNotifier) return _testNotifier;
   const mod = await import('../lib/safeNotifications.ts');
   return {
-    scheduleAt: mod.scheduleLocalNotificationAt,
+    scheduleAt: (date, content, allowPrompt) => mod.scheduleLocalNotificationAt(date, content, {}, allowPrompt),
+    pending: mod.pendingPersonalReminders,
     cancel: mod.cancelScheduledNotification,
   };
 }
@@ -189,216 +111,288 @@ export interface StorageLike {
 }
 
 function genId(): string {
-  return `rem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return `rem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10) || "0"}`;
 }
 
-async function readFromKey(storage: StorageLike, key: string): Promise<Reminder[]> {
+type Owner = NonNullable<ReturnType<typeof captureLocalAccount>>;
+type Stored = Reminder & { localOwnerId?: string };
+type Bucket = { key: string; rows: Stored[] };
+type Entry = { bucket: Bucket; row: Stored };
+
+// A single device array can be touched by two screens or auth transitions.
+// Capture ownership before entering the queue, never after a previous write.
+const tails = new WeakMap<StorageLike, Promise<void>>();
+function serialize<T>(storage: StorageLike, work: () => Promise<T>): Promise<T> {
+  const result = (tails.get(storage) ?? Promise.resolve()).then(work);
+  tails.set(storage, result.then(() => {}, () => {}));
+  return result;
+}
+
+async function readFromKey(storage: StorageLike, key: string): Promise<Bucket> {
   const raw = await storage.getItem(key);
-  if (!raw) return [];
-  const parsed = JSON.parse(raw);
-  return Array.isArray(parsed) ? parsed : [];
+  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(parsed) || parsed.some(r => !r || typeof r !== 'object' || Array.isArray(r))) {
+    throw new Error('Reminder storage is unreadable.');
+  }
+  return { key, rows: parsed };
 }
 
-/** Reads the full reminder list. Corrupt/missing storage resolves to an empty list, never throws. */
-export async function loadReminders(storage: StorageLike = AsyncStorage): Promise<Reminder[]> {
-  try {
-    const key = await resolveKey(storage);
-    if (key === null) return []; // flag on, no signed-in account — never fall back to the legacy key
-    return await readFromKey(storage, key);
-  } catch {
-    return [];
+async function readOwned(storage: StorageLike, owner: Owner) {
+  const [shared, scoped] = await Promise.all([
+    readFromKey(storage, REMINDERS_STORAGE_KEY),
+    readFromKey(storage, scopedRemindersKey(owner.ownerId)),
+  ]);
+  const entries = new Map<string, Entry>();
+  const ambiguous = new Set<string>();
+  for (const bucket of [shared, scoped]) {
+    for (const row of bucket.rows) {
+      if (row.localOwnerId !== owner.ownerId || !row.id || typeof row.id !== 'string') continue;
+      if (entries.has(row.id)) ambiguous.add(row.id);
+      entries.set(row.id, { bucket, row });
+    }
   }
+  for (const id of ambiguous) entries.delete(id);
+  return { entries, destination: isAccountScopedStorageEnabled() ? scoped : shared };
+}
+
+// A device write can commit before the bridge reports failure. Only exact
+// persisted content acknowledges the operation in that case.
+async function persist(storage: StorageLike, key: string, rows: Stored[]): Promise<void> {
+  const raw = JSON.stringify(rows);
+  try {
+    await storage.setItem(key, raw);
+  } catch (error) {
+    if (await storage.getItem(key).catch(() => null) !== raw) throw error;
+  }
+}
+
+function visible({ localOwnerId: _owner, ...row }: Stored): Reminder {
+  return row;
+}
+
+/** Corrupt or missing storage never grants access to unowned data. */
+export async function loadReminders(storage: StorageLike = AsyncStorage): Promise<Reminder[]> {
+  const owner = captureLocalAccount();
+  if (!owner) return [];
+  return serialize(storage, async () => {
+    if (!owner.isCurrent()) return [];
+    const { entries } = await readOwned(storage, owner);
+    return owner.isCurrent() ? Array.from(entries.values(), e => visible(e.row)) : [];
+  }).catch(() => []);
 }
 
 export async function getReminder(id: string, storage: StorageLike = AsyncStorage): Promise<Reminder | null> {
+  const owner = captureLocalAccount();
+  if (!owner) return null;
   const all = await loadReminders(storage);
-  return all.find((r) => r.id === id) ?? null;
+  return owner.isCurrent() ? all.find(r => r.id === id) ?? null : null;
 }
 
-/**
- * Creates a reminder, schedules its local notification, and persists it.
- * Validates the non-negotiable data-model rule: plan_item attachments must
- * carry a tripId (TripPlanItem has no standalone lookup).
- *
- * Resolves and validates the storage key BEFORE scheduling the notification:
- * if account-scoped storage is enabled and no account is signed in, this
- * throws immediately rather than scheduling an OS notification for a
- * reminder that then fails to persist anywhere.
- */
-export async function createReminder(
-  input: CreateReminderInput,
-  storage: StorageLike = AsyncStorage,
-): Promise<Reminder> {
+function requireOwner(owner: Owner | null): asserts owner is Owner {
+  if (!owner?.isCurrent()) throw new Error('Reminder unavailable: no account is signed in or the session changed.');
+}
+
+// Lock screens can outlive a session. Resolve the private contents only
+// inside the authenticated app and never send notes or target labels to OS.
+function schedule(notifier: NotifierLike, row: Reminder, allowPrompt: boolean) {
+  return notifier.scheduleAt(new Date(row.remindAt), {
+    title: 'Reminder',
+    data: { reminderId: row.id, actionUrl: '/reminders/' + row.id },
+  }, allowPrompt);
+}
+
+async function cancelConfirmed(notifier: NotifierLike, row: Reminder): Promise<void> {
+  const id = row.notificationId;
+  if (!id) return;
+  const pending = await notifier.pending();
+  if (!pending || (pending.has(id) && pending.get(id) !== row.id)) {
+    throw new Error('Could not verify the scheduled reminder.');
+  }
+  if (!pending.has(id)) return;
+  await notifier.cancel(id);
+  const after = await notifier.pending();
+  if (!after || after.has(id)) throw new Error('Could not cancel the scheduled reminder.');
+}
+
+// Persist in the original bucket. If native scheduling wins a race with a
+// failed write, cancel only the fresh identifier. Startup reconciliation
+// repairs a lost acknowledgement or a process exit between those steps.
+async function commit(storage: StorageLike, owner: Owner, bucket: Bucket, previous: Stored | null,
+  next: Stored | null, reschedule: boolean): Promise<Reminder | null> {
+  requireOwner(owner);
+  const notifier = await getNotifier();
+  requireOwner(owner);
+  let fresh: string | null = null;
+  let cancelledPrevious = false;
+  try {
+    if (next && reschedule && next.status === 'upcoming') {
+      fresh = await schedule(notifier, next, true);
+      next.notificationId = fresh;
+      requireOwner(owner);
+    }
+    if (previous && (reschedule || !next || next.status === 'completed')) {
+      if (!fresh || fresh !== previous.notificationId) {
+        await cancelConfirmed(notifier, previous);
+        cancelledPrevious = !!previous.notificationId;
+      }
+      requireOwner(owner);
+    }
+    const rows = bucket.rows.filter(r => r !== previous);
+    if (next) rows.splice(previous ? bucket.rows.indexOf(previous) : rows.length, 0, next);
+    await persist(storage, bucket.key, rows);
+  } catch (error) {
+    if (fresh && fresh !== previous?.notificationId) await notifier.cancel(fresh).catch(() => {});
+    if (cancelledPrevious && owner.isCurrent()) {
+      // Run behind this transaction. Never block the queue awaiting itself.
+      void reconcileReminderNotifications(owner.ownerId, storage);
+    }
+    throw error;
+  }
+  requireOwner(owner);
+  return next ? visible(next) : null;
+}
+
+export async function createReminder(input: CreateReminderInput, storage: StorageLike = AsyncStorage): Promise<Reminder> {
   if (input.targetType === 'plan_item' && !input.tripId) {
     throw new Error('Plan item reminders require a tripId — plan items have no standalone lookup.');
   }
-  const key = await resolveKey(storage);
-  if (key === null) {
-    throw new Error('Cannot create reminder: account-scoped storage is enabled but no account is signed in.');
-  }
-  const now = new Date().toISOString();
-  const id = genId();
-  const notifier = await getNotifier();
-  const notificationId = await notifier.scheduleAt(new Date(input.remindAt), {
-    title: input.title,
-    body: input.note ?? undefined,
-    data: { reminderId: id },
+  const owner = captureLocalAccount();
+  requireOwner(owner);
+  return serialize(storage, async () => {
+    requireOwner(owner);
+    const { destination } = await readOwned(storage, owner);
+    const now = new Date().toISOString();
+    const reminder: Stored = {
+      id: genId(), localOwnerId: owner.ownerId,
+      title: input.title, note: input.note ?? null, remindAt: input.remindAt,
+      targetType: input.targetType, targetId: input.targetId ?? null,
+      tripId: input.targetType === 'plan_item' ? (input.tripId ?? null) : null,
+      targetLabel: input.targetLabel ?? null,
+      status: 'upcoming', notificationId: null, createdAt: now, updatedAt: now,
+    };
+    return (await commit(storage, owner, destination, null, reminder, true))!;
   });
-  const reminder: Reminder = {
-    id,
-    title: input.title,
-    note: input.note ?? null,
-    remindAt: input.remindAt,
-    targetType: input.targetType,
-    targetId: input.targetId ?? null,
-    tripId: input.targetType === 'plan_item' ? (input.tripId ?? null) : null,
-    targetLabel: input.targetLabel ?? null,
-    status: 'upcoming',
-    notificationId,
-    createdAt: now,
-    updatedAt: now,
-  };
-  const all = await readFromKey(storage, key);
-  all.push(reminder);
-  await storage.setItem(key, JSON.stringify(all));
-  return reminder;
 }
 
-/**
- * Edits title/note/remindAt. When remindAt changes, the previously scheduled
- * notification is cancelled and a new one scheduled at the new instant, so a
- * stale notification never survives an edit.
- */
-export async function editReminder(
-  id: string,
-  patch: EditReminderPatch,
-  storage: StorageLike = AsyncStorage,
-): Promise<Reminder | null> {
-  const key = await resolveKey(storage);
-  if (key === null) return null;
-  const all = await readFromKey(storage, key);
-  const idx = all.findIndex((r) => r.id === id);
-  if (idx === -1) return null;
-  const existing = all[idx];
-
-  let notificationId = existing.notificationId;
-  const remindAtChanged = patch.remindAt !== undefined && patch.remindAt !== existing.remindAt;
-  if (remindAtChanged && existing.status === 'upcoming') {
-    const notifier = await getNotifier();
-    await notifier.cancel(existing.notificationId);
-    notificationId = await notifier.scheduleAt(new Date(patch.remindAt!), {
-      title: patch.title ?? existing.title,
-      body: (patch.note !== undefined ? patch.note : existing.note) ?? undefined,
-      data: { reminderId: id },
-    });
-  }
-
-  const updated: Reminder = {
-    ...existing,
-    title: patch.title ?? existing.title,
-    note: patch.note !== undefined ? patch.note : existing.note,
-    remindAt: patch.remindAt ?? existing.remindAt,
-    notificationId,
-    updatedAt: new Date().toISOString(),
-  };
-  all[idx] = updated;
-  await storage.setItem(key, JSON.stringify(all));
-  return updated;
-}
-
-/**
- * Snoozes a reminder to a new absolute instant. Distinct from editReminder
- * only in intent (UI affordance); mechanically it's the same
- * cancel-old/schedule-new/persist sequence, always applied even if the
- * reminder was already completed (snoozing un-completes it).
- */
-export async function snoozeReminder(
-  id: string,
-  newRemindAt: string,
-  storage: StorageLike = AsyncStorage,
-): Promise<Reminder | null> {
-  const key = await resolveKey(storage);
-  if (key === null) return null;
-  const all = await readFromKey(storage, key);
-  const idx = all.findIndex((r) => r.id === id);
-  if (idx === -1) return null;
-  const existing = all[idx];
-
-  const notifier = await getNotifier();
-  await notifier.cancel(existing.notificationId);
-  const notificationId = await notifier.scheduleAt(new Date(newRemindAt), {
-    title: existing.title,
-    body: existing.note ?? undefined,
-    data: { reminderId: id },
+async function changeReminder(storage: StorageLike, id: string,
+  change: (existing: Stored) => { next: Stored | null; reschedule?: boolean } | null): Promise<Reminder | null> {
+  const owner = captureLocalAccount();
+  if (!owner) return null;
+  return serialize(storage, async () => {
+    if (!owner.isCurrent()) return null;
+    const { entries } = await readOwned(storage, owner);
+    const entry = entries.get(id);
+    if (!entry || !owner.isCurrent()) return null;
+    const update = change(entry.row);
+    if (!update) return visible(entry.row);
+    if (update.next) update.next.updatedAt = new Date().toISOString();
+    return commit(storage, owner, entry.bucket, entry.row, update.next, !!update.reschedule);
   });
-
-  const updated: Reminder = {
-    ...existing,
-    remindAt: newRemindAt,
-    status: 'upcoming',
-    notificationId,
-    updatedAt: new Date().toISOString(),
-  };
-  all[idx] = updated;
-  await storage.setItem(key, JSON.stringify(all));
-  return updated;
 }
 
-/** Marks a reminder completed and cancels its scheduled notification, so a completed reminder never still fires. */
+export async function editReminder(id: string, patch: EditReminderPatch, storage: StorageLike = AsyncStorage): Promise<Reminder | null> {
+  return changeReminder(storage, id, row => ({
+    next: { ...row, title: patch.title ?? row.title, note: patch.note !== undefined ? patch.note : row.note,
+      remindAt: patch.remindAt ?? row.remindAt },
+    reschedule: patch.remindAt !== undefined && patch.remindAt !== row.remindAt,
+  }));
+}
+
+export async function snoozeReminder(id: string, newRemindAt: string, storage: StorageLike = AsyncStorage): Promise<Reminder | null> {
+  return changeReminder(storage, id, row => ({
+    next: { ...row, remindAt: newRemindAt, status: 'upcoming' }, reschedule: true,
+  }));
+}
+
 export async function completeReminder(id: string, storage: StorageLike = AsyncStorage): Promise<Reminder | null> {
-  const key = await resolveKey(storage);
-  if (key === null) return null;
-  const all = await readFromKey(storage, key);
-  const idx = all.findIndex((r) => r.id === id);
-  if (idx === -1) return null;
-  const existing = all[idx];
-  const notifier = await getNotifier();
-  await notifier.cancel(existing.notificationId);
-  const updated: Reminder = {
-    ...existing,
-    status: 'completed',
-    notificationId: null,
-    updatedAt: new Date().toISOString(),
-  };
-  all[idx] = updated;
-  await storage.setItem(key, JSON.stringify(all));
-  return updated;
-}
-
-/** Reopens a completed reminder as upcoming and reschedules its notification if the instant is still in the future. */
-export async function reopenReminder(id: string, storage: StorageLike = AsyncStorage): Promise<Reminder | null> {
-  const key = await resolveKey(storage);
-  if (key === null) return null;
-  const all = await readFromKey(storage, key);
-  const idx = all.findIndex((r) => r.id === id);
-  if (idx === -1) return null;
-  const existing = all[idx];
-  const notifier = await getNotifier();
-  const notificationId = await notifier.scheduleAt(new Date(existing.remindAt), {
-    title: existing.title,
-    body: existing.note ?? undefined,
-    data: { reminderId: id },
+  return changeReminder(storage, id, row => row.status === 'completed' ? null : {
+    next: { ...row, status: 'completed', notificationId: null },
   });
-  const updated: Reminder = {
-    ...existing,
-    status: 'upcoming',
-    notificationId,
-    updatedAt: new Date().toISOString(),
-  };
-  all[idx] = updated;
-  await storage.setItem(key, JSON.stringify(all));
-  return updated;
 }
 
-/** Deletes a reminder and cancels its scheduled notification, so no orphaned notification survives. */
+export async function reopenReminder(id: string, storage: StorageLike = AsyncStorage): Promise<Reminder | null> {
+  return changeReminder(storage, id, row => row.status === 'upcoming' ? null : {
+    next: { ...row, status: 'upcoming' }, reschedule: true,
+  });
+}
+
 export async function deleteReminder(id: string, storage: StorageLike = AsyncStorage): Promise<void> {
-  const key = await resolveKey(storage);
-  if (key === null) return;
-  const all = await readFromKey(storage, key);
-  const idx = all.findIndex((r) => r.id === id);
-  if (idx === -1) return;
-  const notifier = await getNotifier();
-  await notifier.cancel(all[idx].notificationId);
-  all.splice(idx, 1);
-  await storage.setItem(key, JSON.stringify(all));
+  await changeReminder(storage, id, () => ({ next: null }));
+}
+
+/** Call at auth publication and foreground. Compare the native queue with
+ * committed rows, including after an interruption between OS and disk. Never
+ * infer delivery or ask for permission while recovering. */
+export async function reconcileReminderNotifications(userId: string | null, storage: StorageLike = AsyncStorage): Promise<boolean> {
+  const owner = captureLocalAccount();
+  const scope = currentDiscoveryScope();
+  const current = () => userId === null
+    ? (!scope.viewer || scope.viewer === ANONYMOUS_VIEWER) && !captureLocalAccount() && isCurrentDiscoveryScope(scope)
+    : owner?.ownerId === userId && owner.isCurrent();
+  return serialize(storage, async () => {
+    if (!current()) return false;
+    const notifier = await getNotifier();
+    const pending = await notifier.pending();
+    if (!pending || !current()) return false;
+    const wanted = new Map<string, Entry>();
+    if (owner) {
+      const { entries } = await readOwned(storage, owner);
+      for (const entry of entries.values()) {
+        const { row } = entry;
+        if (row.status === 'upcoming' && row.notificationId && Date.parse(row.remindAt) > Date.now()) {
+          wanted.set(row.id, entry);
+        }
+      }
+    }
+    // The native inventory is restricted to personal reminders. Leave every
+    // unrelated notification alone, including Trip and Layover schedules.
+    const obsolete = Array.from(pending).filter(([id, key]) => wanted.get(key)?.row.notificationId !== id);
+    for (const [id] of obsolete) {
+      if (!current()) return false;
+      await notifier.cancel(id);
+    }
+    const remaining = obsolete.length ? await notifier.pending() : pending;
+    if (!remaining || obsolete.some(([id]) => remaining.has(id)) || !current()) return false;
+    let complete = true;
+    for (const { bucket, row } of wanted.values()) {
+      if (!current()) return false;
+      if (remaining.get(row.notificationId!) === row.id) continue;
+      const fresh = await schedule(notifier, row, false);
+      if (!fresh) { complete = false; continue; }
+      try {
+        if (!current()) {
+          await notifier.cancel(fresh);
+          return false;
+        }
+        row.notificationId = fresh;
+        await persist(storage, bucket.key, bucket.rows);
+      } catch (error) {
+        await notifier.cancel(fresh).catch(() => {});
+        throw error;
+      }
+    }
+    return complete && current();
+  }).catch(() => false);
+}
+
+/** Preserve the scoped layout's explicit logout wipe. Guessed or unowned
+ * records never enter that wipe. A failed OS receipt leaves the row intact. */
+export async function clearScopedRemindersForLogout(userId: string, storage: StorageLike = AsyncStorage): Promise<boolean> {
+  if (!isAccountScopedStorageEnabled() || !userId) return false;
+  const scope = currentDiscoveryScope();
+  return serialize(storage, async () => {
+    const bucket = await readFromKey(storage, scopedRemindersKey(userId));
+    const outgoing = bucket.rows.filter(row => row.localOwnerId === userId);
+    if (!outgoing.length) return true;
+    const notifier = await getNotifier();
+    for (const row of outgoing) {
+      if (!isCurrentDiscoveryScope(scope)) return false;
+      await cancelConfirmed(notifier, row);
+    }
+    if (!isCurrentDiscoveryScope(scope)) return false;
+    const keep = bucket.rows.filter(row => row.localOwnerId !== userId);
+    if (keep.length) await persist(storage, bucket.key, keep);
+    else await storage.removeItem(bucket.key);
+    return true;
+  }).catch(() => false);
 }

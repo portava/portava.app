@@ -53,7 +53,14 @@ jest.mock('../../services/auth.ts', () => ({
 jest.mock('../../lib/supabase.ts', () => ({
   isSupabaseConfigured: true,
   supabase: {
-    auth: { getSession: jest.fn().mockResolvedValue({ data: { session: null } }) },
+    auth: {
+      getSession: jest.fn().mockResolvedValue({ data: { session: null } }),
+      listeners: new Set<unknown>(),
+      onAuthStateChange(listener: unknown) {
+        this.listeners.add(listener);
+        return { data: { subscription: { unsubscribe: () => this.listeners.delete(listener) } } };
+      },
+    },
     from: () => ({
       select: () => ({
         eq: () => ({ maybeSingle: mockRole }),
@@ -73,6 +80,8 @@ jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
 
+import { _setTestNotifier, createReminder, getReminder } from '../../services/reminders.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 import { signOut as signOutSdk } from '../../services/auth.ts';
 import { postAuthDestination, setPostAuthRedirect, clearPostAuthRedirect } from '../../lib/postAuthRedirect.ts';
 import { SessionProvider, useSession } from '../SessionContext.tsx';
@@ -256,4 +265,45 @@ it('discards the previous viewer’s late admin role after a switch', async () =
   await waitFor(() => expect(ui.getByText('user-y')).toBeTruthy());
   await act(async () => { finish(); });
   expect(visibleRole).toBeNull();
+});
+
+it('reconciles personal alerts at startup, switch, return and logout through the session provider', async () => {
+  const native = new Map([['legacy-notice', 'rem_old_entry']]);
+  let next = 0;
+  _setTestNotifier({
+    async scheduleAt(_date, content) {
+      const id = 'os-' + ++next;
+      native.set(id, String(content.data?.reminderId));
+      return id;
+    },
+    async pending() { return new Map(native); },
+    async cancel(id) { if (id) native.delete(id); },
+  });
+  seedObservedOwnerSession('user-x', 'one');
+  try {
+    await mountProvider();
+    await waitFor(() => expect(native.size).toBe(0));
+    const r = await createReminder({ title: 'fixture', remindAt: new Date(Date.now() + 3600000).toISOString(), targetType: 'custom' });
+    expect([...native.values()]).toEqual([r.id]);
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('user-y', 'two'));
+      mockAuthCallback!('user-y', 'two');
+    });
+    await waitFor(() => expect(native.size).toBe(0));
+    expect(await getReminder(r.id)).toBeNull();
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('user-x', 'three'));
+      mockAuthCallback!('user-x', 'three');
+    });
+    await waitFor(() => expect([...native.values()]).toEqual([r.id]));
+    expect((await getReminder(r.id))?.notificationId).not.toBe(r.notificationId);
+    await act(async () => {
+      emitObservedAuthEvent('SIGNED_OUT', null);
+      mockAuthCallback!(null);
+    });
+    await waitFor(() => expect(native.size).toBe(0));
+  } finally {
+    _setTestNotifier(null);
+    disposeObservedOwnerSession();
+  }
 });
