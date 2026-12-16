@@ -58,7 +58,7 @@ undocumented path put them there — itself worth establishing.
 
 The others: two gates at `events.ts:3491,:3552` permanently closed;
 `BROWSE_STATES`; `pulse.ts:1224,1271,1757`; Passport's `LIVE_EVENT_STATES` in
-two services; and `TrustEventService.ts:612 EVENT_HOST_CANCEL_TRIGGER_STATES`.
+two services; and `TrustEventService.ts:632 EVENT_HOST_CANCEL_TRIGGER_STATES`.
 Downstream, the Trust type `event_attendee_no_show` has an emitter that is
 unreachable for exactly this reason — so it is not "unwired", it is wired to a
 state the product never enters.

@@ -448,15 +448,120 @@ describe("fail-closed: a read that cannot be performed never reads as an empty r
     assert.equal(f.tables.trust_caps.length, 1);
   });
 
-  it("the engine flag read failing is OFF for that call — and the event is skipped as flag_off, not written", async () => {
+  it("the engine flag read failing is OFF for that call — and the event is skipped as flag_unreadable, not written", async () => {
     const f = makeFake();
     f.failNext("feature_flags", "select", "timeout");
     const r = await recordTrustEvent(f.client, {
       userId: OWNER, eventType: "stamp_verified", category: "passport_authenticity",
       delta: 3, severity: "minor", sourceType: "passport", sourceId: STAMP_ID,
     });
-    assert.equal(r.skipReason, "flag_off");
+    assert.equal(r.skipReason, "flag_unreadable");
     assert.equal(f.tables.trust_events.length, 0);
+  });
+});
+
+// ── 4b. Off / at cap vs unreadable: same refusal, different label ────────────
+//
+// Monitoring (the RAB released-review receipt, among others) must be able to
+// tell an intentional off switch or a genuinely reached cap from an outage.
+// Both halves refuse and write nothing; only the reported reason differs.
+
+describe("skip reasons: intentional refusal vs failed read", () => {
+  const input = (sourceId: string) => ({
+    userId: OWNER, eventType: "stamp_verified", category: "passport_authenticity" as const,
+    delta: 3, severity: "minor" as const, sourceType: "passport", sourceId,
+  });
+  /** Fail the nth cap-window count (1 = day, 2 = week): the only trust_events
+   *  reads filtered with `.in`, built and run in that order. */
+  function failCapCount(f: Fake, nth = 1) {
+    const orig = f.client.from;
+    let seen = 0;
+    f.client.from = (t: string) => {
+      const b = orig(t);
+      if (t !== "trust_events") return b;
+      const inFn = b.in.bind(b);
+      b.in = (col: string, vs: any[]) => {
+        // Fail THIS builder, not "the next trust_events select": both windows'
+        // builders exist before either is awaited.
+        if (col === "event_type" && ++seen === nth) {
+          b.then = (onF: any, onR: any) =>
+            Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } }).then(onF, onR);
+        }
+        return inFn(col, vs);
+      };
+      return b;
+    };
+  }
+  const tenToday = () => Array.from({ length: 10 }, (_, i) => ({
+    id: `seed-${i}`, user_id: OWNER, event_type: "stamp_verified", source_type: "passport",
+    source_id: `seed-src-${i}`, status: "applied", delta: 3, created_at: new Date().toISOString(),
+  }));
+
+  it("switch explicitly off → flag_off; nothing written", async () => {
+    const f = makeFake({ feature_flags: [{ flag: "trust_engine_enabled", enabled: false }] });
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.deepEqual([r.ok, r.skipped, r.skipReason], [false, true, "flag_off"]);
+    assert.equal(f.tables.trust_events.length, 0);
+  });
+
+  it("switch row absent → flag_off (absent is off, not unreadable)", async () => {
+    const f = makeFake({ feature_flags: [] });
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.equal(r.skipReason, "flag_off");
+  });
+
+  it("switch read fails → flag_unreadable; nothing written", async () => {
+    const f = makeFake();
+    f.failNext("feature_flags", "select", "timeout");
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.deepEqual([r.ok, r.skipped, r.skipReason], [false, true, "flag_unreadable"]);
+    assert.equal(f.tables.trust_events.length, 0);
+  });
+
+  it("switch read throws → flag_unreadable", async () => {
+    const f = makeFake();
+    const orig = f.client.from;
+    f.client.from = (t: string) => { if (t === "feature_flags") throw new Error("socket hang up"); return orig(t); };
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.equal(r.skipReason, "flag_unreadable");
+  });
+
+  it("cap genuinely reached → daily_cap; nothing written", async () => {
+    const f = makeFake({ trust_events: tenToday() });
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.deepEqual([r.ok, r.skipped, r.skipReason], [false, true, "daily_cap"]);
+    assert.equal(f.tables.trust_events.length, 10);
+  });
+
+  it("cap window unreadable → cap_unreadable; nothing written (still fail-closed)", async () => {
+    const f = makeFake();
+    failCapCount(f, 1);
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.deepEqual([r.ok, r.skipped, r.skipReason], [false, true, "cap_unreadable"]);
+    assert.equal(f.tables.trust_events.length, 0);
+  });
+
+  it("a readable window at cap is a real cap even if the other is unreadable → daily_cap", async () => {
+    const f = makeFake({ trust_events: tenToday() });
+    failCapCount(f, 2); // week window fails; day window reads 10 ≥ daily cap 10
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.equal(r.skipReason, "daily_cap");
+    assert.equal(f.tables.trust_events.length, 10);
+  });
+
+  it("an unreadable window with the readable one under cap → cap_unreadable", async () => {
+    const f = makeFake({ trust_events: tenToday().slice(0, 2) });
+    failCapCount(f, 2); // week window fails; day window reads 2 < 10
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.equal(r.skipReason, "cap_unreadable");
+    assert.equal(f.tables.trust_events.length, 2);
+  });
+
+  it("healthy: switch on, under cap → written", async () => {
+    const f = makeFake();
+    const r = await recordTrustEvent(f.client, input(STAMP_ID));
+    assert.equal(r.ok, true);
+    assert.equal(f.tables.trust_events.length, 1);
   });
 });
 

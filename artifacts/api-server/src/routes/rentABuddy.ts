@@ -6508,9 +6508,10 @@ export interface ReleasedReviewClaim {
   rating: number; submittedAt: string; trustDone: boolean; passportDone: boolean;
 }
 // A stamp owner answer that settles the stage: awarded, a confirmed duplicate,
-// or the owner's own policy. Every other answer (feature_disabled also covers an
-// unreadable switch, definition_not_found an unreadable catalog,
-// eligibility_unavailable and *_failed a failed read or write) is retried.
+// or the owner's own policy. Every other answer is retried: an intentional off
+// switch (feature_disabled) or missing slug (definition_not_found) as much as an
+// outage (switch_unreadable, definition_unavailable, eligibility_unavailable,
+// *_failed). The receipt's outcome label keeps the two apart for monitoring.
 const STAMP_SETTLED = new Set(["already_awarded", "already_earned", "definition_inactive", "criteria_not_met", "max_awards_reached"]);
 const outcomeToken = (reason: unknown) => (/^[a-z_]{1,40}/.exec(String(reason ?? "")) ?? ["unavailable"])[0];
 type ServiceDb = NonNullable<ReturnType<typeof getServiceClient>>;
@@ -6555,8 +6556,10 @@ export async function deliverReleasedReviewEffect(
         dedupWindowHours: Math.max(24, Math.ceil((Date.now() - Date.parse(claim.submittedAt)) / 3_600_000) + 1),
         counterpartyUserId: claim.revieweeId ?? undefined,
       });
-      // daily_cap and flag_off are also how the owner reports an unreadable
-      // ledger or switch; they delay this credit, they never cancel it.
+      // Every skip but a confirmed duplicate delays this credit and never
+      // cancels it. The label tells an intentional off switch or a reached cap
+      // (flag_off, daily_cap) from an outage (flag_unreadable, cap_unreadable,
+      // dedup_unverifiable).
       if (!result.ok && result.skipReason !== "dedup") {
         await settle("retry", `trust_${outcomeToken(result.skipReason)}`);
         return "deferred";

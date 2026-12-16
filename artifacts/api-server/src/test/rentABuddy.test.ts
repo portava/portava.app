@@ -2447,15 +2447,20 @@ describe("Rent a Buddy — admin: review approve and reject", () => {
 
   // Disclosure gating lives in rab_claim_review_effects (executed in
   // db/rabReviewReleaseEffects.db.test.ts). Here: what one claim produces.
-  function effectsDb(claims: any[], summary: { data: unknown; error: unknown }, due: { data: unknown; error: unknown } = { data: true, error: null }) {
+  function effectsDb(
+    claims: any[], summary: { data: unknown; error: unknown }, due: { data: unknown; error: unknown } = { data: true, error: null },
+    // Overrides one maybeSingle read (by table and `.eq` filters); undefined keeps the default.
+    read?: (table: string, eqs: Record<string, unknown>) => { data: unknown; error: unknown } | undefined,
+  ) {
     const calls: Array<[string, any]> = [];
     const inserted: any[] = [];
     const chain = (table: string) => {
       let insert: any = null;
+      const eqs: Record<string, unknown> = {};
       const q: any = {
-        select: () => q, eq: () => q, in: () => q, gt: () => q, lte: () => q, limit: () => q,
+        select: () => q, eq: (c: string, v: unknown) => { eqs[c] = v; return q; }, in: () => q, gt: () => q, lte: () => q, limit: () => q,
         insert: (row: any) => { insert = row; return q; },
-        maybeSingle: async () => ({ data: table === "feature_flags" ? { enabled: true } : null, error: null }),
+        maybeSingle: async () => read?.(table, eqs) ?? ({ data: table === "feature_flags" ? { enabled: true } : null, error: null }),
         single: async () => { if (insert) inserted.push({ table, ...insert }); return { data: { id: "event-1" }, error: null }; },
         then: (ok: any, ko: any) => Promise.resolve({ data: [], error: null }).then(ok, ko),
       };
@@ -2514,6 +2519,37 @@ describe("Rent a Buddy — admin: review approve and reject", () => {
     const t = effectsDb([claim()], { data: null, error: { message: "unavailable" } });
     assert.deepEqual(await applyReleasedBuddyReviews(t.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
     assert.deepEqual(settles(t.calls), ["trust:trust_applied", "retry:passport_summary_unavailable"]);
+  });
+
+  it("labels an intentional off switch apart from an unreadable one; both stay owed", async () => {
+    const DOWN = { data: null, error: { message: "server closed the connection unexpectedly" } };
+    const flag = (name: string, r: { data: unknown; error: unknown }) =>
+      (table: string, eqs: Record<string, unknown>) => (table === "feature_flags" && eqs.flag === name ? r : undefined);
+
+    const trustOff = effectsDb([claim()], { data: null, error: null }, undefined, flag("trust_engine_enabled", { data: { enabled: false }, error: null }));
+    assert.deepEqual(await applyReleasedBuddyReviews(trustOff.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(trustOff.calls), ["retry:trust_flag_off"]);
+    const trustDown = effectsDb([claim()], { data: null, error: null }, undefined, flag("trust_engine_enabled", DOWN));
+    assert.deepEqual(await applyReleasedBuddyReviews(trustDown.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(trustDown.calls), ["retry:trust_flag_unreadable"]);
+    assert.equal(trustOff.inserted.length + trustDown.inserted.length, 0);
+
+    const due = { data: { averageAsBuddy: 5, asBuddy: 3 }, error: null };
+    const stampOff = effectsDb([claim({ trustDone: true })], due, undefined, flag("stamp_system_v2_enabled", { data: { enabled: false }, error: null }));
+    assert.deepEqual(await applyReleasedBuddyReviews(stampOff.db as any, BOOKING_ID), { settled: 0, deferred: 1 });
+    assert.deepEqual(settles(stampOff.calls), ["retry:passport_feature_disabled"]);
+    const stampDown = effectsDb([claim({ trustDone: true })], due, undefined, flag("stamp_system_v2_enabled", DOWN));
+    await applyReleasedBuddyReviews(stampDown.db as any, BOOKING_ID);
+    assert.deepEqual(settles(stampDown.calls), ["retry:passport_switch_unreadable"]);
+    const killDown = effectsDb([claim({ trustDone: true })], due, undefined, flag("passport_stamps_enabled", DOWN));
+    await applyReleasedBuddyReviews(killDown.db as any, BOOKING_ID);
+    assert.deepEqual(settles(killDown.calls), ["retry:passport_switch_unreadable"]);
+    const missing = effectsDb([claim({ trustDone: true })], due);
+    await applyReleasedBuddyReviews(missing.db as any, BOOKING_ID);
+    assert.deepEqual(settles(missing.calls), ["retry:passport_definition_not_found"]);
+    const catalogDown = effectsDb([claim({ trustDone: true })], due, undefined, (t) => (t === "stamp_definitions" ? DOWN : undefined));
+    await applyReleasedBuddyReviews(catalogDown.db as any, BOOKING_ID);
+    assert.deepEqual(settles(catalogDown.calls), ["retry:passport_definition_unavailable"]);
   });
 
   it("resumes at the Passport stage and skips it for a review of the traveler", async () => {

@@ -153,9 +153,15 @@ function buildIdempotencyKey(
 
 // ── Core award ────────────────────────────────────────────────────────────────
 
+// `switch_unreadable` and `definition_unavailable` are the read-failure twins of
+// `feature_disabled` and `definition_not_found`: the same fail-closed refusal
+// (nothing is awarded), reported apart so a caller that monitors skips can tell
+// an outage from an intentional off switch or a slug that does not exist.
 const WARN_REASONS = new Set([
   "feature_disabled",
+  "switch_unreadable",
   "definition_not_found",
+  "definition_unavailable",
   "source_validation_failed",
 ]);
 
@@ -169,17 +175,20 @@ async function _awardStampCore(
   // stamps.ts so that direct engine calls (e.g. awardTripCompletionStamps) are
   // also protected and cannot silently skip stamps.
   try {
-    const { data: v2Flag } = await sc
+    const { data: v2Flag, error: v2Err } = await sc
       .from("feature_flags")
       .select("enabled")
       .eq("flag", "stamp_system_v2_enabled")
       .maybeSingle();
+    if (v2Err) {
+      return { awarded: false, reason: "switch_unreadable" };
+    }
     if (v2Flag?.enabled !== true) {
       return { awarded: false, reason: "feature_disabled" };
     }
   } catch {
     // DB unavailable — fail-closed: do not award
-    return { awarded: false, reason: "feature_disabled" };
+    return { awarded: false, reason: "switch_unreadable" };
   }
 
   // 0b. Global kill-switch: passport_stamps_enabled
@@ -198,8 +207,9 @@ async function _awardStampCore(
   // during an incident had awards resume, durably, for the length of the blip.
   //
   // So: absent row → award proceeds (unchanged). Read ERROR → fail closed with
-  // the same `feature_disabled` reason step 0a already uses, which callers
-  // treat as a warn-level skip rather than an error. Nothing is awarded on an
+  // `switch_unreadable` (step 0a reports its unreadable switch the same way),
+  // a warn-level skip like `feature_disabled` but distinguishable from an
+  // operator's deliberate `enabled = false`. Nothing is awarded on an
   // unknown switch; an award skipped is retried by the next trigger, an award
   // wrongly granted is a durable row in someone's passport.
   try {
@@ -209,14 +219,14 @@ async function _awardStampCore(
       .eq("flag", "passport_stamps_enabled")
       .maybeSingle();
     if (flagErr) {
-      return { awarded: false, reason: "feature_disabled" };
+      return { awarded: false, reason: "switch_unreadable" };
     }
     if (flagRow !== null && (flagRow as any).enabled === false) {
       return { awarded: false, reason: "feature_disabled" };
     }
   } catch {
     // Fail-closed: an unreadable kill switch is treated as thrown.
-    return { awarded: false, reason: "feature_disabled" };
+    return { awarded: false, reason: "switch_unreadable" };
   }
 
   const {
@@ -258,7 +268,11 @@ async function _awardStampCore(
     .eq("slug", definitionSlug)
     .maybeSingle();
 
-  if (defErr || !def) {
+  if (defErr) {
+    // The catalog could not be read: fail closed, but not as "no such slug".
+    return { awarded: false, reason: "definition_unavailable" };
+  }
+  if (!def) {
     return { awarded: false, reason: "definition_not_found" };
   }
 

@@ -8,8 +8,8 @@ Owner ruling OD-1012-STAMP-4 (2026-10-12): "Prepare a separate, scoped historica
 
 Since branch `claude/wave-w-stamps-bdod`, StampAwardEngine classifies every award against one fail-closed registry: `PRESENCE_STAMP_SLUGS`, which is the presence-TRUE block of migration 2970 verbatim (`artifacts/api-server/src/services/passport/nonPresenceStampAwards.ts:88#export const PRESENCE_STAMP_SLUGS`). For any slug outside that registry, including slugs nobody has classified, the engine now:
 
-- stores no `city` / `country` / `lat` / `lng` on the `user_stamps` row, on every award path. That covers the admin and internal endpoints and the criteria engine (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:241#const evidencesPresence = isPresenceStamp(definitionSlug);`).
-- fires no `STAMP_VERIFIED` trust event (+3 `passport_authenticity`) (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:791#if (evidencesPresence) void recordStampVerifiedTrustEvent`).
+- stores no `city` / `country` / `lat` / `lng` on the `user_stamps` row, on every award path. That covers the admin and internal endpoints and the criteria engine (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:251#const evidencesPresence = isPresenceStamp(definitionSlug);`).
+- fires no `STAMP_VERIFIED` trust event (+3 `passport_authenticity`) (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:805#if (evidencesPresence) void recordStampVerifiedTrustEvent`).
 
 Rows written before that change are untouched. Two kinds of historical residue can exist.
 
