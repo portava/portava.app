@@ -11,8 +11,8 @@ import { MemoryRowsScreen, formatMemoryDate, placeLine, type MemoryRowsLoad } fr
 import { getSavedMemories } from '../../src/services/memorySocial.ts';
 
 export default function SavedMemoriesRoute() {
-  const load = useCallback<MemoryRowsLoad>(async () => {
-    const res = await getSavedMemories();
+  const load = useCallback<MemoryRowsLoad>(async access => {
+    const res = await getSavedMemories(access);
     if (!res.ok) return { ok: false, message: res.message };
     return {
       ok: true,

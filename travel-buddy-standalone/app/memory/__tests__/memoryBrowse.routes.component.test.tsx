@@ -9,7 +9,23 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+// NOTE: intentionally exhaustive — the SDK transport is the observed session fixture.
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+// NOTE: intentionally exhaustive — the UI and the observer agree on the viewer.
+jest.mock('../../../src/context/SessionContext.tsx', () => ({ useSession: () => ({ userId: 'me' }) }));
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'one');
+});
+afterEach(async () => {
+  await cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
@@ -18,6 +34,7 @@ let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: (...a: unknown[]) => mockPush(...a) },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -83,7 +100,7 @@ describe('/memory/place-history', () => {
     mockPlace.mockResolvedValue({ ok: true, truncated: false, rows: [{ memory_id: M1, occurred_at: '2026-09-01T00:00:00Z', title: 'First time', location_city: 'Hoi An', location_country: null, visit_index: 1 }] });
     await render(<PlaceHistoryRoute />);
     expect(await screen.findByText('First time')).toBeTruthy();
-    expect(mockPlace).toHaveBeenCalledWith(PLACE);
+    expect(mockPlace).toHaveBeenCalledWith(PLACE, expect.objectContaining({ viewerId: 'me', signal: expect.anything() }));
     expect(screen.getByText('Your history at Hoi An')).toBeTruthy();
   });
 });
@@ -94,7 +111,7 @@ describe('/memory/people-history', () => {
     mockPeople.mockResolvedValue({ ok: false, kind: 'not_found', message: 'No shared history' });
     await render(<PeopleHistoryRoute />);
     expect(await screen.findByText('There is no shared history with this person.')).toBeTruthy();
-    expect(mockPeople).toHaveBeenCalledWith(PERSON);
+    expect(mockPeople).toHaveBeenCalledWith(PERSON, expect.objectContaining({ viewerId: 'me', signal: expect.anything() }));
   });
 });
 

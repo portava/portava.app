@@ -540,17 +540,31 @@ export async function getTripMemory( // `kind` separates "this trip has no Memor
 export async function getUserMemories(
   userId: string,
   cursor?: string | null,
+  access?: MemoryDetailAccess,
 ): Promise<{ ok: true; memories: Memory[]; nextCursor: string | null } | { ok: false; message: string }> {
+  const unavailable = { ok: false, message: 'Memories could not be verified. Please try again.' } as const;
   try {
-    const headers = await authHeader();
+    const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+    if (!owner || !memoryUuid.test(userId)) return unavailable;
     const params = new URLSearchParams({ limit: '30' });
     if (cursor) params.set('cursor', cursor);
-    const res = await fetch(`${apiBase()}/api/users/${userId}/memories?${params}`, { headers });
-    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
+    const res = await fetchOwnedApi(`/api/users/${userId}/memories?${params}`, {
+      owner, signal: access?.signal, isCurrent: access?.isCurrent,
+    });
+    if (!res.ok) return unavailable;
     const json = await res.json();
-    return { ok: true, memories: json.memories ?? [], nextCursor: json.nextCursor ?? null };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    // A blocked profile answers an empty list without page metadata. It
+    // cannot authorize keeping previously displayed albums on continuation.
+    if (!Array.isArray(json?.memories) || json.memories.length > 30
+      || (cursor && !Object.prototype.hasOwnProperty.call(json, 'nextCursor'))
+      || json.memories.some((row: Memory) => !row || !memoryUuid.test(row.id) || row.ownerId !== userId
+        || row.state === 'deleted' || (owner.ownerId !== userId && row.state !== 'published')
+        || (row.owner && row.owner.id !== userId))
+      || (json.nextCursor != null && (typeof json.nextCursor !== 'string' || !json.nextCursor.trim()
+        || json.nextCursor === cursor))) return unavailable;
+    return { ok: true, memories: json.memories, nextCursor: json.nextCursor ?? null };
+  } catch {
+    return unavailable;
   }
 }
 

@@ -160,14 +160,14 @@ describe('owner browse projections (HM-F11)', () => {
   });
 
   it('place history reads GET /memories/places/:placeId', async () => {
-    responses.push({ status: 200, json: { history: { rows: [], truncated: false } } });
+    responses.push({ status: 200, json: { history: { placeId: UID, rows: [], truncated: false } } });
     const r = await getMemoryPlaceHistory(UID);
     expect(calls[0].url).toBe(`http://api.test/api/memories/places/${UID}`);
     expect(r).toEqual({ ok: true, rows: [], truncated: false });
   });
 
   it('shared history reads GET /memories/people/:personId', async () => {
-    responses.push({ status: 200, json: { sharedHistory: { rows: [{ memory_id: MID }], truncated: true } } });
+    responses.push({ status: 200, json: { sharedHistory: { personId: UID, rows: [{ memory_id: MID }], truncated: true } } });
     const r = await getMemoryPeopleHistory(UID);
     expect(calls[0].url).toBe(`http://api.test/api/memories/people/${UID}`);
     expect(r).toEqual({ ok: true, rows: [{ memory_id: MID }], truncated: true });

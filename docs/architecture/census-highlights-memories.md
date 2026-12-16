@@ -6332,15 +6332,15 @@ Every piece is controlled evidence: component and route tests on fakes, never pr
   - the Shared Moment participation reads, at `artifacts/api-server/src/routes/sharedMoments.ts:420#router.get`;
   - tag notifications that land on `/memory/<id>`.
 
-No migration. No flag changed. No write bypasses the memory kernel: the only Memory write this lane adds a caller for is `PATCH /memories/:id/tags/:userId`, which dispatches §17 `ADD_PERSON` / `REMOVE_PERSON` through `dispatchMemoryCommand`. The client sends an `Idempotency-Key`, at `travel-buddy-standalone/src/services/memorySocial.ts:176#respondToMemoryTag`.
+No migration. No flag changed. No write bypasses the memory kernel: the only Memory write this lane adds a caller for is `PATCH /memories/:id/tags/:userId`, which dispatches §17 `ADD_PERSON` / `REMOVE_PERSON` through `dispatchMemoryCommand`. The client sends an `Idempotency-Key`, at `travel-buddy-standalone/src/services/memorySocial.ts:181#respondToMemoryTag`.
 
 ### §TM.2 Client, per flow
 
 - **HM-F09.** The Memory screen's StampButton was seeded from `memory_likes` but wrote an entity STAMP, a different table. It is now controlled by `useMemoryLike` (`travel-buddy-standalone/src/hooks/useMemoryLike.ts:20#useMemoryLike`), which writes `POST|DELETE /memories/:id/like`. The screen passes it as `controlledStamp` at `travel-buddy-standalone/src/features/memories/social/MemorySocialBar.tsx:51#controlledStamp`. A refused delete is now said rather than hidden behind `router.back()`, at `travel-buddy-standalone/app/memory/[id].tsx:182#if`.
 - **HM-F12.** The tagged person approves or removes their own tag, and the owner may remove a participant but is never offered an approve. The section is `travel-buddy-standalone/src/features/memories/social/MemoryParticipantsSection.tsx:84#MemoryParticipantsSection`. A tagged person who may not read the Memory (§23: participation alone grants no access) can still answer their tag from the "not found" screen, because `GET /memories/:id/tags` answers a tagged person: `travel-buddy-standalone/src/features/memories/social/MemoryParticipantsSection.tsx:138#MemoryTagConsentFallback`.
 - **HM-F13.** Save and unsave are offered to non-owners. The saved shelf is `/memory/saved`. Share runs the gate, then posts the `MEMORY` reference into a chosen thread (`POST /threads/:id/share`, resolved per reader at read time), at `travel-buddy-standalone/src/features/memories/social/MemoryShareSheet.tsx:36#MemoryShareSheet`. "Share link" appears only for a public Memory.
-- **HM-F11.** Three routes, `/memory/timeline`, `/memory/place-history` and `/memory/people-history`, share one list shell with loading, error-with-retry and empty states (`travel-buddy-standalone/src/features/memories/social/MemoryRowsScreen.tsx:48#MemoryRowsScreen`). An unbuildable projection (`degraded_unavailable`) is an error, never "no memories". The owner reaches them from the Memory screen. People history is offered only for an APPROVED participant.
-- **HM-F14.** The profile Memories tab keeps the `passport_memories` list and adds the `memories` albums the server lets this viewer see, with cursor paging: `travel-buddy-standalone/src/features/memories/social/ProfileMemoryAlbums.tsx:31#export function ProfileMemoryAlbums`, mounted line-neutrally at `travel-buddy-standalone/app/passport/[username].tsx:574#ProfileMemoryAlbums`.
+- **HM-F11.** Three routes, `/memory/timeline`, `/memory/place-history` and `/memory/people-history`, share one list shell with loading, error-with-retry and empty states (`travel-buddy-standalone/src/features/memories/social/MemoryRowsScreen.tsx:59#MemoryRowsScreen`). An unbuildable projection (`degraded_unavailable`) is an error, never "no memories". The owner reaches them from the Memory screen. People history is offered only for an APPROVED participant.
+- **HM-F14.** The profile Memories tab keeps the `passport_memories` list and adds the `memories` albums the server lets this viewer see, with cursor paging: `travel-buddy-standalone/src/features/memories/social/ProfileMemoryAlbums.tsx:35#export function ProfileMemoryAlbums`, mounted line-neutrally at `travel-buddy-standalone/app/passport/[username].tsx:574#ProfileMemoryAlbums`.
 - **HM-F15.** `/trip/:id/recap` is at `travel-buddy-standalone/app/trip/[id]/recap.tsx:32#TripRecapRoute`, linked from the Trip Memory section at `travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:89#trip-open-recap` (moved out of the trip screen verbatim by §AB). "Not on this trip" (`not_found`) is kept apart from "could not build it".
 - **HM-F17.** `/shared-moments/:id` is rebuilt.
   - A non-member is shown the preview, at `travel-buddy-standalone/app/shared-moments/[id].tsx:55#getSharedMomentPreview`. That means accept or decline an invitation, ask to join, or invitation only: `travel-buddy-standalone/src/features/sharedMoments/SharedMomentJoinPanel.tsx:23#SharedMomentJoinPanel`.
@@ -6515,7 +6515,7 @@ faked network), not production.
    - A 503 or a dropped connection showed the owner "Create a memory from this trip", and everybody else "No memory for this trip yet".
    - The section moved verbatim to its own module. The trip screen now mounts it from there (`travel-buddy-standalone/app/trip/[id].tsx:60#TripMemorySection`).
    - Only `not_found` now means none (`travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:42#res.kind === 'not_found'`). Anything else is an error with Try again (`travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:72#trip-memory-error`).
-   - `getTripMemory` and `createTripMemory` now carry `kind`. The create sends the §19 key, and a blind retry reuses it (`travel-buddy-standalone/src/services/memories.ts:502#CREATE_MEMORY_FROM_TRIP`). These edits are line-neutral, because census-media cites `travel-buddy-standalone/src/services/memories.ts:564#export async function addMemoryItemFromUrl(`.
+   - `getTripMemory` and `createTripMemory` now carry `kind`. The create sends the §19 key, and a blind retry reuses it (`travel-buddy-standalone/src/services/memories.ts:502#CREATE_MEMORY_FROM_TRIP`). These edits are line-neutral, because census-media cites `travel-buddy-standalone/src/services/memories.ts:578#export async function addMemoryItemFromUrl(`.
 3. **A refused report was thanked as sent** (view and react).
    - `reportHighlight` resolves `{ok:false}` and never rejects. The viewer chained `.then(() => 'Reported')`.
    - It now says so (`travel-buddy-standalone/src/components/HighlightViewer.tsx:449#Could not send report`).
@@ -9121,7 +9121,7 @@ mounts separate start/end controls
 `travel-buddy-standalone/app/memory/edit.tsx:387#<MemoryTimeInputs bound="end"`),
 and includes only changed time keys in its existing PATCH
 (`travel-buddy-standalone/app/memory/edit.tsx:272#...(startResult.value !== undefined`,
-`travel-buddy-standalone/src/services/memories.ts:683#export async function updateMemory(`).
+`travel-buddy-standalone/src/services/memories.ts:697#export async function updateMemory(`).
 Clear sends explicit null; incomplete typed input is an error, not a clear.
 Offsets are explicit and labeled; neither an occurrence zone nor a time is
 inferred. Untouched ISO strings are omitted, without rounding or normalization.

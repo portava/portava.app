@@ -15,8 +15,8 @@ import { router } from 'expo-router';
 import { color, space } from '../../src/theme/tokens.ts';
 
 export default function MemoryTimelineRoute() {
-  const load = useCallback<MemoryRowsLoad>(async () => {
-    const res = await getMemoryTimeline();
+  const load = useCallback<MemoryRowsLoad>(async access => {
+    const res = await getMemoryTimeline(access);
     if (!res.ok) return { ok: false, message: res.message };
     return {
       ok: true,

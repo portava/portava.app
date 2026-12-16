@@ -83,7 +83,7 @@ async function call<T extends object>(
       })
       : await send(method, path, opts);
     const json = await res.json().catch(() => null);
-    if (!res.ok) return fail(kindOf(res.status, json), (json as { message?: unknown } | null)?.message);
+    if (!res.ok) return fail(kindOf(res.status, json), access ? undefined : (json as { message?: unknown } | null)?.message);
     const picked = json === null ? null : pick(json);
     if (picked === null) return fail('db_error', 'The server answered in a shape this app does not understand.');
     return { ok: true, ...picked };
@@ -121,8 +121,13 @@ export function unsaveMemory(memoryId: string, access?: MemoryDetailAccess): Pro
 }
 
 /** The caller's saved shelf. Every row was re-judged readable by the server. */
-export function getSavedMemories(): Promise<MemorySocialResult<{ memories: Memory[]; truncated: boolean }>> {
-  return call('GET', '/api/me/saved-memories', (b) => (Array.isArray(b.memories) ? { memories: b.memories, truncated: b.truncated === true } : null));
+export function getSavedMemories(access?: MemoryDetailAccess): Promise<MemorySocialResult<{ memories: Memory[]; truncated: boolean }>> {
+  return call('GET', '/api/me/saved-memories', (b) => {
+    if (!Array.isArray(b.memories) || typeof b.truncated !== 'boolean') return null;
+    if (b.memories.some((row: Memory) => !validRowId(row?.id) || row.state === 'deleted'
+      || (access && (!validRowId(row.ownerId) || row.savedByMe !== true || (row.owner && row.owner.id !== row.ownerId))))) return null;
+    return { memories: b.memories, truncated: b.truncated };
+  }, { access });
 }
 
 // ── Share gate (HM-F13) ───────────────────────────────────────────────────────
@@ -237,21 +242,29 @@ export interface TripRecapRow {
   people: string[] | null;
 }
 
+function validRowId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
 function rowsOf<R>(container: any): { rows: R[]; truncated: boolean } | null {
-  if (!container || !Array.isArray(container.rows)) return null;
+  if (!container || !Array.isArray(container.rows) || typeof container.truncated !== 'boolean'
+    || container.rows.some((row: MemoryTimelineRow) => !validRowId(row?.memory_id)
+      || (row.title != null && typeof row.title !== 'string') || row.state === 'deleted')) return null;
   return { rows: container.rows as R[], truncated: container.truncated === true };
 }
 
-export function getMemoryTimeline(): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean }>> {
-  return call('GET', '/api/memories/timeline', (b) => rowsOf<MemoryTimelineRow>(b.timeline));
+export function getMemoryTimeline(access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean }>> {
+  return call('GET', '/api/memories/timeline', (b) => rowsOf<MemoryTimelineRow>(b.timeline), { access });
 }
 
-export function getMemoryPlaceHistory(placeId: string): Promise<MemorySocialResult<{ rows: MemoryPlaceHistoryRow[]; truncated: boolean }>> {
-  return call('GET', `/api/memories/places/${enc(placeId)}`, (b) => rowsOf<MemoryPlaceHistoryRow>(b.history));
+export function getMemoryPlaceHistory(placeId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: MemoryPlaceHistoryRow[]; truncated: boolean }>> {
+  return call('GET', `/api/memories/places/${enc(placeId)}`, (b) =>
+    b.history?.placeId === placeId ? rowsOf<MemoryPlaceHistoryRow>(b.history) : null, { access });
 }
 
-export function getMemoryPeopleHistory(personId: string): Promise<MemorySocialResult<{ rows: MemoryPeopleHistoryRow[]; truncated: boolean }>> {
-  return call('GET', `/api/memories/people/${enc(personId)}`, (b) => rowsOf<MemoryPeopleHistoryRow>(b.sharedHistory));
+export function getMemoryPeopleHistory(personId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: MemoryPeopleHistoryRow[]; truncated: boolean }>> {
+  return call('GET', `/api/memories/people/${enc(personId)}`, (b) =>
+    b.sharedHistory?.personId === personId ? rowsOf<MemoryPeopleHistoryRow>(b.sharedHistory) : null, { access });
 }
 
 // ── Trip recap (HM-F15) ───────────────────────────────────────────────────────

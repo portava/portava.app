@@ -12255,7 +12255,7 @@ The post level has four; the §6.1 attachment override has all six (`docs/specs/
 **MD385. May a person make a Memory from a media item, and whose?** §44 names
 the signal (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:385#Memory / Postcard created`).
 §31 names a kind of Memory it could be (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:286#Saved visual inspiration`).
-No action makes one. A Memory item is added by URL (`travel-buddy-standalone/src/services/memories.ts:564#export async function addMemoryItemFromUrl(`).
+No action makes one. A Memory item is added by URL (`travel-buddy-standalone/src/services/memories.ts:578#export async function addMemoryItemFromUrl(`).
 - *(a) From the viewer's own media.*
   - **To a real person:** "Save to a Memory" on one's own posts.
   - **Cost, medium:**
