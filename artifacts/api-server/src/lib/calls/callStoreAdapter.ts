@@ -38,6 +38,8 @@ export function mapParticipantRow(r: any): CallParticipant {
     status: r.status,
     invitedAt: r.invited_at ?? null,
     joinedAt: r.joined_at ?? null,
+    joinId: r.join_id ?? null,
+    joinIdRequired: r.join_id_required === true,
     leftAt: r.left_at ?? null,
     handRaisedAt: r.hand_raised_at ?? null,
   };
@@ -57,12 +59,9 @@ export interface CallStoreEx extends CallStore {
     participants: Array<{ userId: string; role: CallParticipant["role"]; status: CallParticipant["status"] }>;
   }): Promise<StoredCallSession>;
   getParticipants(callId: string): Promise<CallParticipant[]>;
-  upsertParticipant(
-    callId: string,
-    userId: string,
-    role: CallParticipant["role"],
-    status: CallParticipant["status"],
-  ): Promise<void>;
+  getParticipant(callId: string, userId: string): Promise<CallParticipant | null>;
+  admitGroup(callId: string, userId: string, joinId: string, role: CallParticipant["role"],
+    observed: CallParticipant | undefined, versioned: boolean): Promise<"joined" | "removed_from_room" | "room_terminated" | "changed">;
   setParticipantStatus(callId: string, userId: string, status: CallParticipant["status"]): Promise<void>;
   /** Most recent open (ringing|active) session the user participates in. */
   findActiveSessionForUser(userId: string): Promise<StoredCallSession | null>;
@@ -168,15 +167,22 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async getSessionByRoom(roomName) {
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_sessions")
         .select(SESSION_COLS)
         .eq("room_name", roomName)
         .maybeSingle();
+      if (error) throw new RoomReadUnavailable();
       return data ? mapSessionRow(data) : null;
     },
 
-    async applyTransition(callId, fromStatus, toStatus, patch) {
+    async applyTransition(callId, fromStatus, toStatus, patch, onlyIfEmpty) {
+      if (onlyIfEmpty) {
+        if (fromStatus !== "active" || toStatus !== "ended" || !patch.endedAt) return false;
+        const {data,error} = await sc.rpc("end_empty_group_call", {p_call: callId, p_ended:patch.endedAt});
+        if (error || typeof data !== "boolean") throw new RoomReadUnavailable();
+        return data;
+      }
       const update: Record<string, unknown> = {
         status: toStatus,
         updated_at: new Date().toISOString(),
@@ -204,13 +210,13 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .in("status", ["invited", "ringing", "joined", "left", "missed"]);
     },
 
-    async markParticipantLeft(callId, userId, atIso) {
-      await sc
-        .from("call_participants")
-        .update({ status: "left", left_at: atIso })
-        .eq("call_id", callId)
-        .eq("user_id", userId)
-        .eq("status", "joined");
+    async markParticipantLeft(callId, userId, atIso, joinId) {
+      let update = sc.from("call_participants")
+        .update({ status: "left", left_at: atIso, hand_raised_at: null })
+        .eq("call_id", callId).eq("user_id", userId).eq("status", "joined");
+      if (joinId !== undefined) update = joinId === null ? update.is("join_id", null) : update.eq("join_id", joinId);
+      const { error } = await update;
+      if (error) throw new RoomReadUnavailable();
     },
 
     async listOpenSessions() {
@@ -283,35 +289,41 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
       }
     },
 
+    async getParticipant(callId, userId) {
+      const {data,error} = await sc.from("call_participants")
+        .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at, join_id, join_id_required")
+        .eq("call_id",callId).eq("user_id",userId).maybeSingle();
+      if (error) throw new RoomReadUnavailable();
+      return data ? mapParticipantRow(data) : null;
+    },
+
     async getParticipants(callId) {
       const { data, error } = await sc
         .from("call_participants")
-        .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at")
+        .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at, join_id, join_id_required")
         .eq("call_id", callId);
       if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
       return data.map(mapParticipantRow);
     },
 
-    async upsertParticipant(callId, userId, role, status) {
-      await sc
-        .from("call_participants")
-        .upsert(
-          {
-            call_id: callId,
-            user_id: userId,
-            role,
-            status,
-            ...(status === "joined" ? { joined_at: new Date().toISOString() } : {}),
-          },
-          { onConflict: "call_id,user_id" },
-        );
+    async admitGroup(callId, userId, joinId, role, observed, versioned) {
+      const { data, error } = await sc.rpc("admit_group_call", {
+        p_call: callId, p_user: userId, p_join: joinId, p_role: role,
+        p_seen_status: observed?.status ?? null, p_seen_role: observed?.role ?? null,
+        p_seen_join: observed?.joinId ?? null, p_versioned: versioned,
+      });
+      if (error || !["joined","removed_from_room","room_terminated","changed"].includes(data))
+        throw new RoomReadUnavailable();
+      return data;
     },
 
     async setParticipantStatus(callId, userId, status) {
       if (status === "removed") {
         const { data, error } = await sc.from("call_participants")
           .update({ status, hand_raised_at: null })
-          .eq("call_id", callId).eq("user_id", userId).eq("status", "joined")
+          // The route already observed a joined target. A concurrent voluntary
+          // departure cannot make that participant eligible to rejoin.
+          .eq("call_id", callId).eq("user_id", userId).in("status", ["joined","left"])
           .in("role", ["speaker", "listener", "participant"])
           .select("user_id, status").single();
         if (error || data?.user_id !== userId || data.status !== status) throw new Error("Room removal unconfirmed");

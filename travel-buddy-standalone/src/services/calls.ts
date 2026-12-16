@@ -24,6 +24,8 @@ export interface CallSessionDto {
 
 export interface CallJoinGrant {
   session: CallSessionDto;
+  /** Group connection only. Never use a prior connection to leave a new one. */
+  joinId?: string;
   /** LiveKit connection details — short-TTL, single-purpose. */
   livekitUrl: string;
   token: string;
@@ -73,7 +75,7 @@ export async function startGroupCall(input: {
   contextType: Extract<CallContextType, 'trip_crew' | 'event'>;
   contextId: string;
 }): Promise<CallResult<CallJoinGrant>> {
-  return api('/api/calls', 'POST', { ...input, callType: 'group_voice' });
+  return api('/api/calls', 'POST', { ...input, callType: 'group_voice', joinVersion: 1 });
 }
 
 export async function acceptCall(callId: string, opts?: { asVideo?: boolean }): Promise<CallResult<CallJoinGrant>> {
@@ -89,11 +91,11 @@ export async function endCall(callId: string): Promise<CallResult<{ status: Call
 }
 
 export async function joinCall(callId: string): Promise<CallResult<CallJoinGrant>> {
-  return api(`/api/calls/${encodeURIComponent(callId)}/join`, 'POST');
+  return api(`/api/calls/${encodeURIComponent(callId)}/join`, 'POST', { joinVersion: 1 });
 }
 
-export async function leaveCall(callId: string): Promise<CallResult<{ status: CallStatus }>> {
-  return api(`/api/calls/${encodeURIComponent(callId)}/leave`, 'POST');
+export async function leaveCall(callId: string, joinId?: string): Promise<CallResult<{ status: CallStatus }>> {
+  return api(`/api/calls/${encodeURIComponent(callId)}/leave`, 'POST', joinId === undefined ? undefined : { joinId });
 }
 
 /** Participant row + privacy-safe identity for the in-room list. */

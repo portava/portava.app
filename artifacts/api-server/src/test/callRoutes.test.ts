@@ -189,7 +189,8 @@ function makeMemStore() {
     async getSessionByRoom(roomName) {
       return [...sessions.values()].find((s) => s.roomName === roomName) ?? null;
     },
-    async applyTransition(callId, fromStatus, toStatus, patch) {
+    async applyTransition(callId, fromStatus, toStatus, patch, onlyIfEmpty) {
+      if (onlyIfEmpty && participants.get(callId)?.some(p => p.status === "joined")) return false;
       const s = sessions.get(callId);
       if (!s || s.status !== fromStatus) return false;
       s.status = toStatus;
@@ -201,21 +202,30 @@ function makeMemStore() {
       const p = (participants.get(callId) ?? []).find((x) => x.userId === userId);
       if (p) { p.status = "joined"; p.joinedAt = atIso; }
     },
-    async markParticipantLeft(callId, userId, atIso) {
-      const p = (participants.get(callId) ?? []).find((x) => x.userId === userId);
-      if (p && p.status === "joined") { p.status = "left"; p.leftAt = atIso; }
+    async markParticipantLeft(callId, userId, atIso, joinId) {
+      const p = participants.get(callId)?.find(x => x.userId === userId);
+      if (p?.status === "joined" && (joinId === undefined || (p.joinId ?? null) === joinId)) {
+        p.status = "left"; p.leftAt = atIso; p.handRaisedAt = null;
+      }
     },
     async listOpenSessions() {
       return [...sessions.values()].filter((s) => s.status === "ringing" || s.status === "active");
     },
     async writeCallHistoryMessage(session) { historyWrites.push(session.id); },
     async getParticipants(callId) { return participants.get(callId) ?? []; },
-    async upsertParticipant(callId, userId, role, status) {
+    async getParticipant(callId,userId) { return participants.get(callId)?.find(p => p.userId === userId) ?? null; },
+    async admitGroup(callId, userId, joinId, role, prior, versioned) {
       const list = participants.get(callId) ?? [];
-      const existing = list.find((p) => p.userId === userId);
-      if (existing) existing.status = status;
-      else list.push({ callId, userId, role, status, invitedAt: new Date().toISOString(), joinedAt: null, leftAt: null });
-      participants.set(callId, list);
+      const p = list.find(x => x.userId === userId);
+      if (sessions.get(callId)?.status !== "active") return "room_terminated";
+      if (p?.status === "removed") return "removed_from_room";
+      if (p?.status !== prior?.status || p?.joinId !== prior?.joinId || p?.role !== prior?.role) return "changed";
+      const now = new Date().toISOString();
+      const joined = {callId, userId, role, status:"joined" as const, joinId, joinIdRequired:versioned, joinedAt:now, leftAt:null};
+      if (p) Object.assign(p,joined);
+      else list.push({...joined, invitedAt:now});
+      participants.set(callId,list);
+      return "joined";
     },
     async setParticipantStatus(callId, userId, status) {
       const p = (participants.get(callId) ?? []).find((x) => x.userId === userId);
@@ -708,6 +718,132 @@ describe("group crew rooms", () => {
     wireDepsKeepStore({ isActiveCrewMember: async () => false });
     assert.deepEqual((await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN)).body, { session: null });
     assert.equal((await req("GET", room, undefined, CALLEE_TOKEN)).body.reason, "not_crew_member");
+  });
+
+  for (const path of ["join", "start"]) {
+    it("withholds the " + path + " response after removal during token signing", async () => {
+      const id = (await req("POST", "/api/calls", groupStartBody)).body.session.id;
+      await req("POST", "/api/calls/" + id + "/join", {}, CALLEE_TOKEN);
+      _setTestCallDeps({
+        makeGateway: () => gateway, makeStore: () => store, livekitUrl: () => "wss://livekit.test",
+        mintToken: async () => {
+          await store.setParticipantStatus(id, CALLEE_ID, "removed");
+          return "discard";
+        },
+      });
+      const r = path === "start" ? await req("POST", "/api/calls", groupStartBody, CALLEE_TOKEN)
+        : await req("POST", "/api/calls/" + id + "/join", {}, CALLEE_TOKEN);
+      assert.equal(r.status, 403);
+      assert.equal(r.body.reason, "removed_from_room");
+      assert.equal(r.body.token, undefined);
+      assert.equal((await store.getParticipants(id)).find(p => p.userId === CALLEE_ID)?.status, "removed");
+    });
+  }
+
+  it("a late connection signal cannot undo voluntary leave or removal", async () => {
+    const id = (await req("POST", "/api/calls", groupStartBody)).body.session.id;
+    const room = "/api/calls/" + id;
+    const kicked: string[] = [];
+    _setTestWebhookDeps({
+      verifier: {receive: async raw => JSON.parse(raw)}, store: () => store,
+      admin: () => ({endRoom: async () => {}, removeParticipant: async (_room:string, uid:string) => { kicked.push(uid); }}),
+    });
+    try {
+      const joined = await req("POST", room + "/join", {}, CALLEE_TOKEN);
+      const old = {event:"participant_joined", room:{name:store.__sessions.get(id)!.roomName},
+        participant:{identity:CALLEE_ID,attributes:{portavaJoin:joined.body.joinId}}};
+      await req("POST", room + "/leave", {}, CALLEE_TOKEN);
+      await req("POST", "/api/calls/webhook", old);
+      const status = async () => (await store.getParticipants(id)).find(p => p.userId === CALLEE_ID)?.status;
+      assert.equal(await status(), "left");
+      await req("POST", room + "/join", {}, CALLEE_TOKEN);
+      await store.setParticipantStatus(id, CALLEE_ID, "removed");
+      await req("POST", "/api/calls/webhook", old);
+      assert.equal(await status(), "removed");
+      assert.deepEqual(kicked,[CALLEE_ID]);
+    } finally { _setTestWebhookDeps(null); }
+  });
+
+  it("keeps a failed remote removal retryable and never changes a removed row", async () => {
+    const id = (await req("POST", "/api/calls", groupStartBody)).body.session.id;
+    const room = "/api/calls/" + id;
+    await req("POST", room + "/join", {}, CALLEE_TOKEN);
+    await store.setParticipantStatus(id,CALLEE_ID,"removed");
+    let calls = 0;
+    _setTestWebhookDeps({
+      verifier: { receive: async raw => JSON.parse(raw) }, store: () => store,
+      admin: () => ({endRoom: async () => {}, removeParticipant:async () => {
+        if (++calls === 1) throw new Error("offline");
+      }}),
+    });
+    try {
+      const signal = () => req("POST", "/api/calls/webhook", {event:"participant_joined",
+        room:{name:store.__sessions.get(id)!.roomName},participant:{identity:CALLEE_ID}});
+      assert.equal((await signal()).status,503);
+      assert.equal((await signal()).status,200);
+      assert.equal(calls,2);
+      assert.equal((await store.getParticipant(id,CALLEE_ID))?.status,"removed");
+    } finally { _setTestWebhookDeps(null); }
+  });
+
+  it("does not hand out a prepared token when crew membership is withdrawn during signing", async () => {
+    const id = (await req("POST", "/api/calls", groupStartBody)).body.session.id;
+    _setTestCallDeps({
+      makeGateway: () => gateway, makeStore: () => store, livekitUrl: () => "wss://livekit.test",
+      mintToken: async () => {
+        gateway.isActiveCrewMember = async () => false;
+        return "discard";
+      },
+    });
+    const denied = await req("POST","/api/calls/" + id + "/join",{ joinVersion:1 },CALLEE_TOKEN);
+    assert.equal(denied.status,403);
+    assert.equal(denied.body.reason,"not_crew_member");
+    assert.equal(denied.body.token,undefined);
+    assert.equal(await store.getParticipant(id,CALLEE_ID),null);
+  });
+
+  it("refuses direct ringing controls on rooms and cannot end a crew after departure", async () => {
+    const id = (await req("POST","/api/calls",groupStartBody)).body.session.id;
+    const path = "/api/calls/" + id;
+    await req("POST",path+"/join",{},CALLEE_TOKEN);
+    const grants = mintedTokens.length;
+    for (const verb of ["accept","decline"]) {
+      const reply = await req("POST",path+"/"+verb,{},CALLEE_TOKEN);
+      assert.equal(reply.status,400);
+      assert.equal(reply.body.token,undefined);
+    }
+    assert.equal(mintedTokens.length,grants);
+    await req("POST",path+"/leave",{},CALLEE_TOKEN);
+    assert.equal((await req("POST",path+"/end",{},CALLEE_TOKEN)).status,403);
+    assert.equal(store.__sessions.get(id)?.status,"active");
+    assert.equal((await store.getParticipant(id,CALLEE_ID))?.status,"left");
+    assert.equal(store.__history.length,0);
+  });
+
+  it("an earlier connection cannot dismiss a rejoin by HTTP or media webhook", async () => {
+    const id = (await req("POST", "/api/calls", groupStartBody)).body.session.id;
+    const room = "/api/calls/" + id;
+    const old = (await req("POST", room + "/join", {}, CALLEE_TOKEN)).body.joinId;
+    await req("POST", room + "/leave", {joinId:old}, CALLEE_TOKEN);
+    const next = (await req("POST", room + "/join", {joinVersion:1}, CALLEE_TOKEN)).body.joinId;
+    assert.equal((await req("POST", room + "/leave", {}, CALLEE_TOKEN)).status,409);
+    const roster = await req("GET", room);
+    assert.equal(JSON.stringify(roster.body).includes("joinId"),false);
+    assert.notEqual(old, next);
+    assert.equal((await req("POST", room + "/leave", {joinId:old}, CALLEE_TOKEN)).status, 409);
+    assert.equal((await req("POST", room + "/leave", {joinId:"bad"}, CALLEE_TOKEN)).status, 400);
+    _setTestWebhookDeps({
+      verifier: { receive: async raw => JSON.parse(raw) }, store: () => store,
+      admin: () => ({endRoom: async () => {}}),
+    });
+    try {
+      for (const joinId of [old, undefined, next]) {
+        await req("POST", "/api/calls/webhook", {event:"participant_left",
+          room:{name:store.__sessions.get(id)!.roomName},participant:{identity:CALLEE_ID,attributes:{portavaJoin:joinId}}});
+        const me = (await store.getParticipants(id)).find(p => p.userId === CALLEE_ID);
+        assert.equal(me?.status, joinId === next ? "left" : "joined");
+      }
+    } finally { _setTestWebhookDeps(null); }
   });
 
   it("room stays open until the LAST participant leaves, then ends with history", async () => {
@@ -1821,7 +1957,7 @@ describe("event room control receipts", () => {
     assert.deepEqual(attempted, ["two","one","one"]);
   });
 
-  it("conditions each write on joined participation and checks the returned row", async () => {
+  it("checks each participant write receipt and protects removal across a concurrent leave", async () => {
     const { makeCallStore } = await import("../lib/calls/callStoreAdapter.js");
     const filters = new Map<string,unknown>();
     let receipt: Record<string,unknown> | null = null;
@@ -1841,7 +1977,7 @@ describe("event room control receipts", () => {
     for (const test of cases) {
       receipt = null;
       await assert.rejects(test.write);
-      assert.equal(filters.get("status"), "joined");
+      assert.deepEqual(filters.get("status"), "status" in test.row ? ["joined","left"] : "joined");
       assert.equal(filters.get("user_id"), "one");
       assert.equal(filters.get("call_id"), "room");
       assert.deepEqual(filters.get("role"), 'hand_raised_at' in test.row ? "listener" : ["speaker","listener","participant"]);

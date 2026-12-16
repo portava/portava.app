@@ -57,9 +57,11 @@ export async function mintCallToken(opts: {
   allowVideo: boolean;
   /** Group rooms: listeners join subscribe-only until promoted. */
   canPublishAudio?: boolean;
+  joinId?: string;
 }): Promise<string> {
   const at = new AccessToken(opts.env.apiKey, opts.env.apiSecret, {
     identity: opts.userId,
+    ...(opts.joinId ? { attributes: { portavaJoin: opts.joinId } } : {}),
     name: opts.displayName ?? undefined,
     ttl: CALL_CONFIG.TOKEN_TTL_SECONDS,
   });

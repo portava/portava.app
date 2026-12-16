@@ -1,4 +1,4 @@
-import { getCrewCall, getEventRoom, joinCall, endCall, startGroupCall, getActiveCall, removeParticipant, setParticipantRole } from '../calls.ts';
+import { getCrewCall, getEventRoom, joinCall, endCall, startGroupCall, getActiveCall, leaveCall, removeParticipant, setParticipantRole } from '../calls.ts';
 // NOTE: SDK transport only; real observer, token checks and HTTP implementation run.
 jest.mock('../../lib/supabase.ts', () => {
   const listeners = new Set();
@@ -497,3 +497,21 @@ for (const offer of [false,true]) {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 }
+
+it('sends the connection ID only in the authenticated room leave body', async () => {
+  fetchMock.mockResolvedValueOnce({ok:true,status:200,json:async()=>({status:'active'})});
+  const joinId = 'a0000000-0000-4000-8000-000000000001';
+  expect((await leaveCall('room/7',joinId)).ok).toBe(true);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/calls/room%2F7/leave',
+    expect.objectContaining({method:'POST',body:JSON.stringify({joinId}),cache:'no-store'}));
+});
+
+it('negotiates connection-aware departure for both group room entry paths', async () => {
+  fetchMock.mockResolvedValue({ok:true,status:200,json:async()=>({session:room})});
+  await startGroupCall({contextType:'event',contextId:'market'});
+  await joinCall('abc');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  for (const [, request] of fetchMock.mock.calls) {
+    expect(JSON.parse(String(request?.body))).toMatchObject({joinVersion:1});
+  }
+});

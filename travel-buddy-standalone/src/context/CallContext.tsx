@@ -189,6 +189,7 @@ export function CallProvider({
   const unbindSpeakers = useRef<(() => void) | null>(null);
   const groupPoll = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionRef = useRef<CallSessionDto | null>(null);
+  const joinRef = useRef<string | undefined>(undefined);
   // The request object also identifies one attempt, even on same-room reentry.
   const attempt = useRef<MessagingOwnerRequest | null>(null);
   const incoming = useRef<IncomingCallInfo | null>(null);
@@ -235,6 +236,7 @@ export function CallProvider({
     unbindSpeakers.current?.(); unbindSpeakers.current = null;
     const connected = sessionRef.current;
     sessionRef.current = null;
+    joinRef.current = undefined;
     if (mounted.current) setState({ ...INITIAL, error });
     if (connected) void bridge?.disconnect().catch(() => {});
   }, [bridge, clearTimers]);
@@ -295,13 +297,14 @@ export function CallProvider({
       if (attempt.current !== owner) return false;
       teardown(message);
       // Group leave ends the room only if nobody else is still there.
-      void (group ? apiLeave(session.id) : apiEnd(session.id)).catch(() => {});
+      void (group ? apiLeave(session.id, grant.joinId) : apiEnd(session.id)).catch(() => {});
       return false;
     };
     if (!bridge) return fail('Calling is not available in this build yet.');
     patch({ phase: 'connecting', session, micMuted: !microphoneEnabled, handRaised: false,
       myRole: event ? grant.role ?? 'listener' : null });
     sessionRef.current = session;
+    joinRef.current = group ? grant.joinId : undefined;
     holdRinging.current = !!opts?.awaitAccept;
     try {
       await bridge.connect({ url: grant.livekitUrl, token: grant.token, videoEnabled, microphoneEnabled });
@@ -347,7 +350,9 @@ export function CallProvider({
   }, [begin, patch, ringTimeoutMs, teardown]);
 
   function validGrant(grant: CallJoinGrant | null | undefined) {
-    return !!grant?.session?.id && !!grant.token && !!grant.livekitUrl && !grant.session.endedAt
+    return !!grant?.session?.id &&
+      (grant.joinId === undefined || (typeof grant.joinId === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(grant.joinId))) &&
+      !!grant.token && !!grant.livekitUrl && !grant.session.endedAt
       && ['active', 'ringing'].includes(grant.session.status);
   }
 
@@ -563,9 +568,11 @@ export function CallProvider({
     async hangUp() {
       const s = sessionRef.current;
       // An alert may stay open while the user moves to a different call.
-      if (s !== state.session || incoming.current !== state.incoming) return;
+      if (s !== state.session || incoming.current !== state.incoming ||
+          (s?.callType === 'group_voice' && attempt.current !== roomAttempt)) return;
+      const joinId = joinRef.current;
       teardown();
-      if (s) await (s.callType === 'group_voice' ? apiLeave(s.id) : apiEnd(s.id)).catch(() => {});
+      if (s) await (s.callType === 'group_voice' ? apiLeave(s.id, joinId) : apiEnd(s.id)).catch(() => {});
     },
 
     async toggleMute() {
@@ -644,7 +651,7 @@ export function CallProvider({
       const ok = await connectMedia(owner, grant, false, { muted: true });
       if (ok && attempt.current === owner) patch({ minimized: true });
     },
-  }), [runControl, begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
+  }), [runControl, roomAttempt, begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
 
   return (
     <StateCtx.Provider value={state}>

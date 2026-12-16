@@ -315,3 +315,31 @@ it('waits for moderation confirmation and keeps the room open on failure', async
   expect(api.setParticipantRole).toHaveBeenCalledWith('e', 'p', 'listener');
   expect(result.current.state.error).toMatch(/confirm/);
 });
+
+it('leaves only the connection that failed or is still on screen, including same-room reentry', async () => {
+  const { bridge, join, result } = await setup();
+  const one = 'a0000000-0000-4000-8000-000000000001';
+  const two = 'a0000000-0000-4000-8000-000000000002';
+  const three = 'a0000000-0000-4000-8000-000000000003';
+  api.joinCall.mockResolvedValueOnce(ok({...grant,joinId:one})).mockResolvedValueOnce(ok({...grant,joinId:two}))
+    .mockResolvedValueOnce(ok({...grant,joinId:three}));
+  bridge.connect.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { expect(await join()).toBe(false); });
+  expect(api.leaveCall).toHaveBeenCalledWith('e',one);
+  await act(async () => { expect(await join()).toBe(true); });
+  const previous = result.current.actions;
+  await act(async () => { await previous.hangUp(); expect(await join()).toBe(true); });
+  await act(async () => { await previous.hangUp(); });
+  expect(result.current.state.phase).toBe('connected');
+  expect(api.leaveCall).toHaveBeenLastCalledWith('e',two);
+  await act(async () => { await result.current.actions.hangUp(); });
+  expect(api.leaveCall.mock.calls).toEqual([['e',one],['e',two],['e',three]]);
+});
+
+it('refuses a malformed connection ID without falling back to a legacy leave', async () => {
+  const {bridge,join} = await setup();
+  api.joinCall.mockResolvedValueOnce(ok({...grant,joinId:'bad'}));
+  await act(async () => { expect(await join()).toBe(false); });
+  expect(bridge.connect).not.toHaveBeenCalled();
+  expect(api.leaveCall).not.toHaveBeenCalled();
+});
