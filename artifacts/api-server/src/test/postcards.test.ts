@@ -2031,6 +2031,35 @@ describe('census-media §37.10 — the owner delete moves the cover, an uncounta
     return { client, release, reached: reachedP };
   }
 
+  for (const change of ['held', 'deleted', 'failed'] as const) {
+    it('a late completion cannot overwrite a concurrent ' + change + ' slot', async () => {
+      seedFile(A_ID, 0, 'pending', 'pending');
+      const path = `/postcards/${POST_ID}/media/${A_ID}/complete`;
+      const finish = () => apiReq('POST', path, { mimeType: 'image/jpeg', fileSizeBytes: 500_000 }, TOKEN_OWNER);
+      const g = gatedClient((table, verb, row) => table === 'post_media' && verb === 'update' && row.processing_status === 'ready');
+      _setTestClient(g.client, true);
+      const late = finish();
+      await g.reached;
+      try {
+        if (change === 'held') {
+          __flagRows = [{ flag: 'media_moderation_classifier_enabled', enabled: true }];
+          const winner = await finish();
+          assert.equal(winner.status, 200);
+          assert.equal(status(A_ID), 'flagged');
+        } else if (change === 'deleted') {
+          assert.equal((await ownerDelete(A_ID)).status, 200);
+        } else allPostMedia[0].processing_status = 'failed';
+      } finally { g.release(); }
+      const result = await late;
+      assert.equal(result.status, change === 'held' ? 200 : 409);
+      if (change === 'held') assert.equal(status(A_ID), 'flagged');
+      if (change === 'failed') assert.equal(allPostMedia[0].processing_status, 'failed');
+      if (change === 'deleted') assert.equal(allPostMedia.length, 0);
+      assert.equal(posts[POST_ID].media_count,0);
+      assert.equal(allPostcards.length,0);
+    });
+  }
+
   // ── Item 1 ──
   it('ITEM 1 — the OWNER deleting the cover file moves the cover to the next file that counts; deleting the last clears it', async () => {
     seedFile(A_ID, 0); seedFile(B_ID, 1); seedPassport(url(A_ID), 2);

@@ -235,9 +235,10 @@ function makeClient() {
     };
     const run = () => {
       if (patch) {
-        for (const r of rows()) Object.assign(r, patch);
-        state.updates.push({ table, patch });
-        return { data: null, error: null };
+        const affected = rows();
+        for (const r of affected) Object.assign(r, patch);
+        if (affected.length) state.updates.push({ table, patch });
+        return { data: returning ? affected : null, error: null };
       }
       if (del) {
         const keep = (r: any) => !filters.every((f) => f(r));
@@ -248,7 +249,7 @@ function makeClient() {
       return { data: rows(), error: null };
     };
     const b: any = {
-      select() { if (del) returning = true; return b; },
+      select() { if (del || patch) returning = true; return b; },
       update(p: any) { patch = p; return b; },
       delete() { del = true; return b; },
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },

@@ -707,7 +707,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   // Load + verify ownership
   const { data: mediaRow, error: mediaErr } = await sc
     .from('post_media')
-    .select('id, user_id, post_id, storage_path, storage_bucket, media_type, processing_status')
+    .select('id, user_id, post_id, storage_path, storage_bucket, media_type, processing_status, moderation_status')
     .eq('id', mediaId)
     .eq('post_id', postId)
     .maybeSingle();
@@ -723,6 +723,11 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   // Idempotent: already ready
   if ((mediaRow as any).processing_status === 'ready') {
     res.status(200).json({ ok: true });
+    return;
+  }
+
+  if (mediaRow.processing_status !== 'pending' || mediaRow.moderation_status !== 'pending') {
+    sendError(res, 'conflict', 'This upload is no longer pending.');
     return;
   }
 
@@ -1050,10 +1055,14 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     baseUpdate.feed_url = feedUrl;
   }
 
-  let { error: updateErr } = await sc
-    .from('post_media')
+  // Verification can outlive a parallel completion, deletion or moderation
+  // decision. Apply the same preconditions on every schema fallback.
+  const publish = () => sc.from('post_media')
     .update(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate)
-    .eq('id', mediaId);
+    .eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id)
+    .eq('storage_path', storagePath).eq('processing_status', 'pending')
+    .eq('moderation_status', 'pending').select('id');
+  let { data: published, error: updateErr } = await publish();
 
   // Graceful degrade: feed_url/feed_storage_path missing (migration 0208 not
   // applied in this environment) — drop them and retry. The variant object is
@@ -1073,11 +1082,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     delete baseUpdate.feed_url;
     feedStoragePath = null;
     feedUrl = null;
-    const retry = await sc
-      .from('post_media')
-      .update(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate)
-      .eq('id', mediaId);
-    updateErr = retry.error;
+    ({ data: published, error: updateErr } = await publish());
   }
 
   // Graceful degrade: stamp_overlay column missing (migration 0129 not applied
@@ -1091,13 +1096,21 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     req.log.warn({ err: updateErr }, 'postcards: stamp_overlay column missing — completing without overlay (apply migration 0129)');
     overlay = null;
     overlayError = 'stamp_overlay_not_supported';
-    const retry = await sc.from('post_media').update(baseUpdate).eq('id', mediaId);
-    updateErr = retry.error;
+    ({ data: published, error: updateErr } = await publish());
   }
 
   if (updateErr) {
     req.log.error({ err: updateErr }, 'postcards: failed to complete media upload');
     sendError(res, "db_error", "We couldn't finish your upload. Please try again.", { exposeDetail: true });
+    return;
+  }
+  if (published?.length !== 1 || published[0].id !== mediaId) {
+    const winner = await sc.from('post_media').select('processing_status')
+      .eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id)
+      .eq('storage_path', storagePath).maybeSingle();
+    if (winner.error) sendError(res, 'db_error', 'Could not verify the upload. Retry confirmation.');
+    else if (winner.data?.processing_status === 'ready') res.status(200).json({ ok: true });
+    else sendError(res, 'conflict', 'This upload is no longer pending.');
     return;
   }
   const counts = await syncPostcardAfterMediaChange(sc, postId, user, req); res.status(200).json({ ok: true, mediaCount: counts.mediaCount, hasVideo: counts.hasVideo, ...(p.stampOverlay ? (overlay ? { stampOverlayApplied: true } : { stampOverlayApplied: false, stampOverlayError: overlayError ?? 'stamp_unavailable' }) : {}) }); }); // census-media §37.9: the step below is shared with admin moderation; the response is unchanged

@@ -31,7 +31,13 @@ BEGIN
         AND p.author_id=r.author_id AND p.status='active' AND p.deleted_at IS NULL
         AND p.visibility=draft.visibility AND p.content=draft.content
         AND p.trip_id IS NOT DISTINCT FROM draft.trip_id
-        AND p.add_to_passport=draft.add_to_passport AND p.media_count=0;
+        AND p.add_to_passport=draft.add_to_passport AND p.media_count=0
+        AND (p.location_name,p.location_city,p.location_country,p.location_lat,p.location_lng,
+             p.location_place_id,p.canonical_location_id) IS NOT DISTINCT FROM
+            (draft.location_name,draft.location_city,draft.location_country,draft.location_lat,draft.location_lng,
+             draft.location_place_id,draft.canonical_location_id)
+        -- A held file does not count towards media_count but it is still complete.
+        AND NOT EXISTS (SELECT FROM public.post_media m WHERE m.post_id=p.id AND m.processing_status='ready');
     IF original IS NULL THEN
       RAISE EXCEPTION 'Draft no longer matches an open postcard' USING ERRCODE='P4338';
     END IF;

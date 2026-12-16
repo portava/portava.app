@@ -272,8 +272,8 @@ function makeFake() {
   const db: Record<string, any[]> = {
     feature_flags: [],
     post_media: [
-      { id: IMAGE_SLOT, user_id: USER, post_id: POST_ID, storage_path: IMAGE_SLOT_PATH, storage_bucket: "post-media", media_type: "image", file_size_bytes: 1000, processing_status: "pending" },
-      { id: VIDEO_SLOT, user_id: USER, post_id: POST_ID, storage_path: VIDEO_SLOT_PATH, storage_bucket: "post-media", media_type: "video", file_size_bytes: 1000, processing_status: "pending" },
+      { id: IMAGE_SLOT, user_id: USER, post_id: POST_ID, storage_path: IMAGE_SLOT_PATH, storage_bucket: "post-media", media_type: "image", file_size_bytes: 1000, processing_status: "pending", moderation_status: "pending" },
+      { id: VIDEO_SLOT, user_id: USER, post_id: POST_ID, storage_path: VIDEO_SLOT_PATH, storage_bucket: "post-media", media_type: "video", file_size_bytes: 1000, processing_status: "pending", moderation_status: "pending" },
     ],
   };
 

@@ -56,6 +56,9 @@ try {
   assert.equal(independent.replayed,false);
   const [{n}] = await db.query("SELECT count(*)::int AS n FROM public.posts WHERE content='Synthetic caption' AND location_city='Seoul' AND visibility='private'");
   assert.equal(n,3);
+  await first.query("UPDATE public.posts SET location_city='Updated' WHERE id=$1",[independent.id]);
+  await assert.rejects(request(second,'draft_one',b.id),{code:'P4338'});
+  console.log('PASS edited location cannot silently change the approved draft');
   const draft = await request(first,'draft_one');
   await db.exec(`UPDATE public.posts SET status='deleted',deleted_at=now() WHERE id='${draft.id}'`);
   await assert.rejects(request(first,'draft_one'),{code:'P4338'});
@@ -67,6 +70,57 @@ try {
   await db.exec('GRANT EXECUTE ON FUNCTION public.create_postcard_once(text,text,jsonb) TO service_role');
   assert.equal((await request(first,'draft_two')).replayed,true);
   console.log('PASS rollback stops writes and recovery preserves receipts');
+
+  // Run both application handlers against the migrated tables. Only the
+  // object store and authentication provider are synthetic.
+  const { startPressedLayoverApp } = await import('../src/test/db/pressedLayoverApp.ts');
+  const { default: postcards } = await import('../src/routes/postcards.ts');
+  const { default: sharp } = await import('sharp');
+  const jpeg = await sharp({create:{width:32,height:24,channels:3,background:'#357'}}).jpeg().toBuffer();
+  const objects = new Map();
+  Object.defineProperty(db.client,'storage',{value:{from(bucket) {
+    assert.equal(bucket,'post-media');
+    return {
+      createSignedUploadUrl: async path => ({data:{signedUrl:'https://objects.invalid/'+path},error:null}),
+      download: async path => ({data:objects.has(path)? new Blob([objects.get(path)]) : null,error:null}),
+      upload: async (path,bytes) => { objects.set(path,bytes); return {data:{path},error:null}; },
+    };
+  }}});
+  await db.setFlags({disable_posting:false,disable_media_uploads:false,media_moderation_classifier_enabled:false});
+  const app = await startPressedLayoverApp(db,{extraRouters:[postcards]});
+  try {
+    const create = () => app.call('POST','/api/postcards/drafts/connected_retry_01',a,{visibility:'private',addToPassport:true});
+    const created = await create();
+    assert.equal(created.status,201,created.raw);
+    const retry = await create();
+    assert.equal(retry.status,201,retry.raw);
+    assert.equal(retry.body.id,created.body.id);
+    const post = created.body.id;
+    const payload = {mimeType:'image/jpeg',fileSizeBytes:jpeg.length};
+    const slot = await app.call('POST','/api/postcards/'+post+'/media/upload-url',a,payload);
+    assert.equal(slot.status,200,slot.raw);
+    objects.set(slot.body.path,jpeg);
+    const finish = () => app.call('POST','/api/postcards/'+post+'/media/'+slot.body.mediaId+'/complete',a,payload);
+    const replies = await Promise.all([finish(),finish()]);
+    for (const reply of replies) {
+      assert.equal(reply.status,200,reply.raw);
+      assert.equal(reply.body.ok,true);
+    }
+    const again = await finish();
+    assert.equal(again.status,200,again.raw);
+    const [{count,approved,passport}] = await db.query(`SELECT media_count AS count,
+      (SELECT count(*)::int FROM public.post_media WHERE post_id=p.id AND processing_status='ready' AND moderation_status='approved') AS approved,
+      (SELECT count(*)::int FROM public.passport_postcards WHERE post_id=p.id) AS passport
+      FROM public.posts p WHERE id='${post}'`);
+    assert.deepEqual([count,approved,passport],[1,1,1]);
+    assert.equal((await create()).status,409,'a completed draft cannot start again');
+    // A held file is ready but excluded from the visible media count.
+    await first.query("UPDATE public.post_media SET moderation_status='flagged' WHERE post_id=$1",[post]);
+    await first.query("UPDATE public.posts SET media_count=0 WHERE id=$1",[post]);
+    assert.equal((await create()).status,409,'held media is not an empty draft');
+    console.log('PASS a completed or withheld file cannot reopen its original draft');
+    console.log('PASS loopback create, replay, slot, concurrent completion and replay with one counted photo and one Passport entry');
+  } finally { await app.close(); }
 } finally {
   await Promise.all(clients.map(c=>c.end()));
   await db.close();
