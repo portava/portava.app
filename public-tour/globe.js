@@ -20,9 +20,11 @@ if (root && canvas && CITIES.length) {
     measure();
     window.addEventListener("resize", measure);
 
+    // cobe wants the drawing size in device pixels, so scale by the screen's real pixel ratio.
+    const DPR = Math.min(2, window.devicePixelRatio || 1);
     const globe = createGlobe(canvas, {
-      devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
-      width: width * 2, height: width * 2,
+      devicePixelRatio: DPR,
+      width: width * DPR, height: width * DPR,
       phi, theta: theta * 0.6, dark: 1, diffuse: 1.15,
       mapSamples: 22000, mapBrightness: 5.2, mapBaseBrightness: 0.02,
       baseColor: [0.2, 0.22, 0.17],
@@ -35,7 +37,7 @@ if (root && canvas && CITIES.length) {
         phi += (tPhi - phi) * 0.06;
         theta += (tTheta * 0.6 - theta) * 0.06;
         state.phi = phi; state.theta = theta;
-        state.width = width * 2; state.height = width * 2;
+        state.width = width * DPR; state.height = width * DPR;
         state.markers = markers();
       },
     });
