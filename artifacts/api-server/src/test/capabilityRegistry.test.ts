@@ -243,6 +243,29 @@ describe("v2 migration checks on the service client", () => {
     const missing = withV2SchemaCapability(base, async () => Response.json(ledger.filter(row=>!row.filename.startsWith("4245_"))));
     assert.equal((await missing(url+"rpc/roam_coordinate",{method:"POST",body:'{"op":"undelegate"}'})).status,503);
   });
+  for (const prefix of ["4331_", "4332_"]) {
+    it("requires the " + prefix.slice(0, 4) + " admission proof contract for the corresponding recovery paths", async () => {
+      for (const mismatch of [false,true]) {
+        const writes:string[]=[];
+        const guarded=withV2SchemaCapability(base,async input=>{
+          if(String(input).includes("schema_migration_ledger"))
+            return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix)
+              ? mismatch ? [{...row,checksum:"old"}] : [] : [row]));
+          writes.push(String(input));
+          return Response.json({});
+        });
+        const rpc=(name:string,op?:string)=>guarded(url+"rpc/"+name,{method:"POST",body:JSON.stringify({op})});
+        for(const name of ["trail_mixed_register","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit","trail_mixed_status","trail_departure_facts"])
+          assert.equal((await rpc(name)).status,503,name);
+        assert.deepEqual(writes,[]);
+        for(const name of ["roam_core_enqueue","roam_core_claim","roam_core_finish","roam_core_finish_outcome"])
+          assert.equal((await rpc(name)).status,prefix==="4331_"?503:200,name);
+        for(const op of ["undelegate","fence","reconcile"])
+          assert.equal((await rpc("roam_coordinate",op)).status,200,op);
+        assert.equal((await rpc("roam_admission_command","withdraw")).status,200);
+      }
+    });
+  }
   it("requires the replacement migration before registration, dispatch or departure", async () => {
     const requests:string[]=[];
     const guarded=withV2SchemaCapability(base,async input=>{

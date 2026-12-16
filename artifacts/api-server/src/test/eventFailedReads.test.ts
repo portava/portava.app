@@ -1429,6 +1429,14 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec(migration('3821_payment_ledger'));
     await db.exec(migration('3822_payment_posting_and_balances'));
     const seats=migration('4233_roam_occurrence_admission');
+    async function installMixedChecks() {
+      // These owner records are created inside the test savepoint.
+      await db.exec(seats.slice(seats.indexOf('CREATE TABLE public.roam_admission_receipts'),seats.indexOf('ALTER TABLE public.roam_occurrences ENABLE')));
+      for (const file of ['4309_roam_abandoned_execution','4318_trail_replacement_identity',
+        '4331_roam_request_receipt','4332_trail_mixed_admission']) {
+        await db.exec(migration(file).replace(/^BEGIN;|COMMIT;\s*$/g,''));
+      }
+    }
     await db.exec(seats.slice(seats.indexOf('CREATE FUNCTION public.roam_seats_used'),seats.indexOf('CREATE FUNCTION public.roam_party_view')));
     const assisted=migration('4236_roam_assisted_offers');
     await db.exec(assisted.slice(assisted.indexOf('CREATE FUNCTION public.roam_final_room'),assisted.indexOf('CREATE OR REPLACE FUNCTION public.roam_personal_window')));
@@ -3007,7 +3015,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,currentApproval.version,nativePair,owners);
               await db.exec('RESET ROLE');
               // The owner fixtures are inside a rollback-only savepoint.
-              await db.exec(migration('4318_trail_replacement_identity').replace(/^BEGIN;|COMMIT;\s*$/g,''));
+              await installMixedChecks();
               await db.exec('SET ROLE service_role');
               assert.equal(mixedOwners.pairs.length,1);
               const pair=mixedOwners.pairs[0]!;
@@ -3032,8 +3040,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               await mixedOwners.due(pair.id);
               assert.equal(await mixedOwners.work(false),'reconciling');
               await mixedOwners.admit(pair.roam);
+              await mixedOwners.checkPublishedAdmission(pair.id,pair.roam);
               await mixedOwners.due(pair.id);
               assert.equal(await mixedOwners.work(false),'completed');
+              await mixedOwners.checkCompleted(pair.roam);
               assert.deepEqual(mixedOwners.counts(),[1,1]);
               await db.exec('SET ROLE service_role');
               t.diagnostic('Roam waited for the independent '+serviceKind+' receipt before completing the paid pair');
@@ -3382,7 +3392,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const mixedOwners=await prepareMixedOwners(db,TRIP,VIEWER,mixed.id,version,independentOwner,owners);
             await db.exec('RESET ROLE');
             // The owner fixtures are inside a rollback-only savepoint.
-            await db.exec(migration('4318_trail_replacement_identity').replace(/^BEGIN;|COMMIT;\s*$/g,''));
+            await installMixedChecks();
             await db.exec('SET ROLE service_role');
             const recovery=mixedPath+'/service-recovery';
             assert.equal((await call('GET',recovery,'host')).status,403);
@@ -3470,8 +3480,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               assert.equal((await compass(scopedViewer)).departure_ready,false);
               await db.exec('RESET ROLE');await mixedOwners.due(pair.id);
               assert.equal(await mixedOwners.work(false),'reconciling');
-              await mixedOwners.admit(pair.roam);await mixedOwners.due(pair.id);
+              await mixedOwners.admit(pair.roam);
+              await mixedOwners.checkPublishedAdmission(pair.id,pair.roam);
+              await mixedOwners.due(pair.id);
               assert.equal(await mixedOwners.work(false),'completed');
+              await mixedOwners.checkCompleted(pair.roam);
               await original?.checkHistory();
               await db.exec('SET ROLE service_role');
             }
@@ -3550,6 +3563,31 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal((await processPaymentWebhook(hooks,secondPayer.event)).httpStatus,200);
             const ready=await compass(scopedViewer);
             assert.deepEqual([ready.commitment,ready.funding,ready.departure_ready],['confirmed','confirmed',true]);
+            // Once fully funded, lose one publication at a time. Neither a
+            // paid fare nor the sibling's good receipt substitutes for this one.
+            const states=async()=> (await call('GET',recovery,scopedViewer)).body.items as
+              {id:string;rab_confirmed:boolean;roam_admitted:boolean;state:string}[];
+            const complete=await states();
+            for(const pair of mixedOwners.pairs) {
+              const original=complete.find(item=>item.id===pair.id)!;
+              assert.deepEqual([original.state,original.rab_confirmed,original.roam_admitted],['completed',true,true]);
+              await db.exec('SAVEPOINT lost_admission; RESET ROLE');
+              try {
+                await db.query("DELETE FROM roam_admission_receipts WHERE action_key=(SELECT link FROM roam_core_jobs WHERE operation=$1)",[pair.roam]);
+                await db.exec('SET ROLE service_role');
+                const unavailable=await compass(scopedViewer);
+                assert.equal(unavailable.departure_ready,false);
+                assert.equal(unavailable.commitment,'unverified');
+                // The older, withdrawn assignment remains in this history too.
+                const observed=await states();
+                assert.equal(observed.length,complete.length);
+                for (const item of complete) assert.deepEqual(observed.find(row=>row.id===item.id),
+                  item.id===pair.id?{...item,roam_admitted:false,state:'partial'}:item);
+              } finally { await db.exec('ROLLBACK TO SAVEPOINT lost_admission; RELEASE SAVEPOINT lost_admission'); }
+              assert.equal((await compass(scopedViewer)).departure_ready,true);
+            }
+            assert.deepEqual(mixedOwners.counts(),[2,2]);
+            t.diagnostic('Missing Roam publication withheld funded departure for each stop without redispatch');
             publishing=false;
             assert.equal((await compass(scopedViewer)).departure_ready,false,'a lost carrier read withholds departure');
             publishing=true;

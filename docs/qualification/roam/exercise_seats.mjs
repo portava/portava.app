@@ -931,7 +931,20 @@ async function exerciseSeats() {
   assert.equal(probe(`delete from roam_coord_operations where operation='${op.operation}'`, "needs_review", "null"), "needs_review");
   assert.equal(probe("select null", "needs_review", "null"), "submitted");
   assert.equal(probe(`update roam_coord_operations set state='fenced',receipt=null where operation='${op.operation}'`, "needs_review", "null"), "fenced");
-  log("Core refused missing, altered, stale and unrelated proofs and recovered the native outcome after loss of authority", {checks:8});
+  // A coordinator projection can agree with its own reply yet be missing
+  // the actual request, or contain another operation's receipt.
+  const changedProof = [
+    `update roam_coord_operations set receipt=receipt || jsonb_build_object('actionKey',gen_random_uuid()) where operation='${op.operation}'`,
+    `update roam_trip_links set receipt=null where id='${link}'`,
+    `delete from roam_admission_receipts where action_key='${link}' and actor_id='${f.users.booker}'`,
+    `update roam_admission_receipts set command=command||'{"party":99}' where action_key='${link}'`,
+    `update roam_admission_receipts set outcome=outcome||'{"checkpoint":99}' where action_key='${link}'`,
+  ];
+  for (const change of changedProof) {
+    assert.equal(probe(change,"submitted",native),"refused",change);
+    assert.equal(probe(change,"needs_review","null"),"refused",change);
+  }
+  log("Core refused missing, altered, stale and unrelated proofs and recovered the native outcome after loss of authority", {checks:8+2*changedProof.length});
   sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
   // Simulate loss of the coordinator grant after the native commit. The new
   // process has no permission to send another command, even a read. Core can

@@ -16,7 +16,7 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
     CREATE TABLE rent_buddy_booking_payments(booking_id uuid,state text,currency text,amount_minor bigint,amount_captured_minor bigint,amount_refunded_minor bigint);
     CREATE TABLE roam_core_jobs(operation uuid,link uuid,principal uuid,review text,state text,due timestamptz,lease uuid);
     ALTER TABLE roam_core_jobs ADD COLUMN receipt jsonb;
-    CREATE TABLE roam_trip_links(id uuid,stop_id uuid,outing_id uuid,checkpoint int,booker uuid,people uuid[],consented uuid[]);
+    CREATE TABLE roam_trip_links(id uuid,stop_id uuid,outing_id uuid,checkpoint int,booker uuid,people uuid[],consented uuid[],receipt jsonb);
     ALTER TABLE rent_buddy_bookings ADD COLUMN reviewed_total_minor bigint,ADD COLUMN rab_quote_retired boolean DEFAULT false,ADD COLUMN rab_meeting_label text DEFAULT 'North entrance';
     ALTER TABLE roam_occurrences ADD COLUMN meeting text DEFAULT 'North entrance';
     CREATE FUNCTION roam_trip_scope(l roam_trip_links) RETURNS boolean LANGUAGE sql AS 'SELECT l.people<@l.consented';
@@ -24,7 +24,7 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
     CREATE FUNCTION roam_core_enqueue(actor uuid,link_key uuid,terms jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
       BEGIN INSERT INTO fixture_enqueue_attempts VALUES(link_key);
       RETURN (SELECT jsonb_build_object('operation',operation) FROM roam_core_jobs WHERE link=link_key); END;$$;
-    CREATE TABLE roam_coord_operations(operation uuid,link uuid,principal uuid,review text,state text,receipt jsonb);`);
+    CREATE TABLE roam_coord_operations(operation uuid,link uuid,principal uuid,review text,state text,receipt jsonb,PRIMARY KEY(principal,operation));`);
   const plan=(await db.query('SELECT trail_reviewed_job($1,$2,$3,$4) v',[organizer,trip,request,version])).rows[0].v;
   assert.ok(plan?.binding?.stops);
   const principal=randomUUID(), review='5'.repeat(64);
@@ -56,6 +56,18 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
   await carrier.query('CREATE TABLE fixture_buddy_acceptance(op uuid PRIMARY KEY, booking uuid NOT NULL, receipt jsonb NOT NULL)');
   await carrier.query('CREATE TABLE fixture_roam_acceptance(op uuid PRIMARY KEY, link uuid NOT NULL, review text NOT NULL, receipt jsonb NOT NULL)');
   let rabExecutes=0,roamExecutes=0;
+  async function submission(link:string) {
+    const {rows}=await db.query('SELECT outing_id,booker,checkpoint,cardinality(people) AS party FROM roam_trip_links WHERE id=$1',[link]);
+    const {outing_id,booker,checkpoint,party}=rows[0];
+    // Admission uses the link as request/action ID, not Core's operation UUID.
+    return {action:'request',actionKey:link,outingId:outing_id,bookerId:booker,requestId:link,checkpoint,party,outcome:'pending'};
+  }
+  async function publish(receipt:Awaited<ReturnType<typeof submission>>) {
+    await db.query(`INSERT INTO roam_admission_receipts(outing_id,actor_id,action_key,command,outcome) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT DO NOTHING`,[receipt.outingId,receipt.bookerId,receipt.actionKey,
+      {action:'request',checkpoint:receipt.checkpoint,party:receipt.party},receipt]);
+    await db.query('UPDATE roam_trip_links SET receipt=$2 WHERE id=$1 AND receipt IS NULL',[receipt.actionKey,receipt]);
+  }
   async function work(interruption:boolean|'before_accept'|'delay_projection'|'mismatched_receipt'|'lost_roam_reply'|'failed_roam_projection'){
     const client={rpc:async(name:string,args:Record<string,unknown>)=>{
       const {rows}=name==='trail_mixed_claim'?await db.query('SELECT trail_mixed_claim($1,$2) v',[principal,args.claim]):
@@ -86,7 +98,7 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
         const key=[op.operation,link,op.review];
         if(action==='execute'){
           const created=await carrier.query(`INSERT INTO fixture_roam_acceptance
-            VALUES($1,$2,$3,jsonb_build_object('actionKey',$1::uuid)) ON CONFLICT DO NOTHING RETURNING op`,key);
+            VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING op`,[...key,await submission(link)]);
           assert.equal(created.rows.length,1,'reconciliation must not dispatch Roam again');
           roamExecutes++;
           if(interruption==='lost_roam_reply') throw Error('lost Roam reply after independent commit');
@@ -94,6 +106,7 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
         const recorded=await carrier.query('SELECT receipt FROM fixture_roam_acceptance WHERE op=$1 AND link=$2 AND review=$3',key);
         if(recorded.rows[0]){
           if(interruption==='failed_roam_projection') throw Error('Roam publication interrupted');
+          await publish(recorded.rows[0].receipt);
           await db.query("UPDATE roam_coord_operations SET state='submitted',receipt=$4 WHERE operation=$1 AND link=$2 AND review=$3 AND state='reserved'",
             [...key,recorded.rows[0].receipt]);
         }
@@ -125,7 +138,10 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
     await db.query('INSERT INTO roam_occurrences(id,checkpoint,active) VALUES($1,1,true)',[outing]);
     await db.query('INSERT INTO roam_trip_links SELECT $1,l.stop_id,$2,checkpoint,booker,people,consented FROM roam_trip_links l JOIN roam_core_jobs j ON j.link=l.id WHERE j.operation=$3',[link,outing,first.roam]);
     await db.query("INSERT INTO roam_core_jobs VALUES($1,$2,$3,$4,'submitted',now(),NULL)",[roam,link,principal,review]);
-    await db.query("INSERT INTO roam_coord_operations VALUES($1,$2,$3,$4,'submitted',jsonb_build_object('actionKey',$1::uuid))",[roam,link,principal,review]);
+    const priorReceipt=await submission(link);
+    await publish(priorReceipt);
+    await db.query("INSERT INTO roam_coord_operations VALUES($1,$2,$3,$4,'submitted',$5)",[roam,link,principal,review,priorReceipt]);
+    await db.query("UPDATE roam_core_jobs SET receipt=$2 WHERE operation=$1",[roam,priorReceipt]);
     await db.query("INSERT INTO roam_parties(outing_id,booker_id,request_id,party,state,checkpoint) VALUES($1,$2,$3,2,'approved',1)",[outing,organizer,link]);
     await db.query("INSERT INTO trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam,status) VALUES($1,$2,$3,$4,$10,$5,$6,$7,$8,$9,'completed')",[prior,trip,request,priorVersion,stop,organizer,principal,rab,roam,priorTerms.generation]);
     const originalEvidence=async()=> (await db.query(`SELECT a.booking_id,a.receipt buddy,l.outing_id,l.id link,z.receipt roam
@@ -159,5 +175,47 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
     await db.exec('SET ROLE service_role');
     return {prior,checkBinding,checkHistory,withdraw:()=>db.query("UPDATE roam_parties SET state='withdrawn' WHERE request_id=$1",[link])};
   }
-  return {pairs,work,due,admit,original,counts:()=>[rabExecutes,roamExecutes]};
+  async function checkPublishedAdmission(id:string,roam:string) {
+    // The other owner has already committed. A partial or unrelated local
+    // copy of Roam's receipt must not close the job or authorize departure.
+    const broken=[
+      "UPDATE roam_coord_operations SET receipt=receipt||jsonb_build_object('actionKey',gen_random_uuid()) WHERE operation=$1",
+      "UPDATE roam_trip_links SET receipt=NULL WHERE id=(SELECT link FROM roam_core_jobs WHERE operation=$1)",
+      "UPDATE roam_core_jobs SET state='submitted',receipt=NULL WHERE operation=$1",
+      "UPDATE roam_coord_operations SET receipt=receipt||jsonb_build_object('outingId',gen_random_uuid()) WHERE operation=$1",
+      "UPDATE roam_admission_receipts SET actor_id=gen_random_uuid() WHERE action_key=(SELECT link FROM roam_core_jobs WHERE operation=$1)",
+      "UPDATE roam_core_jobs SET state='submitted',receipt=jsonb_build_object('actionKey',link) WHERE operation=$1",
+      "DELETE FROM roam_admission_receipts WHERE action_key=(SELECT link FROM roam_core_jobs WHERE operation=$1)",
+    ];
+    for(const statement of broken){
+      await db.exec('SAVEPOINT mismatched_admission');
+      try {
+        await db.query(statement,[roam]);
+        const original=(await db.query('SELECT state,receipt FROM roam_core_jobs WHERE operation=$1',[roam])).rows;
+        const [state]=(await db.query('SELECT trail_mixed_status($1,$2,$3) v',[organizer,trip,request])).rows;
+        const pair=state.v.items.find((item:{id:string})=>item.id===id);
+        assert.deepEqual([pair.rab_confirmed,pair.roam_admitted,pair.state],[true,false,'partial'],statement);
+        await due(id);
+        const [claim]=(await db.query('SELECT trail_mixed_claim($1,$2) v',[principal,randomUUID()])).rows;
+        assert.equal(claim.v.id,id);
+        assert.equal(claim.v.native.admitted,false);
+        assert.deepEqual((await db.query('SELECT state,receipt FROM roam_core_jobs WHERE operation=$1',[roam])).rows,
+          original);
+      } finally { await db.exec('ROLLBACK TO SAVEPOINT mismatched_admission; RELEASE SAVEPOINT mismatched_admission'); }
+    }
+  }
+  async function checkCompleted(roam:string) {
+    const durable=(await carrier.query('SELECT link,receipt FROM fixture_roam_acceptance WHERE op=$1',[roam])).rows;
+    assert.equal(durable.length,1);
+    const {link,receipt}=durable[0];
+    assert.equal(receipt.actionKey,link);
+    const published=await db.query(`SELECT j.link,j.receipt,roam_seats_used(l.outing_id,now())::int AS seats
+      FROM roam_core_jobs j JOIN roam_trip_links l ON l.id=j.link
+      JOIN roam_admission_receipts r ON r.outing_id=l.outing_id AND r.actor_id=l.booker AND r.action_key=l.id
+      JOIN roam_coord_operations z USING (operation)
+      WHERE j.operation=$1 AND j.state='submitted' AND j.receipt=r.outcome AND j.receipt=l.receipt
+        AND j.receipt=z.receipt AND z.state='submitted'`,[roam]);
+    assert.deepEqual(published.rows,[{link,receipt,seats:receipt.party}]);
+  }
+  return {pairs,work,due,admit,original,checkPublishedAdmission,checkCompleted,counts:()=>[rabExecutes,roamExecutes]};
 }

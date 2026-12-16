@@ -82,11 +82,22 @@ export async function exerciseReplacements({
   const released=await withdraw();
   assert.equal(released.outcome,"withdrawn");
   await compass(later);
+  const migrate = file => spawnSync("psql", ["-XAtq","-v","ON_ERROR_STOP=1","-f",file],{encoding:"utf8"});
+  const receiptUp = "src/migrations/4331_roam_request_receipt.sql";
+  const receiptDown = "../../db/rollback/2026-12-16-4331-roam-request-receipt-rollback.sql";
+  const mixedUp = "src/migrations/4332_trail_mixed_admission.sql";
+  const mixedDown = "../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql";
+  const integrated = sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
+  function install(file) {
+    const result=migrate(file);
+    assert.equal(result.status,0,result.stderr);
+  }
   if (f.upgradeReplacements) {
     const before = () => sql(`select jsonb_agg(to_jsonb(l)-'retired_by_request' order by id) from roam_trip_links l where stop_id='${stop}'`);
     const history=before();
-    const installed=spawnSync("psql",["-XAtq","-v","ON_ERROR_STOP=1","-f","src/migrations/4330_roam_trip_replacement_consent.sql"],{encoding:"utf8"});
-    assert.equal(installed.status,0,installed.stderr);
+    install("src/migrations/4330_roam_trip_replacement_consent.sql");
+    install(receiptUp);
+    install(mixedUp);
     assert.equal(before(),history);
     await compass(later);
     log("Migrated with a queued alternative and a withdrawn ancestor", {recordsPreserved:true});
@@ -136,28 +147,37 @@ export async function exerciseReplacements({
     from roam_trip_links l left join roam_core_jobs j on j.link=l.id
     left join roam_coord_operations n on n.operation=j.operation
     where l.stop_id='${stop}'`);
-  const migrate = file => spawnSync("psql", ["-XAtq","-v","ON_ERROR_STOP=1","-f",file],{encoding:"utf8"});
   const down = "../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql";
   const up = "src/migrations/4330_roam_trip_replacement_consent.sql";
   const snapshot = pendingState();
   assert.ok(snapshot);
-  const rejected=migrate(down);
-  assert.notEqual(rejected.status,0);
-  assert.match(rejected.stderr,/Pause the Roam owner/);
+  for (const file of integrated ? [mixedDown,receiptDown,down] : [receiptDown,down]) {
+    const rejected=migrate(file);
+    assert.notEqual(rejected.status,0);
+    assert.match(rejected.stderr,/Pause the Roam owner/);
+  }
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
-    const reversed=migrate(down);
-    assert.equal(reversed.status,0,reversed.stderr);
+    if (integrated) {
+      const wrongOrder=migrate(receiptDown);
+      assert.notEqual(wrongOrder.status,0);
+      assert.match(wrongOrder.stderr,/Roll back 4332 before 4331/);
+      install(mixedDown);
+    }
+    install(receiptDown);
+    install(down);
     assert.equal(pendingState(),snapshot);
-    const restored=migrate(up);
-    assert.equal(restored.status,0,restored.stderr);
+    install(up);
+    install(receiptUp);
+    if (integrated) install(mixedUp);
     assert.equal(pendingState(),snapshot);
+    log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
   } finally {
     sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
   }
   assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
       from unnest(array['anon','authenticated','service_role']) r,
-      unnest(array['roam_retire_competing_reviews(uuid,uuid,uuid)','roam_release_review_authority()','roam_review_open(roam_trip_links,roam_occurrences)']) f`),"t");
+      unnest(array['roam_request_recorded(uuid,jsonb)','roam_retire_competing_reviews(uuid,uuid,uuid)','roam_release_review_authority()','roam_review_open(roam_trip_links,roam_occurrences)']) f`),"t");
   await staged.submit(404);
   assert.equal(await newTripRevision("Final trip title"),changed+1);
   assert.deepEqual(await second.enqueue(),fresh);
