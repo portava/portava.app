@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-58 of 1000 migration files reference at least one messaging table.
+60 of 1014 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -106,6 +106,8 @@ touch no messaging table.
 - `src/migrations/4224_rab_trip_gap_and_introductions.sql`
 - `src/migrations/4259_rab_buddy_quote_revisions.sql`
 - `src/migrations/4316_rab_pilot_rescue_openings.sql`
+- `src/migrations/4324_telegraph_live_reference_visibility.sql`
+- `src/migrations/4329_trip_chat_departure.sql`
 
 ### 3. Server routes that read or write a messaging table
 
@@ -115,7 +117,7 @@ touch no messaging table.
 | `src/routes/blocks.ts` | 5 | message_requests |
 | `src/routes/circle.ts` | 24 | message_threads, messages |
 | `src/routes/compass.ts` | 45 | message_thread_members, message_threads |
-| `src/routes/events.ts` | 94 | message_thread_members, message_threads, messages |
+| `src/routes/events.ts` | 95 | message_thread_members, message_threads, messages |
 | `src/routes/follows.ts` | 12 | message_thread_members |
 | `src/routes/groupChat.ts` | 6 | message_thread_members, message_threads, messages |
 | `src/routes/hiddenGems.ts` | 27 | messages |
@@ -204,7 +206,7 @@ Processing and EXIF policy: `src/lib/mediaProcessing.ts`. Access: `src/lib/media
 
 `msg_type`: `booking_card`, `card`, `circle_status_card`, `gif`, `highlight_reply`, `media`, `system`, `text`, `voice`
 
-`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`
+`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `live_reference`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`
 
 30 site(s) COMPUTE a message type rather than writing a literal, so no
 fixed enumeration of `subtype` is complete. They are declared in
