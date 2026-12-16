@@ -45,6 +45,18 @@ On event detail, the host controls, attendee views and sheets now retire togethe
 
 The server checks used local fixtures. The screen tests mounted event detail separately. The connected replay used the mobile event services with native networking and viewport observations simulated. It did not drive native navigation, device image eviction or a process restart.
 
+## Saved events and direct trip additions
+
+December 16 · `4afa18cb4`, `527fdf3ca`, `8b478c88d` · [Local results and reproduction](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/saved-events-and-translation/README.md)
+
+The direct save previously checked only the event state. Saved pages reloaded the entire bookmarked set without viewer checks. A malformed receipt could drop into a direct save or trip addition. The original trip add accepted a member role after departure, yet an older trip owner with no explicit row was refused.
+
+[Event routes](../../artifacts/api-server/src/routes/events.ts) now use the existing block, visibility, eligibility and Trips membership checks before dispatch. A provided receipt requires a valid ID and device session, even on a duplicate request. Independent saves remain available outside a menu. The original unsave can still remove a bookmark after withdrawal. The trip kernel and legacy plan owners remain in place.
+
+The saved page shares the feed's batch filter and [event detail visibility decision](../../artifacts/api-server/src/lib/eventViewAccess.ts). It preserves private invitations and authorized group events, never caches a list for reuse and sorts ties by event ID. The 51-bookmark case checked two pages and one read each of roles, RSVPs, circles and trip membership for the first 50. A withdrawn event can shorten a page. The endpoint retains the original bookmark offsets. No claim of exhaustive mobile paging or automatic invalidation on another device.
+
+The 4336 database waits apply to attributed writes. Direct actions use route checks, with a remaining interval between those reads and the owner write. Access after a concurrent direct write, downstream plan field visibility, mounted Events list refresh and cross-account caches require separate evidence.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
