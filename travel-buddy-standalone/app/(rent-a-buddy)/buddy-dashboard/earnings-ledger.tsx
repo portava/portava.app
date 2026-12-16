@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, Pressable, RefreshControl, FlatList,
 } from 'react-native';
@@ -11,6 +11,9 @@ import {
   getEarningsSummary, getEarningsLedger,
   type EarningsSummary, type LedgerEntry,
 } from '../../../src/services/rentABuddy';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+
+const signed = (usd: number) => `${usd < 0 ? '−' : ''}$${Math.abs(usd).toFixed(2)}`;
 
 function SummaryCard({ summary }: { summary: EarningsSummary }) {
   return (
@@ -56,6 +59,18 @@ function SummaryCard({ summary }: { summary: EarningsSummary }) {
           <Text style={sum.colVal}>${summary.completed.cashBalanceDue.toFixed(2)}</Text>
         </View>
       </View>
+      {summary.completed.depositCollected || summary.awaitingPayoutUsd ? (
+        <View style={sum.row}>
+          <View style={sum.col}>
+            <Text style={sum.colLbl}>Credited from in-app payments</Text>
+            <Text style={sum.colVal}>{signed(summary.completed.depositCollected)}</Text>
+          </View>
+          <View style={sum.col}>
+            <Text style={sum.colLbl}>Awaiting payout</Text>
+            <Text style={sum.colVal}>{signed(summary.awaitingPayoutUsd ?? 0)}{(summary.awaitingPayoutUsd ?? 0) < 0 ? ' to settle' : ''}</Text>
+          </View>
+        </View>
+      ) : null}
       {summary.upcoming.bookingCount > 0 ? (
         <View style={sum.upcomingBanner}>
           <TrendingUp size={14} color={color.success} />
@@ -79,7 +94,7 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
     <View style={row.wrap}>
       <View style={row.header}>
         <Text style={row.type}>{entry.pricingType ?? 'Booking'}</Text>
-        <Text style={row.net}>+${entry.buddyNetEstimatedAmount.toFixed(2)}</Text>
+        <Text style={row.net}>{entry.buddyNetEstimatedAmount < 0 ? '' : '+'}{signed(entry.buddyNetEstimatedAmount)}</Text>
       </View>
       <View style={row.details}>
         {/*
@@ -108,14 +123,21 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
         {entry.depositAmount > 0 ? (
           <Text style={row.detail}>In-app due ${entry.depositAmount.toFixed(2)} · Cash ${entry.cashBalanceDue.toFixed(2)}</Text>
         ) : null}
-        {entry.isEstimated ? <Text style={row.estimated}>Estimated — not yet paid</Text> : null}
+        {entry.isEstimated
+          ? <Text style={row.estimated}>Estimated — not yet paid</Text>
+          : entry.warning ? <Text style={row.detail}>{entry.warning}</Text> : null}
       </View>
       <Text style={row.date}>{new Date(entry.createdAt).toLocaleDateString()}</Text>
     </View>
   );
 }
 
+/** One person's money: another account on this phone starts from an empty screen. */
 export default function EarningsLedger() {
+  return <Ledger key={usePrivateSurfaceKey()} />;
+}
+
+function Ledger() {
   const insets = useSafeAreaInsets();
   const [summary, setSummary] = useState<EarningsSummary | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
@@ -123,18 +145,24 @@ export default function EarningsLedger() {
   const [loadingData, setLoadingData] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const PAGE_SIZE = 20;
+  // Which read is the current one, and whether a page is already on its way. Refs: two events can arrive before a render.
+  const run = useRef(0);
+  const paging = useRef(false);
+  useEffect(() => () => { run.current++; }, []);
 
   const load = useCallback(async (silent = false) => {
+    const mine = ++run.current;
+    paging.current = false;
     if (!silent) setLoadingData(true);
     setError(null);
     const [sumRes, ledRes] = await Promise.all([
       getEarningsSummary(),
       getEarningsLedger(PAGE_SIZE, 0),
     ]);
-    if (!silent) setLoadingData(false);
+    if (run.current !== mine) return;
+    setLoadingData(false);
     setRefreshing(false);
     if (!sumRes.ok) { setError(sumRes.error); return; }
     if (!ledRes.ok) { setError(ledRes.error); return; }
@@ -145,14 +173,16 @@ export default function EarningsLedger() {
   }, []);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || ledger.length >= total) return;
-    setLoadingMore(true);
+    if (paging.current || ledger.length >= total) return;
+    paging.current = true;
+    const mine = run.current;
     const res = await getEarningsLedger(PAGE_SIZE, offset);
-    setLoadingMore(false);
+    if (run.current !== mine) return;
+    paging.current = false;
     if (!res.ok) return;
     setLedger((prev) => [...prev, ...res.data.ledger]);
     setOffset((o) => o + PAGE_SIZE);
-  }, [loadingMore, ledger.length, total, offset]);
+  }, [ledger.length, total, offset]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -169,6 +199,7 @@ export default function EarningsLedger() {
       </View>
 
       <FlatList
+        testID="earnings-ledger"
         data={ledger}
         keyExtractor={(e) => e.id ?? e.bookingId}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}

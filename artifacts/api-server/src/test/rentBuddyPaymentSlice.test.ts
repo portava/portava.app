@@ -1854,35 +1854,39 @@ describe("after a handoff, each Buddy's money is their own", () => {
     assert.deepEqual([w.store.payments.get(first)!.platformFeeRefundedMinor, of(BUDDY_PARTY)], [560, -(1200 - 120 + 225)]);
   });
 
-  // Who absorbs a refund made after the Buddy was paid is an open Finance decision (rab/decision-pack.md, "Separate
-  // prior-payout decision"). Until it is made nothing is taken back and nothing is deducted: the later month is planned in full.
-  it("a traveler's refund after the Buddy was paid leaves that payout and the next month's entitlement whole", async () => {
+  // Who covers a refund made after the Buddy was paid is an open Finance decision (rab/decision-pack.md, "Separate
+  // prior-payout decision"), and until it is made the journal refuses the entry (3822). So the refund is not sent.
+  for (const [state, steps] of [["requested", 0], ["in_transit", 1], ["paid", 5]] as const) {
+    it(`a refund asked for once the payout is ${state} is refused before anything moves`, async () => {
+      seedBooking(w, { reviewedTipMinor: 225 });
+      await onboardBuddy(w);
+      const first = await pay(BOOKING, 4625);
+      done(BOOKING, "2026-08");
+      w.clock.now = new Date("2026-09-03T00:00:00.000Z");
+      const id = String(rows((await planMonthlyPayouts(w.deps, policy, "2026-08")).body["report"])[0]!.payoutId);
+      await executePlannedPayouts(w.deps, [id]);
+      for (let n = 0; n < steps && w.store.payouts.get(id)!.state !== "paid"; n++) { w.fake.control.advancePayout(w.store.payouts.get(id)!.payoutRef!); await deliverAll(w); }
+      const before = structuredClone([w.store.payouts.get(id)!, w.store.payments.get(first)!, w.fake.control.balances()]);
+      assert.equal((before[0] as { state: string }).state, state);
+      const refund = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "one" });
+      for (const r of [await refund(), await refund()]) assert.deepEqual([r.httpStatus, r.body["error"]], [409, "prior_payout_review"]);
+      assert.deepEqual([w.store.payouts.get(id)!, w.store.payments.get(first)!, w.fake.control.balances()], before);
+      assert.equal(w.store.refunds.size, 0, "no refund is recorded as requested");
+    });
+  }
+
+  it("a payout that is only planned does not stop a refund, and a later month is paid in full", async () => {
     seedBooking(w, { reviewedTipMinor: 225 });
     await onboardBuddy(w);
-    const first = await pay(BOOKING, 4625);
+    await pay(BOOKING, 4625);
     done(BOOKING, "2026-08");
-    const [august] = await payOut("2026-08", "2026-09-03T00:00:00.000Z");
-    const paid = structuredClone(w.store.payouts.get(august!.payoutId!)!);
-    assert.deepEqual([paid.amountMinor, paid.state, of(BUDDY_PARTY)], [3825, "paid", 0]);
-
-    // 1100 goes back to the traveler: 190 of it from the platform's fee (800 x 1100 / 4625), 910 from the Buddy's account.
+    w.clock.now = new Date("2026-09-03T00:00:00.000Z");
+    await planMonthlyPayouts(w.deps, policy, "2026-08");
     assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100 })).httpStatus, 202);
-    await deliverAll(w, { duplicates: 1 });
-    assert.deepEqual([of(BUDDY_PARTY), w.store.payments.get(first)!.payoutId], [910, paid.id]);
-
     seedBooking(w, { bookingId: "later", serviceMinor: 3000, startsAt: "2026-09-10T15:00:00.000Z" });
-    const later = await pay("later", 3300);
+    await pay("later", 3300);
     done("later", "2026-09");
     const [september] = await payOut("2026-09", "2026-10-03T00:00:00.000Z");
     assert.deepEqual([september!.amountMinor, september!.paymentCount], [2700, 1], "3000 less its own 300 commission, and nothing else");
-    // The provider will not pay 2700 from an account that is 910 short. It is refused whole, never sent smaller.
-    const refused = w.store.payouts.get(september!.payoutId!)!;
-    assert.deepEqual([refused.amountMinor, refused.state, refused.failureCode], [2700, "failed", "insufficient_balance"]);
-    assert.equal(w.store.payments.get(later)!.payoutId, null, "still the Buddy's, and in the next plan");
-    const [october] = await payOut("2026-10", "2026-11-03T00:00:00.000Z");
-    assert.equal(october!.amountMinor, 2700);
-    assert.deepEqual(w.store.payouts.get(paid.id), paid, "the August payout is not reversed or rewritten");
-    assert.equal(w.fake.control.balances().paidOut["USD"], 3825);
-    assert.equal([...w.ledger.postings.values()].filter((p) => p.kind === "payout_return").length, 0);
   });
 });

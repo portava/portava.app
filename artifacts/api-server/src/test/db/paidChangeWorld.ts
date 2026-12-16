@@ -355,9 +355,9 @@ export async function paidChangeWorld() {
     const user = randomUUID();
     await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [user, `${name}.${user.slice(0, 8)}@local.test`]);
     await db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,$2,$3,'user')", [user, `${name}_${user.slice(0, 8)}`, name]);
-    const buddy = await one<string>("INSERT INTO public.rent_buddy_profiles(user_id,city) VALUES($1,'Lisbon') RETURNING id", [user]);
-    const booking = await one<string>(`INSERT INTO public.rent_buddy_bookings(buddy_id,traveler_id,trip_id,city,country_code,category,booking_date,start_time,duration_h,total_usd,status,payment_mode)
-      VALUES($1,$2,$3,'Lisbon','US','synthetic-service',(now()+interval '2 days')::date,'10:00',2,$4::numeric/100,'confirmed','full_in_app') RETURNING id`, [buddy, id[traveler], p.trip ?? shared, p.service]);
+    const buddy = await one<string>("INSERT INTO public.rent_buddy_profiles(user_id,city,status,buddy_level) VALUES($1,'Lisbon','active','standard') RETURNING id", [user]);
+    const booking = await one<string>(`INSERT INTO public.rent_buddy_bookings(buddy_id,traveler_id,trip_id,city,country_code,category,booking_date,start_time,duration_h,total_usd,deposit_usd,status,payment_mode)
+      VALUES($1,$2,$3,'Lisbon','US','synthetic-service',(now()+interval '2 days')::date,'10:00',2,$4::numeric/100,$4::numeric/100,'confirmed','full_in_app') RETURNING id`, [buddy, id[traveler], p.trip ?? shared, p.service]);
     const onboarding = await w.call("buddy", "onboard", [{ userId: user, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" }]);
     assert.equal(onboarding.httpStatus, 200, JSON.stringify(onboarding));
     const recipient = String(onboarding.body.recipientRef);

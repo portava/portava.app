@@ -60,6 +60,7 @@ import {
   basisPointsAsRateFraction,
   basisPointsToPercent,
   describeFeeScheduleFailure,
+  FEE_SCHEDULE_NOT_DEPLOYED,
   resolveFeeSchedule,
 } from "../lib/rentBuddyFeeSchedule.js";
 // The ONE place a booking's in-app / cash split is decided. The deposit rate is
@@ -67,8 +68,9 @@ import {
 // deleted to make it so.
 import { splitBookingPayment } from "../services/rentBuddy/PricingService.js";
 import {
-  collectedInAppUsd,
   NOTHING_COLLECTED_WARNING,
+  readCreditedBookings,
+  SOME_COLLECTED_WARNING,
   withNothingCollected,
   type EarningsMonthAgg,
 } from "../lib/rentBuddyCollectedMoney.js";
@@ -6218,35 +6220,35 @@ router.get("/rent-a-buddy/dashboard/earnings", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  // The same rows, rate and journal as /dashboard/earnings/summary below. This
+  // screen used to total the booked price, so it showed a Buddy more than the
+  // summary did for the same bookings, and $0 when the read failed.
+  const refuse = () => res.status(503).json({ error: "db_error", message: "Earnings could not be totalled. Please try again." });
+  const { data: bp, error: bpError } = await serviceClient.from("rent_buddy_profiles").select("id, buddy_level").eq("user_id", auth.user.id).maybeSingle();
+  if (bpError) return refuse();
   if (!bp) return res.json({ totalUsd: 0, thisMonthUsd: 0, completedBookings: 0, breakdown: [] });
 
-  const { data } = await serviceClient
-    .from("rent_buddy_bookings")
-    .select("total_usd, booking_date")
-    .eq("buddy_id", (bp as any).id)
-    .eq("status", "completed");
+  const [all, credited] = await Promise.all([
+    fetchAllBuddyEarningsRows(serviceClient, (bp as any).id), readCreditedBookings(serviceClient, auth.user.id),
+  ]);
+  if (all === null || credited === null) return refuse();
+  const rows = all.filter((r) => r.status === "completed");
+  if (rows.length === 0) return res.json({ totalUsd: 0, thisMonthUsd: 0, completedBookings: 0, breakdown: [] });
 
-  const rows = (data ?? []) as any[];
-  const totalUsd = rows.reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
-  const thisMonth = new Date().toISOString().slice(0, 7);
-  const thisMonthUsd = rows
-    .filter((r: any) => (r.booking_date ?? "").startsWith(thisMonth))
-    .reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
+  const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);
+  if (feeSchedule.status === "no_such_level")
+    return sendError(res, "conflict", "Your buddy level has no fee schedule entry, so earnings cannot be estimated.");
+  if (feeSchedule.status === "read_failed")
+    return feeSchedule.schemaAbsent ? sendError(res, "degraded_unavailable", FEE_SCHEDULE_NOT_DEPLOYED) : sendError(res, "db_error", describeFeeScheduleFailure(feeSchedule));
+  const folded = foldEarningsRows(rows, feeSchedule.rule.platformFeeBasisPoints, new Date(), credited.bookings);
+  if (folded.unpriceableBookingIds.length > 0) return refuse();
 
-  const byMonth: Record<string, { total: number; count: number }> = {};
-  for (const r of rows) {
-    const m = (r.booking_date ?? "").slice(0, 7);
-    if (!byMonth[m]) byMonth[m] = { total: 0, count: 0 };
-    byMonth[m].total += Number(r.total_usd ?? 0);
-    byMonth[m].count++;
-  }
-
+  const months = folded.monthlyBreakdown;
   return res.json({
-    totalUsd,
-    thisMonthUsd,
+    totalUsd: Math.round(months.reduce((sum, m) => sum + m.totalUsd, 0) * 100) / 100,
+    thisMonthUsd: months.find((m) => m.month === new Date().toISOString().slice(0, 7))?.totalUsd ?? 0,
     completedBookings: rows.length,
-    breakdown: Object.entries(byMonth).map(([month, v]) => ({ month, totalUsd: v.total, bookingCount: v.count })),
+    breakdown: months.map(({ month, totalUsd, bookingCount }) => ({ month, totalUsd, bookingCount })),
   });
 });
 
@@ -8342,7 +8344,11 @@ export function foldEarningsRows(
   rows: any[],
   platformFeeBasisPoints: number,
   now: Date = new Date(),
+  credited: ReadonlyMap<string, number> = new Map(),
 ) {
+  const cents = (usd: number) => Math.round(usd * 100) / 100;
+  let totalCredited = 0;
+  let creditedScheduled = 0;
   let totalInAppScheduled = 0;
   let totalCashConfirmed = 0;
   let totalFees = 0;
@@ -8356,6 +8362,20 @@ export function foldEarningsRows(
     const month = (b.completed_at ?? b.booking_date ?? "").slice(0, 7);
     if (!monthlyMap[month]) {
       monthlyMap[month] = { totalUsd: 0, bookingCount: 0, inApp: 0, inAppScheduled: 0, cash: 0, fees: 0 };
+    }
+
+    // Paid in app: the journal already knows the net, and no estimate is made for it.
+    const creditedMinor = b.status === "disputed" ? undefined : credited.get(String(b.id));
+    if (creditedMinor !== undefined) {
+      const scheduled = Number(b.deposit_usd ?? 0);
+      totalCredited += creditedMinor;
+      creditedScheduled += scheduled;
+      totalInAppScheduled += scheduled;
+      monthlyMap[month].inAppScheduled += scheduled;
+      monthlyMap[month].inApp = cents(monthlyMap[month].inApp + creditedMinor / 100);
+      monthlyMap[month].totalUsd = cents(monthlyMap[month].totalUsd + creditedMinor / 100);
+      monthlyMap[month].bookingCount += 1;
+      continue;
     }
 
     const gross = Number(b.total_usd ?? 0);
@@ -8381,7 +8401,6 @@ export function foldEarningsRows(
       totalFees += fee;
       monthlyMap[month].totalUsd += net;
       monthlyMap[month].inAppScheduled += inAppScheduled;
-      monthlyMap[month].inApp = collectedInAppUsd(monthlyMap[month].inAppScheduled);
       monthlyMap[month].cash += cash;
       monthlyMap[month].fees += fee;
     }
@@ -8398,8 +8417,8 @@ export function foldEarningsRows(
     .reduce((sum, m) => sum + m.totalUsd, 0);
 
   return {
-    /** Collected in app. 0, and the ledger row for the same booking says 0. */
-    totalInAppUsd: collectedInAppUsd(totalInAppScheduled),
+    /** Credited to the Buddy for bookings paid in app. 0 until a payment is in the journal. */
+    totalInAppUsd: totalCredited / 100,
     /** What those bookings say WOULD be charged in app. */
     totalInAppScheduledUsd: totalInAppScheduled,
     totalCashConfirmedUsd: totalCashConfirmed,
@@ -8408,7 +8427,10 @@ export function foldEarningsRows(
     totalPendingUsd: totalPending,
     // Unchanged arithmetic, now reading the renamed accumulator: the estimate
     // of what the buddy is OWED, which is not a claim that it has been paid.
-    totalNetUsd: totalInAppScheduled + totalCashConfirmed - totalFees,
+    // A booking paid in app counts what was credited in place of what it scheduled.
+    totalNetUsd: credited.size === 0
+      ? totalInAppScheduled + totalCashConfirmed - totalFees
+      : cents(totalInAppScheduled - creditedScheduled + totalCashConfirmed - totalFees + totalCredited / 100),
     yearlyNetUsd,
     monthlyBreakdown,
     /**
@@ -8572,7 +8594,10 @@ router.get("/rent-a-buddy/dashboard/earnings/summary", async (req, res) => {
   // SQL then FLOORS the per-booking fee (migration 3603; 3530/2330 rounded
   // half away from zero) — the same rule as `applyBasisPoints`, so this path
   // and the fold below agree cent for cent once 3603 is applied.
-  const rpc = await rbRpc(serviceClient, "rb_buddy_earnings_summary", {
+  // It knows no payments, so it answers only for a Buddy who has none.
+  const credited = await readCreditedBookings(serviceClient, user.id);
+  if (credited === null) return res.status(503).json({ error: "db_error", message: "Earnings could not be totalled. Please try again." });
+  const rpc = credited.bookings.size > 0 ? { ok: false as const } : await rbRpc(serviceClient, "rb_buddy_earnings_summary", {
     p_buddy_id: (bp as any).id,
     p_platform_fee_pct: basisPointsAsRateFraction(rule.platformFeeBasisPoints),
   });
@@ -8602,7 +8627,7 @@ router.get("/rent-a-buddy/dashboard/earnings/summary", async (req, res) => {
     return res.status(503).json({ error: "db_error", message: "Earnings could not be totalled. Please try again." });
   }
 
-  const folded = foldEarningsRows(rows, rule.platformFeeBasisPoints);
+  const folded = foldEarningsRows(rows, rule.platformFeeBasisPoints, new Date(), credited.bookings);
   if (folded.unpriceableBookingIds.length > 0) {
     // Same reasoning as the null-rows branch above, one layer in: a total that
     // silently omits bookings is indistinguishable from a smaller total.
@@ -8628,7 +8653,7 @@ router.get("/rent-a-buddy/dashboard/earnings/summary", async (req, res) => {
     // Both paths carry the same marker, so a reader cannot tell the honest
     // total apart by which one answered — and neither path can omit it.
     isEstimated: true,
-    warning: NOTHING_COLLECTED_WARNING,
+    warning: credited.bookings.size > 0 ? SOME_COLLECTED_WARNING : NOTHING_COLLECTED_WARNING,
   });
 });
 

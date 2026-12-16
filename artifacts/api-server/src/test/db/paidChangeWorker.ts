@@ -8,6 +8,8 @@
  * processor's own records survive it.
  */
 import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import express from "express";
 import pg from "pg";
 
 import { fakePaymentProviderPermitted } from "../../lib/paymentsMode.ts";
@@ -71,7 +73,9 @@ const engine: BridgeEngine = {
     } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
   },
 };
-const bridge = makeBridge(engine, { url: "https://paid-change.invalid", tokens: () => ({}) });
+// A person's bearer token is their own id.
+const signedIn: Record<string, string> = {};
+const bridge = makeBridge(engine, { url: "https://paid-change.invalid", tokens: () => signedIn });
 _setTestServiceClient(bridge.client);
 
 const ledger = paymentLedgerAdapter(bridge.client);
@@ -90,6 +94,17 @@ const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unk
   refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts,
 };
 
+/** The real routers on a loopback port, opened by the first request. */
+let served: Promise<string> | undefined;
+const serve = () => served ??= (async () => {
+  const app = express();
+  app.use(express.json());
+  for (const name of ["payments", "rentABuddyMarketplace", "rentABuddy"]) app.use((await import(`../../routes/${name}.ts`)).default);
+  const { createRentABuddyPaymentsRouter } = await import("../../routes/rentABuddyPayments.ts");
+  app.use(createRentABuddyPaymentsRouter(() => buddyDeps));
+  return new Promise<string>((open) => { const s = app.listen(0, "127.0.0.1", () => open(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)); });
+})();
+
 const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   review: (scope) => fares.readFareReview(scope, owners),
   decide: (scope, command) => fares.decideFare(scope, fares.fareDecision.parse(command), owners),
@@ -100,6 +115,17 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
   /** `at` is the time this worker believes it is, in ISO form. */
   buddy: (operation: string, args: any[], at?: string) => buddy[operation]!(at ? { ...buddyDeps, now: () => new Date(at) } : buddyDeps, ...args),
+  /** A database function, as a route sends it once it has checked the caller. */
+  rpc: async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await bridge.client.rpc(fn, args);
+    if (error) throw new Error(`${fn}: ${error.message}`);
+    return data;
+  },
+  http: async (person: string, method: string, path: string, body?: unknown) => {
+    signedIn[person] = person;
+    const r = await fetch(`${await serve()}${path}`, { method, headers: { authorization: `Bearer ${person}`, "content-type": "application/json", "idempotency-key": randomUUID() }, ...(body == null ? {} : { body: JSON.stringify(body) }) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  },
   recover: (apply: boolean) => fares.recoverFareChargebacks(ledger, apply),
   // A webhook delivered twice meets its own receipt (pwe_pk); every other refused statement is a surprise.
   bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),

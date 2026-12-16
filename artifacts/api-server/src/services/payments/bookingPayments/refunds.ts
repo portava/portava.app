@@ -26,7 +26,7 @@
  */
 import type { CancelReason, RefundReason } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundRecord } from "./model.js";
+import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, MonthlyPayoutState, RefundRecord } from "./model.js";
 
 export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision";
 export const REFUND_TRIGGERS: readonly RefundTrigger[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision"];
@@ -102,6 +102,9 @@ export interface RefundRequest {
   /** The caller's Idempotency-Key bound to their party and hashed by the route (see checkout.ts ConfirmRequest). */
   readonly requestKey?: string;
 }
+
+/** A payout in one of these has left, or is leaving, the Buddy's provider balance. */
+const PAID_OUT_STATES: readonly MonthlyPayoutState[] = ["requested", "pending", "in_transit", "paid"];
 
 /** Execute a refund (or the cancellation of an uncaptured payment) for a booking. */
 export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRequest): Promise<SliceOutcome> {
@@ -201,6 +204,16 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     createdAt: now,
   };
   if (!existing) {
+    // The Buddy has been sent this booking's money. Who covers a refund now is an open Finance decision
+    // (rab/decision-pack.md, "Separate prior-payout decision"), and until it is made the journal refuses the entry
+    // (3822, payment_balance_rules). Ask before the money moves: a refund that leaves the processor and cannot be
+    // booked is one nobody here would ever see.
+    if (captured.payoutId) {
+      const payout = await deps.store.getPayout(captured.payoutId);
+      if (!payout.ok || !payout.value) return READ_FAILED;
+      if (PAID_OUT_STATES.includes(payout.value.state))
+        return refusal(409, "prior_payout_review", "The Buddy has already been paid for this booking. Finance must decide who covers this refund before it is sent. Nothing was refunded.");
+    }
     const ins = await deps.store.insertRefund(record);
     if (!ins.ok && !ins.conflict) return READ_FAILED;
   }

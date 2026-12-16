@@ -14,13 +14,14 @@ import { color, space, radius, type as t, shadow } from '../../../src/theme/toke
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
 function EarningBanner() {
   return (
     <View style={banner.wrap}>
       <AlertCircle size={16} color={color.warn} />
       <Text style={banner.text}>
-        Payouts are not yet connected — all figures are estimates only.
+        Bookings paid in app count what was credited to you; all others are estimates.
         Cash balance is tracked but not processed.
       </Text>
     </View>
@@ -67,7 +68,12 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
 
 const FILTER_OPTIONS = ['All time', 'This month', 'Last 3 months', 'This year'];
 
-export default function BuddyEarnings() {
+/** One person's money: another account on this phone starts from an empty screen. */
+export default function BuddyEarningsScreen() {
+  return <EarningsView key={usePrivateSurfaceKey()} />;
+}
+
+function EarningsView() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +93,7 @@ export default function BuddyEarnings() {
     if (earningsRes.ok) setEarnings(earningsRes.data);
     else setError(earningsRes.error);
     if (bookingsRes.ok) setBookings(bookingsRes.data.bookings);
+    else setError(bookingsRes.error); // an unread list is not an empty one
   }, []);
 
   useEffect(() => { load(); }, [load]);
