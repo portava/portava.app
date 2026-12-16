@@ -45,6 +45,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { readTrailFundedOptions } from "../lib/masterRanking/wholeTrail.js";
 import { checkSelectedTrip, type TripsJob } from "../lib/masterRanking/tripsHandoff.js";
 import { rankMasterMenu, scoreMasterCandidates, rankingDigest } from "../lib/masterRanking/rank.js";
 import express from "express";
@@ -1690,6 +1691,13 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await db.exec(migration('4319_trip_opportunity_access'));
     await db.exec(migration('4335_trip_reviewed_hours'));
     await db.exec(migration('4336_event_menu_audience'));
+    const reviewedOptionsSql=migration('4340_trip_reviewed_options');
+    await db.exec(reviewedOptionsSql);
+    const rollbackOptions=readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4340-trip-reviewed-options-rollback.sql'),'utf8');
+    await db.exec(rollbackOptions);
+    const removed=await db.query("SELECT to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') AS reader");
+    assert.equal(removed.rows[0]!.reader,null);
+    await db.exec(reviewedOptionsSql);
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
@@ -1768,6 +1776,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const clientAsOf=()=>Math.max(clock+60,Math.floor(Date.now()/1000));
     install(seed,{rpc:async (fn,args) => {
       const wholeRpcs:Record<string,string[]>={
+        reviewed_trail_options:['actor','device','item','version_id','t'],
         publish_trail_layout:['actor','item','p'],read_trail_layout:['actor','item'],search_trail_layout_stops:['actor','item','term'],open_trail_itinerary:['actor','device','target','p'],
         pending_trail_fares:['after_id'],publish_trail_fares:['plan_id','p'],list_trail_reviews:['actor','target'],trail_review_choices:['actor','device','target'],
         trail_observe_service:['actor','target','request_id','version_id','p'],trail_service_evidence:['actor','target','version_id','generation_id','c'],trail_other_reservations:['actor','target','version_id','generation_id','c'],trail_departure_facts:['actor','target','request_id','version_id'],trail_fare_posted:['instruction_id','processor_id','handle','p'],trail_mixed_status:['actor','target','request_id'],trail_mixed_register:['actor','target','request_id','p'],
@@ -4383,6 +4392,71 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               assert.equal(record.status,'OPTIMAL',JSON.stringify(record));
               assert.deepEqual(Object.keys(record).sort(),['certificate','complete','mode','nodes','served','status']);
             } finally {delete app.locals.readTrailFundedOptions;}
+            // Publish a separate group review through the mounted owner. This
+            // time the server must find it without a supplied snapshot reader.
+            const candidate=surface==='pulse'?EV:other;
+            await db.exec('SAVEPOINT optional_event; RESET ROLE');
+            try {
+              await db.query('UPDATE events SET starts_at=to_timestamp($2), ends_at=to_timestamp($3) WHERE id=$1',
+                [candidate,clock+760,clock+820]);
+              await db.exec('SET ROLE service_role');
+              const details=await call('GET',ownerPath+'/terms?context='+context+'&event='+candidate,scopedViewer);
+              assert.equal(details.status,200,details.raw);
+              const {replaces,currency,price_minor,fare_minor,source_revision,quote}=details.body;
+              const extra=key(9000+i),path=ownerPath+'/'+extra;
+              assert.equal(price_minor,candidate===EV?650:0);
+              await post(ownerPath,scopedViewer,{request:extra,replaces,context,event:candidate,attendees:[VIEWER,HOST],
+                shares:price_minor?{[VIEWER]:price_minor}:{},currency,price_minor,fare_minor,source_revision,quote});
+              const scope={actor:VIEWER,device:FIXTURE_SESSION,item:trail,version,now:evaluation};
+              const readExtras=(changes:Partial<typeof scope>={})=>readTrailFundedOptions(
+                {...scope,...changes},app.locals.trailFareOwners,()=>changes.now??evaluation);
+              for (const token of [scopedViewer,'host']) await post(path,token,{action:'share',expected:0,facts:f});
+              assert.equal(await readExtras(),undefined);
+              const ownExtra=async()=>(await call('GET',path,scopedViewer)).body;
+              const mine=await ownExtra();
+              await post(path,scopedViewer,{action:'approve_amount',expected:mine.revision,generation:mine.generation,
+                currency,amount_minor:mine.my_amount_minor});
+              const snapshot=await readExtras();
+              assert.ok(snapshot,JSON.stringify(snapshot));
+              assert.deepEqual(snapshot.scope,{trip:TRIP,request,surface,...original});
+              assert.deepEqual(snapshot.visits.map(v=>[v.id,v.source_revision,v.quote,v.starts]),[[candidate,source_revision,quote,[clock+760]]]);
+              assert.deepEqual(snapshot.visits[0]!.costs,price_minor?{[VIEWER]:{USD:price_minor}}:{});
+              assert.deepEqual(snapshot.credits,[]);
+              for (const changes of [{actor:HOST},{device:key(9020)},{version:key(9021)},{item:candidate}])
+                assert.equal(await readExtras(changes),null);
+              const before=logs.length;
+              const reply=await post(selectionPath,scopedViewer,original);
+              assert.deepEqual(reply,{scope:'whole_trail',proposal_only:true,...original,reviewed:true});
+              const completed=()=>logs.slice(before).find(l=>l.msg.includes('"served":false'));
+              for(let j=0;j<100 && !completed();j++) await settle();
+              const summary=JSON.parse(completed()?.msg??'{}');
+              assert.equal(summary.status,'OPTIMAL',JSON.stringify(summary));
+              assert.deepEqual(Object.keys(summary).sort(),['certificate','complete','mode','nodes','served','status']);
+              await db.exec('SAVEPOINT hidden_extra');
+              await db.query('UPDATE event_menu_contexts SET hidden_ids=ARRAY[$1::uuid] WHERE id=$2',[candidate,context]);
+              assert.equal(await readExtras(),undefined);
+              await db.exec('ROLLBACK TO SAVEPOINT hidden_extra; RELEASE SAVEPOINT hidden_extra');
+              await db.exec('SAVEPOINT changed_extra; RESET ROLE');
+              await db.query("UPDATE events SET updated_at=updated_at+interval '1 second' WHERE id=$1",[candidate]);
+              await db.exec('SET ROLE service_role');
+              assert.equal(await readExtras(),undefined);
+              await db.exec('ROLLBACK TO SAVEPOINT changed_extra; RELEASE SAVEPOINT changed_extra');
+              assert.deepEqual(await readExtras(),snapshot);
+              await db.exec('SAVEPOINT changed_day');
+              const hostExtra=(await call('GET',path,'host')).body;
+              await post(path,'host',{action:'share',expected:hostExtra.revision,facts:{...f,deadline:clock+800}});
+              const changed=await ownExtra();
+              await post(path,scopedViewer,{action:'approve_amount',expected:changed.revision,generation:changed.generation,
+                currency,amount_minor:changed.my_amount_minor});
+              assert.equal((await db.query('SELECT id FROM event_trips_group_reviews WHERE owner_request=$1',[extra])).rows.length,1);
+              assert.equal(await readExtras(),undefined);
+              await db.exec('ROLLBACK TO SAVEPOINT changed_day; RELEASE SAVEPOINT changed_day');
+              await post(path,scopedViewer,{action:'withdraw_amount',expected:(await ownExtra()).revision});
+              assert.equal(await readExtras(),undefined);
+              t.diagnostic(surface+' reviewed optional stop checked for source changes, private hides, deadline conflicts and withdrawal');
+            } finally {
+              await db.exec('ROLLBACK TO SAVEPOINT optional_event; RELEASE SAVEPOINT optional_event');
+            }
           }
           termsForWhole=context; changeWholeOnRead=true;
           await post(selectionPath,scopedViewer,original,409);
@@ -4390,6 +4464,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           const rights=await db.query<{ok:boolean}>(`SELECT bool_and(NOT has_table_privilege(role,'trail_itinerary_contributions','SELECT')
             AND NOT has_function_privilege(role,'ready_whole_trail(uuid,uuid,uuid,uuid,bigint)','EXECUTE')
             AND NOT has_function_privilege(role,'ready_whole_trail(uuid,uuid,uuid,uuid,bigint,boolean,boolean)','EXECUTE')
+            AND NOT has_function_privilege(role,'reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)','EXECUTE')
             AND NOT has_function_privilege(role,'trail_review_detours(jsonb)','EXECUTE')
             AND NOT has_function_privilege(role,'trail_adjacent_routes(jsonb)','EXECUTE')) ok
             FROM unnest(ARRAY['anon','authenticated']) role`);

@@ -211,6 +211,59 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("isolates postcard retries, group presence and rejoined share history by their own migration receipts",async()=>{
+    const checks=[
+      {prefix:"4329_",requests:[["GET","message_thread_members?select=user_id,joined_at,left_at,trip_return_from_at,visible_from_sequence,visible_until_sequence"]]},
+      {prefix:"4338_",requests:[["POST","rpc/create_postcard_once"]]},
+      {prefix:"4339_",requests:[["POST","rpc/admit_group_call"],["POST","rpc/end_empty_group_call"],
+        ["GET","call_participants?select=join_id_required"],["GET","call_participants?select=status,join_id"],
+        ["PATCH","call_participants?join_id=is.null"],["PATCH","call_participants?join_id=eq.123"]]},
+    ] as const;
+    for (const {prefix} of checks) for (const mode of ["missing","mismatch","unreadable","present"]) {
+      const sent:string[]=[];
+      const guarded=withV2SchemaCapability(base,async input=>{
+        const path=input instanceof Request?input.url:String(input);
+        if (path.includes("schema_migration_ledger")) {
+          if (mode==="unreadable") return new Response(null,{status:503});
+          return Response.json(ledger.flatMap(row=>row.filename.startsWith(prefix) && mode!=="present"
+            ? mode==="missing"?[]:[{...row,checksum:"wrong"}]:[row]));
+        }
+        sent.push(path);
+        return Response.json({});
+      });
+      for(const group of checks) for(const [method,path] of group.requests) {
+        const blocked=mode==="unreadable" || (mode!=="present" && prefix===group.prefix);
+        const before=sent.length;
+        const result=await guarded(new Request(url+path,{method,...(method==="GET"?{}:{body:"{}"})}));
+        assert.equal(result.status,blocked?503:200,prefix+mode+path);
+        assert.equal(sent.length-before,blocked?0:1);
+      }
+      for(const path of ["posts?select=id","message_thread_members?select=user_id,left_at","call_participants?select=role,status"])
+        assert.equal((await guarded(url+path)).status,200);
+    }
+  });
+  it("checks the optional reader and its group, catalog and Trail owners before reading private options", async () => {
+    for (const prefix of ["4265_", "4267_", "4268_", "4269_", "4275_", "4277_", "4288_", "4340_"]) {
+      for (const mode of ["missing","mismatch","present"]) {
+        const forwarded:string[]=[];
+        const guarded=withV2SchemaCapability(base,async input=>{
+          if (String(input).includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row=>
+            row.filename.startsWith(prefix) && mode!=="present"
+              ? mode==="missing" ? [] : [{...row,checksum:"wrong"}] : [row]));
+          forwarded.push(String(input));
+          return Response.json({});
+        });
+        const status=mode==="present"?200:503;
+        const rpc=(name:string)=>guarded(url+"rpc/"+name,{method:"POST",body:"{}"});
+        assert.equal((await rpc("reviewed_trail_options")).status,status,prefix+mode);
+        assert.equal(forwarded.length,status===200?1:0);
+        if(prefix==="4340_") {
+          assert.equal((await rpc("ready_whole_trail")).status,200);
+          assert.equal((await rpc("trip_group_review_action")).status,200);
+        }
+      }
+    }
+  });
   it("requires the current audience checks for event lists and every attributed mutation", async () => {
     for (const mode of ["missing", "mismatch", "present"]) {
       let forwarded = 0;

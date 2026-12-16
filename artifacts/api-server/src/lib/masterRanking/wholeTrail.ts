@@ -1,4 +1,5 @@
-import { reservePartyFunding, trailDeparture } from '../../services/payments/trailFareAuthority.js';
+import { rankingDigest } from './rank.js';
+import { readTrailFundingSnapshot, type TrailFareOwners, reservePartyFunding, trailDeparture } from '../../services/payments/trailFareAuthority.js';
 import { expandRecurrences, RecurrenceHorizonError } from '../../domain/trips/invariants/TripRecurrence.js';
 import { rowToRule } from '../../domain/trips/services/TripRoutineContext.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -281,6 +282,44 @@ export const readCompassTrailReview = asyncHandler(async (req, res) => {
   res.json({...projectPersonalTrailReview(data,auth.user.id),...exposure,...departure});
 });
 
+const optionalReview = z.object({
+  scope:z.object({trip:id,request:id,version:id,generation:n,quote:id,surface:z.enum(['pulse','trip_planning'])}),
+  complete:z.literal(true),
+  reviews:z.array(z.object({
+    id,owner_request:id,generation:n,observed_s:epoch,expires_s:epoch,
+    visit:z.object({
+      id:title,source_key:title,source_revision:n.positive(),source_receipt:title,quote:id,
+      starts:z.array(epoch).length(1),valid_until:epoch,
+      costs:z.record(id,z.record(currency,n)),
+    }).passthrough(),
+  })).max(8),
+});
+type OptionInput={actor:string;device:string;item:string;version:string;now:number};
+
+// undefined means the current review has no eligible extras. A missing or
+// truncated read cannot stand in for an empty comparison.
+export async function readTrailFundedOptions(input:OptionInput,owners?:TrailFareOwners,
+  clock:()=>number=()=>Math.floor(Date.now()/1000)) {
+  const {actor,device,item,version,now}=input;
+  const result=optionalReview.safeParse(await read('reviewed_trail_options',{actor,device,item,version_id:version,t:now}));
+  if (!result.success || result.data.scope.version!==version || clock()!==now) return null;
+  const {scope,reviews}=result.data;
+  if (!reviews.length) return undefined;
+  const visits=reviews.map(r=>r.visit);
+  if ([reviews.map(r=>r.id),reviews.map(r=>r.owner_request),visits.map(v=>v.id),visits.map(v=>v.source_key)]
+        .some(keys=>new Set(keys).size!==reviews.length) ||
+      reviews.some(r=>r.observed_s>now || now>=r.expires_s || now>=r.visit.valid_until)) return null;
+  const funding=await readTrailFundingSnapshot({...scope,actor},visits,owners,clock);
+  if (!funding?.complete || funding.observed!==now || clock()!==now) return null;
+  // An ambiguous or partial match cannot support a definitive affordability verdict.
+  if (funding.withheld.some(line=>['duplicate','partial','expired','unverified'].includes(line.reason))) return null;
+  // Recheck the review identities as well as the terms. Replacing a withdrawn
+  // review with identical amounts must still invalidate an in-flight comparison.
+  return {scope,complete:true,observed:funding.observed,
+    until:Math.min(funding.until,...reviews.map(r=>Math.min(r.expires_s,r.visit.valid_until))),
+    visits,exposure:funding.exposure,credits:funding.credits,review_digest:rankingDigest(reviews)};
+}
+
 export const selectWholeTrail = asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res, "current");
   if (!auth) return;
@@ -322,19 +361,27 @@ export const selectWholeTrail = asyncHandler(async (req, res) => {
   res.json({ scope: 'whole_trail', proposal_only: true, version: job.version, quote: job.quote, generation: job.generation, reviewed: true });
   try {
     // Optional offers are server-owned. A client selection never supplies budgets or receipts.
-    const readOptions=req.app.locals.readTrailFundedOptions;
-    const comparison=await shadowReplanReviewedTrip(job,clock,readOptions ? {
-      read:()=>readOptions({actor:args.actor,device,item:item.data,version:job.version,now:clock}),
+    const readOptions=req.app.locals.readTrailFundedOptions ??
+      ((input:OptionInput)=>readTrailFundedOptions(input,req.app.locals.trailFareOwners,()=>host.nowSeconds()));
+    let optional=false;
+    const comparison=await shadowReplanReviewedTrip(job,clock,{
+      read:async()=>{
+        const result=await readOptions({actor:args.actor,device,item:item.data,version:job.version,now:clock});
+        optional=result!==undefined;
+        return result;
+      },
       refresh:async()=>{
         const rows=await read('ready_whole_trail',{...args,t:host.nowSeconds()});
         return rows.length===1 ? rows[0] : null;
       },
       clock:()=>host.nowSeconds(),
-    } : undefined);
-    if(!('error' in comparison)) {
+    });
+    if ('error' in comparison) {
+      req.log?.info({mode:'SHADOW',served:false},'Whole Trail schedule comparison unavailable');
+    } else {
       const {status,complete,certificate,nodes}=comparison;
       req.log?.info({mode:'SHADOW',served:false,status,complete,certificate,nodes},
-        readOptions ? 'Whole Trail optional comparison' : 'Whole Trail schedule comparison');
+        optional ? 'Whole Trail optional comparison' : 'Whole Trail schedule comparison');
     }
   } catch {
     req.log?.info({mode:'SHADOW',served:false},'Whole Trail schedule comparison unavailable');

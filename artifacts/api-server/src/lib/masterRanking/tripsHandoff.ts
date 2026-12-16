@@ -93,7 +93,9 @@ export async function shadowReplanReviewedTrip(review:Record<string,unknown>,now
   const stale = {error:'FRESH_OPTION_EVIDENCE_REQUIRED'};
   const original = rankingDigest(review);
   const snapshot = await options.read();
-  if (!snapshot || options.clock() !== now) return stale;
+  if (options.clock() !== now) return stale;
+  if (snapshot===undefined) return runTripsWorker<ReplanSummary>(job,1);
+  if (!snapshot) return stale;
   const digest = rankingDigest(snapshot);
   const result = await runTripsWorker<ReplanSummary>({...job,funded_options:snapshot,node_limit:options.nodeLimit??512},1);
   if ('error' in result) return result;
