@@ -67,7 +67,7 @@
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
@@ -180,7 +180,10 @@ describe("3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-00
   // postcondition mutant and service-role proof on the full current chain.
   let history: PressedDb;
   before(async () => {
-    history = await openPressedLayoverDb({ without: Array.from({length: 119}, (_, i) => String(4200 + i)) });
+    // Every v2 file, whatever its number: a fixed range misses the files added after it.
+    history = await openPressedLayoverDb({ without: readdirSync(resolve(__dir, "../../migrations"))
+      .filter((file) => /^\d{4}_.*\.sql$/.test(file) && Number(file.slice(0, 4)) >= 4200)
+      .map((file) => file.slice(0, 4)) });
   });
   after(async () => { await history?.close(); });
   function historicalTx(script: string): PsqlResult {
