@@ -130,6 +130,10 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
     if (!refund) return decision;
     return refund.httpStatus >= 400 ? refund : decide();
   },
+  // The three neighbours of the payment ledger that are not payments: a readiness check, an estimate and a reward correction.
+  specialists: async (rows) => (await import("../../services/airport/LayoverBuddyBooking.ts")).verifiedLayoverSpecialists(bridge.client, rows),
+  estimate: async (booking, profile) => (await import("../../lib/rentBuddyEarningsLedger.ts")).createEarningsLedgerEntry(bridge.client, booking, profile),
+  reverseReward: async (input) => (await import("../../services/ledger/RewardReversal.ts")).reverseEarnedReward(bridge.client, input),
   http: async (person: string, method: string, path: string, body?: unknown) => {
     signedIn[person] = person;
     const r = await fetch(`${await serve()}${path}`, { method, headers: { authorization: `Bearer ${person}`, "content-type": "application/json", "idempotency-key": randomUUID() }, ...(body == null ? {} : { body: JSON.stringify(body) }) });
