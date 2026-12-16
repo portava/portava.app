@@ -1,6 +1,7 @@
 /**
  * Events service — typed wrappers over /api/events/*.
  */
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { postAttributedEvent } from './eventMenuEvidence.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
@@ -156,7 +157,24 @@ async function freshToken(): Promise<string | null> {
 async function apiCall<T>(
   path: string,
   options: RequestInit = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<T>> {
+  // The mounted Events list supplies one captured owner for a complete
+  // read (including nearby continuations) or a single bodyless action.
+  if (context) {
+    if (options.body != null) throw new Error('Unexpected body on event list request');
+    try {
+      const response = await fetchOwnedApi(path, {
+        ...context, method: options.method, headers: options.headers as Record<string, string> | undefined,
+      });
+      const json = await response.json();
+      if (!response.ok || (options.method && options.method !== 'GET' && json?.ok !== true))
+        return { ok: false, message: 'Could not confirm the event update.' };
+      return { ok: true, data: json as T };
+    } catch {
+      return { ok: false, message: 'Could not confirm this event request. Please try again.' };
+    }
+  }
   const token = await freshToken();
   if (!token) return { ok: false, message: 'Not authenticated' };
 
@@ -237,8 +255,9 @@ export interface ListEventsParams {
 
 export async function listEvents(
   params: ListEventsParams = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; page: number; limit: number }>> {
-  if (params.nearLat != null && params.nearLng != null) return listEventsNear(params); const qs = new URLSearchParams(); // near-me → GET /events/nearby (below): GET /events reads no location, so "Near me" and the map's events layer were shown the global feed
+  if (params.nearLat != null && params.nearLng != null) return listEventsNear(params, context); const qs = new URLSearchParams(); // near-me → GET /events/nearby (below): GET /events reads no location, so "Near me" and the map's events layer were shown the global feed
   if (params.state)           qs.set('state', params.state);
   if (params.city)            qs.set('city', params.city);
   if (params.category)        qs.set('category', params.category);
@@ -253,15 +272,16 @@ export async function listEvents(
   if (params.page)            qs.set('page', String(params.page));
   if (params.limit)           qs.set('limit', String(params.limit));
   const q = qs.toString();
-  return apiCall(`/api/events${q ? `?${q}` : ''}`);
+  return apiCall(`/api/events${q ? `?${q}` : ''}`, {}, context);
 }
 
 // ── My events (hosting + attending) ──────────────────────────────────────────
 
 export async function listMyEvents(
   limit = 20,
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[] }>> {
-  return apiCall(`/api/events/me?limit=${limit}`);
+  return apiCall(`/api/events/me?limit=${limit}`, {}, context);
 }
 
 // ── Get event detail ──────────────────────────────────────────────────────────
@@ -546,8 +566,8 @@ export async function getDraft(draftId: string): Promise<ApiResult<EventDraft>> 
   return apiCall(`/api/events/drafts/${draftId}`);
 }
 
-export async function getMyDrafts(): Promise<ApiResult<{ drafts: EventDraft[] }>> {
-  return apiCall('/api/events/drafts');
+export async function getMyDrafts(context?: OwnedApiContext): Promise<ApiResult<{ drafts: EventDraft[] }>> {
+  return apiCall('/api/events/drafts', {}, context);
 }
 
 export async function createDraft(
@@ -563,8 +583,11 @@ export async function updateDraft(
   return apiCall(`/api/events/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(input) });
 }
 
-export async function deleteDraft(draftId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/drafts/${draftId}`, { method: 'DELETE' });
+export async function deleteDraft(draftId: string, updatedAt: string, context: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  if (!updatedAt) return { ok: false, message: 'Refresh the draft before discarding.' };
+  return apiCall(`/api/events/drafts/${encodeURIComponent(draftId)}`, {
+    method: 'DELETE', headers: { 'x-event-draft-revision': updatedAt },
+  }, context);
 }
 
 export async function publishDraft(
@@ -587,19 +610,20 @@ async function attributedAction<T>(id:string,response:string,path:string,body:ob
   } catch {return {ok:false,message:'Could not confirm the event update'};}
 }
 
-export async function saveEvent(eventId: string, response?:string): Promise<ApiResult<{ ok: boolean }>> {
+export async function saveEvent(eventId: string, response?:string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
   const path=`/api/events/${eventId}/save`;
-  return response?attributedAction(eventId,response,path,{}):apiCall(path,{method:'POST'});
+  return response?attributedAction(eventId,response,path,{}):apiCall(path,{method:'POST'}, context);
 }
 
-export async function unsaveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/save`, { method: 'DELETE' });
+export async function unsaveEvent(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  return apiCall(`/api/events/${eventId}/save`, { method: 'DELETE' }, context);
 }
 
 export async function getSavedEvents(
   page = 1,
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; page: number }>> {
-  return apiCall(`/api/events/saved?page=${page}`);
+  return apiCall(`/api/events/saved?page=${page}`, {}, context);
 }
 
 // ── Share / report ────────────────────────────────────────────────────────────
@@ -680,20 +704,22 @@ export async function deleteEventReminder(
 
 export async function listCircleEvents(
   params: { limit?: number; cursor?: string } = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; cursor?: string }>> {
   const q = new URLSearchParams();
   if (params.limit) q.set('limit', String(params.limit));
   if (params.cursor) q.set('cursor', params.cursor);
-  return apiCall(`/api/events/circles?${q.toString()}`);
+  return apiCall(`/api/events/circles?${q.toString()}`, {}, context);
 }
 
 export async function listFollowingEvents(
   params: { limit?: number; cursor?: string } = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; cursor?: string }>> {
   const q = new URLSearchParams();
   if (params.limit) q.set('limit', String(params.limit));
   if (params.cursor) q.set('cursor', params.cursor);
-  return apiCall(`/api/events/following?${q.toString()}`);
+  return apiCall(`/api/events/following?${q.toString()}`, {}, context);
 }
 
 // ── Invites ───────────────────────────────────────────────────────────────────
@@ -718,8 +744,8 @@ export interface EventInvite {
   };
 }
 
-export async function getMyEventInvites(): Promise<ApiResult<{ invites: EventInvite[] }>> {
-  return apiCall('/api/events/invites');
+export async function getMyEventInvites(context?: OwnedApiContext): Promise<ApiResult<{ invites: EventInvite[] }>> {
+  return apiCall('/api/events/invites', {}, context);
 }
 
 export async function acceptEventInvite(
@@ -995,6 +1021,7 @@ const NEARBY_MAX_PAGES = 4;
 
 async function listEventsNear(
   params: ListEventsParams,
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; page: number; limit: number }>> {
   const want = Math.min(50, Math.max(1, params.limit ?? 20));
   const from = params.dateFrom ? Date.parse(params.dateFrom) : Date.now();
@@ -1008,7 +1035,7 @@ async function listEventsNear(
       limit: String(NEARBY_PAGE_SIZE),
     });
     if (params.nearRadiusKm) qs.set('radiusKm', String(params.nearRadiusKm));
-    const r = await apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`);
+    const r = await apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`, {}, context);
     if (!r.ok) return { ok: false, message: r.message };
     const rows = r.data?.events ?? [];
     let pastWindow = false;

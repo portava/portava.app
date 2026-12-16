@@ -10,6 +10,7 @@ import { acceptTripInvite, declineTripInvite, getPendingTripInvites } from '../t
 import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
+import { deleteDraft, listEvents, saveEvent, unsaveEvent } from '../events.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -234,4 +235,33 @@ it('keeps the latest trip invitation list and clears it on session change',async
   await waitFor(()=>expect(view.result.current.invites).toEqual([]));
   expect(snapshot.isCurrent()).toBe(false);
   await view.unmount();
+});
+
+it('binds event saves, removal and draft discard to the initiating session and confirmed response', async () => {
+  const context = { owner: captureMessagingOwnerRequest()! };
+  const updated = '2026-10-01T12:30:00.123456Z';
+  expect((await deleteDraft('one', updated, context)).ok).toBe(true);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/events/drafts/one', expect.objectContaining({
+    method: 'DELETE', cache: 'no-store', headers: expect.objectContaining({ 'x-event-draft-revision': updated }),
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) });
+  expect((await deleteDraft('one', updated, context)).ok).toBe(false);
+  expect((await saveEvent('market', undefined, context)).ok).toBe(true);
+  expect((await unsaveEvent('market', context)).ok).toBe(true);
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','session-b'));
+  expect((await deleteDraft('one', updated, context)).ok).toBe(false);
+  expect((await saveEvent('market', undefined, context)).ok).toBe(false);
+  expect((await unsaveEvent('market', context)).ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});
+
+it('nearby pagination cannot resend coordinates after a session change during decoding', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b','session-b'));
+    return { events: Array.from({ length: 50 }, () => ({ startsAt: '2000-01-01T00:00:00Z' })) };
+  } });
+  const result = await listEvents({ nearLat: 12, nearLng: 21 }, { owner });
+  expect(result.ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
