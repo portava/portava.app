@@ -13,6 +13,7 @@ import {
 import { CachedImage } from '../../src/components/CachedImage';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHiddenGems';
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
@@ -317,7 +318,7 @@ function LayoverTab() {
   const router = useRouter();
   const navBarScrollHandler = useNavBarScrollHandler();
   const [selected, setSelected] = useState(120);
-  const { gems, loading } = useLayoverGems(selected);
+  const { gems, loading, error, refresh } = useLayoverGems(selected);
 
   return (
     <View style={{ flex: 1 }}>
@@ -340,6 +341,10 @@ function LayoverTab() {
 
       {loading ? (
         <View style={styles.center}><ActivityIndicator color="#4C8BF5" /></View>
+      ) : error ? (
+        <TouchableOpacity accessibilityRole="button" style={styles.center} onPress={refresh}>
+          <Text style={styles.errorText}>Couldn’t check this layover. Tap to retry.</Text>
+        </TouchableOpacity>
       ) : gems.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="airplane-outline" size={48} color="#8A9BB5" />
@@ -372,6 +377,11 @@ type Tab = typeof TABS[number];
 type ViewMode = 'list' | 'map';
 
 export default function GemsScreen() {
+  const scope = usePrivateSurfaceKey();
+  return <GemsForViewer key={scope} />;
+}
+
+function GemsForViewer() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>('Discover');
   const [viewMode, setViewMode]   = useState<ViewMode>('list');

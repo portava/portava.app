@@ -241,6 +241,8 @@ export function shareActionsFor(objectType: TelegraphObjectType): TelegraphActio
 type Row = Record<string, any>;
 
 interface Loaded {
+  /** Internal only. Never include the Gem's canonical location in a card. */
+  linkedPlaceId?: string;
   state: TelegraphObjectState;
   projection: TelegraphShareProjection | null;
 }
@@ -541,7 +543,7 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
 const loadHiddenGem: Loader = async (client, id) => {
   const { data, error } = await client
     .from("hidden_gems")
-    .select("id, name, city, neighborhood, category, status, sensitivity_level, merged_into, updated_at")
+    .select("id, name, city, neighborhood, category, status, sensitivity_level, merged_into, canonical_place_id, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
@@ -576,7 +578,10 @@ const loadHiddenGem: Loader = async (client, id) => {
         null)) {
     return { state: UNAVAILABLE("unauthorized"), projection: null };
   }
+  if (r.canonical_place_id != null && typeof r.canonical_place_id !== "string")
+    return { state: UNAVAILABLE("unknown"), projection: null };
   return {
+    linkedPlaceId: r.canonical_place_id ?? undefined,
     state: AVAILABLE(String(r.status)),
     projection: proj(
       "HIDDEN_GEM",
@@ -1356,22 +1361,40 @@ export function shareableFor(
   conversationActions: TelegraphAction[] = shareActionsFor(objectType),
   ctx: ShareLoadContext = {},
 ): TelegraphShareable | null {
+  return shareableForRead(client, objectType, objectId, conversationActions, ctx, null);
+}
+
+// Only a single projection assembled below may share its source read across
+// state, preview and actions. Public references can be retained across reads,
+// grant changes and viewers, so they always obtain a fresh source decision.
+function shareableForRead(
+  client: SupabaseClient,
+  objectType: TelegraphObjectType,
+  objectId: string,
+  conversationActions: TelegraphAction[],
+  ctx: ShareLoadContext,
+  projectionViewer: string | null,
+): TelegraphShareable | null {
   const loader = LOADERS[objectType];
   if (!loader) return null;
   let cache: Promise<Loaded> | null = null;
   const load = (viewerId: string) => {
-    if (!cache) cache = loader(client, objectId, viewerId, ctx);
-    return cache;
+    if (projectionViewer === null || projectionViewer !== viewerId)
+      return loader(client, objectId, viewerId, ctx);
+    return cache ??= loader(client, objectId, viewerId, ctx);
   };
   // A shareable can outlive its initial read. A cached place preview is never
   // an authorization answer; moderation is checked again on each capability.
   const current = async (viewerId: string): Promise<Loaded> => {
-    if (["PLACE", "MAP_PIN", "MEETUP_POINT"].includes(objectType)) {
-      const visibility = await readCanonicalPlaceVisibility(client, [objectId]);
+    const gem = objectType === "HIDDEN_GEM" ? await load(viewerId) : null;
+    const placeId = ["PLACE", "MAP_PIN", "MEETUP_POINT"].includes(objectType)
+      ? objectId : gem?.linkedPlaceId;
+    if (placeId !== undefined) {
+      const visibility = await readCanonicalPlaceVisibility(client, [placeId]);
       if (!visibility.ok) return { state: UNAVAILABLE("unknown"), projection: null };
-      if (!visibility.visibleIds.has(objectId)) return { state: UNAVAILABLE("not_found"), projection: null };
+      if (!visibility.visibleIds.has(placeId)) return { state: UNAVAILABLE("not_found"), projection: null };
     }
-    return load(viewerId);
+    return gem ?? load(viewerId);
   };
   return {
     async getSharePreview(viewerId) {
@@ -1454,7 +1477,8 @@ export async function resolveShareProjections(
   const out: ResolvedShare[] = [];
   for (const ref of refs) {
     const deepLink = deepLinkFor(ref.objectType, ref.objectId);
-    const shareable = shareableFor(client, ref.objectType, ref.objectId, undefined, { log, conversationId });
+    const shareable = shareableForRead(client, ref.objectType, ref.objectId,
+      shareActionsFor(ref.objectType), { log, conversationId }, viewerId);
     if (!shareable) {
       out.push({
         objectType: ref.objectType,

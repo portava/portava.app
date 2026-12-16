@@ -12,6 +12,7 @@ import { governDiscoveryPlaces, readDiscoveryPlaceFacts, readPlaceInteractionVis
 import { applyGemPrivacy, applyGemPrivacyBatch } from '../services/hiddenGems/HiddenGemPrivacyGuard.js';
 import { readMemberGeography, servableMembers } from '../services/trails/TrailService.js';
 import { readDiscoveryCandidatesForViewer } from '../lib/discoveryCandidate.js';
+import { shareableFor } from '../services/telegraph/shareables.js';
 import { filterMapPlaceGovernance } from '../lib/mapPlaceGovernance.js';
 
 const id = (n: number) => `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`;
@@ -227,6 +228,44 @@ describe('Saved place collection previews use current catalog and moderation', (
     assert.equal(response.status, 200);
     return response.body.items;
   }
+  it('withdraws one linked place across Map, guide lists, Telegraph and Saved, then restores it', async () => {
+    const gem = {
+      id: id(10), name: 'Guide stop', submitted_by: id(20), status: 'active',
+      sensitivity_level: 'public', canonical_place_id: id(1), latitude: 38.71, longitude: -9.13,
+    };
+    const db = fixture({ hidden_gems: [gem] });
+    const card = shareableFor(db as any, 'HIDDEN_GEM', gem.id)!;
+    const pins = [{ id: `saved:dp:${id(2)}`, kind: 'saved_place', payload: { placeId: `db/${id(2)}` } }] as any;
+    for (const visible of [true, false, true]) {
+      db._store.places![0]!.moderation_status = visible ? 'visible' : 'withheld';
+      const items = await saved();
+      assert.equal(items[0].id, id(40));
+      assert.equal(items[0].title, visible ? 'Community 2' : null);
+      assert.equal(items[0].coverUrl, visible ? 'https://example.test/cover.jpg' : null);
+      assert.deepEqual((await filterMapPlaceGovernance(db, pins)).objects, visible ? pins : []);
+      // Public source eligibility applies even to the author. Thread access
+      // is checked by the route before these capabilities can be requested.
+      for (const viewer of [id(20), id(21), id(22), null]) {
+        assert.equal((await applyGemPrivacyBatch([gem], db as any, viewer)).length, Number(visible));
+        if (viewer) {
+          assert.equal((await card.getCurrentState(viewer)).available, visible);
+          assert.equal(Boolean(await card.getSharePreview(viewer)), visible);
+          if (!visible) assert.deepEqual(await card.getAvailableActions(viewer, id(30)), []);
+        }
+      }
+    }
+    db._store.hidden_gems![0]!.sensitivity_level = 'protected';
+    assert.equal(await card.getSharePreview(id(20)), null);
+  });
+  it('withholds linked Telegraph previews when moderation cannot be read', async () => {
+    const db = fixture({ hidden_gems: [{
+      id: id(10), name: 'Guide stop', status: 'active', sensitivity_level: 'public', canonical_place_id: id(1),
+    }] }, true);
+    const card = shareableFor(db as any, 'HIDDEN_GEM', id(10))!;
+    assert.equal((await card.getCurrentState(id(21))).reason, 'unknown');
+    assert.equal(await card.getSharePreview(id(21)), null);
+    assert.deepEqual(await card.getAvailableActions(id(21), id(30)), []);
+  });
   it('keeps a saved row while withholding its place preview, and recovers after restoration', async () => {
     const db = fixture();
     assert.equal((await saved())[0].title, 'Community 2');

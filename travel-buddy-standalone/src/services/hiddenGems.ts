@@ -4,6 +4,7 @@
  * Typed fetch helpers for all Hidden Gems endpoints.
  * Pattern: same as tripCrewLocation.ts / passportStamps.ts.
  */
+import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { normalizeGuideProfile, normalizeGemVisitOutcomes, type GemVisitOutcomes } from './hiddenGemsMappers.ts';
@@ -116,9 +117,13 @@ async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) throw new Error('Gem access changed. Please refresh.');
+  const reading = (options.method ?? 'GET') === 'GET';
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    ...(reading ? { cache: 'no-store' as const } : {}),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -126,6 +131,7 @@ async function apiFetch<T>(
     },
   });
   const json = await res.json();
+  if (reading && !isCurrentDiscoveryScope(scope)) throw new Error('Gem access changed. Please refresh.');
   if (!res.ok) throw Object.assign(new Error((json as any).message ?? `HTTP ${res.status}`), { status: res.status, code: (json as any).error as string | undefined }); // status/code: TM-social PLAT-F37 (409 duplicate vs 403 vs outage)
   return json as T;
 }

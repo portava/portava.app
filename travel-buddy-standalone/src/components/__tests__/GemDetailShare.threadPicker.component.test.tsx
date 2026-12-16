@@ -122,14 +122,13 @@ describe('Gem detail share to a chat', () => {
     await waitFor(() => expect(screen.getByText('Share')).toBeTruthy());
     expect(screen.queryByText('Split crew')).toBeNull();
 
-    // Bare press — sync setState; waitFor confirms the chats are listed.
-    fireEvent.press(screen.getByText('Share'));
+    await fireEvent.press(screen.getByText('Share'));
     await waitFor(() => expect(screen.getByText('Split crew')).toBeTruthy());
     expect(screen.getByText('Ana')).toBeTruthy();
     expect(screen.queryByText('Archived')).toBeNull();
     expect(screen.queryByText(/Thread ID/i)).toBeNull();
 
-    fireEvent.press(screen.getByLabelText('Share to Split crew'));
+    await fireEvent.press(screen.getByLabelText('Share to Split crew'));
     await waitFor(() => expect(mockShare).toHaveBeenCalledWith('gem-1', 'thread-42'));
   });
 
@@ -138,7 +137,7 @@ describe('Gem detail share to a chat', () => {
     await mountGem();
     await waitFor(() => expect(screen.getByText('Share')).toBeTruthy());
 
-    fireEvent.press(screen.getByText('Share'));
+    await fireEvent.press(screen.getByText('Share'));
     await waitFor(() => expect(screen.getByText('Split crew')).toBeTruthy());
 
     // Both presses are bare so the in-flight guard sees the first press before any re-render.

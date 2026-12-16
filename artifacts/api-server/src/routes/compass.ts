@@ -3939,12 +3939,18 @@ router.get("/compass/recommendations", async (req, res) => {
     // ── surface=traveler ──────────────────────────────────────────────────────
     if (surface === "traveler") {
       // Settings gate
-      const { data: travSettingsRow } = await sc
+      const { data: travSettingsRow, error: settingsError } = await sc
         .from("compass_settings")
         .select("show_people_recommendations")
         .eq("user_id", user.id)
         .maybeSingle();
-      if (travSettingsRow && (travSettingsRow as any).show_people_recommendations === false) {
+      // A missing row gets the existing account default. A failed read cannot
+      // establish that the viewer permits people recommendations.
+      if (settingsError || (travSettingsRow && typeof travSettingsRow.show_people_recommendations !== "boolean")) {
+        sendError(res, "degraded_unavailable", "Could not check people recommendations.");
+        return;
+      }
+      if (travSettingsRow?.show_people_recommendations === false) {
         res.json({ recommendations: [], surface, disabled: true });
         return;
       }

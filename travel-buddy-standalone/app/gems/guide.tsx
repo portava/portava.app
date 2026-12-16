@@ -5,7 +5,8 @@
  * Route: /gems/guide/[userId]
  */
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, StyleSheet, ScrollView,
   TouchableOpacity, ActivityIndicator, RefreshControl,
@@ -56,6 +57,12 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
 
 export default function GuideProfileScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
+  const scope = usePrivateSurfaceKey();
+  if (!userId || typeof userId !== 'string') return <Text>Guide not found</Text>;
+  return <GuideForViewer key={JSON.stringify([userId, scope])} userId={userId} />;
+}
+
+function GuideForViewer({ userId }: { userId: string }) {
   const router = useRouter();
   const navBarScrollHandler = useNavBarScrollHandler();
 
@@ -69,7 +76,7 @@ export default function GuideProfileScreen() {
     setError(null);
     try {
       const g = await getGuideProfile(userId);
-      setGuide(g);
+      setGuide(g?.userId === userId ? g : null);
     } catch (e: any) {
       setError(e.message ?? 'Failed to load guide profile');
     } finally {
@@ -77,11 +84,10 @@ export default function GuideProfileScreen() {
     }
   }, [userId]);
 
-  // Load on mount
-  useState(() => { load(); });
+  useEffect(() => { void load(); }, [load]);
 
   // Contributed gems (gems submitted by this user)
-  const { gems: contributedGems } = useGemList({ submittedBy: userId });
+  const { gems: contributedGems, refresh: refreshGems } = useGemList({ submittedBy: userId });
 
   if (loading) {
     return (
@@ -119,7 +125,7 @@ export default function GuideProfileScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); void refreshGems(); }} />}
         onScroll={navBarScrollHandler}
         scrollEventThrottle={16}
       >

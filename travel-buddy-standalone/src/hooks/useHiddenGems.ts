@@ -2,7 +2,8 @@
  * useHiddenGems — React hooks for the Hidden Gems feature.
  * All hooks poll/cache via useState + useEffect; no external state library needed.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import {
   listGems,
   getGem,
@@ -20,29 +21,43 @@ import {
 
 // ── useGemList ─────────────────────────────────────────────────────────────────
 
-export function useGemList(opts: ListGemsOptions = {}) {
-  const [gems, setGems]       = useState<HiddenGem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
-
-  const key = JSON.stringify(opts);
-
+// Keep existing list owners and requests. Bind the rendered rows to the exact
+// audience and query, and only settle the latest refresh within that scope.
+function useGemRows(query: string, read: () => Promise<HiddenGem[]>, fallback: string, enabled = true) {
+  const audience = useInputAccountEpoch();
+  const key = JSON.stringify([audience, query, enabled]);
+  const sequence = useRef(0);
+  const [page, setPage] = useState<{ key: string; gems: HiddenGem[]; error: string | null } | null>(null);
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    const request = ++sequence.current;
+    setPage(null);
+    if (!enabled) return;
     try {
-      setGems(await listGems(opts));
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to load gems');
-    } finally {
-      setLoading(false);
+      const gems = await read();
+      if (sequence.current === request) setPage({ key, gems, error: null });
+    } catch (error) {
+      if (sequence.current === request)
+        setPage({ key, gems: [], error: error instanceof Error ? error.message : fallback });
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+    // The query contains every argument to the reader.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled, fallback]);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    return () => { sequence.current++; };
+  }, [refresh]);
+  const current = page?.key === key ? page : null;
+  return { gems: current?.gems ?? [], loading: enabled && !current, error: current?.error ?? null, refresh };
+}
 
-  return { gems, loading, error, refresh };
+export function useGemList(opts: ListGemsOptions = {}) {
+  return useGemRows(JSON.stringify(opts), async () => {
+    const gems = await listGems(opts);
+    if (opts.submittedBy && gems.some(gem => gem.submittedBy !== opts.submittedBy))
+      throw new Error('Guide contributions could not be verified.');
+    return gems;
+  }, 'Failed to load gems');
 }
 
 // ── useGemDetail ───────────────────────────────────────────────────────────────
@@ -93,60 +108,16 @@ export function useGemDetail(gemId: string, tripId?: string) {
 // ── useSavedGems ───────────────────────────────────────────────────────────────
 
 export function useSavedGems() {
-  const [gems, setGems]       = useState<HiddenGem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try { setGems(await getSavedGems()); }
-    catch (e: any) { setError(e.message ?? 'Failed to load saved gems'); }
-    finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => { refresh(); }, [refresh]);
-
-  return { gems, loading, error, refresh };
+  return useGemRows('saved', getSavedGems, 'Failed to load saved gems');
 }
-
-// ── useTripCityGems ────────────────────────────────────────────────────────────
 
 export function useTripCityGems(tripId: string) {
-  const [gems, setGems]       = useState<HiddenGem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    if (!tripId) return;
-    setLoading(true);
-    setError(null);
-    try { setGems(await getTripcityGems(tripId)); }
-    catch (e: any) { setError(e.message ?? 'Failed to load trip gems'); }
-    finally { setLoading(false); }
-  }, [tripId]);
-
-  useEffect(() => { refresh(); }, [refresh]);
-
-  return { gems, loading, error, refresh };
+  return useGemRows(tripId, () => getTripcityGems(tripId), 'Failed to load trip gems', !!tripId);
 }
 
-// ── useLayoverGems ─────────────────────────────────────────────────────────────
-
 export function useLayoverGems(availableMinutes: number, city?: string) {
-  const [gems, setGems]       = useState<HiddenGem[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!availableMinutes) return;
-    setLoading(true);
-    getLayoverGems(availableMinutes, city)
-      .then(setGems)
-      .catch(() => setGems([]))
-      .finally(() => setLoading(false));
-  }, [availableMinutes, city]);
-
-  return { gems, loading };
+  return useGemRows(JSON.stringify([availableMinutes, city]), () => getLayoverGems(availableMinutes, city),
+    'Failed to load layover gems', availableMinutes > 0);
 }
 
 // ── useGemCheckin ──────────────────────────────────────────────────────────────

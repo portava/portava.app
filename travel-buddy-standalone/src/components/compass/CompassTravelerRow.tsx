@@ -29,6 +29,9 @@ import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, isCurrentDiscoveryRequest } from '../../services/discoveryViewerScope.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { router } from 'expo-router';
 import { Users, Sparkles, CheckCircle, MapPin, MoreHorizontal } from 'lucide-react-native';
@@ -65,15 +68,17 @@ interface CompassPersonCard {
  */
 async function fetchCompassPersonCard(userId: string): Promise<CompassPersonCard | null> {
   try {
+    const owner = currentDiscoveryScope();
     const { freshToken } = await import('../../services/apiToken.ts');
     const token = (await freshToken()) ?? '';
     const base  = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
-    if (!token || !base) return null;
+    if (!token || !base || !isCurrentDiscoveryRequest(owner, token)) return null;
     const res = await fetch(`${base}/api/compass/people/${userId}/passport`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return null;
     const body = await res.json();
+    if (!isCurrentDiscoveryScope(owner)) return null;
     const passport = (body as { passport?: CompassPersonCard } | null)?.passport;
     return passport ?? null;
   } catch {
@@ -287,6 +292,12 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
 }
 
 export function CompassTravelerRow({ city, limit = 6 }: Props) {
+  const audience = useInputAccountEpoch();
+  const { active, epoch } = useMediaSurfaceActivity(() => {});
+  return active ? <TravelerMatches key={JSON.stringify([city, limit, audience, epoch])} city={city} limit={limit} /> : null;
+}
+
+function TravelerMatches({ city, limit }: Props) {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<CompassTravelerResult[]>([]);
 
@@ -296,7 +307,8 @@ export function CompassTravelerRow({ city, limit = 6 }: Props) {
       setLoading(true);
       // Settings gate — skip traveler API call if setting is off
       const settingsRes = await fetchCompassSettings();
-      if (!cancelled && settingsRes.ok && settingsRes.data?.show_people_recommendations === false) {
+      if (cancelled) return;
+      if (!settingsRes.ok || settingsRes.data?.show_people_recommendations !== true) {
         setLoading(false);
         return;
       }

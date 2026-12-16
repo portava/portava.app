@@ -1175,6 +1175,22 @@ describe("GET /api/compass/recommendations?surface=traveler", () => {
     }
   });
 
+  it("withholds travelers when the preference cannot be read", async () => {
+    const client = makeFakeClient(travelerState({
+      compass_settings: [{ user_id: ALICE_ID, show_people_recommendations: false }],
+      failReads: [{ table: "compass_settings", eq: ["user_id", ALICE_ID] }],
+    }));
+    _setTestClient(client as any, true);
+    invalidateFlagsCache();
+    clearCompassProfileCache();
+    const { status, body } = await req(server, "GET", "/api/compass/recommendations?surface=traveler", {
+      token: "alice-tok",
+    });
+    assert.equal(status, 503);
+    assert.ok(!JSON.stringify(body).includes(TRAV_A_ID));
+    assert.ok(!body.recommendations?.length);
+  });
+
   it("returns empty + disabled:true when show_people_recommendations is false", async () => {
     const stateWithSettings = travelerState({
       compass_settings: [{ user_id: ALICE_ID, show_people_recommendations: false }],

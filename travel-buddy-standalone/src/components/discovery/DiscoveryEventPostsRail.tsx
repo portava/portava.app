@@ -52,6 +52,11 @@ interface Props {
 }
 
 export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, refreshKey = 0 }: Props) {
+  return <EventPage key={JSON.stringify([destination, lat, lng, radiusKm, refreshKey])}
+    destination={destination} lat={lat} lng={lng} radiusKm={radiusKm} />;
+}
+
+function EventPage({ destination, lat, lng, radiusKm }: Props) {
   const [posts, setPosts] = useState<DiscoveryEventPost[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   // True only for `coverage: "nothing"` — the server did not read the feed, so
@@ -98,7 +103,7 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
         }
       });
     return () => { cancelled = true; };
-  }, [destination, lat, lng, radiusKm, refreshKey]);
+  }, [destination, lat, lng, radiusKm]);
 
   // Checked BEFORE the empty check below, which is the whole fix: a refused load
   // arrives with zero posts and would otherwise be silently swallowed by it.

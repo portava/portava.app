@@ -3,11 +3,19 @@
 // The token helper is required LAZILY in freshToken below: a static apiToken → lib/supabase → react-native edge would stop
 // this module loading (and type-checking) under Node, where the route→client leg drives it (census-discovery §60, DC-33).
 import type { DiscoveryEventPost } from '../types/discovery.ts';
-import { openDiscoveryLease, currentDiscoveryScope, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
+import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
 import { placeLiveAnchorOf, liveCoordParam, type PlaceLiveAnchor } from '../features/discovery/placeLiveAnchor.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+
+function privateRead(token: string | null, signal?: AbortSignal): RequestInit & { cache: 'no-store' } {
+  return {
+    cache: 'no-store',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    ...(signal ? { signal } : {}),
+  };
+}
 
 async function freshToken(): Promise<string | null> {
   try {
@@ -988,14 +996,15 @@ export async function getDiscoveryFeed(
 
   // The token is optional server-side, but event posts and the serve-point-7
   // impression only exist when a viewer resolves — so send it whenever signed in.
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
 
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
   const feedBudget = new AbortController(); const feedTimer = setTimeout(() => feedBudget.abort(), DISCOVERY_FEED_TIMEOUT_MS); try {  // census-discovery §94.10 (D-W11X2-12): a hung request is bounded, and answers the transport-failure shape
-    const res = await fetch(`${base}/api/discovery/feed?${params}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined, signal: feedBudget.signal,
-    });
+    const res = await fetch(`${base}/api/discovery/feed?${params}`, privateRead(token, feedBudget.signal));
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as Partial<DiscoveryFeedResult>;
+    if (!isCurrentDiscoveryScope(scope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     const refusal = parseRefusal(body);
     return {
       ok: true,
@@ -1143,8 +1152,9 @@ export async function searchUnified(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not signed in' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Not signed in' };
 
   const params = new URLSearchParams({ q: query, type });
   if (cursor)        params.set('cursor', cursor);
@@ -1159,14 +1169,14 @@ export async function searchUnified(
   }
 
   try {
-    const res = await fetch(`${base}/api/discovery/search?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetch(`${base}/api/discovery/search?${params}`, privateRead(token));
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+      if (!isCurrentDiscoveryScope(scope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
       return { ok: false, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = withParsedRefusal<UnifiedSearchResponse>(await res.json());
+    if (!isCurrentDiscoveryScope(scope)) return { ok: false, error: VIEWER_CHANGED_ERROR };
     // Signal search intent to Compass for For You feed personalisation.
     //
     // STILL SENT ON A REFUSAL, deliberately. This signal records that the USER
@@ -1209,8 +1219,9 @@ export async function getSearchSuggestions(
 > {
   const base = apiBase();
   if (!base) return { ok: false, aborted: false, error: 'API not configured' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return { ok: false, aborted: false, error: 'Not signed in' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, aborted: false, error: 'Not signed in' };
 
   const params = new URLSearchParams({ q: query });
   if (opts?.lat != null) params.set('lat', String(opts.lat));
@@ -1218,12 +1229,10 @@ export async function getSearchSuggestions(
   if (opts?.city) params.set('city', opts.city);
 
   try {
-    const res = await fetch(`${base}/api/discovery/suggest?${params}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal,
-    });
+    const res = await fetch(`${base}/api/discovery/suggest?${params}`, privateRead(token, signal));
     if (!res.ok) return { ok: false, aborted: false, error: `HTTP ${res.status}` };
     const body = (await res.json()) as { groups?: SuggestGroup[] };
+    if (!isCurrentDiscoveryScope(scope)) return { ok: false, aborted: true, error: VIEWER_CHANGED_ERROR };
     // /discovery/suggest is the route with THREE distinct empty answers (a
     // too-short query is `validation`, an unreadable visibility state is
     // `transient_db`, a query that matches nothing carries no refusal at all).
@@ -1257,14 +1266,14 @@ export interface SearchHistoryEntry {
 export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]> {
   const base = apiBase();
   if (!base) return [];
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return [];
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return [];
   try {
-    const res = await fetch(`${base}/api/me/search-history?limit=${limit}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetch(`${base}/api/me/search-history?limit=${limit}`, privateRead(token));
     if (!res.ok) return [];
     const data = (await res.json()) as { history?: SearchHistoryEntry[] };
+    if (!isCurrentDiscoveryScope(scope)) return [];
     return Array.isArray(data.history) ? data.history : [];
   } catch {
     return [];
@@ -1280,8 +1289,9 @@ export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]
 export async function saveSearchHistory(query: string, searchType = 'all'): Promise<string | null> {
   const base = apiBase();
   if (!base) return null;
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return null;
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return null;
   try {
     const res = await fetch(`${base}/api/me/search-history`, {
       method: 'POST',
@@ -1290,7 +1300,7 @@ export async function saveSearchHistory(query: string, searchType = 'all'): Prom
     });
     if (!res.ok) return null;
     const json = await res.json() as { ok: boolean; id?: string | null };
-    return json.id ?? null;
+    return isCurrentDiscoveryScope(scope) ? json.id ?? null : null;
   } catch {
     return null;
   }
@@ -1330,8 +1340,9 @@ export async function getWikidataEnrichment(wikidataId: string): Promise<Wikidat
 export async function clearSearchHistory(id?: string): Promise<void> {
   const base = apiBase();
   if (!base) return;
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return;
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return;
   try {
     const url = id
       ? `${base}/api/me/search-history?id=${encodeURIComponent(id)}`

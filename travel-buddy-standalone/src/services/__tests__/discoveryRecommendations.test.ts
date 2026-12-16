@@ -25,6 +25,10 @@ import {
   _setOutputKindsTokenSourceForTests,
 } from '../discoveryRecommendations.ts';
 
+import {
+  _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, noteDiscoveryViewer, viewerKeyForToken,
+} from '../discoveryViewerScope.ts';
+
 const API = 'http://api.test';
 const realFetch = globalThis.fetch;
 let calls: Array<{ url: string; auth: string | null }> = [];
@@ -42,6 +46,7 @@ beforeEach(() => {
   _setOutputKindsTokenSourceForTests(async () => 'tok-1');
 });
 afterEach(() => {
+  _resetDiscoveryViewerScopeForTests();
   globalThis.fetch = realFetch;
   _setOutputKindsTokenSourceForTests(null);
 });
@@ -100,4 +105,41 @@ describe('getOutputKindRecommendations (§94)', () => {
     assert.equal(outputKindItemId('emerging_discoveries', { place: { id: 'db/1', name: 'x' }, trendState: 'emerging' }), 'db/1');
     assert.equal(outputKindItemId('trails', { id: 't9', title: null, destination: null }), 't9');
   });
+});
+
+describe('recommendation response identity', () => {
+  const row = { id: 'trail-1', title: 'Hill walk', recommendationId: 'r1' };
+  for (const [reason, reply] of [
+    ['wrong kind', { kind: 'shared_moments', items: [row] }],
+    ['missing place', { kind: 'emerging_discoveries', items: [row] }],
+    ['duplicate source', { kind: 'trails', items: [row, { ...row, recommendationId: 'r2' }] }],
+    ['reused exposure', { kind: 'trails', items: [row, { ...row, id: 'trail-2' }] }],
+    ['missing identity', { kind: 'trails', items: [{ ...row, id: null }] }],
+  ] as const) {
+    it('withholds a page with ' + reason, async () => {
+      answer(200, reply);
+      const result = await getOutputKindRecommendations(reason === 'missing place' ? 'emerging_discoveries' : 'trails');
+      assert.deepEqual(result, { ok: false, reason: 'unavailable' });
+    });
+  }
+  it('does not send a previous viewer token after switching accounts', async () => {
+    noteDiscoveryViewer(viewerKeyForToken('tok-2'));
+    answer(200, { kind: 'trails', items: [row] });
+    assert.equal((await getOutputKindRecommendations('trails')).ok, false);
+    assert.equal(calls.length, 0);
+  });
+  for (const change of ['withdrawal', 'switch and return']) {
+    it('rejects a late page after ' + change, async () => {
+      noteDiscoveryViewer(viewerKeyForToken('tok-1'));
+      globalThis.fetch = async () => {
+        if (change === 'withdrawal') invalidateDiscoveryCaches();
+        else {
+          noteDiscoveryViewer(viewerKeyForToken('tok-2'));
+          noteDiscoveryViewer(viewerKeyForToken('tok-1'));
+        }
+        return Response.json({ kind: 'trails', items: [row] });
+      };
+      assert.equal((await getOutputKindRecommendations('trails')).ok, false);
+    });
+  }
 });

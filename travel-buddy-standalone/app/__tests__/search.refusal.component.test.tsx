@@ -29,7 +29,8 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts';
+import { act, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 import { fetchCompassRecommendations } from '../../src/services/compass';
@@ -228,7 +229,7 @@ describe('SearchScreen — a refusal is not an empty result set', () => {
       data: { results: [], nextCursor: null, timeLabel: null, refusal: REFUSAL_NOTHING },
     });
 
-    render(<SearchScreen />);
+    await render(<SearchScreen />);
     await waitFor(() => { expect(mockSearchUnified).toHaveBeenCalled(); }, PAST_DEBOUNCE);
 
     // Give the fallback every chance to fire before asserting it did not.
@@ -258,7 +259,7 @@ describe('SearchScreen — a refusal is not an empty result set', () => {
       data: { results: [], nextCursor: null, timeLabel: null },
     });
 
-    render(<SearchScreen />);
+    await render(<SearchScreen />);
     await waitFor(() => { expect(mockFetchCompass).toHaveBeenCalled(); }, PAST_DEBOUNCE);
   });
 
@@ -414,4 +415,17 @@ describe('SearchScreen — a partial answer says so, with or without rows', () =
     await waitFor(() => { expect(queryByText('Tap to retry')).not.toBeNull(); }, PAST_DEBOUNCE);
     expect(queryByText(NOTICE_PARTIAL)).toBeNull();
   });
+});
+
+it('clears submitted results without replaying the previous search when the audience changes', async () => {
+  mockSearchUnified.mockClear().mockResolvedValue({
+    ok: true, data: { results: [{ id: 'r1', type: 'place', title: 'Old', actionState: {} }], nextCursor: null },
+  });
+  const view = await render(<SearchScreen />);
+  await waitFor(() => expect(view.queryByTestId('result-r1')).not.toBeNull(), PAST_DEBOUNCE);
+  const before = mockSearchUnified.mock.calls.length;
+  await act(async () => invalidateDiscoveryCaches());
+  expect(view.queryByTestId('result-r1')).toBeNull();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)); });
+  expect(mockSearchUnified).toHaveBeenCalledTimes(before);
 });

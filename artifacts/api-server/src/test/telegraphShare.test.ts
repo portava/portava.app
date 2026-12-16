@@ -261,6 +261,28 @@ describe("§5.1 TelegraphShareable", () => {
     }
   });
 
+  it("never transfers the Memory owner's preview to another viewer on a retained reference", async () => {
+    const c = useState({});
+    const memory = shareableFor(c as any, "MEMORY", MEMORY_FRIENDS)!;
+    assert.ok(await memory.getSharePreview(BOB));
+    assert.equal(await memory.getSharePreview(ALICE), null);
+    assert.deepEqual(await memory.getAvailableActions(ALICE, THREAD), []);
+    assert.ok(await memory.getSharePreview(BOB));
+  });
+
+  it("rechecks a withdrawn Memory grant for the same viewer on a retained reference", async () => {
+    const c = useState({});
+    const row = c._db.memories.find(r => r.id === MEMORY_FRIENDS)!;
+    const memory = shareableFor(c as any, "MEMORY", MEMORY_FRIENDS)!;
+    row.visibility = "custom";
+    row.allowed_user_ids = [ALICE];
+    assert.ok(await memory.getSharePreview(ALICE));
+    row.allowed_user_ids = [];
+    assert.equal((await memory.getCurrentState(ALICE)).available, false);
+    assert.equal(await memory.getSharePreview(ALICE), null);
+    assert.deepEqual(await memory.getAvailableActions(ALICE, THREAD), []);
+  });
+
   it("covers all five §5 object families", () => {
     const has = (t: string) => SHAREABLE_OBJECT_TYPES.includes(t as any);
     assert.ok(has("POST") && has("PROFILE") && has("MEMORY"), "Social");

@@ -415,6 +415,25 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
 // ── 4. batching ──────────────────────────────────────────────────────────────
 
 describe("T448 — the re-resolution is ONE batch, not one read per card", () => {
+  it("batches linked Gem checks and removes stored previews when the place is withheld", async () => {
+    const { client, reads, db } = makeClient();
+    const rows = db.places.slice(2).map((place, i) => {
+      const id = `7${String(i).padStart(7, "0")}-0000-4000-8000-000000000000`;
+      db.hidden_gems.push({ ...db.hidden_gems[0], id, canonical_place_id: place.id });
+      return row("card", "hidden_gem", snapshotBody("hidden_gem_card", { gemId: id }));
+    });
+    const live = await applySharedCardTruth(client, VIEWER, rows);
+    assert.equal(live.truth.size, rows.length);
+    for (const value of live.truth.values()) assert.equal(value.state, "live");
+    assert.equal(reads.hidden_gems, 1);
+    assert.equal(reads.places, 3);
+    db.places[2].moderation_status = "withheld";
+    const after = await applySharedCardTruth(client, VIEWER, rows);
+    assert.equal(after.truth.get(rows[0]!.id)?.state, "unavailable");
+    assert.equal(after.truth.get(rows[1]!.id)?.state, "live");
+    assert.ok(!String(after.rows[0]!.body).includes(SNAP));
+    assert.ok(!String(after.rows[0]!.body).includes("Quiet Alley"));
+  });
   it("fifty cards use four place batches including current moderation, not one query per card", async () => {
     const { client, reads, db } = makeClient();
     const rows: any[] = [];

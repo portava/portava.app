@@ -1,6 +1,7 @@
 import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, FlatList, Pressable, StyleSheet,
@@ -96,8 +97,22 @@ function buildIntentParams(
 }
 
 export default function SearchScreen() {
-  const plainInset = usePlainBottomInset();
+  const scope = usePrivateSurfaceKey();
+  const initialScope = useRef(scope);
   const params = useLocalSearchParams<{ q?: string; type?: string }>();
+  // A deep link belongs to its initial audience. Never re-submit a private
+  // search under the next account, including history and Compass signals.
+  const initial = initialScope.current === scope;
+  const previousScope = useRef(scope);
+  useEffect(() => {
+    if (previousScope.current !== scope && params.q) router.setParams({ q: undefined, type: undefined });
+    previousScope.current = scope;
+  }, [scope, params.q]);
+  return <SearchForViewer key={scope} params={initial ? params : {}} />;
+}
+
+function SearchForViewer({ params }: { params: { q?: string; type?: string } }) {
+  const plainInset = usePlainBottomInset();
   const { locationState, requestLocation } = useActiveLocation();
 
   const [query, setQuery] = useState(params.q ?? '');

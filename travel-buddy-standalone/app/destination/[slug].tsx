@@ -13,7 +13,8 @@
  * says so honestly and offers Discover.
  */
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, RefreshControl,
 } from 'react-native';
@@ -39,8 +40,14 @@ function fmtEventDate(iso: string | null): string {
 }
 
 export default function Destination() {
-  const plainInset = usePlainBottomInset();
+  const scope = usePrivateSurfaceKey();
   const { slug, country } = useLocalSearchParams<{ slug: string; country?: string }>();
+  return <DestinationForViewer key={JSON.stringify([scope, slug, country])} slug={slug} country={country} />;
+}
+
+function DestinationForViewer({ slug, country }: { slug: string; country?: string }) {
+  const plainInset = usePlainBottomInset();
+  const requests = useRef({ gems: 0, events: 0, posts: 0, refresh: 0 });
   const cityName = slug
     ? slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
     : 'Destination';
@@ -51,33 +58,42 @@ export default function Destination() {
   const [posts, setPosts] = useState<SectionState<PulsePost>>({ status: 'loading', items: [] });
 
   const loadGems = useCallback(async () => {
+    const request = ++requests.current.gems;
     setGems({ status: 'loading', items: [] });
     try {
       const items = await listGems({ city: cityName, limit: 10 });
+      if (request !== requests.current.gems) return;
       setGems({ status: 'ready', items: items ?? [] });
     } catch {
+      if (request !== requests.current.gems) return;
       setGems({ status: 'error', items: [] });
     }
   }, [cityName]);
 
   const loadEvents = useCallback(async () => {
+    const request = ++requests.current.events;
     setEvents({ status: 'loading', items: [] });
     try {
       const res = await listEvents({ city: cityName, limit: 10 });
+      if (request !== requests.current.events) return;
       if (res.ok && res.data) setEvents({ status: 'ready', items: res.data.events ?? [] });
       else setEvents({ status: 'error', items: [] });
     } catch {
+      if (request !== requests.current.events) return;
       setEvents({ status: 'error', items: [] });
     }
   }, [cityName]);
 
   const loadPosts = useCallback(async () => {
+    const request = ++requests.current.posts;
     setPosts({ status: 'loading', items: [] });
     try {
       const res = await getPulseData({ city: cityName, limit: 12 });
+      if (request !== requests.current.posts) return;
       if (res.ok) setPosts({ status: 'ready', items: res.data.posts ?? [] });
       else setPosts({ status: 'error', items: [] });
     } catch {
+      if (request !== requests.current.posts) return;
       setPosts({ status: 'error', items: [] });
     }
   }, [cityName]);
@@ -86,9 +102,10 @@ export default function Destination() {
 
   const [refreshing, setRefreshing] = useState(false);
   const handleRefresh = useCallback(async () => {
+    const request = ++requests.current.refresh;
     setRefreshing(true);
     await Promise.all([loadGems(), loadEvents(), loadPosts()]);
-    setRefreshing(false);
+    if (request === requests.current.refresh) setRefreshing(false);
   }, [loadGems, loadEvents, loadPosts]);
 
   const anyLoading = gems.status === 'loading' || events.status === 'loading' || posts.status === 'loading';

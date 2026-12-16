@@ -5,7 +5,7 @@
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { withSensingZone } from './sensing/sensingZoneHint.ts';
 
 type AsyncStorageStub = {
@@ -1441,10 +1441,12 @@ export interface CompassSettingsResult {
 
 export async function fetchCompassSettings(): Promise<CompassSettingsResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
+  const owner = currentDiscoveryScope();
   try {
-    const r = await authedFetch('/api/compass/settings');
+    const r = await authedFetch('/api/compass/settings', {}, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
+    if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
     return { ok: true, data: body.settings ?? {} };
   } catch {
     return { ok: false, error: 'network_error' };
@@ -1455,13 +1457,16 @@ export async function patchCompassSettings(
   patch: Partial<CompassSettings>,
 ): Promise<CompassSettingsResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
+  const owner = currentDiscoveryScope();
   try {
     const r = await authedFetch('/api/compass/settings', {
       method: 'PATCH',
       body: JSON.stringify(patch),
-    });
+    }, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
+    if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
+    if (patch.show_people_recommendations !== undefined) invalidateDiscoveryCaches();
     return { ok: true, data: body.settings ?? {} };
   } catch {
     return { ok: false, error: 'network_error' };
@@ -1609,14 +1614,16 @@ export async function fetchCompassTravelerMatches(params: {
   limit?: number;
 } = {}): Promise<CompassTravelerMatchesResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured() as CompassTravelerMatchesResult;
+  const owner = currentDiscoveryScope();
   try {
     const qs = new URLSearchParams({ surface: 'traveler' });
     if (params.city) qs.set('city', params.city);
     if (params.limit != null) qs.set('limit', String(params.limit));
     qs.set('tzOffsetMinutes', String(deviceTzOffsetMinutes()));
-    const r = await authedFetch(`/api/compass/recommendations?${qs.toString()}`);
+    const r = await authedFetch(`/api/compass/recommendations?${qs.toString()}`, {}, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
+    if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
     if (body.disabled) return { ok: true, data: [], disabled: true };
     return { ok: true, data: (body.recommendations ?? []) as CompassTravelerResult[] };
   } catch {

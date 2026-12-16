@@ -83,9 +83,17 @@ function findExpoImages(root: TestRenderer.ReactTestInstance) {
   try { return root.findAllByProps({ testID: 'mock-expo-image' }); } catch { return []; }
 }
 
+// The placeholder animates until an image loads. This renderer bypasses
+// testing-library cleanup, so release its native animation on every test.
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+afterEach(() => {
+  act(() => { for (const tree of mounted.splice(0)) tree.unmount(); });
+});
+
 function create(el: React.ReactElement) {
   let tr!: TestRenderer.ReactTestRenderer;
   act(() => { tr = TestRenderer.create(el); });
+  mounted.push(tr);
   return tr;
 }
 
