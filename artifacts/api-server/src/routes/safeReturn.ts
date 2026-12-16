@@ -156,8 +156,16 @@ const createSessionSchema = z.object({
   contacts:             z.array(contactSchema).max(10).optional().default([]),
 });
 
+// Pulse decisions name the exact timer the traveler saw. Older session
+// controls can still act on a manual or already missed timer.
+const timerReview = z.object({
+  status: z.enum(["active", "pending"]),
+  endsAt: z.string().datetime({ offset: true }),
+}).strict();
+const confirmSchema = z.object({ reviewedTimer: timerReview.optional() });
 const extendSchema = z.object({
   minutes: z.number().int().min(5).max(240),
+  reviewedTimer: timerReview.optional(),
 });
 
 // ── GET /api/me/safe-return/suggest/:planItemId ───────────────────────────────
@@ -485,6 +493,7 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
 // ── GET /api/me/safe-return/sessions/active ───────────────────────────────────
 
 router.get("/me/safe-return/sessions/active", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
@@ -532,7 +541,12 @@ router.post("/me/safe-return/sessions/:id/extend", async (req, res) => {
     return;
   }
 
-  const extendGuard=await guardLayoverSafeReturnMutation(db,user.id,req.params.id,"extend"); if (!extendGuard.ok) {res.status(extendGuard.status).json({error:extendGuard.reason});return;} const extended = await extendTimer(db, req.params.id, user.id, parsed.data.minutes);
+  const extendGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "extend");
+  if (!extendGuard.ok) {
+    res.status(extendGuard.status).json({ error: extendGuard.reason });
+    return;
+  }
+  const extended = await extendTimer(db, req.params.id, user.id, parsed.data.minutes, parsed.data.reviewedTimer);
   if (extended.outcome === "unavailable") {
     // A 404 here would tell someone whose timer is about to expire that their
     // session does not exist. It does; the write failed and a retry may work.
@@ -562,7 +576,14 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
     if (flag === "off") { sendError(res, "feature_disabled"); return; }
   }
 
-  const confirmGuard=await guardLayoverSafeReturnMutation(db,user.id,req.params.id,"confirm"); if (!confirmGuard.ok) {res.status(confirmGuard.status).json({error:confirmGuard.reason});return;} const confirmed = await confirmSafe(db, req.params.id, user.id);
+  const parsed = confirmSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { sendError(res, "invalid_payload"); return; }
+  const confirmGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "confirm");
+  if (!confirmGuard.ok) {
+    res.status(confirmGuard.status).json({ error: confirmGuard.reason });
+    return;
+  }
+  const confirmed = await confirmSafe(db, req.params.id, user.id, parsed.data.reviewedTimer);
   if (confirmed.outcome === "unavailable") {
     // "Already closed" would tell someone who just got home that they are done.
     // They are not: the session is still active and will alert their contacts.

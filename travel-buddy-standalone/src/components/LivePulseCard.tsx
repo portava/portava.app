@@ -23,6 +23,8 @@ import {
 } from '../services/livePulse.ts';
 import { rsvpEvent, saveEvent, unsaveEvent } from '../services/events.ts';
 import { saveGem } from '../services/hiddenGems.ts';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { useRankOutcome } from '../hooks/useRankOutcome.ts';
 
 interface LivePulseCardProps {
@@ -122,7 +124,6 @@ async function handleAction(
     //   app/event/[id].tsx, app/trip/[id].tsx, app/gems/[id].tsx,
     //   app/(rent-a-buddy)/booking/[id].tsx, app/(rent-a-buddy)/buddy/[id].tsx
     //   app/circle.tsx  (no ID in path — context passed as query param)
-    //   app/settings/safety.tsx (Safe Return landing)
     case 'navigate_event':
       router.push(`/event/${item.item_id}` as any);
       break;
@@ -147,12 +148,6 @@ async function handleAction(
     case 'navigate_circle':
       // Circle lives in /circle; pass trip context as query param
       router.push({ pathname: '/circle', params: { contextType: 'trip', contextId: item.item_id } } as any);
-      break;
-
-    // ── Safe Return — routes to /settings/safety (the safety hub screen) ─────
-    case 'confirm_safe_return':
-    case 'extend_safe_return':
-      router.push('/profile/edit/safety' as any);
       break;
 
     // ── Buddy booking actions ─────────────────────────────────────────────────
@@ -246,8 +241,84 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   );
 
   const acting = useRef(false);
+  const safetyEpoch = useRef(0);
+  const [pendingSafety, setPendingSafety] = useState<'extend' | 'confirm' | null>(null);
+  const safetyBusy = pendingSafety !== null;
+  const [completed, setCompleted] = useState(false);
+  React.useLayoutEffect(() => {
+    if (item.item_type !== 'safe_return') return;
+    setPendingSafety(null);
+    setCompleted(false);
+    return () => { safetyEpoch.current++; acting.current = false; };
+  }, [item.item_type, item.id, item.item_id, item.ends_at, item.expires_at, item.timer_status, item.primary_action?.type, item.secondary_action?.type]);
+
+  function reviewSafety(action: NonNullable<LivePulseItem['primary_action']>) {
+    const refresh = () => { onActionDone?.(); };
+    if (action.type === 'refresh_safe_return') { refresh(); return; }
+    if (completed) return;
+    const owner = captureMessagingOwnerRequest();
+    const id = item.item_id;
+    const end = item.ends_at;
+    // Retire a previous prompt if a second tap arrives before native presentation.
+    const epoch = ++safetyEpoch.current;
+    const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+    const current = () => epoch === safetyEpoch.current && owner?.isCurrent() === true;
+    const fresh = () => !!end && Date.parse(end) > Date.now() && item.expires_at === end;
+    const unavailable = () => Alert.alert('Safe Return not confirmed',
+      'Refresh to check the current session before trying again.',
+      [{ text: 'Cancel', style: 'cancel' }, { text: 'Refresh', onPress: () => { if (current()) refresh(); } }]);
+    if (!owner || !current() || !validId.test(id) || item.id !== 'safe_return:' + id || !end || !fresh()) {
+      unavailable();
+      return;
+    }
+    if (action.type === 'open_safe_return_layover') {
+      if (action.layoverId && validId.test(action.layoverId)) router.push(`/layover/${action.layoverId}` as never);
+      else unavailable();
+      return;
+    }
+    const extend = action.type === 'extend_safe_return';
+    if (!extend && action.type !== 'confirm_safe_return') return;
+    let answered = false;
+    const submit = async () => {
+      if (answered || !current() || acting.current) return;
+      answered = true;
+      if (!fresh()) { unavailable(); return; }
+      acting.current = true;
+      setPendingSafety(extend ? 'extend' : 'confirm');
+      try {
+        const context = { owner, isCurrent: () => current() && fresh() };
+        const { session, featureEnabled } = await getActiveSession(context);
+        if (!current()) return;
+        if (!session || featureEnabled === false || session.id !== id || session.timerEndAt !== end ||
+            (item.timer_status != null && session.status !== item.timer_status) ||
+            !(session.status === 'active' || (!extend && session.status === 'pending')) || !fresh()) {
+          unavailable();
+          return;
+        }
+        const review = { ...context, reviewedTimer: { status: session.status, endsAt: end } } as const;
+        const result = extend ? await extendTimer(id, 15, review) : await confirmSafe(id, review);
+        if (!current()) return;
+        if (!result.ok) { unavailable(); return; }
+        setCompleted(true);
+        Alert.alert(extend ? 'Timer extended by 15 minutes' : 'Safe Return confirmed');
+        refresh();
+      } catch {
+        if (current()) unavailable();
+      } finally {
+        if (epoch === safetyEpoch.current) {
+          acting.current = false;
+          setPendingSafety(null);
+        }
+      }
+    };
+    Alert.alert(extend ? 'Extend this timer by 15 minutes?' : 'Confirm that you are safe?',
+      extend ? 'Your check-in time will move 15 minutes later.' : 'This will close this Safe Return session.',
+      [{ text: 'Cancel', style: 'cancel', onPress: () => { answered = true; } }, { text: extend ? 'Extend' : 'I’m safe', onPress: submit }]);
+  }
+
   async function runAction(action: LivePulseItem['primary_action'], primary: boolean) {
     if (!action || acting.current) return;
+    if (item.item_type === 'safe_return') { reviewSafety(action); return; }
     acting.current = true;
     if (primary) setPrimaryLoading(true);
     try {
@@ -264,6 +335,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
     <TouchableOpacity
       style={styles.card}
       onPress={onPrimary}
+      disabled={safetyBusy || completed}
       activeOpacity={0.85}
     >
       {/* Dismiss button */}
@@ -316,8 +388,10 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
       {(item.primary_action || item.secondary_action) ? (
         <View style={styles.actionsRow}>
           {item.primary_action ? (
-            <TouchableOpacity style={styles.primaryBtn} onPress={onPrimary}>
-              {primaryLoading ? (
+            <TouchableOpacity style={styles.primaryBtn} onPress={onPrimary}
+              disabled={safetyBusy || completed} accessibilityRole="button"
+              accessibilityLabel={item.primary_action.label} accessibilityState={{ busy: primaryLoading || pendingSafety === 'confirm' }}>
+              {primaryLoading || pendingSafety === 'confirm' ? (
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
                 <Text style={styles.primaryBtnText}>{item.primary_action.label}</Text>
@@ -325,8 +399,12 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
             </TouchableOpacity>
           ) : null}
           {item.secondary_action ? (
-            <TouchableOpacity style={styles.secondaryBtn} onPress={onSecondary}>
-              <Text style={styles.secondaryBtnText}>{item.secondary_action.label}</Text>
+            <TouchableOpacity style={styles.secondaryBtn} onPress={onSecondary}
+              disabled={safetyBusy || completed} accessibilityRole="button"
+              accessibilityLabel={item.secondary_action.label} accessibilityState={{ busy: pendingSafety === 'extend' }}>
+              {pendingSafety === 'extend'
+                ? <ActivityIndicator size="small" color={color.mute} />
+                : <Text style={styles.secondaryBtnText}>{item.secondary_action.label}</Text>}
             </TouchableOpacity>
           ) : null}
         </View>

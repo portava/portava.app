@@ -188,20 +188,27 @@ Guard: `src/context/__tests__/availabilityStore.noMockSeed.component.test.tsx`.
 
 City Pulse clears the event list when the authenticated fetch fails. See `src/hooks/useCityPulse.ts:80#if (!cancelled) setBatch`.
 
-### NEVER-MOUNTED COMPONENT with a live backend
+### Safe Return entry points
 
-`src/components/safeReturn/LiveShareRecipientView.tsx` is complete and calls
-`GET /api/safe-return/live-share/:shareId` at line 50. That route is served
-(`artifacts/api-server/src/routes/safeReturn.ts:879`). The component is imported by
-nothing - production or test.
+The earlier finding about the missing recipient screen is resolved in the current checkout.
+`travel-buddy-standalone/app/safe-return/[shareId].tsx:28` mounts `LiveShareRecipientView`.
+The server checks the recipient before serving the share
+(`artifacts/api-server/src/routes/safeReturn.ts:961#requireSafeReturnRecipient`).
+The local renderer covers active, ended, forbidden and retry responses.
+Opening a real notification on a phone still needs verification.
 
-The **sender** half of the feature is fully wired:
-`startLiveShare`/`stopLiveShare` (`src/services/safeReturn.ts:143,162`) are driven from
-`app/(rent-a-buddy)/active.tsx:187`. Only the **recipient** half is unreachable, because a
-trusted contact would arrive by deep link and no such screen or route exists under `app/`.
+The sender uses `startLiveShare` and `stopLiveShare` in
+`travel-buddy-standalone/src/services/safeReturn.ts:190#startLiveShare` and
+`travel-buddy-standalone/src/services/safeReturn.ts:222#stopLiveShare`.
+The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:296`
+and `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:278`.
 
-Not wired here: mounting it means inventing a screen and a deep-link route, which is a new
-product surface rather than an engineering gap.
+The Live Pulse card asks for confirmation and reads the current timer in
+`travel-buddy-standalone/src/components/LivePulseCard.tsx:255#reviewSafety`.
+A personal check-in or 15-minute extension uses the reviewed session, status and deadline.
+An airport return opens its Layover dashboard for the checkpoint.
+The rail supplies the refresh callback at
+`travel-buddy-standalone/src/components/LivePulseRail.tsx:173#onActionDone`.
 
 ### UI ACTION WITH NO BACKEND
 
@@ -381,8 +388,8 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/me/preferences/summary` | `artifacts/api-server/src/routes/preferences.ts:199` |
 | PUT | `/api/me/push-token` | `artifacts/api-server/src/routes/profile.ts:1197` |
 | GET | `/api/me/reports` | `artifacts/api-server/src/routes/reports.ts:239` |
-| GET | `/api/me/safe-return/contacts/:userId/passport` | `artifacts/api-server/src/routes/safeReturn.ts:1124` |
-| POST | `/api/me/safe-return/sessions/:id/trigger-missed` | `artifacts/api-server/src/routes/safeReturn.ts:638` |
+| GET | `/api/me/safe-return/contacts/:userId/passport` | `artifacts/api-server/src/routes/safeReturn.ts:1204` |
+| POST | `/api/me/safe-return/sessions/:id/trigger-missed` | `artifacts/api-server/src/routes/safeReturn.ts:718` |
 | GET | `/api/me/saved-messages` | `artifacts/api-server/src/routes/messaging.ts:2820` |
 | GET | `/api/me/saves` | `artifacts/api-server/src/routes/saves.ts:124` |
 | GET | `/api/me/stamps` | `artifacts/api-server/src/routes/passport.ts:1393` |

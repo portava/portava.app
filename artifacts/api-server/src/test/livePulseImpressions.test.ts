@@ -301,6 +301,7 @@ interface FakeState {
   hidden_gems?: any[];
   blocks?: any[];
   safe_return_sessions?: any[];
+  layover_safe_return_links?: any[];
   circle_presence?: any[];
   feature_flags?: any[];
   compass_user_profiles?: any[];
@@ -325,6 +326,7 @@ function makeClient(
     hidden_gems:           state.hidden_gems           ?? [],
     blocks:                state.blocks                ?? [],
     safe_return_sessions:  state.safe_return_sessions  ?? [],
+    layover_safe_return_links: state.layover_safe_return_links ?? [],
     circle_presence:       state.circle_presence       ?? [],
     feature_flags:         state.feature_flags         ?? [],
     compass_user_profiles: state.compass_user_profiles ?? [],
@@ -900,6 +902,51 @@ describe("Live Pulse serve telemetry — rank_events rows", () => {
     assert.equal(rows.filter((r) => r.content_type === "safe_return").length, 0);
     assert.equal(rows.filter((r) => r.item_id === SAFE_RETURN_ID).length, 0,
       "safety session ids must never enter the ranking corpus");
+  });
+
+  it("routes a linked airport return to its own dashboard and never offers a timer extension", async () => {
+    const layover = "9a000001-1111-4111-8111-111111111111";
+    const result = await serve({
+      ...FULL_RAIL,
+      feature_flags:[...FULL_RAIL.feature_flags!, {flag:"layover_safe_return_product_enabled",enabled:true}],
+      layover_safe_return_links:[
+        {user_id:BOB_ID,safe_return_session_id:SAFE_RETURN_ID,layover_session_id:TRIP_B_ID},
+        {user_id:ALICE_ID,safe_return_session_id:SAFE_RETURN_ID,layover_session_id:layover},
+      ],
+    },"/api/pulse/live?context=myPlans");
+    const item = result.body.items.find((row:any)=>row.item_type==="safe_return");
+    assert.equal(item.item_id,SAFE_RETURN_ID);
+    assert.deepEqual(item.primary_action,{label:"Open Layover",type:"open_safe_return_layover",layoverId:layover});
+    assert.equal(item.secondary_action,null);
+    assert.ok(!JSON.stringify(result.rows).includes(layover));
+  });
+
+  it("never converts an unreadable airport destination into a personal check-in", async () => {
+    const { body } = await serve({
+      ...FULL_RAIL,
+      feature_flags: [...FULL_RAIL.feature_flags!, { flag: "layover_safe_return_product_enabled", enabled: true }],
+      layover_safe_return_links: [
+        { user_id: ALICE_ID, safe_return_session_id: SAFE_RETURN_ID, layover_session_id: null },
+      ],
+    }, "/api/pulse/live?context=myPlans");
+    const item = body.items.find((row: any) => row.item_type === "safe_return");
+    assert.equal(item.primary_action.type, "refresh_safe_return");
+    assert.equal(item.secondary_action, null);
+  });
+
+  it("offers an extension only on an active personal timer",async()=>{
+    for(const status of ["pending","active"]) {
+      const {body}=await serve({...FULL_RAIL,safe_return_sessions:[{...FULL_RAIL.safe_return_sessions![0],status}]},"/api/pulse/live?context=myPlans");
+      const item=body.items.find((row:any)=>row.item_type==="safe_return");
+      assert.equal(item.primary_action.type,"confirm_safe_return");
+      assert.equal(item.ends_at,in45min);
+      assert.equal(item.timer_status,status);
+      if(status==="active") assert.equal(item.secondary_action.type,"extend_safe_return");
+      else {
+        assert.equal(item.title,"Safe Return Pending");
+        assert.equal(item.secondary_action,null);
+      }
+    }
   });
 
   it("7 — compass emits no attributable ranking impression", async () => {

@@ -4,7 +4,7 @@
  * Session-scoped dismiss list is stored in module-level memory (not persisted
  * to DB for beta) so dismissed cards don't reappear within the same session.
  */
-import { onDiscoveryScopeChange } from './discoveryViewerScope.ts';
+import { onDiscoveryScopeChange, currentDiscoveryScope, isCurrentDiscoveryRequest } from './discoveryViewerScope.ts';
 import { freshToken } from './apiToken.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -44,7 +44,8 @@ export interface LivePulseItem {
   ends_at: string | null;
   people_count: number | null;
   user_relationship: 'host' | 'joined' | 'saved' | 'pending' | 'available' | null;
-  primary_action: { label: string; type: string } | null;
+  timer_status?: 'pending' | 'active';
+  primary_action: { label: string; type: string; layoverId?: string } | null;
   secondary_action: { label: string; type: string } | null;
   reason_labels: string[];
   expires_at: string | null;
@@ -131,8 +132,9 @@ export async function getLivePulseItems(
   const base = apiBase();
   if (!base) return { ok: false, error: 'API not configured' };
 
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Not authenticated' };
 
   const qs = new URLSearchParams();
   if (params.context)  qs.set('context', params.context);
@@ -142,13 +144,14 @@ export async function getLivePulseItems(
 
   try {
     const res = await fetch(`${base}/api/pulse/live?${qs.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store', headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
       return { ok: false, error: (body.message as string) ?? `HTTP ${res.status}` };
     }
     const data = (await res.json()) as LivePulseResponse;
+    if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, error: 'Account changed' };
     // Normalise to `string | null`: an older server build (or a build with the
     // serve-logging disabled) omits the field entirely, and an empty string
     // would be forwarded as a real session and rejected by the outcome route's

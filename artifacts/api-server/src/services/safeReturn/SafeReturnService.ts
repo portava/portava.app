@@ -373,12 +373,15 @@ export async function startSession(
   }
 }
 
+type ReviewedTimer = { status: "active" | "pending"; endsAt: string };
+
 /** Extend timer_end_at by `minutes`. */
 export async function extendTimer(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
   minutes: number,
+  review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
     // Fetch current timer_end_at first.
@@ -404,17 +407,23 @@ export async function extendTimer(
     if (cur.status !== "active" && cur.status !== "missed") return { outcome: "no_match" };
 
     const nowMs = Date.now();
+    if (review && (review.status !== "active" || cur.status !== review.status ||
+        Date.parse(review.endsAt) !== Date.parse(cur.timer_end_at ?? "") || Date.parse(review.endsAt) <= nowMs)) {
+      return { outcome: "no_match" };
+    }
     const base = cur.timer_end_at ? new Date(cur.timer_end_at) : new Date(nowMs);
     const newEnd = new Date(Math.max(base.getTime(), nowMs) + minutes * 60_000).toISOString();
     const now = new Date(nowMs).toISOString();
 
-    const { data, error } = await db
-      .from("safe_return_sessions")
+    // Never reopen a session that closed between the read and the update,
+    // or overwrite another device's extension. Manual timers have a null end.
+    let write = db.from("safe_return_sessions")
       .update({ timer_end_at: newEnd, status: "active", updated_at: now })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .select("*")
-      .single();
+      .eq("status", cur.status);
+    write = cur.timer_end_at == null ? write.is("timer_end_at", null) : write.eq("timer_end_at", cur.timer_end_at);
+    const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "extendTimer");
     if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "timer_extended", { minutes, newEnd });
@@ -430,10 +439,12 @@ export async function confirmSafe(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
+  review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
     const now = new Date().toISOString();
-    const { data, error } = await db
+    if (review && !(Date.parse(review.endsAt) > Date.now())) return { outcome: "no_match" };
+    let write = db
       .from("safe_return_sessions")
       .update({
         status: "safe",
@@ -443,9 +454,9 @@ export async function confirmSafe(
       })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .in("status", ["active", "missed", "pending"])
-      .select("*")
-      .single();
+      .in("status", ["active", "missed", "pending"]);
+    if (review) write = write.eq("status", review.status).eq("timer_end_at", review.endsAt);
+    const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "confirmSafe");
     if (result.outcome !== "ok") return result;

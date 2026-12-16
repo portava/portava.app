@@ -89,6 +89,7 @@ interface FakeState {
   subgroupMembers?: Record<string, any>[];
   follows?: Record<string, any>[];
   locationState?: Record<string, any>[];
+  beforeTimerUpdate?: () => void;
 }
 
 function makeFakeClient(state: FakeState = {}) {
@@ -157,6 +158,7 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: row, error: null };
       }
       if (pendingUpdate) {
+        if (table === "safe_return_sessions" && pendingUpdate.timer_end_at) state.beforeTimerUpdate?.();
         const matched = rows.filter((r) => filters.every((f) => f(r)));
         const row = matched[0] ? { ...matched[0], ...pendingUpdate } : null;
         updated[table].push({ ...row });
@@ -412,6 +414,41 @@ describe("Session lifecycle", () => {
     const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/extend`, { minutes: 30 });
     assert.equal(r.status, 200);
     assert.ok(r.body.ok);
+  });
+
+  it("Pulse decisions compare the reviewed timer, owner and status before writing", async () => {
+    const end = new Date(Date.now()+600000).toISOString();
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", timer_end_at: end };
+    const reviewedTimer = { status: "active", endsAt: end };
+    for (const op of ["confirm","extend"]) {
+      const path = `/api/me/safe-return/sessions/${SESSION_ID}/${op}`;
+      const payload = { minutes: 15, reviewedTimer };
+      const stale = new Date(Date.parse(end)+900000).toISOString();
+      for (const change of [{timer_end_at:stale}, {user_id:OTHER_USER_ID}, {status:"missed"}, {status:"pending"}]) {
+        setClients(makeFakeClient(enabledState({sessions:[{...row,...change}]})));
+        assert.equal((await req("POST",path,payload)).status,404,JSON.stringify({op,change}));
+      }
+      setClients(makeFakeClient(enabledState({sessions:[row]})));
+      assert.equal((await req("POST",path,{...payload,reviewedTimer:{...reviewedTimer,endsAt:"bad"}})).status,400);
+      const reply = await req("POST",path,payload);
+      assert.equal(reply.status,200,JSON.stringify(reply.body));
+      assert.equal(reply.body.session.id,SESSION_ID);
+      assert.equal(reply.body.session.status,op==="confirm" ? "safe" : "active");
+      if(op==="extend") assert.equal(reply.body.session.timerEndAt,stale);
+      setClients(makeFakeClient(enabledState({sessions:[{...row,status:reply.body.session.status,timer_end_at:reply.body.session.timerEndAt}]})));
+      assert.equal((await req("POST",path,payload)).status,404,"same review cannot be applied twice");
+      const expired = new Date(Date.now()-60000).toISOString();
+      setClients(makeFakeClient(enabledState({sessions:[{...row,timer_end_at:expired}]})));
+      assert.equal((await req("POST",path,{...payload,reviewedTimer:{...reviewedTimer,endsAt:expired}})).status,404);
+    }
+  });
+
+  it("an extension cannot revive a closed session or overwrite a concurrent deadline", async () => {
+    for(const change of [{status:"safe"}, {status:"cancelled"}, {timer_end_at:new Date(Date.now()+990000).toISOString()}]) {
+      const row={id:SESSION_ID,user_id:USER_ID,status:"active",timer_end_at:new Date(Date.now()+60000).toISOString()};
+      setClients(makeFakeClient(enabledState({sessions:[row],beforeTimerUpdate:()=>Object.assign(row,change)})));
+      assert.equal((await req("POST",`/api/me/safe-return/sessions/${SESSION_ID}/extend`,{minutes:15})).status,404);
+    }
   });
 
   it("4d. cancel prevents further escalation (status → cancelled)", async () => {

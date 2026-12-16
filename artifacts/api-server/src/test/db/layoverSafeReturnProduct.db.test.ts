@@ -26,6 +26,36 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     server = await new Promise<Server>((resolve) => { const s = api.listen(0, "127.0.0.1", () => resolve(s)); }); base = `http://127.0.0.1:${(server.address() as any).port}`;
   });
   after(async () => { if (server) await new Promise<void>((resolve) => server.close(() => resolve())); await app?.close(); await db?.close(); });
+  it("applies one reviewed extension and one check-in for the owner of an ordinary Pulse timer", async () => {
+    const owner = await db.seedUser("pulsetimer");
+    const other = await db.seedUser("pulsevisitor");
+    const created = await call("/sessions", owner, { timerMinutes: 20 });
+    assert.equal(created.status, 201);
+    const path = "/sessions/" + created.body.session.id;
+    const start = await call(path + "/start", owner);
+    assert.equal(start.status, 200);
+    const timer = { status: "active", endsAt: start.body.session.timerEndAt };
+    const extend = { minutes: 15, reviewedTimer: timer };
+    assert.equal((await call(path + "/extend", other, extend)).status, 404);
+    assert.equal((await call(path + "/confirm", owner, { reviewedTimer: { ...timer, endsAt: "invalid" } })).status, 400);
+    const responses = await Promise.all([call(path + "/extend", owner, extend), call(path + "/extend", owner, extend)]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [200, 404]);
+    const saved = responses.find(r => r.status === 200)!.body.session;
+    assert.equal(saved.id, created.body.session.id);
+    assert.equal(Date.parse(saved.timerEndAt), Date.parse(timer.endsAt) + 900000);
+    assert.equal((await call(path + "/confirm", owner, { reviewedTimer: timer })).status, 404);
+    const confirm = { reviewedTimer: { status: "active", endsAt: saved.timerEndAt } };
+    const receipt = await call(path + "/confirm", owner, confirm);
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.body.session.id, saved.id);
+    assert.equal(receipt.body.session.status, "safe");
+    assert.ok(Number.isFinite(Date.parse(receipt.body.session.closedAt)));
+    assert.equal((await call(path + "/confirm", owner, confirm)).status, 404);
+    const events = await db.query<{ event_type: string }>(
+      `SELECT event_type FROM public.safe_return_events WHERE session_id='${saved.id}'
+       AND event_type IN ('timer_extended', 'safe_confirmed') ORDER BY event_type`);
+    assert.deepEqual(events.map(row => row.event_type), ["safe_confirmed", "timer_extended"]);
+  });
   it("S1 uses the certified deadline, records the actual start, and reflects RETURNING", async () => {
     const { u, s } = await context(); const overview = await app.call("GET", `/api/airport/sessions/${s.id}/safety`, u);
     const c = await create(u, s.id); assert.equal(c.status, 201, JSON.stringify(c.body));

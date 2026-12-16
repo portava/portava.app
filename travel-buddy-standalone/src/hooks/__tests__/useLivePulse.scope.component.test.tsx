@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { getLivePulseItems, type LivePulseItem } from '../../services/livePulse.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { useLivePulse } from '../useLivePulse.ts';
 
 jest.mock('../../services/livePulse.ts', () => ({
@@ -45,6 +46,29 @@ it('keeps the served order and removes a card exactly at its owner expiry', asyn
   await act(async () => jest.advanceTimersByTime(1));
   expect(screen.result.current.items.map(i => i.id)).toEqual(['open']);
   expect(fetchItems).toHaveBeenCalledTimes(1);
+});
+
+it('drops the last private timer immediately on account switch and ignores the old response', async () => {
+  setDiscoveryViewerFromSession('first');
+  const replies: ((value: Batch) => void)[] = [];
+  fetchItems.mockImplementation(() => new Promise(resolve => replies.push(resolve)));
+  const screen = await renderHook(() => useLivePulse());
+  const timer: LivePulseItem = { ...card('timer'), item_type: 'safe_return' };
+  try {
+    await act(async () => replies[0](batch('original', timer)));
+    expect(screen.result.current.items).toEqual([timer]);
+    await act(async () => { screen.result.current.refresh(); });
+    await act(async () => { setDiscoveryViewerFromSession('second'); });
+    expect(screen.result.current.items).toEqual([]);
+    expect(screen.result.current.sessionId).toBeNull();
+    await act(async () => replies[2](batch('next', card('current'))));
+    await act(async () => replies[1](batch('late', timer)));
+    expect(screen.result.current.sessionId).toBe('next');
+    expect(screen.result.current.items.map(item => item.id)).toEqual(['current']);
+  } finally {
+    await screen.unmount();
+    setDiscoveryViewerFromSession(null);
+  }
 });
 
 it('waits while paused and fetches on return', async () => {

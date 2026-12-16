@@ -16,6 +16,7 @@ import {
   type LivePulseContext,
 } from '../services/livePulse.ts';
 
+import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { useTripWindowClock } from './useTripWindowClock.ts';
 
 const EMPTY_ITEMS: LivePulseItem[] = [];
@@ -68,7 +69,8 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
   const [internalContext, setInternalContext] = useState<LivePulseContext>(opts.context ?? 'myPlans');
   const context: LivePulseContext = opts.context ?? internalContext;
 
-  const scope = JSON.stringify([context, citySlug, lat, lng]);
+  const viewer = usePrivateSurfaceKey();
+  const scope = JSON.stringify([viewer, context, citySlug, lat, lng]);
   const [batch, setBatch] = useState<{
     scope: string; items: LivePulseItem[]; sessionId: string | null;
   }>();
@@ -115,7 +117,7 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
     setInternalContext(ctx);
   }, []);
 
-  const current = batch?.scope === scope ? batch : undefined;
+  const current = !paused && batch?.scope === scope ? batch : undefined;
   const allItems = current?.items ?? EMPTY_ITEMS;
   const windows = useMemo(() => allItems.map(item => ({ expiresAt: item.expires_at })), [allItems]);
   const now = useTripWindowClock(windows);

@@ -3,8 +3,8 @@
  * All network calls go through EXPO_PUBLIC_API_BASE_URL (the API server proxy).
  * Auth token comes from the shared refresh-first helper — same pattern as trips.ts.
  */
-import { fetchOwnedApi } from './ownedApiRequest.ts';
-import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -44,7 +44,13 @@ async function apiFetch(path: string, opts: RequestInit = {}): Promise<any> {
  * personal-safety surface. Callers must render an explicit "couldn't load"
  * state for `null` and must never substitute an empty list.
  */
-async function apiRead<T>(path: string): Promise<T | null> {
+async function apiRead<T>(path: string, context?: OwnedApiContext): Promise<T | null> {
+  if (context) {
+    try {
+      const result = await fetchOwnedApi(path, context);
+      return result.ok ? await result.json() as T : null;
+    } catch { return null; }
+  }
   const token = await authHeader();
   if (!token) return null;
   try {
@@ -142,20 +148,39 @@ export async function startSession(sessionId: string): Promise<{ ok: boolean; se
   return apiFetch(`/api/me/safe-return/sessions/${sessionId}/start`, { method: 'POST' });
 }
 
-export async function getActiveSession(): Promise<{ session: SafeReturnSession | null; featureEnabled?: boolean; unavailable?: true }> { // unavailable: the read FAILED (503 degraded_unavailable, network) — callers keep what they last knew
-  const data = await apiRead<{ session?: SafeReturnSession | null; featureEnabled?: boolean }>('/api/me/safe-return/sessions/active'); // was apiFetch, which handed a 503 body back as `{ session: null }`:
+export async function getActiveSession(context?: OwnedApiContext): Promise<{ session: SafeReturnSession | null; featureEnabled?: boolean; unavailable?: true }> { // unavailable: the read FAILED (503 degraded_unavailable, network) — callers keep what they last knew
+  const data = await apiRead<{ session?: SafeReturnSession | null; featureEnabled?: boolean }>('/api/me/safe-return/sessions/active', context); // was apiFetch, which handed a 503 body back as `{ session: null }`:
   return data ? { session: data.session ?? null, featureEnabled: data.featureEnabled } : { session: null, unavailable: true }; // "you have no Safe Return running" while a timer was running
 }
 
-export async function extendTimer(sessionId: string, minutes: number): Promise<{ ok: boolean; session?: SafeReturnSession; error?: string }> {
-  return apiFetch(`/api/me/safe-return/sessions/${sessionId}/extend`, {
-    method: 'POST',
-    body: JSON.stringify({ minutes }),
-  });
+type TimerReview = OwnedApiContext & {
+  owner: MessagingOwnerRequest;
+  reviewedTimer: { status: 'active' | 'pending'; endsAt: string };
+};
+
+async function changeTimer(sessionId: string, action: 'extend' | 'confirm', minutes?: number, review?: TimerReview):
+  Promise<{ ok: boolean; session?: SafeReturnSession; error?: string }> {
+  const path = `/api/me/safe-return/sessions/${sessionId}/${action}`;
+  const body = minutes == null ? undefined : { minutes };
+  if (!review) return apiFetch(path, { method: 'POST', ...(body && { body: JSON.stringify(body) }) });
+  const { reviewedTimer, ...context } = review;
+  const response = await fetchOwnedApi(path, { ...context, method: 'POST', body: { ...body, reviewedTimer } });
+  if (!response.ok) return { ok: false };
+  const result = await response.json();
+  const saved = result?.session;
+  if (result?.ok !== true || saved?.id !== sessionId || !review.owner.isCurrent()) return { ok: false };
+  const confirmed = action === 'confirm'
+    ? saved.status === 'safe' && Number.isFinite(Date.parse(saved.closedAt))
+    : saved.status === 'active' && Date.parse(saved.timerEndAt) === Date.parse(reviewedTimer.endsAt) + minutes! * 60000;
+  return confirmed ? { ok: true, session: saved } : { ok: false };
 }
 
-export async function confirmSafe(sessionId: string): Promise<{ ok: boolean; error?: string }> {
-  return apiFetch(`/api/me/safe-return/sessions/${sessionId}/confirm`, { method: 'POST' });
+export async function extendTimer(sessionId: string, minutes: number, review?: TimerReview) {
+  return changeTimer(sessionId, 'extend', minutes, review);
+}
+
+export async function confirmSafe(sessionId: string, review?: TimerReview) {
+  return changeTimer(sessionId, 'confirm', undefined, review);
 }
 
 export async function cancelSession(sessionId: string): Promise<{ ok: boolean; error?: string }> {

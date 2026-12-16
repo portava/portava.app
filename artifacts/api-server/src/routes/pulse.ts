@@ -5,6 +5,7 @@ import { enrichSpans } from '../lib/enrichSpans';
 import { rankCandidates } from '../lib/portavaRank';
 import { logImpression, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
 import { isFlagEnabled } from '../lib/featureFlags';
+import { readLayoverSafeReturnLink } from '../services/airport/LayoverSafeReturnService.js';
 import {
   enforceCreatorCapsGeneric,
   emitCreatorCapAnalytics,
@@ -1006,7 +1007,8 @@ export interface LivePulseItem {
   ends_at: string | null;
   people_count: number | null;
   user_relationship: 'host' | 'joined' | 'saved' | 'pending' | 'available' | null;
-  primary_action: { label: string; type: string } | null;
+  timer_status?: 'pending' | 'active';
+  primary_action: { label: string; type: string; layoverId?: string } | null;
   secondary_action: { label: string; type: string } | null;
   reason_labels: string[];
   expires_at: string | null;
@@ -1084,6 +1086,7 @@ const livePulseQuerySchema = z.object({
 });
 
 router.get("/pulse/live", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -1218,21 +1221,30 @@ router.get("/pulse/live", async (req, res) => {
         const minutesLeft = session.timer_end_at
           ? Math.ceil((new Date(session.timer_end_at as string).getTime() - nowMs) / 60_000)
           : null;
-        const subtitle = minutesLeft !== null ? `Check-in in ${minutesLeft} min` : 'Check-in required';
+        const linked = await readLayoverSafeReturnLink(sc, user.id, session.id);
+        const layoverId = linked.ok ? linked.link?.layover_session_id : undefined;
+        const unavailable = !linked.ok || (!!linked.link && !z.string().uuid().safeParse(layoverId).success);
+        const active = session.status === 'active';
+        const subtitle = unavailable ? 'Return details unavailable' : !active ? 'Timer has not started'
+          : minutesLeft !== null ? `Check-in in ${minutesLeft} min` : 'Check-in required';
         addItem({
           id:                `safe_return:${session.id as string}`,
           item_type:         'safe_return',
           item_id:           session.id as string,
           status_label:      'Action Needed',
-          title:             'Safe Return Active',
+          title:             active ? 'Safe Return Active' : 'Safe Return Pending',
           subtitle,
           city:              null,
           starts_at:         null,
           ends_at:           (session.timer_end_at as string | null) ?? null,
           people_count:      null,
           user_relationship: 'joined',
-          primary_action:    { label: 'Check In Safe', type: 'confirm_safe_return' },
-          secondary_action:  { label: 'Extend Timer', type: 'extend_safe_return' },
+          // Only the Layover dashboard can record airport reentry. It owns the certified deadline.
+          timer_status:      active ? 'active' : 'pending',
+          primary_action:    unavailable ? { label: 'Retry', type: 'refresh_safe_return' }
+            : layoverId ? { label: 'Open Layover', type: 'open_safe_return_layover', layoverId }
+            : { label: 'Check In Safe', type: 'confirm_safe_return' },
+          secondary_action:  linked.ok && !linked.link && active ? { label: 'Extend Timer', type: 'extend_safe_return' } : null,
           reason_labels:     ['Safety'],
           expires_at:        (session.timer_end_at as string | null) ?? null,
           is_joinable:       false,
