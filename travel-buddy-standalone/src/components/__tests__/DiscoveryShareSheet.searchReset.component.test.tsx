@@ -9,9 +9,8 @@
  *
  * ## Act strategy
  *
- * fireEvent calls are bare (no act() wrapper).  Wrapping in await act() in
- * React 19 causes overlapping-act warnings.  Bare fireEvent + waitFor is
- * the canonical pattern for this test suite.
+ * Await each interaction. Advance the search timer inside act only when
+ * testing completed results so close-before-search still exercises cancellation.
  *
  * ## Mock strategy
  *
@@ -24,7 +23,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
 import type { DiscoverySharePayload } from '../DiscoveryShareSheet.tsx';
 
@@ -90,6 +89,8 @@ async function renderSheet(visible: boolean, onClose = jest.fn()) {
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 jest.setTimeout(20000);
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
 
 describe('DiscoveryShareSheet — search resets on reopen', () => {
   it('search input is empty when sheet re-opens after a previous search', async () => {
@@ -101,7 +102,7 @@ describe('DiscoveryShareSheet — search resets on reopen', () => {
     expect(searchInput.props.value).toBe('');
 
     // User types a search query.
-    fireEvent.changeText(searchInput, 'alice');
+    await fireEvent.changeText(searchInput, 'alice');
     await waitFor(() =>
       expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER).props.value).toBe('alice'),
     );
@@ -128,9 +129,9 @@ describe('DiscoveryShareSheet — search resets on reopen', () => {
     const searchInput = await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
 
     // Type a query and advance the debounce so searchUsers resolves.
-    fireEvent.changeText(searchInput, 'alice');
+    await fireEvent.changeText(searchInput, 'alice');
 
-    // Wait for the debounced user search to settle (350ms timeout in component).
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
     await waitFor(
       () => expect(screen.queryByText('Alice Travel')).not.toBeNull(),
       { timeout: 2000 },
@@ -162,7 +163,7 @@ describe('DiscoveryShareSheet — search resets on reopen', () => {
     for (const q of queries) {
       const searchInput = await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
 
-      fireEvent.changeText(searchInput, q);
+      await fireEvent.changeText(searchInput, q);
       await waitFor(() =>
         expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER).props.value).toBe(q),
       );
