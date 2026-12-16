@@ -108,7 +108,11 @@ export async function paidChangeWorld() {
   const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
   const template = new URL(LOCAL_DB_URL).pathname.slice(1);
   const admin = (sql: string) => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(name)); } };
-  admin(`CREATE DATABASE ${name} TEMPLATE ${template}`);
+  // A template cannot be copied while another suite is connected to it. Those connections are short.
+  for (let n = 0; ; n++) {
+    try { admin(`CREATE DATABASE ${name} TEMPLATE ${template}`); break; }
+    catch (e) { if (n === 100 || !/being accessed by other users/.test(String(e))) throw e; await new Promise((r) => setTimeout(r, 100)); }
+  }
   const db = new pg.Client({ connectionString: urlFor(name) });
   await db.connect();
   await db.query("SET TIME ZONE 'UTC'");
@@ -132,6 +136,7 @@ export async function paidChangeWorld() {
     await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [id[who], `${who}.${id[who].slice(0, 8)}@local.test`]);
     await db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,$2,$3,$4)", [id[who], `${who}_${id[who].slice(0, 8)}`, who, who === "admin" ? "admin" : "user"]);
   }
+  const trips: string[] = [];
   const person = (uuid: string) => (Object.keys(id) as Array<keyof typeof id>).find((k) => id[k] === uuid) ?? uuid;
   await db.query("INSERT INTO public.feature_flags(flag,enabled) VALUES('external_places_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
   const shared = await one<string>("INSERT INTO public.trips(owner_id,title,destination_city,status) VALUES($1,'Synthetic paid change','Lisbon','planning') RETURNING id", [id.ana]);
@@ -181,6 +186,7 @@ export async function paidChangeWorld() {
   /** One day: its own trail, places, route and device session. `offer` replaces whatever is current on it. */
   async function day(title: string, opts: { currency: string; hour: number; budget: number; crew: readonly Person[]; trip?: string }) {
     const trip = opts.trip ?? shared;
+    if (!trips.includes(trip)) trips.push(trip);
     const stopPlaces = [await place(`${title} activity`), await place(`${title} viewpoint`)];
     const trail = await one<string>(
       "INSERT INTO public.trails(slug,title,lifecycle_status,review_state,created_by) VALUES($1,$2,'active','approved',$3) RETURNING id",
@@ -399,7 +405,7 @@ export async function paidChangeWorld() {
   async function processed() {
     const totals: Record<string, { captured: number; refunded: number; captures: number }> = {};
     for (const l of await all<{ payer: string; intent: string; charge_model: "platform"; recipient: string | null }>(
-      "SELECT i.payer, k.* FROM public.trail_fare_intent_links k JOIN public.trail_fare_instructions i ON i.id=k.instruction")) {
+      "SELECT i.payer, k.* FROM public.trail_fare_intent_links k JOIN public.trail_fare_instructions i ON i.id=k.instruction WHERE i.trip_id=ANY($1::uuid[])", [trips])) {
       for (const m of (await processor.readFareMovements!({ intentRef: l.intent, chargeModel: l.charge_model, recipientRef: l.recipient })) ?? []) {
         const t = (totals[`${person(l.payer)} ${m.amount.currency}`] ??= { captured: 0, refunded: 0, captures: 0 });
         if (m.kind === "capture") { t.captured += m.amount.amountMinor; t.captures++; } else t.refunded += m.amount.amountMinor;
@@ -421,13 +427,13 @@ export async function paidChangeWorld() {
       receipt: desked ? { booking: desked.booking, receipt: desked.receipt, billing: { ...desked.billing, shares: Object.fromEntries(Object.entries(desked.billing.shares).map(([k, v]) => [person(k), v])) } } : null,
       processor: instruction ? await standing(instruction) : null };
   }
-  /** Every fare transaction in the journal with its entries, oldest first. */
+  /** Every fare transaction of this world's trips in the journal with its entries, oldest first. Another suite's rows may have come with the clone. */
   const journal = () => all<{ instruction: string; kind: string; currency: string; entries: Array<{ account: string; owner: string; minor: number }> }>(`
     SELECT t.cause_id AS instruction, t.kind, t.currency::text AS currency, json_agg(json_build_object('account',a.account_type,
       'owner',coalesce(pr.name,pp.label),'minor',e.amount_minor::int) ORDER BY a.account_type) AS entries
     FROM public.payment_transactions t JOIN public.payment_ledger_entries e ON e.transaction_id=t.id JOIN public.payment_accounts a ON a.id=e.account_id
     LEFT JOIN public.payment_parties pp ON pp.id=a.owner_id LEFT JOIN public.profiles pr ON pr.id=pp.profile_id
-    WHERE t.scope='trail_fare' GROUP BY t.id ORDER BY t.created_at,t.id`);
+    WHERE t.scope='trail_fare' AND t.cause_id IN (SELECT id::text FROM public.trail_fare_instructions WHERE trip_id=ANY($1::uuid[])) GROUP BY t.id ORDER BY t.created_at,t.id`, [trips]);
   /** Net paid by each payer in each currency, from the journal alone. Zero-sum per currency is asserted on the way. */
   async function balances() {
     const net: Record<string, number> = {}, sums: Record<string, number> = {};
@@ -449,7 +455,7 @@ export async function paidChangeWorld() {
   async function books() {
     const rows = await all<{ id: string; payer: string; booking: string; minor: number; currency: string; withdrawn: boolean; claimed: boolean }>(`SELECT id, payer, booking,
       (material->>'amount_minor')::int AS minor, material->>'currency' AS currency, withdrawn_at IS NOT NULL AS withdrawn, claimed_at IS NOT NULL AS claimed
-      FROM public.trail_fare_instructions ORDER BY created_at, id`);
+      FROM public.trail_fare_instructions WHERE trip_id=ANY($1::uuid[]) ORDER BY created_at, id`, [trips]);
     const named = new Map(rows.map((r) => [r.id, r.booking]));
     return { instructions: rows.map(({ id: _, ...r }) => ({ ...r, payer: person(r.payer) })),
       journal: (await journal()).map((t) => ({ ...t, instruction: named.get(t.instruction) ?? t.instruction })), processor: await processed(), balances: await balances() };
