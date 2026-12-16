@@ -4,8 +4,9 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, SafeAreaView, ScrollView,
+  View, Text, Pressable, StyleSheet, Modal, ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { StampsTab } from '../StampsTab.tsx';
 import { PassportSecurityPattern } from './PassportSecurityPattern.tsx';
@@ -38,7 +39,7 @@ export function PassportStampsFullView({
 
         {/* Header */}
         <View style={s.header}>
-          <Pressable style={s.backBtn} onPress={onClose} hitSlop={12} accessibilityLabel="Close stamps">
+          <Pressable style={s.backBtn} onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close stamps">
             <ArrowLeft size={20} color={PP.ink} />
             <Text style={s.backText}>Back</Text>
           </Pressable>

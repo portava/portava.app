@@ -10,7 +10,8 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { PassportStampsFullView } from '../../../src/components/passport/PassportStampsFullView.tsx';
 import PassportScreen from '../../../app/(tabs)/passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
 
@@ -109,4 +110,13 @@ describe('Passport screen — ?tab= deep-link initialization', () => {
     expect(screen.getByText('STUB_POSTCARDS_TAB')).toBeTruthy();
     expect(screen.queryByText('STUB_STAMPS_TAB')).toBeNull();
   });
+});
+
+it('keeps the stamp grid and a named close button available in the full-screen view', async () => {
+  const close = jest.fn();
+  await render(<PassportStampsFullView visible onClose={close} stamps={[]} isOwner totalCount={3} />);
+  expect(screen.getByText('STUB_STAMPS_TAB')).toBeTruthy();
+  expect(screen.getByText('3 collected')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close stamps' }));
+  expect(close).toHaveBeenCalledTimes(1);
 });

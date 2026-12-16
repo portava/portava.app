@@ -58,12 +58,12 @@ describe('§21 archived highlights are explicitly requestable', () => {
     );
 
     const item = await screen.findByTestId('owner-menu-archived-highlights');
-    fireEvent.press(item);
+    await fireEvent.press(item);
 
     // The sheet closes first and the navigation is deferred past the close
     // animation (closeThenNavigate); without draining the timer nothing pushes.
     expect(onClose).toHaveBeenCalled();
-    await act(async () => { jest.runOnlyPendingTimers(); });
+    await act(async () => { await jest.runOnlyPendingTimersAsync(); });
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/highlights/archived'));
   });
 });
