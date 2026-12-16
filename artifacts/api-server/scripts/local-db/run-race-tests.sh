@@ -22,10 +22,10 @@ SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import ts
 rc=${PIPESTATUS[0]}
 # The mounted Trail path on real PostgreSQL: its separate-store recovery (Roam
 # waits for the independent RAB owner's receipt), the whole-party reservation and
-# the concurrent payer decisions only run here. The transport and other-service cases exercise
-# publication from independent service stores. All five kinds still run in the ordinary suite.
+# the concurrent payer decisions only run here. Each service needs both a mixed
+# replacement and a separate paid companion with confirmed carrier legs.
 SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test --test-reporter=tap \
-  --test-name-pattern='shadow database($| · (transport|other) service recovery$)' src/test/eventFailedReads.test.ts | tee "$OUT_OWNERS"
+  --test-name-pattern='shadow database($| · (flight|stay|activity|transport|other) service recovery( with companion)?$)' src/test/eventFailedReads.test.ts | tee "$OUT_OWNERS"
 rc_owners=${PIPESTATUS[0]}
 set -e
 n() { grep -hE "^# $1 " "$OUT" "$OUT_OWNERS" | awk '{s += $3} END {print s}'; }
@@ -37,6 +37,11 @@ for needle in "Independent Buddy acceptance survived" "Native PostgreSQL: two co
   "Carrier evidence and Roam admission recovered" "Independent service publications retained" \
   "Unrelated private flight survived replacement" "Revocation before acknowledgment retained" "Paid replacement preserved its earlier quote" "Two paid services and four carrier legs" "Two independent service cancellations" "Roam waited for the independent transport receipt"; do
   grep -qF "$needle" "$OUT_OWNERS" || { echo "::error::race-db: the PostgreSQL-only section did not run: $needle" >&2; exit 1; }
+done
+for kind in flight stay activity transport other; do
+  for proof in "Roam waited for the independent $kind receipt" "Two paid services and four carrier legs required current receipts and posted captures for departure: $kind"; do
+    grep -qF "$proof" "$OUT_OWNERS" || { echo "::error::race-db: missing $proof" >&2; exit 1; }
+  done
 done
 [ "${skip:-x}" = "0" ] || { echo "::error::race-db: ${skip:-?} race test(s) skipped — the server was not reached, so nothing was proved" >&2; exit 1; }
 [ "${pass:-0}" -gt 0 ] || { echo "::error::race-db: no race test passed" >&2; exit 1; }

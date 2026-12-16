@@ -1353,8 +1353,12 @@ describe("master ranking on Pulse and Trip Plan event menus", () => {
 // retained exposure 120, duplicate request and webhook converge) on PGlite in CI; TRIPS_SERVICE_KIND narrows to one.
 // The plain run (no service) stays first. TRIPS_RACE_DATABASE_URL or TRIPS_NATIVE_RACE_BIN swaps in real PostgreSQL for the race and separate-store proofs.
 const SERVICE_KINDS: (string | undefined)[] = process.env.TRIPS_SERVICE_KIND ? [process.env.TRIPS_SERVICE_KIND] : [undefined, 'flight', 'stay', 'activity', 'transport', 'other'];
-for (const serviceKind of SERVICE_KINDS) {
-it('publishes from the four HTTP owners and reads both event menus through the shadow database' + (serviceKind ? ` · ${serviceKind} service recovery` : ''), async t => {
+// A paid service and a mixed Roam replacement cannot own the same stop.
+// Keep both layouts on PostgreSQL. Retain the original six cases on PGlite.
+for (const {serviceKind,paired} of SERVICE_KINDS.flatMap(serviceKind =>
+  (serviceKind && raceDatabaseConfigured() ? [false,true] : [serviceKind==='other']).map(paired=>({serviceKind,paired})))) {
+it('publishes from the four HTTP owners and reads both event menus through the shadow database' +
+  (serviceKind ? ` · ${serviceKind} service recovery${paired && raceDatabaseConfigured()?' with companion':''}` : ''), async t => {
   const native = raceDatabaseConfigured() ? await openRaceFixture() : null;
   const db = native ?? new PGlite();
   const key = (i: number) => '90000000-0000-4000-8000-' + String(i).padStart(12,'0');
@@ -2286,8 +2290,8 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           await db.exec('SAVEPOINT mixed_party');
           // Two independent service issuers share one itinerary and processor,
           // but each instruction remains bound to its original payer and receipt.
-          const companion = serviceKind === 'other'
-            ? {kind:'activity',issuer:'first-visit-owner',occurrence:'first-stop-12'} : null;
+          const companion = paired
+            ? {kind:serviceKind === 'activity' ? 'stay' : 'activity',issuer:'first-visit-owner',occurrence:'first-stop-12'} : null;
           if (companion) await post(visitPath('place',place),'admin',{
             ...visit,command:key(9721),revision:2,booking_service:companion,receipt:'first reviewed place',
           });
@@ -2787,7 +2791,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             // Keep the owner stores separate from Trips and from each other. The
             // client can lose access without changing a confirmed native booking.
             async function serviceStore(initial:unknown) {
-              const store=native && (companion || serviceKind==='transport' && initial===accepted) ? await openRaceFixture() : null;
+              const store=native && (companion || initial===accepted) ? await openRaceFixture() : null;
               let record=initial;
               if(store) {
                 t.after(()=>store.close());
@@ -2850,7 +2854,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const before=await db.query('SELECT booking,receipt FROM trail_service_observations WHERE version=$1 AND stop=$2',[currentApproval.version,ids[2]]);
             assert.deepEqual(before.rows,[{booking:accepted.booking,receipt:accepted.receipt}]);
             await db.exec('SET ROLE service_role');
-            if(native && serviceKind==='transport') {
+            if(native && !companion) {
               const {prepareMixedOwners}=await import('./helpers/trailMixedRecoveryFixture.js');
               const nativePair=await openRaceFixture();
               t.after(()=>nativePair.close());
@@ -2886,7 +2890,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               assert.equal(await mixedOwners.work(false),'completed');
               assert.deepEqual(mixedOwners.counts(),[1,1]);
               await db.exec('SET ROLE service_role');
-              t.diagnostic('Roam waited for the independent transport receipt before completing the paid pair');
+              t.diagnostic('Roam waited for the independent '+serviceKind+' receipt before completing the paid pair');
             }
             await secondService.revise({...accepted,receipt:'unreviewed-correction'});
             assert.equal((await incomplete()).departure_ready,false);
@@ -3066,7 +3070,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.equal((await post(path,'admin',partial)).state,'partially_refunded');
             if(native && companion) {
               assert.equal((await incomplete()).departure_ready,false,'partial refund immediately withdraws readiness');
-              t.diagnostic('Two paid services and four carrier legs required current receipts and posted captures for departure');
+              t.diagnostic('Two paid services and four carrier legs required current receipts and posted captures for departure: '+serviceKind);
             }
             const preserved=await history();
             await db.exec('RESET ROLE');
