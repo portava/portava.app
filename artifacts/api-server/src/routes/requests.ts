@@ -1,4 +1,4 @@
-import { reviewedInvitation, respondLegacyInvitation, declineHost } from "../domain/trips/commands/tripInviteResponse.js";
+import { invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost } from "../domain/trips/commands/tripInviteResponse.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readBlockExclusions, isExcluded } from "../lib/exclusionSet.js";
 import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
@@ -71,6 +71,7 @@ interface InboxItem {
   actor: Actor | null;
   targetName: string | null;
   createdAt: string;
+  invitationRevision?: string;
 }
 
 function profileToActor(p: any): Actor | null {
@@ -88,7 +89,7 @@ async function batchProfiles(sc: any, ids: string[], viewerId: string): Promise<
   return map;
 }
 
-interface PendingTrip { trip_id: string; created_at: string }
+interface PendingTrip { trip_id: string; created_at: string; status?: string | null }
 interface OutgoingTrip extends PendingTrip { user_id: string }
 
 /** Read the current trip after collecting candidates. Membership rows do not
@@ -210,6 +211,7 @@ router.get("/me/requests", async (req, res) => {
   for (const r of visible.received) {
     items.push({
       id: r.trip_id, type: "trip_invite", direction: "incoming", status: "invited",
+      invitationRevision: invitationRevision(r.trip_id,user.id,r.trip.owner_id,r),
       actor: profileToActor(profileMap[r.trip.owner_id]),
       targetName: r.trip.title ?? null, createdAt: r.created_at,
     });
@@ -230,6 +232,7 @@ router.get("/me/requests", async (req, res) => {
     // Compound ID: tripId|inviteeId — the owner needs this for cancel
     items.push({
       id: `${r.trip_id}|${r.user_id}`, type: "trip_invite", direction: "outgoing", status: "invited",
+      invitationRevision: invitationRevision(r.trip_id,r.user_id,r.trip.owner_id,r),
       actor: profileToActor(profileMap[r.user_id]),
       targetName: r.trip.title ?? null, createdAt: r.created_at,
     });
@@ -663,6 +666,9 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
   const { data: tm, error: tmErr } = await sc.from("trip_members")
     .select("trip_id, user_id, role, status, created_at").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
   if (tmErr) { sendError(res, "degraded_unavailable", "Could not verify this invitation"); return; }
+  const answer = { status: "member", tripId };
+  if ((!tm || !isPendingTripInvite(tm)) &&
+      await replayInvitation(req,res,sc,tripId,user.id,user.id,"accept",answer)) return;
   if (!tm || (tm.role === "invited" && !isPendingTripInvite(tm))) { sendError(res, "not_found", "Trip invite not found"); return; }
   if (tm.role !== "invited") { sendError(res, "invalid_payload", `Trip membership is already '${tm.role}'`); return; }
 
@@ -672,6 +678,8 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
   // Trip Kernel path (ACCEPT_INVITE, contract v2). The invitee is the actor;
   // the kernel requires exactly an 'invited' row for them. The legacy RPC
   // verifies the same invitation is still pending.
+  const review = reviewedInvitation(req,res,tripId,user.id,tm,host);
+  if (!review) return;
   const kernelAccept = await tripKernel(sc);
   if (kernelAccept) {
     const env = readCommandEnvelope(req);
@@ -683,13 +691,15 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "ACCEPT_INVITE",
-      payload: { invitation: reviewedInvitation(tm, host) },
+      payload: { invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-  } else if (!await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id,
-      reviewedInvitation(tm, host))) return;
-  res.status(200).json({ status: "member", tripId });
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+  } else {
+    const result = await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id, review);
+    if (!result) return;
+  }
+  res.status(200).json(answer);
 });
 
 /* =============================================================================
@@ -707,6 +717,9 @@ router.post("/me/requests/trip_invite/:tripId/decline", async (req, res) => {
   const { data: tm, error: tmErr } = await sc.from("trip_members")
     .select("trip_id, user_id, role, status, created_at").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
   if (tmErr) { sendError(res, "degraded_unavailable", "Could not verify this invitation"); return; }
+  const answer = { status: "declined", tripId };
+  if ((!tm || !isPendingTripInvite(tm)) &&
+      await replayInvitation(req,res,sc,tripId,user.id,user.id,"decline",answer)) return;
   if (!tm || (tm.role === "invited" && !isPendingTripInvite(tm))) { sendError(res, "not_found", "Trip invite not found"); return; }
   if (tm.role !== "invited") { sendError(res, "invalid_payload", `Trip membership is already '${tm.role}'`); return; }
 
@@ -714,6 +727,8 @@ router.post("/me/requests/trip_invite/:tripId/decline", async (req, res) => {
   // legacy does; the event is the durable record. The legacy RPC commits the same waiting period.
   const host = await declineHost(sc, res, tripId);
   if (!host) return;
+  const review = reviewedInvitation(req,res,tripId,user.id,tm,host);
+  if (!review) return;
   const kernelDecline = await tripKernel(sc);
   if (kernelDecline) {
     const env = readCommandEnvelope(req);
@@ -725,13 +740,15 @@ router.post("/me/requests/trip_invite/:tripId/decline", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "DECLINE_INVITE",
-      payload: { invitation: reviewedInvitation(tm, host) },
+      payload: { invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-  } else if (!await respondLegacyInvitation(sc, res, "decline", tripId, user.id, user.id,
-      reviewedInvitation(tm, host))) return;
-  res.status(200).json({ status: "declined", tripId });
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+  } else {
+    const result = await respondLegacyInvitation(sc, res, "decline", tripId, user.id, user.id, review);
+    if (!result) return;
+  }
+  res.status(200).json(answer);
 });
 
 /* =============================================================================
@@ -761,11 +778,16 @@ router.post("/me/requests/trip_invite/:tripId/cancel", async (req, res) => {
   const { data: inviteRow, error: inviteErr } = await sc.from("trip_members")
     .select("role, status, created_at").eq("trip_id", tripId).eq("user_id", inviteeId).maybeSingle();
   if (inviteErr) { sendError(res, "degraded_unavailable", "Could not verify this invitation"); return; }
+  const answer = { status: "cancelled", tripId, inviteeId };
+  if ((!inviteRow || !isPendingTripInvite(inviteRow)) &&
+      await replayInvitation(req,res,sc,tripId,user.id,inviteeId,"cancel",answer)) return;
   if (!inviteRow || (inviteRow.role === "invited" && !isPendingTripInvite(inviteRow))) { sendError(res, "not_found", "Invite not found"); return; }
   if (inviteRow.role !== "invited") { sendError(res, "invalid_payload", `Membership is already '${inviteRow.role}'`); return; }
 
   // The kernel records role_at_removal, distinguishing cancellation from
   // removal. The legacy delete must still match the pending invitation.
+  const review = reviewedInvitation(req,res,tripId,inviteeId,inviteRow,user.id);
+  if (!review) return;
   const kernelCancel = await tripKernel(sc);
   if (kernelCancel) {
     const env = readCommandEnvelope(req);
@@ -777,13 +799,15 @@ router.post("/me/requests/trip_invite/:tripId/cancel", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "REMOVE_PARTICIPANT",
-      payload: { user_id: inviteeId, invitation: reviewedInvitation(inviteRow, user.id) },
+      payload: { user_id: inviteeId, invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-  } else if (!await respondLegacyInvitation(sc, res, "cancel", tripId, user.id, inviteeId,
-      reviewedInvitation(inviteRow, user.id))) return;
-  res.status(200).json({ status: "cancelled", tripId, inviteeId });
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+  } else {
+    const result = await respondLegacyInvitation(sc, res, "cancel", tripId, user.id, inviteeId, review);
+    if (!result) return;
+  }
+  res.status(200).json(answer);
 });
 
 export default router;

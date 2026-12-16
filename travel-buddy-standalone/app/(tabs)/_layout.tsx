@@ -13,7 +13,7 @@ import { useIsDesktop } from '../../src/hooks/useBreakpoint';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { useGeofenceMonitor } from '../../src/hooks/useGeofenceMonitor'; import { useSenseAutoCheck, senseLocationKey } from '../../src/features/live/useSenseAutoCheck';
 import { getIncomingMessageRequests } from '../../src/services/messaging';
-import { getPendingTripInvites } from '../../src/services/trips';
+import { usePendingTripInvites } from '../../src/hooks/useBackend';
 import { getMyProfile } from '../../src/services/profile';
 import { useSession } from '../../src/context/SessionContext';
 import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
@@ -258,8 +258,9 @@ export default function TabLayout() {
   const isDesktop = useIsDesktop();
   const { messages: unreadMessages, notifications: unreadNotifications, newHighlights, refresh: refreshUnread } = useUnreadCounts();
   const [pendingRequests, setPendingRequests] = useState(0);
-  const [pendingTripInvites, setPendingTripInvites] = useState(0);
   const { isAuthed, loading, configured } = useSession();
+  const { invites, reload: reloadInvites } = usePendingTripInvites(isAuthed && !loading);
+  const pendingTripInvites = invites.length;
   const { resolvedLocation } = useLocationContext();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
@@ -372,12 +373,10 @@ export default function TabLayout() {
   }, []);
 
   useEffect(() => {
-    getPendingTripInvites().then((invites) => setPendingTripInvites(invites.length)).catch(() => {});
-    const timer = setInterval(() => {
-      getPendingTripInvites().then((invites) => setPendingTripInvites(invites.length)).catch(() => {});
-    }, 60_000);
+    if (loading || !isAuthed) return;
+    const timer = setInterval(reloadInvites, 60_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isAuthed, loading, reloadInvites]);
 
   const tabs = (
     <Tabs
@@ -408,7 +407,7 @@ export default function TabLayout() {
         options={{ title: 'Trips', href: null }}
         listeners={{
           focus: () => {
-            getPendingTripInvites().then((invites) => setPendingTripInvites(invites.length)).catch(() => {});
+            void reloadInvites();
           },
         }}
       />

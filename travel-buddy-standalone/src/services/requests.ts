@@ -5,6 +5,7 @@
  * Action functions (accept/decline/cancel) replace the fragmented per-domain calls
  * so that notifications.tsx has a single, consistent entry point for all request types.
  */
+import { postTripInvitation } from './tripInvitationResponse.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 
 export type RequestType = 'friend_request' | 'circle_invite' | 'trip_invite';
@@ -25,6 +26,7 @@ export interface InboxItem {
   actor: Actor | null;
   targetName: string | null;
   createdAt: string;
+  invitationRevision?: string;
 }
 
 export type RequestErrorKind =
@@ -90,6 +92,18 @@ export async function getRequestCount(): Promise<RequestResult<{ count: number }
   return request('/api/me/requests/count', 'GET');
 }
 
+interface InvitationOptions { invitationRevision?: string; isCurrent?: () => boolean; inviteeId?: string }
+async function respondToTrip(id:string, action:'accept'|'decline'|'cancel', options?:InvitationOptions): Promise<RequestResult> {
+  try {
+    const res = await postTripInvitation('requests', id, action, options?.invitationRevision,
+      options?.isCurrent, options?.inviteeId);
+    return res.ok ? {ok:true,data:res.data} : mapApiError(res.status, res.data);
+  } catch (e) {
+    return {ok:false,data:null,errorKind:isNetworkError(e)?'network_unreachable':'db_error',
+      message:'Could not confirm this invitation. Refresh or retry.'};
+  }
+}
+
 // ── Unified actions ───────────────────────────────────────────────────────────
 
 /**
@@ -98,7 +112,8 @@ export async function getRequestCount(): Promise<RequestResult<{ count: number }
  * - circle_invite:  id = invite UUID
  * - trip_invite:    id = trip UUID (invitee's perspective)
  */
-export async function acceptRequest(type: RequestType, id: string): Promise<RequestResult> {
+export async function acceptRequest(type: RequestType, id: string, options?: InvitationOptions): Promise<RequestResult> {
+  if (type === 'trip_invite') return respondToTrip(id, 'accept', options);
   return apiPost(`/api/me/requests/${type}/${id}/accept`);
 }
 
@@ -108,7 +123,8 @@ export async function acceptRequest(type: RequestType, id: string): Promise<Requ
  * - circle_invite:  id = invite UUID
  * - trip_invite:    id = trip UUID (invitee's perspective)
  */
-export async function declineRequest(type: RequestType, id: string): Promise<RequestResult> {
+export async function declineRequest(type: RequestType, id: string, options?: InvitationOptions): Promise<RequestResult> {
+  if (type === 'trip_invite') return respondToTrip(id, 'decline', options);
   return apiPost(`/api/me/requests/${type}/${id}/decline`);
 }
 
@@ -116,15 +132,20 @@ export async function declineRequest(type: RequestType, id: string): Promise<Req
  * Cancel an outgoing request.
  * - friend_request: id = request UUID (requester cancels)
  * - circle_invite:  id = invite UUID (owner cancels their outgoing invite)
- * - trip_invite:    id = trip UUID, requires inviteeId in body (owner cancels a specific invite)
+ * - trip_invite: use the outgoing inbox id (trip|guest), or a trip id with inviteeId.
  */
 export async function cancelRequest(
   type: RequestType,
   id: string,
-  opts?: { inviteeId?: string },
+  opts?: InvitationOptions,
 ): Promise<RequestResult> {
   if (type === 'trip_invite') {
-    return apiPost(`/api/me/requests/trip_invite/${id}/cancel`, { inviteeId: opts?.inviteeId });
+    const [tripId, guest, extra] = id.split('|');
+    const inviteeId = guest ?? opts?.inviteeId;
+    if (!tripId || !inviteeId || extra !== undefined || (opts?.inviteeId && inviteeId !== opts.inviteeId)) {
+      return {ok:false,data:null,errorKind:'invalid_payload',message:'Refresh the invitation before cancelling.'};
+    }
+    return respondToTrip(tripId, 'cancel', {...opts,inviteeId});
   }
   return apiPost(`/api/me/requests/${type}/${id}/cancel`);
 }

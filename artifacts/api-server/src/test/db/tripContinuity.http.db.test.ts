@@ -50,6 +50,20 @@ it('serves accepted succession, private copies and dated exports over the instal
   client.auth.getUser=(async(token?:string)=>({data:{user:token && people.includes(token)?{id:token,app_metadata:{},user_metadata:{}}:null},error:null})) as typeof client.auth.getUser;
   _setTestClient(client,true); _setTestServiceClient(client);
   const app=express();
+  // Drop one reply after the actual handler has confirmed the database write.
+  let loseReply:string|undefined;
+  app.use((req,res,next)=>{
+    if (loseReply && req.get('Idempotency-Key')===loseReply) {
+      const original=res.json.bind(res);
+      res.json=(body:unknown)=>{
+        if (res.statusCode!==200) return original(body);
+        loseReply=undefined;
+        res.destroy();
+        return res;
+      };
+    }
+    next();
+  });
   app.use(express.json());
   app.use((req,_res,next)=>{Object.assign(req,{log:{warn(){},error(){},debug(){},info(){}}});next();});
   app.use('/api',trips,reservations,requests);
@@ -116,13 +130,38 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal(res.status,expected,JSON.stringify(result));
       return result;
     }
-    const roster=z.object({items:z.array(z.object({id:z.string(),actor:z.object({id:z.string()}).nullable()}))});
+    const retry = async (actor:string,path:string,body:object,key:string,expected=200,revision?:string) => {
+      const res=await fetch('http://127.0.0.1:'+appPort+'/api'+path,{method:"POST",
+        headers:{authorization:'Bearer '+actor,'content-type':'application/json','Idempotency-Key':key,
+          ...(revision?{'X-Trip-Invitation-Revision':revision}:{})},body:JSON.stringify(body)});
+      const reply=await res.json();
+      assert.equal(res.status,expected,JSON.stringify({path,reply}));
+      return {reply,version:res.headers.get('x-trip-version')};
+    };
+    const snapshot=()=>scalar(`SELECT json_build_array(version,
+      (SELECT count(*) FROM public.trip_events WHERE trip_id='${trip}'),
+      (SELECT count(*) FROM public.trip_command_receipts WHERE trip_id='${trip}'),
+      (SELECT count(*) FROM public.trip_outbox WHERE trip_id='${trip}'),
+      (SELECT md5(jsonb_agg(to_jsonb(m) ORDER BY user_id)::text) FROM public.trip_members m WHERE trip_id='${trip}'),
+      (SELECT md5(jsonb_agg(to_jsonb(c) ORDER BY user_id)::text) FROM public.user_interaction_cooldowns c WHERE target_user_id='${outsider}'))
+      FROM public.trips WHERE id='${trip}'`);
+    const roster=z.object({items:z.array(z.object({id:z.string(),actor:z.object({id:z.string()}).nullable(),invitationRevision:z.string().optional()}))});
     const sentId=trip+'|'+outsider;
     const request='/trip_invite/'+trip+'/';
     const cancel={inviteeId:outsider};
+    const revision=async()=>{
+      const incoming=z.object({items:z.array(z.object({id:z.string(),invitationRevision:z.string().optional()}))})
+        .parse(await requestsAs(outsider)).items.find(i=>i.id===trip)?.invitationRevision;
+      assert.ok(incoming && /^[a-f0-9]{64}$/.test(incoming));
+      const list=await fetch('http://127.0.0.1:'+appPort+'/api/me/trip-invites/pending',{headers:{authorization:'Bearer '+outsider}});
+      const pending=z.object({invites:z.array(z.object({tripId:z.string(),invitationRevision:z.string()}))}).parse(await list.json());
+      assert.equal(pending.invites.find(i=>i.tripId===trip)?.invitationRevision,incoming);
+      return incoming;
+    };
     assert.equal((await linkCall(owner,trip,'invite',{userId:outsider})).status,201);
     assert.ok(roster.parse(await requestsAs(owner)).items.some(row=>row.id===sentId));
     assert.deepEqual(await requestsAs(outsider,'/count'),{count:1});
+    const originalReview=await revision();
     const current=head.parse(await call(owner,''));
     const proposal={action:'offer',successor,offer:randomUUID(),command:randomUUID(),version:current.version};
     const proposed=z.object({version:z.number().int()}).parse(await call(owner,'/handover',proposal));
@@ -137,11 +176,44 @@ it('serves accepted succession, private copies and dated exports over the instal
     assert.ok(!roster.parse(await requestsAs(owner)).items.some(row=>row.id===sentId));
     assert.ok(roster.parse(await requestsAs(successor)).items.some(row=>row.id===sentId));
     await requestsAs(owner,request+'cancel',cancel,403);
-    await requestsAs(successor,request+'cancel',cancel);
+    const cancelPath='/me/requests'+request+'cancel';
+    const declinePath='/me/requests'+request+'decline';
+    const acceptPath='/me/requests'+request+'accept';
+    const tripPath='/trips/'+trip+'/';
+    const currentReview=await revision();
+    assert.notEqual(currentReview,originalReview);
+    await retry(outsider,acceptPath,{},randomUUID(),409,originalReview);
+    const outgoing=roster.parse(await requestsAs(successor)).items.find(row=>row.id===sentId);
+    assert.equal(outgoing?.invitationRevision,currentReview);
+    const cancelKey='invitation-cancel-'+currentReview;
+    const cancelled=await retry(successor,cancelPath,cancel,cancelKey,200,outgoing?.invitationRevision);
+    const prior=snapshot();
+    assert.deepEqual(await retry(successor,'/me/requests'+request+'cancel',cancel,cancelKey),cancelled);
+    await retry(successor,cancelPath,{inviteeId:owner},cancelKey,409);
+    await retry(outsider,declinePath,{},cancelKey,409);
+    assert.equal(snapshot(),prior);
     assert.deepEqual(await requestsAs(outsider,'/count'),{count:0});
     const invite=()=>linkCall(successor,trip,'invite',{userId:outsider});
     assert.equal((await invite()).status,201);
-    await requestsAs(outsider,request+'decline',{});
+    const newReview=await revision();
+    assert.notEqual(newReview,currentReview);
+    const pendingSnapshot=snapshot();
+    await retry(successor,cancelPath,cancel,cancelKey,409);
+    await retry(outsider,declinePath,{},randomUUID(),409,currentReview);
+    assert.equal(snapshot(),pendingSnapshot);
+    const declineKey=randomUUID();
+    loseReply=declineKey;
+    await assert.rejects(retry(outsider,tripPath+'decline-invite',{},declineKey,200,newReview),/fetch failed|socket|terminated/);
+    assert.equal(loseReply,undefined);
+    const afterLoss=snapshot();
+    const recovered=await retry(outsider,declinePath,{},declineKey,200,newReview);
+    assert.deepEqual(recovered.reply,{status:"declined",tripId:trip});
+    assert.equal(recovered.version,scalar(`SELECT version FROM trips WHERE id='${trip}'`));
+    await retry(outsider,acceptPath,{},declineKey,409,newReview);
+    await retry(outsider,declinePath,{},declineKey,409,currentReview);
+    await retry(owner,declinePath,{},declineKey,409);
+    assert.equal(snapshot(),afterLoss);
+    t.diagnostic('A lost Trips reply replayed through Requests with its original version, without a second mutation.');
     assert.equal((await invite()).status,403);
     assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${trip}' AND type='trip.participant_declined'`),'1');
     assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${trip}' AND (payload_json->'payload') ? 'invitation'`),'0');
@@ -153,17 +225,23 @@ it('serves accepted succession, private copies and dated exports over the instal
     try {
       const oldVersion=scalar(`SELECT version FROM trips WHERE id='${trip}'`);
       assert.equal((await invite()).status,201);
-      await requestsAs(successor,request+'cancel',cancel);
+      const legacyKey=randomUUID();
+      const originalCancel=await retry(successor,cancelPath,cancel,legacyKey);
+      assert.equal(originalCancel.version,null);
+      assert.deepEqual(await retry(successor,cancelPath,cancel,legacyKey),originalCancel);
       assert.equal((await invite()).status,201);
       const pending=()=>scalar(`SELECT md5(to_jsonb(m)::text) FROM trip_members m WHERE trip_id='${trip}' AND user_id='${outsider}'`);
       const wait=()=>scalar(`SELECT expires_at FROM user_interaction_cooldowns WHERE user_id='${successor}' AND target_user_id='${outsider}' AND cooldown_type='trip_invite'`);
-      const original=pending(), previous=wait();
+      const original=pending(), previous=wait(), legacyDecline=randomUUID();
+      await retry(successor,cancelPath,cancel,legacyKey,409);
+      await retry(outsider,declinePath,{},declineKey,409);
+      assert.equal(pending(),original);
       assert.ok(original && previous);
       const constraint="fail_wait_"+randomUUID().replaceAll("-","");
       exec(`ALTER TABLE public.user_interaction_cooldowns ADD CONSTRAINT ${constraint}
         CHECK (target_user_id <> '${outsider}' OR cooldown_type <> 'trip_invite') NOT VALID`);
       try {
-        const failure=await requestsAs(outsider,request+'decline',{},503);
+        const failure=await retry(outsider,declinePath,{},legacyDecline,503);
         assert.doesNotMatch(JSON.stringify(failure),/declined|constraint|P4326|fail_wait/);
         assert.equal(pending(),original);
         assert.equal(wait(),previous);
@@ -171,7 +249,11 @@ it('serves accepted succession, private copies and dated exports over the instal
         exec(`ALTER TABLE public.user_interaction_cooldowns DROP CONSTRAINT ${constraint}`);
       }
       const start=Date.parse(scalar("SELECT clock_timestamp()")!);
-      assert.deepEqual(await requestsAs(outsider,request+'decline',{}),{status:"declined",tripId:trip});
+      const first=await retry(outsider,declinePath,{},legacyDecline);
+      assert.deepEqual(first.reply,{status:"declined",tripId:trip});
+      const after=snapshot();
+      assert.deepEqual(await retry(outsider,tripPath+'decline-invite',{},legacyDecline),first);
+      assert.equal(snapshot(),after);
       assert.equal(pending(),null);
       assert.ok(Date.parse(wait()!)>=start+48*3600000);
       assert.equal((await invite()).status,403);
@@ -179,14 +261,33 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal((await invite()).status,201);
       t.diagnostic("Legacy decline rolled back on a forced cooldown failure. Retry committed a 48-hour wait and refused a new invitation.");
       exec(`UPDATE trip_members SET status='invited' WHERE trip_id='${trip}' AND user_id='${outsider}'`);
-      await requestsAs(outsider,request+'accept',{});
+      const legacyAccept=randomUUID(), seen=await revision();
+      loseReply=legacyAccept;
+      await assert.rejects(retry(outsider,acceptPath,{},legacyAccept,200,seen),/fetch failed|socket|terminated/);
+      assert.equal(loseReply,undefined);
+      const joined=snapshot();
+      const confirmation=await retry(outsider,tripPath+'accept-invite',{},legacyAccept,200,seen);
+      assert.deepEqual(confirmation,{reply:{status:'accepted',tripId:trip,role:'member'},version:null});
+      await retry(outsider,declinePath,{},legacyAccept,409);
+      exec(`INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ('${outsider}','${successor}')`);
+      try {
+        await retry(outsider,acceptPath,{},legacyAccept,403,seen);
+        await retry(outsider,tripPath+'accept-invite',{},legacyAccept,403,seen);
+      } finally {
+        exec(`DELETE FROM public.blocks WHERE blocker_id='${outsider}' AND blocked_id='${successor}'`);
+      }
+      assert.equal(snapshot(),joined);
       assert.equal(scalar(`SELECT role::text||'/'||status FROM trip_members WHERE trip_id='${trip}' AND user_id='${outsider}'`),'member/accepted');
       await requestsAs(successor,request+'cancel',cancel,400);
+      await retry(successor,cancelPath,cancel,'invitation-cancel-'+seen,400,seen);
+      assert.equal(snapshot(),joined);
       assert.equal(scalar(`SELECT version FROM trips WHERE id='${trip}'`),oldVersion);
       t.diagnostic('Legacy cancellation and acceptance confirmed the affected rows. Later cancellation could not remove the member.');
     } finally {
       exec("UPDATE feature_flags SET enabled=true WHERE flag='trip_kernel_enabled'");
     }
+    assert.equal(scalar(`SELECT count(*) FROM trip_invitation_response_scope WHERE trip_id='${trip}'`),'5');
+    t.diagnostic("Two lost HTTP replies, cross-screen retries, old keys, replacement, changed host, actor, guest, action and failed write verified.");
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
     pg.kill();await ended;_setTestServiceClient(null);_setTestClient(null,false);

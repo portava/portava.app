@@ -3,6 +3,8 @@
  * (snake_case) to the app's types (camelCase). UI calls these, never supabase
  * tables directly.
  */
+import { postTripInvitation } from './tripInvitationResponse.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured, authedClient } from '../lib/supabase.ts';
 import type { TripStatus, TripVisibility } from '../types/models.ts';
 import { MAX_INVITE_ACCEPT_ATTEMPTS, isRetriableStatus, retryDelayMs } from '../lib/inviteRetryGuard.ts';
@@ -362,6 +364,7 @@ export interface TripInvite {
   endDate: string | null;
   coverUrl: string | null;
   invitedAt: string;
+  invitationRevision?: string;
   visibility: string | null;
   memberCount: number | null;
   inviter: {
@@ -381,14 +384,9 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-export async function getPendingTripInvites(): Promise<TripInvite[]> {
+export async function getPendingTripInvites(context?: OwnedApiContext): Promise<TripInvite[]> {
   if (!isSupabaseConfigured) return [];
-  const token = await freshToken();
-  if (!token) return [];
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = await fetch(`${apiBase}/api/me/trip-invites/pending`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const res = await fetchOwnedApi('/api/me/trip-invites/pending', context);
   if (!res.ok) throw new TripsReadUnavailableError('Your pending trip invites', res.status);
   const data = await res.json().catch(() => null);
   if (!data || !Array.isArray(data.invites)) {
@@ -397,37 +395,21 @@ export async function getPendingTripInvites(): Promise<TripInvite[]> {
   return data.invites as TripInvite[];
 }
 
-export async function acceptTripInvite(tripId: string): Promise<void> {
-  const token = await freshToken();
-  if (!token) throw new Error('Not authenticated');
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = await fetch(`${apiBase}/api/trips/${tripId}/accept-invite`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}) as Record<string, unknown>);
-    if (res.status === 410 && (err as Record<string, unknown>).error === 'gone') {
-      const e = new Error('gone');
-      (e as Error & { code: string }).code = 'gone';
-      throw e;
-    }
-    throw new Error((err as Record<string, unknown>).message as string | undefined ?? `HTTP ${res.status}`);
+async function answerTripInvite(tripId: string, action: 'accept'|'decline', revision?: string, isCurrent?: () => boolean) {
+  const res = await postTripInvitation('trips', tripId, action, revision, isCurrent);
+  if (res.ok) return;
+  if (res.status === 410 && res.data?.error === 'gone') {
+    throw Object.assign(new Error('gone'), {code:'gone'});
   }
+  throw new Error(res.data?.message ?? `HTTP ${res.status}`);
 }
 
-export async function declineTripInvite(tripId: string): Promise<void> {
-  const token = await freshToken();
-  if (!token) throw new Error('Not authenticated');
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = await fetch(`${apiBase}/api/trips/${tripId}/decline-invite`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(err.message ?? `HTTP ${res.status}`);
-  }
+export async function acceptTripInvite(tripId: string, revision?: string, isCurrent?: () => boolean): Promise<void> {
+  return answerTripInvite(tripId, 'accept', revision, isCurrent);
+}
+
+export async function declineTripInvite(tripId: string, revision?: string, isCurrent?: () => boolean): Promise<void> {
+  return answerTripInvite(tripId, 'decline', revision, isCurrent);
 }
 
 export async function addMember(tripId: string, userId: string, role: 'member' | 'invited' = 'member'): Promise<boolean> {

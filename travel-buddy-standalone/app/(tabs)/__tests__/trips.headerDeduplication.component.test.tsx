@@ -43,6 +43,7 @@
 
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
+import { acceptTripInvite } from '../../../src/services/trips';
 import { addEventToTrip } from '../../../src/services/events';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -99,11 +100,14 @@ jest.mock('../../../src/context/SessionContext', () => ({
   useSession: () => ({ configured: true, isAuthed: true, userId: 'u1' }),
 }));
 
-// NOTE: intentional stub — not under test here.
+const mockInvites: object[]=[];
+let mockInviteCurrent=true;
+const mockInviteReload=jest.fn();
 const mockAvailableTrips: { id: string; title: string }[] = [];
+// NOTE: Screen fixture controls the inbox and session lifetime. The service suite exercises the real hook.
 jest.mock('../../../src/hooks/useBackend', () => ({
   useMyTrips:            () => ({ data: mockAvailableTrips, loading: false, error: null, reload: jest.fn() }),
-  usePendingTripInvites: () => ({ invites: [], reload: jest.fn() }),
+  usePendingTripInvites: () => ({ invites: mockInvites, reload: mockInviteReload, isCurrent:()=>mockInviteCurrent }),
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -420,4 +424,30 @@ describe('adding a selected event to a trip plan', () => {
     expect(screen.getByLabelText('Cancel adding event')).toBeTruthy();
     expect(router.push).not.toHaveBeenCalled();
   });
+});
+
+
+it('waits for an acknowledged invitation in the same session before navigating',async()=>{
+  const revision='a'.repeat(64);
+  const send=acceptTripInvite as jest.Mock;
+  const push=router.push as jest.Mock;
+  push.mockClear();
+  let finish!:()=>void;
+  send.mockReturnValueOnce(new Promise<void>(resolve=>{finish=resolve;}));
+  mockInvites.push({tripId:'t',invitationRevision:revision,tripTitle:'Invite',inviter:null,startDate:null,endDate:null});
+  try {
+    await render(<Trips />);
+    await fireEvent.press(screen.getByLabelText('Accept trip invite'));
+    await fireEvent.press(screen.getByLabelText('Accept trip invite'));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith('t',revision,expect.any(Function));
+    expect(push).not.toHaveBeenCalled();
+    mockInviteCurrent=false;
+    await act(async()=>{finish();});
+    expect(push).not.toHaveBeenCalled();
+    expect(mockInviteReload).not.toHaveBeenCalled();
+  } finally {
+    mockInvites.length=0;
+    mockInviteCurrent=true;
+  }
 });

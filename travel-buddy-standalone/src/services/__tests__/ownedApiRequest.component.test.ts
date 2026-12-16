@@ -5,6 +5,11 @@ jest.mock('../../lib/supabase.ts', () => {
 });
 import { addComment, editComment, deleteComment, likeComment } from '../postEngagement.ts';
 import { readLiveComments, readLiveReplies } from '../commentActivity.ts';
+import { acceptRequest, declineRequest, cancelRequest } from '../requests.ts';
+import { acceptTripInvite, declineTripInvite, getPendingTripInvites } from '../trips.ts';
+import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { usePendingTripInvites } from '../../hooks/useBackend.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -136,3 +141,97 @@ for (const target of ['comments', 'replies'] as const) {
     expect(await pending).toEqual({ok: false, denied: false});
   });
 }
+
+
+describe('recovering trip invitation responses', () => {
+  const rev='a'.repeat(64);
+  const reply=(data:unknown,status=200)=>({ok:status===200,status,json:async()=>data});
+  const headers=()=>fetchMock.mock.lastCall[1].headers;
+  it('uses the same reviewed key after losing a response and moving between screens',async()=>{
+    fetchMock.mockRejectedValueOnce(new Error('Network request failed'));
+    const lost=await acceptRequest('trip_invite','trip',{invitationRevision:rev});
+    expect(lost.ok).toBe(false);
+    const key=headers()['Idempotency-Key'];
+    expect(key).toBe('invitation-accept-'+rev);
+    expect(headers()['X-Trip-Invitation-Revision']).toBe(rev);
+    const accepted=reply({tripId:'trip',status:'accepted',role:'member'});
+    fetchMock.mockResolvedValue(accepted);
+    await acceptTripInvite('trip',rev);
+    expect(headers()['Idempotency-Key']).toBe(key);
+    expect((await acceptFromFriends('trip',rev)).ok).toBe(true);
+    expect(headers()['Idempotency-Key']).toBe(key);
+    await acceptTripInvite('trip','b'.repeat(64));
+    expect(headers()['Idempotency-Key']).not.toBe(key);
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'declined'}));
+    await declineTripInvite('trip',rev);
+    const decline=headers()['Idempotency-Key'];
+    expect(decline).not.toBe(key);
+    expect((await declineRequest('trip_invite','trip',{invitationRevision:rev})).ok).toBe(true);
+    expect(headers()['Idempotency-Key']).toBe(decline);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+  it('requires an exact acknowledgement and preserves the expired invitation signal',async()=>{
+    fetchMock.mockResolvedValue(reply({tripId:'other',status:'accepted',role:'member'}));
+    await expect(acceptTripInvite('trip',rev)).rejects.toThrow('confirm');
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'accepted',role:'member'}));
+    expect((await acceptRequest('trip_invite','trip',{invitationRevision:rev})).ok).toBe(false);
+    const cancel=()=>cancelRequest('trip_invite','trip',{inviteeId:'guest',invitationRevision:rev});
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'cancelled',inviteeId:'other'}));
+    expect((await cancel()).ok).toBe(false);
+    fetchMock.mockResolvedValue(reply({tripId:'trip',status:'cancelled',inviteeId:'guest'}));
+    expect((await cancel()).ok).toBe(true);
+    expect(headers()['Idempotency-Key']).toBe('invitation-cancel-'+rev);
+    expect(JSON.parse(fetchMock.mock.lastCall[1].body)).toEqual({inviteeId:'guest'});
+    expect((await cancelRequest('trip_invite','trip|guest',{invitationRevision:rev})).ok).toBe(true);
+    expect(fetchMock.mock.lastCall[0]).toBe('https://api.test/api/me/requests/trip_invite/trip/cancel');
+    const count=fetchMock.mock.calls.length;
+    for (const id of ['trip|other','trip|','trip|guest|other']) {
+      expect((await cancelRequest('trip_invite',id,{inviteeId:'guest',invitationRevision:rev})).ok).toBe(false);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(count);
+    fetchMock.mockResolvedValue(reply({error:'gone'},410));
+    await expect(acceptTripInvite('trip',rev)).rejects.toMatchObject({code:'gone'});
+  });
+  it('does not start a stale request or publish a pending response after account replacement',async()=>{
+    await expect(acceptTripInvite('trip',rev,()=>false)).rejects.toThrow();
+    await expect(acceptTripInvite('trip','bad')).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const decoding=deferred<void>();
+    const pending=deferred<unknown>();
+    fetchMock.mockResolvedValue({ok:true,status:200,json:()=>{decoding.resolve();return pending.promise;}});
+    const accept=acceptTripInvite('trip',rev).then(()=>true,()=>false);
+    await decoding.promise;
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b','session-b'));
+    pending.resolve({tripId:'trip',status:'accepted',role:'member'});
+    expect(await accept).toBe(false);
+  });
+  it('discards a delayed invitation list after a same-account session replacement',async()=>{
+    const pending=deferred<unknown>();
+    const decoding=deferred<void>();
+    fetchMock.mockResolvedValue({ok:true,status:200,json:()=>{decoding.resolve();return pending.promise;}});
+    const list=getPendingTripInvites().catch(()=>null);
+    await decoding.promise;
+    emitObservedAuthEvent('SIGNED_IN',observedOwnerSession('owner-a','session-b'));
+    pending.resolve({invites:[{tripId:'private'}]});
+    expect(await list).toBeNull();
+  });
+});
+
+
+it('keeps the latest trip invitation list and clears it on session change',async()=>{
+  const first=deferred<void>();
+  const prior=deferred<unknown>();
+  fetchMock.mockResolvedValueOnce({ok:true,status:200,json:()=>{first.resolve();return prior.promise;}});
+  const view=await renderHook(()=>usePendingTripInvites());
+  await first.promise;
+  fetchMock.mockResolvedValueOnce({ok:true,status:200,json:async()=>({invites:[{tripId:'replacement'}]})});
+  await act(async()=>{await view.result.current.reload();});
+  const snapshot=view.result.current;
+  expect(snapshot.invites.map(i=>i.tripId)).toEqual(['replacement']);
+  await act(async()=>{prior.resolve({invites:[{tripId:'old'}]});});
+  expect(view.result.current.invites.map(i=>i.tripId)).toEqual(['replacement']);
+  await act(async()=>{emitObservedAuthEvent('SIGNED_OUT',null);});
+  await waitFor(()=>expect(view.result.current.invites).toEqual([]));
+  expect(snapshot.isCurrent()).toBe(false);
+  await view.unmount();
+});

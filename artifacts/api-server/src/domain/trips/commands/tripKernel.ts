@@ -367,6 +367,7 @@ export type TripKernelReason =
   | "TRIP_AUTH_NOT_LINK_HOLDER"
   | "TRIP_AUTH_NOT_ADMIN"
   | "TRIP_AUTH_ROLE_NOT_PERMITTED"
+  | "TRIP_INVITATION_CHANGED"
   | "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN"
   | "TRIP_VERSION_CONFLICT"
   // §5.1 stage family (2764).
@@ -769,6 +770,9 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
   try {
     if (evidence) {
       ({data,error}=await sc.rpc('event_menu_kernel_add',{p_command,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}));
+    } else if (["ACCEPT_INVITE","DECLINE_INVITE","REMOVE_PARTICIPANT"].includes(cmd.type)
+        && (cmd.payload.invitation as {revision?:string} | undefined)?.revision) {
+      ({data,error}=await sc.rpc("trip_invitation_response_once",{p_command,p_kernel:true}));
     } else {
       ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
     }
@@ -842,6 +846,9 @@ export function sendKernelRejection(
         from: r.from,
         to: r.to,
       });
+      return;
+    case "TRIP_INVITATION_CHANGED":
+      res.status(409).json({error:"invitation_changed",message:"The invitation changed. Refresh the guest list."});
       return;
     case "TRIP_LIFECYCLE_INVALID_TRANSITION":
       res.status(409).json({

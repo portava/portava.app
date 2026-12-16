@@ -1,4 +1,4 @@
-import { reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow } from "../domain/trips/commands/tripInviteResponse.js";
+import { invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow } from "../domain/trips/commands/tripInviteResponse.js";
 import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
 import { isAcceptedStatus, isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
@@ -772,6 +772,7 @@ router.get("/me/trip-invites/pending", async (req, res) => {
         coverUrl:           trip.cover_url ?? null,
         coverMediaType:     trip.cover_media_type ?? null,
         invitedAt:          row.created_at,
+        invitationRevision: invitationRevision(trip.id,user.id,trip.owner_id,row),
         visibility:         (trip.visibility as string) ?? null,
         memberCount:        memberCountMap[row.trip_id] ?? null,
         inviter: inviter ? {
@@ -1353,6 +1354,9 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
   // `error` bound (§79): an unread row was "No invitation found", a 404 the app does not retry. Unreadable is 503.
   const { data: membership, error: membershipErr } = await client.from("trip_members").select("role, status, created_at").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
   if (membershipErr) { req.log.error({ err: membershipErr }, "accept invite: invitation unreadable"); sendError(res, "degraded_unavailable", "We could not read your invitation right now. Please try again shortly."); return; }
+  const answer = { status: "accepted", tripId, role: "member" };
+  if ((!membership || !isPendingTripInvite(membership)) &&
+      await replayInvitation(req,res,client,tripId,user.id,user.id,"accept",answer)) return;
   if (!membership || (membership.role === "invited" && !isPendingTripInvite(membership))) { res.status(404).json({ error: "not_found", message: "No invitation found for this trip" }); return; }
   if ((membership as any).role !== "invited") { res.status(400).json({ error: "invalid_payload", message: `Already a ${(membership as any).role}` }); return; }
   const host = await readTripAcceptanceHost(res, client, tripId, user.id);
@@ -1361,6 +1365,8 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
   // Trip Kernel path (ACCEPT_INVITE, contract v2). The invitee is NOT accepted
   // crew, so the v1 crew re-check could never admit this command; v2 requires
   // exactly an 'invited' row for the actor. The legacy RPC verifies the same review.
+  const review = reviewedInvitation(req,res,tripId,user.id,membership,host);
+  if (!review) return;
   const kernelAccept = await tripKernel();
   if (kernelAccept) {
     const env = readCommandEnvelope(req);
@@ -1372,12 +1378,16 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "ACCEPT_INVITE",
-      payload: { invitation: reviewedInvitation(membership, host) },
+      payload: { invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-  } else if (!await respondLegacyInvitation(client, res, "accept", tripId, user.id, user.id,
-      reviewedInvitation(membership, host))) return;
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+    if (r.duplicate) { res.status(200).json(answer); return; }
+  } else {
+    const result = await respondLegacyInvitation(client, res, "accept", tripId, user.id, user.id, review);
+    if (!result) return;
+    if (result.duplicate) { res.status(200).json(answer); return; }
+  }
 
   // Fire-and-forget: sync group chat membership for this trip.
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
@@ -1405,7 +1415,7 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.status(200).json({ status: "accepted", tripId, role: "member" });
+  res.status(200).json(answer);
 });
 
 /* ===========================================================================
@@ -1427,6 +1437,9 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
   // `error` bound for accept-invite's reason (§79).
   const { data: membership, error: membershipErr } = await client.from("trip_members").select("role, status, created_at").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
   if (membershipErr) { req.log.error({ err: membershipErr }, "decline invite: invitation unreadable"); sendError(res, "degraded_unavailable", "We could not read your invitation right now. Please try again shortly."); return; }
+  const answer = { status: "declined", tripId };
+  if ((!membership || !isPendingTripInvite(membership)) &&
+      await replayInvitation(req,res,client,tripId,user.id,user.id,"decline",answer)) return;
   if (!membership || (membership.role === "invited" && !isPendingTripInvite(membership))) { res.status(404).json({ error: "not_found", message: "No invitation found for this trip" }); return; }
   if ((membership as any).role !== "invited") { res.status(400).json({ error: "invalid_payload", message: "Cannot decline — you are already a member" }); return; }
 
@@ -1434,6 +1447,8 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
   // 'invited' row; deletes it as legacy does and records trip.participant_declined.
   const host = await declineHost(client, res, tripId);
   if (!host) return;
+  const review = reviewedInvitation(req,res,tripId,user.id,membership,host);
+  if (!review) return;
   const kernelDecline = await tripKernel();
   if (kernelDecline) {
     const env = readCommandEnvelope(req);
@@ -1445,12 +1460,16 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "DECLINE_INVITE",
-      payload: { invitation: reviewedInvitation(membership, host) },
+      payload: { invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-  } else if (!await respondLegacyInvitation(client, res, "decline", tripId, user.id, user.id,
-      reviewedInvitation(membership, host))) return;
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+    if (r.duplicate) { res.status(200).json(answer); return; }
+  } else {
+    const result = await respondLegacyInvitation(client, res, "decline", tripId, user.id, user.id, review);
+    if (!result) return;
+    if (result.duplicate) { res.status(200).json(answer); return; }
+  }
 
   // Fire-and-forget: notify trip owner that their invitation was declined.
   (async () => {
@@ -1476,7 +1495,7 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.status(200).json({ status: "declined", tripId });
+  res.status(200).json(answer);
 });
 
 /* ===========================================================================

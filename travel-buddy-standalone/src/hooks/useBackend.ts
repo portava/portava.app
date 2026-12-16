@@ -3,7 +3,9 @@
  * so screens can swap import source with minimal churn. When Supabase isn't
  * configured these return empty/false so the app still runs on mock screens.
  */
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
+import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { getSessionUserId, onAuthChange } from '../services/auth.ts';
 import { listMyTrips, getTrip, type TripRow, getPendingTripInvites, type TripInvite } from '../services/trips.ts';
@@ -77,28 +79,35 @@ export function useTrip(id: string | undefined) {
   return { data, loading, error, reload };
 }
 
-export function usePendingTripInvites() {
-  const [invites, setInvites] = useState<TripInvite[]>([]);
-  const [loading, setLoading] = useState(true);
-  // `error` exists because `invites: []` is a claim — "nobody has invited you"
-  // — and this hook used to make it out of a request that failed. The two
-  // states are now distinct and a consumer that shows an empty state has to
-  // check which one it is looking at.
-  const [error, setError] = useState<string | null>(null);
+export function usePendingTripInvites(enabled = true) {
+  const viewer = usePrivateSurfaceKey();
+  const scope = useMemo(() => ({
+    owner: enabled ? captureMessagingOwnerRequest() : null, mounted: true, sequence: 0,
+  }), [viewer, enabled]);
+  const isCurrent = useCallback(() => scope.mounted && !!scope.owner?.isCurrent(), [scope]);
+  const [saved, setSaved] = useState<{scope:typeof scope; invites:TripInvite[]; error:string|null; loading:boolean}>();
+  useLayoutEffect(() => {
+    scope.mounted = true;
+    return () => { scope.mounted = false; scope.sequence++; };
+  }, [scope]);
 
   const reload = useCallback(async () => {
-    setLoading(true); setError(null);
+    if (!isCurrent() || !scope.owner) return;
+    const ticket = ++scope.sequence;
+    const current = () => isCurrent() && ticket === scope.sequence;
+    setSaved(prev => ({scope, invites: prev?.scope === scope ? prev.invites : [], error:null, loading:true}));
     try {
-      setInvites(await getPendingTripInvites());
-    } catch (e: any) {
-      setInvites([]);
-      setError(e?.message ?? 'Could not load your trip invites');
-    } finally {
-      setLoading(false);
+      const invites = await getPendingTripInvites({owner:scope.owner, isCurrent:current});
+      if (current()) setSaved({scope,invites,loading:false,error:null});
+    } catch {
+      if (current()) setSaved({scope,invites:[],loading:false,error:'Could not load your trip invites.'});
     }
-  }, []);
+  }, [scope,isCurrent]);
 
-  useEffect(() => { reload(); }, [reload]);
-
-  return { invites, loading, error, reload };
+  useEffect(() => { void reload(); }, [reload]);
+  const visible = saved?.scope === scope && isCurrent() ? saved : null;
+  return {
+    invites:visible?.invites ?? [], error:visible?.error ?? null,
+    loading:visible?.loading ?? isCurrent(), reload, isCurrent,
+  };
 }

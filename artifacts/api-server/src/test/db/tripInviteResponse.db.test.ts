@@ -54,7 +54,7 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
   const respond = (sql:string) => JSON.parse(scalar("SET ROLE service_role; "+sql)!);
   const cooldown = () => scalar(`SELECT expires_at FROM public.user_interaction_cooldowns
     WHERE user_id='${host}' AND target_user_id='${guest}' AND cooldown_type='trip_invite'`);
-  async function assertQueuedRefusal(holder:string, waiter:string) {
+  async function assertQueuedResponse(holder:string, waiter:string, replay=false) {
     const child=spawn("psql",["-X","-qAt","-v","ON_ERROR_STOP=1",currentDatabaseUrl()],{stdio:"pipe"});
     const exit=once(child,"exit");
     let errors="";
@@ -80,22 +80,98 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
       child.stdin.end("COMMIT;\n");
       assert.equal((await exit)[0],0,errors);
       assert.equal((await finished)[0],0,errors);
-      assert.equal(JSON.parse(output).ok,false);
+      const second=JSON.parse(output);
+      assert.equal(second.ok,replay);
+      if (replay) {
+        assert.equal(second.duplicate,true);
+        assert.equal(second.version,result.version??null);
+        assert.equal(second.event_id,result.event_id??null);
+      }
     } finally {
       if (!child.stdin.writableEnded) child.stdin.end("ROLLBACK;\n");
       await exit;
     }
   }
+  const responseSql = (cmd:Record<string,unknown>, enabled:boolean|null) =>
+    `SELECT public.trip_invitation_response_once(${jsonLiteral(cmd)},${enabled===null?"NULL":enabled})`;
+  const review = () => ({...invitation,revision:"a".repeat(64)});
+  it("withholds response keys, guest bindings and the lookup from API users", () => {
+    for (const role of ["anon","authenticated","service_role"]) {
+      const allowed=role==="service_role"?"t":"f";
+      assert.equal(scalar(`SELECT has_function_privilege('${role}','public.trip_invitation_response_once(jsonb,boolean)','EXECUTE')`),allowed);
+      for (const op of ["SELECT","INSERT","UPDATE","DELETE"]) {
+        assert.equal(scalar(`SELECT has_table_privilege('${role}','public.trip_invitation_response_scope','${op}')`),
+          ["SELECT","INSERT"].includes(op)?allowed:"f");
+      }
+    }
+    assert.equal(scalar("SELECT relrowsecurity FROM pg_class WHERE oid='public.trip_invitation_response_scope'::regclass"),"t");
+  });
+  for (const enabled of [false,true]) {
+    const path=enabled?"kernel":"legacy";
+    it(path+" serializes simultaneous accepts, replays across a flag change and refuses replay after removal",async () => {
+      const cmd=issue("ACCEPT_INVITE",guest,{invitation:review()});
+      const before=facts();
+      await assertQueuedResponse(responseSql(cmd,enabled),responseSql(cmd,enabled),true);
+      assert.equal(membership(),"member/accepted");
+      assert.equal(scalar(`SELECT count(*) FROM public.trip_invitation_response_scope WHERE trip_id='${trip}'`),"1");
+      if (!enabled) assert.equal(facts(),before);
+      const after=facts();
+      const replay=respond(responseSql(cmd,!enabled));
+      assert.equal(replay.duplicate,true);
+      assert.equal(replay.version!==null,enabled);
+      assert.equal(facts(),after);
+      assert.equal(kernel(issue("REMOVE_PARTICIPANT",host,{user_id:guest})).ok,true);
+      assert.equal(respond(responseSql(cmd,null)).ok,false);
+      assert.equal(membership(),null);
+    });
+    it(path+" distinguishes a scoped cancellation from a different command and a different organizer",() => {
+      const cmd=issue("REMOVE_PARTICIPANT",host,{user_id:guest,invitation:review()});
+      const unrelated=issue("UPDATE_TRIP",host,{title:"Updated"});
+      assert.equal(kernel(unrelated).ok,true);
+      assert.equal(respond(responseSql({...cmd,idempotency_key:unrelated.idempotency_key},enabled)).ok,false);
+      assert.equal(membership(),"invited/accepted");
+      assert.equal(respond(responseSql(cmd,enabled)).ok,true);
+      refused({...unrelated,idempotency_key:cmd.idempotency_key});
+      refused({...cmd,payload:{user_id:guest}});
+      assert.equal(respond(responseSql(cmd,null)).duplicate,true);
+      const successor=seedUser("ti_after");
+      try {
+        exec(`UPDATE public.trips SET owner_id='${successor}' WHERE id='${trip}'`);
+        assert.equal(respond(responseSql(cmd,null)).ok,false);
+        assert.equal(respond(responseSql({...cmd,actor_user_id:successor},null)).ok,false);
+      } finally { deleteUser(successor); }
+    });
+    it(path+" cannot commit a decline if storing its reply fails", () => {
+      const cmd=issue("DECLINE_INVITE",guest,{invitation:review()});
+      const before=facts();
+      const constraint="fail_reply_"+randomUUID().replaceAll("-","");
+      exec(`ALTER TABLE public.trip_invitation_response_scope ADD CONSTRAINT ${constraint} CHECK(trip_id<>'${trip}') NOT VALID`);
+      try {
+        assert.throws(()=>respond(responseSql(cmd,enabled)),new RegExp(constraint));
+        assert.equal(facts(),before);
+        assert.equal(membership(),"invited/accepted");
+        assert.equal(cooldown(),null);
+        assert.equal(respond(responseSql(cmd,null)).reason,"missing");
+      } finally {
+        exec(`ALTER TABLE public.trip_invitation_response_scope DROP CONSTRAINT ${constraint}`);
+      }
+      assert.equal(respond(responseSql(cmd,enabled)).ok,true);
+      const first=cooldown();
+      assert.ok(first);
+      assert.equal(respond(responseSql(cmd,null)).duplicate,true);
+      assert.equal(cooldown(),first);
+    });
+  }
   for (const path of ["kernel","legacy"]) {
     it(path+" cancellation queued behind acceptance cannot remove accepted crew", async () => {
-      await assertQueuedRefusal(`SELECT public.trip_kernel_execute(${jsonLiteral(accept())})`,
+      await assertQueuedResponse(`SELECT public.trip_kernel_execute(${jsonLiteral(accept())})`,
         path==="kernel" ? `SELECT public.trip_kernel_execute(${jsonLiteral(cancel())})` : legacy("cancel"));
       assert.equal(membership(),"member/accepted");
       assert.equal(scalar(`SELECT count(*) FROM public.trip_events WHERE trip_id='${trip}' AND type='trip.participant_removed'`),"0");
     });
     it(path+" acceptance rechecks a block committed while waiting for the trip lock",async () => {
       const before=facts();
-      await assertQueuedRefusal(`UPDATE public.trips SET title='Changed' WHERE id='${trip}';
+      await assertQueuedResponse(`UPDATE public.trips SET title='Changed' WHERE id='${trip}';
         INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ('${host}','${guest}');
         SELECT json_build_object('ok',true)`,
         path==="kernel" ? `SELECT public.trip_kernel_execute(${jsonLiteral(accept())})` : legacy("accept"));
@@ -108,7 +184,7 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
       const successor=seedUser("ti_next");
       try {
         const before=facts();
-        await assertQueuedRefusal(`UPDATE public.trips SET owner_id='${successor}' WHERE id='${trip}';
+        await assertQueuedResponse(`UPDATE public.trips SET owner_id='${successor}' WHERE id='${trip}';
           SELECT json_build_object('ok',true)`,legacy(action));
         assert.equal(scalar(`SELECT owner_id FROM public.trips WHERE id='${trip}'`),successor);
         assert.equal(facts(),before);

@@ -29,7 +29,7 @@ import { markNotificationsRead } from '../src/services/messaging';
 import type { AppNotification, NotificationCategory } from '../src/services/notifications';
 import { fetchOwnedApi } from '../src/services/ownedApiRequest.ts';
 import { useRequests } from '../src/hooks/useRequests';
-import { acceptRequest, declineRequest } from '../src/services/requests'; import { ageRefusalPresentation } from '../src/lib/ageRefusal'; // one line: this file is cited by line
+import { acceptRequest, declineRequest, cancelRequest } from '../src/services/requests'; import { ageRefusalPresentation } from '../src/lib/ageRefusal'; // one line: this file is cited by line
 import type { InboxItem } from '../src/services/requests';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
@@ -247,7 +247,7 @@ export default function ActivityCenter() {
   const activeTabDef = TABS.find((t) => t.key === activeTab) ?? TABS[0];
   const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss, pending, error, isCurrent } =
     useNotifications(activeTabDef.category ? { category: activeTabDef.category } : {});
-  const { incoming: incomingRequests, loading: reqLoading, reload: reloadRequests, error: reqError, isCurrent: requestsCurrent, scope } = useRequests();
+  const { incoming: incomingRequests, outgoing: sentRequests = [], loading: reqLoading, reload: reloadRequests, error: reqError, isCurrent: requestsCurrent, scope } = useRequests();
 
   // Stamp the notifications inbox as viewed once per focus. The tab badge is
   // driven by profiles.notifications_inbox_viewed_at (via useUnreadCounts),
@@ -339,7 +339,8 @@ export default function ActivityCenter() {
       {/* Content */}
       {activeTab === 'requests' ? (
         <SocialRequestsPane
-          items={incomingRequests}
+          items={[...incomingRequests, ...sentRequests.filter(item =>
+            item.type === 'trip_invite' && item.direction === 'outgoing' && item.status === 'invited')]}
           loading={reqLoading}
           onReload={reloadRequests}
           isCurrent={requestsCurrent}
@@ -431,17 +432,34 @@ function SocialRequestsPane({
   failed: boolean;
   headerComponent?: React.ReactNode;
 }) {
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{item:InboxItem; action:'accept'|'decline'|'cancel'} | null>(null);
+  const submitting = useRef(false);
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  async function handleAccept(item: InboxItem) {
-    if (!isCurrent()) return;
-    setBusy(item.id);
-    const res = await acceptRequest(item.type, item.id);
+  async function respond(item: InboxItem, action: 'accept'|'decline'|'cancel') {
+    if (!isCurrent() || submitting.current) return;
+    if (item.type === 'trip_invite' && !item.invitationRevision) {
+      Alert.alert('Refresh invitations', 'Reopen the invitation before responding.');
+      onReload();
+      return;
+    }
+    submitting.current = true;
+    setBusy({item,action});
+    const send = action === 'accept' ? acceptRequest : action === 'decline' ? declineRequest : cancelRequest;
+    const res = item.type === 'trip_invite'
+      ? await send(item.type,item.id,{invitationRevision:item.invitationRevision,isCurrent,
+          ...(action === 'cancel' ? {inviteeId:item.actor?.id} : {})})
+      : await send(item.type,item.id);
+    submitting.current = false;
     setBusy(null);
     if (!isCurrent()) return;
     if (res.ok) {
       onReload();
+      return;
+    }
+    if (action !== 'accept') {
+      Alert.alert(action === 'cancel' ? 'Cancellation not confirmed' : 'Decline not confirmed',
+        res.message ?? 'Refresh or try again.');
       return;
     }
     // census-trust §31 (TV-5b). The age branch used to test
@@ -465,15 +483,6 @@ function SocialRequestsPane({
       return;
     }
     Alert.alert('Error', res.message ?? 'Could not accept request.');
-  }
-
-  async function handleDecline(item: InboxItem) {
-    if (!isCurrent()) return;
-    setBusy(item.id);
-    await declineRequest(item.type, item.id);
-    setBusy(null);
-    if (!isCurrent()) return;
-    onReload();
   }
 
   if (loading) {
@@ -514,7 +523,8 @@ function SocialRequestsPane({
         <RefreshControl refreshing={loading} onRefresh={onReload} tintColor={color.signal} />
       }
       renderItem={({ item }) => {
-        const isBusy = busy === item.id;
+        const isBusy = busy?.item === item;
+        const sent = item.type === 'trip_invite' && item.direction === 'outgoing';
         return (
           <View style={srStyles.card}>
             <View style={srStyles.headerRow}>
@@ -539,7 +549,7 @@ function SocialRequestsPane({
               </View>
               <View style={srStyles.typeChip}>
                 <Text style={srStyles.typeChipText}>
-                  {REQUEST_TYPE_LABEL[item.type] ?? item.type}
+                  {sent ? 'Trip invite sent' : REQUEST_TYPE_LABEL[item.type] ?? item.type}
                 </Text>
               </View>
             </View>
@@ -547,25 +557,41 @@ function SocialRequestsPane({
               <Text style={srStyles.targetName}>{item.targetName}</Text>
             ) : null}
             <View style={srStyles.actions}>
+              {sent ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={[srStyles.btnDecline, isBusy && { opacity: 0.55 }]}
+                  onPress={() => respond(item,'cancel')}
+                  disabled={busy !== null}
+                >
+                  {isBusy && <ActivityIndicator size="small" color={color.mute} />}
+                  <Text style={srStyles.btnDeclineText}>Cancel invitation</Text>
+                </Pressable>
+              ) : <>
               <Pressable
+                accessibilityRole="button"
                 style={[srStyles.btnAccept, isBusy && { opacity: 0.55 }]}
-                onPress={() => handleAccept(item)}
-                disabled={isBusy}
+                onPress={() => respond(item,'accept')}
+                disabled={busy !== null}
               >
-                {isBusy
+                {isBusy && busy?.action === 'accept'
                   ? <ActivityIndicator size="small" color={color.onInk} style={{ marginRight: 4 }} />
                   : <UserCheck size={14} color={color.onInk} />
                 }
                 <Text style={srStyles.btnAcceptText}>Accept</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 style={[srStyles.btnDecline, isBusy && { opacity: 0.55 }]}
-                onPress={() => handleDecline(item)}
-                disabled={isBusy}
+                onPress={() => respond(item,'decline')}
+                disabled={busy !== null}
               >
-                <UserMinus size={14} color={color.mute} />
+                {isBusy && busy?.action === 'decline'
+                  ? <ActivityIndicator size="small" color={color.mute} />
+                  : <UserMinus size={14} color={color.mute} />}
                 <Text style={srStyles.btnDeclineText}>Decline</Text>
               </Pressable>
+              </>}
             </View>
           </View>
         );

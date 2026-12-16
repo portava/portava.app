@@ -69,24 +69,41 @@ function MeetupsShortcut({ count }: { count: number }) {
   );
 }
 
-function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void }) {
+function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone: () => void; isCurrent: () => boolean }) {
+  const submitting = React.useRef(false);
+  const mounted = React.useRef(true);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const current = () => mounted.current && isCurrent();
   const [busy, setBusy] = React.useState<'accept' | 'decline' | null>(null);
   const [tripGone, setTripGone] = React.useState(false);
   const [inviteCoverErr, setInviteCoverErr] = React.useState(false);
   const { blockedIds, blockerIds } = useBlockedIds();
 
   async function handle(action: 'accept' | 'decline') {
+    if (!current() || submitting.current) return;
+    if (!invite.invitationRevision) {
+      Alert.alert('Refresh invitations', 'Pull down to refresh before responding.');
+      return;
+    }
+    submitting.current = true;
     setBusy(action);
     try {
       if (action === 'accept') {
-        await acceptTripInvite(invite.tripId);
+        await acceptTripInvite(invite.tripId, invite.invitationRevision, current);
+        if (!current()) return;
         onDone();
         router.push(`/trip/${invite.tripId}` as any);
       } else {
-        await declineTripInvite(invite.tripId);
+        await declineTripInvite(invite.tripId, invite.invitationRevision, current);
+        if (!current()) return;
         onDone();
       }
     } catch (e: unknown) {
+      if (!current()) return;
+      submitting.current = false;
       if (action === 'accept' && classifyInviteAcceptError(e) === 'gone') {
         setTripGone(true);
         setBusy(null);
@@ -167,7 +184,7 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
           <View style={styles.inviteActions}>
             <Pressable
               style={[styles.inviteBtn, styles.inviteBtnDecline]}
-              onPress={() => handle('decline')}
+              onPress={() => { void handle('decline'); }}
               disabled={busy !== null}
               accessibilityLabel="Decline trip invite"
               accessibilityRole="button"
@@ -179,7 +196,7 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
             </Pressable>
             <Pressable
               style={[styles.inviteBtn, styles.inviteBtnAccept]}
-              onPress={() => handle('accept')}
+              onPress={() => { void handle('accept'); }}
               disabled={busy !== null}
               accessibilityLabel="Accept trip invite"
               accessibilityRole="button"
@@ -196,23 +213,29 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
   );
 }
 
-function PendingInvitesSection({ onAccepted }: { onAccepted: () => void }) {
-  const { invites, reload } = usePendingTripInvites();
+function PendingInvitesSection({ onAccepted, inbox }: {
+  onAccepted: () => void;
+  inbox: ReturnType<typeof usePendingTripInvites>;
+}) {
+  const { invites, reload, error, isCurrent } = inbox;
 
   const now = useTripWindowClock(invites);
   const currentInvites = invites.filter(invite => !tripWindowEnded(invite, now));
+  if (error) return <Pressable accessibilityRole="button" onPress={reload}>
+    <Text>{error} Try again</Text>
+  </Pressable>;
   if (!currentInvites.length) return null;
 
   async function handleDone() {
     await reload();
-    onAccepted();
+    if (isCurrent()) onAccepted();
   }
 
   return (
     <View style={styles.inviteSection}>
       <Text style={styles.inviteSectionTitle}>Trip Invites</Text>
       {currentInvites.map((inv) => (
-        <InviteCard key={inv.tripId} invite={inv} onDone={handleDone} />
+        <InviteCard key={inv.invitationRevision ?? inv.tripId} invite={inv} isCurrent={isCurrent} onDone={handleDone} />
       ))}
     </View>
   );
@@ -224,6 +247,7 @@ function TripsScreen() {
   const { configured, isAuthed } = useSession();
   const live = configured && isAuthed;
   const { data: realTrips, loading, error, reload } = useMyTrips({ enabled: live });
+  const inbox = usePendingTripInvites(live);
   const { meetups: meetupCount } = useUnreadCounts();
   const [layoverOpen, setLayoverOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TripsTab>('trips');
@@ -359,7 +383,7 @@ function TripsScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={loading && displayTrips.length > 0}
-                onRefresh={() => { clearTripsSnapshot(); reload(); }}
+                onRefresh={() => { clearTripsSnapshot(); reload(); void inbox.reload(); }}
                 tintColor={color.signal}
               />
             }
@@ -407,7 +431,7 @@ function TripsScreen() {
                 </View>
               </Pressable>
 
-              {live && <PendingInvitesSection onAccepted={reload} />}
+              {live && <PendingInvitesSection inbox={inbox} onAccepted={reload} />}
               {live && addTarget && (
                 <View style={styles.addBanner}>
                   <Briefcase size={16} color={color.signal} />

@@ -5,6 +5,7 @@
  * All writes go through the API server (service-role + user JWT verification).
  * The client never writes directly to friend_requests or user_friendships.
  */
+import { postTripInvitation } from './tripInvitationResponse.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
@@ -252,12 +253,21 @@ export async function sendTripInvite(tripId: string, userId: string, isCurrent?:
   }
 }
 
-export async function acceptTripInvite(tripId: string): Promise<FriendResult<{ status: string }>> {
-  return apiPost(`/api/trips/${tripId}/accept-invite`);
+async function answerTripInvite(tripId: string, action: 'accept'|'decline', revision?: string): Promise<FriendResult<{status:string}>> {
+  try {
+    const res = await postTripInvitation('trips', tripId, action, revision);
+    return res.ok ? {ok:true,data:res.data} : mapApiError(res.status,res.data);
+  } catch {
+    return {ok:false,data:null,errorKind:'network_unreachable',message:'Refresh your invitations and try again.'};
+  }
 }
 
-export async function declineTripInvite(tripId: string): Promise<FriendResult<{ status: string }>> {
-  return apiPost(`/api/trips/${tripId}/decline-invite`);
+export async function acceptTripInvite(tripId: string, revision?: string): Promise<FriendResult<{ status: string }>> {
+  return answerTripInvite(tripId, 'accept', revision);
+}
+
+export async function declineTripInvite(tripId: string, revision?: string): Promise<FriendResult<{ status: string }>> {
+  return answerTripInvite(tripId, 'decline', revision);
 }
 
 // ── Circle membership (owner actions) — TM-social PLAT-F11 ──────────────────
