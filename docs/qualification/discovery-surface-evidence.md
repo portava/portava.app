@@ -79,6 +79,12 @@ The server retains the existing Going RSVP requirement, time window and [TM-EV-0
 
 On a lost response the mobile card reads the existing event detail once for the initiating session and attendee. An unknown result allows explicit retry. A confirmed self-report alone does not establish host confirmation. [Local results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-attendance-retry/README.md) distinguish simulated HTTP calls, mounted controls and a PostgreSQL concurrency experiment. The SQL run uses the baseline table and primary key. It does not exercise a hosted API or serialize access withdrawal with the write. RSVP changes during the write, host corrections, waitlist and actual device interruption remain separate checks.
 
+## Telegraph event voice and catch-up
+
+The existing call gateway now consults event visibility before admitting a participant. It rechecks host blocks for staff. The call store distinguishes an unavailable session or roster from an empty room. The authenticated presence read uses private, no-store responses. The card cancels polling and retires its subscription when hidden. A late event, session or superseded request cannot restore listener counts. Returning viewers need a fresh response. Zero joined listeners stays zero. The existing call actions continue to own starting and joining.
+
+The live-reference message subtype now has the same audience classification in both producer lists. The previous dynamic entry assumed a public reference without any copied prose, despite the stored snapshot and optional note. A reader of the ordinary catch-up gets message metadata. Only the dedicated reader checks the current place and thread access to resolve the reference. The generated inventory includes migrations 4324 and 4329. [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/telegraph-event-rooms/README.md) covers the current API and mobile contract separately. It does not prove a running media connection ends at withdrawal. Confirm session ownership during native media connection, in-call withdrawal, provider disconnect and reconnect on physical devices.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
