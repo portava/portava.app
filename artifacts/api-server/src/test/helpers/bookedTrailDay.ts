@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import type {TrailFareOwners} from '../../services/payments/trailFareAuthority.js';
 import {createFakePaymentProvider} from '../../services/payments/FakePaymentProvider.js';
 import {buildCharge, fakeTax, LOCAL_ENV} from './paymentFixtures.js';
@@ -163,6 +164,38 @@ export async function bookedTrailDay(c:Context) {
     assert.equal(pricing.amount.amountMinor,ticket.billing.amount_minor);
     c.useOwners({...owners,checkout:async()=>({pricing,paymentMethodRef:'pm'})});
     assert.equal((await post(fares,token,{action:'place_hold',instruction})).state,'held');
+    // Exercise only the Trips side here. The paired worker test uses the
+    // Payments proposal to produce this marker on an actual dispatch claim.
+    if(i===0) {
+      await db.exec('SAVEPOINT pending_review_capture');
+      try {
+        await db.exec('RESET ROLE; ALTER TABLE public.trail_fare_instructions ADD COLUMN IF NOT EXISTS capture_claimed_at timestamptz');
+        const proposal=(suffix:string)=>readFileSync(new URL(
+          '../db/proposals/trail_review_withdrawal'+suffix+'.sql',import.meta.url),'utf8');
+        const definition=async()=> (await db.query(`SELECT pg_get_functiondef(oid) AS body,proacl::text AS grants
+          FROM pg_proc WHERE oid='public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)'::regprocedure`)).rows;
+        const before=await definition();
+        await db.exec(proposal(''));
+        await db.query('UPDATE public.trail_fare_instructions SET capture_claimed_at=now() WHERE id=$1',[instruction]);
+        await db.exec('SET ROLE service_role');
+        const mine=await detail(token);
+        assert.equal(mine.payment_approved,true);
+        const terms={version,quote,expected:mine.revision,generation:mine.generation};
+        for(const action of ['withdraw_payment','decline_payment','withdraw_payment']) {
+          await post(path+'/responses',token,{action,...terms},409);
+          assert.deepEqual(await detail(token),mine);
+        }
+        await post(path+'/responses','wl',{action:'withdraw_payment',...terms},403);
+        await respond('admin',{action:'withdraw_payment',quote,generation:mine.generation});
+        assert.equal((await detail('admin')).payment_decision,'withdraw_payment');
+        assert.equal((await detail(token)).payment_approved,true);
+        await db.exec('RESET ROLE');
+        await db.exec(proposal('.rollback'));
+        assert.deepEqual(await definition(),before);
+      } finally {
+        await db.exec('ROLLBACK TO SAVEPOINT pending_review_capture; RELEASE SAVEPOINT pending_review_capture');
+      }
+    }
     assert.equal((await post(fares,token,{action:'capture',instruction})).state,'captured');
   }
   c.useOwners(owners);
