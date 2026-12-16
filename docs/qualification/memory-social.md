@@ -20,8 +20,20 @@ December 16, 2026 · PR #832 · Original journeys HM-F09 and HM-F13 · local ver
 
 At `3d994c3e3`, the [conversation privacy inventory](../../artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts) now follows the account and thread preference hook and the shared menu revision. Direct and group screens use reader photos only from the current receipt page. A private hide invalidates menus with a numeric revision. The three stored preferences are boolean display settings.
 
-The [broad run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-social/memory-social-api-wide.log) passed 3,137 of 3,140 tests. Three checks identified outdated descriptions of those paths. The [affected suite](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-social/memory-social-t366.log) then passed all 96 tests, including two added checks. All [59 related mobile tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-social/memory-social-channel-client.log) passed. The entire broad run was not repeated after the inventory change.
+The [broad run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-social/memory-social-api-wide.log) passed 3,137 of 3,140 tests. Three checks identified outdated descriptions of those paths. The [affected suite](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-social/memory-social-t366.log) then passed all 96 tests, including two added checks. All [59 related mobile tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-social/memory-social-channel-client.log) passed. A later rerun including the inventory correction is recorded below.
+
+## Invitations and suggested albums
+
+At `c91d1e2ef`, the existing timeline and detail screens pass the current session and permission check to invitations, shared-experience actions and the suggested album inbox. The client reuses the authorized request and Trips reader. A late confirmation cannot act on a different session. The client waits for the exact acknowledgement and rechecks uncertain results. A host looking at a participant’s linked album now manages the original shared experience. Withdrawn suggestions disappear and a transient read failure can be retried. Candidate and profile reads prevent shared caching.
+
+The mounted tests caught actions after a viewer change, the wrong host album and stale denied rows. The final selections passed all 69 client and 496 server checks, including 21 mounted scenarios and local SQL. The [failure logs and reruns](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-decisions/README.md) include the Trips import correction.
+
+## Memory search
+
+At `5ca9019fd`, the existing search route uses the same session and revalidation lifecycle as the other private collections. Typing, leaving the screen or changing accounts retires outstanding results. Repeated submissions share one active request. The response must match the requested viewer or audience, place, trip and projection before rows appear. Incomplete pages withhold totals. The existing API now prevents shared caching. Server tests send responses through the same decoder as the app.
+
+The final selections passed 33 client checks and 53 server checks. The [wider mobile run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-decisions/memory-decisions-client-wide-final.log) passed 975 tests. After the decoder’s types were isolated, the [wider server rerun](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-decisions/memory-decisions-api-wide.log) passed all 3,248 tests with zero skips, including the Telegraph checks above. Both type checks returned to their existing allowances. Selections overlap.
 
 ## Still open
 
-The shared-experience invitation and candidate inbox actions, other Memory readers, remote withdrawal while a screen stays visible, native sharing, app termination and cross-device timing require separate checks. A local acknowledgement cannot establish delivery to another device. Ranking remains in shadow. Live rescue stays off. RAB release gates remain open.
+Life Chapters, Trip Memory, recap and media readers, withdrawal while a screen stays visible, native sharing, app termination and cross-device timing require separate checks. A local acknowledgement cannot establish delivery to another device. Ranking remains in shadow. Live rescue stays off. RAB release gates remain open.
