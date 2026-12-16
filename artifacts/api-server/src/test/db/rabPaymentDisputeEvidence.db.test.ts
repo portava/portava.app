@@ -21,6 +21,8 @@
  *   E8 the journal books a Buddy chargeback only for an accepted loss, at its amount
  *   E9 the findings name what is unsettled, the release step refuses while there is
  *      any, and a person settles a held dispute in one statement
+ * The committed rollback, what the previous worker does after it and the forward
+ * recovery are in rabPaymentDisputeRecovery.db.test.ts.
  *
  * Seeding: each payment row is inserted in ONE superuser transaction with
  * session_replication_role = replica, which skips the six insert guards and the

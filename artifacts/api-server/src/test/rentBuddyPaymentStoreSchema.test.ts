@@ -153,7 +153,7 @@ describe("supabaseStore.ts is not a blind spot to the column checks", () => {
     for (const s of sites) {
       if (![T_EVENTS, T_PAYMENTS, T_PAYOUTS, T_RECIPIENTS, T_REFUNDS].includes(s.table)) continue;
       const cols = columnsOf(migration, s.table);
-      if (s.table === T_PAYMENTS && /ALTER TABLE public\.rent_buddy_booking_payments ADD COLUMN disputes jsonb NOT NULL DEFAULT '\{\}'::jsonb;/.test(m4344)) cols.add("disputes");
+      if (s.table === T_PAYMENTS && /ALTER TABLE public\.rent_buddy_booking_payments ADD COLUMN IF NOT EXISTS disputes jsonb NOT NULL DEFAULT '\{\}'::jsonb;/.test(m4344)) cols.add("disputes");
       for (const c of s.columns) assert.ok(cols.has(c), `${s.table}.${c} (${s.method}, supabaseStore.ts:${s.line})`);
     }
   });

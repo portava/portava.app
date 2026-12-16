@@ -58,6 +58,13 @@ BEGIN;
 --       on record. A person checks the provider.
 -- It answers counts only, and running it again changes nothing.
 --
+-- FORWARD RECOVERY IS THIS FILE. The rollback keeps `disputes` and its accepted
+-- evidence and drops everything else. Applying this file again takes the kept
+-- column over: it first checks the column's type, default, nullability and
+-- grants, and that the kept evidence is well formed, and refuses as a whole
+-- (nothing changed) when any differs or a function, CHECK or trigger of this
+-- file is still there. Then it runs the same replay and installs the same fence.
+--
 -- A PERSON SETTLES a held dispute in ONE statement as the owner: the corrected
 -- `disputes` (that reference's `reconcile` back to null) together with the state
 -- that follows from it. The fence refuses the state alone, and the findings keep
@@ -139,7 +146,23 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, public AS $$
     ELSE true END
 $$;
 
-ALTER TABLE public.rent_buddy_booking_payments ADD COLUMN disputes jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- A first install adds the column. After a rollback it is still there, with its evidence.
+ALTER TABLE public.rent_buddy_booking_payments ADD COLUMN IF NOT EXISTS disputes jsonb NOT NULL DEFAULT '{}'::jsonb;
+DO $column$
+DECLARE n integer;
+BEGIN
+  SELECT count(*) INTO n FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+   WHERE a.attrelid = 'public.rent_buddy_booking_payments'::regclass AND a.attname = 'disputes' AND NOT a.attisdropped
+     AND a.atttypid = 'pg_catalog.jsonb'::regtype AND a.attnotnull AND a.attgenerated = '' AND a.attidentity = ''
+     AND a.attacl IS NULL AND pg_get_expr(d.adbin, d.adrelid) = '''{}''::jsonb';
+  IF n <> 1 THEN
+    RAISE EXCEPTION '4344: rent_buddy_booking_payments.disputes is not the column this file defines (jsonb NOT NULL DEFAULT ''{}'', no column grants); nothing was changed';
+  END IF;
+  SELECT count(*) INTO n FROM public.rent_buddy_booking_payments WHERE NOT public.rab_dispute_evidence_ok(disputes);
+  IF n <> 0 THEN
+    RAISE EXCEPTION '4344: % payment(s) keep dispute evidence this file cannot read; nothing was changed', n;
+  END IF;
+END $column$;
 COMMENT ON COLUMN public.rent_buddy_booking_payments.disputes IS
   '4344: per provider dispute reference, the accepted facts {state, amountMinor, currency, updatedAt} and the latest contradicting report held for reconciliation. Written with state in one compare-and-set by the Buddy webhook worker; rbbp_dispute_state binds state to it and rbbp_dispute_fence refuses a dispute state that moves without it, for every writer.';
 
