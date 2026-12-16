@@ -1106,7 +1106,7 @@ export default function CreateEventScreen() {
                   <Text style={styles.toggleLabel}>Enable waitlist</Text>
                   <Text style={styles.toggleSub}>Allow people to queue when capacity is full</Text>
                 </View>
-                <Switch value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
+                <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
               </View>
 
               <View style={styles.toggleRow}>
@@ -1114,7 +1114,7 @@ export default function CreateEventScreen() {
                   <Text style={styles.toggleLabel}>Enable group chat</Text>
                   <Text style={styles.toggleSub}>Creates a chat for confirmed attendees</Text>
                 </View>
-                <Switch value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
+                <Switch accessibilityLabel="Enable group chat" value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
               </View>
 
               <Text style={styles.label}>RSVP options for attendees</Text>
@@ -1195,7 +1195,7 @@ export default function CreateEventScreen() {
                   <Text style={styles.toggleLabel}>Require verified identity</Text>
                   <Text style={styles.toggleSub}>Only users who verified their ID can join</Text>
                 </View>
-                <Switch value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
+                <Switch accessibilityLabel="Require verified identity" value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
               </View>
 
               <Text style={styles.label}>Safety notes (optional)</Text>

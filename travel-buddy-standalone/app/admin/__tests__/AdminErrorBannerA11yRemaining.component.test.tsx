@@ -114,6 +114,8 @@ describe('remaining admin error banners are announced to screen readers', () => 
   });
 
   it('feature flags: load-failure banner has alert role + assertive live region', async () => {
+    setDiscoveryViewerFromSession('admin-test');
+    seedObservedOwnerSession('admin-test', 'session-one');
     mockAdminGet.mockResolvedValue({ ok: false, error: 'flags down' });
     render(<FeatureFlagsScreen />);
     await waitFor(() => expect(screen.getByTestId('feature-flags-error')).toBeTruthy(), { timeout: 5000 });

@@ -391,6 +391,7 @@ function ViewerSettings() {
               <Text style={styles.toggleSub}>Show suggestions in 1-on-1 chats</Text>
             </View>
             <Switch
+              accessibilityLabel="Suggestions in direct messages"
               value={telegraphDM}
               onValueChange={(v) => handleTelegraphToggle('show_telegraph_dm', v)}
               trackColor={{ true: color.signal }}
@@ -404,6 +405,7 @@ function ViewerSettings() {
               <Text style={styles.toggleSub}>Show suggestions in trip group chats</Text>
             </View>
             <Switch
+              accessibilityLabel="Suggestions in trip chats"
               value={telegraphTrip}
               onValueChange={(v) => handleTelegraphToggle('show_telegraph_trip', v)}
               trackColor={{ true: color.signal }}
@@ -417,6 +419,7 @@ function ViewerSettings() {
               <Text style={styles.toggleSub}>Show suggestions in circle group chats</Text>
             </View>
             <Switch
+              accessibilityLabel="Suggestions in circle chats"
               value={telegraphCircle}
               onValueChange={(v) => handleTelegraphToggle('show_telegraph_circle', v)}
               trackColor={{ true: color.signal }}

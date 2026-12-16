@@ -418,6 +418,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
             )}
           </View>
           <Switch
+            accessibilityLabel="Good for airport layovers"
             value={form.layoverSafe}
             onValueChange={(v) => update('layoverSafe', v)}
             trackColor={{ false: '#1E2D45', true: '#4C8BF5' }}

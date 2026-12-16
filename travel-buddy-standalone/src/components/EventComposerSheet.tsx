@@ -725,7 +725,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.toggleLabel}>Verified users only</Text>
                     <Text style={s.toggleSub}>Only users with verified identity can join</Text>
                   </View>
-                  <Switch value={verifiedOnly} onValueChange={setVerifiedOnly} />
+                  <Switch accessibilityLabel="Verified users only" value={verifiedOnly} onValueChange={setVerifiedOnly} />
                 </View>
 
                 <View style={s.toggleRow}>
@@ -733,7 +733,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.toggleLabel}>Enable chat</Text>
                     <Text style={s.toggleSub}>Creates a group chat for attendees</Text>
                   </View>
-                  <Switch value={chatEnabled} onValueChange={setChatEnabled} />
+                  <Switch accessibilityLabel="Enable chat" value={chatEnabled} onValueChange={setChatEnabled} />
                 </View>
 
                 <View style={s.toggleRow}>
@@ -741,7 +741,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.toggleLabel}>Enable waitlist</Text>
                     <Text style={s.toggleSub}>Allow people to queue when full</Text>
                   </View>
-                  <Switch value={waitlistEnabled} onValueChange={setWaitlistEnabled} />
+                  <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={setWaitlistEnabled} />
                 </View>
 
                 <Text style={s.label}>Visibility</Text>

@@ -112,7 +112,8 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
                   style={[s.button, allowed && s.buttonOn, (!isOwner || saving) && { opacity: 0.6 }]}
                   testID={`trip-transport-mode-${m}`}
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: allowed, disabled: !isOwner }}
+                  accessibilityLabel={`Allow ${MODE_LABEL[m]}`}
+                  accessibilityState={{ checked: allowed, disabled: !isOwner || saving, busy: saving }}
                 >
                   <Text style={[s.buttonText, allowed && s.buttonTextOn]}>{MODE_LABEL[m]}</Text>
                 </Pressable>

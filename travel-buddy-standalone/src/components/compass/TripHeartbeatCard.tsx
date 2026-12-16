@@ -150,6 +150,8 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
                   <Text style={styles.settingHint}>{hint}</Text>
                 </View>
                 <Switch
+                  accessibilityState={{ checked: settings[key], disabled: savingKey !== null || grantDisabled }}
+                  accessibilityLabel={label}
                   value={settings[key]}
                   onValueChange={(v) => onToggleSetting(key, v)}
                   disabled={savingKey !== null || grantDisabled}

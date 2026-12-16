@@ -217,6 +217,7 @@ export function CrewMapSection({ tripId, refreshKey = 0 }: Props) {
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
             <Switch
+              accessibilityLabel="Ghost Mode"
               value={ghostMode}
               onValueChange={toggleGhostMode}
               trackColor={{ true: color.signal }}

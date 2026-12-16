@@ -605,6 +605,7 @@ export default function MeetupScreen() {
               <View style={s.ageLimitRow}>
                 <Text style={s.editLabel}>Age limit</Text>
                 <Switch
+                  accessibilityLabel="Age limit"
                   value={editAgeLimitEnabled}
                   onValueChange={setEditAgeLimitEnabled}
                   trackColor={{ true: color.signal }}

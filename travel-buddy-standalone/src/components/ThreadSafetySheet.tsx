@@ -171,6 +171,7 @@ export function ThreadSafetySheet({
               </View>
             </View>
             <Switch
+              accessibilityLabel="Hide AI suggestions"
               value={hideAiSuggestions}
               onValueChange={onToggleHideAi}
               trackColor={{ false: color.haze, true: color.signal }}
@@ -193,6 +194,7 @@ export function ThreadSafetySheet({
               <ActivityIndicator size="small" color={color.signal} />
             ) : (
               <Switch
+                accessibilityLabel="Mute notifications"
                 value={isMuted}
                 onValueChange={handleToggleMute}
                 trackColor={{ false: color.haze, true: color.signal }}

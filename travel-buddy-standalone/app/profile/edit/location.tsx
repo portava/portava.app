@@ -153,9 +153,10 @@ function OptionSheet({
   title, options, onSelect, onClose,
 }: { title: string; options: OptionItem[]; onSelect: (k: string) => void; onClose: () => void }) {
   return (
-    <Pressable style={sx.sheetOverlay} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button">
-      <Pressable style={sx.sheet} onPress={(e) => e.stopPropagation()}>
-        <Text style={sx.sheetTitle}>{title}</Text>
+    <View style={sx.sheetOverlay} accessibilityViewIsModal>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
+      <View style={sx.sheet}>
+        <Text style={sx.sheetTitle} accessibilityRole="header">{title}</Text>
         {options.map((opt, i) => (
           <React.Fragment key={opt.key}>
             {i > 0 && <View style={sx.sheetDivider} />}
@@ -174,8 +175,11 @@ function OptionSheet({
             </Pressable>
           </React.Fragment>
         ))}
-      </Pressable>
-    </Pressable>
+        <Pressable style={sx.sheetRow} accessibilityRole="button" onPress={onClose}>
+          <Text style={sx.sheetOptionLabel}>Close</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -483,6 +487,8 @@ function LocationAvailabilityScreenInner() {
                     : 'Instantly hide yourself from all circles'}
                   right={
                     <Switch
+                      accessibilityState={{ checked: settings.isPaused, disabled: circleSaving }}
+                      accessibilityLabel="Pause sharing in all circles"
                       value={settings.isPaused}
                       onValueChange={handlePauseToggle}
                       trackColor={{ true: PP.gold, false: PP.paperShadow }}

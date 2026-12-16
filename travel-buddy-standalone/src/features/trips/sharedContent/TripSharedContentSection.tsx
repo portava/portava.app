@@ -91,7 +91,7 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
         <View style={s.formRow}>
           <Lock size={12} color={color.mute} />
           <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
-          <Switch value={priv} onValueChange={setPriv} testID="shared-note-private" />
+          <Switch accessibilityLabel="Only me and the owner, note" value={priv} onValueChange={setPriv} testID="shared-note-private" />
           <Pressable onPress={() => void add()} disabled={busy || !text.trim()} style={[s.smallBtn, s.primary, (busy || !text.trim()) && { opacity: 0.5 }]} testID="shared-note-add" accessibilityRole="button">
             <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? 'Saving…' : 'Add note'}</Text>
           </Pressable>
@@ -155,7 +155,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
         <View style={s.formRow}>
           <Lock size={12} color={color.mute} />
           <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
-          <Switch value={priv} onValueChange={setPriv} testID="shared-doc-private" />
+          <Switch accessibilityLabel="Only me and the owner, document" value={priv} onValueChange={setPriv} testID="shared-doc-private" />
           <Pressable onPress={() => void add()} disabled={busy || !title.trim()} style={[s.smallBtn, s.primary, (busy || !title.trim()) && { opacity: 0.5 }]} testID="shared-doc-add" accessibilityRole="button">
             <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? 'Saving…' : 'Add document'}</Text>
           </Pressable>

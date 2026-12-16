@@ -260,6 +260,8 @@ export default function CircleContextSettingsScreen() {
                 </Text>
               </View>
               <Switch
+                accessibilityState={{ checked: settings.paused, disabled: saving }}
+                accessibilityLabel="Pause sharing in this circle"
                 value={settings.paused}
                 onValueChange={handlePauseToggle}
                 trackColor={{ true: color.warn }}

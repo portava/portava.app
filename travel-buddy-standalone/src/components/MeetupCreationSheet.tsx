@@ -700,6 +700,9 @@ export function MeetupCreationSheet({
                 <View style={s.ageLimitToggleRow}>
                   <Text style={s.ageLimitLabel}>Enable age restriction</Text>
                   <Pressable
+                    accessibilityRole="switch"
+                    accessibilityLabel="Enable age restriction"
+                    accessibilityState={{ checked: ageLimitEnabled }}
                     style={[s.toggle, ageLimitEnabled && s.toggleOn]}
                     onPress={() => setAgeLimitEnabled((v) => !v)}
                     hitSlop={8}
@@ -751,6 +754,10 @@ export function MeetupCreationSheet({
               <Text style={s.sectionToggleText}>Propose times</Text>
               <View style={{ flex: 1 }} />
               <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel="Propose times"
+                accessibilityState={{ checked: proposeMode }}
+                hitSlop={8}
                 style={[s.toggle, proposeMode && s.toggleOn]}
                 onPress={() => setProposeMode((v) => !v)}
               >

@@ -117,6 +117,7 @@ function ToggleRow({
         {sub && <Text style={s.toggleSub}>{sub}</Text>}
       </View>
       <Switch
+        accessibilityLabel={label}
         value={value}
         onValueChange={onChange}
         trackColor={{ false: color.haze, true: color.signal + '88' }}

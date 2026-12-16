@@ -134,9 +134,9 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose}>
+        <Pressable accessible={false} accessibilityViewIsModal style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={styles.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
 
@@ -289,6 +289,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                     <ActivityIndicator size="small" color={color.signal} />
                   ) : (
                     <Switch
+                      accessibilityLabel="Show on Passport"
                       value={stamp.displayOnPassport}
                       onValueChange={handleDisplayToggle}
                       trackColor={{ false: color.haze, true: color.signal }}

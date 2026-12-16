@@ -695,6 +695,8 @@ function PostDraft({
                       <Text style={uc.toggleSub}>Creates a postcard on your travel passport.</Text>
                     </View>
                     <Switch
+                      accessibilityState={{ checked: addToPassport, disabled: !media || submitting }}
+                      accessibilityLabel="Add to Passport"
                       value={addToPassport}
                       onValueChange={setAddToPassport}
                       disabled={!media || submitting}

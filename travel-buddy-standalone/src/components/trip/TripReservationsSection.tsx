@@ -217,6 +217,7 @@ function ReviewRow({
       <View style={s.toggleRow}>
         <Text style={s.toggleLabel}>Add to plan</Text>
         <Switch
+          accessibilityLabel="Add to plan"
           value={addToPlan}
           onValueChange={setAddToPlan}
           trackColor={{ true: color.signal, false: color.haze }}

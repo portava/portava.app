@@ -203,6 +203,7 @@ function StampDetailContent({
                 <ActivityIndicator size="small" color={color.signal} />
               ) : (
                 <Switch
+                  accessibilityLabel="Show on Passport"
                   value={stamp.displayOnPassport}
                   onValueChange={handleDisplayToggle}
                   trackColor={{ false: color.haze, true: color.signal }}

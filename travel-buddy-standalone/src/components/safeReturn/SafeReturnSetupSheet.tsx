@@ -453,6 +453,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                 <Text style={styles.toggleSub}>Contacts see city/district only, never exact GPS</Text>
               </View>
               <Switch
+                accessibilityLabel="Share my approximate area"
                 value={liveShareEnabled}
                 onValueChange={setLiveShareEnabled}
                 trackColor={{ true: color.deep }}
@@ -468,6 +469,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                   <Text style={styles.toggleSub}>Host gets a calm heads-up if you miss check-in</Text>
                 </View>
                 <Switch
+                  accessibilityLabel="Notify trip host"
                   value={notifyHostEnabled}
                   onValueChange={setNotifyHostEnabled}
                   trackColor={{ true: color.deep }}
@@ -479,6 +481,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                   <Text style={styles.toggleSub}>Fellow trip members get a calm notification</Text>
                 </View>
                 <Switch
+                  accessibilityLabel="Notify trip crew"
                   value={notifyTripCrewEnabled}
                   onValueChange={setNotifyTripCrewEnabled}
                   trackColor={{ true: color.deep }}

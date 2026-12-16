@@ -38,7 +38,7 @@ tokens will not find it and may conclude the ruling was not applied.
 | Teal ink `#0A3D4A` | `travel-buddy-standalone/src/theme/tokens.ts:14#deep` | `deep: '#0A3D4A'` — "destination accents" |
 | Paper `#FFFFFF` | `travel-buddy-standalone/src/theme/tokens.ts:11#paperRaised` | `paperRaised: '#FFFFFF'` — cards on paper. The shared BASE background is `paper: '#FAF9F6'` (`:10`), a warm off-white, not pure white. |
 | Ink `#1C1C1A` | Passport's own palette, not the shared tokens | the shared token is `ink: '#11110F'` (`:9`), a near-black one step darker |
-| Seal red `#D32F2F` | Passport's own palette (`PP.seal`, used at e.g. `src/components/settings/SettingsUI.tsx:305`) | `#D32F2F` |
+| Seal red `#D32F2F` | Passport's own palette (`PP.seal`, used at e.g. `src/components/settings/SettingsUI.tsx:307`) | `#D32F2F` |
 
 **Two palettes, both ratified.** The ruling says "retain the existing Passport
 and Wall colour identities" — plural, deliberately. The shared theme tokens and

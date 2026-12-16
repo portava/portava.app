@@ -35,7 +35,12 @@ async function request<T>(
       const response = await fetchOwnedApi(path, {
         ...opts.session, method: init?.method, body: init?.body as object | undefined,
       });
-      const data = await response.json();
+      // A gateway may refuse access with an empty or non-JSON body. Keep
+      // the HTTP refusal so the owning screen can retire its private rows.
+      const data = await response.json().catch((error: unknown) => {
+        if (response.status === 401 || response.status === 403) return { error: 'forbidden' };
+        throw error;
+      });
       if (opts.session.isCurrent?.() === false || !opts.session.owner?.isCurrent()) throw new Error();
       if (!response.ok) {
         const forbidden = opts.treat403AsForbidden && response.status === 403;

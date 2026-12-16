@@ -106,6 +106,8 @@ export function LayoverPeopleSection({
           </Text>
         </View>
         <Switch
+          accessibilityState={{ checked: shareEnabled, disabled: !canEdit || shareBusy }}
+          accessibilityLabel="Show me to other layover travelers"
           value={shareEnabled}
           disabled={!canEdit || shareBusy}
           onValueChange={onToggleShare}

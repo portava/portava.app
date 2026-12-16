@@ -191,7 +191,7 @@ export function GeofenceSettingsSheet({
             {/* Enable/disable toggle */}
             <View style={s.row}>
               <Text style={s.label}>Enable geofence for this trip</Text>
-              <Switch value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
+              <Switch accessibilityLabel="Enable geofence for this trip" value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
             </View>
 
             {hostEnabled && (
@@ -310,7 +310,7 @@ export function GeofenceSettingsSheet({
                       <Text style={s.optionLabel}>Require check-in</Text>
                       <Text style={s.optionDesc}>Members must check in to confirm attendance</Text>
                     </View>
-                    <Switch value={checkInRequired} onValueChange={setCheckInRequired} trackColor={{ true: color.deep }} />
+                    <Switch accessibilityLabel="Require check-in" value={checkInRequired} onValueChange={setCheckInRequired} trackColor={{ true: color.deep }} />
                   </View>
 
                   {checkInRequired && (
@@ -344,7 +344,7 @@ export function GeofenceSettingsSheet({
                       <Text style={s.optionLabel}>Show arrival status to attendees</Text>
                       <Text style={s.optionDesc}>Attendees see each other's status (Arrived, On the way, etc.) — no map pins</Text>
                     </View>
-                    <Switch value={arrivalStatusVisible} onValueChange={setArrivalStatusVisible} trackColor={{ true: color.deep }} />
+                    <Switch accessibilityLabel="Show arrival status to attendees" value={arrivalStatusVisible} onValueChange={setArrivalStatusVisible} trackColor={{ true: color.deep }} />
                   </View>
 
                   <View style={[s.row, { marginTop: space.md }]}>
@@ -352,7 +352,7 @@ export function GeofenceSettingsSheet({
                       <Text style={s.optionLabel}>Record late / no-show</Text>
                       <Text style={s.optionDesc}>No-shows are recorded for future reliability features (never auto-penalised now)</Text>
                     </View>
-                    <Switch value={noShowAffectsReliability} onValueChange={setNoShowAffectsReliability} trackColor={{ true: color.deep }} />
+                    <Switch accessibilityLabel="Record late or no-show" value={noShowAffectsReliability} onValueChange={setNoShowAffectsReliability} trackColor={{ true: color.deep }} />
                   </View>
                 </View>
               </>

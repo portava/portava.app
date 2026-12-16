@@ -111,6 +111,7 @@ export function FilterStrip({
       <View style={fs.row2}>
         <View style={fs.toggleRow}>
           <Switch
+            accessibilityLabel="Open now (estimated)"
             value={filters.openNow}
             onValueChange={(v) => onChange({ ...filters, openNow: v })}
             trackColor={{ false: color.haze, true: color.signal + '60' }}

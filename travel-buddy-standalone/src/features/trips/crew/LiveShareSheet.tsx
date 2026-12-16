@@ -141,6 +141,7 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
             <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
           </View>
           <Switch
+            accessibilityLabel={`Share with all ${eligibleMembers.length} crew members`}
             value={shareWithAll}
             onValueChange={(v) => { setShareWithAll(v); setError(null); }}
             trackColor={{ true: color.signal }}

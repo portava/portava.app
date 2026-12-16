@@ -386,6 +386,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
               <View key={label} style={[styles.toggleRow, i < arr.length - 1 && styles.toggleDivider]}>
                 <Text style={styles.toggleLabel}>{label}</Text>
                 <Switch
+                  accessibilityLabel={label}
                   value={value}
                   onValueChange={set}
                   trackColor={{ true: color.deep, false: color.haze }}
