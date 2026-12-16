@@ -23,6 +23,7 @@ const current = z.object({
   menu_size: z.number().int(),
   interests: z.record(z.number()),
   requirements: z.array(z.string()),
+  share_access: z.boolean().optional(),
   hidden_ids: z.array(uuid),
 });
 const editor = z.object({ nextCommand: uuid, current: current.nullable(), origins: z.array(origin) });

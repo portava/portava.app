@@ -1,4 +1,5 @@
 import React from 'react';
+import * as owned from '../../../services/ownedApiRequest.ts';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react-native';
 import { request } from 'node:http';
 import { writeFileSync } from 'node:fs';
@@ -228,3 +229,36 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
       global.fetch = original;
     }
   }, 45000);
+
+it('keeps group use private by default and waits for the saved session to confirm each change', async () => {
+  const id = (n:number) => 'af000000-0000-4000-8000-'+String(n).padStart(12, '0');
+  const current = {
+    id:id(1), session_id:id(2), origin:id(3), origin_name:'Station', starts_s:2051222400,
+    ends_s:2051229600, until_s:2051229600, party:2, budget_minor:100, currency:'USD',
+    menu_size:1, interests:{}, requirements:['step_free'], hidden_ids:[],
+  };
+  const reply = (body:object) => ({ok:true,status:200,json:async()=>body});
+  const editor = (n:number, shared:boolean) => reply({
+    nextCommand:id(n+1),current:{...current,id:id(n),share_access:shared},origins:[],
+  });
+  const post = (n:number) => reply({command:id(n),status:'published'});
+  const transport = jest.spyOn(owned,'fetchOwnedApi')
+    .mockResolvedValueOnce(editor(1,false)).mockResolvedValueOnce(post(2)).mockResolvedValueOnce(editor(2,true))
+    .mockResolvedValueOnce(editor(2,true)).mockResolvedValueOnce(post(3)).mockResolvedValueOnce(editor(3,false))
+    .mockResolvedValueOnce(editor(3,false)).mockResolvedValueOnce(post(4)).mockResolvedValueOnce(editor(4,false));
+  const published = jest.fn();
+  try {
+    await render(<EventSession scope={{surface:'trip_planning',city:'Tokyo',tripId:id(8)}} zone="UTC" onPublished={published}/>);
+    for (const [i, expected] of ['Off','On','Off'].entries()) {
+      await fireEvent.press(screen.getByLabelText('Event preferences'));
+      expect(await screen.findByText(new RegExp('^'+expected+' for this session'))).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText('Use my requirements for group suggestions'));
+      await fireEvent.press(screen.getByLabelText('Save event preferences'));
+      await screen.findByText(i<2 ? 'Event preferences saved.' : 'The session changed. Reload before editing.');
+      const body = transport.mock.calls[3*i+1]?.[1]?.body;
+      if (i===1) expect(body).not.toHaveProperty('share_access');
+      else expect(body).toMatchObject({share_access:true,requirements:['step_free']});
+    }
+    expect(published).toHaveBeenCalledTimes(2);
+  } finally { transport.mockRestore(); }
+});

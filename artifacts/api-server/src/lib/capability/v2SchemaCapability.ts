@@ -54,7 +54,7 @@ function required(url: URL, rest: URL, body?: RequestInit["body"]) {
 // concurrent requests. No cached response bodies, users, grants or booking facts.
 export function withV2SchemaCapability(base: string, send: typeof fetch): typeof fetch {
   const rest = new URL("rest/v1/", base.replace(/\/?$/, "/"));
-  const ledger = new URL("schema_migration_ledger?select=filename,checksum&and=(filename.gte.4200,filename.lt.4319)&limit=120", rest);
+  const ledger = new URL("schema_migration_ledger?select=filename,checksum&and=(filename.gte.4200,filename.lt.4320)&limit=120", rest);
   let expires = 0;
   let pending: Promise<Set<string>> | undefined;
   const read = async (source: Headers) => {

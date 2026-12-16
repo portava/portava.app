@@ -22,7 +22,7 @@ const header = { command: uuid, until_s: number };
 const session = z.object({
   ...header, replaces: uuid.nullable(), session: uuid, city: text, origin: uuid, starts_s: number, ends_s: number,
   budget_minor: number, currency, party, menu_size: number.min(1).max(8),
-  interests: z.record(category,basisPoints), requirements: identifiers,
+  interests: z.record(category,basisPoints), requirements: identifiers, share_access:z.literal(true).optional(),
   hidden_ids: z.array(uuid).max(2048).refine(ids => new Set(ids).size === ids.length),
 }).strict();
 const source = z.object({
@@ -76,6 +76,14 @@ export const publishSession = (surface: RankingSurface) => asyncHandler(async (r
     sendError(res,'invalid_payload','Invalid event menu session'); return;
   }
   const {command,...terms}=input.data;
+  if (terms.share_access) {
+    if (surface!=='trip_planning' || !terms.requirements.length || terms.requirements.length>32)
+      return sendError(res,'invalid_payload','Share 1–32 requirements on a trip session.');
+    const db=getServiceClient();
+    if (!db) return sendError(res,'server_not_configured','Owner storage is unavailable');
+    const reply=await db.rpc('publish_trip_access_session',{p_kind:'session',p_actor:auth.user.id,p_device:device,p_command:command,p:{...terms,surface,trip}});
+    return publicationResult(res,command,reply);
+  }
   await publish(res,'session',auth.user.id,device,command,{...terms,surface,trip});
 });
 
