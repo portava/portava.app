@@ -6,19 +6,17 @@
  * lease, two manual approvals) could each insert a live row.
  *
  * Executed: StampAwardEngine.awardStamp through the psql adapter as service_role
- * against the disposable schema with the stamp_non_repeatable_once migration.
+ * against the disposable schema with migration 4321_stamp_non_repeatable_once.
  * The two awards interleave at every await in one process (the adapter is
  * synchronous per statement), which is the read-then-insert window.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { HAVE_DB, exec, scalar, seedUser } from "./localDb.js";
 import { creatorPsqlClient } from "./creatorLedgerPsqlClient.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
-const DRAFT = new URL("../../../migration-drafts/stamp_non_repeatable_once.sql", import.meta.url);
 const users: string[] = [];
 const slugs: string[] = [];
 
@@ -34,7 +32,6 @@ const live = (user: string, slug: string) => Number(scalar(`SELECT count(*) FROM
 
 describe("non-repeatable stamps are held once", { skip }, () => {
   before(() => {
-    if (scalar(`SELECT count(*) FROM pg_indexes WHERE indexname='user_stamps_live_once'`) === "0") exec(readFileSync(DRAFT, "utf8"));
   });
   after(() => {
     const u = users.map((x) => `'${x}'`).join(",") || "NULL";

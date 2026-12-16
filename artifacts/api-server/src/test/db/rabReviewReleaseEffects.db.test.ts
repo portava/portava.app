@@ -6,15 +6,13 @@
  * and never before disclosure.
  *
  * Executed database behaviour: the real 4210/4310 functions and triggers, the
- * review-effects receipt migration (rab_review_release_effects; self-applied from
- * migration-drafts/ only until it is numbered), TrustEventService.recordTrustEvent and StampAwardEngine.awardStamp,
+ * review-effects receipt migration 4320_rab_review_release_effects (applied by the chain), TrustEventService.recordTrustEvent and StampAwardEngine.awardStamp,
  * through the psql adapter as service_role. The service clock is PostgreSQL's
  * own; only each fixture's deadline moves around it, as rabAppointmentBridge does.
  * Simulated: process crashes and lost replies (an adapter wrapper that fails a
  * named call once) and worker overlap (a lease forced to expire).
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { after, before, describe, it } from "node:test";
@@ -23,7 +21,6 @@ import { creatorPsqlClient, lit, pgError } from "./creatorLedgerPsqlClient.js";
 import { psql } from "./localDb.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
-const DRAFT = new URL("../../../migration-drafts/rab_review_release_effects.sql", import.meta.url);
 const FLAGS = { trust_engine_enabled: true, stamp_system_v2_enabled: true };
 
 /** The PostgREST-shaped client, with RPC arguments typed by the function (not forced to jsonb). */
@@ -113,7 +110,6 @@ const isPublic = (reviewId: string) => scalar(`SELECT is_public FROM rent_buddy_
 
 describe("RAB released review effects", { skip }, () => {
   before(() => {
-    if (scalar(`SELECT to_regclass('public.rab_review_effects') IS NOT NULL`) !== "t") exec(readFileSync(DRAFT, "utf8"));
     exec(`INSERT INTO stamp_definitions(slug,name,stamp_type,category,rarity,is_active,is_repeatable)
       VALUES('top_rated_buddy','Top Rated Buddy','rent_buddy','rent_buddy','rare',true,false) ON CONFLICT (slug) DO NOTHING`);
   });

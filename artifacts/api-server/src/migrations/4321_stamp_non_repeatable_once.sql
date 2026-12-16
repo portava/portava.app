@@ -1,4 +1,4 @@
--- DRAFT — not in the numbered chain; independent of rab_review_release_effects.sql
+-- 4321_stamp_non_repeatable_once.sql — rollback: db/rollback/2026-12-16-4321-stamp-non-repeatable-once-rollback.sql
 -- (either may be numbered first). Rollback: stamp_non_repeatable_once.rollback.sql.
 --
 -- A non-repeatable stamp is held at most once per person. The existing live

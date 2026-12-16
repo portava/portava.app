@@ -1,4 +1,4 @@
--- DRAFT — not in the numbered chain. The integrating engineer assigns the
+-- 4320_rab_review_release_effects.sql — rollback: db/rollback/2026-12-16-4320-rab-review-release-effects-rollback.sql
 -- number, registers the contract (v2MigrationContracts / v2SchemaCapability)
 -- and the schema inventory. Rollback: rab_review_release_effects.rollback.sql.
 --

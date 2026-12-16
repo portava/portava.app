@@ -54,7 +54,7 @@ function required(url: URL, rest: URL, body?: RequestInit["body"]) {
 // concurrent requests. No cached response bodies, users, grants or booking facts.
 export function withV2SchemaCapability(base: string, send: typeof fetch): typeof fetch {
   const rest = new URL("rest/v1/", base.replace(/\/?$/, "/"));
-  const ledger = new URL("schema_migration_ledger?select=filename,checksum&and=(filename.gte.4200,filename.lt.4320)&limit=120", rest);
+  const ledger = new URL("schema_migration_ledger?select=filename,checksum&and=(filename.gte.4200,filename.lt.4321)&limit=122", rest);
   let expires = 0;
   let pending: Promise<Set<string>> | undefined;
   const read = async (source: Headers) => {
@@ -131,6 +131,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_cash_search_queue()",
     "rab_claim_appointment_notices()",
     "rab_claim_rescue_finance()",
+    "rab_claim_review_effects()",
     "rab_criteria_catalog",
     "rab_criteria_catalog.active",
     "rab_criteria_catalog.key",
@@ -180,8 +181,11 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_reopen_gap()",
     "rab_repair_trip_projection()",
     "rab_request_flexible_times()",
+    "rab_review_effect_due()",
+    "rab_review_effects_backlog()",
     "rab_review_segment_correction()",
     "rab_session_agenda()",
+    "rab_settle_review_effect()",
     "rab_slot_watches",
     "rab_slot_watches.buddy_id",
     "rab_slot_watches.digest",

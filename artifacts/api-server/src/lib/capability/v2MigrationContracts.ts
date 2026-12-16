@@ -105,4 +105,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4317_rab_reviewed_settlement.sql", "2a57546ed9a91c9a65273e43b10e76854cfa9cc06bc9006e744fc5e29b268cf9", ["rab_payment_case_evidence()", "rab_plan_view()", "rab_review_segment_correction()", "rab_segment_correction_terms", "rent_buddy_bookings.rab_settlement_terms"]],
   ["4318_trail_replacement_identity.sql", "903dbf60fef544283227152237abc915fd21b863062be937fb048cee49b8fc75", ["trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_register()", "trail_mixed_effect_permit()", "trail_departure_facts()"]],
   ["4319_trip_opportunity_access.sql", "4c0b016946390f42785d674779948f773b9369995d3943ace87f9708635b910c", ["publish_trip_access_session()", "trip_opportunity_access", "trip_opportunity_place_access"]],
+  ["4320_rab_review_release_effects.sql", "f524325b4fa70c347667aa1e40856bb56cf4d6fc63b519fe71da0d7b64188cd1", ["rab_claim_review_effects()", "rab_review_effect_due()", "rab_review_effects_backlog()", "rab_settle_review_effect()"]],
 ];
