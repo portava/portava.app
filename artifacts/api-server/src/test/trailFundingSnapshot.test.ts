@@ -20,10 +20,11 @@ import {isDeepStrictEqual} from 'node:util';
 import {createClient} from '@supabase/supabase-js';
 import {_setTestServiceClient} from '../lib/supabase.js';
 import {shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
-import {FUNDING_SNAPSHOT_PASSES,decideFare,fareHistory,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
+import {FUNDING_SNAPSHOT_PASSES,decideFare,fareHistory,recordFareDispute,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
   type TrailFundingSnapshot} from '../services/payments/trailFareAuthority.js';
 import {intentHandle,type PaymentProvider} from '../services/payments/PaymentProvider.js';
 import {createFakePaymentProvider} from '../services/payments/FakePaymentProvider.js';
+import {rankingDigest} from '../lib/masterRanking/rank.js';
 import {processPaymentWebhook} from '../services/payments/bookingPayments/webhookProcessor.js';
 import type {PaymentSliceDeps} from '../services/payments/bookingPayments/deps.js';
 import {createMemoryLedger,createMemoryStore} from './helpers/memoryBookingPayments.js';
@@ -697,6 +698,9 @@ it('refuses a refund and withdraws the refund offer while a charge is disputed o
 });
 
 describe('a processor dispute on a trail fare charge, through the payment webhook',()=>{
+  const PAYER=randomUUID(), TRIP=randomUUID();
+  type Sent={disputeRef:string;state:string;amount:{amountMinor:number;currency:string};updatedAt:string};
+  type Recorded={provider:string;p:Sent};
   // A captured platform charge on the fake processor, referenced to one trail fare instruction.
   async function setup(t:TestContext) {
     const fake=createFakePaymentProvider({env:LOCAL_ENV});
@@ -708,13 +712,22 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
       amountMinor:'full',partial:null}),'capture');
     assert.equal(paid.state,'succeeded');
     fake.control.webhooks.deliver(); // the intent's own events are not under test
-    const store=createMemoryStore();
-    const deps={provider:fake,tax:undefined,store,ledger:createMemoryLedger(),
+    const store=createMemoryStore(), ledger=createMemoryLedger();
+    const deps={provider:fake,tax:undefined,store,ledger,
       paymentsOperational:()=>({operational:true,reason:'ok'}),bookingParties:async()=>({allowed:true}),
       personVerified:async()=>'verified',newId:()=>randomUUID(),now:()=>new Date()} as unknown as PaymentSliceDeps;
-    type Recorded={provider:string;p:{state:string;amount:{amountMinor:number;currency:string};updatedAt:string}};
     const calls:Recorded[]=[];
-    let reply:(p:Recorded['p'])=>unknown=p=>({state:p.state,amount_minor:p.amount.amountMinor,currency:p.amount.currency,at:p.updatedAt});
+    // 4320's recorder, as rows: lost outranks won, a closed state is final, then the newest report.
+    const rows:{dispute:string;at:string;rank:number;state:string;amount:number;currency:string}[]=[];
+    const rank=(state:string)=>state==='needs_response' ? 0 : state==='under_review' ? 1 : 2;
+    const recorder=(p:Sent)=>{
+      const row={dispute:p.disputeRef,at:p.updatedAt,rank:rank(p.state),state:p.state,amount:p.amount.amountMinor,currency:p.amount.currency};
+      if(!rows.some(r=>isDeepStrictEqual(r,row))) rows.push(row);
+      const d=rows.filter(r=>r.dispute===p.disputeRef).sort((a,b)=>b.rank-a.rank || Number(b.state==='lost')-Number(a.state==='lost')
+        || Date.parse(b.at)-Date.parse(a.at))[0]!;
+      return {state:d.state,amount_minor:d.amount,currency:d.currency,at:d.at,...(d.state==='lost' ? {chargeback:{instruction,payer:PAYER,trip:TRIP}} : {})};
+    };
+    let reply:(p:Sent)=>unknown=recorder;
     let down=false;
     const client=createClient('http://127.0.0.1:1','fixture',{auth:{persistSession:false,autoRefreshToken:false},
       global:{fetch:async(url,init)=>{
@@ -725,17 +738,25 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
       }}});
     _setTestServiceClient(client);
     t.after(()=>_setTestServiceClient(null));
-    const deliver=async()=>Promise.all(fake.control.webhooks.deliver().map(d=>processPaymentWebhook(deps,d)));
-    return {fake,paid,store,calls,deliver,answer:(r:typeof reply)=>{reply=r;},fail:()=>{down=true;}};
+    type Delivery=Parameters<typeof processPaymentWebhook>[1];
+    // In emission order, one at a time.
+    const process=async(ds:Delivery[])=>{ const out=[]; for(const d of ds) out.push(await processPaymentWebhook(deps,d)); return out; };
+    // Concurrently, as the processor may send them.
+    const deliver=async(plan?:Parameters<typeof fake.control.webhooks.deliver>[0])=>
+      Promise.all(fake.control.webhooks.deliver(plan).map(d=>processPaymentWebhook(deps,d)));
+    const chargebacks=()=>[...ledger.postings.values()].filter(p=>p.kind==='chargeback');
+    return {fake,paid,store,ledger,instruction,calls,process,deliver,chargebacks,
+      answer:(r:typeof reply)=>{reply=r;},recorded:()=>{reply=recorder;},fail:()=>{down=true;}};
   }
 
   it('records the dispute against the fare it names, and each later state',async t=>{
-    const {fake,paid,calls,deliver,store}=await setup(t);
+    const {fake,paid,calls,deliver,store,chargebacks}=await setup(t);
     const opened=fake.control.openDispute(paid.intentRef);
     const [first]=await deliver();
     assert.deepEqual([first!.httpStatus,first!.body],[200,{received:true,outcome:'applied'}]);
     assert.deepEqual(calls[0],{provider:'fake',p:{disputeRef:opened.disputeRef,intentRef:paid.intentRef,recipientRef:null,
       state:'needs_response',amount:{amountMinor:paid.amountCapturedMinor,currency:'USD'},updatedAt:opened.updatedAt}});
+    assert.equal(chargebacks().length,0,'an open dispute posts nothing');
     fake.control.resolveDispute(opened.disputeRef,'lost');
     const [second]=await deliver();
     assert.equal(second!.httpStatus,200);
@@ -744,8 +765,71 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
     assert.equal(store.payments.size,0);
   });
 
+  it('posts one chargeback for a lost dispute in either delivery order, and none for a won one',async t=>{
+    for(const outcome of ['won','lost'] as const) for(const reversed of [false,true]) {
+      const {fake,paid,ledger,instruction,deliver,chargebacks}=await setup(t);
+      const opened=fake.control.openDispute(paid.intentRef);
+      const closed=fake.control.resolveDispute(opened.disputeRef,outcome);
+      const order=fake.control.webhooks.pending().map((_,i)=>i);
+      assert.equal(order.length,2);
+      if(reversed) order.reverse();
+      const statuses=(await deliver({order,duplicates:2})).map(d=>d.httpStatus);
+      const label=`${outcome}, ${reversed ? 'closure' : 'opening'} first`;
+      assert.deepEqual(statuses,[200,200,200,200,200,200],label);
+      if(outcome==='won') { assert.deepEqual(chargebacks(),[],label); continue; }
+      const amount=closed.amount.amountMinor;
+      assert.deepEqual(chargebacks(),[{key:rankingDigest(['fake',null,opened.disputeRef,'chargeback']),kind:'chargeback',
+        fare:{payer:PAYER,trip:TRIP},subjectId:instruction,bookingId:instruction,processor:'fake',currency:'USD',
+        occurredAt:closed.updatedAt,externalRef:opened.disputeRef,entries:[
+          {account:'user_receivable',partyId:null,amountMinor:amount,reason:'chargeback'},
+          {account:'processor_clearing',partyId:null,amountMinor:-amount,reason:'chargeback'}]}],label);
+      // The money left the processor's balance for the payer's bank: the reverse of the capture.
+      assert.deepEqual([ledger.balance('user_receivable',null,'USD'),ledger.balance('processor_clearing',null,'USD')],[amount,-amount],label);
+    }
+  });
+
+  it('retries a lost dispute until the journal takes its chargeback, and converges on one',async t=>{
+    const {fake,paid,ledger,process,chargebacks}=await setup(t);
+    const opened=fake.control.openDispute(paid.intentRef);
+    fake.control.resolveDispute(opened.disputeRef,'lost');
+    const [opening,loss]=fake.control.webhooks.deliver();
+    // The loss arrives first while the journal is down: recorded, not acknowledged.
+    ledger.setAvailable(false);
+    assert.deepEqual((await process([loss!])).map(d=>d.httpStatus===200),[false]);
+    assert.equal(chargebacks().length,0);
+    ledger.setAvailable(true);
+    // The opening, arriving late, finds the recorded loss and posts its chargeback.
+    assert.deepEqual((await process([opening!])).map(d=>d.httpStatus),[200]);
+    assert.equal(chargebacks().length,1);
+    // The processor retries the loss, then sends both again: one chargeback still.
+    assert.deepEqual((await process([loss!])).map(d=>d.httpStatus),[200]);
+    assert.deepEqual((await process([opening!,loss!])).map(d=>d.httpStatus),[200,200]);
+    assert.equal(chargebacks().length,1);
+  });
+
+  it('replays the chargeback when its acknowledgement was lost, and refuses different money under the same dispute',async t=>{
+    const {fake,paid,ledger,chargebacks,answer}=await setup(t);
+    const opened=fake.control.openDispute(paid.intentRef);
+    const lost=fake.control.resolveDispute(opened.disputeRef,'lost');
+    assert.equal(await recordFareDispute(fake,lost,ledger),'recorded');
+    // The posting landed but the processor never heard back, so it sends the loss again.
+    assert.equal(await recordFareDispute(fake,lost,ledger),'recorded');
+    assert.deepEqual([chargebacks().length,ledger.replays()],[1,1]);
+    // A later report of the same loss for less is evidence to reconcile, not a second chargeback.
+    const less={...lost,amount:{...lost.amount,amountMinor:lost.amount.amountMinor-1},updatedAt:new Date(Date.parse(lost.updatedAt)+1000).toISOString()};
+    assert.equal(await recordFareDispute(fake,less,ledger),'unposted');
+    assert.deepEqual(chargebacks().map(p=>p.entries[0]!.amountMinor),[lost.amount.amountMinor]);
+    // A lost answer that names no fare, or a fare on an open dispute, is not trusted.
+    answer(p=>({state:'lost',amount_minor:p.amount.amountMinor,currency:'USD',at:p.updatedAt}));
+    assert.equal(await recordFareDispute(fake,lost,ledger),'invalid');
+    answer(p=>({state:'needs_response',amount_minor:p.amount.amountMinor,currency:'USD',at:p.updatedAt,
+      chargeback:{instruction:randomUUID(),payer:PAYER,trip:TRIP}}));
+    assert.equal(await recordFareDispute(fake,lost,ledger),'invalid');
+    assert.equal(chargebacks().length,1);
+  });
+
   it('ignores an intent no trail fare holds, and retries a mismatch or an unavailable store',async t=>{
-    const {fake,paid,deliver,answer,fail}=await setup(t);
+    const {fake,paid,deliver,answer,fail,chargebacks}=await setup(t);
     answer(()=>null);
     fake.control.openDispute(paid.intentRef);
     const [unknown]=await deliver();
@@ -755,8 +839,9 @@ describe('a processor dispute on a trail fare charge, through the payment webhoo
     const [mismatch]=await deliver();
     assert.notEqual(mismatch!.httpStatus,200,'a dispute that names another fare or amount is not acknowledged');
     fail();
-    fake.control.resolveDispute(disputed.disputeRef,'won');
+    fake.control.resolveDispute(disputed.disputeRef,'lost');
     const [unavailable]=await deliver();
     assert.notEqual(unavailable!.httpStatus,200,'the processor retries until the dispute is stored');
+    assert.equal(chargebacks().length,0);
   });
 });

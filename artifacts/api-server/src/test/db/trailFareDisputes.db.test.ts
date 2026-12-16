@@ -18,17 +18,28 @@
  *      function is SECURITY DEFINER with a pinned search_path
  *   D5 recording holds the trip's funding lock, the lock funded claims take
  *      before they recheck each payer's budget snapshot
+ *   D6 through Payments' recorder and the real journal adapter: a lost dispute
+ *      posts one trail_fare chargeback, debiting the payer's receivable and
+ *      crediting processor clearing; redelivery and a late opening replay it,
+ *      and a later report of different money is refused, not posted
  *
  * Controlled data on the harness only: no production claim. Every write runs in
  * a transaction this suite rolls back.
  *
  * Skips without LOCAL_DB_URL exactly as the other db tests do.
  */
-import { describe, it, before } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { HAVE_DB, exec, jsonLiteral, scalar } from "./localDb.ts";
+import { HAVE_DB, exec, jsonLiteral, rows, scalar, seedUser, deleteUser } from "./localDb.ts";
+import { creatorPsqlClient } from "./creatorLedgerPsqlClient.ts";
+import { paymentLedgerPurgeSql } from "./paymentLedgerFixture.ts";
+import { _setTestServiceClient } from "../../lib/supabase.ts";
+import { rankingDigest } from "../../lib/masterRanking/rank.ts";
+import { recordFareDispute } from "../../services/payments/trailFareAuthority.ts";
+import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
+import type { DisputeSnapshot, PaymentProvider } from "../../services/payments/PaymentProvider.ts";
 
 const SKIP = HAVE_DB ? false : "LOCAL_DB_URL not set — scripts/local-db/up.sh provides one";
 const FN = "public.trail_record_fare_dispute(text,jsonb)";
@@ -109,6 +120,9 @@ describe("4320 trail fare disputes on a real database", { skip: SKIP }, () => {
     ].join("\n"));
     const states = out.slice(0, 5).map(l => JSON.parse(l).state);
     assert.deepEqual(states, ["lost", "lost", "lost", "lost", "lost"]);
+    // Every answer about the lost dispute names the fare to charge back; the won one does not.
+    for (const l of out.slice(0, 5)) assert.deepEqual(JSON.parse(l).chargeback, { instruction: fare, payer, trip });
+    assert.equal(JSON.parse(out[6]!).chargeback, undefined);
     assert.equal(out[5], "4", "the duplicate delivery added no row");
     assert.deepEqual(JSON.parse(out[7]!)[fare].map((d: { state: string; amount_minor: number }) => [d.state, d.amount_minor]), [["lost", 60], ["won", 20]]);
   });
@@ -164,4 +178,79 @@ describe("4320 trail fare disputes on a real database", { skip: SKIP }, () => {
     assert.equal(out[0], "0");
     assert.equal(out[2], "1", "the same advisory lock trail_claim_funded_fare takes on this trip");
   });
+
+  describe("D6 a lost dispute's chargeback, posted through the real journal", () => {
+    const RUN = randomUUID().slice(0, 8);
+    const PROCESSOR = `t_trproc_${RUN}`;
+    const trip = randomUUID(), fare = randomUUID(), booking = `b-${RUN}`;
+    let payer = "";
+    const base = creatorPsqlClient();
+    // The psql client casts every argument to jsonb; the recorder takes (text, jsonb).
+    const client = {
+      ...base,
+      async rpc(fn: string, args: Record<string, unknown>) {
+        if (fn !== "trail_record_fare_dispute") return base.rpc(fn, args);
+        try {
+          const out = exec(`SET LOCAL ROLE service_role;\nSELECT coalesce(public.trail_record_fare_dispute(${jsonLiteral(args.provider)}::jsonb#>>'{}',` +
+            `${jsonLiteral(args.p)}::jsonb)::text,'null');`, { single: true });
+          return { data: JSON.parse(out.at(-1)!), error: null };
+        } catch (e) { return { data: null, error: { message: String(e) } }; }
+      },
+    };
+    const port = paymentLedgerAdapter(client);
+    const provider = { id: PROCESSOR } as PaymentProvider;
+    const at = (h: number) => `2026-12-16T${String(h).padStart(2, "0")}:00:00.000Z`;
+    const snap = (over: Partial<DisputeSnapshot>): DisputeSnapshot => ({ disputeRef: `dp_${RUN}`, intentRef: `pi_${RUN}`,
+      recipientRef: null, state: "needs_response", amount: { amountMinor: 60, currency: "USD" }, reasonCode: "fraudulent",
+      livemode: false, updatedAt: at(10), ...over } as DisputeSnapshot);
+    const KEY = rankingDigest([PROCESSOR, null, `dp_${RUN}`, "chargeback"]);
+    const posted = () => rows<{ kind: string; scope: string; amount: string; cause: string; subject: string; ref: string; n: string }>(
+      `SELECT t.kind, t.scope, t.original_amount_minor::text amount, t.cause_kind||':'||t.cause_id cause,
+         t.subject_kind||':'||t.subject_id subject, t.external_ref ref, (SELECT count(*) FROM public.payment_ledger_entries e WHERE e.transaction_id=t.id)::text n
+       FROM public.payment_transactions t WHERE t.idempotency_key='${KEY}'`);
+    const entries = () => rows<{ account: string; owner: string; amount: string }>(
+      `SELECT a.account_type account, CASE a.owner_kind WHEN 'user' THEN p.profile_id::text ELSE p.label END owner, e.amount_minor::text amount
+       FROM public.payment_transactions t JOIN public.payment_ledger_entries e ON e.transaction_id=t.id
+       JOIN public.payment_accounts a ON a.id=e.account_id JOIN public.payment_parties p ON p.id=a.owner_id
+       WHERE t.idempotency_key='${KEY}' ORDER BY a.account_type`);
+
+    before(() => {
+      payer = seedUser("trail_chargeback_payer");
+      exec(`${seed(trip, [{ id: fare, payer, booking, line: 0, claimed: true, intent: null }])}
+        INSERT INTO public.trail_fare_intent_links(instruction,processor,intent,charge_model,recipient) VALUES ('${fare}','${PROCESSOR}','pi_${RUN}','platform',NULL);`,
+        { single: true });
+      _setTestServiceClient(client as never);
+    });
+    after(() => {
+      _setTestServiceClient(null);
+      const accounts = rows<{ id: string }>(`SELECT e.account_id id FROM public.payment_transactions t
+        JOIN public.payment_ledger_entries e ON e.transaction_id=t.id WHERE t.idempotency_key='${KEY}'`).map(r => r.id);
+      exec(paymentLedgerPurgeSql({ accountIds: accounts, profileIds: payer ? [payer] : [], partyLabels: [PROCESSOR], scope: `test-trfare-${RUN}` }));
+      exec(`DELETE FROM public.trail_fare_disputes WHERE instruction='${fare}'; DELETE FROM public.trail_fare_intent_links WHERE instruction='${fare}';
+        DELETE FROM public.trail_fare_instructions WHERE id='${fare}'; DELETE FROM public.trail_fare_bookings WHERE booking='${booking}';`, { single: true });
+      if (payer) deleteUser(payer);
+    });
+
+    it("posts nothing while the dispute is open, then one chargeback once it is lost, whatever arrives after", async () => {
+      assert.equal(await recordFareDispute(provider, snap({}), port), "recorded");
+      assert.deepEqual(posted(), []);
+      assert.equal(await recordFareDispute(provider, snap({ state: "lost", updatedAt: at(12) }), port), "recorded");
+      const expected = [{ kind: "chargeback", scope: "trail_fare", amount: "60", cause: `booking:${fare}`, subject: `trip:${trip}`, ref: `dp_${RUN}`, n: "2" }];
+      assert.deepEqual(posted(), expected);
+      // 3822 stores credits as positive: processor clearing gave the money up, the payer's receivable took the debit.
+      assert.deepEqual(entries(), [
+        { account: "processor_clearing", owner: PROCESSOR, amount: "60" },
+        { account: "user_receivable", owner: payer, amount: "-60" },
+      ]);
+      // Redelivery, a late opening and a stale review all replay the same posting.
+      for (const late of [snap({ state: "lost", updatedAt: at(12) }), snap({}), snap({ state: "under_review", updatedAt: at(11) })]) {
+        assert.equal(await recordFareDispute(provider, late, port), "recorded", late.state);
+      }
+      assert.deepEqual(posted(), expected);
+      // A later report of the same loss for different money is refused by the journal and stays to reconcile.
+      assert.equal(await recordFareDispute(provider, snap({ state: "lost", updatedAt: at(13), amount: { amountMinor: 50, currency: "USD" } }), port), "unposted");
+      assert.deepEqual(posted(), expected);
+    });
+  });
 });
+

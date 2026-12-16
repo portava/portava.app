@@ -299,9 +299,10 @@ async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, occur
   if (!found.ok) return "store unreadable";
   const payment: BookingPaymentRecord | null = found.value;
   if (!payment) {
-    // Not a Buddy payment: a trail fare charge records its own disputes.
+    // Not a Buddy payment: a trail fare charge records its own disputes and,
+    // once one is lost, posts its chargeback.
     const { recordFareDispute } = await import("../trailFareAuthority.js");
-    const fare = await recordFareDispute(deps.provider, snap);
+    const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
     return fare === "recorded" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
   }
   if (snap.state === "lost") {

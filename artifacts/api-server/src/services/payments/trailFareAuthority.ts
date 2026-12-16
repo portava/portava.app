@@ -918,19 +918,51 @@ export async function openTrailFareIntent(scope:FareScope,index:number,token:str
   } catch {return 'reconciling';}
 }
 
+// The recorder's answer: the dispute's current state, and for a lost dispute
+// the fare its chargeback is posted against.
+const recordedDispute=fareDispute.extend({chargeback:z.object({instruction:id,payer:id,trip:id}).strict().optional()})
+  .refine(d=>(d.state==='lost')===(d.chargeback!==undefined));
+type LedgerPort=import('./bookingPayments/ledgerPostings.js').PaymentLedgerPort;
+type LedgerPosting=import('./bookingPayments/ledgerPostings.js').LedgerPosting;
+
+/**
+ * A lost dispute: the processor returned the disputed amount to the payer's
+ * bank, the reverse of the fare's capture. The key is the dispute's own, so
+ * every delivery of it, in any order, plans this one posting. Different money
+ * under that key is refused by the journal, never posted twice.
+ */
+export function planFareChargeback(processor:string,recipientRef:string|null,disputeRef:string,
+  lost:z.infer<typeof recordedDispute>&{chargeback:{instruction:string;payer:string;trip:string}}):LedgerPosting {
+  return {key:rankingDigest([processor,recipientRef,disputeRef,'chargeback']),kind:'chargeback',
+    fare:{payer:lost.chargeback.payer,trip:lost.chargeback.trip},subjectId:lost.chargeback.instruction,
+    bookingId:lost.chargeback.instruction,processor,currency:lost.currency,occurredAt:lost.at,externalRef:disputeRef,entries:[
+      {account:'user_receivable',partyId:null,amountMinor:lost.amount_minor,reason:'chargeback'},
+      {account:'processor_clearing',partyId:null,amountMinor:-lost.amount_minor,reason:'chargeback'},
+    ]};
+}
+
 /**
  * Records a processor dispute on a trail fare charge, under the trip's funding
- * lock. 'unknown': no trail fare holds this intent. 'mismatch': an unclaimed
- * fare, another currency, more than the fare, or a dispute already bound to
- * another fare. Throws when storage is unavailable, so the webhook is retried.
+ * lock, and posts the chargeback once the dispute is lost. 'unknown': no trail
+ * fare holds this intent. 'mismatch': an unclaimed fare, another currency, more
+ * than the fare, or a dispute already bound to another fare. 'unposted': the
+ * dispute is lost but the journal did not take its chargeback, so the webhook
+ * is retried. Throws when storage is unavailable, for the same reason.
  */
-export async function recordFareDispute(provider:PaymentProvider,snap:import('./PaymentProvider.js').DisputeSnapshot):
-  Promise<'recorded'|'unknown'|'mismatch'|'invalid'> {
+export async function recordFareDispute(provider:PaymentProvider,snap:import('./PaymentProvider.js').DisputeSnapshot,
+  ledger:LedgerPort):Promise<'recorded'|'unknown'|'mismatch'|'invalid'|'unposted'> {
   const result=await rpc('trail_record_fare_dispute',{provider:provider.id,p:{disputeRef:snap.disputeRef,intentRef:snap.intentRef,
     recipientRef:snap.recipientRef,state:snap.state,amount:snap.amount,updatedAt:snap.updatedAt}});
   if(result===null) return 'unknown';
   if(result?.error==='mismatch') return 'mismatch';
-  return fareDispute.safeParse(result).success ? 'recorded' : 'invalid';
+  const current=recordedDispute.safeParse(result);
+  if(!current.success) return 'invalid';
+  // The recorded state decides, not this delivery's: a late opening event after
+  // the loss still finds the chargeback posted, or posts it.
+  if(!current.data.chargeback) return 'recorded';
+  const posted=await ledger.post(planFareChargeback(provider.id,snap.recipientRef,snap.disputeRef,
+    {...current.data,chargeback:current.data.chargeback}));
+  return posted.ok ? 'recorded' : 'unposted';
 }
 export async function reconcileFareCredit(provider:PaymentProvider,parent:PaymentIntentSnapshot,
   snap:import('./PaymentProvider.js').RefundSnapshot,eventId:string) {
