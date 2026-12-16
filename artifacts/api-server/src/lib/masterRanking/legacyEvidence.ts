@@ -8,7 +8,23 @@ const uuid = z.string().uuid();
 const device = (req: Request) => sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
 export const evidenceResponse = (req: Request) => uuid.safeParse(req.get('x-event-menu-response')).data;
 
-export async function legacyPage<T extends { id: string }>(
+// Postgres preserves microseconds. Date.parse alone would equate two
+// corrections made within the same millisecond.
+function utcStamp(raw: unknown) {
+  if (typeof raw !== 'string') return null;
+  const match = /T\d{2}:\d{2}:\d{2}(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/.exec(raw);
+  const ms = Date.parse(raw);
+  if (!match || !Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString().slice(0, 19) + '.' + (match[1] ?? '').padEnd(6, '0') + 'Z';
+}
+
+const issuedPage = z.object({
+  response: uuid.nullable(),
+  items: z.array(uuid).max(256),
+  checked: z.record(uuid, z.tuple([uuid, z.string(), z.string(), z.string().nullable()])),
+});
+
+export async function legacyPage<T extends { id: string; host_id?: unknown; updated_at?: unknown; visibility?: unknown }>(
   req: Request,
   res: Response,
   viewer: string,
@@ -31,14 +47,25 @@ export async function legacyPage<T extends { id: string }>(
     c: city,
     ids: events.map((e) => e.id),
   });
-  const parsed = z.object({ response: uuid.nullable(), items: z.array(uuid) }).safeParse(data);
+  const parsed = issuedPage.safeParse(data);
   if (error || !parsed.success) {
     sendError(res, 'degraded_unavailable', 'Event preferences could not be checked');
     return null;
   }
   res.set('Cache-Control', 'private, no-store');
   const shown = new Set(parsed.data.items);
-  return { events: events.filter((e) => shown.has(e.id)), evidenceResponse: parsed.data.response };
+  const retained = events.filter(e => shown.has(e.id));
+  if (shown.size !== parsed.data.items.length || retained.length !== shown.size ||
+      retained.some((event, index) => {
+        const binding = parsed.data.checked[event.id];
+        return !binding || parsed.data.items[index] !== event.id || binding[0] !== event.host_id ||
+          binding[1] !== utcStamp(event.updated_at) || binding[2] !== event.visibility;
+      })) {
+    sendError(res, 'conflict', 'The event list changed. Refresh to check availability.');
+    return null;
+  }
+  // Source bindings belong to the service, never the client or a shared plan.
+  return { events: retained, evidenceResponse: parsed.data.response };
 }
 
 async function record(
@@ -63,6 +90,7 @@ async function record(
     plan_item: plan,
     action_at: at,
   });
+  if (error?.code === '42501') return 'refused';
   if (error) throw new Error('Evidence store unavailable');
   return data;
 }

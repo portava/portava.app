@@ -1450,6 +1450,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     }
     await db.exec(migration('4319_trip_opportunity_access'));
     await db.exec(migration('4335_trip_reviewed_hours'));
+    await db.exec(migration('4336_event_menu_audience'));
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
@@ -1953,12 +1954,31 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       try {
         await post(visitPath('roam',outing),'admin',{...visit,command:key(330+i),revision:2,checkpoint:1,capacity:null,reviewed_creator:HOST});
         assert.equal((await discover('reviewed-outing'))!.reviewed_creators[outing],HOST);
+        // The HTTP query saw the old row. The menu owner sees a correction
+        // within the same millisecond, before an offer leaves the service.
+        await db.exec(`SAVEPOINT stale_list; RESET ROLE;
+          UPDATE events SET updated_at=updated_at+interval '1 microsecond' WHERE id='${EV}'; SET ROLE service_role`);
+        const staleList=await call('GET',menuPath,scopedViewer,undefined,{'x-event-menu-evidence':'1'});
+        assert.equal(staleList.status,409,staleList.raw);
+        assert.doesNotMatch(staleList.raw,/checked|evidenceResponse|source_bindings/);
+        await db.exec('ROLLBACK TO stale_list');
+        const issued = await db.query<{r:{response:string}}>(
+          'SELECT event_menu_legacy_list($1,$2,$3,$4,$5,$6) r',
+          [VIEWER,FIXTURE_SESSION,surface,i?TRIP:null,'Tokyo',[EV,other]]);
+        const receipt = issued.rows[0]!.r.response;
+        assert.ok(receipt);
         await review(EV,{...decision,command:key(335+i),revision:3,receipt:'creator-review-withdrawn',quote:{...decision.quote,minor:650}});
         const cleared=await db.query('SELECT reviewed_creator,creator_review_revision FROM event_menu_source_terms WHERE event_id=$1',[EV]);
         assert.deepEqual(cleared.rows,[{reviewed_creator:null,creator_review_revision:null}]);
         const removed=await discover('creator-withdrawn');
         assert.ok(removed!.candidates.some(c=>c.candidate_id===EV));
         assert.equal(removed!.reviewed_creators[EV],undefined);
+        const visible = (event:string) => post('/events/'+event+'/menu-evidence',scopedViewer,
+          {response:receipt,kind:'visible_impression'},event===EV?409:200);
+        await visible(EV);
+        assert.equal((await visible(other)).status,'accepted');
+        assert.deepEqual((await db.query('SELECT event FROM event_menu_legacy_actions WHERE response=$1',[receipt])).rows,[{event:other}]);
+        t.diagnostic(surface+' refused old creator revision and preserved the unrelated impression');
         await discover('creator-binding-race',`RESET ROLE; UPDATE discovery_menu_visits SET terms=terms-'reviewed_creator'
           WHERE object_id='${outing}'; SET ROLE service_role`);
       } finally {await db.exec('ROLLBACK');}
@@ -2027,6 +2047,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         handoffHost.remember=async (...args)=>{await holdIssue;await remember(...args);};
         app.locals.masterRankingShadow=handoffHost;
         const reply=await call('GET',menuPath,scopedViewer,undefined,{'x-event-menu-evidence':'1'});
+        assert.doesNotMatch(reply.raw,/"checked"|"source_bindings"/);
         const selection={viewer:VIEWER,device:FIXTURE_SESSION,response:reply.body.evidenceResponse,item:EV};
         assert.ok(selection.response);
         const count=async()=>db.query(`SELECT (SELECT count(*) FROM trip_plan_items) items,

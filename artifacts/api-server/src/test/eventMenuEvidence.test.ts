@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
-import { eventMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
+import { eventMenuOwnerSchema, discoveryMenuOwnerSchema } from './helpers/eventMenuOwnerSchema.js';
 
 const id = (n: number) => 'a0000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const actor = id(1),
@@ -194,4 +194,66 @@ test('legacy event evidence binds actual actions to the served item, actor and d
   } finally {
     await db.close();
   }
+});
+
+// Keep the original 4263 corpus above independent of the audience regression.
+test('retained Pulse and Trips cards cannot bind new actions after audience or source changes', async t => {
+  const db = new PGlite();
+  const host = id(31), replacement = id(32);
+  try {
+    await db.exec(eventMenuOwnerSchema + discoveryMenuOwnerSchema);
+    for (const file of ['4260_event_menu_owner_read','4261_event_menu_publication','4262_event_menu_session_editor',
+      '4263_event_menu_legacy_evidence','4336_event_menu_audience']) {
+      await db.exec(readFileSync(new URL('../migrations/' + file + '.sql', import.meta.url), 'utf8'));
+    }
+    await db.exec(`INSERT INTO profiles(id) VALUES ('${actor}'),('${other}'),('${host}'),('${replacement}');
+      INSERT INTO event_menu_evidence_actors VALUES ('${actor}',true);
+      INSERT INTO trips VALUES ('${trip}','Tokyo');
+      INSERT INTO trip_members VALUES ('${trip}','${actor}','accepted','member');
+      INSERT INTO events(id,host_id,visibility,state,updated_at) VALUES
+       ('${first}','${host}','friends_only','open',now()),('${second}','${replacement}','public','open',now());
+      INSERT INTO user_friendships VALUES ('${host}','${actor}');`);
+    const changes = {
+      unfriend: 'DELETE FROM user_friendships',
+      blocked: `INSERT INTO blocks VALUES ('${host}','${actor}')`,
+      blocking: `INSERT INTO blocks VALUES ('${actor}','${host}')`,
+      banned: `INSERT INTO event_roles VALUES ('${first}','${actor}','banned')`,
+      suspended: `INSERT INTO user_account_states VALUES ('${host}','suspended',NULL)`,
+      private: `UPDATE events SET visibility='private' WHERE id='${first}'`,
+      cancelled: `UPDATE events SET state='cancelled' WHERE id='${first}'`,
+      corrected: `UPDATE events SET updated_at=updated_at+interval '1 microsecond' WHERE id='${first}'`,
+      reassigned: `UPDATE events SET host_id='${replacement}',visibility='public' WHERE id='${first}'`,
+    };
+    for (const surface of ['pulse','trip_planning']) {
+      const list = async () => (await db.query<{page:{items:string[];response:string}}>(
+        'SELECT event_menu_legacy_list($1,$2,$3,$4,$5,$6) page',
+        [actor,device,surface,surface==='pulse'?null:trip,'Tokyo',[first,second]])).rows[0]!.page;
+      for (const [label,change] of Object.entries(changes)) await t.test(surface+' '+label, async () => {
+        await db.exec('BEGIN; SET LOCAL ROLE service_role');
+        try {
+          const page = await list();
+          const otherPage = await list();
+          assert.deepEqual(page.items,[first,second]);
+          const act = async (batch:string,item:string,kind:string) => (await db.query<{s:string}>(
+            'SELECT event_menu_legacy_action($1,$2,$3,$4,$5,NULL,NULL,NULL) s',
+            [actor,device,batch,item,kind])).rows[0]!.s;
+          assert.equal(await act(page.response,first,'visible_impression'),'accepted');
+          await db.exec('RESET ROLE; '+change+'; SET LOCAL ROLE service_role');
+          assert.equal(await act(otherPage.response,first,'visible_impression'),'refused');
+          assert.equal(await act(page.response,first,'save'),'refused');
+          assert.equal(await act(page.response,second,'visible_impression'),'accepted');
+          assert.deepEqual((await list()).items,['corrected','reassigned'].includes(label)?[first,second]:[second]);
+          assert.equal((await db.query('SELECT * FROM event_menu_legacy_actions WHERE event=$1',[first])).rows.length,1);
+          await db.exec('SAVEPOINT before_save');
+          await assert.rejects(db.query('SELECT event_menu_owned_save($1,$2,$3,$4)',[actor,device,page.response,first]),/unavailable/);
+          await db.exec('ROLLBACK TO before_save');
+          assert.equal((await db.query('SELECT * FROM event_saves')).rows.length,0);
+          await assert.rejects(db.query('SELECT event_menu_legacy_add($1,$2,$3,now(),$4)',
+            [actor,device,page.response,JSON.stringify({trip_id:trip,source_id:first,source_type:'event',title:'stale'})]),/unavailable/);
+          await db.exec('ROLLBACK TO before_save');
+          assert.equal((await db.query('SELECT * FROM trip_plan_items')).rows.length,0);
+        } finally { await db.exec('ROLLBACK'); }
+      });
+    }
+  } finally { await db.close(); }
 });

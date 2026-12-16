@@ -34,3 +34,68 @@ it('retains the first visible signed Compass pick under its own viewer and item'
     const first=seen();assert.ok(first);assert.equal(mark(viewer,item),'t');assert.equal(seen(),first);
   } finally {deleteUser(viewer);deleteUser(other);}
 });
+
+import { Client } from 'pg';
+import { currentDatabaseUrl } from './localDb.ts';
+import { pressedPostgresServer } from './pressedPostgres.ts';
+
+it('a retained event save rechecks a committed block after waiting on its response', {skip:!HAVE_DB},async t=>{
+  const connectionString=pressedPostgresServer(currentDatabaseUrl()).toString();
+  const holder=new Client({connectionString}), writer=new Client({connectionString});
+  const viewer=seedUser('menu_actor'), host=seedUser('menu_host');
+  const event=randomUUID(), device=randomUUID();
+  try {
+    await holder.connect();
+    await writer.connect();
+    exec(`INSERT INTO events(id,host_id,title,city,state,visibility,starts_at,ends_at)
+      VALUES('${event}','${host}','Walk','Tokyo','open','public',now()+interval '1 day',now()+interval '2 days');
+      INSERT INTO event_menu_evidence_actors VALUES ('${viewer}',true)`);
+    await writer.query("SET ROLE service_role; SET statement_timeout='10s'");
+    const issue=async()=> (await writer.query(
+      "SELECT event_menu_legacy_list($1,$2,'pulse',NULL,'Tokyo',ARRAY[$3::uuid]) page",[viewer,device,event]
+    )).rows[0].page;
+    const page=await issue();
+    assert.deepEqual(page.items,[event]);
+    const args=[viewer,device,page.response,event];
+    const visible=async()=> (await writer.query(
+      "SELECT event_menu_legacy_action($1,$2,$3,$4,'visible_impression',NULL,NULL,NULL) status",args
+    )).rows[0].status;
+    assert.equal(await visible(),'accepted');
+    const save=()=>writer.query('SELECT event_menu_owned_save($1,$2,$3,$4) status',args);
+    const pid=(await writer.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+    for (const stage of ['receipt','bookmark']) {
+      await holder.query('BEGIN');
+      if (stage === 'bookmark') await holder.query('LOCK TABLE event_saves IN SHARE MODE');
+      else await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1,4086))',[page.response]);
+      const waiting=save().then(res=>res.rows[0].status,(err:unknown)=>(err as {code?:string}).code);
+      const until=Date.now()+5000;
+      let blocked=false;
+      while (!blocked && Date.now()<until) {
+        blocked=(await holder.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) waiting',[pid])).rows[0].waiting;
+        if (!blocked) await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      assert.ok(blocked,'the save must actually wait for this transaction');
+      await holder.query('INSERT INTO blocks(blocker_id,blocked_id) VALUES($1,$2)',[host,viewer]);
+      await holder.query('COMMIT');
+      const status=await waiting;
+      const count=scalar(`SELECT count(*) FROM event_saves WHERE event_id='${event}'`);
+      t.diagnostic(stage+' wait returned '+status+' with '+count+' bookmarks');
+      assert.equal(status,'42501');
+      assert.deepEqual((await issue()).items,[]);
+      assert.equal(count,'0');
+      assert.equal(scalar(`SELECT count(*) FROM event_menu_legacy_actions WHERE event='${event}'`),'1');
+      await holder.query('DELETE FROM blocks WHERE blocker_id=$1 AND blocked_id=$2',[host,viewer]);
+    }
+    args[2]=(await issue()).response;
+    assert.equal(await visible(),'accepted');
+    assert.equal((await save()).rows[0].status,'accepted');
+    assert.equal((await save()).rows[0].status,'already_saved');
+    assert.equal(scalar(`SELECT count(*) FROM event_saves WHERE event_id='${event}'`),'1');
+  } finally {
+    await holder.end();
+    await writer.end();
+    exec(`DELETE FROM events WHERE id='${event}'`);
+    deleteUser(viewer);
+    deleteUser(host);
+  }
+});

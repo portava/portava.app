@@ -211,6 +211,25 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("requires the current audience checks for event lists and every attributed mutation", async () => {
+    for (const mode of ["missing", "mismatch", "present"]) {
+      let forwarded = 0;
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row =>
+          row.filename.startsWith("4336_") && mode !== "present" ?
+            mode === "missing" ? [] : [{ ...row, checksum: "outdated" }] : [row]));
+        forwarded++;
+        return Response.json({});
+      });
+      for (const method of ["legacy_list", "legacy_action", "owned_save", "kernel_add", "legacy_add"]) {
+        const response = await guarded(url + "rpc/event_menu_" + method, { method: "POST", body: "{}" });
+        assert.equal(response.status, mode === "present" ? 200 : 503, mode + method);
+      }
+      assert.equal(forwarded, mode === "present" ? 5 : 0);
+      assert.equal((await guarded(url + "events?select=id")).status, 200);
+    }
+  });
+
   for (const prefix of ["4309_", "4323_", "4330_"]) {
     it("keeps Roam effects closed without the " + prefix.slice(0, 4) + " receipt, including stale checksums", async () => {
       for (const mismatch of [false, true]) {
