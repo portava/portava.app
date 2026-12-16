@@ -1,4 +1,4 @@
-import { getMyThreads, getThreadMessages, resumeThreadMessages, sendTyping } from '../messaging.ts';
+import { getMyThreads, getThreadMessages, resumeThreadMessages, sendTyping, retryTranslation } from '../messaging.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
@@ -74,6 +74,25 @@ it('discards an inbox read completed under a different session for the same view
   const request = getMyThreads();
   for (let i = 0; i < 300 && !finish; i++) await Promise.resolve();
   expect(finish).toBeDefined();
+  seedObservedOwnerSession('owner-a', 'replacement-session');
+  finish();
+  expect(await request).toMatchObject({ ok: false, data: null, errorKind: 'unauthenticated' });
+});
+
+it('never dispatches for another viewer or accepts a retry receipt from a retired login', async () => {
+  expect(await retryTranslation('msg', 'owner-b')).toMatchObject({ ok: false, errorKind: 'unauthenticated' });
+  expect(global.fetch).not.toHaveBeenCalled();
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  let started = false;
+  global.fetch = jest.fn(async () => {
+    started = true;
+    await gate;
+    return { ok: true, status: 202, json: async () => ({ status: 'retry_queued', messageId: 'msg' }) } as Response;
+  });
+  const request = retryTranslation('msg', 'owner-a');
+  for (let i = 0; i < 300 && !started; i++) await Promise.resolve();
+  expect(started).toBe(true);
   seedObservedOwnerSession('owner-a', 'replacement-session');
   finish();
   expect(await request).toMatchObject({ ok: false, data: null, errorKind: 'unauthenticated' });

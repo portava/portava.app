@@ -67,13 +67,23 @@ interface ThreadPoll {
   inFlight: boolean;
 }
 
-const refKey = (r: ShareRef) => `${r.objectType}:${r.objectId}:${r.messageId ?? ''}`;
+const refKey = (r: ShareRef) => JSON.stringify([r.objectType, r.objectId, r.messageId ?? null]);
 
-/** The answer for a ref, matched the way the server names it (messageId when the server echoes one). */
-function answerFor(ref: ShareRef, projections: readonly ResolvedShare[]): ResolvedShare | null {
-  const sameObject = projections.filter((p) => p.objectType === ref.objectType && p.objectId === ref.objectId);
-  if (sameObject.length === 0) return null;
-  return sameObject.find((p) => (p.messageId ?? null) === (ref.messageId ?? null)) ?? sameObject[0];
+/** Match exactly one answer to the message that requested it, including the nested object. */
+export function answerFor(ref: ShareRef, projections: readonly ResolvedShare[]): ResolvedShare | null {
+  const matches = projections.filter(p => p && p.objectType === ref.objectType && p.objectId === ref.objectId
+    && (p.messageId ?? null) === (ref.messageId ?? null));
+  if (matches.length !== 1) return null;
+  const answer = matches[0];
+  if (answer.available === false) return answer.reason === 'unknown' ? null : answer;
+  if (answer.available !== true || answer.projection?.objectType !== ref.objectType
+    || answer.projection.objectId !== ref.objectId || !Array.isArray(answer.actions)) return null;
+  return answer;
+}
+
+export function threadRefusal(error: string): ShareRevocation | null {
+  return ['unauthenticated', 'unauthorized', 'forbidden', 'not_found', '401', '403'].includes(error)
+    ? { state: 'unavailable', reason: 'unauthorized', resolved: null } : null;
 }
 
 export function revocationFromResolved(r: ResolvedShare): ShareRevocation {
@@ -103,35 +113,49 @@ export function createShareRevocationPoller(deps: PollerDeps) {
     const t = threads.get(threadId);
     if (!t || t.inFlight) return;
     if (!deps.isActive()) return; // resumed by the foreground listener
-    const refs = [...t.cards.values()].map((c) => c.ref);
-    if (refs.length === 0) return;
+    // A card may unmount, change viewer, or receive a newer page during this read.
+    const subscriptions = [...t.cards.values()].map(card => ({ card, listeners: [...card.listeners] }));
+    if (subscriptions.length === 0) return;
     t.inFlight = true;
     let ok = true;
-    const answers: ResolvedShare[] = [];
+    let refused: ShareRevocation | null = null;
+    const answers = new Map<ShareRef, ShareRevocation>();
     try {
-      for (let i = 0; i < refs.length; i += POLL_BATCH_MAX) {
-        const r = await deps.resolve(threadId, refs.slice(i, i + POLL_BATCH_MAX));
-        if (!r.ok) { ok = false; break; }
-        answers.push(...r.data.projections);
+      for (let i = 0; i < subscriptions.length; i += POLL_BATCH_MAX) {
+        const refs = subscriptions.slice(i, i + POLL_BATCH_MAX)
+          .filter(({ card, listeners }) => listeners.some(l => card.listeners.has(l)))
+          .map(({ card }) => card.ref);
+        if (!refs.length) continue;
+        const r = await deps.resolve(threadId, refs);
+        if (!r.ok) {
+          refused = threadRefusal(r.error);
+          ok = !!refused;
+          break;
+        }
+        if (r.data.threadId !== threadId) { ok = false; break; }
+        for (const ref of refs) {
+          const a = answerFor(ref, r.data.projections);
+          if (a) answers.set(ref, revocationFromResolved(a));
+        }
       }
     } catch {
       ok = false;
     }
     t.inFlight = false;
-    if (threads.get(threadId) !== t) return; // every card left while asking: tell nobody, schedule nothing
+    if (threads.get(threadId) !== t) return;
     if (ok) {
       t.delayMs = POLL_BASE_MS;
       t.lastAnswerAt = deps.now();
-      for (const card of t.cards.values()) {
-        const a = answerFor(card.ref, answers);
-        if (!a || (!a.available && a.reason === 'unknown')) continue; // unsupported / omitted / unreadable source ('unknown'): cannot tell, keep what the card has
-        const next = revocationFromResolved(a);
-        for (const l of [...card.listeners]) {
-          try { l(next); } catch { /* one card's failure never silences another */ }
-        }
-      }
     } else {
       t.delayMs = Math.min(t.delayMs * 2, POLL_MAX_MS);
+    }
+    for (const { card, listeners } of subscriptions) {
+      const next = refused ?? answers.get(card.ref);
+      if (!next || (!ok && next.state !== 'unavailable')) continue;
+      for (const l of listeners) {
+        if (!card.listeners.has(l)) continue;
+        try { l(next); } catch { /* one card's failure never silences another */ }
+      }
     }
     if (t.cards.size > 0) schedule(threadId, t, jittered(t.delayMs));
   }
@@ -162,11 +186,13 @@ export function createShareRevocationPoller(deps: PollerDeps) {
       card = { ref: { objectType: ref.objectType, objectId: ref.objectId, messageId: ref.messageId ?? null }, listeners: new Set() };
       t.cards.set(key, card);
     }
-    card.listeners.add(listener);
+    // Each registration has its own lifetime, even if a renderer reuses a callback.
+    const registered: RevocationListener = value => listener(value);
+    card.listeners.add(registered);
     const thread = t;
     const entry = card;
     return () => {
-      entry.listeners.delete(listener);
+      if (!entry.listeners.delete(registered)) return;
       if (entry.listeners.size === 0) thread.cards.delete(key);
       if (thread.cards.size === 0 && threads.get(threadId) === thread) {
         if (thread.timer !== null) deps.clearTimer(thread.timer);

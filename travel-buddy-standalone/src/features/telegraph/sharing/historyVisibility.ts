@@ -45,3 +45,15 @@ export function offlineInbox(threads: ThreadSummary[]): ThreadSummary[] {
       ? { ...thread, lastMessagePreview: null } : thread;
   });
 }
+
+/** A message may be retranslated, redacted or reauthorized without being edited. */
+export function historyRowChanged(row: Message, next: Message): boolean {
+  return next.editedAt !== row.editedAt || next.deleted !== row.deleted ||
+    next.replyToBody !== row.replyToBody || next.body !== row.body || next.mediaUrl !== row.mediaUrl ||
+    next.translationStatus !== row.translationStatus || next.translated !== row.translated ||
+    next.translationLabel !== row.translationLabel || next.displayBody !== row.displayBody ||
+    next.originalBody !== row.originalBody || next.originalLanguage !== row.originalLanguage ||
+    next.canShowOriginal !== row.canShowOriginal || next.showOriginalAlongside !== row.showOriginalAlongside ||
+    next.translationConfidence !== row.translationConfidence ||
+    (!!(next.card || row.card) && JSON.stringify(next.card) !== JSON.stringify(row.card));
+}

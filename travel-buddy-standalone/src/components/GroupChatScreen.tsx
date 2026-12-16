@@ -30,7 +30,7 @@ import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useThreadPreferences } from '../features/telegraph/translation/useThreadPreferences.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -317,6 +317,7 @@ function GroupMessageBubble({
 }) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
   const [showOriginal, setShowOriginal] = useState(defaultShowOriginal || !autoTranslate);
+  useEffect(() => { setShowOriginal(defaultShowOriginal || !autoTranslate); }, [item.id, defaultShowOriginal, autoTranslate]);
 
   if (item.deleted) {
     return (
@@ -473,9 +474,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [actionMsgMine, setActionMsgMine] = useState(false);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
-  // Per-thread translation settings (AsyncStorage-persisted)
-  const [autoTranslate, setAutoTranslate] = useState(true);
-  const [defaultShowOriginal, setDefaultShowOriginal] = useState(false);
+  const preferences = useThreadPreferences(thread?.id);
+  const autoTranslate = preferences.autoTranslate ?? true;
+  const defaultShowOriginal = preferences.showOriginal ?? false;
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
   const [showMembersSheet, setShowMembersSheet] = useState(false);
   const [memberPreview, setMemberPreview] = useState<FriendUser[]>([]);
@@ -488,24 +489,6 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const displayTitle = thread?.title ?? title ?? (type === 'trip' ? 'Trip Chat' : 'Circle Chat');
   const isNoAccess = state === 'no_access' || thread?.memberAccess === 'removed';
 
-
-  // Load per-thread translation prefs from AsyncStorage
-  useEffect(() => {
-    AsyncStorage.getItem(`thread_translation:${id}`)
-      .then((raw) => {
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw) as { autoTranslate?: boolean; showOriginal?: boolean };
-          if (typeof parsed.autoTranslate === 'boolean') setAutoTranslate(parsed.autoTranslate);
-          if (typeof parsed.showOriginal === 'boolean') setDefaultShowOriginal(parsed.showOriginal);
-        } catch { /* ignore corrupt entries */ }
-      })
-      .catch(() => {});
-  }, [id]);
-
-  async function saveTranslationPrefs(at: boolean, so: boolean) {
-    await AsyncStorage.setItem(`thread_translation:${id}`, JSON.stringify({ autoTranslate: at, showOriginal: so }));
-  }
 
   // Load a small member preview (count + avatar stack) for the header chip.
   // Re-runs after the sheet closes so a fresh invite is reflected immediately.
@@ -1077,14 +1060,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         visible={showTranslationSheet}
         autoTranslate={autoTranslate}
         showOriginalFirst={defaultShowOriginal}
-        onChangeAutoTranslate={(v) => {
-          setAutoTranslate(v);
-          saveTranslationPrefs(v, defaultShowOriginal);
-        }}
-        onChangeShowOriginalFirst={(v) => {
-          setDefaultShowOriginal(v);
-          saveTranslationPrefs(autoTranslate, v);
-        }}
+        saveFailed={preferences.saveFailed}
+        onChangeAutoTranslate={v => preferences.save('autoTranslate', v)}
+        onChangeShowOriginalFirst={v => preferences.save('showOriginal', v)}
         onClose={() => setShowTranslationSheet(false)}
       />
 

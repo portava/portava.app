@@ -83,7 +83,8 @@ async function post<T>(path: string, body: object, owner: MessagingOwnerRequest,
     if (!res.ok) {
       const parsed = await res.json().catch(() => ({}) as any);
       if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
-      return { ok: false, error: String(parsed?.error ?? res.status) };
+      const denied = res.status === 401 || res.status === 403;
+      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status) };
     }
     const data = (await res.json()) as T;
     if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
@@ -108,7 +109,7 @@ export async function resolveShareProjections(
   if (result.ok && (result.data?.threadId !== threadId || !Array.isArray(result.data?.projections))) return { ok: false, error: 'invalid_response' };
   if (result.ok) {
     for (const item of result.data.projections) {
-      if (item.available && item.projection.liveIntelligence) item.projection.liveIntelligence = stampPlaceLiveInformation(item.projection.liveIntelligence, startedAt);
+      if (item?.available && item.projection?.liveIntelligence) item.projection.liveIntelligence = stampPlaceLiveInformation(item.projection.liveIntelligence, startedAt);
     }
   }
   return result;

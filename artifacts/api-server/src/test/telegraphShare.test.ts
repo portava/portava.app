@@ -557,6 +557,33 @@ describe("POST /threads/:id/share", () => {
 });
 
 describe("POST /threads/:id/share-projections", () => {
+  for (const transition of ["leave", "return", "sequence", "read failure"] as const) {
+    it(`withholds the batch if membership changes during resolution — ${transition}`, async () => {
+      const state: State = {};
+      const client = useState(state);
+      if (transition === "sequence") client._db.feature_flags.push({ flag: "telegraph_sequence_state_enabled", enabled: true });
+      const original = client.from;
+      let started = false;
+      client.from = table => {
+        if (table === "hidden_gems") {
+          started = true;
+          const member = client._db.message_thread_members[0];
+          if (transition === "sequence") member.visible_until_sequence = 4;
+          if (transition === "leave") member.left_at = "2026-12-16T00:00:00Z";
+          if (transition === "return") member.joined_at = member.trip_return_from_at = "2026-12-16T00:00:00Z";
+          if (transition === "read failure") state.errorTable = "message_thread_members";
+        }
+        return original(table);
+      };
+      const r = await post(`/threads/${THREAD}/share-projections`, ALICE, {
+        refs: [{ objectType: "HIDDEN_GEM", objectId: GEM_ACTIVE, messageId: "m1" }],
+      });
+      assert.ok(started);
+      assert.equal(r.status, transition === "read failure" ? 503 : 403);
+      assert.equal(r.body.projections, undefined);
+    });
+  }
+
   it("resolves a batch for the caller and refuses a non-member", async () => {
     useState({});
     const ok = await post(`/threads/${THREAD}/share-projections`, ALICE, {

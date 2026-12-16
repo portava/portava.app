@@ -296,7 +296,7 @@ Compass tools. Those 18 must be relaxed in the same commit.
 > implementation lane received said 14. The real number is **18**. The count
 > came from a grep that required a double-quoted column name
 > (`\.gte("created_at"`); four sites write it single-quoted and were never
-> seen: `routes/messaging.ts:2306` (the `GET /threads/:id/messages`
+> seen: `routes/messaging.ts:2349#query = applyHistoryWindow(query, visibleFrom, user.id);` (the `GET /threads/:id/messages`
 > pagination surface), `routes/messaging.ts:2456` (the quoted-reply context
 > read — the leak this decision explicitly forbids), `routes/messaging.ts:1720`
 > (the read-marker threshold) and `routes/groupChat.ts:172` (the trip/circle

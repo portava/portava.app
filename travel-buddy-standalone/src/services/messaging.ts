@@ -542,13 +542,13 @@ export async function syncCircleChat(
 export async function getThreadMessages(
   threadId: string,
   before?: string, surface: TelegraphReadSurface = 'conversation', beforeSequence?: number | null, // T431: the screen that draws this page decides what the client can render
-): Promise<MsgResult<{ messages: Message[]; threadId: string }>> {
+): Promise<MsgResult<{ messages: Message[]; historyRevision?: string; threadId: string }>> {
   // T233: `withSequence=1` asks the server to label each message with its conversation sequence (the resume
   // cursor). A server without the capability ignores it and answers exactly as before.
   const owner = captureMessagingOwnerRequest();
   if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
   const qs = (before ? `?before=${encodeURIComponent(before)}&withSequence=1` : '?withSequence=1') + (Number.isSafeInteger(beforeSequence) && beforeSequence! >= 0 ? `&beforeSequence=${beforeSequence}` : '');
-  const res = await apiGet<{ messages: Message[]; threadId: string }>(
+  const res = await apiGet<{ messages: Message[]; historyRevision?: string; threadId: string }>(
     `/api/threads/${encodeURIComponent(threadId)}/messages${qs}`, owner, undefined, telegraphReadHeaders(surface),
   );
   if (!res.ok || !res.data?.messages) return res;
@@ -569,10 +569,10 @@ export async function getThreadMessages(
 export async function resumeThreadMessages(
   threadId: string,
   afterSequence: number,
-): Promise<MsgResult<{ messages: Message[]; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>> {
+): Promise<MsgResult<{ messages: Message[]; historyRevision?: string; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>> {
   const owner = captureMessagingOwnerRequest();
   if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  const res = await apiGet<{ messages: Message[]; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>(
+  const res = await apiGet<{ messages: Message[]; historyRevision?: string; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>(
     `/api/threads/${encodeURIComponent(threadId)}/messages?afterSequence=${encodeURIComponent(String(afterSequence))}`, owner, undefined, telegraphReadHeaders('conversation'), // resume is the conversation screen's (useMessaging)
   );
   if (!res.ok || !res.data?.messages) return res;
@@ -797,8 +797,13 @@ export async function sendDiscoveryCard(
 
 export async function retryTranslation(
   messageId: string,
+  viewerId: string,
 ): Promise<MsgResult<{ status: string; messageId: string }>> {
-  return apiPost(`/api/messages/${messageId}/translate/retry`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner?.isCurrent() || owner.ownerId !== viewerId) {
+    return { ok: false, data: null, errorKind: 'unauthenticated' };
+  }
+  return apiPost(`/api/messages/${encodeURIComponent(messageId)}/translate/retry`, undefined, owner);
 }
 
 export async function editMessage(

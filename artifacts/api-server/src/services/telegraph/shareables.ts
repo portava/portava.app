@@ -47,6 +47,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.js";
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
 import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
+import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js";
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
 import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js";
@@ -1169,10 +1170,13 @@ async function ownerSharedIntoThread(
   objectId: string,
 ): Promise<"shared" | "not_shared" | "unreadable"> {
   if (!conversationId || typeof ownerId !== "string" || !UUID_SHAPE.test(objectId)) return "not_shared";
-  const boundOn = await historyBoundEnabled(client);
-  const member = boundOn
-    ? client.from("message_thread_members").select("thread_id, user_id, visible_from_at")
-    : client.from("message_thread_members").select("thread_id, user_id, trip_return_from_at");
+  const [boundOn, sequenceOn] = await Promise.all([historyBoundEnabled(client), sequenceStateEnabled(client)]);
+  const members = client.from("message_thread_members");
+  const member = sequenceOn
+    ? members.select(boundOn
+      ? "thread_id, user_id, visible_from_at, visible_from_sequence, visible_until_sequence"
+      : "thread_id, user_id, trip_return_from_at, visible_from_sequence, visible_until_sequence")
+    : members.select(boundOn ? "thread_id, user_id, visible_from_at" : "thread_id, user_id, trip_return_from_at");
   const { data: membership, error: mErr } = await member
     .eq("thread_id", conversationId)
     .eq("user_id", viewerId)
@@ -1183,7 +1187,7 @@ async function ownerSharedIntoThread(
   const visibleFrom = visibleFromOf(membership, boundOn);
   const query = client
     .from("messages")
-    .select("id, body, content_ref")
+    .select(sequenceOn ? "id, body, content_ref, sequence" : "id, body, content_ref")
     .eq("thread_id", conversationId)
     .eq("sender_id", ownerId)
     .eq("msg_type", msgTypeOf("PORTAVA_OBJECT"))
@@ -1193,11 +1197,13 @@ async function ownerSharedIntoThread(
   // Newest first (verifier minor 8): the 20 read are the owner's latest shares of
   // this kind in this thread, so older decoys cannot crowd out a recent share.
   // Still fail-closed: a share older than 20 such messages is "not shared".
-  const { data, error } = await applyHistoryWindow(query, visibleFrom, viewerId)
+  const windowed = sequenceOn ? applySequenceWindow(query, membership as any, viewerId) : query;
+  const { data, error } = await applyHistoryWindow(windowed, visibleFrom, viewerId)
     .order("created_at", { ascending: false })
     .limit(20);
   if (error) return "unreadable";
   for (const m of (data ?? []) as Row[]) {
+    if (sequenceOn && !withinSequenceWindow({ sender_id: ownerId, sequence: m.sequence }, membership as any, viewerId)) continue;
     const body = parsePortavaObjectRow(m);
     if (body && body.objectType === objectType && body.objectId === objectId) return "shared";
   }

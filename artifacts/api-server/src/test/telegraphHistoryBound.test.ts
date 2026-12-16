@@ -527,3 +527,35 @@ describe("reviewed trip return keeps the new window", () => {
     });
   }
 });
+
+describe("a mounted reader can distinguish a narrower return from pagination", () => {
+  const path = `/threads/${THREAD_T}/messages`;
+  it("binds the page revision to the viewer and the effective window, independent of the page size", async () => {
+    const client = useState({ flag: false });
+    const before = await get(path, BOB);
+    assert.match(before.body.historyRevision, /^[a-f0-9]{64}$/);
+    assert.equal((await get(path + "?limit=2", BOB)).body.historyRevision, before.body.historyRevision);
+    assert.notEqual((await get(path, ALICE)).body.historyRevision, before.body.historyRevision);
+    client._db.message_thread_members[1].trip_return_from_at = BOUND;
+    const after = await get(path, BOB);
+    assert.notEqual(before.body.historyRevision, after.body.historyRevision);
+    assert.deepEqual(ids(after), [M3, M4, M5, D1].sort());
+  });
+  for (const change of ["left", "new floor"] as const) {
+    it(`withholds a page if the permission read observes a change — ${change}`, async () => {
+      const client = useState({ flag: false });
+      const original = client.from;
+      client.from = table => {
+        if (table === "messages") {
+          const member = client._db.message_thread_members[1];
+          if (change === "left") member.left_at = BOUND;
+          else member.trip_return_from_at = BOUND;
+        }
+        return original(table);
+      };
+      const result = await get(path, BOB);
+      assert.equal(result.status, 403);
+      assert.equal(result.body.messages, undefined);
+    });
+  }
+});

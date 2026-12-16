@@ -16,7 +16,7 @@
 
 import { renderHook, act, waitFor, cleanup } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
-import { useThreadMessages, useOutgoingRequestStatus } from '../useMessaging.ts';
+import { useThreadMessages, useOutgoingRequestStatus, useLanguageSettings } from '../useMessaging.ts';
 
 // NOTE: intentionally exhaustive — the real hook touches AsyncStorage. The
 // return value is ONE stable object: reload() depends on `save`, and a fresh
@@ -28,15 +28,20 @@ jest.mock('../useSnapshotCache.ts', () => ({
 
 // NOTE: intentionally exhaustive — SessionContext boots the Supabase client.
 jest.mock('../../context/SessionContext.tsx', () => ({
-  useSession: () => ({ userId: 'me-1' }),
+  useSession: () => ({ userId: 'me-1', sessionRevision: mockSessionRevision }),
 }));
 
+let mockSessionRevision = 1;
+const mockRetryTranslation = jest.fn();
+const mockGetLanguage = jest.fn();
 const mockGetThreadMessages = jest.fn();
 const mockResume = jest.fn();
 const mockGetOutgoing = jest.fn();
 // NOTE: intentionally exhaustive — the real module imports the Supabase and
 // API-token stack; these hooks only call the functions listed.
 jest.mock('../../services/messaging.ts', () => ({
+  getMyLanguageSettings: (...a: unknown[]) => mockGetLanguage(...a),
+  retryTranslation: (...a: unknown[]) => mockRetryTranslation(...a),
   resumeThreadMessages: (...a: unknown[]) => mockResume(...a),
   getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
   getOutgoingRequestStatus: (...a: unknown[]) => mockGetOutgoing(...a),
@@ -168,6 +173,27 @@ describe('thread visibility after a change in authority', () => {
     expect(mockResume).toHaveBeenCalledTimes(2);
     expect(result.current.messages).toEqual([]);
   });
+  it('discards forward resume pages across a window change and requests the current page', async () => {
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    mockResume.mockResolvedValueOnce({ ok: true, data: { messages: [M('old', 'prior')], resume: { nextSequence: 2, hasMore: true } } })
+      .mockResolvedValueOnce({ ok: true, data: { historyRevision: 'new', messages: [M('gap', 'partial')], resume: { nextSequence: 3, hasMore: false } } });
+    const fresh = M('fresh', 'after return');
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { historyRevision: 'new', messages: [fresh] } });
+    await event('stream.resumed');
+    expect(mockResume).toHaveBeenCalledTimes(2);
+    expect(result.current.messages).toEqual([fresh]);
+  });
+  it('retires prior-interval translations when a nonempty current page has a different window', async () => {
+    const old = { ...M('old', 'prior private text'), displayBody: 'prior translation', translationStatus: 'translated' };
+    mockGetThreadMessages.mockReset().mockResolvedValueOnce({ ok: true, data: { historyRevision: 'before', messages: [old] } });
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    const fresh = M('new', 'after return');
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { historyRevision: 'after', messages: [fresh] } });
+    await event('member.left');
+    expect(result.current.messages).toEqual([fresh]);
+    expect(mockSnapshotCache.save).toHaveBeenLastCalledWith([fresh]);
+  });
+
   it('keeps ordinary messages on network failure but drops withdrawn projections without an edit', async () => {
     const card = { ...M('card', 'old place name'), subtype: 'discovery_card', msgType: 'system', card: { state: 'live' } };
     mockGetThreadMessages.mockReset().mockResolvedValueOnce(page(card, M('text','ordinary')));
@@ -197,4 +223,84 @@ describe('thread visibility after a change in authority', () => {
     expect(JSON.stringify(result.current.messages)).not.toContain('raw historical note');
     expect(result.current.messages.some(m => m.body === 'ordinary')).toBe(true);
   });
+});
+
+describe('per-viewer translation corrections', () => {
+  const failed = { ...M('m-1', 'hola'), translationStatus: 'failed' };
+  const translated = { ...failed, displayBody: 'hello', translated: true, translationStatus: 'translated', translationConfidence: 'high' };
+  const page = (row: typeof failed) => ({ ok: true, data: { threadId: 't-1', messages: [row] } });
+  const queued = { ok: true, data: { messageId: 'm-1', status: 'retry_queued' } };
+  beforeEach(() => {
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    mockGetThreadMessages.mockResolvedValue(page(failed));
+    mockSessionRevision = 1;
+  });
+  async function publish(row: typeof failed) {
+    mockGetThreadMessages.mockResolvedValueOnce(page(row));
+    await act(async () => { for (const listener of realtimeListeners) listener({ type: 'message.translated', threadId: 't-1' }); });
+  }
+
+  it('applies recovery, correction, and withdrawal without an edit or pending event', async () => {
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    for (const row of [translated, { ...translated, displayBody: 'hi', showOriginalAlongside: true }, failed]) {
+      await publish(row);
+      expect(result.current.messages[0]).toEqual(row);
+    }
+    expect(mockSnapshotCache.save).toHaveBeenLastCalledWith([failed]);
+  });
+
+  it('sends one retry and preserves a newer delivered translation after the late receipt', async () => {
+    let release!: (r: typeof queued) => void;
+    mockRetryTranslation.mockReturnValue(new Promise(resolve => { release = resolve; }));
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    await act(async () => { void result.current.retry('m-1'); void result.current.retry('m-1'); });
+    await publish(translated);
+    await act(async () => { release(queued); });
+    expect(mockRetryTranslation).toHaveBeenCalledTimes(1);
+    expect(result.current.messages[0]).toEqual(translated);
+  });
+
+  it('shows pending, allows retry after a transport failure and only marks queued on the matching receipt', async () => {
+    let reject!: (error: Error) => void;
+    mockRetryTranslation.mockReturnValueOnce(new Promise((_, failure) => { reject = failure; })).mockResolvedValueOnce(queued);
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    await act(async () => { void result.current.retry('m-1'); });
+    expect(result.current.translationRetryState(result.current.messages[0])).toBe('pending');
+    expect(result.current.messages[0].translationStatus).toBe('failed');
+    await act(async () => { reject(new Error('connection interrupted')); });
+    expect(result.current.translationRetryState(result.current.messages[0])).toBe('failed');
+    await act(async () => { await result.current.retry('m-1'); });
+    expect(result.current.messages[0].translationStatus).toBe('pending');
+    expect(mockRetryTranslation).toHaveBeenCalledWith('m-1', 'me-1');
+  });
+
+  it('does not accept a receipt for another message', async () => {
+    mockRetryTranslation.mockResolvedValue({ ...queued, data: { ...queued.data, messageId: 'other' } });
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    await act(async () => { await result.current.retry('m-1'); });
+    expect(result.current.messages[0]).toEqual(failed);
+  });
+
+  it('drops the old receipt and refreshes after the same account signs in again', async () => {
+    let release!: (r: typeof queued) => void;
+    mockRetryTranslation.mockReturnValue(new Promise(resolve => { release = resolve; }));
+    const view = await renderHook(() => useThreadMessages('t-1'));
+    await act(async () => { void view.result.current.retry('m-1'); });
+    mockSessionRevision++;
+    mockGetThreadMessages.mockResolvedValue(page(translated));
+    await view.rerender({});
+    await act(async () => { release(queued); });
+    expect(view.result.current.messages[0]).toEqual(translated);
+  });
+});
+
+it('retires pending global translation settings after the session changes', async () => {
+  let release!: (reply: unknown) => void;
+  mockGetLanguage.mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+    .mockResolvedValueOnce({ ok: true, data: { auto_translate_messages: false } });
+  const hook = await renderHook(() => useLanguageSettings());
+  mockSessionRevision++;
+  await hook.rerender({});
+  await act(async () => { release({ ok: true, data: { auto_translate_messages: true } }); });
+  expect(hook.result.current.data?.auto_translate_messages).toBe(false);
 });

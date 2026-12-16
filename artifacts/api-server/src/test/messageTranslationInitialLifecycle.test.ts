@@ -82,6 +82,11 @@ const revocations: Array<[string, (client: Database) => void]> = [
     client._store.feature_flags = [{ flag: 'telegraph_history_bound_enabled', enabled: true }];
     client._store.message_thread_members[0].visible_from_at = later;
   }],
+  ['sequence narrowing', client => {
+    client._store.feature_flags = [{ flag: 'telegraph_sequence_state_enabled', enabled: true }];
+    client._store.messages[0].sequence = 6;
+    client._store.message_thread_members[0].visible_from_sequence = 7;
+  }],
   ['kernel unsend', client => {
     client._store.feature_flags = [{ flag: 'telegraph_message_kernel_enabled', enabled: true }];
     client._store.messages[0].unsent_at = later;

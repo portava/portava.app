@@ -31,6 +31,8 @@ import { encodeObjectReference } from '../services/telegraph/objectReference.js'
  * and refuses when the sender cannot see it. Sharing is not a way to launder a
  * reference to something you were never authorized to open.
  */
+import { sequenceStateEnabled, type SequenceMembership } from "../services/telegraph/sequenceState.js";
+import { historyBoundEnabled, visibleFromOf } from "../services/groupChatHistoryBound.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
@@ -225,21 +227,34 @@ router.post(
       return;
     }
 
-    const { data: membership, error: mErr } = await client
-      .from("message_thread_members")
-      .select("user_id, left_at")
-      .eq("thread_id", threadId)
-      .eq("user_id", user.id)
-      .is("left_at", null)
-      .maybeSingle();
-    if (mErr) {
-      sendError(res, "db_error", "Could not verify thread membership");
-      return;
-    }
-    if (!membership) {
-      sendError(res, "forbidden", "Not an active member of this thread");
-      return;
-    }
+    const [boundOn, sequenceOn] = await Promise.all([historyBoundEnabled(client), sequenceStateEnabled(client)]);
+    const membership = async () => {
+      const member = client.from("message_thread_members");
+      const { data, error } = await (sequenceOn
+        ? boundOn
+          ? member.select("user_id, joined_at, left_at, visible_from_at, visible_from_sequence, visible_until_sequence")
+          : member.select("user_id, joined_at, left_at, trip_return_from_at, visible_from_sequence, visible_until_sequence")
+        : boundOn
+          ? member.select("user_id, joined_at, left_at, visible_from_at")
+          : member.select("user_id, joined_at, left_at, trip_return_from_at"))
+        .eq("thread_id", threadId)
+        .eq("user_id", user.id)
+        .is("left_at", null)
+        .maybeSingle();
+      if (error) {
+        sendError(res, "degraded_unavailable", "Could not verify thread membership");
+        return null;
+      }
+      if (!data) {
+        sendError(res, "forbidden", "Not an active member of this thread");
+        return null;
+      }
+      const bounds: SequenceMembership = sequenceOn ? data as SequenceMembership : {};
+      return { joinedAt: data.joined_at, floor: visibleFromOf(data, boundOn),
+        first: bounds.visible_from_sequence, last: bounds.visible_until_sequence };
+    };
+    const initial = await membership();
+    if (!initial) return;
 
     const refs: ShareRef[] = [];
     const rejected: Array<{ objectType: string; objectId: string }> = [];
@@ -277,6 +292,15 @@ router.post(
           (r as { actions: string[] }).actions = kept;
         }
       }
+    }
+
+    // A batch may outlive the membership or the history window that authorized it.
+    const current = await membership();
+    if (!current) return;
+    if (current.joinedAt !== initial.joinedAt || current.floor !== initial.floor
+      || current.first !== initial.first || current.last !== initial.last) {
+      sendError(res, "forbidden", "Conversation access changed");
+      return;
     }
 
     res.status(200).json({

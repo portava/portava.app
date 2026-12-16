@@ -22,7 +22,7 @@ import {
 import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey } from '../../src/utils/localDate';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { PortavaTripShareSheet, usePortavaTripComposer } from '../../src/features/telegraph/composer/PortavaTripShareSheet.tsx';
@@ -54,7 +54,7 @@ import { supabase } from '../../src/lib/supabase';
 import { getMeetup, rsvpMeetup } from '../../src/services/meetups';
 import type { MeetupCounts, MeetupCreator, RsvpStatus, MeetupTimeOption, AttendeePreview } from '../../src/services/meetups';
 import type { Message } from '../../src/services/messaging';
-import { deleteMessage, muteThread, leaveThread, reportThread, retryTranslation, saveMessage } from '../../src/services/messaging';
+import { deleteMessage, muteThread, leaveThread, reportThread, saveMessage } from '../../src/services/messaging';
 import { DiscoveryCardMessage } from '../../src/components/DiscoveryCardMessage';
 import { PostCardMessage } from '../../src/components/PostCardMessage';
 import { ThreadSafetySheet } from '../../src/components/ThreadSafetySheet';
@@ -768,7 +768,7 @@ function MessageBubble({
   onDismissAiCard,
   deliveryStatus, sendFailure, linkPreview = null,
   onRetry, onCancelPending,
-  onRetryTranslation,
+  onRetryTranslation, translationRetry,
   currentUserId,
   isCircleMember,
   onCircleCardPress,
@@ -794,6 +794,7 @@ function MessageBubble({
   onRetry?: () => void;
   onCancelPending?: () => void;
   onRetryTranslation?: () => void;
+  translationRetry?: 'pending' | 'failed';
   currentUserId?: string;
   isCircleMember?: boolean | null;
   onCircleCardPress?: () => void;
@@ -802,6 +803,7 @@ function MessageBubble({
 }) { const { palette, styles } = useTelegraphTheme(makeStyles);
   const [pickerPayload, setPickerPayload] = useState<AddToTripPayload | null>(null);
   const [showOriginal, setShowOriginal] = useState(defaultShowOriginal || !autoTranslate);
+  useEffect(() => { setShowOriginal(defaultShowOriginal || !autoTranslate); }, [item.id, defaultShowOriginal, autoTranslate]);
 
   // Telegraph §19 — an ANNOUNCEMENT that asks to be acknowledged. Computed
   // before the early returns because the hook below cannot be conditional; it
@@ -1092,9 +1094,11 @@ function MessageBubble({
         {/* Translation unavailable — shown when translation was attempted but failed */}
         {!mine && item.translationStatus === 'failed' && autoTranslate && (
           <View style={styles.transRetryRow}>
-            <Text style={styles.transUnavailable}>Translation unavailable.</Text>
-            {onRetryTranslation && (
-              <Pressable onPress={onRetryTranslation} hitSlop={8}>
+            <Text style={styles.transUnavailable} accessibilityLiveRegion="polite">
+              {translationRetry === 'pending' ? 'Requesting translation…' : translationRetry === 'failed' ? 'Couldn’t confirm the retry.' : 'Translation unavailable.'}
+            </Text>
+            {onRetryTranslation && translationRetry !== 'pending' && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry translation" onPress={onRetryTranslation} hitSlop={8}>
                 <Text style={styles.transRetry}>Retry</Text>
               </Pressable>
             )}
@@ -1239,7 +1243,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const { id, title, threadType, contextId, otherUserId, muted } = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; otherUserId?: string; muted?: string }>();
   const insets = useSafeAreaInsets();
   const { userId } = useSession();
-  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend } = useThreadMessages(id ?? null);
+  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
@@ -1262,7 +1266,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const [plannedByName, setPlannedByName] = useState<string | undefined>(undefined);
   const [blockingUser, setBlockingUser] = useState(false);
   const [showSafetySheet, setShowSafetySheet] = useState(false); const [layeredIds, setLayeredIds] = useState<ReadonlySet<string>>(() => new Set()); const [panelDrawnIds, setPanelDrawnIds] = useState<ReadonlySet<string>>(() => new Set()); // §2.3: ids drawn in the PLAN/NOW strip leave the stream; the panel says which decisions it draws
-  const [hideAiSuggestions, setHideAiSuggestions] = useState(false); const [safetyQuiet, setSafetyQuiet] = useState(false); // §15.2: held for the whole of a raised safety mode
+  const preferences = useThreadPreferences(id);
+  const { hideAiSuggestions } = preferences;
+  const [safetyQuiet, setSafetyQuiet] = useState(false); // §15.2: held for the whole of a raised safety mode
   const [threadIsMuted, setThreadIsMuted] = useState(muted === '1'); const [showNotificationSheet, setShowNotificationSheet] = useState(false); // §30A.6: long-press the mute icon for ALL / MENTIONS / IMPORTANT / temporary mute // the inbox passes the server's mutedAt; it used to start "unmuted" always
   const [showCompassTray, setShowCompassTray] = useState(false);
   const [compassTelegraphEnabled, setCompassTelegraphEnabled] = useState<null | boolean>(null);
@@ -1273,9 +1279,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   /** §7.3's receipt for the long-pressed message, built from measured reads. */
   const [actionMsgReceipt, setActionMsgReceipt] = useState<MessageReceipt | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
-  // Per-thread translation overrides (null = fall back to global langSettings)
-  const [threadAutoTranslate, setThreadAutoTranslate] = useState<boolean | null>(null);
-  const [threadShowOriginal, setThreadShowOriginal] = useState<boolean | null>(null);
   // Fetch trip end date so TelegraphSuggestionTray can expire cached suggestions
   const { data: tripData } = useTrip(threadType === 'trip' ? contextId : undefined);
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
@@ -1316,34 +1319,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       ],
     );
   }
-
-  // Load per-thread translation prefs from AsyncStorage
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(`thread_translation:${id}`)
-      .then((raw) => {
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw) as { autoTranslate?: boolean; showOriginal?: boolean };
-          if (typeof parsed.autoTranslate === 'boolean') setThreadAutoTranslate(parsed.autoTranslate);
-          if (typeof parsed.showOriginal === 'boolean') setThreadShowOriginal(parsed.showOriginal);
-        } catch { /* ignore corrupt entries */ }
-      })
-      .catch(() => {});
-  }, [id]);
-
-  async function saveThreadTranslationPrefs(at: boolean, so: boolean) {
-    if (!id) return;
-    await AsyncStorage.setItem(`thread_translation:${id}`, JSON.stringify({ autoTranslate: at, showOriginal: so }));
-  }
-
-  // Load per-thread hide-AI-suggestions pref from AsyncStorage
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(`thread_ai_hidden:${id}`)
-      .then((v) => { if (v === '1') setHideAiSuggestions(true); })
-      .catch(() => {});
-  }, [id]);
 
   // Feature-flag gate: check if COMPASS_TELEGRAPH is enabled for this thread.
   // Chip is hidden until the check resolves (null → false → true).
@@ -1401,11 +1376,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // 'loading' and 'noop': do nothing
   }, [threadType, contextId, isCircleMember, tripData, title]);
 
-  async function toggleHideAiSuggestions() {
-    if (!id) return;
-    const next = !hideAiSuggestions;
-    setHideAiSuggestions(next);
-    await AsyncStorage.setItem(`thread_ai_hidden:${id}`, next ? '1' : '0').catch(() => {});
+  function toggleHideAiSuggestions() {
+    preferences.save('hideAiSuggestions', !hideAiSuggestions);
   }
 
   // Resolve display name once (for the planned-by label in meetup cards)
@@ -1444,8 +1416,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // (TELEGRAPH lane, 2026-10-03.)
 
   // Merge: per-thread override takes precedence over global langSettings
-  const autoTranslate = threadAutoTranslate ?? langSettings?.auto_translate_messages ?? true;
-  const defaultShowOriginal = threadShowOriginal ?? langSettings?.show_original_messages ?? false;
+  const autoTranslate = preferences.autoTranslate ?? langSettings?.auto_translate_messages ?? true;
+  const defaultShowOriginal = preferences.showOriginal ?? langSettings?.show_original_messages ?? false;
   const isGroupThread = threadType === 'trip' || threadType === 'circle' || threadType === 'group';
 
   // Sender-side rate-limit: "Waiting for reply" = the current user has a
@@ -2086,10 +2058,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         <RentABuddyThreadHeader key={bookingTransitionKey ?? 'booking'}
           bookingId={contextId}
           autoTranslate={autoTranslate}
-          onTranslateToggle={(v) => {
-            setThreadAutoTranslate(v);
-            saveThreadTranslationPrefs(v, threadShowOriginal ?? langSettings?.show_original_messages ?? false);
-          }}
+          onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
       <QuickActionBar />
@@ -2252,7 +2221,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 deliveryStatus={mine ? (m.deliveryStatus ?? null) : null} sendFailure={mine ? (m.sendFailure ?? null) : null}
                 onRetry={mine && m.clientId ? () => retrySend(m.clientId!) : undefined}
                 onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert('Could not stop retrying', 'Try again when secure storage is available.')); } : undefined}
-                onRetryTranslation={!mine && m.id ? () => { retryTranslation(m.id).catch(() => {}); } : undefined}
+                translationRetry={translationRetryState(m)}
+                onRetryTranslation={!mine && m.id ? () => { void retry(m.id); } : undefined}
                 currentUserId={userId ?? undefined}
                 isCircleMember={isCircleMember}
                 onCircleCardPress={m.msgType === 'circle_status_card' ? onCircleCardPress : undefined} linkPreview={linkPreviews.previewFor(m.id)}
@@ -2648,14 +2618,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         visible={showTranslationSheet}
         autoTranslate={autoTranslate}
         showOriginalFirst={defaultShowOriginal}
-        onChangeAutoTranslate={(v) => {
-          setThreadAutoTranslate(v);
-          saveThreadTranslationPrefs(v, threadShowOriginal ?? langSettings?.show_original_messages ?? false);
-        }}
-        onChangeShowOriginalFirst={(v) => {
-          setThreadShowOriginal(v);
-          saveThreadTranslationPrefs(threadAutoTranslate ?? langSettings?.auto_translate_messages ?? true, v);
-        }}
+        saveFailed={preferences.saveFailed}
+        onChangeAutoTranslate={v => preferences.save('autoTranslate', v)}
+        onChangeShowOriginalFirst={v => preferences.save('showOriginal', v)}
         onClose={() => setShowTranslationSheet(false)}
       />
 

@@ -300,3 +300,76 @@ describe('T359 — an unreadable source is "cannot tell", never a revocation', (
     expect(heard).toEqual(['unavailable']);
   });
 });
+
+describe('only the current reference and reader can receive a poll', () => {
+  const ref = { objectType: 'POST', objectId: POST, messageId: 'm1' } as const;
+  const result = (...projections: ResolvedShare[]) => ({ ok: true as const, data: { threadId: THREAD, projections, unsupported: [] } });
+
+  it('does not borrow another message, conflicting duplicate, or mismatched projection', async () => {
+    const h = harness();
+    const listener = jest.fn();
+    h.poller.subscribe(THREAD, ref, listener);
+    const wrong = live(POST, 'm1');
+    if (wrong.available) wrong.projection.objectId = POST2;
+    for (const response of [result(live(POST, 'm2')), result(live(POST, 'm1'), revoked(POST, 'm1')), result(wrong)]) {
+      h.setAnswer(() => response);
+      await h.advance(POLL_BASE_MS);
+    }
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('never hands an in-flight answer to a later subscription on the same thread', async () => {
+    const h = harness();
+    let release!: (v: ReturnType<typeof result>) => void;
+    h.setAnswer(() => new Promise<ReturnType<typeof result>>(resolve => { release = resolve; }));
+    const listener = jest.fn();
+    const leave = h.poller.subscribe(THREAD, ref, listener);
+    h.poller.subscribe(THREAD, { ...ref, objectId: POST2 }, () => {});
+    await h.advance(POLL_BASE_MS);
+    leave();
+    h.poller.subscribe(THREAD, ref, listener);
+    await act(async () => { release(result(live(POST, 'm1'))); });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('preserves a definite refusal when a later chunk times out', async () => {
+    const h = harness();
+    const listener = jest.fn();
+    h.poller.subscribe(THREAD, ref, listener);
+    for (let i = 0; i < POLL_BATCH_MAX; i++) h.poller.subscribe(THREAD, { ...ref, objectId: String(i) }, () => {});
+    h.setAnswer(refs => refs.length === 1 ? { ok: false, error: 'network' } : result(revoked(POST, 'm1')));
+    await h.advance(POLL_BASE_MS);
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ state: 'unavailable', reason: 'private' }));
+  });
+
+  beforeEach(() => { jest.useFakeTimers(); mockedResolve.mockReset(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('hides an open card on an explicit thread refusal', async () => {
+    mockedResolve.mockResolvedValue({ ok: false, error: 'forbidden' });
+    await render(<PostCardMessage body={postBody} mine={false} threadId={THREAD} messageId="m1" serverCard={serverLive(POST)} />);
+    await flush(POLL_BASE_MS * 1.11);
+    expect(screen.queryByTestId('post-card-live')).toBeNull();
+    expect(screen.getByTestId('post-card-revoked')).toBeTruthy();
+  });
+
+  it('cannot restore a withdrawn card with an older in-flight success', async () => {
+    let release!: (v: ReturnType<typeof result>) => void;
+    mockedResolve.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    const view = await render(<PostCardMessage body={postBody} mine={false} threadId={THREAD} messageId="m1" serverCard={serverLive(POST)} />);
+    await flush(POLL_BASE_MS * 1.11);
+    const withdrawn: SharedCardTruth = { kind: 'post_card', state: 'unavailable', objectType: 'POST', objectId: POST, reason: 'deleted', deepLink: '/post' };
+    await view.rerender(<PostCardMessage body={postBody} mine={false} threadId={THREAD} messageId="m1" serverCard={withdrawn} />);
+    await act(async () => { release(result(live(POST, 'm1'))); });
+    expect(screen.queryByTestId('post-card-live')).toBeNull();
+    expect(screen.getByText('This content was removed')).toBeTruthy();
+  });
+
+  it('rejects a different object on the initial legacy resolve and the embedded server card', async () => {
+    mockedResolve.mockResolvedValue(result(live(POST2, 'm1')));
+    const view = await render(<PostCardMessage body={postBody} mine={false} threadId={THREAD} messageId="m1" />);
+    expect(screen.queryByTestId('post-card-live')).toBeNull();
+    await view.rerender(<PostCardMessage body={postBody} mine={false} threadId={THREAD} messageId="m1" serverCard={serverLive(POST2)} />);
+    expect(screen.queryByTestId('post-card-live')).toBeNull();
+  });
+});

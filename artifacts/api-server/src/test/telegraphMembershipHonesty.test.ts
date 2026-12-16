@@ -271,7 +271,7 @@ const SITES: Site[] = [
   { what: "POST /messages/:id/translate/retry — the same, on the translation retry",
     harness: () => messagingHarness, method: "POST", path: `/messages/${MSG}/translate/retry`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id" },
+    table: "message_thread_members", sel: "user_id, trip_return_from_at" },
 
   { what: "PATCH /threads/:t/messages/:m — the same, on edit",
     harness: () => messagingHarness, method: "PATCH", path: `/threads/${DM}/messages/${MSG}`,

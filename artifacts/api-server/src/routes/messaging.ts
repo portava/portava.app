@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { prepareLegacyCardWrite } from '../services/telegraph/legacyCardWrite.js';
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from '../services/telegraph/sequenceState.js';
 import { parseSequenceCursor } from '../services/telegraphMessageKernel.js';
@@ -2295,6 +2296,13 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   if ((membership as any).left_at !== null) { sendError(res, 'forbidden', 'You no longer have access to this thread'); return; }
 
   const visibleFrom = visibleFromOf(membership as any, boundOn);
+  // Capture primitives before the page is read. The revision lets a mounted client
+  // distinguish a changed history window from an ordinary, incomplete page.
+  const revisionFor = (floor: string | null, member: import('../services/telegraph/sequenceState.js').SequenceMembership) =>
+    createHash('sha256').update(JSON.stringify([user.id, threadId, floor, canonicalSequence,
+      canonicalSequence ? member.visible_from_sequence : null,
+      canonicalSequence ? member.visible_until_sequence : null])).digest('hex');
+  const historyRevision = revisionFor(visibleFrom, membership as any);
 
   const before = req.query.before as string | undefined;
   const requestedLimit = Number(req.query.limit ?? 50);
@@ -2671,13 +2679,27 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   // set computed over an unreadable `blocks` table is a FLOOR, not the truth.
   // Shipping the booleans without it would hand a client a confident false and
   // recreate, one layer up, the exact defect §30A.16 forbids.
+  let windowChanged = false;
   await decoratePlatformReads(sc, rows, messages as Array<Record<string, any>>, req.headers as Record<string, unknown>, req.log); const resolvedCapabilities = await resolveConversationCapabilities(sc, { // census-telegraph T429/T431 + T406/T407 (3665 flags, both seeded FALSE: OFF = page unchanged)
     viewerId: user.id,
     conversationId: threadId,
+    historyCheck: {
+      sequence: canonicalSequence,
+      observe: (floor, current) => { windowChanged = !current || revisionFor(floor, current) !== historyRevision; },
+    },
   });
 
+  if (windowChanged) {
+    sendError(res, resumeAfter !== null ? 'not_found' : 'forbidden', 'Conversation access changed');
+    return;
+  }
+  if (resolvedCapabilities.degradedReasons.includes('TELEGRAPH_DEGRADED_MEMBERSHIP_UNREADABLE')) {
+    sendError(res, 'degraded_unavailable', 'Could not recheck conversation access');
+    return;
+  }
+
   res.status(200).json({
-    messages,
+    messages, historyRevision,
     threadId, ...(resumeInfo ? { resume: { afterSequence: resumeAfter, nextSequence: resumeInfo.nextSequence, hasMore: resumeInfo.hasMore } } : {}), // T233
     permissions: {
       capabilities: resolvedCapabilities.capabilities,
@@ -3525,9 +3547,12 @@ router.post('/messages/:messageId/translate/retry', async (req, res) => {
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
   // Fetch message + verify membership.
+  const sequenceOn = await sequenceStateEnabled(sc);
   const { data: msgRow, error: msgErr } = await sc
     .from('messages')
-    .select('id, thread_id, sender_id, body, deleted_at, original_language')
+    .select(sequenceOn
+      ? 'id, thread_id, sender_id, body, deleted_at, original_language, created_at, sequence'
+      : 'id, thread_id, sender_id, body, deleted_at, original_language, created_at')
     .eq('id', messageId)
     .maybeSingle();
 
@@ -3571,18 +3596,29 @@ router.post('/messages/:messageId/translate/retry', async (req, res) => {
     return;
   }
 
-  // Departed members keep their row with left_at stamped, so this gate must
-  // exclude them explicitly — see the POST /threads/:threadId/e2ee gate above.
-  const { data: mem, error: memErr } = await client
-    .from('message_thread_members')
-    .select('user_id')
+  if (!threadMetaForTranslate || threadMetaForTranslate.is_e2ee !== false) {
+    sendError(res, 'forbidden', 'Conversation unavailable');
+    return;
+  }
+  const boundOn = await historyBoundEnabled(sc);
+  const member = client.from('message_thread_members');
+  const { data: mem, error: memErr } = await (sequenceOn
+    ? member.select(boundOn
+      ? 'user_id, visible_from_at, visible_from_sequence, visible_until_sequence'
+      : 'user_id, trip_return_from_at, visible_from_sequence, visible_until_sequence')
+    : member.select(boundOn ? 'user_id, visible_from_at' : 'user_id, trip_return_from_at'))
     .eq('thread_id', m.thread_id)
     .eq('user_id', user.id)
     .is('left_at', null)
     .maybeSingle();
 
   if (memErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: memErr, threadId: m.thread_id, userId: user.id }); return; }
-  if (!mem) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
+  if (!mem || !withinWindow(m.created_at, visibleFromOf(mem, boundOn), { senderId: m.sender_id, viewerId: user.id })
+    || (sequenceOn && !withinSequenceWindow(m, mem as any, user.id))
+    || await isBlockedBetween(sc, user.id, m.sender_id)) {
+    sendError(res, 'forbidden', 'Message unavailable');
+    return;
+  }
 
   // Check this user has a failed translation row.
   const { data: tRow, error: tRowErr } = await sc
@@ -3596,36 +3632,46 @@ router.post('/messages/:messageId/translate/retry', async (req, res) => {
   // unreadable `message_translations` used to make it, and the caller — whose
   // message really did fail to translate — was told there was nothing to retry.
   if (tRowErr) { refuseUnreadableAccess(req, res, 'message_translations', { err: tRowErr, messageId, userId: user.id }); return; }
-  if (!tRow || (tRow as any).status === 'translated' || (tRow as any).status === 'skipped') {
+  if (!tRow || tRow.status !== 'failed') {
     sendError(res, 'invalid_payload', 'No failed translation to retry');
     return;
   }
 
+  // An edit invalidates the whole thread. A retry claims only one failed receipt.
+  const { data: claim, error: claimError } = await sc.from('message_translations')
+    .update({ status: 'pending', translated_body: null, error_message: null, updated_at: new Date().toISOString() })
+    .eq('id', tRow.id).eq('message_id', messageId).eq('recipient_id', user.id).eq('status', 'failed')
+    .select('id, updated_at').maybeSingle();
+  if (claimError) { refuseUnreadableAccess(req, res, 'message_translations', { err: claimError, messageId }); return; }
+  if (!claim || claim.id !== tRow.id) {
+    sendError(res, 'invalid_payload', 'No failed translation to retry');
+    return;
+  }
   res.status(202).json({ status: 'retry_queued', messageId });
 
-  // Reset to pending and re-run.
-  await markTranslationsPending(sc, messageId);
-
-  const { data: senderProfile, error: senderProfileErr } = await sc
-    .from('profiles')
-    .select('preferred_language, preferred_message_language')
-    .eq('id', m.sender_id)
-    .maybeSingle();
-  // T344/T363 — the error is BOUND. supabase-js RESOLVES on a database
-  // failure, so the old `?? 'en'` turned an unreadable `profiles` into a
-  // durable stored claim that this sender had chosen English. One shared
-  // interpreter now decides what the read actually established.
-  const senderLanguage = senderLanguageFrom(senderProfile, senderProfileErr);
-
-  translateMessageForThread(sc, {
-    messageId,
-    body: m.body,
-    senderId: m.sender_id,
-    threadId: m.thread_id,
-    senderPreferredLanguage: senderLanguage.preferredLanguage,
-    senderPreferenceUnreadable: senderLanguage.unreadable,
-    logger: req.log,
-  }).catch(() => {});
+  try {
+    const { data: senderProfile, error: senderProfileErr } = await sc
+      .from('profiles')
+      .select('preferred_language, preferred_message_language')
+      .eq('id', m.sender_id)
+      .maybeSingle();
+    const senderLanguage = senderLanguageFrom(senderProfile, senderProfileErr);
+    await translateMessageForThread(sc, {
+      messageId, body: m.body, senderId: m.sender_id, threadId: m.thread_id,
+      retryRecipientId: user.id,
+      senderPreferredLanguage: senderLanguage.preferredLanguage,
+      senderPreferenceUnreadable: senderLanguage.unreadable,
+      logger: req.log,
+    });
+  } finally {
+    // If a check retired this attempt without writing an outcome, leave it retryable.
+    // The database timestamp fences edits and any newly delivered translation.
+    const { error } = await sc.from('message_translations')
+      .update({ status: 'failed', error_message: 'retry_incomplete' })
+      .eq('id', claim.id).eq('recipient_id', user.id).eq('message_id', messageId)
+      .eq('status', 'pending').eq('updated_at', claim.updated_at);
+    if (error) req.log.warn({ code: error.code }, 'translation retry cleanup unavailable');
+  }
 });
 
 /* ---------------------------------------------------------------------------

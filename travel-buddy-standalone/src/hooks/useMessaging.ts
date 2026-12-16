@@ -1,5 +1,5 @@
 import { useNotificationScope, useNotificationState } from './useNotificationScope.ts';
-import { offlineHistory, offlineInbox } from '../features/telegraph/sharing/historyVisibility.ts';
+import { historyRowChanged, offlineHistory, offlineInbox } from '../features/telegraph/sharing/historyVisibility.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * Messaging hooks — same {data, loading, error, reload} shape as other hooks.
@@ -275,7 +275,7 @@ export function useMyThreads() {
 // ── Thread chat (with message polling) ────────────────────────────────────────
 
 export function useThreadMessages(threadId: string | null) {
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
   // Use a stable placeholder key when threadId is null so the hook call is unconditional.
   const snapshotKey = threadId ? `messages:thread:v2:${threadId}` : 'messages:thread:v2:__none__';
   const { snapshot, save: saveSnapshot, clear: clearSnapshot } = useSnapshotCache<Message[]>(snapshotKey);
@@ -298,8 +298,12 @@ export function useThreadMessages(threadId: string | null) {
   const activeOwnerIdRef = useRef(userId);
   activeOwnerIdRef.current = userId;
 
-  const readScope = useRef({ key: `${userId}:${threadId}`, epoch: 0, issued: 0, applied: 0 });
-  if (readScope.current.key !== `${userId}:${threadId}`) readScope.current = { key: `${userId}:${threadId}`, epoch: readScope.current.epoch + 1, issued: 0, applied: 0 };
+  const scopeKey = JSON.stringify([userId, sessionRevision, threadId]);
+  const readScope = useRef({ key: scopeKey, epoch: 0, issued: 0, applied: 0, historyRevision: undefined as string | undefined });
+  if (readScope.current.key !== scopeKey) readScope.current = { key: scopeKey, epoch: readScope.current.epoch + 1, issued: 0, applied: 0, historyRevision: undefined as string | undefined };
+  const retrying = useRef(new Map<string, Message>());
+  const [retryFeedback, setRetryFeedback] = useState<Record<string, { row: Message; pending: boolean }>>({});
+  const clearRetries = useCallback(() => { retrying.current.clear(); setRetryFeedback({}); }, []);
   useEffect(() => () => { readScope.current.epoch += 1; }, []);
 
   const [visibleScope, setVisibleScope] = useState(readScope.current);
@@ -311,13 +315,14 @@ export function useThreadMessages(threadId: string | null) {
     readScope.current.epoch += 1;
     networkFetchedRef.current = true;
     clearRef.current();
+    clearRetries();
     setAccessLost(true);
     setMessages([]);
     setLoading(false);
     setError('Conversation unavailable.');
     sendingRef.current = false;
     setSending(false);
-  }, []);
+  }, [clearRetries]);
 
   // Reset per-thread tracking whenever the thread changes.
   useEffect(() => {
@@ -330,7 +335,8 @@ export function useThreadMessages(threadId: string | null) {
     setLoading(!!threadId && !!userId);
     setError(null); setAccessLost(false);
     sendingRef.current = false; setSending(false);
-  }, [threadId, userId]);
+    clearRetries();
+  }, [threadId, userId, sessionRevision, clearRetries]);
 
   // Paint snapshot immediately when AsyncStorage read completes (second open).
   useEffect(() => {
@@ -357,6 +363,7 @@ export function useThreadMessages(threadId: string | null) {
     // result belongs to the old thread, so drop it.
     if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
     if (res.ok && res.data) {
+      scope.historyRevision = res.data.historyRevision;
       const msgs = [...(res.data.messages ?? [])].reverse();
       setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
       // Only cache confirmed server messages — exclude optimistic entries.
@@ -366,7 +373,7 @@ export function useThreadMessages(threadId: string | null) {
     }
     networkFetchedRef.current = true;
     setLoading(false);
-  }, [threadId, userId, saveSnapshot, denyHistory]);
+  }, [threadId, userId, sessionRevision, saveSnapshot, denyHistory]);
 
   const silentPoll = useCallback(async () => {
     if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
@@ -381,8 +388,13 @@ export function useThreadMessages(threadId: string | null) {
     }
     scope.applied = request; networkFetchedRef.current = true; setLoading(false);
     const incoming = [...(res.data.messages ?? [])].reverse();
-    if (accessLost) {
-      setMessages(incoming);
+    if (accessLost || scope.historyRevision !== res.data.historyRevision) {
+      scope.historyRevision = res.data.historyRevision;
+      scope.epoch++;
+      clearRetries();
+      sendingRef.current = false;
+      setSending(false);
+      setMessages(prev => mergePendingMessages(incoming, prev));
       setAccessLost(false);
       setError(null);
       saveSnapshot(offlineHistory(incoming));
@@ -399,10 +411,7 @@ export function useThreadMessages(threadId: string | null) {
     const changed = (m: Message) => {
       const next = incomingById.get(m.id);
       if (!next) return false;
-      // A source can be corrected or revoked without editing the message.
-      return next.editedAt !== m.editedAt || next.deleted !== m.deleted ||
-        next.replyToBody !== m.replyToBody ||
-        (!!(next.card || m.card) && (next.body !== m.body || JSON.stringify(next.card) !== JSON.stringify(m.card)));
+      return historyRowChanged(m, next);
     };
     // Update the cached page on a correction, never on an unchanged poll.
     if (messagesRef.current.some(changed)) saveSnapshot(offlineHistory(incoming));
@@ -410,30 +419,22 @@ export function useThreadMessages(threadId: string | null) {
       const existingIds = new Set(prev.map((m) => m.id));
       const fresh = incoming.filter((m) => !existingIds.has(m.id));
 
-      // Merge translation updates for existing messages whose status resolved
-      // since the last render (pending → translated/failed/skipped).
-      // Only replace the entry when status actually changes to avoid flicker.
-      let hasTranslationUpdate = false;
+      // A retry may finish before its receipt arrives. Apply corrections even without a pending event.
+      let hasCorrection = false;
       const confirmedClients = new Set(incoming.map((message) => message.clientId).filter(Boolean));
       const updated = prev.filter((message) => !(message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed') || !confirmedClients.has(message.clientId)).map((m) => {
         if (changed(m)) {
-          hasTranslationUpdate = true;
+          hasCorrection = true;
           return incomingById.get(m.id)!;
-        }
-        if (m.translationStatus === 'pending') { const refreshed = incomingById.get(m.id);
-          if (refreshed && refreshed.translationStatus !== 'pending') {
-            hasTranslationUpdate = true;
-            return refreshed;
-          }
         }
         return m;
       });
 
-      if (fresh.length === 0 && !hasTranslationUpdate) return prev;
+      if (fresh.length === 0 && !hasCorrection && prev.length === updated.length) return prev;
       if (fresh.length === 0) return updated;
       return [...updated, ...fresh];
     });
-  }, [threadId, userId, denyHistory, accessLost, saveSnapshot]);
+  }, [threadId, userId, denyHistory, accessLost, saveSnapshot, clearRetries, sessionRevision]);
 
   useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError);
 
@@ -452,6 +453,12 @@ export function useThreadMessages(threadId: string | null) {
         denyHistory();
         return { ok: false };
       }
+      if (r.ok && r.data && r.data.historyRevision !== scope.historyRevision) {
+        // Forward pages cannot establish the current window's oldest visible rows.
+        denyHistory();
+        void reload();
+        return { ok: false };
+      }
       return { ok: r.ok, status: r.errorKind === 'rate_limited' ? 429 : undefined, retryAfterSeconds: r.retryAfterSeconds ?? null, messages: r.data?.messages, resume: r.data?.resume ?? null };
     });
     if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
@@ -459,7 +466,7 @@ export function useThreadMessages(threadId: string | null) {
     if (outcome.messages.length > 0) setMessages((prev) => mergeResumed(prev, outcome.messages));
     if (outcome.kind === 'fallback' && outcome.reason === 'backpressure') return; // the server is shedding: the interval poll comes back
     void silentPoll();
-  }, [threadId, userId, silentPoll, denyHistory]);
+  }, [threadId, userId, silentPoll, denyHistory, reload]);
 
   useEffect(() => {
     reload();
@@ -614,22 +621,41 @@ export function useThreadMessages(threadId: string | null) {
     [threadId, messages, userId, accessLost],
   );
 
-  const retry = useCallback(
-    async (messageId: string) => {
-      const res = await retryTranslation(messageId);
-      if (res.ok) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === messageId
-              ? { ...m, translationStatus: 'pending' as const, translationLabel: null }
-              : m,
-          ),
-        );
-      }
-      return res;
-    },
-    [],
-  );
+  const retry = useCallback(async (messageId: string) => {
+    const scope = readScope.current;
+    const epoch = scope.epoch;
+    if (!userId || !threadId || accessLost || visibleScope !== scope || retrying.current.has(messageId)) return;
+    const row = messagesRef.current.find(m => m.id === messageId && m.threadId === threadId);
+    if (!row || row.deleted || row.senderId === userId || row.translationStatus !== 'failed') return;
+    retrying.current.set(messageId, row);
+    setRetryFeedback(previous => ({ ...previous, [messageId]: { row, pending: true } }));
+    const result = await retryTranslation(messageId, userId).catch(() => ({
+      ok: false as const, data: null, errorKind: 'network_unreachable' as const,
+    }));
+    if (readScope.current !== scope || scope.epoch !== epoch) return;
+    retrying.current.delete(messageId);
+    if (isAccessLoss(result) || result.errorKind === 'unauthenticated') {
+      denyHistory();
+      return;
+    }
+    const queued = result.ok && result.data?.status === 'retry_queued' && result.data.messageId === messageId;
+    setRetryFeedback(previous => {
+      const next = { ...previous };
+      if (!queued && messagesRef.current.includes(row)) next[messageId] = { row, pending: false };
+      else delete next[messageId];
+      return next;
+    });
+    if (queued) {
+      setMessages(prev => prev.map(m => m === row
+        ? { ...m, translationStatus: 'pending' as const, translationLabel: null } : m));
+    }
+    return result;
+  }, [threadId, userId, accessLost, visibleScope, denyHistory]);
+
+  const translationRetryState = (row: Message) => {
+    const feedback = retryFeedback[row.id];
+    return feedback?.row !== row ? undefined : feedback.pending ? 'pending' as const : 'failed' as const;
+  };
 
   /**
    * Pull-to-refresh: wipe the per-thread snapshot so the next mount starts
@@ -652,7 +678,7 @@ export function useThreadMessages(threadId: string | null) {
     send,
     retrySend, cancelSend,
     notifyTyping,
-    retry,
+    retry, translationRetryState,
   };
 }
 
@@ -723,31 +749,40 @@ export { markThreadRead, markHighlightsViewed };
 // ── Language settings ─────────────────────────────────────────────────────────
 
 export function useLanguageSettings() {
-  const [data, setData] = useState<LanguageSettings | null>(null);
+  const { userId, sessionRevision } = useSession();
+  const key = JSON.stringify([userId, sessionRevision]);
+  const owner = useRef({ key, sequence: 0 });
+  if (owner.current.key !== key) owner.current = { key, sequence: 0 };
+  const scope = owner.current;
+  const [settings, setSettings] = useState<{ scope: typeof scope; data: LanguageSettings | null } | null>(null);
+  const data = settings?.scope === scope ? settings.data : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
+  const request = useCallback(async (patch?: Partial<Omit<LanguageSettings, 'translation_updated_at'>>): Promise<MsgResult<LanguageSettings>> => {
+    if (!userId || owner.current !== scope) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    const sequence = ++scope.sequence;
+    const reader = { userId, isCurrent: () => owner.current === scope };
     setLoading(true);
     setError(null);
-    const res = await getMyLanguageSettings();
-    if (res.ok && res.data) setData(res.data as LanguageSettings);
-    else setError(res.message ?? 'Failed to load language settings');
-    setLoading(false);
-  }, []);
+    const res = await (patch ? updateMyLanguageSettings(patch, reader) : getMyLanguageSettings(reader))
+      .catch(() => ({ ok: false, data: null, message: 'Could not load language settings.' }));
+    if (!reader.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    if (sequence === scope.sequence) {
+      if (res.ok && res.data) setSettings({ scope, data: res.data });
+      else setError(res.message ?? 'Could not load language settings.');
+      setLoading(false);
+    }
+    return res;
+  }, [scope, userId]);
 
+  const reload = useCallback(async () => { await request(); }, [request]);
   useEffect(() => {
-    reload();
-  }, [reload]);
-
-  const update = useCallback(
-    async (patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>) => {
-      const res = await updateMyLanguageSettings(patch);
-      if (res.ok && res.data) setData(res.data as LanguageSettings);
-      return res;
-    },
-    [],
-  );
+    if (userId) void reload();
+    else { setSettings(null); setError(null); setLoading(false); }
+    return () => { scope.sequence++; };
+  }, [reload, scope, userId]);
+  const update = useCallback((patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>) => request(patch), [request]);
 
   return { data, loading, error, reload, update };
 }

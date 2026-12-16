@@ -1,3 +1,4 @@
+import { historyRowChanged } from '../features/telegraph/sharing/historyVisibility.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * useGroupChat — fetch and send messages in trip or circle group threads.
@@ -29,7 +30,7 @@ import {
   telegraphRealtime,
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
-import { useReconnectCatchUp } from '../features/telegraph/hooks/useReconnectCatchUp.ts'; import { useCompactPlaybackSource } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62
+import { useReconnectCatchUp } from '../features/telegraph/hooks/useReconnectCatchUp.ts'; import { isAccessLoss, useCompactPlaybackSource } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62
 import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts';
 
 function makeClientId(): string {
@@ -67,7 +68,7 @@ export function useGroupChat(
   type: 'trip' | 'circle',
   id: string | null | undefined,
 ): GroupChatData {
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
   const [state, setState] = useState<GroupChatState>('loading');
   const [thread, setThread] = useState<GroupThread | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -78,12 +79,12 @@ export function useGroupChat(
   threadIdRef.current = thread?.id ?? null;
   const sendingRef = useRef(false);
   const loadingOlderRef = useRef(false);
-  const identity = `${type}:${id ?? ''}:${userId ?? ''}`;
+  const identity = JSON.stringify([type, id, userId, sessionRevision]);
   const identityRef = useRef(identity); identityRef.current = identity;
   useEffect(() => { setMessages([]); setThread(null); setState('loading'); setSending(false); sendingRef.current = false; loadingOlderRef.current = false; }, [identity]);
 
-  const readScope = useRef({ key: identity, epoch: 0, issued: 0, applied: 0 });
-  if (readScope.current.key !== identity) readScope.current = { key: identity, epoch: readScope.current.epoch + 1, issued: 0, applied: 0 };
+  const readScope = useRef({ key: identity, epoch: 0, issued: 0, applied: 0, historyRevision: undefined as string | undefined });
+  if (readScope.current.key !== identity) readScope.current = { key: identity, epoch: readScope.current.epoch + 1, issued: 0, applied: 0, historyRevision: undefined as string | undefined };
   useEffect(() => () => { readScope.current.epoch += 1; }, []);
 
   // A denied read ends the current interval even if the viewer, trip and
@@ -117,7 +118,7 @@ export function useGroupChat(
     if (identityRef.current !== identity || readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     scope.applied = request;
     if (!res.ok) {
-      if (res.errorKind === 'forbidden') {
+      if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
         const errMsg = (res as any).message ?? '';
         if (errMsg.includes('pending') || errMsg.includes('invite')) {
           closeAccess('pending_invite');
@@ -139,6 +140,7 @@ export function useGroupChat(
     if (d?.thread) {
       // Nested shape: { thread, messages } — thread + first page in one call.
       if (d.thread.memberAccess === 'removed') { closeAccess('no_access'); return; }
+      scope.historyRevision = d.historyRevision;
       setThread(d.thread);
       setMessages((previous) => mergePendingMessages(d.messages ?? [], previous));
       setState('active');
@@ -170,11 +172,12 @@ export function useGroupChat(
       // used to open as 'active' with no messages, which told a member their
       // trip chat was silent when the read had simply failed.
       if (!msgRes.ok || !msgRes.data) {
-        if (msgRes.errorKind === 'forbidden') { closeAccess('no_access'); return; }
+        if (isAccessLoss(msgRes) || msgRes.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
         setState('error');
         setErrorMessage(msgRes.message ?? 'Failed to load messages');
         return;
       }
+      scope.historyRevision = msgRes.data.historyRevision;
       setThread(synthesized);
       // Endpoint returns newest-first; reverse into chronological order
       // (same convention as useThreadMessages / loadMore).
@@ -205,10 +208,22 @@ export function useGroupChat(
     // The server re-authorizes every read. A member removed while this screen
     // was open (or while the device was away) is told so, rather than left
     // looking at a conversation they are no longer in.
-    if (!res.ok && res.errorKind === 'forbidden') { closeAccess('no_access'); return; }
+    if (isAccessLoss(res) || res.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
     if (!res.ok || !res.data) return;
     const incoming = res.data.messages ?? [];
+    if (scope.historyRevision !== res.data.historyRevision) {
+      // A smaller membership window is not another page. Retire older reads as well.
+      scope.historyRevision = res.data.historyRevision;
+      scope.epoch++;
+      loadingOlderRef.current = false;
+      sendingRef.current = false;
+      setSending(false);
+      setMessages(prev => mergePendingMessages([...incoming].reverse(), prev));
+      return;
+    }
     setMessages((prev) => {
+      if (!incoming.length) return prev.some(row => row.deliveryStatus !== 'sending' && row.deliveryStatus !== 'failed')
+        ? mergePendingMessages([], prev) : prev;
       // Replace any confirmed incoming messages; keep still-pending optimistic ones
       const confirmedIds = new Set(incoming.map((m) => m.id));
       const confirmedClients = new Set(incoming.map((m) => m.clientId).filter(Boolean));
@@ -219,7 +234,8 @@ export function useGroupChat(
       }
       let changed = false;
       for (const m of incoming) {
-        const had = byId.get(m.id); if (!had || had.deleted !== m.deleted || had.editedAt !== m.editedAt || had.mediaUrl !== m.mediaUrl || had.displayBody !== m.displayBody || had.translationStatus !== m.translationStatus) changed = true; // §6.3 T62: a row that CHANGED (deleted, edited, media) is news too — it used to be dropped when nothing new arrived
+        const had = byId.get(m.id);
+        if (!had || historyRowChanged(had, m)) changed = true;
         byId.set(m.id, m);
       }
       if (!changed && byId.size === prev.length) return prev;
@@ -245,6 +261,7 @@ export function useGroupChat(
       if (!tid || evt.threadId !== tid) return;
 
       if (
+        evt.type === 'member.left' ||
         evt.type === 'message.created' ||
         evt.type === 'message.updated' ||
         evt.type === 'message.translated'
@@ -402,13 +419,18 @@ export function useGroupChat(
     if (!canAct() || !thread || messages.length === 0) return;
     if (loadingOlderRef.current) return;
     loadingOlderRef.current = true;
-    const scope = readScope.current; const epoch = scope.epoch;
+    const scope = readScope.current; const epoch = scope.epoch; const applied = scope.applied;
     try {
       const oldest = messages[0];
       const res = await getThreadMessages(thread.id, oldest.createdAt, 'group_chat', oldest.sequence);
-      if (readScope.current !== scope || scope.epoch !== epoch) return;
-      if (!res.ok && res.errorKind === 'forbidden') { closeAccess('no_access'); return; }
+      if (readScope.current !== scope || scope.epoch !== epoch || scope.applied !== applied) return;
+      if (isAccessLoss(res) || res.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
       if (res.ok && res.data) {
+        if (scope.historyRevision !== res.data.historyRevision) {
+          closeAccess('no_access');
+          void load();
+          return;
+        }
         const older = [...(res.data.messages ?? [])].reverse();
         setMessages((prev) => {
           // De-dupe against what's already rendered (silentRefresh or a
@@ -421,7 +443,7 @@ export function useGroupChat(
     } finally {
       if (readScope.current === scope && scope.epoch === epoch) loadingOlderRef.current = false;
     }
-  }, [thread, messages, canAct, closeAccess]);
+  }, [thread, messages, canAct, closeAccess, load]);
 
   return { state, thread, messages, sending, errorMessage, typingUserIds, reload: load, send, retrySend, cancelSend, notifyTyping, edit, remove, loadMore };
 }

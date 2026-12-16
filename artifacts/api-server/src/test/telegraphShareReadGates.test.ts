@@ -173,9 +173,10 @@ function orFilter(expr: string): (r: Row) => boolean {
   }
   if (cur) parts.push(cur);
   const atom = (a: string): ((r: Row) => boolean) => {
-    const m = /^([a-z_]+)\.(eq|gte)\.(.*)$/.exec(a.trim());
+    const m = /^([a-z_]+)\.(eq|gte|lte)\.(.*)$/.exec(a.trim());
     if (!m) throw new Error(`fake: or() atom ${a} is not modelled`);
     const [, col, op, raw] = m as unknown as [string, string, string, string];
+    if (col === "sequence" && op !== "eq") return r => r[col] != null && (op === "gte" ? Number(r[col]) >= Number(raw) : Number(r[col]) <= Number(raw));
     // `gte` on timestamps compares instants (the history bound sends one).
     if (op === "gte") return (r) => r[col] != null && Date.parse(String(r[col])) >= Date.parse(raw);
     return (r) => String(r[col]) === raw;
@@ -721,6 +722,17 @@ describe("Telegraph share card — LAYOVER_PLAN under the §14.3 history bound (
     db.feature_flags = [{ flag: "telegraph_history_bound_enabled", enabled: flagOn }];
     return db;
   };
+
+  for (const sequence of [null, 8, 9, 10, 11]) {
+    it(`applies inclusive sequence limits to the owner's layover share at ${sequence}`, async () => {
+      const db = shared(null, false);
+      db.feature_flags!.push({ flag: "telegraph_sequence_state_enabled", enabled: true });
+      db.messages = db.messages!.map(row => ({ ...row, sequence }));
+      db.message_thread_members![0] = { ...db.message_thread_members![0], visible_from_sequence: 9, visible_until_sequence: 10 };
+      const result = await card("LAYOVER_PLAN", LAY, db);
+      assert.equal(result.available, sequence === 9 || sequence === 10);
+    });
+  }
 
   it("bound ON, the viewer joined AFTER the share: they cannot read it, so the card is refused", async () => {
     const r = await card("LAYOVER_PLAN", LAY, shared("2026-10-04T00:00:00.000Z", true));
