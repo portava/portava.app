@@ -81,13 +81,44 @@ describe("§13 buildTripOpportunityProjection — the eight inputs from the trip
     assert.deepEqual(p.sources, { savedIdeas: 0, intelSnapshots: "none", goals: 0, participants: 2, origin: "window" });
     const d = readTripDecision(p.decisionId); assert.ok(d && d.type === "opportunity_projection");
   });
+  it("compiles dated reviewed hours, treats missing coverage as unknown and never substitutes a slot", async () => {
+    const tables=base();
+    tables.trip_saved_places=[saved("museum",{place_type:"museum",place_id:VENUE_ID})];
+    const row={place_id:VENUE_ID,party:2,verified:[],starts_s:0,ends_s:2_000_000_000,
+      observed_s:NOW.getTime()/1000-30,until_s:NOW.getTime()/1000+60};
+    const hours={zone:"UTC",from:T("00:00"),until:T("00:00","14"),
+      windows:[{opensAt:T("11:00"),closesAt:T("15:00")}]};
+    async function read(records:Row[]) {
+      tables.trip_opportunity_place_reviews=records;
+      const built=await buildTripOpportunityProjection(makeClient(withStages(tables)) as any,TRIP_ID,OWNER_ID,{now:NOW});
+      assert.ok(built.ok);
+      const w=built.projection.windows.find(w=>w.windowId==="fw:A:B")!;
+      return [...w.executable,...w.uncertain,...w.notExecutable][0]!;
+    }
+    const valid={...row,opening_hours:hours};
+    const visit=await read([valid]);
+    assert.equal(visit.verdict,"EXECUTABLE");
+    for (const stale of [
+      row,{...valid,place_id:OTHER_ID},{...valid,until_s:NOW.getTime()/1000},
+      {...valid,observed_s:NOW.getTime()/1000+1},{...valid,opening_hours:{...hours,zone:"Invalid/Zone"}},
+      {...valid,opening_hours:{...hours,from:T("00:00","14"),until:T("00:00","15"),windows:[]}},
+    ]) assert.ok((await read([stale])).reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
+    assert.ok((await read([{...valid,opening_hours:{...hours,windows:[]}}])).reasonCodes.includes("EXPERIENCE_CLOSED_BEFORE_ARRIVAL"));
+    const exact=Date.parse(visit.arriveAt!)+(visit.properties.minimumMinutes+10)*60000;
+    tables.intel_state_snapshots=[{subject_id:VENUE_ID,zone_id:"",claim_type:"queue.wait",value:{minutes:10},
+      confidence:1,observed_at:T("11:59"),expires_at:T("13:00")}];
+    const until=(ms:number)=>read([{...valid,opening_hours:{...hours,windows:[{opensAt:T("11:00"),closesAt:new Date(ms).toISOString()}]}}]);
+    assert.equal((await until(exact)).leaveBy,new Date(exact).toISOString());
+    assert.ok((await until(exact-1000)).reasonCodes.includes("EXPERIENCE_CLOSES_DURING_STAY"));
+  });
+
   it("uses the current party’s authorized access evidence without disclosing a personal requirement", async () => {
     const tables=base();
     tables.trip_saved_places=[saved("park",{place_id:VENUE_ID})];
-    const record={place_id:VENUE_ID,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000};
+    const record={place_id:VENUE_ID,observed_s:0,until_s:2_000_000_000,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000};
     const grant={trip:TRIP_ID,viewer:tables.trip_members[1].user_id,starts_s:0,ends_s:2_000_000_000,requirements:["step_free"]};
     tables.trip_opportunity_access=[grant];
-    tables.trip_opportunity_place_access=[record];
+    tables.trip_opportunity_place_reviews=[record];
     async function check(expected:"executable"|"notExecutable"|"uncertain") {
       const result=await buildTripOpportunityProjection(makeClient(withStages(tables)) as any,TRIP_ID,OWNER_ID,{now:NOW});
       assert.ok(result.ok);
@@ -103,7 +134,7 @@ describe("§13 buildTripOpportunityProjection — the eight inputs from the trip
     grant.starts_s=Date.parse(T("15:50"))/1000;
     await check("executable");
     grant.starts_s=0;
-    tables.trip_opportunity_place_access=[];
+    tables.trip_opportunity_place_reviews=[];
     await check("uncertain");
     tables.trip_opportunity_access=[{...grant,viewer:OTHER_ID}];
     await check("executable");
@@ -220,6 +251,39 @@ describe("routes, Compass, Today and the map", () => {
   // tested.
   before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });
   after(() => { mock.timers.reset(); });
+
+  it("rechecks a changed venue at acceptance and writes the trip-local day, not the UTC prefix", async () => {
+    const tables=base();
+    tables.trips[0].timezone="Pacific/Kiritimati";
+    tables.trip_saved_places=[saved("museum",{place_type:"museum",place_id:VENUE_ID})];
+    const schedule={zone:"Pacific/Kiritimati",
+      from:"2026-09-13T23:00:00+14:00",until:"2026-09-14T06:00:00+14:00",
+      windows:[{opensAt:"2026-09-13T23:45:00+14:00",closesAt:"2026-09-14T05:00:00+14:00"}]};
+    const current={place_id:VENUE_ID,verified:[],party:2,starts_s:0,ends_s:2_000_000_000,
+      observed_s:0,until_s:2_000_000_000,opening_hours:schedule};
+    const rows:Row[]=[current];
+    tables.trip_opportunity_place_reviews=rows;
+    const calls:Row[]=[];
+    install(tables,[],async(fn,args)=>{
+      if(fn!=="trip_kernel_execute") return {data:null,error:null};
+      calls.push(args);
+      return {data:{ok:true,duplicate:false,version:10,event_id:7,sequence:3,result:{id:"plan-2"},contract_version:2},error:null};
+    });
+    const menu=await call("GET","opportunities");
+    const entry=menu.body.windows.find((w:Row)=>w.windowId==="fw:A:B").executable[0];
+    assert.equal(entry.arriveAt.slice(0,10),"2026-09-13");
+    const path="opportunities/"+encodeURIComponent(entry.id)+"/accept";
+    rows.length=0;
+    assert.equal((await call("POST",path,{})).status,409);
+    rows.push({...current,opening_hours:{...schedule,windows:[]}});
+    assert.equal((await call("POST",path,{})).status,409);
+    assert.equal(calls.length,0);
+    rows[0]=current;
+    assert.equal((await call("POST",path,{},"other-token")).status,403);
+    assert.equal((await call("POST",path,{})).status,201);
+    assert.equal(calls.length,1);
+    assert.match(JSON.stringify(calls[0]),/"day_date":"2026-09-14"/);
+  });
 
   it("GET /opportunities serves a member and refuses a stranger; POST accept writes ADD_PLAN through the kernel once (source_type opportunity), counts accepted, and refuses a non-executable one by reason", async () => {
     const tables = base(); tables.trip_saved_places = [saved("park"), saved("museum", { place_type: "museum" })];
@@ -438,7 +502,7 @@ it("a current review of access and availability cannot prove general museum open
   tables.trip_saved_places=[saved("museum",{place_type:"museum",place_id:VENUE_ID})];
   tables.trip_opportunity_access=[{trip:TRIP_ID,viewer:tables.trip_members[1].user_id,
     starts_s:0,ends_s:2_000_000_000,requirements:["step_free"]}];
-  tables.trip_opportunity_place_access=[{place_id:VENUE_ID,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000}];
+  tables.trip_opportunity_place_reviews=[{place_id:VENUE_ID,observed_s:0,until_s:2_000_000_000,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000}];
   const result=await buildTripOpportunityProjection(makeClient(withStages(tables)) as any,TRIP_ID,OWNER_ID,{now:NOW});
   assert.ok(result.ok);
   const entries=result.projection.windows[0];
@@ -446,4 +510,31 @@ it("a current review of access and availability cannot prove general museum open
   assert.deepEqual(entries.uncertain.map(x=>x.candidateId),["museum"]);
   assert.ok(entries.uncertain[0].reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
   assert.ok(!entries.uncertain[0].reasonCodes.includes("EXPERIENCE_ACCESSIBILITY_UNMET"));
+});
+
+it("retains verified access during the hours rollout without inferring a schedule or bypassing a refusal", async () => {
+  const tables=base();
+  tables.trip_saved_places=[saved("museum",{place_type:"museum",place_id:VENUE_ID})];
+  tables.trip_opportunity_access=[{trip:TRIP_ID,viewer:tables.trip_members[1].user_id,starts_s:0,
+    ends_s:2_000_000_000,requirements:["step_free"]}];
+  tables.trip_opportunity_place_access=[{place_id:VENUE_ID,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000}];
+  for (const code of ["SCHEMA_MISSING","42501"]) {
+    const client=makeClient(withStages(tables));
+    const from=client.from.bind(client);
+    let reviews=0, legacy=0;
+    client.from=(table:string)=>{
+      if (table==="trip_opportunity_place_access") legacy++;
+      if (table!=="trip_opportunity_place_reviews") return from(table);
+      reviews++;
+      const unavailable:any={select:()=>unavailable,in:()=>unavailable,limit:()=>({data:null,error:{code}})};
+      return unavailable;
+    };
+    const result=await buildTripOpportunityProjection(client as any,TRIP_ID,OWNER_ID,{now:NOW});
+    assert.ok(result.ok);
+    const visit=result.projection.windows[0].uncertain[0];
+    assert.ok(visit.reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
+    assert.equal(visit.reasonCodes.includes("EXPERIENCE_ACCESSIBILITY_UNMET"),code==="42501");
+    assert.equal(reviews,1);
+    assert.equal(legacy,code==="SCHEMA_MISSING"?1:0);
+  }
 });

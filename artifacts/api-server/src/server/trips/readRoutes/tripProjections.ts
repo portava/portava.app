@@ -450,7 +450,7 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     if (known) { res.status(409).json({ ok: false, error: "not_executable", reason: known.verdict, reasonCodes: known.reasonCodes, detail: known.explanation.join("; ") }); return; }
     sendError(res, "not_found", "No such opportunity in the current portfolio"); return;
   }
-  const dayDate = experience.arriveAt ? experience.arriveAt.slice(0, 10) : null;
+  const dayDate = experience.arriveAt ? localDayString(built.tripTimezone, new Date(experience.arriveAt)) : null;
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(), tripId, actorUserId: user.id, actorRole: "user",
     idempotencyKey: `opportunity:accept:${experienceId}`, type: "ADD_PLAN",

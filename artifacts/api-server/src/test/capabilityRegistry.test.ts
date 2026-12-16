@@ -160,6 +160,7 @@ describe("v2 migration checks on the service client", () => {
       return Response.json(ledger.map(row => ({ ...row, checksum: "backfill" })));
     });
     const operations = [
+      guarded(url + "trip_opportunity_place_reviews?select=place_id,opening_hours"),
       guarded(url + "rpc/event_menu_kernel_add", { method: "POST", body: "{}" }),
       guarded(url + "rab_appointment_notices?select=id"),
       guarded(url + "rent_buddy_reviews?select=*,policy:rab_review_policies(version)"),

@@ -8,6 +8,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { reviewedVenueHours } from "../domain/trips/services/ReviewedVenueHours.js";
 
 import {
   compileExperiences, primitiveFor, candidateProperties,
@@ -359,4 +360,26 @@ it("honors overnight venue hours across local midnight and the repeated fall hou
   assert.equal(admitted.verdict,"EXECUTABLE");
   assert.equal(admitted.leaveBy,"2026-11-01T06:00:00.000Z");
   assert.equal(review("2026-11-01T01:00:00-04:00").verdict,"NOT_EXECUTABLE");
+});
+
+it("validates local offsets and distinguishes a missing coverage tail from a confirmed closing", () => {
+  const from="2026-10-31T23:00:00-04:00", until="2026-11-01T04:00:00-05:00";
+  const zone="America/New_York";
+  const late=(closesAt:string)=>({zone,from,until,windows:[{opensAt:from,closesAt}]});
+  const start="2026-11-01T03:45:00.000Z";
+  const decide=(value:unknown)=>compileExperiences(inputs({
+    now:Date.parse(start), nextCommitment:null,
+    window:window({beginsAt:start,endsAt:"2026-11-01T08:00:00.000Z",durationMinutes:255,requiredDestination:null}),
+    travel:{minutes:()=>({minutes:0,mode:"walk"})},
+    candidates:[cand("late",{reviewedHours:reviewedVenueHours.parse(value),
+      liveConditions:{queueWaitMinutes:15},properties:{minimumMinutes:120,idealMinutes:120}})],
+  })).experiences[0].verdict;
+  assert.equal(decide(late("2026-11-01T01:00:00-05:00")),"EXECUTABLE");
+  const first="2026-11-01T01:00:00-04:00";
+  assert.equal(decide(late(first)),"NOT_EXECUTABLE");
+  assert.equal(decide({...late(first),until:first}),"UNCERTAIN");
+  assert.equal(reviewedVenueHours.safeParse(late("2026-11-01T01:00:00-06:00")).success,false);
+  const spring={zone,from:"2026-03-08T00:00:00-05:00",until:"2026-03-08T06:00:00-04:00",
+    windows:[{opensAt:"2026-03-08T02:30:00-05:00",closesAt:"2026-03-08T04:00:00-04:00"}]};
+  assert.equal(reviewedVenueHours.safeParse(spring).success,false);
 });

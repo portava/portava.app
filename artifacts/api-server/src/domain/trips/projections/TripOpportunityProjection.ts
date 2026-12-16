@@ -13,10 +13,8 @@
  * 2. Candidates: the crew's saved ideas (trip_saved_places), with a place
  *    type, coordinates, and — for the ones that name a canonical place —
  *    closure.state / queue.wait / access.reservation from
- *    intel_state_snapshots. Opening hours: this system stores none for a
- *    place (places has no hours column), so a candidate's hours are null and
- *    a venue-bound primitive is UNCERTAIN, never EXECUTABLE, until a source
- *    exists. That is §22.4's rule applied to what we do not know.
+ *    intel_state_snapshots. Dated hours can come only from a current
+ *    canonical place review. A bookable slot is not a schedule.
  * 3. Goals (trip_goals), participants (accepted members), the viewer's
  *    position — the pulse's, read under §10 — as the origin when the
  *    window's origin has no coordinates.
@@ -37,6 +35,7 @@
  * have, §19.4); `notify` on the projection says what that delivery would
  * decide. It does not search the city: candidates are what the crew saved.
  */
+import { reviewedVenueHours, type ReviewedVenueHours } from "../services/ReviewedVenueHours.js";
 import { randomUUID } from "node:crypto";
 import { logger } from "../../../lib/logger.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
@@ -89,7 +88,7 @@ export interface TripOpportunityProjection extends TripProjectionEnvelope {
 }
 
 export type OpportunityProjectionResult =
-  | { ok: true; projection: TripOpportunityProjection }
+  | { ok: true; projection: TripOpportunityProjection; tripTimezone: string }
   | { ok: false; reason: "TRIP_NOT_FOUND" | "TRIP_PROJECTION_UNAVAILABLE" | "FEATURE_DISABLED" | "TRIP_PROJECTION_VERSION_AHEAD" | "TRIP_PROJECTION_SCHEMA_MISMATCH" | "TRIP_PROJECTION_STALE"; message: string };
 
 export const OPPORTUNITY_READING =
@@ -317,7 +316,6 @@ export async function buildTripOpportunityProjection(
     return {
       id: String(s.id), placeId: s.place_id ? String(s.place_id) : null, name: String(s.place_name ?? ""), placeType: s.place_type ?? null, point: point(s.lat, s.lng),
       properties: l?.reservationRequired === true ? { reservationRequired: true } : undefined,
-      openingWindows: null, // no hours source in this system — stated, not guessed
       liveConditions: l ? { closure: l.closure ?? null, queueWaitMinutes: l.queueWaitMinutes ?? null, crowdLevel: l.crowdLevel ?? null, confidence: l.confidence ?? null } : null,
       source: "saved_idea",
     };
@@ -368,18 +366,42 @@ export async function buildTripOpportunityProjection(
   type Evidence = { place_id:string; verified:string[]; party:number; starts_s:number; ends_s:number };
   let grants:Grant[]=[];
   const access=new Map<string,Evidence>();
+  const schedules=new Map<string,ReviewedVenueHours>();
   if (candidates.length && freedom.windows.length) {
     const result=await sc.from("trip_opportunity_access").select("viewer, starts_s, ends_s, requirements").eq("trip",tripId).limit(257);
     if (result.error || !Array.isArray(result.data) || result.data.length>256)
       return {ok:false,reason:"TRIP_PROJECTION_UNAVAILABLE",message:"Trip access preferences could not be verified"};
     grants=result.data;
-    if (grants.length && subjectIds.length) {
-      // Omitted or truncated evidence is unknown, never a positive match.
-      const facts=await sc.from("trip_opportunity_place_access").select("place_id, verified, party, starts_s, ends_s").in("place_id",subjectIds.slice(0,128)).limit(128);
-      if (!facts.error) for(const row of (facts.data ?? []) as Evidence[]) {
-        if (Array.isArray(row.verified)) access.set(row.place_id,row);
+    if (subjectIds.length) {
+      // One bounded snapshot for both access and hours. Preserve the older
+      // access-only path during a staged rollout. It cannot establish hours.
+      const ids=subjectIds.slice(0,128);
+      const result=await sc.from("trip_opportunity_place_reviews")
+        .select("place_id, verified, party, starts_s, ends_s, observed_s, until_s, opening_hours")
+        .in("place_id",ids).limit(128);
+      if (result.error && grants.length && ["SCHEMA_MISSING","PGRST205","42P01"].includes(result.error.code)) {
+        const old=await sc.from("trip_opportunity_place_access").select("place_id, verified, party, starts_s, ends_s")
+          .in("place_id",ids).limit(128);
+        if (!old.error) for (const row of (old.data ?? []) as Evidence[]) {
+          if (Array.isArray(row.verified)) access.set(row.place_id,row);
+        }
+      } else if (!result.error) {
+        for (const row of (result.data ?? []) as (Evidence & {opening_hours:unknown; observed_s:number; until_s:number})[]) {
+          if (!Number.isSafeInteger(row.observed_s) || !Number.isSafeInteger(row.until_s) ||
+              row.observed_s*1000>nowMs || row.until_s*1000<=nowMs) continue;
+          if (grants.length && Array.isArray(row.verified)) access.set(row.place_id,row);
+          const hours=reviewedVenueHours.safeParse(row.opening_hours);
+          if (hours.success) schedules.set(row.place_id,hours.data);
+        }
       }
     }
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate.placeId) continue;
+    candidate.reviewedAccess=access.get(candidate.placeId) ?? null;
+    const hours=schedules.get(candidate.placeId);
+    if (hours) candidate.reviewedHours=hours;
   }
 
   // 4. compile per open window, current-or-next first
@@ -398,7 +420,7 @@ export async function buildTripOpportunityProjection(
     }));
     const r = compileExperiences({
       now: nowMs, window: w, origin, participants,
-      candidates:grants.length ? candidates.map(c=>({...c,reviewedAccess:access.get(c.placeId??"")??null})) : candidates,
+      candidates,
       liveSignals: pulse.signals, travel: travelEstimator,
       goals, preferences: {}, nextCommitment: dest ? { id: dest.commitmentId, arriveBy: dest.arriveBy, point: dest.point, placeId: dest.placeId ?? null } : null, prepMinutes: w.reservedMinutes ?? 0,
     });
@@ -472,7 +494,7 @@ export async function buildTripOpportunityProjection(
   void persistTripDecision(sc, decision);
 
   return {
-    ok: true,
+    ok: true, tripTimezone: freedom.tripBounds?.timezone ?? "UTC",
     projection: {
       ...envelope, tripId, decisionId: decision.decisionId, attention: health.attention,
       windows: suppressed ? views.map((v) => ({ ...v, executable: [] })) : views,

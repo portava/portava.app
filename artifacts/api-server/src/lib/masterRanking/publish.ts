@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reviewedVenueHours } from '../../domain/trips/services/ReviewedVenueHours.js';
 import { trailMovement } from './trailMovement.js';
 import { z } from 'zod';
 import type { Request, Response } from 'express';
@@ -131,6 +132,7 @@ export async function commitSourceReview(res: Response, reviewer: string, eventI
 }
 
 const visitReview = z.object({
+  opening_hours:reviewedVenueHours.optional(),
   booking_service:z.object({kind:z.enum(['flight','stay','activity','transport','other']),
     issuer:z.string().trim().min(1).max(128),occurrence:z.string().trim().min(1).max(128), movement:trailMovement.optional()}).strict().optional(),
   reviewed_creator:uuid.optional(),checkpoint:number.positive().optional(),
@@ -154,7 +156,7 @@ export const publishVisitReview = asyncHandler(async (req,res) => {
   const input = visitReview.safeParse(req.body);
   const kind = z.enum(['place','trail','roam']).safeParse(req.params.kind);
   if (!input.success || !kind.success || (kind.data==='roam')!==(input.data.checkpoint!==undefined) ||
-      (kind.data!=='place' && input.data.booking_service?.movement!==undefined) ||
+      (kind.data!=='place' && (input.data.booking_service?.movement!==undefined || input.data.opening_hours!==undefined)) ||
       (kind.data==='roam' && input.data.capacity!==null) || !uuid.safeParse(req.params.id).success) {
     sendError(res,'invalid_payload','Invalid reviewed visit'); return;
   }

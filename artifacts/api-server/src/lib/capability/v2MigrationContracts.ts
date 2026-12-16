@@ -112,4 +112,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4332_trail_mixed_admission.sql", "7ebc281b9313770c0de8a9e9a724c4608d21b780e5026a572aa81088cc037824", ["trail_departure_facts()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()", "trail_mixed_status()"]],
   ["4333_trail_dispatch_claim.sql", "16a89398d4df0da9a957c2dd8a1caf7a56e0b48343e2154ab6bee0747ec19fd1", ["roam_coordinate()", "roam_trip_action()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
   ["4334_trail_dispatch_owner.sql", "8a9a1d2e2952f6d163f460ae55892d6daa8d88eb5507088d7c3e3aa2449385b8", ["roam_coordinate()", "roam_trip_action()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
+  ["4335_trip_reviewed_hours.sql", "6144ecf12a87c69600b9fc66593504bec4c894d57d2279fccb39e6e6ce55e735", ["trip_opportunity_place_reviews"]],
 ];

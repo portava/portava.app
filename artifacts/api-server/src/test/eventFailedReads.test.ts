@@ -1449,6 +1449,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await db.exec(publisher ? sql.replaceAll('statement_timestamp()', 'to_timestamp('+clock+')') : sql);
     }
     await db.exec(migration('4319_trip_opportunity_access'));
+    await db.exec(migration('4335_trip_reviewed_hours'));
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
@@ -1473,6 +1474,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       OR has_function_privilege(r,'publish_trip_access_session(text,uuid,uuid,uuid,jsonb)','EXECUTE')
       OR has_table_privilege(r,'trip_opportunity_access','SELECT')
       OR has_table_privilege(r,'trip_opportunity_place_access','SELECT')
+      OR has_table_privilege(r,'trip_opportunity_place_reviews','SELECT')
       OR has_function_privilege(r,'event_menu_session_editor(uuid,uuid,text,uuid,text,text)','EXECUTE')
       OR has_function_privilege(r,'event_menu_consent_editor(uuid,text)','EXECUTE')
       OR has_function_privilege(r,'request_route_plan_quote(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
@@ -1720,9 +1722,54 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       duration_s:300,availability:'PASS',safety:'PASS',requirements:[],quality_bp:7000,exposures:0,successes:0,trend_bp:0};
     const visitPath=(kind:string,id:string)=>`/admin/discovery/${kind}/${id}/visit-review`;
     await post(visitPath('place',place),'viewer',visit,403);
-    await post(visitPath('place',place),'admin',visit);
-    assert.equal((await post(visitPath('place',place),'admin',visit)).status,'replayed');
+    const tokyo=(delta:number)=>new Date((clock+delta+9*3600)*1000).toISOString().replace('Z','+09:00');
+    const initialHours={zone:'Asia/Tokyo',from:tokyo(-600),until:tokyo(12000),
+      windows:[{opensAt:tokyo(10),closesAt:tokyo(6000)}]};
+    const initialPlaceVisit={...visit,opening_hours:initialHours};
+    await post(visitPath('place',place),'admin',initialPlaceVisit);
+    assert.equal((await post(visitPath('place',place),'admin',initialPlaceVisit)).status,'replayed');
     await post(visitPath('place',place),'admin',{...visit,cost_minor:9000},409);
+    // The canonical review is the only publisher of general venue hours.
+    // Preserve the original ranking inputs after this transaction.
+    await db.exec('BEGIN');
+    try {
+      const at=(delta:number)=>new Date((clock+delta)*1000).toISOString();
+      const opening_hours={zone:'UTC',from:at(-600),until:at(7200),windows:[{opensAt:at(10),closesAt:at(6000)}]};
+      const published={...visit,command:key(95351),revision:2,opening_hours};
+      const path=visitPath('place',place);
+      const read=async()=> (await db.query("SELECT opening_hours FROM trip_opportunity_place_reviews WHERE place_id=$1",[place])).rows;
+      assert.deepEqual(await read(),[{opening_hours:initialHours}]);
+      await post(path,'viewer',published,403);
+      await post(visitPath('trail',trail),'admin',published,400);
+      await post(visitPath('roam',outing),'admin',{...published,capacity:null,checkpoint:1},400);
+      await post(path,'admin',{...published,place_revision:at(-350)},409);
+      await post(path,'admin',{...published,opening_hours:{...opening_hours,zone:'Europe/Paris'}},400);
+      await post(path,'admin',{...published,opening_hours:{...opening_hours,windows:[{opensAt:at(10),closesAt:at(7201)}]}},400);
+      await post(path,'admin',published);
+      assert.equal((await post(path,'admin',published)).status,'replayed');
+      assert.deepEqual(await read(),[{opening_hours}]);
+      await post(path,'admin',{...published,opening_hours:{...opening_hours,windows:[]}},409);
+      for(const change of [
+        "UPDATE places SET updated_at=updated_at+interval '1 second' WHERE id=$1",
+        "UPDATE places SET status='inactive' WHERE id=$1",
+        "UPDATE discovery_menu_visits SET terms=jsonb_set(terms,'{until_s}','0') WHERE place_id=$1",
+        "UPDATE discovery_menu_visits SET terms=jsonb_set(terms,'{safety}','\"FAIL\"') WHERE place_id=$1",
+      ]) {
+        await db.exec('SAVEPOINT venue_change; RESET ROLE');
+        await db.query(change,[place]);
+        await db.exec('SET ROLE service_role');
+        assert.deepEqual(await read(),[],change);
+        await db.exec('ROLLBACK TO SAVEPOINT venue_change; RELEASE SAVEPOINT venue_change');
+      }
+      const closed={...published,command:key(95352),revision:3,opening_hours:{...opening_hours,windows:[]}};
+      await post(path,'admin',closed);
+      assert.equal((await post(path,'admin',published)).status,'replayed');
+      assert.deepEqual(await read(),[{opening_hours:closed.opening_hours}]);
+      await post(path,'admin',{...visit,command:key(95353),revision:4});
+      assert.deepEqual(await read(),[{opening_hours:null}]);
+      t.diagnostic('Venue hours checked against review replay, expiry, canonical changes, closure and withdrawal');
+    } finally { await db.exec('ROLLBACK'); }
+
     await post(visitPath('trail',trail),'admin',{...visit,command:key(311),reviewed_creator:ADMIN},409);
     await post(visitPath('trail',trail),'admin',{...visit,command:key(311),reviewed_creator:HOST,channels:['curated'],quality_bp:8500});
     await post(visitPath('roam',outing),'admin',{...visit,command:key(312),checkpoint:1,capacity:null,channels:['interest','emerging']});
@@ -1897,6 +1944,11 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       assert.ok(full);
       assert.deepEqual(full.candidates.map(row=>row.kind).sort(),['outing','outing','outing','place','trail']);
       assert.deepEqual(full.reviewed_creators,{[EV]:HOST,[trail]:HOST});
+      assert.doesNotMatch(JSON.stringify(full),/opening_hours|opensAt|closesAt/);
+      const rankedPlace=full.candidates.find(row=>row.candidate_id===place);
+      assert.ok(rankedPlace);
+      assert.equal(Reflect.get(rankedPlace,'available_from_s'),visit.available_from_s);
+      assert.equal(Reflect.get(rankedPlace,'available_until_s'),visit.available_until_s);
       await db.exec('BEGIN');
       try {
         await post(visitPath('roam',outing),'admin',{...visit,command:key(330+i),revision:2,checkpoint:1,capacity:null,reviewed_creator:HOST});

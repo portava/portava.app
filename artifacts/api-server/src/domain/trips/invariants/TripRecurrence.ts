@@ -218,6 +218,14 @@ function wallClockMs(instant: Date, timeZone: string): number {
   return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second"));
 }
 
+/** Match an explicit offset timestamp to the actual wall clock. Either
+ * occurrence of a repeated hour is valid when its own offset is supplied. */
+export function matchesZonedInstant(stamp: string, zone: string): boolean {
+  const instant = new Date(stamp);
+  return Number.isFinite(instant.getTime()) && isKnownTimeZone(zone) &&
+    wallClockMs(instant, zone) === Date.parse(stamp.slice(0, 19) + "Z");
+}
+
 export interface ZonedInstant { instant: Date; dst: OccurrenceDst }
 
 /**
