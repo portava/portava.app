@@ -84,9 +84,6 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
     assert.equal(await worker.call("decide", ben, { action: "place_hold", instruction: granted }), null);
     assert.equal(charged(), before);
     replacement.cancel("replacement-released");
-    // The attempt that learns of the release records it and is refused, uncharged. The next one is measured afresh.
-    assert.equal(await worker.call("decide", ben, { action: "place_hold", instruction: granted }), null);
-    assert.equal(charged(), before);
     assert.deepEqual(await worker.call("decide", ben, { action: "place_hold", instruction: granted }), { state: "held" });
 
     // The processor captures; the reply never arrives and the worker dies with it.

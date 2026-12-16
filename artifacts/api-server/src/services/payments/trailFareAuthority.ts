@@ -130,7 +130,8 @@ async function recordObservation(provider:PaymentProvider,s:PaymentIntentSnapsho
     handle:intentHandle(s),observed:{...s.amount,...v,rank:intentCounters(s)[2]}}));
 }
 // A read-only caller checks the processor's reply the same way but records nothing.
-async function paymentStatus(row:History,provider:PaymentProvider,persist=true) {
+// `stored` hears when the reply added an observation the row did not have.
+async function paymentStatus(row:History,provider:PaymentProvider,persist=true,stored?:()=>void) {
   const unknown={state:'reconciling',processorExposure:row.amount};
   if(!row.claimed) return {processorExposure:0,state:row.withdrawn?'withdrawn':row.until<=Math.floor(Date.now()/1000)?'expired':'authorized_by_payer'};
   if(!row.intent || provider.id!==row.intent.processor) return unknown;
@@ -145,6 +146,7 @@ async function paymentStatus(row:History,provider:PaymentProvider,persist=true) 
       s.amountCapturedMinor>row.amount || s.amountRefundedMinor>s.amountCapturedMinor) return unknown;
     const recorded=persist ? await recordObservation(provider,s) : checkedObservation(s);
     if(!recorded) return unknown;
+    if(persist && !isDeepStrictEqual(recorded,row.last_verified)) stored?.();
     const {captured,refunded,capturable,state:processorState}=recorded;
     const state=refunded>0?(refunded===captured?'refunded':'partially_refunded'):
       captured>0?(captured===row.amount?'captured':'partially_captured'):
@@ -234,16 +236,18 @@ async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[]
   // Exposure accounting and permission to dispatch are different. A payer
   // may have enough headroom even when an already bound receipt is unreadable.
   // Include unregistered co-payers, but never mix a different review into this gate.
+  let changed=false;
   const pendingReceipts=new Set<unknown>([...candidates,...nativeOnly.filter(row=>
     row.version===reviewed.version && row.locator.quote===reviewed.quote)]);
   let selected=0n;
   for(const row of rows) {
-    const status=await paymentStatus(row,provider,persist);
+    const status=await paymentStatus(row,provider,persist,()=>{changed=true;});
     const processor=BigInt(status.processorExposure);
     if(row.claimed) totals.set(row.currency,(totals.get(row.currency)??0n)+processor);
     let native=BigInt(row.binding.native_amount_minor);
     const read=row.native_canceled ? {release:{unsubmitted:!row.claimed},unrecorded:false} : await released(row.binding);
     const release=read.release;
+    if(release && !row.native_canceled) changed=true;
     if(row.void_requested || release) {
       // Preserve the original booking. Only settled corrections or a durable
       // pre-dispatch fence plus a carrier release can eliminate its exposure.
@@ -272,6 +276,7 @@ async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[]
   for(const row of nativeOnly) {
     const read=row.canceled ? {release:{unsubmitted:true},unrecorded:false} : await released({...row,issuer:row.provider});
     const release=read.release;
+    if(release && !row.canceled) changed=true;
     // A claim may have won while the carrier was being read. Carry the full
     // amount for this snapshot. The next atomic budget read joins its intent.
     const original=release?.unsubmitted ? 0n : BigInt(row.amount);
@@ -291,19 +296,27 @@ async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[]
       pendingReceipts.delete(row);
     }
   }
-  return {totals,obligations,selected,pendingReceipts,lines};
+  // `changed`: this pass stored a release or an observation, so the rows it was given are no longer current.
+  return {totals,obligations,selected,pendingReceipts,lines,changed};
 }
 
 export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
   my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void) {
-  // Load both sets in one database snapshot so a concurrent payer registration
-  // cannot remove a share from one read before it appears in the other.
-  const snapshot=await rpc('trail_fare_instruction',{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
-  const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
-    await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
-  const rows=z.array(instruction).parse(snapshot.instructions);
-  const nativeOnly=z.array(nativeShare).parse(snapshot.native);
-  const {totals,obligations,selected,pendingReceipts}=await countObligations(scope,reviewed,rows,nativeOnly,owners,true);
+  const read=async()=>{
+    // Load both sets in one database snapshot so a concurrent payer registration
+    // cannot remove a share from one read before it appears in the other.
+    const snapshot=await rpc('trail_fare_instruction',{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
+    const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
+      await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
+    const rows=z.array(instruction).parse(snapshot.instructions);
+    const nativeOnly=z.array(nativeShare).parse(snapshot.native);
+    return {snapshot,service,...await countObligations(scope,reviewed,rows,nativeOnly,owners,true)};
+  };
+  let seen=await read();
+  // A claim compares these exact rows. Judge the payer on the evidence this read
+  // stored, once. Anything that moves again is left for the claim to refuse.
+  if(seen.changed) seen=await read();
+  const {snapshot,service,totals,obligations,selected,pendingReceipts}=seen;
   onSnapshot?.(snapshot,service,pendingReceipts.size===0);
   const amounts=[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>({currency,amount_minor:value.toString()}));
   const facts=reviewed.my_facts;
