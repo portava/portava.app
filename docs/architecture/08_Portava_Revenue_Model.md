@@ -133,14 +133,14 @@ place, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async fu
 which returns a three-state result (`resolved` / `no_such_level` / `read_failed`) and has **no
 numeric fallback arm at all** — precisely because, as that module's header puts it, the deleted
 literals "were not defaults, they were guesses wearing a default's clothes". The earnings summary
-now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8634#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
-and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8651#const rule = feeSchedule.rule;`,
+now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8673#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
+and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8690#const rule = feeSchedule.rule;`,
 REFUSING (`conflict` on a level with no fee row, `db_error` on an unreadable table) rather than
 quoting a number nobody configured. A ratchet names all three dead literals so they cannot come
 back: `artifacts/api-server/src/test/rentBuddyFeeSchedule.test.ts:312`.
 
 The citations this section carried had also drifted onto unrelated code and are removed rather
-than moved: `routes/rentABuddy.ts:7290#const isNightlife` is the `isNightlife` line of the traveller-eligibility
+than moved: `routes/rentABuddy.ts:7329#const isNightlife` is the `isNightlife` line of the traveller-eligibility
 endpoint, line 6251 is blank, and line 6290 is elsewhere in that same endpoint — none of them ever
 held a fee literal. **What this correction does NOT do:** it does not re-score §2's other
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10

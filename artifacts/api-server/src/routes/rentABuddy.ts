@@ -6516,19 +6516,51 @@ const STAMP_SETTLED = new Set(["already_awarded", "already_earned", "definition_
 const outcomeToken = (reason: unknown) => (/^[a-z_]{1,40}/.exec(String(reason ?? "")) ?? ["unavailable"])[0];
 type ServiceDb = NonNullable<ReturnType<typeof getServiceClient>>;
 
-/** Tell the buddy about a stamp this delivery newly awarded (never a duplicate). */
-export async function notifyTopRatedStamp(serviceClient: ServiceDb, userId: string, bookingId: string): Promise<void> {
-  const { NotificationService } = await import("../services/notifications/NotificationService.js");
-  const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
-  const row = await new NotificationService(serviceClient).create({
-    userId, eventType: "passport.stamp_earned", sourceType: "rent_buddy", sourceId: bookingId,
-    params: { stamps: "top_rated_buddy", count: "1" },
-  });
-  if (row) await new NotificationRouter(serviceClient).route(row);
+/** One notice per (buddy, booking) award: the id a retry reuses, so a second attempt finds the first. */
+export function topRatedNoticeId(userId: string, bookingId: string): string {
+  const h = createHash("sha256").update(`rab-top-rated-stamp-notice:${userId}:${bookingId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/**
+ * Tell the buddy about the stamp this booking's award earned. Idempotent: the
+ * notice row has a fixed id per (buddy, booking), so a retry after a lost reply
+ * answers "duplicate" instead of notifying twice. Throws when the notice could
+ * not be stored, so the receipt keeps the passport stage owed and retries it.
+ * Delivery to channels follows the stored row; a routing failure is logged and
+ * not retried, because the in-app notice already exists.
+ */
+export async function notifyTopRatedStamp(serviceClient: ServiceDb, userId: string, bookingId: string): Promise<"sent" | "duplicate" | "skipped"> {
+  const { NotificationService } = await import("../services/notifications/NotificationService.js");
+  const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+  const id = topRatedNoticeId(userId, bookingId);
+  const stored = async () => {
+    const r = await serviceClient.from("notifications").select("id").eq("id", id).maybeSingle();
+    if (r.error) throw new Error("Stamp notice state unavailable");
+    return r.data != null;
+  };
+  if (await stored()) return "duplicate";
+  const out = await new NotificationService(serviceClient).createDetailed({
+    idempotentId: id, userId, eventType: "passport.stamp_earned", sourceType: "rent_buddy", sourceId: bookingId,
+    params: { stamps: "top_rated_buddy", count: "1" },
+  });
+  if (out.row) {
+    await new NotificationRouter(serviceClient).route(out.row)
+      .catch((err: unknown) => logger.warn({ err }, "RAB stamp-earned notice stored but not routed"));
+    return "sent";
+  }
+  if (out.refusal === "duplicate") return "duplicate";
+  if (out.refusal === "insert_failed") {
+    if (await stored()) return "duplicate"; // a concurrent delivery stored it first
+    throw new Error("Stamp notice unavailable");
+  }
+  return "skipped"; // the notification owner's own policy (privacy, template)
+}
+
+type StampNotifier = (serviceClient: ServiceDb, userId: string, bookingId: string) => Promise<unknown>;
+
 export async function deliverReleasedReviewEffect(
-  serviceClient: ServiceDb, claim: ReleasedReviewClaim, notify = notifyTopRatedStamp,
+  serviceClient: ServiceDb, claim: ReleasedReviewClaim, notify: StampNotifier = notifyTopRatedStamp,
 ): Promise<"settled" | "deferred"> {
   const settle = async (stage: "trust" | "passport" | "retry", outcome: string) => {
     const r = await serviceClient.rpc("rab_settle_review_effect", { p_review: claim.reviewId, p_stage: stage, p_outcome: outcome });
@@ -6586,12 +6618,19 @@ export async function deliverReleasedReviewEffect(
             return "deferred";
           }
           outcome = `passport_${token}`;
-          // Only a NEW award notifies; a retry finds already_earned and stays
-          // silent. The stamp is already held, so a failed notice is logged and
-          // never re-awards.
-          if (award.awarded) {
-            await notify(serviceClient, claim.revieweeId, claim.bookingId)
-              .catch(() => logger.warn("RAB stamp-earned notice unavailable"));
+          // This booking's award notifies: a new award, or already_awarded (the
+          // award for this booking exists, so an earlier attempt may have lost
+          // its notice). The notice is idempotent per booking, so a retry never
+          // notifies twice; already_earned (held from another booking) stays
+          // silent. A notice that could not be stored keeps the stage owed;
+          // the retry finds already_awarded and never re-awards.
+          if (award.awarded || token === "already_awarded") {
+            try {
+              await notify(serviceClient, claim.revieweeId, claim.bookingId);
+            } catch {
+              await settle("retry", "passport_notice_unavailable");
+              return "deferred";
+            }
           }
         } else outcome = "passport_below_threshold";
       }
@@ -6611,7 +6650,7 @@ export async function deliverReleasedReviewEffect(
 
 /** Deliver due released-review effects, on one booking or (null) all of them. */
 export async function applyReleasedBuddyReviews(
-  serviceClient: ServiceDb, bookingId: string | null, limit = 50, notify = notifyTopRatedStamp,
+  serviceClient: ServiceDb, bookingId: string | null, limit = 50, notify: StampNotifier = notifyTopRatedStamp,
 ) {
   let settled = 0, deferred = 0;
   for (let i = 0; i < limit; i++) {

@@ -11,8 +11,16 @@
 -- pinned by 3520's privilege classification, and no existing row is rewritten.
 -- Concurrent writers of one (person, definition) take one transaction-scoped
 -- advisory lock in turn; under READ COMMITTED each check after the lock sees the
--- other writer's committed row. Repeatable definitions are untouched; a revoked
+-- other writer's committed row. A REPEATABLE READ or SERIALIZABLE writer would
+-- check against a snapshot older than the lock, so it is refused with 40001
+-- (retry) instead of trusted: every application writer goes through PostgREST,
+-- which runs READ COMMITTED. Repeatable definitions are untouched; a revoked
 -- stamp frees the slot, exactly as 2072 already allows.
+--
+-- A definition becoming non-repeatable is serialized with awards of it: each
+-- award reads its definition FOR SHARE, so a flip waits for an award in flight
+-- (and then counts its row), and an award arriving during a flip waits and then
+-- reads the flipped definition.
 BEGIN;
 
 -- Refuse rather than guess if a target already holds duplicates.
@@ -28,10 +36,19 @@ END $$;
 
 CREATE FUNCTION public.user_stamps_live_once() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE repeatable boolean;
 BEGIN
-  IF NEW.is_revoked OR NOT EXISTS(SELECT FROM public.stamp_definitions d
-      WHERE d.id = NEW.stamp_definition_id AND NOT coalesce(d.is_repeatable, false)) THEN
+  IF NEW.is_revoked THEN
     RETURN NEW;
+  END IF;
+  SELECT coalesce(d.is_repeatable, false) INTO repeatable
+    FROM public.stamp_definitions d WHERE d.id = NEW.stamp_definition_id FOR SHARE;
+  IF repeatable IS DISTINCT FROM false THEN
+    RETURN NEW;  -- repeatable, or no such definition (its foreign key refuses it)
+  END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'could not serialize a non-repeatable stamp award: user_stamps_live_once needs READ COMMITTED'
+      USING ERRCODE = '40001', HINT = 'Retry the award in a READ COMMITTED transaction.';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('user_stamps_live_once:' || NEW.user_id || ':' || NEW.stamp_definition_id, 0));
   IF EXISTS(SELECT FROM public.user_stamps s WHERE s.user_id = NEW.user_id

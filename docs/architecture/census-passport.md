@@ -2084,7 +2084,7 @@ cleanly beside a parallel lane's §23 (admin stamp screens), which it complement
 for every failure, including a refused UPDATE and a failed audit write — an admin was told the
 stamp did not exist when the database had not answered. `revokeStamp` / `restoreStamp` now mark a
 database failure (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:878#if (error) return { revoked: false, reason: error.message, failure: "db_error" };`,
-`artifacts/api-server/src/services/passport/StampAwardEngine.ts:962#if (error) return { restored: false`),
+`artifacts/api-server/src/services/passport/StampAwardEngine.ts:985#if (error) return { restored: false`),
 a failed audit write is marked the same way, and a rollback that fails after it is named in the
 reason (`artifacts/api-server/src/services/passport/StampAwardEngine.ts:904#const rolledBack = rollbackErr`).
 The routes log it and answer db_error; "no stamp in that state" is still 404

@@ -329,8 +329,14 @@ describe("RAB released review effects", { skip }, () => {
     const r = [served(w, { travelerRating: 5 }), served(w, { travelerRating: 5 }), served(w, { travelerRating: 5 })];
     r.forEach((x) => due(x.travelerReview));
     exec(`SELECT rab_release_due_reviews()`);
+    // Shaped like notifyTopRatedStamp: one stored notice per (buddy, booking),
+    // so a replay of the awarding booking answers "duplicate".
     const notices: Array<[string, string]> = [];
-    const notify = async (_db: unknown, user: string, booking: string) => { notices.push([user, booking]); };
+    const notify = async (_db: unknown, user: string, booking: string) => {
+      if (notices.some(([u, b]) => u === user && b === booking)) return "duplicate";
+      notices.push([user, booking]);
+      return "sent";
+    };
     const mod = await routes();
     const stale = client();
     const staleClaim = await stale.rpc("rab_claim_review_effects", { p_booking: r[2]!.booking });
@@ -342,6 +348,51 @@ describe("RAB released review effects", { skip }, () => {
     assert.equal(stamps(w.buddyUser), 1);
     assert.equal(notices.length, 1, "one notice for one new stamp");
     assert.equal(notices[0]![0], w.buddyUser, "to the buddy who earned it");
+  });
+
+  it("retries a failed stamp-earned notice through the receipt and delivers it once, without re-awarding", async () => {
+    const w = world();
+    const r = [served(w, { travelerRating: 5 }), served(w, { travelerRating: 5 }), served(w, { travelerRating: 5 })];
+    r.forEach((x) => due(x.travelerReview));
+    exec(`SELECT rab_release_due_reviews()`);
+    const delivered = new Set<string>();
+    let attempts = 0;
+    const notify = async (_db: unknown, user: string, booking: string) => {
+      attempts++;
+      if (attempts === 1) throw new Error("notification store unavailable");
+      const key = `${user}:${booking}`;
+      const fresh = !delivered.has(key);
+      delivered.add(key);
+      return fresh ? "sent" : "duplicate";
+    };
+    const mod = await routes();
+    await mod.applyReleasedBuddyReviews(client(), null, 50, notify);
+    assert.equal(stamps(w.buddyUser), 1, "the stamp is awarded even though its notice failed");
+    assert.equal(delivered.size, 0, "the first notice attempt failed");
+    const owed = scalar(`SELECT count(*) FROM rab_review_effects e JOIN rent_buddy_reviews v ON v.id=e.review_id
+      WHERE v.booking_id IN (${r.map((x) => `'${x.booking}'`).join(",")}) AND e.passport_at IS NULL`);
+    assert.equal(Number(owed), 1, "the passport stage of the awarding review stays owed");
+    r.forEach((x) => leaseExpired(x.travelerReview));
+    await mod.applyReleasedBuddyReviews(client(), null, 50, notify);
+    r.forEach((x) => leaseExpired(x.travelerReview));
+    await mod.applyReleasedBuddyReviews(client(), null, 50, notify);
+    assert.equal(stamps(w.buddyUser), 1, "never re-awarded");
+    assert.equal(delivered.size, 1, "the notice is delivered once on retry");
+    assert.equal([...delivered][0]!.split(":")[0], w.buddyUser);
+  });
+
+  it("stores the real stamp-earned notice once per buddy and booking, so a retry is a duplicate", async () => {
+    const w = world();
+    const booking = randomUUID();
+    const mod = await routes();
+    const first = await mod.notifyTopRatedStamp(client(), w.buddyUser, booking);
+    const again = await mod.notifyTopRatedStamp(client(), w.buddyUser, booking);
+    const stored = Number(scalar(`SELECT count(*) FROM notifications WHERE user_id='${w.buddyUser}'
+      AND event_type='passport.stamp_earned' AND source_id='${booking}'`));
+    exec(`DELETE FROM notifications WHERE user_id='${w.buddyUser}'`);
+    assert.equal(first, "sent");
+    assert.equal(again, "duplicate");
+    assert.equal(stored, 1, "one notice row");
   });
 
   it("keeps owed credits while trust is disabled, reports their age, and delivers them once when re-enabled", async () => {

@@ -472,6 +472,29 @@ async function _awardStampCore(
     //  - In the fresh-award path it means a concurrent award of the same
     //    (user, definition, source) won the race — the stamp is already earned.
     if ((stampErr as any).code === "23505") {
+      // user_stamps_live_once (4321): the person already holds this
+      // non-repeatable stamp from ANOTHER source. This source's award event
+      // (written above, or by an earlier attempt the heal path is retrying)
+      // never became a stamp, so it is withdrawn rather than left claiming one.
+      // A failed withdrawal is retried by the next call's heal path, which
+      // lands here again.
+      const constraintText = `${(stampErr as any).message ?? ""} ${(stampErr as any).details ?? ""}`;
+      if (/user_stamps_live_once/.test(constraintText)) {
+        const { error: withdrawErr } = await sc
+          .from("stamp_award_events")
+          .delete()
+          .eq("idempotency_key", idemKey)
+          .eq("status", "awarded");
+        if (withdrawErr) {
+          console.error(JSON.stringify({
+            event: "stamp.award.superseded_event_withdraw_failed",
+            user_id: userId,
+            definition_slug: definitionSlug,
+            source_type: sourceType,
+          }));
+        }
+        return { awarded: false, reason: "already_earned" };
+      }
       return {
         awarded: false,
         reason: skipToStampInsert ? "already_awarded" : "already_earned",
