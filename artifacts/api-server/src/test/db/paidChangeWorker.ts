@@ -24,7 +24,7 @@ import { supabaseBookingPaymentStore } from "../../services/payments/bookingPaym
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
 import { executePlannedPayouts, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
 import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
-import { requestBookingRefund } from "../../services/payments/bookingPayments/refunds.ts";
+import { requestBookingRefund, settleReviewedSegment } from "../../services/payments/bookingPayments/refunds.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
 import * as fares from "../../services/payments/trailFareAuthority.ts";
 import type { FareOwner, TrailFareOwners } from "../../services/payments/trailFareAuthority.ts";
@@ -120,6 +120,15 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
     const { data, error } = await bridge.client.rpc(fn, args);
     if (error) throw new Error(`${fn}: ${error.message}`);
     return data;
+  },
+  /** Finance's decision and the refund it leaves owed, in the order of POST /rent-a-buddy/admin/segment-settlements/:id. */
+  settle: async (args: Record<string, unknown>, exactFee = true) => {
+    const settling = exactFee ? buddyDeps : { ...buddyDeps, provider: { ...buddyDeps.provider, capabilities: () => ({ ...FAKE_CAPABILITIES, exactPlatformFeeReturn: false }) } };
+    const decide = () => commands["rpc"]!("rab_review_segment_correction", args) as Promise<any>;
+    const decision = await decide();
+    const refund = await settleReviewedSegment(settling, { bookingId: String(args["p_booking"]), adminUserId: String(args["p_admin"]) }, decision);
+    if (!refund) return decision;
+    return refund.httpStatus >= 400 ? refund : decide();
   },
   http: async (person: string, method: string, path: string, body?: unknown) => {
     signedIn[person] = person;

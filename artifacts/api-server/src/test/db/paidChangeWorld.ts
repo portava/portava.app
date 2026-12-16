@@ -153,7 +153,7 @@ export async function paidChangeWorld() {
   const processor: FakePaymentProvider = createFakePaymentProvider();
   /** Every operation that reached the processor and can move money, as it saw it. */
   const operations: Array<{ method: string; key: string; intent: string | null; outcome: string }> = [];
-  const MONEY = new Set(["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "cancelPaymentIntent", "refundPayment"]);
+  const MONEY = new Set(["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "cancelPaymentIntent", "refundPayment", "returnPlatformFee"]);
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
   let stalled: { method: string; arrived: () => void; released: Promise<void> } | null = null;
   let distorted: ((method: string, real: any) => any) | null = null;
@@ -366,9 +366,22 @@ export async function paidChangeWorld() {
     const as = { bookingId: booking, actorUserId: id[traveler] };
     return {
       booking, user, recipient, as,
-      checkout: (by: Worker, expectedTotalMinor: number) => by.call("buddy", "checkout", [{ ...as, expectedTotalMinor }]),
+      checkout: (by: Worker, expectedTotalMinor: number, tipMinor?: number) => by.call("buddy", "checkout", [{ ...as, expectedTotalMinor, tipMinor }]),
       confirm: (by: Worker) => by.call("buddy", "confirm", [{ ...as, paymentMethodRef: "fake_pm_card", returnUrl: null }]),
       refund: (by: Worker, request: Json) => by.call("buddy", "refund", [{ ...as, actorIsAdmin: false, ...request }]),
+      /** Seeded: the Buddy handed over after `agreedMinor` of the service and Finance holds the booking. Returns the Finance person. */
+      async handedOver(agreedMinor: number, tipMinor = 0) {
+        await db.query("UPDATE public.rent_buddy_profiles SET hourly_rate_usd=$2::numeric/200 WHERE user_id=$1", [user, p.service]);
+        await db.query("UPDATE public.rent_buddy_bookings SET reviewed_total_minor=$2, rab_settlement_hold=true WHERE id=$1", [booking, p.service]);
+        await db.query(`INSERT INTO public.rab_accepted_segment_terms SELECT b.id,b.buddy_id,1,'timed',7200,$2::int,'USD',now()-interval '1 day',
+          jsonb_build_object('currency','USD','buddyId',b.buddy_id,'serviceMinor',$2::int,'tipMinor',$3::int,'milestones','[]'::jsonb) FROM public.rent_buddy_bookings b WHERE b.id=$1`, [booking, p.service, tipMinor]);
+        await db.query("INSERT INTO public.rab_rescue_meetups(offer_id,generation,case_revision,seconds,total_minor,code_hash,expires_at,verified_at) VALUES($1,0,1,7200,$2,'\\x00',now(),date_trunc('hour',now())-interval '2 hours')", [booking, p.service]);
+        await db.query("INSERT INTO public.rab_served_segments SELECT b.id,b.buddy_id,date_trunc('hour',now())-interval '2 hours',date_trunc('hour',now()),$2,'USD','handoff' FROM public.rent_buddy_bookings b WHERE b.id=$1", [booking, agreedMinor]);
+        const finance = randomUUID();
+        await db.query("INSERT INTO auth.users(id,email) VALUES($1,'finance@local.test')", [finance]);
+        await db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,'finance_local','Finance','admin')", [finance]);
+        return finance;
+      },
       /** The booking and every payment attempt on it, as stored. */
       stored: async () => ({
         booking: (await all("SELECT status::text, payment_status::text FROM public.rent_buddy_bookings WHERE id=$1", [booking]))[0],

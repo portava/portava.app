@@ -204,11 +204,30 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
   return "applied";
 }
 
+/**
+ * A refund whose reply never reached us is still `requested` here, with no reference. The provider reports the key it
+ * was asked under, and that names the request exactly. Null when the refund is not one of ours.
+ */
+async function bindLostRefund(deps: PaymentSliceDeps, snap: RefundSnapshot): Promise<WebhookEventOutcome | string | null> {
+  if (!snap.requestKey) return null;
+  const payment = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
+  if (!payment.ok) return "store unreadable";
+  if (!payment.value) return null;
+  const rows = await deps.store.listRefundsForPayment(payment.value.id);
+  if (!rows.ok) return "store unreadable";
+  const asked = rows.value.find((r) => r.idempotencyKey === snap.requestKey && r.refundRef === null);
+  if (!asked) return null;
+  const w = await deps.store.updateRefund(asked.id, { refundRef: snap.refundRef, state: snap.state, amountMinor: snap.amount.amountMinor, lastSnapshot: snap });
+  return w.ok ? "applied" : "refund write failed";
+}
+
 async function applyRefund(deps: PaymentSliceDeps, snap: RefundSnapshot, eventId:string): Promise<WebhookEventOutcome | string> {
   // The MONEY of a refund is booked from the intent's refunded counter (applyIntent); this records the refund's own state.
   const found = await deps.store.findRefundByRef(deps.provider.id, snap.refundRef);
   if (!found.ok) return "store unreadable";
   if (!found.value) {
+    const bound = await bindLostRefund(deps, snap);
+    if (bound !== null) return bound;
     const parent = await deps.provider.readRefundParent?.(snap);
     if (parent?.reference.kind !== "trail_fare") return "ignored";
     const { recoverTrailFareIntent, reconcileFareCredit } = await import("../trailFareAuthority.js");

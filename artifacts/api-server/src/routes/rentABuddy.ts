@@ -4633,12 +4633,13 @@ router.post("/rent-a-buddy/admin/segment-settlements/:id",async(req,res)=>{
     p_delivered:evidence.deliveredMilestones,p_tax_credit:evidence.taxCreditMinor,p_tax_reference:evidence.taxReference}) :
     admin.sc.rpc("rab_decide_segment",args);
   const decision=await decide();
-  if(decision.error||decision.data?.state!=="refund_due")return planReply(res,decision);
+  // A refund that is owed is sent; one that was interrupted is picked up where it stopped.
+  if(decision.error||!["refund_due","refund_pending","finance_reconciliation"].includes(decision.data?.state))return planReply(res,decision);
   if(!await requireRentBuddyEnabled(admin.sc,res))return;
   const {productionPaymentDeps}=await import("./rentABuddyPayments.js");
-  const {requestBookingRefund}=await import("../services/payments/bookingPayments/refunds.js");
-  const refund=await requestBookingRefund(productionPaymentDeps(admin.sc),{bookingId:id,actorUserId:admin.userId,actorIsAdmin:true,
-    trigger:"support_decision",amountMinor:decision.data.refundDueMinor,requestKey:"segment/"+id});
+  const {settleReviewedSegment}=await import("../services/payments/bookingPayments/refunds.js");
+  const refund=await settleReviewedSegment(productionPaymentDeps(admin.sc),{bookingId:id,adminUserId:admin.userId},decision.data);
+  if(!refund)return planReply(res,decision);
   if(refund.httpStatus>=400)return res.status(refund.httpStatus).json(refund.body);
   return planReply(res,await decide());
 });

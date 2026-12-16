@@ -47,18 +47,6 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
   }
   const agreed = (minor: number, balance = minor) => ({ earnings: { dashboard: minor, breakdown: minor, summary: minor }, collected: { breakdown: minor, summary: minor }, nothingCollected: [false, false], journal: minor, balance });
 
-  /** Seeded: the Buddy handed over after `agreedMinor` of the 40.00 and Finance holds the booking. Returns the Finance person. */
-  async function handedOver(b: Buddy, agreedMinor: number) {
-    await w.db.query("UPDATE public.rent_buddy_profiles SET hourly_rate_usd=20 WHERE user_id=$1", [b.user]);
-    await w.db.query("UPDATE public.rent_buddy_bookings SET reviewed_total_minor=4000, rab_settlement_hold=true WHERE id=$1", [b.booking]);
-    await w.db.query(`INSERT INTO public.rab_accepted_segment_terms SELECT b.id,b.buddy_id,1,'timed',7200,4000,'USD',now()-interval '1 day',jsonb_build_object('currency','USD','buddyId',b.buddy_id,'serviceMinor',4000,'tipMinor',0,'milestones','[]'::jsonb) FROM public.rent_buddy_bookings b WHERE b.id=$1`, [b.booking]);
-    await w.db.query("INSERT INTO public.rab_rescue_meetups(offer_id,generation,case_revision,seconds,total_minor,code_hash,expires_at,verified_at) VALUES($1,0,1,7200,4000,'\\x00',now(),date_trunc('hour',now())-interval '2 hours')", [b.booking]);
-    await w.db.query("INSERT INTO public.rab_served_segments SELECT b.id,b.buddy_id,date_trunc('hour',now())-interval '2 hours',date_trunc('hour',now()),$2,'USD','handoff' FROM public.rent_buddy_bookings b WHERE b.id=$1", [b.booking, agreedMinor]);
-    const finance = randomUUID();
-    await w.db.query("INSERT INTO auth.users(id,email) VALUES($1,'finance@local.test')", [finance]);
-    await w.db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,'finance_local','Finance','admin')", [finance]);
-    return finance;
-  }
   const receipt = async (who: string) => (await get(who, `/rent-a-buddy/bookings/${maya.booking}/segment-settlement`)).body.statement;
   const intent = async (b: Buddy) => (await w.all<{ intent_ref: string }>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [b.booking]))[0]!.intent_ref;
   const back = (b: Buddy, amountMinor: number, requestKey = "refund") => b.refund(worker, { trigger: "support_decision", amountMinor, requestKey, actorUserId: w.id.ben, actorIsAdmin: true });
@@ -76,7 +64,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
 
   it("E2 a partial service, corrected by Finance: the receipt, the journal and the Buddy agree on what was delivered", async () => {
     await paid(maya, 4400);
-    const finance = await handedOver(maya, 2400);
+    const finance = await maya.handedOver(2400);
     const [payment] = await w.all<{ id: string }>("SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [maya.booking]);
     const decide = () => worker.call("rpc", "rab_review_segment_correction", { p_admin: finance, p_booking: maya.booking, p_payment: payment!.id, p_delivered: [], p_tax_credit: 160, p_tax_reference: "credit-1", p_reference: "partial", p_due: 2400 });
     const due = await decide();
@@ -141,7 +129,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
 
   it("E5 a lost dispute takes back the whole charge, and the Buddy sees the shortfall", async () => {
     await paid(maya, 4400);
-    await handedOver(maya, 4000);
+    await maya.handedOver(4000);
     const d = w.processor.control.openDispute(await intent(maya), "fraudulent"); await w.deliver(worker);
     assert.deepEqual(await shown(maya), agreed(3600), "an open dispute decides nothing");
     assert.equal((await receipt(w.id.ana)).currentPaymentState, "issuer_dispute");

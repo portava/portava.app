@@ -351,6 +351,10 @@ describe("FW5 — any order, any multiplicity, the same state", () => {
     for (const held of both(event("e1", sampleIntent({ ...captured, amountCapturedMinor: 11_000, amountRefundedMinor: 0 })), event("e2", sampleIntent({ ...captured, amountCapturedMinor: 5000, amountRefundedMinor: 1 })))) {
       assert.equal(held?.amountRefundedMinor, 1);
     }
+    // The rest of a stated fee follows its refund in the same second. As TEXT "99" sorts after "100"; more has gone back at 100.
+    for (const held of both(event("e1", sampleIntent({ ...captured, amountRefundedMinor: 900, platformFeeRefundedMinor: 99 })), event("e2", sampleIntent({ ...captured, amountRefundedMinor: 900, platformFeeRefundedMinor: 100 })))) {
+      assert.equal(held?.platformFeeRefundedMinor, 100);
+    }
     // With every counter equal, state rank decides.
     for (const held of both(event("e1", sampleIntent({ state: "requires_action", updatedAt: at })), event("e2", sampleIntent({ state: "requires_capture", updatedAt: at })))) {
       assert.equal(held?.state, "requires_capture");

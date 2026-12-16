@@ -29,7 +29,7 @@ import { createFakeTaxProvider, type TaxProvider } from "../services/payments/Ta
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import { quoteBookingPayment, startBookingCheckout, confirmBookingPayment } from "../services/payments/bookingPayments/checkout.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
-import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
+import { requestBookingRefund, settleReviewedSegment } from "../services/payments/bookingPayments/refunds.js";
 import { planMonthlyPayouts, executePlannedPayouts, holdOrReleasePayout } from "../services/payments/bookingPayments/payouts.js";
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
@@ -1840,18 +1840,37 @@ describe("after a handoff, each Buddy's money is their own", () => {
     assert.deepEqual(books(), { ...expected, first: 0, second: 0, processor: 640 });
   });
 
-  // The provider returns its fee in proportion to the WHOLE charge, tip included: floor(800 x 3080 / 4625) = 532, not the
-  // 560 the review approved. 4317 holds that as `finance_reconciliation` (rabAppointmentBridge.db.test.ts), so it is never
-  // called settled, but no refund can reach the approved split. Returning an exact fee is a second provider call with its
-  // own recovery, so it needs a contract change, not a different number here.
-  it("a named tip does not change the fee the review approved to return", { todo: "refundPayment cannot return an exact platform fee" }, async () => {
+  // A provider returns its fee in proportion to the WHOLE charge, tip included: floor(800 x 3080 / 4625) = 532, not the
+  // 560 the review approved. The rest is stated in a second call (test/db/buddyReviewedRefund.db.test.ts loses its reply).
+  it("a named tip does not change the fee the review approved to return", async () => {
     seedBooking(w, { reviewedTipMinor: 225 });
     await onboardBuddy(w);
     const first = await pay(BOOKING, 4625);
     w.store.payments.set(first, { ...w.store.payments.get(first)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
-    await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 3080 });
+    const r = await settleReviewedSegment(w.deps, { bookingId: BOOKING, adminUserId: ADMIN }, { state: "refund_due", refundDueMinor: 3080 });
+    assert.deepEqual([r?.httpStatus, r?.body["platformFeeRefundedMinor"], r?.body["platformFeeReturn"]], [202, 560, "returned"]);
     await deliverAll(w);
     assert.deepEqual([w.store.payments.get(first)!.platformFeeRefundedMinor, of(BUDDY_PARTY)], [560, -(1200 - 120 + 225)]);
+  });
+
+  it("a refund nobody reviewed keeps its proportional fee, tip or no tip", async () => {
+    seedBooking(w, { reviewedTipMinor: 225 });
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4625);
+    assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 3080 })).body["platformFeeRefundedMinor"], 532);
+    await deliverAll(w);
+    assert.equal(w.store.payments.get(first)!.platformFeeRefundedMinor, 532);
+  });
+
+  it("a double-submitted partial refund is one refund, and stays recorded as the success it was", async () => {
+    seedBooking(w);
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4400);
+    const ask = () => requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 3080, requestKey: "once" });
+    assert.deepEqual([(await ask()).httpStatus, (await ask()).httpStatus], [202, 202], "more than half is gone, and the repeat is still the same refund");
+    assert.deepEqual([...w.store.refunds.values()].map((r) => [r.state, r.amountMinor]), [["succeeded", 3080]]);
+    await deliverAll(w);
+    assert.equal(w.store.payments.get(first)!.amountRefundedMinor, 3080);
   });
 
   // Who covers a refund made after the Buddy was paid is an open Finance decision (rab/decision-pack.md, "Separate

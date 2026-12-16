@@ -36,7 +36,7 @@ describe("a withdrawal against a claimed capture (proposal)", { skip: !HAVE_DB }
   const UNTOUCHED = { state: "requires_capture", capturable: 1200, captured: 0, refunded: 0 };
   const TAKEN = { state: "succeeded", capturable: 0, captured: 1200, refunded: 0 };
   /** Nothing that is delivered or asked again may move the books. */
-  const settled = async (net: Record<string, number>, by = worker) => {
+  const settled = async (net: Record<string, number | undefined>, by = worker) => {
     await w.deliver(by, { duplicates: 1 });
     assert.deepEqual(await w.balances(), { "ana USD": 1000, ...net });
     const books = await w.books();
