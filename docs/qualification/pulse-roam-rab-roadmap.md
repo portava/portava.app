@@ -6,7 +6,22 @@ December 12, 2026 · Application baseline `51ce65ff2` · Scope includes Trips/Pl
 
 December 12, 2026. This inventory covers the 37 audit contracts, the retained product families and the later local closure receipts. Older milestone tables below record the state at the time of each pass. Shared bookings, dated copies, accepted organizer handover, five additional booking kinds, the private paid rejoin and pre-service cash rescue all have local implementation evidence. [Original master](</Users/areyouok/Desktop/architecture update/Rumazi_Master_Architecture_Algorithms_and_Implementation_v1_0.md>) · [v2 master](</Users/areyouok/Desktop/architecture update/Rumazi_Master_Architecture_Algorithms_and_Implementation_v2_0.md>) · [Contract and product-family crosswalk](master-v2-coverage.md)
 
-### Coding gaps found in current paths
+### December 15 follow-up on PR #832
+
+These results update the December 12 inventory below. They cover local execution on top of `8ed92cf69`. Ranking remains in shadow mode, live rescue stays off and all RAB release gates remain open.
+
+| Priority | Local result | Remaining boundary |
+| --- | --- | --- |
+| 1 · Opportunity fit | The Trips session editor records an explicit opt-in for group fit. The existing compiler checks the affected participants and visit interval against current, reviewed place evidence. Missing proof stays uncertain and conflicting entrance evidence blocks the visit. The group receives no individual requirements. Server tests cover saving, withdrawal, leaving and rejoining, replay, capacity and availability. | Migration 4319 is local only. Access checks need its verified receipt. Saved venues without an authoritative opening schedule still have unknown hours. A visit availability window does not establish general opening hours. |
+| 2 · Compare alternatives | The private review now compares the viewer’s selected connection and effective return deadline even when shared costs and stops stay unchanged. | Verified in local component tests. Private information remains confined to the current viewer. |
+| 3 · Linked bookings | The destination trip supplies its timezone. Local midnight and both occurrences of the autumn 01:30 are covered, with explicit offsets and a UTC fallback. | Component checks ran in UTC and Asia/Tokyo. Physical phone verification remains separate. |
+| 4 · Offline edits | The existing queue keeps conflicts across restart. A traveler can discard or review and resubmit against a fresh copy with a new command identity. Acknowledged versions make old signed copies stale without changing the signed bytes. | Local storage and component tests cover retry, account changes, conflicts and reopening. Airplane-mode verification on a phone is outstanding. |
+
+**Verification.** The ordinary API command and the dedicated database commands have different responsibilities. Fourteen database-only cases ran on disposable PostgreSQL 17.11. The database runners reject skips and the registration check requires all eight files. The separate concurrency run includes four of those same cases. Discovery SQL now uses the bundled PGlite when no override is provided. The database migration and rollback keep original session terms. After rollback and reapplication, sharing requires renewed opt-in.
+
+**Release dependencies.** The target still needs reviewed schema receipts, the live schema checks and a resolution for shared CI media retention. No shared database or policy changed. Scheduled RAB review effects, multi-currency dispatch and recovery, funded alternative search and the wider qualification work remain separate.
+
+### Coding gaps recorded on December 12
 
 | Priority | Existing owner | Remaining change and local acceptance |
 | --- | --- | --- |

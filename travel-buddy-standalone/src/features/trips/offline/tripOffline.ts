@@ -98,6 +98,7 @@ async function discardRevokedCopy(tripId:string,scope:DiscoveryScope,status:numb
   const key=storageKey('bundle',tripId,scope);
   latestBundleRead.delete(key);
   await (await store()).removeItem(key);
+  await (await store()).removeItem(storageKey('version',tripId,scope));
   const map = await import('../../map/cache/offlineBaseMap.ts');
   await map.removeBaseMapRegion('trip:'+encodeURIComponent(scope.viewer!)+':'+tripId);
   return true;
@@ -151,12 +152,12 @@ async function store(): Promise<KeyValueStore> {
 const issuedTo = new WeakMap<SignedBundle,{scope:DiscoveryScope;request:symbol}>();
 const latestBundleRead = new Map<string,symbol>();
 const signedIn = (scope:DiscoveryScope) => Boolean(scope.viewer?.startsWith('u:'));
-function storageKey(kind:'bundle'|'queue',tripId:string,scope:DiscoveryScope) {
+function storageKey(kind:'bundle'|'queue'|'version',tripId:string,scope:DiscoveryScope) {
   if (!signedIn(scope)) throw new Error('Sign in to access this offline trip.');
   return 'trips:offline:'+kind+':v2:'+encodeURIComponent(scope.viewer!)+':'+tripId;
 }
 
-export interface StoredBundle { signed: SignedBundle; storedAt: string }
+export interface StoredBundle { signed: SignedBundle; storedAt: string; replayVersion?: number }
 
 export async function storeBundle(tripId: string, signed: SignedBundle, now = Date.now()): Promise<StoredBundle> {
   const issued = issuedTo.get(signed);
@@ -172,11 +173,14 @@ export async function storeBundle(tripId: string, signed: SignedBundle, now = Da
 export async function loadStoredBundle(tripId: string): Promise<StoredBundle | null> {
   const scope = currentDiscoveryScope();
   if (!signedIn(scope)) return null;
-  const raw = await (await store()).getItem(storageKey('bundle',tripId,scope));
+  const storage=await store();
+  const [raw,latest]=await Promise.all([storage.getItem(storageKey('bundle',tripId,scope)),storage.getItem(storageKey('version',tripId,scope))]);
   if (!raw || !isCurrentDiscoveryScope(scope)) return null;
   try {
     const rec = JSON.parse(raw) as StoredBundle;
-    return looksLikeSigned(rec?.signed) && rec.signed.bundle.tripId === tripId && typeof rec.storedAt === 'string' ? rec : null;
+    if (!looksLikeSigned(rec?.signed) || rec.signed.bundle.tripId !== tripId || typeof rec.storedAt !== 'string') return null;
+    return Number.isSafeInteger(Number(latest)) && Number(latest)>rec.signed.bundle.sourceTripVersion
+      ? {...rec,replayVersion:Number(latest)} : rec;
   } catch { return null; }
 }
 
@@ -191,8 +195,8 @@ export interface QueuedTripOperation {
   clientOccurredAt: string;
   idempotencyKey: string;
 }
-export type QueuedState = 'pending' | 'revalidate' | 'held';
-export interface QueuedEntry { op: QueuedTripOperation; state: QueuedState; note: string | null }
+export type QueuedState = 'pending' | 'revalidate' | 'held' | 'conflict';
+export interface QueuedEntry { op: QueuedTripOperation; state: QueuedState; note: string | null; conflictVersion?: number }
 export interface SettledEntry { op: QueuedTripOperation; outcome: 'replayed' | 'duplicate' | 'rejected' | 'conflict'; reasonCode: string | null; detail: string | null }
 
 export const QUEUE_MAX_OPERATIONS = 50;
@@ -211,13 +215,21 @@ export async function loadQueue(tripId:string, scope=currentDiscoveryScope()):Pr
   try { const q=JSON.parse(raw); return Array.isArray(q) ? q.filter(e=>e?.op?.tripId===tripId) : []; } catch { return []; }
 }
 const queueWrites = new Map<string,Promise<void>>();
-async function editQueue<T>(tripId:string,scope:DiscoveryScope,edit:(rows:QueuedEntry[])=>{rows:QueuedEntry[];result:T}):Promise<T> {
+async function editQueue<T>(tripId:string,scope:DiscoveryScope,edit:(rows:QueuedEntry[])=>{rows:QueuedEntry[];result:T;replayVersion?:number}):Promise<T> {
   const key = storageKey('queue',tripId,scope);
   const work = (queueWrites.get(key) ?? Promise.resolve()).then(async()=>{
     const storage = await store();
     const rows = await loadQueue(tripId,scope);
     if (!isCurrentDiscoveryScope(scope)) throw new Error('The signed-in traveler changed.');
     const update = edit(rows);
+    // Persist the acknowledged version before removing completed operations.
+    // A crash between writes replays the original keys, never a new completion.
+    if (update.replayVersion !== undefined && Number.isSafeInteger(update.replayVersion)) {
+      const marker=storageKey('version',tripId,scope);
+      const previous=Number(await storage.getItem(marker));
+      if (!isCurrentDiscoveryScope(scope)) throw new Error('The signed-in traveler changed.');
+      if (update.replayVersion>previous) await storage.setItem(marker,String(update.replayVersion));
+    }
     await storage.setItem(key,JSON.stringify(update.rows));
     return update.result;
   });
@@ -269,19 +281,27 @@ export interface ReplayOutcome {
 }
 export type ReplayResult = ReplayOutcome | {state:'revoked'} | { state: 'nothing_queued' } | { state: 'off' } | { state: 'unavailable'; detail: string; reason?: string };
 
-interface ServerResult { operationId: string; type: string; decision: 'replay' | 'revalidate' | 'reject'; ok?: boolean; duplicate?: boolean; reasonCode?: string | null; detail?: string | null; version?: number }
+interface ServerResult { currentVersion?: number; operationId: string; type: string; decision: 'replay' | 'revalidate' | 'reject'; ok?: boolean; duplicate?: boolean; reasonCode?: string | null; detail?: string | null; version?: number }
 
 /** Apply the server's per-operation decisions to the queue — pure, pinned. */
 export function applyReplayResults(queue: QueuedEntry[], results: ServerResult[]): { remaining: QueuedEntry[]; settled: SettledEntry[] } {
   const byId = new Map(results.map((r) => [r.operationId, r]));
   const remaining: QueuedEntry[] = []; const settled: SettledEntry[] = [];
   for (const e of queue) {
+    // A delayed duplicate response cannot consume an edit awaiting human review.
+    if (e.state === 'conflict') { remaining.push(e); continue; }
     const r = byId.get(e.op.operationId);
     if (!r) { remaining.push(e); continue; }
     if (r.decision === 'replay' && r.ok) { settled.push({ op: e.op, outcome: r.duplicate ? 'duplicate' : 'replayed', reasonCode: null, detail: r.detail ?? null }); continue; }
+    if (r.reasonCode === 'TRIP_VERSION_CONFLICT') {
+      settled.push({op:e.op,outcome:'conflict',reasonCode:r.reasonCode,detail:r.detail ?? null});
+      remaining.push({op:e.op,state:'conflict',note:r.detail ?? 'Review the updated trip before retrying.',
+        ...(Number.isSafeInteger(r.currentVersion) ? {conflictVersion:r.currentVersion} : {})});
+      continue;
+    }
     if (r.decision === 'reject') { settled.push({ op: e.op, outcome: 'rejected', reasonCode: r.reasonCode ?? 'TRIP_OFFLINE_QUEUE_REJECTED', detail: r.detail ?? null }); continue; }
     if (r.decision === 'revalidate') { remaining.push({ ...e, state: 'revalidate', note: r.detail ?? 'the server asks you to confirm this against the current trip' }); continue; }
-    if (r.reasonCode === 'TRIP_VERSION_CONFLICT') { settled.push({ op: e.op, outcome: 'conflict', reasonCode: r.reasonCode, detail: r.detail ?? null }); continue; }
+
     if (r.reasonCode === 'TRIP_KERNEL_UNAVAILABLE') { remaining.push({ ...e, state: 'held', note: r.detail ?? 'held until the kernel is on' }); continue; }
     settled.push({ op: e.op, outcome: 'rejected', reasonCode: r.reasonCode ?? null, detail: r.detail ?? null });
   }
@@ -292,7 +312,7 @@ export function applyReplayResults(queue: QueuedEntry[], results: ServerResult[]
 export async function replayQueue(tripId: string, opts: { onlyPending?: boolean } = {}): Promise<ReplayResult> {
   const scope=currentDiscoveryScope();
   const queue = await loadQueue(tripId,scope);
-  const toSend = queue.filter((e) => (opts.onlyPending ?? true) ? e.state !== 'revalidate' : true);
+  const toSend = queue.filter(e => e.state !== 'conflict' && (!(opts.onlyPending ?? true) || e.state !== 'revalidate'));
   if (toSend.length === 0) return { state: 'nothing_queued' };
   if (!isConfigured() || !apiBase()) return { state: 'off' };
   const token = await bearerToken();
@@ -304,23 +324,47 @@ export async function replayQueue(tripId: string, opts: { onlyPending?: boolean 
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ operations: toSend.map((e) => e.op), ...(stored ? { bundle: { bundle: stored.signed.bundle, signature: stored.signed.signature } } : {}) }),
     });
-    const body = (await res.json().catch(() => null)) as { results?: ServerResult[]; currentVersion?: number; counts?: Record<string, number>; reading?: string; error?: string; reason?: string; message?: string } | null;
+    const body = (await res.json().catch(() => null)) as { tripId?: string; results?: ServerResult[]; currentVersion?: number; counts?: Record<string, number>; reading?: string; error?: string; reason?: string; message?: string } | null;
     if (!res.ok) {
       if (await discardRevokedCopy(tripId,scope,res.status,body)) return {state:'revoked'};
       if (res.status === 404 && (body?.error === 'feature_disabled' || body?.reason === 'FEATURE_DISABLED')) return { state: 'off' };
       return { state: 'unavailable', detail: body?.message ?? `HTTP ${res.status}`, reason: body?.reason };
     }
-    if (!body || !Array.isArray(body.results)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!body || (body.tripId!==undefined && body.tripId!==tripId) || !Array.isArray(body.results)) return { state: 'unavailable', detail: 'unreadable response' };
     const sent = new Set(toSend.map(entry=>entry.op.operationId));
-    const results = body.results.filter(r=>sent.has(r.operationId));
+    const results = body.results.filter(r=>sent.has(r.operationId)).map(r => ({
+      ...r, currentVersion: r.currentVersion ?? body.currentVersion ?? undefined,
+    }));
     const {remaining,settled} = await editQueue(tripId,scope,rows=>{
       const result=applyReplayResults(rows,results);
-      return {rows:result.remaining,result};
+      return {rows:result.remaining,result,replayVersion:body.currentVersion};
     });
     return { state: 'replayed', currentVersion: typeof body.currentVersion === 'number' ? body.currentVersion : null, counts: body.counts ?? {}, settled, remaining, reading: body.reading ?? null };
   } catch (e: any) {
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
   }
+}
+
+// Resolve only a definitive version refusal. Uncertain operations retain their
+// original idempotency key until the owner returns a decision.
+export async function resolveOfflineConflict(tripId:string, operationId:string, reviewedVersion:number | 'discard'):Promise<boolean> {
+  const scope=currentDiscoveryScope();
+  if (!signedIn(scope)) return false;
+  return editQueue(tripId,scope,rows=>{
+    const index=rows.findIndex(e=>e.state==='conflict' && e.op.operationId===operationId);
+    const entry=rows[index];
+    if (!entry) return {rows,result:false};
+    const next=rows.slice();
+    if (reviewedVersion==='discard') next.splice(index,1);
+    else {
+      if (!Number.isSafeInteger(reviewedVersion) || reviewedVersion < (entry.conflictVersion ?? 0) ||
+          reviewedVersion <= (entry.op.expectedTripVersion ?? -1)) return {rows,result:false};
+      const id=uuid();
+      next[index]={state:'pending',note:null,op:{...entry.op,expectedTripVersion:reviewedVersion,
+        operationId:id,idempotencyKey:'offline:'+tripId+':'+id,clientOccurredAt:new Date().toISOString()}};
+    }
+    return {rows:next,result:true};
+  });
 }
 
 /** A revalidated operation is re-queued as pending with the version the user confirmed against. */

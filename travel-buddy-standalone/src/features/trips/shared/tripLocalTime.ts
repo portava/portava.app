@@ -62,6 +62,17 @@ export function instantInZone(iso: string | null | undefined, zone: string | nul
   return { date: `${y}-${pad(mo)}-${pad(d)}`, time: `${pad(h)}:${pad(mi)}` };
 }
 
+// Keep repeated autumn clock times distinguishable, even on a phone in another zone.
+export function tripInstantLabel(iso: string, zone?: string | null): string {
+  if (!/(?:Z|[+-]\d\d:\d\d)$/i.test(iso)) return 'Time unavailable';
+  const local = instantInZone(iso, zone);
+  if (!local) return Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString() + ' (UTC)' : 'Time unavailable';
+  const wall = Date.parse(local.date + 'T' + local.time + ':00Z');
+  const minutes = wall / 60000 - Math.floor(Date.parse(iso) / 60000);
+  const offset = (minutes < 0 ? '-' : '+') + pad(Math.floor(Math.abs(minutes) / 60)) + ':' + pad(Math.abs(minutes) % 60);
+  return local.date + ' ' + local.time + ' ' + zone + ' (' + offsetWords(offset) + ')';
+}
+
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

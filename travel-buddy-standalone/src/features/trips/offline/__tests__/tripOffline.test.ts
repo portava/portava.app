@@ -96,6 +96,37 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
     const full = await mod.enqueueOperation(TRIP, { type: 'SET_PRESENCE', now: NOW });
     assert.equal(full.ok, false); if (!full.ok) assert.equal(full.reason, 'QUEUE_FULL');
   });
+  it('retains a conflicted draft across reload, isolates accounts and never replays it until reviewed',async()=>{
+    const disk=mod.memoryStore();
+    mod._setStore(disk);
+    const draft=await mod.enqueueOperation(TRIP,{type:'COMPLETE_ACTIVITY',payload:{item_id:'p1',patch:{status:'done'}},expectedTripVersion:7});
+    assert.ok(draft.ok);
+    const op=draft.entry.op;
+    respond=()=>new Response(JSON.stringify({currentVersion:9,results:[{operationId:op.operationId,
+      type:op.type,decision:'replay',ok:false,reasonCode:'TRIP_VERSION_CONFLICT'}]}));
+    assert.equal((await mod.replayQueue(TRIP)).state,'replayed');
+    mod._setStore(disk);
+    assert.equal((await mod.loadQueue(TRIP))[0]?.conflictVersion,9);
+    assert.equal((await mod.replayQueue(TRIP,{onlyPending:false})).state,'nothing_queued');
+    assert.equal(calls.length,1);
+    noteDiscoveryViewer('u:other');
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,'discard'),false);
+    noteDiscoveryViewer('u:'+traveler);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,8),false);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,9),true);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,op.operationId,9),false);
+    const [next]=await mod.loadQueue(TRIP);
+    assert.equal(next?.state,'pending');
+    assert.equal(next?.op.expectedTripVersion,9);
+    assert.deepEqual(next?.op.payload,op.payload);
+    assert.notEqual(next?.op.idempotencyKey,op.idempotencyKey);
+    assert.notEqual(next?.op.operationId,op.operationId);
+    respond=()=>new Response(JSON.stringify({currentVersion:10,results:[{operationId:next!.op.operationId,
+      type:op.type,decision:'replay',ok:false,reasonCode:'TRIP_VERSION_CONFLICT'}]}));
+    await mod.replayQueue(TRIP);
+    assert.equal(await mod.resolveOfflineConflict(TRIP,next!.op.operationId,'discard'),true);
+    assert.deepEqual(await mod.loadQueue(TRIP),[]);
+  });
   it('applyReplayResults: replayed and duplicate leave as done, rejected leaves with the reason, a conflict is settled as a conflict (never overwritten), revalidate stays marked, a kernel-off refusal stays held, an unanswered one stays pending', () => {
     const op = (id: string, type = 'JOIN_PLAN') => ({ op: { operationId: id, tripId: TRIP, expectedTripVersion: 7, type, payload: {}, clientOccurredAt: new Date(NOW).toISOString(), idempotencyKey: `k-${id}` }, state: 'pending' as const, note: null });
     const queue = [op('a'), op('b'), op('c'), op('d'), op('e'), op('f'), op('g')];
@@ -108,8 +139,9 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
       { operationId: 'f', type: 'JOIN_PLAN', decision: 'replay', ok: false, reasonCode: 'TRIP_KERNEL_UNAVAILABLE', detail: 'kernel off' },
     ]);
     assert.deepEqual(settled.map((s) => [s.op.operationId, s.outcome]), [['a', 'replayed'], ['b', 'duplicate'], ['c', 'rejected'], ['d', 'conflict']]);
-    assert.deepEqual(remaining.map((r) => [r.op.operationId, r.state]), [['e', 'revalidate'], ['f', 'held'], ['g', 'pending']]);
-    assert.equal(remaining[0]!.note, 'confirm against version 9');
+    assert.deepEqual(remaining.map((r) => [r.op.operationId, r.state]), [['d', 'conflict'], ['e', 'revalidate'], ['f', 'held'], ['g', 'pending']]);
+    assert.equal(remaining[0]!.note, 'the trip moved on');
+    assert.equal(remaining[1]!.note, 'confirm against version 9');
   });
   it('replayQueue posts the queue with the stored bundle, keeps what the server said to keep, and a confirmed operation goes back to pending at the current version', async () => {
     await mod.storeBundle(TRIP, signed() as any, NOW);
@@ -130,6 +162,9 @@ describe('the queue: §18.3\'s contract, the server\'s decisions applied', () =>
     assert.equal(calls[0]!.url, `http://api.test/api/trips/${TRIP}/operations`);
     assert.equal(sent.operations.length, 2); assert.equal(sent.bundle.signature, 'a'.repeat(64)); assert.equal(sent.bundle.bundle.sourceTripVersion, 7);
     assert.equal(r.currentVersion, 9);
+    const reopened = await mod.loadStoredBundle(TRIP);
+    assert.equal(reopened?.replayVersion,9);
+    assert.deepEqual(reopened?.signed,signed(),'the replay watermark does not rewrite a signed itinerary');
     assert.deepEqual(r.settled.map((s) => s.outcome), ['replayed']);
     assert.deepEqual(r.remaining.map((e) => [e.op.type, e.state]), [['CANCEL_PLAN', 'revalidate']]);
     assert.deepEqual((await mod.loadQueue(TRIP)).map((e) => e.state), ['revalidate'], 'the queue on disk is what the server left');

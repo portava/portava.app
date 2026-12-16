@@ -4,7 +4,7 @@ import { uuid } from 'expo-modules-core';
 import { z } from 'zod';
 import { Button as ReviewButton } from '../../eventMenu/controls.tsx';
 import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
-import { reviewedTimeSeconds, typedTimeFromSeconds } from '../shared/tripLocalTime.ts';
+import { tripInstantLabel, reviewedTimeSeconds, typedTimeFromSeconds } from '../shared/tripLocalTime.ts';
 import { TrailFarePayments } from './TrailFarePayments.tsx';
 import { CompassTrailPreview } from './CompassTrailPreview.tsx';
 import { TrailPartyProposal } from './TrailPartyProposal.tsx';
@@ -41,18 +41,21 @@ const detail = z.object({
 });
 type Review = z.infer<typeof detail>;
 type Line = { label: string; amount: number; timing: string };
-const localTime = (seconds: number) => new Date(seconds * 1000).toLocaleString();
+const localTime = (seconds: number, zone: string) => {
+  const at = new Date(seconds * 1000);
+  return Number.isFinite(at.getTime()) ? tripInstantLabel(at.toISOString(),zone) : 'Time unavailable';
+};
 
-function lines(review: Review): Line[] {
+function lines(review: Review, zone: string): Line[] {
   const labels = new Map(review.stops.map(stop => [stop.stop, stop.name]));
   const departures = new Map(review.stops.map(stop => [stop.stop, stop.end_name ?? stop.name]));
   return [
     ...review.stops.map(stop => ({ label: stop.booking_service ? stop.name+(stop.end_name ? ' → '+stop.end_name : '')+' · '+stop.booking_service.kind+' · '+stop.booking_service.issuer+' · '+stop.booking_service.occurrence : stop.name, amount: stop.price,
-      timing: localTime(stop.start) + ' – ' + localTime(stop.start + stop.duration) })),
+      timing: localTime(stop.start, zone) + ' – ' + localTime(stop.start + stop.duration, zone) })),
     ...(review.legs ?? []).map(leg => ({
       label: (departures.get(leg.from_stop) ?? 'Origin') + ' → ' + (labels.get(leg.to_stop) ?? 'Return'),
       amount: leg.fare, timing: leg.provider + ' · ' + leg.mode + ' · ' + leg.party + (leg.party === 1 ? ' traveler' : ' travelers') + (leg.capacity === undefined ? '' : ' · capacity ' + leg.capacity) + ' · depart ' +
-        localTime(leg.depart_from) + ' – ' + localTime(leg.depart_until) + ' · quote expires ' + localTime(leg.until),
+        localTime(leg.depart_from, zone) + ' – ' + localTime(leg.depart_until, zone) + ' · quote expires ' + localTime(leg.until, zone),
     })),
   ];
 }
@@ -132,14 +135,14 @@ function PrivateFacts({ review, zone, share }: { review: Review; zone: string; s
     <Text style={ds.title}>Private planning constraints</Text>
     <Text style={ds.detail}>{prior ? 'Your recorded route, commitments, goals and accessibility requirements are included.' :
       'The group starting place applies unless you choose your own measured walk as your starting point. Enter your availability and preparation time.'}</Text>
-    <Text style={ds.detail}>Plan window {localTime(review.ready)} – {localTime(review.deadline)}. Route modes {modes.join(', ')}.</Text>
+    <Text style={ds.detail}>Plan window {localTime(review.ready, zone)} – {localTime(review.deadline, zone)}. Route modes {modes.join(', ')}.</Text>
     {review.session_budget === null && <>
       <ZonedTimeField label="My earliest start" zone={zone} value={readyTime} onChange={setReadyTime} testID="trail-personal-start"/>
       <ZonedTimeField label="My firm return" zone={zone} value={returnTime} onChange={setReturnTime} testID="trail-personal-return"/>
     </>}
     <Text>Preparation at the return point (seconds)</Text><TextInput accessibilityLabel="Return preparation in seconds" style={ds.input} value={prep} onChangeText={setPrep} keyboardType="number-pad"/>
     {typeof prior?.ready_at === 'number' && typeof prior.deadline === 'number' &&
-      <Text style={ds.detail}>Your personal window {localTime(prior.ready_at)} – {localTime(prior.deadline)}.</Text>}
+      <Text style={ds.detail}>Your personal window {localTime(prior.ready_at, zone)} – {localTime(prior.deadline, zone)}.</Text>}
     {Array.isArray(prior?.requirements) && prior.requirements.length > 0 &&
       <Text style={ds.detail}>Your accessibility requirements · {prior.requirements.filter(x => typeof x === 'string').join(', ')}</Text>}
     {prior?.goals && typeof prior.goals === 'object' ?
@@ -171,10 +174,10 @@ function PrivateFacts({ review, zone, share }: { review: Review; zone: string; s
   </View>;
 }
 
-function SplitEditor({ review, publish }: { review: Review; publish: (shares: Record<string, number>[]) => void }) {
+function SplitEditor({ review, publish, zone }: { review: Review; zone:string; publish: (shares: Record<string, number>[]) => void }) {
   const editor = review.allocation_editor!;
   const payers = editor.payers ?? [];
-  const rows = lines(review);
+  const rows = lines(review, zone);
   const [values, setValues] = useState(() => rows.map((_, i) => Object.fromEntries(payers.map(p =>
     [p.id, displayAmount(editor.allocations?.[i]?.[p.id] ?? 0, review.currency)]))));
   const [issue, setIssue] = useState('');
@@ -250,6 +253,22 @@ function PersonalRoutines({url,version,save}:{url:string;version:string;save:(en
       label={attending?'I attend':'I do not attend'} onPress={()=>void save('/routines',{version,rule:r.rule,revision:r.revision,attending})}/>)}</View>)}</View>;
 }
 
+function personalRoutes(review:Review) {
+  const facts=review.my_facts;
+  const selected=z.array(z.string()).safeParse(facts?.private_walks);
+  const start=typeof facts?.private_origin_walk==='string' ? facts.private_origin_walk : null;
+  const keys=new Set(selected.success ? selected.data : []);
+  if(start) keys.add(start);
+  return [...keys].sort().map(key=>({
+    key, start:key===start, route:review.private_walk_options?.find(route=>route.key===key),
+  }));
+}
+
+function personalReturn(review:Review) {
+  const deadline=review.my_facts?.deadline;
+  return typeof deadline==='number' ? Math.min(deadline,review.deadline) : review.deadline;
+}
+
 function changedPeople(before:Review,after:Review) {
   const names=new Map([...before.members??[],...after.members??[]].map(m=>[m.id,m.name??m.id]));
   const people=new Set([...before.attendees??[],...after.attendees??[]]);
@@ -265,11 +284,14 @@ function changedPeople(before:Review,after:Review) {
   const cost=(r:Review,id:string)=>r.allocation_editor!.allocations!.reduce((total,row)=>total+(row[id]??0),0);
   const costs=before.allocation_editor?.allocations && after.allocation_editor?.allocations
     ? [...payerIds].filter(id=>before.currency!==after.currency || cost(before,id)!==cost(after,id)).map(id=>names.get(id)??id) : [];
-  return [...(changed.length?['Schedule changes for '+changed.join(', ')]:[]),...(costs.length?['Cost changes for '+costs.join(', ')]:[]),
+  return [
+    ...(personalReturn(before)!==personalReturn(after)?['Your firm return changes']:[]),
+    ...(JSON.stringify(personalRoutes(before))!==JSON.stringify(personalRoutes(after))?['Your private connection changes']:[]),
+    ...(changed.length?['Schedule changes for '+changed.join(', ')]:[]),...(costs.length?['Cost changes for '+costs.join(', ')]:[]),
     ...(before.currency!==after.currency || before.my_amount!==after.my_amount?['Your proposed cost changes from '+before.currency+' '+displayAmount(before.my_amount,before.currency)+' to '+after.currency+' '+displayAmount(after.my_amount,after.currency)]:[])];
 }
 
-function TripAlternatives({base, options, choose}:{base:string; options:z.infer<typeof list>['requests']; choose:(id:string)=>void}) {
+function TripAlternatives({base, options, choose, zone}:{base:string;zone:string; options:z.infer<typeof list>['requests']; choose:(id:string)=>void}) {
   const [first,setFirst]=useState<string|null>(null);
   const [pair,setPair]=useState<Review[]>([]);
   const [message,setMessage]=useState('');
@@ -303,8 +325,15 @@ function TripAlternatives({base, options, choose}:{base:string; options:z.infer<
       const names=new Map(review.members?.map(m=>[m.id,m.name??m.id]));
       return <View key={review.request}>
         <Text style={ds.title}>{options.find(o=>o.request===review.request)?.title || 'Alternative'}</Text>
-        <Text>Return by {localTime(review.deadline)}</Text>
-        {lines(review).map((row,i)=>{
+        <Text>Return by {localTime(review.deadline, zone)}</Text>
+        {review.attending && <Text>Your firm return {localTime(personalReturn(review),zone)}</Text>}
+        {personalRoutes(review).map(({key,start,route})=><Text key={key}>
+          {route ? (start?'Your starting connection':'Your connection')+' · '+route.from_name+' → '+route.to_name+
+            ' · '+(route.mode??'walk')+' · '+Math.ceil(route.seconds/60)+' min'+
+            (route.fare && route.currency?' · '+route.currency+' '+displayAmount(route.fare,route.currency):'')+
+            ' · quote expires '+localTime(route.until,zone) : 'Your selected connection needs a new quote'}
+        </Text>)}
+        {lines(review, zone).map((row,i)=>{
           const people=(i<review.stops.length?review.stop_attendees?.[i]:review.leg_passengers?.[i-review.stops.length])??review.attendees??[];
           return <Text key={i}>{row.label} · {row.timing} · {people.map(id=>names.get(id)??id).join(', ')} · {review.currency} {displayAmount(row.amount,review.currency)}</Text>;
         })}
@@ -390,12 +419,12 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
     {!selected && <TrailFarePayments base={base}/>}
     {!selected && <Button title="Start or revise a Trail review" run={() => setProposing(true)}/>}
     {!loading && !selected && !requests.length && !message && <Text style={ds.detail}>No current reviews for you on this trip.</Text>}
-    {!selected && requests.length>1 && <TripAlternatives base={base} options={requests} choose={select}/>}
+    {!selected && requests.length>1 && <TripAlternatives base={base} zone={zone} options={requests} choose={select}/>}
     {!selected && requests.map((r,i) => <Button key={r.request} title={'Review ' + (r.title || 'Trail ' + (i + 1))} run={() => { setOutcome(''); select(r.request); }}/>)}
     {selected && loading && <Text accessibilityLiveRegion="polite">Reading current review…</Text>}
     {review && <View style={{ padding: 12 }}>
-      <Text style={ds.title}>Return by {localTime(review.deadline)}</Text>
-      {lines(review).map((line, i) => <View key={i}>
+      <Text style={ds.title}>Return by {localTime(review.deadline, zone)}</Text>
+      {lines(review, zone).map((line, i) => <View key={i}>
         <Text style={ds.body}>{line.label}</Text><Text style={ds.detail}>{line.timing}</Text>
         {!!partyAt(i) && <Text style={ds.detail}>{i < review.stops.length ? 'Attending' : 'Passengers'} · {partyAt(i)}</Text>}
         <Text style={ds.detail}>Quoted {review.currency} {displayAmount(line.amount, review.currency)}
@@ -411,7 +440,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
           review.currency + ' ' + displayAmount(total,review.currency) + (p.approved ? ' · approved' : ' · awaiting approval')}</Text>;
       })}
       {!!review.quote && review.allocation_editor && !editing && <Button title="Edit stop and fare splits" run={() => setEditing(true)}/>}
-      {editing && <SplitEditor review={review} publish={allocations => void post('/allocations', {
+      {editing && <SplitEditor review={review} zone={zone} publish={allocations => void post('/allocations', {
         id: uuid.v4(), replaces: review.version, quote: review.quote, allocations,
       })}/>}
       {!!review.version && <PrivateFacts review={review} zone={zone} share={facts => void post('/responses', {
