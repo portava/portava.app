@@ -1015,7 +1015,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             )}
 
             {/* Live voice room entry (visible only inside the event context) */}
-            <EventVoiceRoomCard eventId={event.id} /><EventCheckInCard event={event} viewerId={userId} onCheckedIn={refreshLoad} />
+            <EventVoiceRoomCard eventId={event.id} viewerId={userId} /><EventCheckInCard event={event} viewerId={userId} onCheckedIn={refreshLoad} />
 
             {/* Host */}
             {event.host && (

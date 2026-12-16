@@ -1,3 +1,4 @@
+import { getEventRoom } from '../calls.ts';
 // NOTE: SDK transport only; real observer, token checks and HTTP implementation run.
 jest.mock('../../lib/supabase.ts', () => {
   const listeners = new Set();
@@ -329,4 +330,38 @@ it('does not reconcile a check-in under a new session after a lost reply', async
   } });
   expect((await selfCheckIn('market', { owner })).ok).toBe(false);
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+const room = { id: 'abc', contextId: 'market', callType: 'group_voice', contextType: 'event', status: 'active', endedAt: null };
+const presence = { session: room, participantCount: 0, canStart: false };
+it.each([
+  { ...presence, session: { ...room, contextId: 'other' } },
+  { ...presence, session: { ...room, contextType: 'trip_crew' } },
+  { ...presence, session: { ...room, callType: 'video' } },
+  { ...presence, session: { ...room, status: 'ended' } },
+  { ...presence, session: { ...room, endedAt: arrival } },
+  { ...presence, participantCount: -1 },
+  { ...presence, canStart: 'true' },
+  { ...presence, session: null, participantCount: 3 },
+  {},
+])('rejects a mismatched or incomplete event room response %#', async data => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => data });
+  expect((await getEventRoom('market', { owner })).data).toBeNull();
+});
+
+it('checks event presence with no stored response and rejects a previous session', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => presence });
+  expect((await getEventRoom('market', { owner })).data).toEqual(presence);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/calls/group/event/market', expect.objectContaining({
+    method: 'GET', cache: 'no-store',
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+    return presence;
+  } });
+  expect((await getEventRoom('market', { owner })).ok).toBe(false);
+  expect((await getEventRoom('market', { owner })).ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

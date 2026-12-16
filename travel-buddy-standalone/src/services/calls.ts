@@ -5,6 +5,7 @@
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 
 export type CallType = 'voice' | 'video' | 'group_voice';
 export type CallContextType = 'telegraph_dm' | 'rent_a_buddy' | 'trip_crew' | 'event';
@@ -127,10 +128,26 @@ export async function getCrewCall(tripId: string): Promise<CallResult<{ session:
 }
 
 /** The live voice room for an event, if any (event-eligible users only). */
-export async function getEventRoom(eventId: string): Promise<CallResult<{
-  session: CallSessionDto | null; participantCount: number; canStart?: boolean;
+export async function getEventRoom(eventId: string, context: OwnedApiContext): Promise<CallResult<{
+  session: CallSessionDto | null; participantCount: number; canStart: boolean;
 }>> {
-  return api(`/api/calls/group/event/${encodeURIComponent(eventId)}`, 'GET');
+  const unavailable = { ok: false, data: null, error: 'Room status unavailable' };
+  if (!context.owner?.isCurrent()) return unavailable;
+  try {
+    const res = await fetchOwnedApi(`/api/calls/group/event/${encodeURIComponent(eventId)}`, context);
+    if (!res.ok) return unavailable;
+    const data = await res.json();
+    const room = data?.session;
+    if (!Number.isSafeInteger(data?.participantCount) || data.participantCount < 0 || typeof data.canStart !== 'boolean')
+      return unavailable;
+    if (room === null ? data.participantCount !== 0 :
+      !room || typeof room.id !== 'string' || !room.id || room.contextType !== 'event' ||
+      room.contextId !== eventId || room.callType !== 'group_voice' || room.endedAt != null ||
+      !['ringing', 'active'].includes(room.status)) return unavailable;
+    return { ok: true, data };
+  } catch {
+    return unavailable;
+  }
 }
 
 /** Raise or lower a hand in an event voice room. */

@@ -8,7 +8,9 @@
  * (shown briefly after a live room closes). Joining respects multiple-call
  * prevention via CallContext.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Radio } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
@@ -18,7 +20,7 @@ import { telegraphRealtime, type TelegraphEvent } from '../../services/telegraph
 
 const POLL_MS = 30_000;
 
-export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
+export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; viewerId: string | null | undefined }) {
   const actions = useCallActions();
   const callState = useCallState();
   const [loaded, setLoaded] = useState(false);
@@ -28,30 +30,40 @@ export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
   });
   const [justEnded, setJustEnded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const mounted = useRef(true);
-  const hadLive = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const scope = useRef<{ current: () => boolean; refresh: () => Promise<void>; joining: boolean } | null>(null);
 
-  const refresh = useCallback(async () => {
-    const res = await getEventRoom(eventId);
-    if (!mounted.current) return;
-    if (!res.ok) {
-      setAllowed(false); // outside the event context — render nothing
+  usePrivateFocusEffect(useCallback(() => {
+    const captured = captureMessagingOwnerRequest();
+    if (!captured || captured.ownerId !== viewerId || !captured.isCurrent()) return () => {};
+    const owner = captured;
+    let read: AbortController | null = null;
+    let hadLive = false;
+    const active = { current: () => scope.current === active && owner.isCurrent(), refresh, joining: false };
+    scope.current = active;
+    async function refresh() {
+      if (!active.current()) return;
+      read?.abort();
+      const request = new AbortController();
+      read = request;
+      const isCurrent = () => active.current() && !request.signal.aborted;
+      const res = await getEventRoom(eventId, { owner, signal: request.signal, isCurrent });
+      if (!isCurrent()) return;
       setLoaded(true);
-      return;
+      if (!res.ok || !res.data) {
+        hadLive = false;
+        setAllowed(false);
+        setLive({ session: null, count: 0, canStart: false });
+        setJustEnded(false);
+        setFailed(false);
+        return;
+      }
+      const { session, participantCount, canStart } = res.data;
+      setAllowed(true);
+      setJustEnded(!session && hadLive);
+      hadLive = !!session;
+      setLive({ session, count: participantCount, canStart });
     }
-    const session = res.data?.session ?? null;
-    if (session) hadLive.current = true;
-    else if (hadLive.current) { setJustEnded(true); hadLive.current = false; }
-    setLive({
-      session,
-      count: res.data?.participantCount ?? 0,
-      canStart: res.data?.canStart ?? false,
-    });
-    setLoaded(true);
-  }, [eventId]);
-
-  useEffect(() => {
-    mounted.current = true;
     void refresh();
     const iv = setInterval(() => { void refresh(); }, POLL_MS);
     const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
@@ -59,8 +71,18 @@ export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
       const session = (evt.payload as { session?: CallSessionDto } | null)?.session;
       if (session?.contextType === 'event' && session.contextId === eventId) void refresh();
     });
-    return () => { mounted.current = false; clearInterval(iv); unsub(); };
-  }, [refresh, eventId]);
+    return () => {
+      scope.current = null;
+      read?.abort();
+      clearInterval(iv);
+      unsub();
+      setLive({ session: null, count: 0, canStart: false });
+      setLoaded(false);
+      setJustEnded(false);
+      setFailed(false);
+      setBusy(false);
+    };
+  }, [eventId, viewerId]));
 
   if (!allowed || !loaded) return null;
 
@@ -80,7 +102,7 @@ export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
     );
   }
 
-  const count = Math.max(live.count, 1);
+  const count = live.count;
   const label = inThisRoom
     ? "You're in this Voice Room"
     : isLive
@@ -88,18 +110,25 @@ export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
       : 'Start Voice Room';
 
   const onPress = async () => {
+    const active = scope.current;
+    if (!active?.current() || active.joining) return;
     if (inThisRoom) { actions.setMinimized(false); return; }
     if (callState.session) return; // already in another call
+    active.joining = true;
     setBusy(true);
+    setFailed(false);
     try {
-      if (isLive && live.session) {
-        await actions.joinEventRoom({ callId: live.session.id });
-      } else {
-        await actions.startEventRoom({ eventId });
-      }
-      await refresh();
+      const joined = live.session ? await actions.joinEventRoom({ callId: live.session.id })
+        : await actions.startEventRoom({ eventId });
+      if (active.current()) setFailed(!joined);
+    } catch {
+      if (active.current()) setFailed(true);
     } finally {
-      if (mounted.current) setBusy(false);
+      if (active.current()) {
+        await active.refresh();
+        active.joining = false;
+        if (active.current()) setBusy(false);
+      }
     }
   };
 
@@ -108,7 +137,8 @@ export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
       <Pressable
         style={[s.btn, isLive && !inThisRoom && s.btnLive]}
         onPress={() => { void onPress(); }}
-        disabled={busy}
+        disabled={busy || (!!callState.session && !inThisRoom)}
+        accessibilityState={{ busy, disabled: busy || (!!callState.session && !inThisRoom) }}
         accessibilityRole="button"
         accessibilityLabel={label}
       >
@@ -119,6 +149,7 @@ export function EventVoiceRoomCard({ eventId }: { eventId: string }) {
         )}
         <Text style={s.btnText}>{label}</Text>
       </Pressable>
+      {failed && !inThisRoom ? <Text accessibilityRole="alert" style={s.hint}>Could not connect. Please try again.</Text> : null}
       {isLive && !inThisRoom ? (
         <Text style={s.hint}>Join to listen — raise your hand to speak.</Text>
       ) : null}
