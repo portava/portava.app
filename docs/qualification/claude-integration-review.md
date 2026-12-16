@@ -2,7 +2,25 @@
 
 **Hold integration.** Payments `3a6f4bc27` [matches all 15 tested files](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-committed.log). The combined run on that commit repeated the failures seen before commit. RAB review release was at `93d122b07`. The integration base advanced from `fb8d7ea2b` to `c5aa22263` during verification. [Source hashes, reproduction, raw logs and exit codes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/README.md). No live changes or merge.
 
-## Priority fixes for Claude
+## Follow-up on the 4347 draft
+
+**Hold the Payments merge.** I tested the uncommitted draft on top of `3a6f4bc27`. The [paired run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-final.log) passed all 55 existing tests. All six additional checks failed. The [eleven file hashes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-final.sha256) matched before, between and after the two groups.
+
+The draft restored the original 4320 checksum. The [local upgrade and rollback](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-probe.log) recovered one old loss without another webhook, posted one balanced transaction, survived a repeat, and recovered a loss recorded after a committed rollback and reinstall. A conflict known when recovery first read the loss was held correctly. These observations update item 2 for this draft. The separate RAB 4320 filename collision remains open.
+
+**A chargeback can still post after Payments has put it on hold.** The [webhook path](/Users/areyouok/build/rumazi-payments-snapshot/artifacts/api-server/src/services/payments/trailFareAuthority.ts:959) and [recovery path](/Users/areyouok/build/rumazi-payments-snapshot/artifacts/api-server/src/services/payments/trailFareAuthority.ts:999) both decide eligibility before a separate journal call. The [dispute recorder](/Users/areyouok/build/rumazi-payments-snapshot/artifacts/api-server/src/migrations/4347_trail_fare_chargeback_recovery.sql:150) has released its lock by then. I paused immediately before the journal call. Another event committed, received 200 and left zero postings. PostgreSQL already showed the following holds before the original worker resumed.
+
+| Second event | State before posting | Webhook posted | Recovery posted |
+| --- | --- | ---: | ---: |
+| Win for the same dispute | `conflicting_reports` | 60 | 60 |
+| Loss for 40 instead of 60 | `conflicting_reports` | 60 | 60 |
+| Another 60 loss on a fare of 60 | `exceeds_fare` | 60 | 60 |
+
+Amounts are USD minor units. All six cases required zero new postings. Repeat recovery still showed the hold and retained the entry. The [test and commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/README.md) use the real webhook processor, ledger adapter and disposable PostgreSQL with a synthetic provider.
+
+**Claude’s next change** should make the first posting and the decision to allow it one transaction at the existing Payments boundary. Serialize it with the dispute recorder. Recheck the dispute, instruction, payer, currency, amount, combined ceiling and prior journal entry before posting. Preserve earlier legitimate postings when contradictory evidence arrives later. Keep those contradictions visible for review. Rerun the six interleavings and the 55 controls, including restart and duplicate cases. The [14 altered receipt failures](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-optional.log) also reproduced. Keep the other items below open.
+
+## Findings on the committed branches
 
 1. **Prevent a previous worker from undoing a closed Buddy dispute.** [Three of four worker transitions failed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-mixed.log) on disposable PostgreSQL with 4344 installed. After the new worker accepted a win, the old worker accepted a stale opening. Payment state was disputed and accepted evidence still said won. With opposing outcomes in either order, the ledger held a chargeback with two entries and payment state was reversed while evidence said won. No contradiction was flagged. Every event in these three cases returned 200. Replay twice reported zero unresolved payments. The loss followed by a stale opening was protected.
 
