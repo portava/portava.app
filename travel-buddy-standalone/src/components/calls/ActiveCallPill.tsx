@@ -14,12 +14,13 @@ function fmtElapsed(sec: number): string {
 }
 
 export function ActiveCallPill({
-  label, elapsedSec, micMuted, reconnecting, onPress, onToggleMute, onHangUp,
+  label, elapsedSec, micMuted, hideMute, reconnecting, onPress, onToggleMute, onHangUp,
 }: {
   /** "Call with Alex" / "Crew Call · 4 people" */
   label: string;
   elapsedSec: number;
   micMuted: boolean;
+  hideMute?: boolean;
   reconnecting?: boolean;
   onPress: () => void;
   onToggleMute: () => void;
@@ -37,7 +38,7 @@ export function ActiveCallPill({
         <Text style={s.label} numberOfLines={1}>{label}</Text>
         <Text style={s.time}>{reconnecting ? 'Reconnecting…' : fmtElapsed(elapsedSec)}</Text>
       </View>
-      <Pressable
+      {!hideMute && <Pressable
         style={s.iconBtn}
         onPress={onToggleMute}
         hitSlop={8}
@@ -45,7 +46,7 @@ export function ActiveCallPill({
         accessibilityLabel={micMuted ? 'Unmute' : 'Mute'}
       >
         {micMuted ? <MicOff size={16} color="#fff" /> : <Mic size={16} color="#fff" />}
-      </Pressable>
+      </Pressable>}
       <Pressable
         style={[s.iconBtn, s.endBtn]}
         onPress={onHangUp}

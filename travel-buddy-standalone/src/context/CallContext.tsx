@@ -27,7 +27,8 @@ import {
   type CallJoinGrant, type CallSessionDto, type CallContextType as CallCtxType, type CallType,
   type CallParticipantDto,
 } from '../services/calls.ts';
-import { supabase } from '../lib/supabase.ts';
+import { onAuthChange } from '../services/auth.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 
 /** Ring window mirror of the server's CALL_CONFIG.RING_TIMEOUT_MS. */
 const RING_TIMEOUT_MS = 45_000;
@@ -114,6 +115,8 @@ export interface CallActions {
   startEventRoom(input: { eventId: string }): Promise<boolean>;
   /** Attendees: join a live event voice room by call id (listener by default). */
   joinEventRoom(input: { callId: string }): Promise<boolean>;
+  /** Host action. Leave local media up until the room really ended. */
+  endEventRoom(): Promise<void>;
   /** Event rooms: raise or lower my hand. */
   setHandRaised(raised: boolean): Promise<void>;
   /** Realtime: my role changed (promotion/demotion) — refresh grant + media. */
@@ -184,6 +187,20 @@ export function CallProvider({
   const unbindSpeakers = useRef<(() => void) | null>(null);
   const groupPoll = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionRef = useRef<CallSessionDto | null>(null);
+  // The request object also identifies one attempt, even on same-room reentry.
+  const attempt = useRef<MessagingOwnerRequest | null>(null);
+  const incoming = useRef<IncomingCallInfo | null>(null);
+  const mounted = useRef(true);
+  const restoreRevision = useRef(0);
+  const rosterRevision = useRef(0);
+  const canSpeak = useRef(false);
+  const ending = useRef<MessagingOwnerRequest | null>(null);
+  const begin = useCallback(() => {
+    if (!mounted.current || attempt.current || incoming.current) return null;
+    restoreRevision.current++;
+    attempt.current = captureMessagingOwnerRequest();
+    return attempt.current;
+  }, []);
   /** While true, transport 'connected' events must not override ringing UI. */
   const holdRinging = useRef(false);
 
@@ -200,14 +217,50 @@ export function CallProvider({
     if (groupPoll.current) { clearInterval(groupPoll.current); groupPoll.current = null; }
   }, [clearRing]);
 
-  /** Refresh the group roster (participant list + live count) from the server. */
+  const teardown = useCallback((error: string | null = null) => {
+    restoreRevision.current++;
+    rosterRevision.current++;
+    attempt.current = null;
+    ending.current = null;
+    incoming.current = null;
+    clearTimers();
+    holdRinging.current = false;
+    canSpeak.current = false;
+    unbindConn.current?.(); unbindConn.current = null;
+    unbindSpeakers.current?.(); unbindSpeakers.current = null;
+    const connected = sessionRef.current;
+    sessionRef.current = null;
+    if (mounted.current) setState({ ...INITIAL, error });
+    if (connected) void bridge?.disconnect().catch(() => {});
+  }, [bridge, clearTimers]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = onAuthChange((uid, sid) => {
+      const owner = attempt.current;
+      if (owner && (owner.ownerId !== uid || owner.sessionId !== sid)) teardown();
+    });
+    return () => { mounted.current = false; unsubscribe(); teardown(); };
+  }, [teardown]);
+
+  /** A late poll must never restore an old roster or a removed participant. */
   const refreshGroupRoster = useCallback(async (callId: string) => {
+    const owner = attempt.current;
+    if (!owner || sessionRef.current?.id !== callId) return;
+    const revision = ++rosterRevision.current;
     const res = await apiGetCall(callId);
-    if (!res.ok || !res.data) return;
-    if (sessionRef.current?.id !== callId) return; // call ended meanwhile
+    if (attempt.current !== owner || revision !== rosterRevision.current) return;
+    if (!res.ok || res.data?.session?.id !== callId || !Array.isArray(res.data.participants)) {
+      patch({ participants: [], participantCount: 0, activeSpeakerIds: [] });
+      if (res.error && ['context_not_found', 'not_event_eligible', 'removed_from_room', 'not_permitted', 'not_crew_member',
+        'not_a_participant', 'age_ineligible', 'trust_ineligible', 'room_terminated'].includes(res.error))
+        teardown('This room is no longer available.');
+      return;
+    }
+    if (res.data.session.status !== 'active' || res.data.session.endedAt) { teardown(); return; }
     const joined = res.data.participants.filter((p) => p.status === 'joined');
     patch({ participants: joined, participantCount: joined.length });
-  }, [patch]);
+  }, [patch, teardown]);
 
   /** Start the periodic roster poll for a group room. */
   const startGroupRosterPoll = useCallback((callId: string) => {
@@ -216,38 +269,40 @@ export function CallProvider({
     groupPoll.current = setInterval(() => { void refreshGroupRoster(callId); }, GROUP_ROSTER_POLL_MS);
   }, [refreshGroupRoster]);
 
-  const teardown = useCallback(async (error: string | null = null) => {
-    clearTimers();
-    holdRinging.current = false;
-    unbindConn.current?.(); unbindConn.current = null;
-    unbindSpeakers.current?.(); unbindSpeakers.current = null;
-    sessionRef.current = null;
-    try { await bridge?.disconnect(); } catch { /* already down */ }
-    setState({ ...INITIAL, error });
-  }, [bridge, clearTimers]);
-
-  useEffect(() => () => { clearTimers(); unbindConn.current?.(); unbindSpeakers.current?.(); }, [clearTimers]);
-
   const connectMedia = useCallback(async (
+    owner: MessagingOwnerRequest,
     grant: CallJoinGrant,
     videoEnabled: boolean,
-    opts?: { awaitAccept?: boolean },
+    opts?: { awaitAccept?: boolean; muted?: boolean },
   ): Promise<boolean> => {
-    if (!bridge) {
-      await apiEnd(grant.session.id).catch(() => {});
-      await teardown('Calling is not available in this build yet.');
+    if (attempt.current !== owner) return false;
+    const { session } = grant;
+    const group = session.callType === 'group_voice';
+    const event = session.contextType === 'event';
+    const publish = event ? grant.canPublishAudio === true && ['host', 'cohost', 'speaker'].includes(grant.role ?? '')
+      : grant.canPublishAudio !== false;
+    const microphoneEnabled = publish && !opts?.muted;
+    const fail = (message: string) => {
+      if (attempt.current !== owner) return false;
+      teardown(message);
+      // Group leave ends the room only if nobody else is still there.
+      void (group ? apiLeave(session.id) : apiEnd(session.id)).catch(() => {});
       return false;
-    }
-    patch({ phase: 'connecting', session: grant.session });
-    sessionRef.current = grant.session;
+    };
+    if (!bridge) return fail('Calling is not available in this build yet.');
+    patch({ phase: 'connecting', session, micMuted: !microphoneEnabled, handRaised: false,
+      myRole: event ? grant.role ?? 'listener' : null });
+    sessionRef.current = session;
+    holdRinging.current = !!opts?.awaitAccept;
     try {
-      await bridge.connect({ url: grant.livekitUrl, token: grant.token, videoEnabled });
+      await bridge.connect({ url: grant.livekitUrl, token: grant.token, videoEnabled, microphoneEnabled });
     } catch {
-      await apiEnd(grant.session.id).catch(() => {});
-      await teardown('Could not connect the call. Please try again.');
-      return false;
+      return fail('Could not connect the call. Please try again.');
     }
+    if (attempt.current !== owner) return false;
+    canSpeak.current = publish;
     unbindConn.current = bridge.onConnectionState?.((cs) => {
+      if (attempt.current !== owner) return;
       if (cs === 'reconnecting') patch({ phase: 'reconnecting' });
       else if (cs === 'connected') {
         if (!holdRinging.current) patch({ phase: 'connected' });
@@ -255,150 +310,132 @@ export function CallProvider({
     }) ?? null;
     unbindSpeakers.current?.();
     unbindSpeakers.current = bridge.onActiveSpeakers?.((ids) => {
-      patch({ activeSpeakerIds: ids });
+      if (attempt.current === owner) patch({ activeSpeakerIds: ids });
     }) ?? null;
     // Elapsed timer runs for the whole call; it only counts while connected.
     if (tick.current) clearInterval(tick.current);
     tick.current = setInterval(() => {
       setState((s) => (s.phase === 'connected' ? { ...s, elapsedSec: s.elapsedSec + 1 } : s));
     }, 1_000);
-    if (opts?.awaitAccept) {
-      // Caller waits in-room: keep showing "Ringing…" until call.accepted.
-      holdRinging.current = true;
-      patch({ phase: 'outgoing_ringing', cameraOn: videoEnabled, error: null });
-    } else {
-      patch({ phase: 'connected', cameraOn: videoEnabled, error: null });
+    patch({ phase: holdRinging.current ? 'outgoing_ringing' : 'connected', cameraOn: videoEnabled, error: null });
+    if (group) {
+      await bridge.setSpeakerphone(true).catch(() => {});
+      if (attempt.current !== owner) return false;
+      patch({ speakerOn: true });
+      startGroupRosterPoll(session.id);
     }
     return true;
-  }, [bridge, patch, teardown]);
+  }, [bridge, patch, startGroupRosterPoll, teardown]);
 
   const presentIncoming = useCallback((info: IncomingCallInfo) => {
-    if (sessionRef.current) return; // already in a call → server marks missed
+    const owner = begin();
+    if (!owner) return;
+    incoming.current = info;
     patch({ phase: 'incoming_ringing', incoming: info, error: null });
-    if (ringTimer.current) clearTimeout(ringTimer.current);
     ringTimer.current = setTimeout(() => {
-      setState((s) => (s.phase === 'incoming_ringing' ? { ...INITIAL } : s));
+      if (attempt.current === owner && incoming.current === info) teardown();
     }, ringTimeoutMs);
-  }, [patch, ringTimeoutMs]);
+  }, [begin, patch, ringTimeoutMs, teardown]);
+
+  function validGrant(grant: CallJoinGrant | null | undefined) {
+    return !!grant?.session?.id && !!grant.token && !!grant.livekitUrl && !grant.session.endedAt
+      && ['active', 'ringing'].includes(grant.session.status);
+  }
+
+  const enterRoom = useCallback(async (contextType: 'trip_crew' | 'event', contextId: string | null, callId?: string) => {
+    const owner = begin();
+    if (!owner) return false;
+    const res = contextId === null ? await apiJoin(callId!) : await apiStartGroup({ contextType, contextId });
+    if (attempt.current !== owner) return false;
+    const grant = res.data;
+    if (!res.ok || !grant || !validGrant(grant) || grant.session.contextType !== contextType ||
+      grant.session.callType !== 'group_voice' || (contextId === null ? grant.session.id !== callId : grant.session.contextId !== contextId)) {
+      teardown(friendlyStartError(res.error));
+      return false;
+    }
+    return connectMedia(owner, grant, false);
+  }, [begin, connectMedia, teardown]);
 
   const actions = useMemo<CallActions>(() => ({
     async startDirectCall(input) {
-      if (sessionRef.current) return false; // §23 — never silently drop a call
-      const res = await apiStart(input);
-      if (!res.ok || !res.data) {
-        patch({ error: friendlyStartError(res.error) });
+      const owner = begin();
+      if (!owner) return false;
+      const { peer, ...request } = input;
+      const res = await apiStart(request);
+      if (attempt.current !== owner) return false;
+      if (!res.ok || !res.data || !validGrant(res.data) || res.data.session.threadId !== input.threadId ||
+        res.data.session.contextType !== input.contextType || res.data.session.callType !== input.callType) {
+        teardown(friendlyStartError(res.error));
         return false;
       }
       patch({
         phase: 'outgoing_ringing', session: res.data.session, error: null,
-        peer: input.peer ?? { id: input.calleeId, name: null, handle: null, avatarUrl: null },
+        peer: peer ?? { id: input.calleeId, name: null, handle: null, avatarUrl: null },
       });
       sessionRef.current = res.data.session;
       const grant = res.data;
       // Ring timeout mirror — server sweep is authoritative; this keeps UI honest.
       clearRing();
-      ringTimer.current = setTimeout(() => {
+      const ringing = grant.session.status === 'ringing';
+      if (ringing) ringTimer.current = setTimeout(() => {
+        if (attempt.current !== owner || !holdRinging.current) return;
         void apiEnd(grant.session.id).catch(() => {});
         void teardown('No answer');
       }, ringTimeoutMs);
       // Caller connects immediately and waits in-room for the callee.
-      return connectMedia(grant, input.callType === 'video', { awaitAccept: true });
+      return connectMedia(owner, grant, input.callType === 'video', { awaitAccept: ringing });
     },
 
-    async startCrewCall(input) {
-      if (sessionRef.current) return false; // never silently drop a live call
-      const res = await apiStartGroup({ contextType: 'trip_crew', contextId: input.tripId });
-      if (!res.ok || !res.data) {
-        patch({ error: friendlyStartError(res.error) });
-        return false;
-      }
-      const ok = await connectMedia(res.data, false);
-      if (!ok) return false;
-      // Group rooms default to speaker audio routing.
-      await bridge?.setSpeakerphone(true).catch(() => {});
-      patch({ speakerOn: true });
-      startGroupRosterPoll(res.data.session.id);
-      return true;
-    },
+    startCrewCall({ tripId }) { return enterRoom('trip_crew', tripId); },
+    startEventRoom({ eventId }) { return enterRoom('event', eventId); },
+    joinEventRoom({ callId }) { return enterRoom('event', null, callId); },
 
-    async startEventRoom(input) {
-      if (sessionRef.current) return false; // multiple-call prevention
-      const res = await apiStartGroup({ contextType: 'event', contextId: input.eventId });
-      if (!res.ok || !res.data) {
-        patch({ error: friendlyStartError(res.error) });
-        return false;
-      }
-      const ok = await connectMedia(res.data, false);
-      if (!ok) {
-        // The backend already created/joined this room row before the local
-        // LiveKit connect failed. Leaving it open orphans an "active" session
-        // that the event page keeps reporting as live (or as having "just
-        // ended" once someone else's poll notices it) even though no one is
-        // actually in it — end it here so a failed start doesn't leave a
-        // stale voice_room behind.
-        await apiEnd(res.data.session.id).catch(() => {});
-        return false;
-      }
-      await bridge?.setSpeakerphone(true).catch(() => {});
-      patch({ speakerOn: true, myRole: res.data.role ?? 'host', handRaised: false });
-      startGroupRosterPoll(res.data.session.id);
-      return true;
-    },
-
-    async joinEventRoom(input) {
-      if (sessionRef.current) return false; // multiple-call prevention
-      const res = await apiJoin(input.callId);
-      if (!res.ok || !res.data) {
-        patch({ error: friendlyStartError(res.error) });
-        return false;
-      }
-      const ok = await connectMedia(res.data, false);
-      if (!ok) {
-        await apiLeave(res.data.session.id).catch(() => {});
-        return false;
-      }
-      // Listeners join subscribe-only; keep the local mic state honest.
-      const listener = res.data.role === 'listener';
-      if (listener) await bridge?.setMicEnabled(false).catch(() => {});
-      await bridge?.setSpeakerphone(true).catch(() => {});
-      patch({
-        speakerOn: true, myRole: res.data.role ?? null,
-        micMuted: listener, handRaised: false,
-      });
-      startGroupRosterPoll(res.data.session.id);
-      return true;
+    async endEventRoom() {
+      const owner = attempt.current;
+      const session = state.session;
+      if (!owner || ending.current === owner || !session || session !== sessionRef.current ||
+        session.contextType !== 'event' || !['host', 'cohost'].includes(state.myRole ?? '')) return;
+      ending.current = owner;
+      const reply = await apiEnd(session.id);
+      if (attempt.current !== owner) return;
+      ending.current = null;
+      if (reply.ok && reply.data?.status === 'ended') teardown();
+      else patch({ error: 'Could not confirm the room ended. Please try again.' });
     },
 
     async setHandRaised(raised) {
       const s = sessionRef.current;
-      if (!s) return;
+      const owner = attempt.current;
+      if (s?.contextType !== 'event' || !owner) return;
       const res = await apiSetHand(s.id, raised);
-      if (res.ok) patch({ handRaised: raised });
+      if (attempt.current === owner && res.ok) patch({ handRaised: raised });
     },
 
-    noteRoleChanged(callId, userId, role) {
+    noteRoleChanged(callId, userId) {
       const s = sessionRef.current;
-      if (!s || s.id !== callId) return;
+      if (s?.id !== callId || s.contextType !== 'event') return;
+      if (attempt.current?.ownerId !== userId) { void refreshGroupRoster(callId); return; }
+      // Revoke the old media immediately. Only the latest server grant can
+      // reconnect. A promotion must never automatically unmute the listener.
+      const owner = captureMessagingOwnerRequest();
+      if (!owner) { teardown(); return; }
+      attempt.current = owner;
+      canSpeak.current = false;
+      clearTimers();
+      unbindConn.current?.();
+      unbindSpeakers.current?.();
+      patch({ phase: 'connecting', micMuted: true, myRole: null, activeSpeakerIds: [], handRaised: false });
+      void bridge?.disconnect().catch(() => {});
       void (async () => {
-        let me: string | null = null;
-        try {
-          const { data } = await supabase.auth.getUser();
-          me = data?.user?.id ?? null;
-        } catch { me = null; }
-        if (me && userId === me) {
-          // My grant changed (promotion enables publishing; demotion revokes
-          // it server-side). Re-join for a fresh token and reconnect media.
-          const fresh = await apiJoin(callId);
-          if (fresh.ok && fresh.data && sessionRef.current?.id === callId) {
-            try {
-              await bridge?.connect({ url: fresh.data.livekitUrl, token: fresh.data.token, videoEnabled: false });
-            } catch { /* transport self-heals via onConnectionState */ }
-            const listener = fresh.data.role === 'listener';
-            if (listener) await bridge?.setMicEnabled(false).catch(() => {});
-            patch({ myRole: fresh.data.role ?? null, handRaised: false, micMuted: listener });
-          }
+        const fresh = await apiJoin(callId);
+        if (attempt.current !== owner) return;
+        const grant = fresh.data;
+        if (!fresh.ok || !grant || !validGrant(grant) || grant.session.id !== callId ||
+          grant.session.contextType !== 'event' || grant.session.contextId !== s.contextId || grant.session.callType !== 'group_voice') {
+          teardown('This room is no longer available.');
+          return;
         }
-        void refreshGroupRoster(callId);
+        await connectMedia(owner, grant, false, { muted: true });
       })();
     },
 
@@ -417,24 +454,11 @@ export function CallProvider({
     presentIncomingCall(info) { presentIncoming(info); },
 
     dismissIncoming() {
-      // Only the incoming-ring timer belongs to the banner; when a session is
-      // live the ring timer (if any) belongs to that call — leave it alone.
-      if (!sessionRef.current && ringTimer.current) {
-        clearTimeout(ringTimer.current);
-        ringTimer.current = null;
-      }
-      setState((s) => {
-        if (!s.incoming) return s;
-        return {
-          ...s,
-          incoming: null,
-          phase: s.phase === 'incoming_ringing' ? 'idle' : s.phase,
-        };
-      });
+      if (incoming.current) teardown();
     },
 
     noteAccepted(callId) {
-      if (sessionRef.current?.id !== callId) return;
+      if (sessionRef.current?.id !== callId || !holdRinging.current) return;
       holdRinging.current = false;
       clearRing();
       // Use patch (unconditional spread) rather than a conditional setState
@@ -451,58 +475,72 @@ export function CallProvider({
 
     async accept(asVideo = false) {
       const inc = state.incoming;
-      if (!inc) return false;
+      const owner = attempt.current;
+      if (!inc || incoming.current !== inc || !owner || sessionRef.current || !ringTimer.current) return false;
       clearRing();
       const res = await apiAccept(inc.callId, { asVideo });
-      if (!res.ok || !res.data) {
-        patch({ ...INITIAL, error: res.error ?? 'Could not join the call.' });
+      if (attempt.current !== owner || incoming.current !== inc) return false;
+      if (!res.ok || !res.data || !validGrant(res.data) || res.data.session.id !== inc.callId ||
+        res.data.session.contextType !== inc.contextType || res.data.session.threadId !== inc.threadId ||
+        res.data.session.callType !== inc.callType || inc.callType === 'group_voice') {
+        teardown(friendlyStartError(res.error));
         return false;
       }
+      incoming.current = null;
       patch({ incoming: null, peer: inc.caller });
-      return connectMedia(res.data, asVideo && inc.callType === 'video');
+      return connectMedia(owner, res.data, asVideo && inc.callType === 'video');
     },
 
     async decline() {
       const inc = state.incoming;
-      clearTimers();
-      patch({ ...INITIAL });
-      if (inc) await apiDecline(inc.callId).catch(() => {});
+      if (!inc || incoming.current !== inc) return;
+      teardown();
+      await apiDecline(inc.callId).catch(() => {});
     },
 
     async hangUp() {
       const s = sessionRef.current;
-      if (s) {
-        const isGroup = s.callType === 'group_voice';
-        await (isGroup ? apiLeave(s.id) : apiEnd(s.id)).catch(() => {});
-      }
-      await teardown(null);
+      // An alert may stay open while the user moves to a different call.
+      if (s !== state.session || incoming.current !== state.incoming) return;
+      teardown();
+      if (s) await (s.callType === 'group_voice' ? apiLeave(s.id) : apiEnd(s.id)).catch(() => {});
     },
 
     async toggleMute() {
+      const owner = attempt.current;
+      if (!owner || !canSpeak.current || !bridge) return;
       const next = !state.micMuted;
-      await bridge?.setMicEnabled(!next).catch(() => {});
-      patch({ micMuted: next });
+      try { await bridge.setMicEnabled(!next); } catch { return; }
+      if (attempt.current === owner) patch({ micMuted: next });
     },
 
     async toggleCamera() {
+      const owner = attempt.current;
+      if (!owner || sessionRef.current?.callType !== 'video' || !bridge) return;
       const next = !state.cameraOn;
-      await bridge?.setCameraEnabled(next).catch(() => {});
-      patch({ cameraOn: next });
+      try { await bridge.setCameraEnabled(next); } catch { return; }
+      if (attempt.current === owner) patch({ cameraOn: next });
     },
 
-    async flipCamera() { await bridge?.flipCamera().catch(() => {}); },
+    async flipCamera() { if (sessionRef.current?.callType === 'video') await bridge?.flipCamera().catch(() => {}); },
 
     async toggleSpeaker() {
+      const owner = attempt.current;
+      if (!owner || !sessionRef.current || !bridge) return;
       const next = !state.speakerOn;
-      await bridge?.setSpeakerphone(next).catch(() => {});
-      patch({ speakerOn: next });
+      try { await bridge.setSpeakerphone(next); } catch { return; }
+      if (attempt.current === owner) patch({ speakerOn: next });
     },
 
-    setMinimized(v) { patch({ minimized: v }); },
+    setMinimized(v) { if (sessionRef.current) patch({ minimized: v }); },
 
     async restoreActiveCall() {
-      if (sessionRef.current) return;
+      if (attempt.current || !mounted.current) return;
+      const viewer = captureMessagingOwnerRequest();
+      if (!viewer) return;
+      const revision = ++restoreRevision.current;
       const res = await getActiveCall();
+      if (revision !== restoreRevision.current || !viewer.isCurrent()) return;
       const session = res.ok ? res.data?.session ?? null : null;
       if (!session) return;
 
@@ -510,12 +548,7 @@ export function CallProvider({
         // Reconnect landed mid-ring (SSE was down when the call started).
         // If we're the callee, surface the incoming banner — not silence.
         // The caller's own ringing session is handled by its live UI.
-        let me: string | null = null;
-        try {
-          const { data } = await supabase.auth.getUser();
-          me = data?.user?.id ?? null;
-        } catch { me = null; }
-        if (!me || session.startedBy === me) return;
+        if (session.startedBy === viewer.ownerId) return;
         // GET /calls/active includes the caller's privacy-safe identity when
         // the viewer is the callee — the restored banner matches call.incoming.
         const caller = res.ok ? res.data?.caller ?? null : null;
@@ -534,20 +567,22 @@ export function CallProvider({
         return;
       }
 
-      if (session.status !== 'active') return;
+      if (session.status !== 'active' || session.endedAt) return;
+      const owner = begin();
+      if (!owner) return;
       const joined = await apiJoin(session.id);
-      if (joined.ok && joined.data) {
-        const ok = await connectMedia(joined.data, false);
-        if (ok && session.callType === 'group_voice') {
-          await bridge?.setSpeakerphone(true).catch(() => {});
-          patch({ speakerOn: true, minimized: true });
-          startGroupRosterPoll(session.id);
-          return;
-        }
-        patch({ minimized: true });
+      if (attempt.current !== owner) return;
+      const grant = joined.data;
+      if (!joined.ok || !grant || !validGrant(grant) || grant.session.id !== session.id ||
+        grant.session.contextType !== session.contextType || grant.session.contextId !== session.contextId ||
+        grant.session.callType !== session.callType || grant.session.threadId !== session.threadId) {
+        teardown();
+        return;
       }
+      const ok = await connectMedia(owner, grant, false, { muted: true });
+      if (ok && attempt.current === owner) patch({ minimized: true });
     },
-  }), [bridge, clearRing, clearTimers, connectMedia, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, startGroupRosterPoll, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
+  }), [begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
 
   return (
     <StateCtx.Provider value={state}>
@@ -592,6 +627,6 @@ function friendlyStartError(reason: string | undefined): string {
     case 'room_terminated':
       return 'This voice room has ended.';
     default:
-      return reason ?? 'Could not start the call.';
+      return 'Could not start the call. Please try again.';
   }
 }

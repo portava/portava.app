@@ -14,6 +14,7 @@
  * NOTE: render() must be awaited in this env (RNTL 14 + React 19 + jest-expo).
  */
 
+import './callOwnerFixture.ts';
 import React from 'react';
 import { Text, Pressable } from 'react-native';
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react-native';
@@ -44,7 +45,7 @@ const SESSION = {
   contextType: 'telegraph_dm',
   threadId: 'thread-1',
   startedBy: 'me',
-  status: 'active',
+  status: 'ringing',
 } as const;
 
 const INCOMING = {
@@ -112,11 +113,11 @@ describe('CallContext.dismissIncoming', () => {
       </CallProvider>,
     );
 
-    await act(async () => { fireEvent.press(screen.getByTestId('present')); });
+    await fireEvent.press(screen.getByTestId('present'));
     expect(screen.getByTestId('phase').props.children).toBe('incoming_ringing');
     expect(screen.getByTestId('incoming').props.children).toBe(INCOMING.callId);
 
-    await act(async () => { fireEvent.press(screen.getByTestId('dismiss')); });
+    await fireEvent.press(screen.getByTestId('dismiss'));
     expect(screen.getByTestId('phase').props.children).toBe('idle');
     expect(screen.getByTestId('incoming').props.children).toBe('none');
     expect(mockEndCall).not.toHaveBeenCalled();
@@ -124,7 +125,7 @@ describe('CallContext.dismissIncoming', () => {
 
   it('never hangs up a live call: session and media stay untouched', async () => {
     const bridge = makeBridge();
-    await render(
+    const view = await render(
       <CallProvider bridge={bridge}>
         <Harness />
       </CallProvider>,
@@ -135,19 +136,21 @@ describe('CallContext.dismissIncoming', () => {
     // never reaches 'connected' on the caller side without noteAccepted.
     // The active session is already live at outgoing_ringing, so dismissing
     // a stale incoming banner must not hang it up.
-    fireEvent.press(screen.getByTestId('start'));
+    await fireEvent.press(screen.getByTestId('start'));
     await act(async () => {}); // flush startDirectCall + connectMedia
     // awaitAccept keeps the caller in 'outgoing_ringing' until call.accepted.
     expect(screen.getByTestId('phase').props.children).toBe('outgoing_ringing');
     expect(screen.getByTestId('session').props.children).toBe(SESSION.id);
 
     // A stale banner-dismiss arrives while the outgoing call is in-progress.
-    fireEvent.press(screen.getByTestId('dismiss'));
+    await fireEvent.press(screen.getByTestId('dismiss'));
 
     // Phase and session are unchanged; bridge and API are untouched.
     expect(screen.getByTestId('phase').props.children).toBe('outgoing_ringing');
     expect(screen.getByTestId('session').props.children).toBe(SESSION.id);
     expect(bridge.disconnect).not.toHaveBeenCalled();
     expect(mockEndCall).not.toHaveBeenCalled();
+    await view.unmount();
+    expect(bridge.disconnect).toHaveBeenCalledTimes(1);
   });
 });

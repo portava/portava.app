@@ -17,6 +17,7 @@
  * NOTE: render() must be awaited in this env (RNTL 14 + React 19 + jest-expo).
  */
 
+import { changeSession } from './callOwnerFixture.ts';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { render, screen, act, waitFor } from '@testing-library/react-native';
@@ -38,13 +39,6 @@ jest.mock('../../services/calls.ts', () => ({
   getActiveCall: (...args: unknown[]) => mockGetActiveCall(...args),
 }));
 
-const mockGetUser = jest.fn();
-// NOTE: intentionally exhaustive — the real module creates a Supabase client
-// at import time; only auth.getUser is consumed by CallContext.
-jest.mock('../../lib/supabase.ts', () => ({
-  isSupabaseConfigured: true,
-  supabase: { auth: { getUser: (...args: unknown[]) => mockGetUser(...args) } },
-}));
 
 // Controllable fake telegraphRealtime: tests drive status transitions.
 type StatusListener = (s: string) => void;
@@ -123,7 +117,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStatusListeners.clear();
   mockCurrentStatus = 'connecting';
-  mockGetUser.mockResolvedValue({ data: { user: { id: CALLEE_ID } } });
+  changeSession(CALLEE_ID);
   mockJoinCall.mockResolvedValue({ ok: false, data: null, error: 'nope' });
 });
 
@@ -177,7 +171,7 @@ describe('incoming call survives an SSE reconnect', () => {
   });
 
   it('the caller of a ringing session does NOT get an incoming banner', async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: CALLER_ID } } });
+    changeSession(CALLER_ID);
     mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
     await mountApp();
 

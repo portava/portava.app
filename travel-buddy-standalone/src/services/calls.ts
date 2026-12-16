@@ -3,8 +3,6 @@
  * Mirrors the availability.ts service pattern. All authorization happens
  * server-side; these wrappers just carry the session token.
  */
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 
 export type CallType = 'voice' | 'video' | 'group_voice';
@@ -42,26 +40,18 @@ export interface CallResult<T = null> {
   error?: string;
 }
 
-function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
-
-async function api<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<CallResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, error: 'Backend not configured' };
-  const token = await freshApiToken();
-  if (!token) return { ok: false, data: null, error: 'Not authenticated' };
+async function api<T>(path: string, method: 'GET' | 'POST', body?: object): Promise<CallResult<T>> {
   try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, data: null, error: (json as any)?.reason ?? (json as any)?.message ?? `API ${res.status}` };
-    return { ok: true, data: json as T };
-  } catch (e) {
-    return { ok: false, data: null, error: e instanceof Error ? e.message : 'Network error' };
+    const response = await fetchOwnedApi(path, { method, body });
+    const data = await response.json();
+    if (!response.ok) {
+      const reason = data?.error === 'call_denied' && typeof data.reason === 'string' && /^[a-z_]{1,64}$/.test(data.reason)
+        ? data.reason : 'unavailable';
+      return { ok: false, data: null, error: reason };
+    }
+    return { ok: true, data: data as T };
+  } catch {
+    return { ok: false, data: null, error: 'unavailable' };
   }
 }
 

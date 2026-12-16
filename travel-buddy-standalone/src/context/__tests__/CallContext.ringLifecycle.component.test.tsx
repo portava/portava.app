@@ -53,6 +53,7 @@
  * NOTE: render() must be awaited (RNTL 14 + React 19 + jest-expo).
  */
 
+import './callOwnerFixture.ts';
 import React from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 
@@ -78,14 +79,6 @@ jest.mock('../../services/calls.ts', () => ({
   getActiveCall: jest.fn().mockResolvedValue({ ok: false, data: null }),
 }));
 
-// NOTE: intentionally exhaustive — the real module creates a Supabase client
-// at import time.
-jest.mock('../../lib/supabase.ts', () => ({
-  isSupabaseConfigured: true,
-  supabase: {
-    auth: { getUser: jest.fn().mockResolvedValue({ data: { user: null } }) },
-  },
-}));
 
 // CallRealtimeBinding-controlled event bus: emit call.* events via emitEvent().
 type EventListener = (evt: { type: string; payload?: unknown }) => void;

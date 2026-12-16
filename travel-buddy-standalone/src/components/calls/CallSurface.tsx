@@ -17,7 +17,7 @@ import { ActiveCallPill } from './ActiveCallPill.tsx';
 import { ensureCallMediaPermissions } from '../../services/callPermissions.ts';
 import {
   setParticipantRole as apiSetRole, muteParticipant as apiMuteParticipant,
-  removeParticipant as apiRemoveParticipant, endCall as apiEndCall,
+  removeParticipant as apiRemoveParticipant,
 } from '../../services/calls.ts';
 
 const IN_CALL_PHASES = new Set(['outgoing_ringing', 'connecting', 'connected', 'reconnecting']);
@@ -25,16 +25,18 @@ const IN_CALL_PHASES = new Set(['outgoing_ringing', 'connecting', 'connected', '
 export function CallSurface() {
   const state = useCallState();
   const actions = useCallActions();
-  const { isAuthed, userId } = useSession();
+  const { isAuthed, userId, sessionRevision } = useSession();
   const insets = useSafeAreaInsets();
 
   // Restore an in-progress call after app relaunch (once per sign-in).
-  const restored = useRef(false);
+  const restored = useRef<string | null>(null);
   useEffect(() => {
-    if (!isAuthed || restored.current) return;
-    restored.current = true;
+    if (!isAuthed || !userId) { restored.current = null; return; }
+    const key = `${userId}:${sessionRevision}`;
+    if (restored.current === key) return;
+    restored.current = key;
     actions.restoreActiveCall().catch(() => {});
-  }, [isAuthed, actions]);
+  }, [isAuthed, userId, sessionRevision, actions]);
 
   // Surface call outcomes/errors exactly once ("No answer", "Call declined", …).
   const lastError = useRef<string | null>(null);
@@ -101,7 +103,7 @@ export function CallSurface() {
           demote: (uid) => { void apiSetRole(callId, uid, 'listener'); },
           mute: (uid) => { void apiMuteParticipant(callId, uid); },
           remove: (uid) => { void apiRemoveParticipant(callId, uid); },
-          endRoom: () => { void apiEndCall(callId).then(() => actions.endLocallyWithNotice(null)); },
+          endRoom: () => { void actions.endEventRoom(); },
         } : undefined}
       />
 
@@ -144,6 +146,7 @@ export function CallSurface() {
             label={pillLabel}
             elapsedSec={state.elapsedSec}
             micMuted={state.micMuted}
+            hideMute={isEventRoom && (!state.myRole || state.myRole === 'listener')}
             reconnecting={state.phase === 'reconnecting'}
             onPress={() => actions.setMinimized(false)}
             onToggleMute={() => { void actions.toggleMute(); }}

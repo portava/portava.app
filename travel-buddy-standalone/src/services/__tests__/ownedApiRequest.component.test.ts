@@ -1,4 +1,4 @@
-import { getEventRoom } from '../calls.ts';
+import { getEventRoom, joinCall, endCall, startGroupCall, getActiveCall } from '../calls.ts';
 // NOTE: SDK transport only; real observer, token checks and HTTP implementation run.
 jest.mock('../../lib/supabase.ts', () => {
   const listeners = new Set();
@@ -364,4 +364,35 @@ it('checks event presence with no stored response and rejects a previous session
   expect((await getEventRoom('market', { owner })).ok).toBe(false);
   expect((await getEventRoom('market', { owner })).ok).toBe(false);
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('never dispatches a room start under a replacement account', async () => {
+  const pending = deferred<unknown>();
+  sdk(() => pending.promise);
+  const result = startGroupCall({ contextType: 'event', contextId: 'market' });
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+  pending.resolve(tokenReply());
+  expect((await result).ok).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('withholds a decoded media grant after the same account signs in again', async () => {
+  const pending = deferred<unknown>();
+  const reading = deferred<void>();
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => { reading.resolve(); return pending.promise; } });
+  const result = joinCall('abc');
+  await reading.promise;
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'new-session'));
+  pending.resolve({ session: room, token: 'fixture' });
+  expect((await result).data).toBeNull();
+});
+
+it('keeps call responses private and surfaces only stable denial codes', async () => {
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'call_denied', reason: 'not_crew_member' }) });
+  expect((await endCall('room/7')).error).toBe('not_crew_member');
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/calls/room%2F7/end', expect.objectContaining({
+    method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ message: 'private failure details' }) });
+  expect((await getActiveCall()).error).not.toContain('private');
 });

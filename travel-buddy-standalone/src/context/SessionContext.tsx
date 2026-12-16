@@ -81,6 +81,8 @@ const OFFLINE_STATUS_RETRY_MS = 15_000;
  * back to its previous (mock) behavior.
  */
 interface SessionContextValue {
+  /** Changes on a replacement sign-in, including the same account. */
+  sessionRevision: number;
   userId: string | null;
   isAuthed: boolean;
   loading: boolean;
@@ -411,6 +413,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionContext.Provider value={{
+      sessionRevision: publishedEpoch,
       userId,
       isAuthed: Boolean(userId),
       loading,
@@ -433,6 +436,7 @@ export function useSession(): SessionContextValue {
   if (!ctx) {
     return {
       userId: null,
+      sessionRevision: 0,
       isAuthed: false,
       loading: false,
       configured: isSupabaseConfigured,
