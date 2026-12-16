@@ -71,7 +71,7 @@ export function roamTripsOwner(
     async command(
       link: string,
       action: "reserve" | "execute" | "reconcile" | "fence",
-      op: { operation: string; review: string },
+      op: { operation: string; review: string; claim?: string },
     ) {
       const result = status.parse(await post(link, { action, ...op }));
       if (result.operation !== op.operation)

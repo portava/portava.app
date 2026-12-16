@@ -76,8 +76,8 @@ export async function runMixedRecovery(store:Store,principal:string,owner:Pick<R
   if(rab.state!=="confirmed" || !rab.receipt) return "waiting";
   const operation={operation:job.roam,review:job.native.roamReview};
   let roam=await owner.command(job.native.link,"reconcile",operation);
-  if(roam.state==="absent" && await permitted(job.roam,rab.receipt)) roam=await owner.command(job.native.link,"reserve",operation);
-  if(roam.state==="reserved" && await permitted(job.roam,rab.receipt)) await owner.command(job.native.link,"execute",operation);
+  if(roam.state==="absent" && await permitted(job.roam,rab.receipt)) roam=await owner.command(job.native.link,"reserve",{...operation,claim});
+  if(roam.state==="reserved" && await permitted(job.roam,rab.receipt)) await owner.command(job.native.link,"execute",{...operation,claim});
   // The next read uses both native receipts and actual host admission. Replies
   // can be lost after a commit and never certify a completed replacement.
   return "reconciling";

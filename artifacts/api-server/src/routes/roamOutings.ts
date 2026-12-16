@@ -767,7 +767,15 @@ router.post(
           .strict(),
         z
           .object({
-            action: z.enum(["reserve", "execute", "reconcile", "fence"]),
+            action: z.enum(["reserve", "execute"]),
+            claim: uuid.optional(),
+            operation: uuid,
+            review: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+        z
+          .object({
+            action: z.enum(["reconcile", "fence"]),
             operation: uuid,
             review: z.string().regex(/^[a-f0-9]{64}$/),
           })

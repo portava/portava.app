@@ -86,6 +86,8 @@ export async function exerciseReplacements({
   const receiptUp = "src/migrations/4331_roam_request_receipt.sql";
   const receiptDown = "../../db/rollback/2026-12-16-4331-roam-request-receipt-rollback.sql";
   const mixedUp = "src/migrations/4332_trail_mixed_admission.sql";
+  const claimUp = "src/migrations/4333_trail_dispatch_claim.sql", ownerUp = "src/migrations/4334_trail_dispatch_owner.sql";
+  const claimDown = "../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql", ownerDown = "../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql";
   const mixedDown = "../../db/rollback/2026-12-16-4332-trail-mixed-admission-rollback.sql";
   const integrated = sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
   function install(file) {
@@ -98,6 +100,8 @@ export async function exerciseReplacements({
     install("src/migrations/4330_roam_trip_replacement_consent.sql");
     install(receiptUp);
     install(mixedUp);
+    install(claimUp);
+    install(ownerUp);
     assert.equal(before(),history);
     await compass(later);
     log("Migrated with a queued alternative and a withdrawn ancestor", {recordsPreserved:true});
@@ -151,7 +155,7 @@ export async function exerciseReplacements({
   const up = "src/migrations/4330_roam_trip_replacement_consent.sql";
   const snapshot = pendingState();
   assert.ok(snapshot);
-  for (const file of integrated ? [mixedDown,receiptDown,down] : [receiptDown,down]) {
+  for (const file of integrated ? [ownerDown,claimDown,mixedDown,receiptDown,down] : [receiptDown,down]) {
     const rejected=migrate(file);
     assert.notEqual(rejected.status,0);
     assert.match(rejected.stderr,/Pause the Roam owner/);
@@ -162,6 +166,11 @@ export async function exerciseReplacements({
       const wrongOrder=migrate(receiptDown);
       assert.notEqual(wrongOrder.status,0);
       assert.match(wrongOrder.stderr,/Roll back 4332 before 4331/);
+      const early=migrate(claimDown);
+      assert.notEqual(early.status,0);
+      assert.match(early.stderr,/Roll back 4334 before 4333/);
+      install(ownerDown);
+      install(claimDown);
       install(mixedDown);
     }
     install(receiptDown);
@@ -169,7 +178,15 @@ export async function exerciseReplacements({
     assert.equal(pendingState(),snapshot);
     install(up);
     install(receiptUp);
-    if (integrated) install(mixedUp);
+    if (integrated) {
+      install(mixedUp);
+      install(claimUp);
+      install(ownerUp);
+      assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
+        from unnest(array['anon','authenticated','service_role']) r,
+        unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
+          'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
+    }
     assert.equal(pendingState(),snapshot);
     log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
   } finally {
@@ -280,4 +297,8 @@ export async function exerciseReplacements({
   assert.equal(receipts(arriving),1);
   await action("host",cmd("end"),200,during.outing);
   log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
+  if (integrated) {
+    const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
+    await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,approve,compass,action,cmd});
+  }
 }

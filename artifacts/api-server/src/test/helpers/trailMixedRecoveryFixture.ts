@@ -94,9 +94,26 @@ export async function prepareMixedOwners(db:Database,trip:string,organizer:strin
         }
         return {operation:op,state:'confirmed',receipt:interruption==='mismatched_receipt'?{operation:randomUUID()}:durable.receipt};
       },
-      command:async(link:string,action:string,op:{operation:string;review:string})=>{
+      command:async(link:string,action:string,op:{operation:string;review:string;claim?:string})=>{
         const key=[op.operation,link,op.review];
         if(action==='execute'){
+          assert.ok(op.claim);
+          const permitted=async(claim=op.claim)=>(await db.query(
+            "SELECT trail_dispatch_current($1,$2,$3,$4,'execute') ok",[principal,link,op.operation,claim])).rows[0].ok;
+          assert.equal(await permitted(),true,'worker must pass the current reviewed lease');
+          assert.equal(await permitted(randomUUID()),false,'another lease cannot inherit the permit');
+          for(const change of [
+            "UPDATE trail_itinerary_contributions SET revision=revision+1 WHERE version=$1",
+            "UPDATE trail_party_funding SET valid_until=0 WHERE version=$1",
+            "UPDATE rab_owner_operations SET receipt='{}' WHERE id IN (SELECT rab FROM trail_mixed_recoveries WHERE version=$1)",
+          ]) {
+            await db.exec('SAVEPOINT dispatch_change');
+            try {
+              await db.query(change,[version]);
+              assert.equal(await permitted(),false,change);
+            } finally { await db.exec('ROLLBACK TO dispatch_change; RELEASE SAVEPOINT dispatch_change'); }
+          }
+          assert.equal(await permitted(),true);
           const created=await carrier.query(`INSERT INTO fixture_roam_acceptance
             VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING op`,[...key,await submission(link)]);
           assert.equal(created.rows.length,1,'reconciliation must not dispatch Roam again');

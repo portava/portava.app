@@ -1433,7 +1433,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       // These owner records are created inside the test savepoint.
       await db.exec(seats.slice(seats.indexOf('CREATE TABLE public.roam_admission_receipts'),seats.indexOf('ALTER TABLE public.roam_occurrences ENABLE')));
       for (const file of ['4309_roam_abandoned_execution','4318_trail_replacement_identity',
-        '4331_roam_request_receipt','4332_trail_mixed_admission']) {
+        '4331_roam_request_receipt','4332_trail_mixed_admission','4333_trail_dispatch_claim']) {
         await db.exec(migration(file).replace(/^BEGIN;|COMMIT;\s*$/g,''));
       }
     }

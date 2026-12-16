@@ -29,6 +29,13 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
     if ((path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action") && typeof body === "string") {
       try {
         const action: unknown = JSON.parse(body)?.op;
+        const unaffected = path === "rpc/roam_trip_action"
+          ? ["read", "propose", "consent", "revoke"]
+          : ["review", "proposal", "delegate", "undelegate", "reconcile", "fence"];
+        if (typeof action === "string" && unaffected.includes(action)) {
+          files.delete("4333_trail_dispatch_claim.sql");
+          files.delete("4334_trail_dispatch_owner.sql");
+        }
         if (path === "rpc/roam_trip_action" && (action === "read" || action === "revoke")) {
           files.delete("4330_roam_trip_replacement_consent.sql");
         }
