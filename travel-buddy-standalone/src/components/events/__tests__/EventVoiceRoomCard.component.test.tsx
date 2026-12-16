@@ -36,8 +36,6 @@ beforeEach(() => {
   mockState = { session: null };
 });
 
-afterEach(async () => { await act(async () => {}); });
-
 const liveSession = {
   id: 'evc-1', callType: 'group_voice', contextType: 'event', contextId: 'event-1',
   threadId: null, startedBy: 'host-1', status: 'active',
@@ -49,11 +47,10 @@ test('host, no live room → Start Voice Room routes through startEventRoom', as
   const view = await render(<EventVoiceRoomCard eventId="event-1" />);
   await waitFor(() => expect(view.getByText('Start Voice Room')).toBeTruthy());
 
-  fireEvent.press(view.getByLabelText('Start Voice Room'));
+  await fireEvent.press(view.getByLabelText('Start Voice Room'));
   await waitFor(() => expect(mockActions.startEventRoom).toHaveBeenCalledWith({ eventId: 'event-1' }));
   expect(mockActions.joinEventRoom).not.toHaveBeenCalled();
-  await act(async () => {}); // flush the post-start refresh before the test ends
-  await act(async () => {});
+  await view.unmount();
 });
 
 test('attendee, no live room → renders nothing (no start affordance)', async () => {
@@ -62,6 +59,7 @@ test('attendee, no live room → renders nothing (no start affordance)', async (
   await waitFor(() => expect(mockGetEventRoom).toHaveBeenCalled());
   await act(async () => {});
   expect(view.toJSON()).toBeNull();
+  await view.unmount();
 });
 
 test('live room → Live Voice Room · N listening; joining uses joinEventRoom with the call id', async () => {
@@ -70,11 +68,10 @@ test('live room → Live Voice Room · N listening; joining uses joinEventRoom w
   await waitFor(() => expect(view.getByText('Live Voice Room · 12 listening')).toBeTruthy());
   expect(view.getByText('Join to listen — raise your hand to speak.')).toBeTruthy();
 
-  fireEvent.press(view.getByLabelText('Live Voice Room · 12 listening'));
+  await fireEvent.press(view.getByLabelText('Live Voice Room · 12 listening'));
   await waitFor(() => expect(mockActions.joinEventRoom).toHaveBeenCalledWith({ callId: 'evc-1' }));
   expect(mockActions.startEventRoom).not.toHaveBeenCalled();
-  await act(async () => {}); // flush the post-join refresh before the test ends
-  await act(async () => {});
+  await view.unmount();
 });
 
 test('already in this room → restore affordance instead of re-join', async () => {
@@ -83,9 +80,10 @@ test('already in this room → restore affordance instead of re-join', async () 
   const view = await render(<EventVoiceRoomCard eventId="event-1" />);
   await waitFor(() => expect(view.getByText("You're in this Voice Room")).toBeTruthy());
 
-  fireEvent.press(view.getByLabelText("You're in this Voice Room"));
+  await fireEvent.press(view.getByLabelText("You're in this Voice Room"));
   expect(mockActions.setMinimized).toHaveBeenCalledWith(false);
   expect(mockActions.joinEventRoom).not.toHaveBeenCalled();
+  await view.unmount();
 });
 
 test('outside the event context (denied) renders nothing', async () => {
@@ -94,6 +92,7 @@ test('outside the event context (denied) renders nothing', async () => {
   await waitFor(() => expect(mockGetEventRoom).toHaveBeenCalled());
   await act(async () => {});
   expect(view.toJSON()).toBeNull();
+  await view.unmount();
 });
 
 // NOTE: kept last — rendering with a foreign in-progress session corrupts the
@@ -103,8 +102,9 @@ test('in another call → pressing the live card does not join', async () => {
   mockState = { session: { ...liveSession, id: 'other', contextType: 'trip_crew', contextId: 'trip-9' } };
   const view = await render(<EventVoiceRoomCard eventId="event-1" />);
   await waitFor(() => expect(view.getByText('Live Voice Room · 3 listening')).toBeTruthy());
-  fireEvent.press(view.getByLabelText('Live Voice Room · 3 listening'));
+  await fireEvent.press(view.getByLabelText('Live Voice Room · 3 listening'));
   await act(async () => {});
   expect(mockActions.joinEventRoom).not.toHaveBeenCalled();
   expect(mockActions.startEventRoom).not.toHaveBeenCalled();
+  await view.unmount();
 });
