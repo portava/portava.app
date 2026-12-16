@@ -6,6 +6,7 @@ import {
 
 interface FeedbackOptions {
   recommendationId: string;
+  servedItemId?: string;
   itemType:         string;
   category?:        string;
   topic?:           string;
@@ -29,6 +30,7 @@ export function useCompassFeedback(session?: import('../../services/messagingOwn
     const r = await postCompassFeedback({
       action,
       recommendationId: opts.recommendationId,
+      servedItemId:     opts.servedItemId,
       itemType:         opts.itemType,
       category:         opts.category,
       topic:            opts.topic,

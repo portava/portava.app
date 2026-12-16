@@ -289,6 +289,7 @@ export type CompassFeedbackAction =
 
 export async function postCompassFeedback(body: {
   recommendationId: string;
+  servedItemId?: string;
   action: CompassFeedbackAction;
   itemType: string;
   category?: string;

@@ -315,12 +315,15 @@ export async function processFeedback(
         // Best-effort means "may fail to record", not "may destroy the record".
         const { data: ctxRow, error: ctxErr } = await db
           .from("compass_recent_context")
-          .select("signals")
+          .select("signals,expires_at")
           .eq("user_id", userId)
           .maybeSingle();
         if (ctxErr) return { updated: false };
         const sigs = structuredClone((ctxRow?.signals ?? {}) as Record<string, unknown>);
-        const suppressed: string[] = (sigs.session_suppressed_ids as string[]) ?? [];
+        const expiry = ctxRow?.expires_at;
+        if (expiry != null && !Number.isFinite(Date.parse(expiry))) return { updated: false };
+        const suppressed: string[] = expiry != null && Date.parse(expiry) <= Date.now()
+          ? [] : (sigs.session_suppressed_ids as string[]) ?? [];
         if (!suppressed.includes(itemId)) suppressed.push(itemId);
         sigs.session_suppressed_ids = suppressed.slice(-100);
         const { error } = await db

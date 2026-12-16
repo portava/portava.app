@@ -408,6 +408,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   <CompassFeedbackMenu
                     recommendationId={item.item.recommendationToken ?? item.item.id}
                     session={page.session}
+                    servedItemId={item.item.id}
                     itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
                     category={item.item.category}

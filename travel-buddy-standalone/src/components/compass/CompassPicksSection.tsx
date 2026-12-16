@@ -205,6 +205,7 @@ function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRes
         <View style={{ flex: 1 }} />
         <CompassFeedbackMenu
           recommendationId={item.recommendationToken ?? item.id}
+          servedItemId={item.id}
           itemId={compassDestinationId(item)}
           session={page.session}
           canAct={canAct}

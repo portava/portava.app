@@ -37,6 +37,8 @@ interface Props {
   session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
   canAct?: () => boolean;
   recommendationId: string;
+  /** Exact signed feed identity, including place: or gem: where applicable. */
+  servedItemId?: string;
   /** Underlying entity ID (place/event/user) for moderation reports.
    *  Distinct from the recommendation token; decoded from the token at
    *  the call site when available. Falls back to recommendationId if absent. */
@@ -136,6 +138,7 @@ export function CompassFeedbackMenu({
   session,
   canAct,
   recommendationId,
+  servedItemId,
   itemId,
   itemType,
   category,
@@ -174,7 +177,7 @@ export function CompassFeedbackMenu({
     // decides whether that specific card can still be restored.
     try {
       const ok = await sendFeedback(key, {
-        recommendationId, itemType, category, topic, targetUserId,
+        recommendationId, servedItemId, itemType, category, topic, targetUserId,
       });
       if (session?.isCurrent() === false) return;
       if (key === 'report') {

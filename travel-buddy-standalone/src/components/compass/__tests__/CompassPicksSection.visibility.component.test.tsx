@@ -156,7 +156,7 @@ it('restores an optimistic hide on a negative acknowledgement and emits no succe
   expect(router.push).not.toHaveBeenCalled();
   expect(view.queryByText('Night market')).toBeNull();
   expect(post).toHaveBeenCalledWith('/api/compass/feedback',expect.objectContaining({
-    owner:expect.objectContaining({sessionId:'a1'}),body:expect.objectContaining({action:'hide_this',recommendationId:event.recommendationToken}),
+    owner:expect.objectContaining({sessionId:'a1'}),body:expect.objectContaining({action:'hide_this',recommendationId:event.recommendationToken,servedItemId:event.id}),
   }));
   await act(async()=>finish({ok:true,status:200,json:async()=>({updated:false})}));
   expect(view.getByText('Night market')).toBeTruthy();

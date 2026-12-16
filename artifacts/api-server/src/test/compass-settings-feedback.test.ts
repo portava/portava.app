@@ -508,3 +508,35 @@ describe('Retained Compass picks',()=>{
     assert.deepEqual(reply.json,{explanation:'Recommendation not found or not available for your account.'});
   });
 });
+
+describe('Compass item binding and context expiry',()=>{
+  const servedItemId='place:001';
+  const signed=()=>encodeRecommendationToken({userId:USER_ID,itemId:servedItemId,itemType:'place',
+    sectionName:'compass_picks',explanationKey:'compass_picks:category'});
+  function fixture() {
+    const store={
+      compass_served_recommendations:[{user_id:USER_ID,item_id:servedItemId,item_type:'place',revoked_at:null,recommendation_id:signed()}],
+      compass_feedback:[] as Row[],compass_feedback_events:[] as Row[],
+      compass_recent_context:[{user_id:USER_ID,expires_at:'2020-10-03T12:00:00Z',signals:{session_suppressed_ids:['old']}}],
+      compass_user_preferences:[prefsRow({ignored_item_ids:['kept']})],
+    };
+    _setTestClient(makeFakeClient(store).fakeClient,true);
+    return store;
+  }
+  for(const change of ['other card','missing signature']) it('refuses signed-card feedback for '+change,async()=>{
+    const store=fixture();
+    const result=await r('POST','/api/compass/feedback',{
+      action:'hide_this',itemType:'place',recommendationId:change==='other card'?signed():servedItemId,
+      servedItemId:change==='other card'?'place:other':servedItemId,
+    });
+    assert.deepEqual(result.json,{updated:false});
+    assert.deepEqual(store.compass_user_preferences[0]!.ignored_item_ids,['kept']);
+    assert.deepEqual(store.compass_feedback,[]);
+  });
+  it('does not revive expired temporary hides on a subsequent dismissal',async()=>{
+    const store=fixture();
+    const result=await r('POST','/api/compass/feedback',{action:'not_now',itemType:'place',recommendationId:signed(),servedItemId});
+    assert.deepEqual(result.json,{updated:true});
+    assert.deepEqual(store.compass_recent_context[0]!.signals.session_suppressed_ids,[servedItemId]);
+  });
+});

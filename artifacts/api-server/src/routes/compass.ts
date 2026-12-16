@@ -2504,6 +2504,7 @@ router.post("/compass/proposals/:proposalId/decline", async (req, res) => {
 
 const feedbackBodySchema = z.object({
   recommendationId: z.string().min(1).max(4096),
+  servedItemId:     z.string().min(1).max(256).optional(),
   action:           z.enum([...FEEDBACK_ACTIONS] as [FeedbackAction, ...FeedbackAction[]]),
   itemType:         z.string().min(1).max(60),
   category:         z.string().max(80).optional(),
@@ -2536,7 +2537,8 @@ router.post("/compass/feedback", async (req, res) => {
     const signed = decodeRecommendationToken(recommendationId);
     // Legacy place menus send their plain entity ID. Never downgrade a
     // malformed signed JSON envelope to that path or decode unsigned data.
-    if (!signed && (recommendationId.startsWith("eyJ") || recommendationId.length > 256)) {
+    if ((parsed.data.servedItemId !== undefined && signed?.itemId !== parsed.data.servedItemId)
+        || (!signed && (recommendationId.startsWith("eyJ") || recommendationId.length > 256))) {
       res.json({ updated: false });
       return;
     }
