@@ -1044,6 +1044,8 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   rab_pilot_delays: { classification: "unapplied", note: "Created by 4316_rab_pilot_rescue_openings.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   rab_rescue_routes: { classification: "unapplied", note: "Created by 4316_rab_pilot_rescue_openings.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   rab_segment_correction_terms: { classification: "unapplied", note: "Created by 4317_rab_reviewed_settlement.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
+  trip_invitation_response_scope: { classification: "unapplied", note: "4327_trip_invitation_replay.sql binds each invitation response key to its reviewed generation. Absent from the 20261109 snapshot. Verify on the target before enabling invitation retries." },
+  trip_return_invitations: { classification: "unapplied", note: "4328_trip_return_invitations.sql records fresh invitations following departure. Absent from the 20261109 snapshot. Verify on the target before enabling returns and the 4329 chat trigger." },
 };
 
 /**

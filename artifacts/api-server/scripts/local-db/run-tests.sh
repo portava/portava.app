@@ -22,7 +22,7 @@ FIRST="src/test/db/postconditionAmendments.db.test.ts"
 FILES=$(ls src/test/db/*.db.test.ts | grep -vxF "$FIRST" | tr '\n' ' ')
 # These contracts run only on a migrated database. Refuse a green run if
 # discovery loses a suite, even when all other files in the directory pass.
-REQUIRED_DB_SUITES="src/test/db/rabAppointmentBridge.db.test.ts src/test/db/discoveryVisibleServe.db.test.ts src/test/db/tripContinuity.db.test.ts src/test/db/tripContinuity.http.db.test.ts src/test/db/tripReusableOuting.db.test.ts"
+REQUIRED_DB_SUITES="src/test/db/rabAppointmentBridge.db.test.ts src/test/db/discoveryVisibleServe.db.test.ts src/test/db/tripContinuity.db.test.ts src/test/db/tripContinuity.http.db.test.ts src/test/db/tripInviteResponse.db.test.ts src/test/db/tripReusableOuting.db.test.ts"
 for suite in $REQUIRED_DB_SUITES; do
   case " $FILES " in
     *" $suite "*) ;;

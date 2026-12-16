@@ -175,13 +175,14 @@ describe("required CI test registration cannot substitute optional or missing ex
   });
 });
 
-it("requires all fourteen PostgreSQL-only cases in mandatory jobs that reject skips", async () => {
+it("requires all PostgreSQL-only files in mandatory jobs that reject skips", async () => {
   const { scripts, workflow } = await load();
   const { requiredDatabaseTestFiles } = await import(new URL("../../scripts/required-ci-test-registration.mjs", import.meta.url).href);
   const read = (name: string) => readFile(new URL("artifacts/api-server/scripts/local-db/" + name, root), "utf8");
   const db = await read("run-tests.sh"), race = await read("run-race-tests.sh");
   const files: Set<string> = requiredDatabaseTestFiles(scripts, workflow, db, race);
-  assert.equal(files.size, 8);
+  assert.equal(files.size, 9);
+  assert.ok(files.has("src/test/db/tripInviteResponse.db.test.ts"));
   for (const file of files) {
     assert.ok(!scripts.test!.split(/\s+/).includes(file));
     await readFile(new URL("artifacts/api-server/" + file, root));
@@ -192,6 +193,7 @@ it("requires all fourteen PostgreSQL-only cases in mandatory jobs that reject sk
     workflow.replace("test:db-local\n", "test:db-local || true\n"),
   ]) assert.throws(() => requiredDatabaseTestFiles(scripts, changed, db, race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripContinuity.http", "unknown"), race));
+  assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("tripInviteResponse", "unknown"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replaceAll("127.0.0.1:9", "other.invalid"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db.replace("*.db.test.ts", "trip*.db.test.ts"), race));
   assert.throws(() => requiredDatabaseTestFiles(scripts, workflow, db, race.replace("rabUnsubmittedRace", "other")));
