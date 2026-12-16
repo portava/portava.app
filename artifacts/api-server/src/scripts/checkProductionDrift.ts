@@ -1044,6 +1044,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   rab_pilot_delays: { classification: "unapplied", note: "Created by 4316_rab_pilot_rescue_openings.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   rab_rescue_routes: { classification: "unapplied", note: "Created by 4316_rab_pilot_rescue_openings.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   rab_segment_correction_terms: { classification: "unapplied", note: "Created by 4317_rab_reviewed_settlement.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
+  rab_review_effects: { classification: "unapplied", note: "Created by 4320_rab_review_release_effects.sql (Master v2, PR #832 RAB review release); local disposable database only, awaiting the release owner's target press before the API that reads it." },
 };
 
 /**
