@@ -3881,12 +3881,35 @@ router.post("/events/:id/checkin", async (req, res) => {
   if (!(rsvp as any) || (rsvp as any).status !== "going") {
     sendError(res, "forbidden", "You must have a Going RSVP to check in"); return;
   }
-  const checkInGate = await checkInGateFor(sc, id); if (checkInGate) { sendError(res, checkInGate.code, checkInGate.message); return; }
-  const checkedInAt = new Date().toISOString(); const { error: checkInErr } = await sc.from("event_attendee_states").upsert(
-    { event_id: id, user_id: user.id, checked_in_at: checkedInAt, updated_at: checkedInAt },
-    { onConflict: "event_id,user_id" },
-  ); if (checkInErr) { req.log?.error({ err: checkInErr, eventId: id }, "event check-in write failed"); sendError(res, "db_error", checkInErr.message); return; }
+  const gate = await checkInGateFor(sc, id, user.id);
+  if (gate) { sendError(res, gate.code, gate.message); return; }
 
+  // The first arrival wins, including when a successful reply was lost.
+  // A host may already have created this row without a self-reported time.
+  const now = new Date().toISOString();
+  const { data: inserted, error: insertError } = await sc.from("event_attendee_states").upsert(
+    { event_id: id, user_id: user.id, checked_in_at: now, updated_at: now },
+    { onConflict: "event_id,user_id", ignoreDuplicates: true },
+  ).select("checked_in_at");
+  if (insertError) { sendError(res, "db_error", "Could not record check-in"); return; }
+  let checkedInAt = inserted?.[0]?.checked_in_at;
+  if (Array.isArray(inserted) && inserted.length === 0) {
+    const { data: filled, error: fillError } = await sc.from("event_attendee_states")
+      .update({ checked_in_at: now, updated_at: now })
+      .eq("event_id", id).eq("user_id", user.id).is("checked_in_at", null).select("checked_in_at");
+    if (fillError) { sendError(res, "db_error", "Could not record check-in"); return; }
+    checkedInAt = filled?.[0]?.checked_in_at;
+    if (!checkedInAt) {
+      const { data: prior, error } = await sc.from("event_attendee_states").select("checked_in_at")
+        .eq("event_id", id).eq("user_id", user.id).maybeSingle();
+      if (error) throw new EventAccessUnavailableError("event_attendee_states", error);
+      checkedInAt = prior?.checked_in_at;
+    }
+  }
+  if (typeof checkedInAt !== "string" || !Number.isFinite(Date.parse(checkedInAt))) {
+    sendError(res, "degraded_unavailable", "Could not confirm check-in. Please retry."); return;
+  }
+  res.set("Cache-Control", "private, no-store");
   res.json({ ok: true, checkedInAt });
 });
 
@@ -6999,14 +7022,20 @@ export function eventCheckInRefusal(
 }
 
 async function checkInGateFor(
-  sc: any,
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
   eventId: string,
+  viewer: string,
 ): Promise<{ code: ApiErrorCode; message: string } | null> {
-  const { data: ev, error } = await sc.from("events").select("state, starts_at, ends_at").eq("id", eventId).maybeSingle();
+  const { data: ev, error } = await sc.from("events")
+    .select("id,host_id,state,starts_at,ends_at,visibility,circle_id,trip_id,age_min,age_max,verified_only,trust_score_min")
+    .eq("id", eventId).maybeSingle();
   if (error) return { code: "degraded_unavailable", message: "We could not check this event's time. Please try again." };
   if (!ev) return { code: "not_found", message: "Event not found" };
-  const refusal = eventCheckInRefusal(ev as any, Date.now());
-  return refusal ? { code: "conflict", message: refusal } : null;
+  const refusal = eventCheckInRefusal(ev, Date.now());
+  if (refusal) return { code: "conflict", message: refusal };
+  if (!ev.host_id || !await canUseEvent(sc, ev, viewer))
+    return { code: "not_found", message: "Event not found or access denied" };
+  return null;
 }
 
 /** True only on a readable Going RSVP — an unreadable one is not a grant. */

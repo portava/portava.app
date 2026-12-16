@@ -847,6 +847,34 @@ describe("E. join requests, roles, invites, co-hosts", () => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe("F. attendance, chat, memory, reviews, lifecycle", () => {
+  for (const [name, change] of Object.entries({
+    "host block": (s: Seed) => { s.blocks = [{ blocker_id: HOST, blocked_id: ATT }]; },
+    "attendee block": (s: Seed) => { s.blocks = [{ blocker_id: ATT, blocked_id: HOST }]; },
+    "removed circle member": (s: Seed) => { Object.assign(ev(s), { visibility: "circle", circle_id: HOST }); s.circle_memberships = []; },
+    "removed trip member": (s: Seed) => { Object.assign(ev(s), { visibility: "trip", trip_id: TRIP }); s.trip_members = []; },
+    "withdrawn verification": (s: Seed) => {
+      s.feature_flags!.push({ flag: "events_trust_gates_enabled", enabled: true });
+      ev(s).verified_only = true;
+      s.profiles!.find(p => p.id === ATT)!.verified = false;
+    },
+  })) {
+    it("check-in rechecks current access after " + name, async () => {
+      const s = world();
+      ev(s).starts_at = new Date().toISOString();
+      change(s);
+      const d = install(s);
+      const reply = await call("POST", `/events/${EV}/checkin`, "att");
+      assert.equal(reply.status, 404, reply.raw);
+      assert.equal(writesTo(d, "event_attendee_states").length, 0);
+    });
+  }
+  it("check-in refuses unread friendship evidence even for a Going participant", async () => {
+    const s = world();
+    Object.assign(ev(s), { starts_at: new Date().toISOString(), visibility: "friends_only" });
+    const d = install(s, { faults: [{ table: "user_friendships" }] });
+    assertRefused(await call("POST", `/events/${EV}/checkin`, "att"));
+    assert.equal(writesTo(d, "event_attendee_states").length, 0);
+  });
   it("RED before: POST /events/:id/checkin — an unread RSVP is 503, not 403 \"must have a Going RSVP\"", async () => {
     install(world(), { faults: [rsvpOf(ATT)] });
     assertRefused(await call("POST", `/events/${EV}/checkin`, "att"), /event_rsvps/);
