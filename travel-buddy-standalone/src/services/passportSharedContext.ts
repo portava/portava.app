@@ -113,3 +113,17 @@ export async function getSharedContext(
     return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
   }
 }
+
+/** Validate the relationship and the fields rendered or passed to Compass. */
+export function validOverlap(ctx: SharedContextProjection, viewer: string, subject: string): boolean {
+  const seed = ctx?.compassHandoff;
+  const end = seed?.overlapWindow?.expiresAt;
+  return viewer !== subject && ctx?.viewerId === viewer && ctx.ownerId === subject
+    && ['No overlap yet', 'Some overlap', 'Good travel overlap', 'Strong travel overlap'].includes(ctx.summaryLabel)
+    && Array.isArray(ctx.facts) && ctx.facts.every(row => typeof row?.key === 'string' && typeof row.label === 'string'
+      && (row.detail == null || typeof row.detail === 'string') && (row.magnitude == null || Number.isFinite(row.magnitude)))
+    && typeof seed?.eligible === 'boolean' && (seed.city === null || typeof seed.city === 'string')
+    && Array.isArray(seed.sharedIntents) && seed.sharedIntents.every(intent => typeof intent === 'string')
+    && (seed.overlapWindow === null || (seed.overlapWindow?.status === 'open'
+      && (end === null || (typeof end === 'string' && Date.parse(end) > Date.now()))));
+}

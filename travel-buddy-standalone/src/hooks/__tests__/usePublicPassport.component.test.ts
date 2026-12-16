@@ -28,6 +28,7 @@
  */
 
 import { renderHook, act, waitFor, cleanup } from '@testing-library/react-native';
+import { invalidateDiscoveryCaches } from '../../services/discoveryViewerScope.ts';
 import { usePublicPassport } from '../usePublicPassport.ts';
 
 const mockGetPublicPassport = jest.fn();
@@ -55,7 +56,7 @@ describe('usePublicPassport — reload() refresh coverage', () => {
 
   afterEach(async () => {
     await act(async () => {});
-    cleanup();
+    await cleanup();
   });
 
   it('reload() re-invokes both passport and postcards services and refreshes state', async () => {
@@ -75,8 +76,8 @@ describe('usePublicPassport — reload() refresh coverage', () => {
     mockGetPublicPassport.mockResolvedValueOnce({ ok: true, data: PROFILE_A_REFRESHED });
     mockGetPublicPostcards.mockResolvedValueOnce({ ok: true, data: POSTCARDS_A_REFRESHED, sentinel: undefined });
 
-    result.current.reload();
-    rerender('traveler42');
+    await act(async () => { result.current.reload(); });
+    await rerender('traveler42');
 
     await waitFor(() => {
       expect(mockGetPublicPassport).toHaveBeenCalledTimes(2);
@@ -111,8 +112,8 @@ describe('usePublicPassport — reload() refresh coverage', () => {
     // and the effect proceeds to fetch postcards.
     mockGetPublicPostcards.mockResolvedValueOnce({ ok: true, data: POSTCARDS_A_REFRESHED, sentinel: undefined });
 
-    result.current.reload();
-    rerender('traveler42');
+    await act(async () => { result.current.reload(); });
+    await rerender('traveler42');
 
     // While the refetch is in flight, existing profile/postcards must remain
     // visible and `loading` must NOT flip back to true (unlike a cold mount).
@@ -144,8 +145,8 @@ describe('usePublicPassport — reload() refresh coverage', () => {
     mockGetPublicPassport.mockResolvedValueOnce({ ok: true, data: PROFILE_A_REFRESHED });
     mockGetPublicPostcards.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'db_error' });
 
-    result.current.reload();
-    rerender('traveler42');
+    await act(async () => { result.current.reload(); });
+    await rerender('traveler42');
 
     await waitFor(() => {
       expect(mockGetPublicPostcards).toHaveBeenCalledTimes(2);
@@ -194,8 +195,8 @@ describe('usePublicPassport — reload() refresh coverage', () => {
       data: { ...PRIVATE_SENTINEL, friend_request_pending: true },
     });
 
-    result.current.reload();
-    rerender('lockeddown');
+    await act(async () => { result.current.reload(); });
+    await rerender('lockeddown');
 
     await waitFor(() => {
       expect(mockGetPublicPassport).toHaveBeenCalledTimes(2);
@@ -209,5 +210,36 @@ describe('usePublicPassport — reload() refresh coverage', () => {
     // Postcards must never be fetched for a private profile, on initial load
     // or on reload — the sentinel branch returns before that call.
     expect(mockGetPublicPostcards).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { unavailable: true },
+    { blocked: true, targetId: 'user-1' },
+    { visibility: 'private', id: 'user-1', username: 'traveler42' },
+    null,
+  ])('retires the previously visible profile and postcards after a withdrawal %j', async result => {
+    mockGetPublicPassport.mockResolvedValueOnce({ ok: true, data: PROFILE_A })
+      .mockResolvedValueOnce({ ok: !!result, data: result });
+    mockGetPublicPostcards.mockResolvedValueOnce({ ok: true, data: POSTCARDS_A });
+    const view = await renderHook(() => usePublicPassport('traveler42'));
+    await waitFor(() => expect(view.result.current.postcards).toHaveLength(1));
+    await act(async () => { view.result.current.reload(); });
+    expect(view.result.current.profile).toBeNull();
+    expect(view.result.current.postcards).toEqual([]);
+    expect(mockGetPublicPostcards).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a delayed postcard response after access changed', async () => {
+    let finish!: (result: unknown) => void;
+    mockGetPublicPassport.mockResolvedValueOnce({ ok: true, data: PROFILE_A })
+      .mockResolvedValueOnce({ ok: true, data: { blocked: true } });
+    mockGetPublicPostcards.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const view = await renderHook(() => usePublicPassport('traveler42'));
+    await waitFor(() => expect(mockGetPublicPostcards).toHaveBeenCalledTimes(1));
+    await act(async () => { invalidateDiscoveryCaches(); });
+    await act(async () => { finish({ ok: true, data: POSTCARDS_A }); });
+    expect(view.result.current.profile).toBeNull();
+    expect(view.result.current.postcards).toEqual([]);
+    expect(view.result.current.isBlocked).toBe(true);
   });
 });

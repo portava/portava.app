@@ -11,6 +11,20 @@
  */
 import { renderHook, waitFor } from '@testing-library/react-native';
 
+// NOTE: intentionally exhaustive — simulated SDK events drive the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'initial');
+});
+afterEach(async () => {
+  await require('@testing-library/react-native').cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 const mockGet = jest.fn();
 const DENIED = {
   can_follow: false, can_message: false, can_make_plan: false,

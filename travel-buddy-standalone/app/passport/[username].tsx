@@ -18,6 +18,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { useFollow } from '../../src/hooks/useFollow';
 import { useHighlightRingState } from '../../src/hooks/useHighlightRingState';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { usePublicPassport } from '../../src/hooks/usePublicPassport';
 import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
 import {
@@ -59,6 +60,7 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 // Tab order is resolved from the owner's saved preference at render time.
 
 export default function PassportDeepLinkScreen() {
+  const scope = usePrivateSurfaceKey();
   const { username: rawUsername } = useLocalSearchParams<{ username: string }>();
   // BETA: /passport/<uuid> links (e.g. traveler map cards falling back to the
   // raw id for handle-less accounts) resolve to the canonical
@@ -66,7 +68,7 @@ export default function PassportDeepLinkScreen() {
   if (isUuidParam(rawUsername)) {
     return <UuidHandleRedirect userId={rawUsername} pathPrefix="/passport" />;
   }
-  return <PassportDocumentScreenInner />;
+  return <PassportDocumentScreenInner key={JSON.stringify([scope, rawUsername])} />;
 }
 
 function PassportDocumentScreenInner() {

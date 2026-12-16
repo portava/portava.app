@@ -1,5 +1,6 @@
-import { fetchOwnedApi } from './ownedApiRequest.ts';
-import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, ownedApiEndpoint } from './ownedApiRequest.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Profile service — wraps the API server's profile endpoints.
  * All mutations route through the API server (service-role pattern, matching
@@ -348,18 +349,8 @@ export async function getPublicPassport(username: string): Promise<ProfileResult
     return { ok: false, data: null, errorKind: 'config_error' };
   }
 
-  // Auth is optional server-side (unauthenticated callers get a fully-anonymous
-  // viewer), but WHEN a session exists we must attach it — otherwise the server
-  // can never resolve viewerId and every relationship flag (is_friend,
-  // friend_request_pending) silently comes back false even when a real pending
-  // request exists. Unlike getMyProfile(), a missing token here is not fatal.
-  const token = await freshToken();
-
   try {
-    const res = await fetch(
-      `${apiBase()}/api/users/${encodeURIComponent(username)}/passport`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
-    );
+    const res = await readPassportPage(`/api/users/${encodeURIComponent(username)}/passport`);
     if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -403,20 +394,10 @@ export type PublicPostcardsResult =
   | { ok: false; data: null; errorKind?: string; message?: string };
 
 export async function getPublicPostcards(username: string): Promise<PublicPostcardsResult> {
-  if (!apiBase()) return { ok: true, data: [] };
-
-  // Auth is optional server-side, but WHEN a session exists it must be sent, as
-  // getPublicPassport does: the route decides follower access, blocks and
-  // "is this me" from the viewer. Sent without it, a follower of a
-  // followers-only passport was told the wall is private, and a viewer someone
-  // had blocked was not recognised as that viewer.
-  const token = await freshToken();
+  if (!apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
 
   try {
-    const res = await fetch(
-      `${apiBase()}/api/users/${encodeURIComponent(username)}/passport/postcards`,
-      token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
-    );
+    const res = await readPassportPage(`/api/users/${encodeURIComponent(username)}/passport/postcards`);
     // A failed read is not an empty wall: say so, so the screen can too.
     if (res.status === 404) return { ok: false, data: null, errorKind: 'not_found', message: 'User not found' };
     if (!res.ok) return { ok: false, data: null, errorKind: 'db_error', message: `API ${res.status}` };
@@ -795,4 +776,26 @@ export async function cancelAccountDeletion(owner?: MessagingOwnerRequest): Prom
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
+}
+
+// Public links also work without a session. An authenticated read must never
+// fall back to the anonymous branch while an account switch is in progress.
+async function readPassportPage(path: string) {
+  const owner = captureMessagingOwnerRequest();
+  if (owner) return fetchOwnedApi(path, { owner });
+  const scope = currentDiscoveryScope();
+  const current = () => scope.viewer === ANONYMOUS_VIEWER && isCurrentDiscoveryScope(scope);
+  if (!current() || await freshToken() || !current()) throw new Error('Viewer changed');
+  const response = await fetch(ownedApiEndpoint(path).href, {
+    redirect: 'error', credentials: 'omit', cache: 'no-store',
+  });
+  if (!current()) throw new Error('Viewer changed');
+  return {
+    ok: response.ok, status: response.status,
+    json: async () => {
+      const data = await response.json();
+      if (!current()) throw new Error('Viewer changed');
+      return data;
+    },
+  };
 }

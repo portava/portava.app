@@ -42,8 +42,8 @@ import type {
   PlanProjection,
 } from '../../services/passportProjection.ts';
 
-// The canonical Compass ask surface — a prefillMessage grounds the reply in the
-// make-a-plan intent (same handoff pattern SharedContextScreen uses).
+import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
+import { offerPassportPlan } from '../../features/passport/passportPlanHandoff.ts';
 const COMPASS_ROUTE = '/(tabs)/ai';
 
 // ── Small helpers ─────────────────────────────────────────────────────────────
@@ -178,7 +178,7 @@ export interface PassportHomePreviewsProps {
   /** The traveler whose Passport Home this is (owner id, or the viewed id). */
   userId: string | null | undefined;
   isOwner: boolean;
-  /** Display name of the viewed traveler — used in the Compass/shared-context CTA. */
+  /** Legacy input ignored. Only the current projection can supply a name. */
   otherName?: string | null;
   /**
    * Shared/injected projection. When provided, the internal fetch is skipped
@@ -190,7 +190,6 @@ export interface PassportHomePreviewsProps {
 export function PassportHomePreviews({
   userId,
   isOwner,
-  otherName,
   hookOverride,
 }: PassportHomePreviewsProps) {
   // Only self-fetch when no projection was handed in (avoids a double request in
@@ -200,7 +199,7 @@ export function PassportHomePreviews({
   const data = hook.data;
 
   // Fail soft: nothing to preview → render nothing (never disrupts the page).
-  if (!data) return null;
+  if (!data || data.restricted || data.userId !== userId || data.identity.userId !== data.userId) return null;
 
   const stamps = data.recentStamps.slice(0, 8);
   const memories = data.memories.slice(0, 8);
@@ -216,22 +215,17 @@ export function PassportHomePreviews({
     stamps.length > 0 || memories.length > 0 || !!nextTrip || !!featured;
   if (isOwner && !hasAnyContent) return null;
 
-  const ctaName = otherName?.trim() || 'this traveler';
+  const operator = captureObservedOwnerSnapshot();
 
   function openMakeAPlan(): void {
-    router.push({
-      pathname: COMPASS_ROUTE,
-      params: { prefillMessage: `Help me make a plan to do something with ${ctaName}.` },
-    } as never);
+    if (!canMakePlan || !operator?.isCurrent()) return;
+    const passportPlan = offerPassportPlan(operator, data!.userId, data!.identity.name);
+    if (passportPlan) router.push({ pathname: COMPASS_ROUTE, params: { passportPlan } } as never);
   }
 
   function openSharedContext(): void {
-    const id = (userId ?? '').trim();
-    if (!id) return;
-    const name = otherName?.trim();
-    router.push(
-      `/passport/shared-context?userId=${encodeURIComponent(id)}${name ? `&name=${encodeURIComponent(name)}` : ''}` as never,
-    );
+    if (!operator?.isCurrent()) return;
+    router.push(`/passport/shared-context?userId=${encodeURIComponent(data!.userId)}` as never);
   }
 
   return (

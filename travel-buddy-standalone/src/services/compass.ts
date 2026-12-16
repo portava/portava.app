@@ -35,19 +35,27 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-async function tokenForCompass(owner?: DiscoveryScope): Promise<string | null> {
-  const token = await freshToken();
+interface DispatchGuard {
+  current(): boolean;
+  token(): Promise<string | null>;
+}
+
+async function tokenForCompass(owner?: DiscoveryScope, guard?: DispatchGuard): Promise<string | null> {
+  const token = guard ? await guard.token() : await freshToken();
+  if (guard && (!token || !guard.current())) throw new Error('session_changed');
   if (owner && (!isCurrentDiscoveryScope(owner) || (owner.viewer !== undefined && owner.viewer !== viewerKeyForToken(token)))) {
     throw new Error('session_changed');
   }
   return token;
 }
 
-async function authedFetch(path: string, opts: RequestInit = {}, owner?: DiscoveryScope): Promise<Response> {
-  const token = await tokenForCompass(owner);
+async function authedFetch(path: string, opts: RequestInit = {}, owner?: DiscoveryScope, guard?: DispatchGuard): Promise<Response> {
+  const token = await tokenForCompass(owner, guard);
+  if (guard && !guard.current()) throw new Error('session_changed');
   if (owner && !isCurrentDiscoveryScope(owner)) throw new Error('session_changed');
   return fetch(`${apiBase()}${path}`, {
     ...opts,
+    ...(guard ? { redirect: 'error' as const, credentials: 'omit' as const, cache: 'no-store' as const } : {}),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -716,6 +724,7 @@ export async function postCompassAsk(
     /** Coarse area explicitly included by the traveler for this question. */
     sensingZoneIds?:  string[];
   } = {},
+  guard?: DispatchGuard,
 ): Promise<{ ok: boolean; data?: CompassAskResponse; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const owner = currentDiscoveryScope();
@@ -725,7 +734,7 @@ export async function postCompassAsk(
       method: 'POST',
       body:   JSON.stringify({ prompt, ...withSensingZone(opts), tzOffsetMinutes: deviceTzOffsetMinutes() }),
       signal,
-    }, owner), signal);
+    }, owner, guard), signal);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await untilCompassTimeout(r.json(), signal);
     if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
@@ -865,6 +874,7 @@ let _testStreamFetch: typeof fetch | null | undefined;
 export function _setTestStreamFetch(f: typeof fetch | null | undefined): void { _testStreamFetch = f; }
 
 export interface CompassAskStreamHandlers {
+  guard?: DispatchGuard;
   /** Called with the progressively decoded assistant message (already stripped
    *  of the JSON envelope scaffolding) each time new delta text arrives. */
   onDelta?: (messageSoFar: string) => void;
@@ -882,14 +892,16 @@ export async function postCompassAskStream(
 ): Promise<{ ok: boolean; data?: CompassAskResponse; error?: string; streamed?: boolean }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const doFetch = _testStreamFetch !== undefined ? _testStreamFetch : getStreamFetch();
-  if (!doFetch) return { ...await postCompassAsk(prompt, opts), streamed: false };
+  if (!doFetch) return { ...await postCompassAsk(prompt, opts, handlers.guard), streamed: false };
   const owner = currentDiscoveryScope();
   const { signal, cancel } = timeoutSignal(COMPASS_ASK_TIMEOUT_MS);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const token = await untilCompassTimeout(tokenForCompass(owner), signal);
+    const token = await untilCompassTimeout(tokenForCompass(owner, handlers.guard), signal);
+    if (handlers.guard && !handlers.guard.current()) return { ok: false, error: 'session_changed' };
     if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
     const r = await untilCompassTimeout(doFetch(`${apiBase()}/api/compass/ask`, {
+      ...(handlers.guard ? { redirect: 'error' as const, credentials: 'omit' as const, cache: 'no-store' as const } : {}),
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

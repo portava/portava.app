@@ -13,6 +13,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { PublicProfile, PassportPostcard } from '../types/models.ts';
 import { getPublicPassport, getPublicPostcards, type PostcardsWallNotice } from '../services/profile.ts';
+import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { useSocialVersion } from './useSocialVersion.ts';
 
 /** Minimal safe fields returned by the private sentinel — enough for the locked header. */
@@ -72,6 +73,9 @@ const EMPTY_STATE: Omit<PublicPassportState, 'reload'> = {
 export function usePublicPassport(username: string): PublicPassportState {
   const [state, setState] = useState<PublicPassportState>({ ...EMPTY_STATE, reload: () => {} });
   const socialVersion = useSocialVersion();
+  const scope = usePrivateSurfaceKey();
+  const target = JSON.stringify([scope, socialVersion, username]);
+  const [shown, setShown] = useState<string | null>(null);
   // Bumped by reload() to re-run the fetch effect without resetting to the
   // blank loading state (pull-to-refresh keeps existing content visible).
   const [refreshKey, setRefreshKey] = useState(0);
@@ -87,26 +91,26 @@ export function usePublicPassport(username: string): PublicPassportState {
     let alive = true;
     const isRefresh = isRefreshRef.current;
     isRefreshRef.current = false;
-    if (!isRefresh) setState({ ...EMPTY_STATE, reload });
+    if (!isRefresh || shown !== target) setState({ ...EMPTY_STATE, reload });
+    setShown(target);
+    const cleared = { ...EMPTY_STATE, reload, loading: false };
 
     getPublicPassport(username).then(async (res) => {
       if (!alive) return;
       if (!res.ok) {
         if (res.errorKind === 'not_found') {
-          setState((s) => ({ ...s, loading: false, notFound: true }));
+          setState({ ...cleared, notFound: true });
         } else {
-          setState((s) => ({ ...s, loading: false, error: res.message ?? 'Failed to load passport' }));
+          setState({ ...cleared, error: 'Failed to load passport' });
         }
         return;
       }
-
-      setState((s) => ({ ...s, error: null }));
 
       const d = res.data as any;
 
       // Sentinel: deleted / deactivated / banned account.
       if (d && d.unavailable === true) {
-        setState((s) => ({ ...s, loading: false, notFound: true }));
+        setState({ ...cleared, notFound: true });
         return;
       }
 
@@ -115,12 +119,11 @@ export function usePublicPassport(username: string): PublicPassportState {
       // blockedTargetId is used by handleUnblock; the screen's loadSocial
       // also independently resolves the direction (iBlockedThem) via getBlockStatus.
       if (d && d.blocked === true) {
-        setState((s) => ({
-          ...s,
-          loading: false,
+        setState({
+          ...cleared,
           isBlocked: true,
           blockedTargetId: typeof d.targetId === 'string' ? d.targetId : null,
-        }));
+        });
         return;
       }
 
@@ -130,9 +133,8 @@ export function usePublicPassport(username: string): PublicPassportState {
       // can show the correct CTA without a second round-trip.
       if (d && (d.visibility === 'private' || d.private === true)) {
         const pid: string | null = typeof d.id === 'string' ? d.id : null;
-        setState((s) => ({
-          ...s,
-          loading: false,
+        setState({
+          ...cleared,
           isPrivate: true,
           previewProfile: pid ? {
             id: pid,
@@ -143,12 +145,16 @@ export function usePublicPassport(username: string): PublicPassportState {
           isFriend: d.is_friend === true,
           friendRequestPending: d.friend_request_pending === true,
           privateProfileId: pid,
-        }));
+        });
         return;
       }
 
       const profile = res.data as PublicProfile;
-      setState((s) => ({ ...s, profile, loading: false }));
+      if (!profile || typeof profile.id !== 'string' || !profile.id) {
+        setState({ ...cleared, error: 'Failed to load passport' });
+        return;
+      }
+      setState({ ...cleared, profile });
 
       const pcRes = await getPublicPostcards(username);
       if (alive) {
@@ -159,11 +165,11 @@ export function usePublicPassport(username: string): PublicPassportState {
         }));
       }
     }).catch(() => {
-      if (alive) setState((s) => ({ ...s, loading: false, error: 'Failed to load passport' }));
+      if (alive) setState({ ...cleared, error: 'Failed to load passport' });
     });
 
     return () => { alive = false; };
-  }, [username, socialVersion, refreshKey]);
+  }, [username, target, refreshKey, reload]);
 
-  return state;
+  return shown === target ? state : { ...EMPTY_STATE, reload };
 }
