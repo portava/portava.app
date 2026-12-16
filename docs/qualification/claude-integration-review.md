@@ -1,6 +1,6 @@
 # Claude review · December 16, 2026
 
-**Hold integration.** This review covers local Payments `2617f74b0` plus 15 working files, RAB `93d122b07` and the integration base `fb8d7ea2b`. [Source hashes, reproduction, raw logs and exit codes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/README.md). No live changes or merge.
+**Hold integration.** Payments `3a6f4bc27` [matches all 15 tested files](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-committed.log). The combined run on that commit repeated the failures seen before commit. RAB review release was at `93d122b07`. The integration base advanced from `fb8d7ea2b` to `c5aa22263` during verification. [Source hashes, reproduction, raw logs and exit codes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/README.md). No live changes or merge.
 
 ## Priority fixes for Claude
 
@@ -13,9 +13,9 @@
 
 ## What passed locally
 
-- Payments passed all 249 selected tests with the native race enabled. Code and test type checks passed against the existing baseline. All six 4344 database cases passed before the separate committed rollback. The four signed Buddy orderings passed using the new worker. All 34 funding controls passed. The [combined runner](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-checks.log) failed four of six groups. These selections overlap.
+- Payments passed all 249 selected tests with the native race enabled. Code and test type checks passed against the existing baseline. All six 4344 database cases passed before the separate committed rollback. The four signed Buddy orderings passed using the new worker. All 34 funding controls passed. The [combined runner](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-checks2.log) failed four of six groups. These selections overlap.
 - RAB review release, Trust, Passport and stamp work passed [285 application checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-rab-unit.log) and [27 database checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-rab-db-all.log), including the Trips appointment bridge. This covers the reviewed branch and synthetic local dependencies.
-- A [preview against committed revisions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-preview.log) found ten conflicts for the RAB branch, including the older funding reader and migration registry. The committed Payments branch merged textually in the preview. Its changed 4320 checksum still needs a forward path. The preview excluded uncommitted changes. Coordinate the shared schema registry and inventory with Codex’s Roam 4346 and Compass 4345.
+- A [preview against committed revisions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-preview3.log) found ten conflicts for the RAB branch, including the older funding reader and migration registry. The committed Payments branch merged textually in the preview. Its changed 4320 checksum still needs a forward path. The latest preview included Roam 4346 and Compass 4345. It preserved both and added 4344. It also replaced the integrated 4320 checksum with the new one.
 
 The [migration check on the combined filenames](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-collision.log) failed. Both `4320_rab_review_release_effects.sql` and `4320_trail_fare_disputes.sql` use prefix 4320. This is separate from the two checksums of the Trail file. Check authoritative migration receipts before renumbering an unapplied file. Preserve applied history. Rerun the prefix check and both database suites on the combined candidate.
 
