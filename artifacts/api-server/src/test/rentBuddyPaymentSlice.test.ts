@@ -923,6 +923,19 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
     assert.equal(stateOf(open.paymentId), "disputed");
   });
 
+  it("a writer that ignores the evidence decides no dispute at all, and every other write still lands (4344's fence)", async () => {
+    const won = await closedDispute("won");
+    const blind = (state: "succeeded" | "disputed" | "reversed" | "partially_refunded") => w.store.updatePayment(won.paymentId, { state, updatedAt: w.deps.now().toISOString() });
+    for (const state of ["succeeded", "disputed", "reversed", "partially_refunded"] as const) assert.equal((await blind(state)).ok, false, `before any evidence: ${state}`);
+    assert.equal((await run(won.closure)).httpStatus, 200);
+    for (const state of ["succeeded", "disputed", "reversed", "partially_refunded"] as const) assert.equal((await blind(state)).ok, false, `after a win: ${state}`);
+    assert.equal(stateOf(won.paymentId), "succeeded");
+    const held = w.store.payments.get(won.paymentId)!;
+    assert.equal((await w.store.updatePayment(won.paymentId, { payoutId: null, updatedAt: w.deps.now().toISOString() })).ok, true, "a payout names no state");
+    assert.equal((await w.store.updatePaymentIfUnchanged(won.paymentId, w.store.payments.get(won.paymentId)!, { state: held.state, lastSnapshot: null })).ok, true, "an intent event writes its snapshot too");
+    assert.equal((await run(won.opening)).body["outcome"], "stale");
+  });
+
   it("a payment reversed before 4344 (no evidence yet) is never un-reversed by another dispute, open or won", async () => {
     const { paymentId, opening, closure } = await closedDispute("won");
     const p = w.store.payments.get(paymentId)!;

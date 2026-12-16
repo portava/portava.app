@@ -22,7 +22,8 @@
  *                            reported AFTER the close) is held for reconciliation
  *                            by a person and changes nothing booked.
  * PER PAYMENT (stateWithDisputes; 4344's CHECK enforces the first two lines for
- * every writer, so a worker that ignores the evidence cannot undo them)
+ * every writer, and its fence refuses any dispute write, or chargeback, without
+ * the evidence for it, so a worker that ignores the evidence can decide nothing)
  *   any accepted loss        `reversed`, and that loss owes one chargeback
  *   any open or held one     `disputed`, so the payment is out of payouts
  *   otherwise                the money state from the payment's own counters: a
@@ -43,7 +44,11 @@ export interface DisputeFacts {
   readonly updatedAt: string;
 }
 
-export type ReconcileReason = "outcome_changed" | "amount_changed" | "currency_differs" | "reopened_after_close" | "exceeds_charge";
+/**
+ * Why a report is held. `state_moved` is written by 4344's replay alone: while 4344 was rolled back a worker that keeps
+ * no evidence moved the payment's state, and what it was told is not on record, so the entry restates its own facts.
+ */
+export type ReconcileReason = "outcome_changed" | "amount_changed" | "currency_differs" | "reopened_after_close" | "exceeds_charge" | "state_moved";
 
 export interface HeldDispute {
   /** The facts this platform acted on; null while no report could be accepted. */
@@ -62,7 +67,7 @@ export type DisputeDecision =
 const STALE: DisputeDecision = Object.freeze({ kind: "stale" });
 const CLOSED: ReadonlySet<string> = new Set(["won", "lost"]);
 const STATES: ReadonlySet<string> = new Set(["needs_response", "under_review", "won", "lost"]);
-const REASONS: ReadonlySet<string> = new Set(["outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge"]);
+const REASONS: ReadonlySet<string> = new Set(["outcome_changed", "amount_changed", "currency_differs", "reopened_after_close", "exceeds_charge", "state_moved"]);
 
 export function factsOf(s: DisputeSnapshot): DisputeFacts {
   return { state: s.state, amountMinor: s.amount.amountMinor, currency: s.amount.currency, updatedAt: s.updatedAt };
@@ -138,6 +143,16 @@ export function stateWithDisputes(
   if (payment.state === "reversed") return "reversed";
   if (entries.some(isHeld)) return "disputed";
   return payment.state === "disputed" ? moneyState(payment) : payment.state;
+}
+
+/**
+ * The TS twin of 4344's rbbp_dispute_fence for a write that leaves the evidence as it is: the payment may not enter or
+ * leave a dispute, and a write of nothing but a dispute report's state (the worker before 4344) is refused even when the
+ * state does not move. `onlyState`: the write changes nothing but the state and its timestamp.
+ */
+export function stateMoveNeedsEvidence(from: string, to: string, onlyState: boolean): boolean {
+  const dispute = (s: string): boolean => s === "disputed" || s === "reversed";
+  return (from !== to && (dispute(from) || dispute(to))) || (onlyState && (dispute(to) || to === "succeeded" || to === "partially_refunded"));
 }
 
 /** The TS twin of 4344's rbbp_dispute_state CHECK: a state no writer may set while `evidence` is held. */

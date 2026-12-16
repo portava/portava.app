@@ -15,7 +15,12 @@
  *      sets its payment reversed, is idempotent, and counts (names nobody) a
  *      disputed payment it cannot decide
  *   E5 no client role reads the column; only the owner runs the replay
- *   E6 the rollback script runs and removes the checks and functions (rolled back)
+ *   E6 the rollback script runs and removes the checks, the fence and the functions (rolled back)
+ *   E7 a worker from before 4344 can decide nothing: every dispute write it can
+ *      make is refused before it changes a payment, the journal or a receipt
+ *   E8 the journal books a Buddy chargeback only for an accepted loss, at its amount
+ *   E9 the findings name what is unsettled, the release step refuses while there is
+ *      any, and a person settles a held dispute in one statement
  *
  * Seeding: each payment row is inserted in ONE superuser transaction with
  * session_replication_role = replica, which skips the six insert guards and the
@@ -40,6 +45,7 @@ import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/le
 import { planChargebackPosting } from "../../services/payments/bookingPayments/ledgerPostings.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
+import { previousWorker } from "../helpers/previousDisputeWorker.ts";
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
 import type { DisputeSnapshot, PaymentProvider, PaymentWebhookEvent, WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
 
@@ -163,7 +169,10 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
     const lost = { [`dp_${tag}`]: { accepted: { state: "lost", amountMinor: 4400, currency: "USD", updatedAt: at(5) }, reconcile: null } };
     assert.equal(asWorker(`UPDATE public.rent_buddy_booking_payments SET disputes='${JSON.stringify(lost)}', state='reversed' WHERE id='${id}';`), "ok");
     for (const state of ["disputed", "succeeded", "partially_refunded"]) {
-      assert.match(asWorker(`UPDATE public.rent_buddy_booking_payments SET state='${state}' WHERE id='${id}';`), /rbbp_dispute_state/, state);
+      assert.match(asWorker(`UPDATE public.rent_buddy_booking_payments SET state='${state}' WHERE id='${id}';`), /rbbp_dispute_fence/, `${state}, no evidence`);
+      // Evidence that moves with the state passes the fence; the CHECK still holds the accepted loss.
+      const also = { ...lost, [`dp_more_${tag}`]: { accepted: { state: "under_review", amountMinor: 1, currency: "USD", updatedAt: at(6) }, reconcile: null } };
+      assert.match(asWorker(`UPDATE public.rent_buddy_booking_payments SET disputes='${JSON.stringify(also)}', state='${state}' WHERE id='${id}';`), /"rbbp_dispute_state"/, state);
     }
     const open = { [`dp_${tag}`]: { accepted: { state: "under_review", amountMinor: 4400, currency: "USD", updatedAt: at(5) }, reconcile: null } };
     assert.match(asWorker(`UPDATE public.rent_buddy_booking_payments SET disputes='${JSON.stringify(open)}', state='succeeded' WHERE id='${id}';`), /rbbp_dispute_state/);
@@ -174,6 +183,16 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
       assert.match(asWorker(`UPDATE public.rent_buddy_booking_payments SET disputes='${bad}' WHERE id='${id}';`), /rbbp_dispute_evidence_shape/, bad);
     }
     assert.equal(row(id).state, "reversed");
+    // A dispute state moves only with the evidence for THAT state, whatever else the write carries.
+    const legacy = seedPayment(`moves_${RUN}`, "disputed");
+    const write = (set: string) => asWorker(`UPDATE public.rent_buddy_booking_payments SET ${set} WHERE id='${legacy}';`);
+    const won = JSON.stringify({ dp: { accepted: { state: "won", amountMinor: 4400, currency: "USD", updatedAt: at(5) }, reconcile: null } });
+    assert.match(write(`state='succeeded', last_snapshot='{"state":"succeeded"}', amount_refunded_minor=1`), /rbbp_dispute_fence/, "an intent write that ends a dispute");
+    assert.match(write(`state='reversed', disputes='${won}'`), /rbbp_dispute_fence/, "reversed needs an accepted loss");
+    assert.equal(write(`state='succeeded', disputes='${won}'`), "ok");
+    const later = won.replace('"dp"', '"dp2"');
+    assert.match(write(`state='disputed', disputes='${later}'`), /rbbp_dispute_fence/, "disputed needs an open or held dispute");
+    assert.equal(write(`state='succeeded', last_snapshot='{"state":"succeeded"}', amount_refunded_minor=1`), "ok", "outside a dispute an intent write needs no evidence");
   });
 
   it("E4 the replay seeds a loss booked before 4344, once, and counts what it cannot decide", async () => {
@@ -181,13 +200,18 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
     const id = seedPayment(tag, "disputed"); // the closure-first defect: lost, booked, but left disputed with no evidence
     const legacy = (await store.findPaymentByIntent(PROVIDER, `pi_${tag}`));
     assert.ok(legacy.ok && legacy.value);
-    const posted = await ledger.post(planChargebackPosting(legacy.value, `dp_${tag}`, 4400, at(5)));
+    // The posting predates the fence, so the fence stands aside for it alone.
+    exec("ALTER TABLE public.payment_transactions DISABLE TRIGGER ptx_rab_chargeback_fence;");
+    let posted;
+    try { posted = await ledger.post(planChargebackPosting(legacy.value, `dp_${tag}`, 4400, at(5))); }
+    finally { exec("ALTER TABLE public.payment_transactions ENABLE TRIGGER ptx_rab_chargeback_fence;"); }
     assert.equal(posted.ok, true, JSON.stringify(posted));
     const undecided = seedPayment(`undecided_${RUN}`, "disputed");
     const first = JSON.parse(scalar("SELECT public.rab_replay_dispute_evidence()::text")!) as { lossesSeeded: number; disputedWithoutEvidence: number };
     assert.ok(first.lossesSeeded >= 1);
     assert.ok(first.disputedWithoutEvidence >= 1, "the undecidable payment is counted");
-    assert.deepEqual(Object.keys(first).sort(), ["disputedWithoutEvidence", "lossesSeeded"], "counts only: no payment, party or dispute is named");
+    assert.deepEqual(Object.keys(first).sort(), ["contradictionsHeld", "disputedWithoutEvidence", "lossesSeeded", "statesRestored", "unsettled"],
+      "counts only: no payment, party or dispute is named");
     const seeded = row(id);
     assert.equal(seeded.state, "reversed");
     assert.deepEqual(seeded.disputes[`dp_${tag}`]?.accepted && { ...seeded.disputes[`dp_${tag}`]!.accepted, updatedAt: undefined },
@@ -207,20 +231,107 @@ describe("4344 Buddy payment dispute evidence", { skip: SKIP }, () => {
       assert.equal(scalar(`SELECT has_column_privilege('${role}','public.rent_buddy_booking_payments','disputes','SELECT')::text`), "false", role);
     }
     assert.equal(scalar(`SELECT has_column_privilege('service_role','public.rent_buddy_booking_payments','disputes','UPDATE')::text`), "true");
-    for (const role of ["anon", "authenticated", "service_role"]) {
-      assert.equal(scalar(`SELECT has_function_privilege('${role}','public.rab_replay_dispute_evidence()','EXECUTE')::text`), "false", role);
+    for (const fn of ["rab_replay_dispute_evidence", "rab_dispute_findings", "rab_booked_losses", "rab_require_settled_disputes"]) {
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        assert.equal(scalar(`SELECT has_function_privilege('${role}','public.${fn}()','EXECUTE')::text`), "false", `${role} ${fn}`);
+      }
+      assert.match(asWorker(`SELECT public.${fn}();`), /permission denied/, fn);
     }
-    assert.match(asWorker("SELECT public.rab_replay_dispute_evidence();"), /permission denied/);
   });
 
-  it("E6 the rollback script runs and removes the checks, the replay and the check functions (then rolled back)", () => {
+  it("E6 the rollback script runs and removes the checks, the fence and every function (then rolled back)", () => {
     const body = readFileSync(ROLLBACK, "utf8").replace(/^BEGIN;\s*$/m, "").replace(/^COMMIT;\s*$/m, "");
     const out = exec(`${body}
       SELECT count(*) FROM pg_constraint WHERE conname IN ('rbbp_dispute_state','rbbp_dispute_evidence_shape');
-      SELECT count(*) FROM pg_proc WHERE proname IN ('rab_replay_dispute_evidence','rab_dispute_state_ok','rab_dispute_evidence_ok','rab_dispute_facts_ok');
+      SELECT count(*) FROM pg_proc WHERE proname LIKE 'rab\\_dispute\\_%' OR proname IN
+        ('rab_replay_dispute_evidence','rab_booked_losses','rab_require_settled_disputes','rab_chargeback_fence');
+      SELECT count(*) FROM pg_trigger WHERE tgname IN ('rbbp_dispute_fence','ptx_rab_chargeback_fence');
       SELECT count(*) FROM information_schema.columns WHERE table_name='rent_buddy_booking_payments' AND column_name='disputes';
       ROLLBACK;`, { single: true });
-    assert.deepEqual(out.slice(-3), ["0", "0", "1"], "checks and functions gone, the evidence column kept");
+    assert.deepEqual(out.slice(-4), ["0", "0", "0", "1"], "checks, functions and fence gone, the evidence column kept");
     assert.equal(scalar("SELECT count(*) FROM pg_constraint WHERE conname IN ('rbbp_dispute_state','rbbp_dispute_evidence_shape')"), "2", "the ROLLBACK restored them");
+  });
+
+  it("E7 a worker from before 4344 can decide nothing, wherever the payment stands and whatever it is told", async () => {
+    // Every way a payment can stand, reached by the current worker or left from before 4344.
+    const REPORTS = ["needs_response", "under_review", "won", "lost"] as const;
+    const stands: Array<[string, string, Array<Partial<DisputeSnapshot>>, number?]> = [
+      ["undisputed", "succeeded", []],
+      ["partly refunded", "partially_refunded", [], 1000],
+      ["refunded in full", "refunded", [], 4400],
+      ["open", "succeeded", [{}]],
+      ["won", "succeeded", [{ state: "won", updatedAt: at(5) }]],
+      ["won after a part refund", "partially_refunded", [{ state: "won", updatedAt: at(5) }], 1000],
+      ["lost", "succeeded", [{ state: "lost", updatedAt: at(5) }]],
+      ["held", "succeeded", [{ state: "won", updatedAt: at(5) }, { state: "lost", updatedAt: at(6) }]],
+      ["disputed before 4344", "disputed", []],
+      ["reversed before 4344", "reversed", []],
+    ];
+    let refused = 0;
+    for (const [i, [name, state, history, refunded]] of stands.entries()) {
+      const tag = `stand${i}_${RUN}`;
+      const id = seedPayment(tag, state);
+      if (refunded) exec(`SET session_replication_role = replica; UPDATE public.rent_buddy_booking_payments SET amount_refunded_minor=${refunded} WHERE id='${id}'; SET session_replication_role = origin;`, { single: true });
+      for (const [n, over] of history.entries()) {
+        assert.equal((await processPaymentWebhook(deps, delivery(`evt_h${n}_${tag}`, snap(tag, over)))).httpStatus, 200, name);
+      }
+      const books = () => JSON.stringify([rows(`SELECT * FROM public.rent_buddy_booking_payments WHERE id='${id}'`), chargebacks(id)]);
+      const before = books();
+      for (const report of REPORTS) for (const ref of [`dp_${tag}`, `dp_other_${tag}`]) for (const minute of [1, 9]) {
+        const event = `evt_old_${report}_${ref}_${minute}`;
+        const r = await previousWorker(deps, delivery(event, snap(tag, { state: report, disputeRef: ref, updatedAt: at(minute) })), client);
+        assert.deepEqual([r.httpStatus, books() === before], [503, true], `${name}: ${report} for ${ref} at ${minute}`);
+        assert.equal(scalar(`SELECT count(*) FROM public.payment_webhook_events WHERE provider='${PROVIDER}' AND provider_event_id='${event}' AND processed_at IS NULL`), "1",
+          "unprocessed, so the provider's retry reaches the 4344 worker");
+        refused++;
+      }
+    }
+    assert.equal(refused, stands.length * 16);
+  });
+
+  it("E8 the journal books a Buddy chargeback only for an accepted loss, at its amount and currency", async () => {
+    const tag = `fence_${RUN}`;
+    const id = seedPayment(tag);
+    const found = await store.findPaymentByIntent(PROVIDER, `pi_${tag}`);
+    assert.ok(found.ok && found.value);
+    const payment = found.value;
+    const post = (ref: string, minor: number) => ledger.post(planChargebackPosting(payment, ref, minor, at(5)));
+    assert.equal((await post(`dp_${tag}`, 2000)).ok, false, "no evidence");
+    await processPaymentWebhook(deps, delivery(`evt_open_${tag}`, snap(tag, { amount: { amountMinor: 2000, currency: "USD" } })));
+    assert.equal((await post(`dp_${tag}`, 2000)).ok, false, "still open");
+    assert.deepEqual(chargebacks(id), []);
+    const lost = delivery(`evt_lost_${tag}`, snap(tag, { state: "lost", updatedAt: at(5), amount: { amountMinor: 2000, currency: "USD" } }));
+    // Accepted, not booked yet: the journal could not be reached.
+    const down = { ...deps, ledger: { ...ledger, post: async () => ({ ok: false, reason: "ledger_unavailable", detail: "fixture" }) } } as unknown as PaymentSliceDeps;
+    assert.equal((await processPaymentWebhook(down, lost)).httpStatus, 503);
+    assert.equal(row(id).disputes[`dp_${tag}`]!.accepted!.state, "lost");
+    assert.equal((await post(`dp_${tag}`, 1999)).ok, false, "not at another amount");
+    assert.deepEqual(chargebacks(id), []);
+    assert.equal((await processPaymentWebhook(deps, lost)).httpStatus, 200);
+    assert.equal((await post(`dp_${tag}`, 2000)).ok, true, "the same loss again is a replay");
+    assert.equal((await post(`dp_${tag}`, 1999)).ok, false, "another amount");
+    assert.equal((await post(`dp_other_${tag}`, 2000)).ok, false, "another dispute");
+    assert.deepEqual(chargebacks(id), [{ key: `rabpay:${id}:dispute:dp_${tag}:lost`, n: "2" }]);
+  });
+
+  it("E9 unsettled disputes are named to the owner, stop the release step, and are settled in one statement", async () => {
+    const tag = `settle_${RUN}`;
+    const id = seedPayment(tag);
+    const ref = `dp_${tag}`;
+    const mine = () => rows<{ dispute_ref: string | null; finding: string }>(`SELECT dispute_ref, finding FROM public.rab_dispute_findings() WHERE payment_id='${id}' ORDER BY finding`);
+    await processPaymentWebhook(deps, delivery(`evt_won_${tag}`, snap(tag, { state: "won", updatedAt: at(5) })));
+    assert.deepEqual(mine(), []);
+    await processPaymentWebhook(deps, delivery(`evt_lost_${tag}`, snap(tag, { state: "lost", updatedAt: at(6) })));
+    assert.deepEqual(mine(), [{ dispute_ref: ref, finding: "outcome_changed" }]);
+    const gate = psql("SELECT public.rab_require_settled_disputes();");
+    assert.notEqual(gate.status, 0);
+    assert.match(gate.stderr, /not settled: .*outcome_changed=\d/);
+    assert.ok(![id, ref, buddy, party].some((x) => gate.stderr.includes(x)), "the release step names nobody");
+    // The person confirmed the win. The state alone is refused; with its evidence it is accepted.
+    const own = (sql: string) => psql(`UPDATE public.rent_buddy_booking_payments SET ${sql}, updated_at=clock_timestamp() WHERE id='${id}';`);
+    assert.match(own("state='succeeded'").stderr, /rbbp_dispute_fence/);
+    const settled = JSON.stringify({ [ref]: { accepted: row(id).disputes[ref]!.accepted, reconcile: null } });
+    assert.equal(own(`state='succeeded', disputes='${settled}'`).status, 0);
+    assert.deepEqual([row(id).state, mine(), chargebacks(id)], ["succeeded", [], []]);
   });
 });

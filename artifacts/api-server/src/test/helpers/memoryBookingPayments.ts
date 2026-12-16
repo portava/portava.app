@@ -28,7 +28,7 @@ import type {
 } from "../../services/payments/bookingPayments/model.js";
 import type { LedgerPosting, LedgerPostResult, PaymentLedgerPort } from "../../services/payments/bookingPayments/ledgerPostings.js";
 import { canonicalJson } from "../../services/payments/paymentEventFold.js";
-import { evidenceAllowsState, type DisputeEvidence } from "../../services/payments/bookingPayments/disputeEvidence.js";
+import { evidenceAllowsState, stateMoveNeedsEvidence, type DisputeEvidence } from "../../services/payments/bookingPayments/disputeEvidence.js";
 import { createHash } from "node:crypto";
 
 /** A deterministic uuid-shaped payment party id for a profile (requireIdempotencyKey checks the shape). */
@@ -84,6 +84,13 @@ export function createMemoryStore(): MemoryStore {
   const casMatches = (p: BookingPaymentRecord, held: PaymentCasKey): boolean =>
     p.updatedAt === held.updatedAt && p.state === held.state && p.intentState === held.intentState
     && p.amountCapturedMinor === held.amountCapturedMinor && p.amountRefundedMinor === held.amountRefundedMinor;
+  /** 4344's rbbp_dispute_fence, for a write that names `state` and not the evidence. */
+  const fence = (p: BookingPaymentRecord, patch: Partial<BookingPaymentRecord>): Write | null => {
+    if (patch.state === undefined) return null;
+    const rest = (r: BookingPaymentRecord) => JSON.stringify({ ...r, state: null, updatedAt: null });
+    return stateMoveNeedsEvidence(p.state, patch.state, rest({ ...p, ...patch }) === rest(p))
+      ? { ok: false, conflict: false, detail: "refused by rbbp_dispute_fence (4344)" } : null;
+  };
   /** 4344's rbbp_dispute_state CHECK, for whichever write would set `state`. */
   const disputeCheck = (id: string, state: string | undefined, evidence?: DisputeEvidence): Write | null =>
     state !== undefined && !evidenceAllowsState(state, evidence ?? disputeEvidence.get(id) ?? {})
@@ -129,7 +136,7 @@ export function createMemoryStore(): MemoryStore {
     updatePayment: (id, patch) => w("updatePayment", () => {
       const p = payments.get(id);
       if (!p) return { ok: false, conflict: false, detail: "no payment" };
-      const refused = disputeCheck(id, patch.state);
+      const refused = disputeCheck(id, patch.state) ?? fence(p, patch);
       if (refused) return refused;
       payments.set(id, { ...p, ...clone(patch) });
       return ok;
@@ -138,7 +145,7 @@ export function createMemoryStore(): MemoryStore {
       const p = payments.get(id);
       if (!p) return { ok: false, conflict: false, detail: "no payment" };
       if (!casMatches(p, held)) return { ok: false, conflict: true, detail: "payment changed since it was read" };
-      const refused = disputeCheck(id, patch.state);
+      const refused = disputeCheck(id, patch.state) ?? fence(p, patch);
       if (refused) return refused;
       payments.set(id, { ...p, ...clone(patch) });
       return ok;
