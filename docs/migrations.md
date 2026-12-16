@@ -6189,15 +6189,15 @@ a comment. No table, column, row, policy, grant on a table or flag.
 
 The code half calls them only after a side-effect-free probe has seen them answer: the function itself, called with a
 nil event id, answers `no_event` and writes nothing
-(`artifacts/api-server/src/routes/events.ts:7416#async function lockedSeatFunctionVerdict`).
-- Missing (PGRST202 or 42883, `artifacts/api-server/src/routes/events.ts:7403#function isLockedSeatFunctionAbsent`),
+(`artifacts/api-server/src/routes/events.ts:7435#async function lockedSeatFunctionVerdict`).
+- Missing (PGRST202 or 42883, `artifacts/api-server/src/routes/events.ts:7422#function isLockedSeatFunctionAbsent`),
   or an unclear probe: today's statements run unchanged.
-- Present: the claim (`artifacts/api-server/src/routes/events.ts:7446#async function claimWaitlistSeatLocked`) and the
-  accept (`artifacts/api-server/src/routes/events.ts:7466#async function acceptWaitlistSeatLocked`) go through the
+- Present: the claim (`artifacts/api-server/src/routes/events.ts:7465#async function claimWaitlistSeatLocked`) and the
+  accept (`artifacts/api-server/src/routes/events.ts:7485#async function acceptWaitlistSeatLocked`) go through the
   functions. A failed locked call holds the seat or answers 503, and never falls back to the unlocked statements,
   because a lost answer may already have committed.
 - The verdict is memoised per process and per database URL
-  (`artifacts/api-server/src/routes/events.ts:7505#function lockedSeatMemoFor`), with schemaCapability's TTLs
+  (`artifacts/api-server/src/routes/events.ts:7524#function lockedSeatMemoFor`), with schemaCapability's TTLs
   (`artifacts/api-server/src/lib/capability/schemaCapability.ts:64#export const READY_TTL_MS` and
   `artifacts/api-server/src/lib/capability/schemaCapability.ts:65#export const ABSENT_TTL_MS`).
 - **The probe's cost on production.** Until 3906 is applied, each API process sends at most one probe per function every

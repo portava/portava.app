@@ -440,3 +440,90 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
     assert.deepEqual(liveOffers(d.seed), []); assert.deepEqual(noticesTo(d), []);
   });
 });
+
+describe("Admission must be acknowledged before attendee, trust, queue and notification effects", () => {
+  const open = () => {
+    const w = world({ state: "open", going: [A1], queue: [], joinRequest: true });
+    w.seed.event_invites.push({ id: JR, event_id: EV, inviter_id: HOST, invitee_id: W1, status: "pending" });
+    return w;
+  };
+  const fail = (code: string): Override => calls => isWrite(calls) ? { data: null, error: { code, message: "private failure" } } : null;
+  function noEffects(d: Rig) {
+    assert.deepEqual(d.statements.filter(({table, calls}) => isWrite(calls) &&
+      ["event_attendees","notifications","trust_events","events","event_waitlist","event_activity_log","chat_members"].includes(table)), []);
+  }
+  for (const [path, method, who, body] of [
+    ["rsvp", "POST", "w1", { status: "going" }],
+    ["join", "POST", "w1", {}],
+    [`attendees/${REQ}/status`, "PATCH", "host", { status: "going" }],
+    [`requests/${REQ}`, "PATCH", "host", { action: "approve" }],
+    [`join-requests/${JR}/approve`, "POST", "host", {}],
+    [`invites/${JR}/accept`, "POST", "w1", {}],
+  ] as const) {
+    for (const [code, expected] of [["P4337", 409], ["57014", 500]] as const) {
+      it(`${path} refuses ${code} on the seat write`, async () => {
+        const d = install(open(), { overrides: { event_rsvps: fail(code) } });
+        const r = await call(method, `/events/${EV}/${path}`, who, body); await settle();
+        assert.equal(r.status, expected, r.raw);
+        assert.doesNotMatch(r.raw, /private failure/);
+        assert.deepEqual(goingIds(d.seed), [A1]);
+        noEffects(d);
+      });
+    }
+  }
+  for (const [table, path, who] of [
+    ["event_invites", `invites/${JR}/accept`, "w1"],
+    ["event_join_requests", `join-requests/${JR}/approve`, "host"],
+  ]) {
+    for (const lost of [false,true]) it(`${table} requires a pending row to actually change (error=${lost})`, async () => {
+      const d = install(open(), { overrides: { [table]: lost ? fail("57014") : (calls: Call[]) =>
+        isWrite(calls) ? { data: [], error: null } : null } });
+      const r = await call("POST", `/events/${EV}/${path}`, who, {});
+      assert.equal(r.status, lost ? 500 : 409, r.raw);
+      assert.deepEqual(goingIds(d.seed), [A1]);
+      noEffects(d);
+    });
+  }
+  for (const [method, path, who] of [["DELETE", "rsvp", "w1"],["POST", "leave", "w1"],["DELETE", `attendees/${W1}`, "host"]]) {
+    it(`${path} cannot release a seat on failed removal`, async () => {
+      const d = install(world({ going: [W1, A1], queue: [[W2, 1, null]] }), { overrides: { event_rsvps: fail("57014") } });
+      const r = await call(method, `/events/${EV}/${path}`, who);
+      assert.equal(r.status, 500, r.raw);
+      noEffects(d);
+    });
+  }
+  for (const path of ["checkin", `attendance/${W1}`, `noshow/${W1}`]) {
+    it(`${path} refuses a withdrawn Going RSVP at write time`, async () => {
+      const w = world({ going: [W1], queue: [] });
+      Object.assign(w.seed.events[0], { state: "started", starts_at: new Date(Date.now()-60_000).toISOString() });
+      const d = install(w, { overrides: { event_attendee_states: fail("P4338") } });
+      const r = await call("POST", `/events/${EV}/${path}`, path === "checkin" ? "w1" : "host", {});
+      await settle();
+      assert.equal(r.status, 409, r.raw);
+      noEffects(d);
+    });
+  }
+});
+
+describe("A lost admission reply cannot move an attendee back into the queue", () => {
+  for (const path of ["rsvp","join"]) {
+    it(`${path} after the event filled`, async () => {
+      const d = install(world({ state: "full", going: [A1,W1], queue: [[W2,1,null]] }));
+      const r = await call("POST", `/events/${EV}/${path}`, "w1", { status: "going" });
+      assert.equal(r.status,200,r.raw);
+      assert.deepEqual(r.body,path === "rsvp" ? { status:"going", eventId:EV } : { ok:true });
+      assert.equal(d.statements.some(s => isWrite(s.calls)),false);
+    });
+  }
+  for (const path of ["roles", `block-user/${W1}`]) {
+    it(`${path} preserves the ban but reports an unconfirmed seat removal`, async () => {
+      const d = install(world({ going:[W1], queue:[] }), { overrides: {
+        event_rsvps: calls => has(calls,"delete") ? { data:null, error:FAIL } : null,
+      } });
+      const r = await call("POST", `/events/${EV}/${path}`, "host", { userId:W1, role:"banned" });
+      assert.equal(r.status,503,r.raw);
+      assert.ok(d.seed.event_roles.some(row => row.user_id === W1 && row.role === "banned"));
+      assert.deepEqual(goingIds(d.seed),[W1]);
+    });
+  }
+});
