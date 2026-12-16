@@ -124,7 +124,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
   else if (isFull || isWaitlist) ctaLabel = 'Waitlist';
 
   return (
-    <Pressable style={styles.card} onPress={onPress} accessibilityRole="button">
+    <Pressable style={styles.card} onPress={onPress} accessible={false}>
       {/* Left state stripe */}
       <View style={[styles.stripe, { backgroundColor: stateColor }]} />
 
@@ -159,7 +159,9 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 
         {/* Row 1: title + state badge + save toggle */}
         <View style={styles.topRow}>
-          <Text style={styles.title} numberOfLines={2}>{event.title}</Text>
+          <Pressable style={{ flex: 1 }} onPress={onPress} accessibilityRole="button" accessibilityLabel={event.title}>
+            <Text style={styles.title} numberOfLines={2}>{event.title}</Text>
+          </Pressable>
           <View style={[styles.stateBadge, { backgroundColor: stateColor + '22' }]}>
             <Text style={[styles.stateBadgeText, { color: stateColor }]}>{stateLabel}</Text>
           </View>
@@ -168,6 +170,8 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
               hitSlop={10}
               onPress={(e) => { e.stopPropagation?.(); onToggleSave(); }}
               style={styles.saveBtn}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !!isSaved }}
               accessibilityLabel={isSaved ? 'Remove from saved' : 'Save event'}
             >
               {isSaved
@@ -235,8 +239,9 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         {(event.hostName || event.hostAvatarUrl) && (
           <Pressable
             style={styles.hostRow}
-            onPress={(e) => { e.stopPropagation?.(); onHostPress?.(event.hostId); }}
-            accessibilityLabel={`View ${event.hostName ?? 'host'}'s profile`}
+            onPress={onHostPress ? (e) => { e.stopPropagation?.(); onHostPress(event.hostId); } : onPress}
+            accessibilityRole="button"
+            accessibilityLabel={onHostPress ? `View ${event.hostName ?? 'host'}'s profile` : `Open ${event.title}`}
           >
             <Avatar uri={event.hostAvatarUrl ?? ''} size={16} />
             <Text style={styles.hostName} numberOfLines={1}>
@@ -274,13 +279,14 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             <Pressable
               style={styles.rsvpBtn}
               onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }}
+              accessibilityRole="button"
               accessibilityLabel="RSVP to event"
             >
               <Text style={styles.rsvpBtnText}>RSVP</Text>
             </Pressable>
           )}
           {isOpen && event.myRsvp && (
-            <Pressable style={styles.rsvpDone} onPress={onPress}>
+            <Pressable style={styles.rsvpDone} onPress={onPress} accessibilityRole="button">
               <Text style={styles.rsvpDoneText}>{RSVP_LABELS[event.myRsvp]}</Text>
               <ChevronRight size={11} color={color.signal} />
             </Pressable>
@@ -304,7 +310,7 @@ const styles = StyleSheet.create({
   thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   content:          { flex: 1, padding: space.md, gap: 4 },
   topRow:           { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  title:            { ...t.bodyStrong, color: color.ink, fontWeight: '700', flex: 1 },
+  title:            { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
   stateBadge:       { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, flexShrink: 0 },
   stateBadgeText:   { fontSize: 10, fontWeight: '700' },
   saveBtn:          { padding: 2, flexShrink: 0 },

@@ -1,3 +1,5 @@
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
+import { actionPreview, replyQuoteText } from '../../src/features/telegraph/inbox/typedPreviewLabels.ts';
 import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts';
 import { gifProviderKey } from '../../src/features/telegraph/gifs/giphyApi.ts';
 import { GifPickerSheet } from '../../src/features/telegraph/gifs/GifPickerSheet.tsx';
@@ -78,7 +80,7 @@ import {
   type MessageReceipt,
 } from '../../src/features/telegraph/lifecycle/lifecycleApi.ts';
 import { useThreadReadState } from '../../src/features/telegraph/lifecycle/useThreadReadState.ts';
-import { OwnMessageStatusRow, MessageMetadata } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
+import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
 import { useReaderAvatars } from '../../src/features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../../src/features/telegraph/lifecycle/readState.ts'; import { TelegraphConnectionBanner } from '../../src/features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { headerSubtitle } from '../../src/features/telegraph/header/headerAxes.ts';
 import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
@@ -122,9 +124,6 @@ import { MessageEntrance, useMessageEntranceGate } from '../../src/components/Me
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -179,7 +178,7 @@ function LongPressActionSheet({
   message,
   mine,
   threadId,
-  onClose,
+  onClose, onCancel, onDismiss,
   onDeleteForMe,
   onReply,
   onSave,
@@ -195,6 +194,8 @@ function LongPressActionSheet({
    */
   receipt: MessageReceipt | null;
   onClose: () => void;
+  onCancel: () => void;
+  onDismiss: () => void;
   onDeleteForMe: (id: string) => Promise<void>;
   onReply: (msg: Message) => void;
   onSave: (msg: Message) => void;
@@ -205,13 +206,13 @@ function LongPressActionSheet({
   const [showReport, setShowReport] = useState(false);
   const [busy, setBusy] = useState<null | 'unsend' | 'memory'>(null);
 
-  if (!message) return null;
-  const text = message.displayBody ?? message.body ?? '';
+  const preview = message && actionPreview(message);
+  const text = preview ?? message?.displayBody ?? message?.body ?? '';
   return (
     <>
-      <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-        <Pressable style={las.overlay} onPress={onClose} />
-        <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]}>
+      <Modal visible={!!message} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+        <Pressable style={las.overlay} onPress={onCancel} accessibilityRole="button" accessibilityLabel="Close message actions" />
+        {message && <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           {text.length > 0 && (
             <Text style={las.preview} numberOfLines={2}>{text}</Text>
@@ -220,14 +221,14 @@ function LongPressActionSheet({
             // 'translate' removed — translations are automatic per language
             // settings; a menu item that only explained that was a dead end.
             ['reply',     'Reply',         Reply        ],
-            ['copy',      'Copy text',     Copy         ],
+            ...(!preview && text ? [['copy', 'Copy text', Copy]] : []),
             ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil]] : []), ...(threadId && canViewEditHistory(message) ? [['history', 'Edit history', History]] : []),
             ...(onForward ? [['forward', 'Forward', ArrowRight]] : []),
             ...(mine && onForwardPermission ? [['permission', 'Forwarding permission', Lock]] : []),
             ...(!mine ? [['report', 'Report', Flag]] : []),
           ] as [string, string, React.ComponentType<{ size: number; color: string }>][]).map(([key, label, Icon]) => (
             <Pressable
-              key={key}
+              key={key} accessibilityRole="button" accessibilityLabel={label}
               style={las.row}
               onPress={async () => {
                 if (key === 'copy') {
@@ -259,7 +260,7 @@ function LongPressActionSheet({
               draft. Singular by construction: there is no "save this
               conversation" anywhere, on either side of the wire. */}
           <Pressable
-            style={las.row}
+            style={las.row} accessibilityRole="button" accessibilityState={{ busy: busy === 'memory' }}
             testID="telegraph-save-to-memory"
             disabled={busy !== null}
             onPress={async () => {
@@ -297,7 +298,7 @@ function LongPressActionSheet({
 
           {mine && threadId && canOfferUnsend(receipt) && (
             <Pressable
-              style={las.row}
+              style={las.row} accessibilityRole="button" accessibilityState={{ busy: busy === 'unsend' }}
               testID="telegraph-unsend-message"
               disabled={busy !== null}
               onPress={async () => {
@@ -321,7 +322,7 @@ function LongPressActionSheet({
 
           {mine && threadId && ( /* The traveller was offered "Delete for me — others will still see it", but DELETE /messages/:id (groupChat.ts) redacts the shared row for EVERYONE and there is no per-user hide on the server. The row now says what it does, under Unsend's sender-only guard. */
             <Pressable
-              style={las.row} testID="telegraph-delete-for-everyone"
+              style={las.row} accessibilityRole="button" testID="telegraph-delete-for-everyone"
               onPress={() => {
                 onClose();
                 Alert.alert('Delete for everyone', 'Delete this message for everyone in this conversation? It disappears from their screens too, and they will see that a message was deleted.', [
@@ -334,11 +335,11 @@ function LongPressActionSheet({
               <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for everyone</Text>
             </Pressable>
           )}
-        </View>
+        </View>}
       </Modal>
 
       {/* Unified report sheet for non-mine messages */}
-      {!mine && (
+      {message && !mine && (
         <MessageReportSheet
           visible={showReport}
           onClose={() => { setShowReport(false); onClose(); }}
@@ -622,11 +623,12 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
           : dateOnlyFallback)
     : pendingWhen;
   const showRsvpButtons = isAuthed && !isCancelled;
+  const openMeetup = () => router.push(`/meetup/${payload.meetupId}` as any);
 
   return (
     <Pressable
       style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}
-      onPress={() => router.push(`/meetup/${payload.meetupId}` as any)}
+      accessible={false} onPress={openMeetup}
     >
       <View style={mc.row}>
         <View style={[mc.icon, isConfirmed && mc.iconConfirmed]}>
@@ -647,7 +649,7 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
       {/* Creator row — shown once getMeetup() resolves */}
       {creator !== undefined ? (
         <Pressable
-          style={mc.creatorRow}
+          style={mc.creatorRow} accessibilityRole="button"
           onPress={() => { if (creator?.handle) router.push(`/u/${creator.handle}` as any); }}
           disabled={!creator?.handle}
         >
@@ -658,7 +660,9 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
         </Pressable>
       ) : null}
 
-      <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
+      <Pressable accessibilityRole="button" onPress={openMeetup}>
+        <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
+      </Pressable>
       {goingAttendees.length > 0 && (
         <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} />
       )}
@@ -693,6 +697,8 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
               <Pressable
                 key={opt.key}
                 style={[mc.rsvpBtn, isActive && mc.rsvpBtnActive]}
+                accessibilityRole="button" accessibilityLabel={opt.label}
+                accessibilityState={{ selected: isActive, busy: isBusy }}
                 onPress={() => handleRsvp(opt.key)}
                 disabled={rsvping !== null}
               >
@@ -761,7 +767,7 @@ function MessageBubble({
   autoTranslate,
   defaultShowOriginal,
   isGroupThread,
-  onLongPress,
+  onLongPress: openActions,
   receiptState,
   // (receiptSeenBy is folded into receiptState: an OwnMessageStatus carries its own count)
   readerAvatars,
@@ -783,7 +789,7 @@ function MessageBubble({
   autoTranslate: boolean;
   defaultShowOriginal: boolean;
   isGroupThread: boolean;
-  onLongPress?: () => void;
+  onLongPress?: (opener: React.RefObject<View | null>) => void;
   /** §7.3 / §30A.15 — Sent, Delivered (observed live), Seen / Seen by N, "they were offline" or
    *  "read status unavailable"; see useThreadReadState. The count travels inside the status. */
   receiptState?: OwnMessageStatus | null;
@@ -803,6 +809,8 @@ function MessageBubble({
   threadId?: string | null; /** census T404: the stored preview for this message, or null (flag off ⇒ always null). */ linkPreview?: LinkPreview | null;
 }) { const { palette, styles } = useTelegraphTheme(makeStyles);
   const [pickerPayload, setPickerPayload] = useState<AddToTripPayload | null>(null);
+  const actionsRef = useRef<View>(null);
+  const onLongPress = () => openActions?.(actionsRef);
   const [showOriginal, setShowOriginal] = useState(defaultShowOriginal || !autoTranslate);
   useEffect(() => { setShowOriginal(defaultShowOriginal || !autoTranslate); }, [item.id, defaultShowOriginal, autoTranslate]);
 
@@ -852,13 +860,23 @@ function MessageBubble({
     );
   }
 
-  const metadata = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
+  const timestamp = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
+
+  const metadata = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: mine ? 'flex-end' : 'flex-start' }}>
+      {timestamp}
+      {openActions && <Pressable ref={actionsRef} accessibilityRole="button" accessibilityLabel="Message actions"
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} onPress={onLongPress}>
+        <MoreVertical size={16} color={palette.mute} />
+      </Pressable>}
+    </View>
+  );
 
   // A canonical link pasted into plaintext chat uses the same revocable source as a typed share.
   // Never send a decrypted URL or an optimistic encrypted send to a projection endpoint.
   const linked = !item.e2eeFailed && item.msgType === 'text'
     ? canonicalMediaLink(item.body) : null;
-  if (linked) return <Pressable onLongPress={onLongPress} delayLongPress={300}>
+  if (linked) return <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
     <LinkedMessageMedia key={`${threadId}:${item.id}:${linked.objectId}`} refInfo={linked} encrypted={!plainThread || Boolean(item.ciphertext || item.pendingIsE2ee)} mine={mine} threadId={threadId ?? null} messageId={item.id} />
   {metadata}</Pressable>;
 
@@ -866,7 +884,7 @@ function MessageBubble({
   const meetupPayload = parseMeetupCard(item.body ?? '', item);
   if (meetupPayload) {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <MeetupCard payload={meetupPayload} mine={mine} />
       {metadata}</Pressable>
     );
@@ -876,7 +894,7 @@ function MessageBubble({
   // MEMORY_NOTE and VOICE. Each carries a validated envelope in the body; VOICE renders here although it is sent through its own route, because a bubble follows the STORED envelope.
   if (rendersTypedKind(item.msgType)) {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <TypedMessageRenderer
           msgType={item.msgType ?? null}
           body={item.body ?? null}
@@ -898,7 +916,7 @@ function MessageBubble({
   // viewer at render (§5.2 layer three) and degraded when revoked (§5.3).
   if (item.msgType === 'portava_object') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <PortavaObjectMessage
           body={item.body ?? null}
           mine={mine}
@@ -912,7 +930,7 @@ function MessageBubble({
   // Discovery card — §5.3: threadId makes the snapshot revocable.
   if (item.msgType === 'system' && item.subtype === 'discovery_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <DiscoveryCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -921,7 +939,7 @@ function MessageBubble({
   // Shared post card — sent from a post's ShareSheet. §5.3 as above.
   if (item.msgType === 'system' && item.subtype === 'post_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <PostCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -930,7 +948,7 @@ function MessageBubble({
   // Compass card — shared from the Ask Compass tray
   if (item.msgType === 'system' && item.subtype === 'compass_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
         <CompassCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -950,7 +968,7 @@ function MessageBubble({
           isCircleMember={isCircleMember}
           onPress={onCircleCardPress}
         />
-      {metadata}</Pressable>
+      {timestamp}</Pressable>
     );
   }
 
@@ -961,7 +979,7 @@ function MessageBubble({
     if (recPayload?.title) {
       return (
         <>
-          <Pressable onLongPress={onLongPress} delayLongPress={300}>
+          <Pressable accessible={false} onLongPress={onLongPress} delayLongPress={300}>
             <TelegraphRecommendationCard
               rec={recPayload}
               onAddToTrip={() => setPickerPayload({
@@ -1023,6 +1041,7 @@ function MessageBubble({
         </Text>
       )}
       <Pressable
+        accessible={false}
         onLongPress={onLongPress}
         delayLongPress={300}
         style={[
@@ -1042,7 +1061,7 @@ function MessageBubble({
               {item.replyToSenderName ? (
                 <Text style={styles.replyQuoteSender}>{item.replyToSenderName}</Text>
               ) : null}
-              <Text style={styles.replyQuoteBody} numberOfLines={2}>{item.replyToBody}</Text>
+              <Text style={styles.replyQuoteBody} numberOfLines={2}>{replyQuoteText(item.replyToBody)}</Text>
             </View>
           </View>
         ) : null}
@@ -1060,12 +1079,8 @@ function MessageBubble({
           hashtagColor={mine ? 'rgba(255,255,255,0.80)' : palette.operational}
         /><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
 
-        {(groupEnd || item.editedAt) ? (
-          <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>
-            {formatTime(item.createdAt)}
-            {item.editedAt ? '  ·  edited' : ''}
-          </Text>
-        ) : null}
+        <MessageTimeActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt}
+          editedAt={item.editedAt} showTime={groupEnd} textStyle={[styles.bubbleTime, mine && styles.bubbleTimeMine]} />
 
         {showLabel && (
           <View style={styles.translationRow}>
@@ -1083,7 +1098,7 @@ function MessageBubble({
             ) : null}
 
             {item.canShowOriginal && autoTranslate && (
-              <Pressable onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
                 <Text style={[styles.transToggle, mine && styles.transToggleMine]}>
                   {showOriginal ? 'Show translation' : 'Show original'}
                 </Text>
@@ -1305,6 +1320,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // Long-press action sheet state
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [actionMsgMine, setActionMsgMine] = useState(false);
+  const actionFocus = useMenuFocusReturn(!!actionMsg);
+  const actionTrigger = useRef<React.RefObject<View | null> | null>(null);
   /** §7.3's receipt for the long-pressed message, built from measured reads. */
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   // Fetch trip end date so TelegraphSuggestionTray can expire cached suggestions
@@ -1737,7 +1754,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     setReplyingTo(null);
     const res = await send(text, { isE2ee: conversationProjection.isE2ee, ...(currentReply ? {
       replyToId: currentReply.id,
-      replyToBody: currentReply.displayBody ?? currentReply.body ?? null,
+      replyToBody: actionPreview(currentReply) ?? currentReply.displayBody ?? currentReply.body ?? null,
       replyToSenderName: currentReply.senderName ?? null,
     } : {}) });
     if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
@@ -2228,8 +2245,9 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 autoTranslate={autoTranslate}
                 defaultShowOriginal={defaultShowOriginal}
                 isGroupThread={isGroupThread}
-                onLongPress={() => {
+                onLongPress={(opener) => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  actionTrigger.current = opener;
                   setActionMsg(m);
                   setActionMsgMine(mine);
                 }}
@@ -2256,7 +2274,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               <MessageSafetyBanner
                 messageId={m.id}
                 signals={m.safetySignals ?? null}
-                onReport={() => { setActionMsg(m); setActionMsgMine(false); }}
+                onReport={() => { actionTrigger.current = null; setActionMsg(m); setActionMsgMine(false); }}
               />
             </MessageEntrance>
           );
@@ -2383,10 +2401,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
               {replyingTo.senderName ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
-              {replyingTo.displayBody ?? replyingTo.body ?? ''}
+              {actionPreview(replyingTo) ?? replyingTo.displayBody ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={8}>
             <X size={16} color={palette.mute} />
           </Pressable>
         </View>
@@ -2534,6 +2552,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <Pressable
             style={[styles.sendBtn, (hasInput && !sending && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
             onPress={handleSend}
+            accessibilityRole="button" accessibilityLabel="Send message"
+            accessibilityState={{ busy: sending }}
             disabled={!hasInput || sending || isWaitingForReply}
           >
             {sending ? (
@@ -2628,6 +2648,11 @@ function ThreadContent({ params, userId, sessionRevision }: {
         mine={actionMsgMine}
         threadId={id ?? undefined}
         onClose={() => setActionMsg(null)}
+        onCancel={() => {
+          if (actionTrigger.current) actionFocus.request(actionTrigger.current);
+          setActionMsg(null);
+        }}
+        onDismiss={actionFocus.onDismiss}
         onDeleteForMe={handleDeleteForMe}
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {

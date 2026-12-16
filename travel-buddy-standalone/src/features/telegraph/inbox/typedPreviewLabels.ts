@@ -37,6 +37,8 @@
  * silently repoints every one of them. Here it costs nothing and moves nothing.
  */
 
+import { rendersKnownMessageType, safeUnknownBody } from '../kinds/unsupportedPayload.ts';
+
 /** §6.2's typed kinds, keyed on `msgType`. */
 export const TYPED_KIND_LABELS: Record<string, string> = {
   voice: 'Voice message',
@@ -77,4 +79,54 @@ export function typedKindPreviewLabel(
     return (subtype ? SAFETY_SUBTYPE_LABELS[subtype] : undefined) ?? 'Safety update';
   }
   return (msgType ? TYPED_KIND_LABELS[msgType] : undefined) ?? null;
+}
+
+/** Human-readable labels for system message types whose `body` is raw JSON. */
+const SYSTEM_MESSAGE_LABELS: Record<string, string> = {
+  post_card: 'Shared a post',
+  discovery_card: 'Shared a place',
+  compass_card: 'Shared a Compass result',
+  meetup: 'Created a meetup',
+  meetup_confirmed: 'Meetup confirmed', meetup_cancelled: 'Meetup cancelled', event_context_card: 'Event details', hidden_gem: 'Shared a hidden gem', booking_card: 'Booking update', // census-telegraph T448: a card's preview body carries nothing from its source, so every card kind needs its label
+  ai_recommendation: 'AI suggestion',
+};
+
+/** One label for an envelope in the inbox, a menu and the reply composer. */
+export function structuredMessageLabel(msgType?: string | null, subtype?: string | null): string | null {
+  const typed = typedKindPreviewLabel(msgType, subtype);
+  if (typeof typed === 'string') return typed;
+  const kind = msgType === 'booking_card' ? 'booking_card' : (subtype ?? msgType);
+  return kind && Object.prototype.hasOwnProperty.call(SYSTEM_MESSAGE_LABELS, kind)
+    ? SYSTEM_MESSAGE_LABELS[kind] : null;
+}
+
+/** Older reply projections have only the authorized body, without the original type.
+ * Preserve ordinary prose and quoted JSON unless it identifies a stored envelope. */
+export function replyQuoteText(body: string): string {
+  if (!body.trimStart().startsWith('{')) return body;
+  try {
+    const data = JSON.parse(body);
+    if (data?.envelopeVersion === '1' && typeof data.kind === 'string' && 'payload' in data) {
+      return structuredMessageLabel(data.kind.toLowerCase()) ?? 'Shared message';
+    }
+    if (data?.type === 'meetup_card' && data.meetupId && data.title) return SYSTEM_MESSAGE_LABELS.meetup;
+  } catch { /* Plain text can start with a brace. */ }
+  return body;
+}
+
+export function actionPreview(message: {
+  msgType?: string | null; subtype?: string | null; body?: string | null; displayBody?: string | null; deleted?: boolean;
+}): string | null {
+  if (message.deleted) return 'This message was deleted.';
+  const label = structuredMessageLabel(message.msgType, message.subtype);
+  if (label) return label;
+  if (message.msgType === 'circle_status_card' || message.subtype === 'circle_status_card') return 'Circle update';
+  const body = message.displayBody ?? message.body ?? '';
+  const quote = replyQuoteText(body);
+  if (body !== quote) return quote;
+  if (message.msgType === 'system' || !rendersKnownMessageType(message.msgType)) {
+    const safe = safeUnknownBody(body);
+    if (safe !== body) return safe;
+  }
+  return null;
 }

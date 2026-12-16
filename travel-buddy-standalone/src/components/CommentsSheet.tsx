@@ -888,7 +888,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
                 <Text style={s.replyContextText} numberOfLines={1}>
                   Replying to {replyingTo.authorName}
                 </Text>
-                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
                   <X size={14} color={color.mute} />
                 </Pressable>
               </View>
@@ -925,6 +925,8 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
                 />
                 <Pressable
                   style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
+                  accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+                  accessibilityState={{ busy: submitting }}
                   onPress={handleSubmit}
                   disabled={!text.trim() || submitting}
                   hitSlop={8}
@@ -1409,7 +1411,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
               <Text style={s.replyContextText} numberOfLines={1}>
                 Replying to {replyingTo.authorName}
               </Text>
-              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
+              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
                 <X size={14} color={color.mute} />
               </Pressable>
             </View>
@@ -1447,6 +1449,8 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
               />
               <Pressable
                 style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
+                accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+                accessibilityState={{ busy: submitting }}
                 onPress={handleSubmit}
                 disabled={!text.trim() || submitting}
                 hitSlop={8}

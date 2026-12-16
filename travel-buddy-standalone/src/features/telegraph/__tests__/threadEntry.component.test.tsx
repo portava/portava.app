@@ -1,7 +1,11 @@
 import React from 'react';
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { render, fireEvent, act } from '@testing-library/react-native';
 import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { rsvpMeetup } from '../../../services/meetups.ts';
 import TelegraphThread from '../../../../app/messages/[id].tsx';
+import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
 import { fetchConversationHeader } from '../sharedContext/api.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
@@ -11,8 +15,10 @@ const mockBlocked = new Set<string>();
 let mockPending = false;
 const mockStart = jest.fn();
 const mockParams: Record<string, string> = {};
-const mockSession = { userId: 'viewer', sessionRevision: 1 };
-const mockMessages: never[] = [];
+const mockSession = { isAuthed: true, userId: 'viewer', sessionRevision: 1 };
+const mockMessages: Record<string, unknown>[] = [];
+const mockSend = jest.fn(async () => ({ ok: true }));
+let mockSending = false;
 const mockNoop = () => {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'), useLocalSearchParams: () => mockParams,
@@ -41,7 +47,13 @@ jest.mock('../../../context/CallContext', () => ({
   useCallState: () => ({ phase: 'idle' }), useCallActions: () => ({ startDirectCall: mockStart }),
 }));
 jest.mock('../../../context/BlockedIdsContext', () => ({
+  ...jest.requireActual('../../../context/BlockedIdsContext'),
   useBlockedIds: () => ({ blockedIds: mockBlocked, blockerIds: new Set() }),
+}));
+jest.mock('../../../services/meetups.ts', () => ({
+  ...jest.requireActual('../../../services/meetups.ts'),
+  getMeetup: jest.fn(async () => ({ ok: true, data: { title: 'Dinner', status: 'open', myRsvp: 'going' } })),
+  rsvpMeetup: jest.fn(async () => ({ ok: false, message: 'Try again' })),
 }));
 jest.mock('../../../services/blocks.ts', () => ({
   ...jest.requireActual('../../../services/blocks.ts'), blockUser: jest.fn(async () => ({ ok: true })),
@@ -49,12 +61,16 @@ jest.mock('../../../services/blocks.ts', () => ({
 jest.mock('../../../services/callPermissions', () => ({
   ...jest.requireActual('../../../services/callPermissions'), ensureCallMediaPermissions: async (kind: string) => kind,
 }));
+jest.mock('../conversation/conversationProjection.ts', () => ({
+  ...jest.requireActual('../conversation/conversationProjection.ts'),
+  fetchConversationProjection: jest.fn(async () => null),
+}));
 jest.mock('../sharedContext/api.ts', () => ({
   ...jest.requireActual('../sharedContext/api.ts'), fetchConversationHeader: jest.fn(),
 }));
 jest.mock('../../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../../hooks/useMessaging'),
-  useThreadMessages: () => ({ messages: mockMessages, reload: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
+  useThreadMessages: () => ({ messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
   useLanguageSettings: () => ({}),
   useOutgoingRequestStatus: jest.fn(() => ({ pending: mockPending })),
 }));
@@ -71,6 +87,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   mockBlocked.clear();
+  mockMessages.length = 0;
+  mockSending = false;
   mockPending = false;
   Object.keys(mockParams).forEach(k => delete mockParams[k]);
   mockParams.id = 'thread';
@@ -198,4 +216,108 @@ it('retires a previous peer, a delayed read and a confirmation after an account 
   expect(blockUser).not.toHaveBeenCalled();
   expect(screen.queryByText('Jo')).toBeNull();
   expect(screen.queryByLabelText('Start voice call')).toBeNull();
+});
+
+it('keeps the full voice player separate and opens the same message actions without a long press', async () => {
+  jest.mocked(fetchConversationProjection).mockResolvedValueOnce({
+    conversationId: 'thread', conversationType: 'direct', capabilities: { canSendMessage: true },
+    reasons: {}, degraded: false, conversation: { memberCount: 2, isE2ee: false, degraded: false },
+  });
+  mockMessages.push({ id: 'm1', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z',
+    msgType: 'voice', body: JSON.stringify({ kind: 'VOICE', envelopeVersion: '1', payload: {
+      url: 'post-media/u1/voice/1700000000000.m4a', durationSeconds: 30, waveform: [.2,.4],
+    } }) });
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  const play = view.getByLabelText('Play voice message');
+  expectSeparateAction(play);
+  expectSeparateAction(view.getByLabelText('Seek within voice message'));
+  expectSeparateAction(view.getByLabelText(/Playback speed/));
+  const menu = view.getByRole('button', { name: 'Message actions' });
+  expectSeparateAction(menu);
+  await fireEvent.press(menu);
+  expectSeparateAction(view.getByRole('button', { name: 'Reply' }));
+  expect(view.queryByText(/1700000000000.m4a/)).toBeNull();
+  await fireEvent.press(view.getByRole('button', { name: 'Close message actions' }));
+  expect(view.queryByRole('button', { name: 'Reply' })).toBeNull();
+  await fireEvent(view.getByTestId('telegraph-kind-voice'), 'longPress');
+  expect(view.queryByRole('button', { name: 'Copy text' })).toBeNull();
+  await fireEvent.press(view.getByRole('button', { name: 'Reply' }));
+  expect(view.queryByText(/1700000000000.m4a/)).toBeNull();
+  expect(view.getByText('Voice message')).toBeTruthy();
+  await fireEvent.changeText(view.getByPlaceholderText('Write a Telegraph…'), 'Thanks');
+  await fireEvent.press(view.getByRole('button', { name: 'Send message' }));
+  expect(mockSend).toHaveBeenCalledWith('Thanks', expect.objectContaining({ replyToId: 'm1', replyToBody: 'Voice message' }));
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+it('retains a named Send action when empty and while the request is in progress', async () => {
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  const send = () => view.getByRole('button', { name: 'Send message' });
+  expectSeparateAction(send());
+  expect(send().props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+  mockSending = true;
+  await view.rerender(<TelegraphThread />);
+  expect(send().props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+});
+
+it('withholds an old voice envelope from the quote and refuses to send with unknown encryption', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockMessages.push({ id: 'm2', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z',
+    msgType: 'text', body: 'See you', replyToId: 'm1', replyToBody: JSON.stringify({
+      kind: 'VOICE', envelopeVersion: '1', payload: { url: 'post-media/u1/voice/private.m4a' },
+    }) });
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  expect(view.getByText('Voice message')).toBeTruthy();
+  expect(view.queryByText(/private.m4a/)).toBeNull();
+  await fireEvent.changeText(view.getByPlaceholderText('Write a Telegraph…'), 'Thanks');
+  await fireEvent.press(view.getByRole('button', { name: 'Send message' }));
+  expect(alert).toHaveBeenCalledWith('Chat is reconnecting', expect.any(String));
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+it('keeps opening a meetup separate from choosing an RSVP and restores it on refusal', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockMessages.push({ id: 'm3', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z',
+    msgType: 'system', subtype: 'meetup', body: JSON.stringify({ meetupId: 'meet-1', title: 'Old dinner' }) });
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  const button = (name: string) => view.getByRole('button', { name });
+  for (const name of ['Dinner', 'Going', 'Maybe', "Can't", 'Message actions']) expectSeparateAction(button(name));
+  expect(button('Going').props.accessibilityState.selected).toBe(true);
+  await fireEvent.press(button('Maybe'));
+  expect(rsvpMeetup).toHaveBeenCalledTimes(1);
+  expect(rsvpMeetup).toHaveBeenCalledWith('meet-1', 'maybe');
+  expect(alert).toHaveBeenCalledWith('Error', 'Try again');
+  expect(button('Going').props.accessibilityState.selected).toBe(true);
+  expect(router.push).not.toHaveBeenCalled();
+  await fireEvent.press(button('Dinner'));
+  expect(router.push).toHaveBeenCalledWith('/meetup/meet-1');
+});
+
+it('exposes the real announcement acknowledgement independently of the message menu', async () => {
+  mockMessages.push({ id: 'm4', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z',
+    msgType: 'announcement', body: JSON.stringify({ kind: 'ANNOUNCEMENT', envelopeVersion: '1',
+      payload: { title: 'New pickup', body: 'At the gate', requiresAcknowledgement: true } }) });
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  expectSeparateAction(view.getByRole('button', { name: 'Acknowledge announcement' }));
+  expectSeparateAction(view.getByRole('button', { name: 'Message actions' }));
+});
+
+it('keeps translation and ordinary message actions independent', async () => {
+  mockMessages.push({ id: 'm5', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z',
+    msgType: 'text', body: 'Hola', displayBody: 'Hello', originalBody: 'Hola', canShowOriginal: true, translated: true });
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  const toggle = view.getByRole('button', { name: 'Show original' });
+  expectSeparateAction(toggle);
+  await fireEvent.press(toggle);
+  expect(view.getByRole('button', { name: 'Show translation' })).toBeTruthy();
+  expect(view.queryByText('Copy text')).toBeNull();
+  await fireEvent.press(view.getByRole('button', { name: /Message actions/ }));
+  expectSeparateAction(view.getByRole('button', { name: 'Copy text' }));
+  expect(view.getByText('Hello')).toBeTruthy();
 });

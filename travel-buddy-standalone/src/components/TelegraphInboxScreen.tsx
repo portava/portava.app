@@ -27,7 +27,7 @@ import { circleCardInboxPreview } from './CircleStatusCardMessage.logic';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { originLabel } from '../features/telegraph/lib/requestOriginLabel.ts'; import { blockFailedCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { typedKindPreviewLabel } from '../features/telegraph/inbox/typedPreviewLabels.ts'; // one line, on purpose: census-telegraph cites this file at :33, :222, :226 and :457.
+import { errorCopy } from '../lib/errorCopy.ts'; import { structuredMessageLabel } from '../features/telegraph/inbox/typedPreviewLabels.ts';
 // Telegraph §21 — object-aware, authorization-scoped message search. A
 // different question from this screen's own thread filter; see the row that
 // opens it.
@@ -43,16 +43,6 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'unread', label: 'Unread' },
   { key: 'requests', label: 'Requests' },
 ];
-
-/** Human-readable labels for system message types whose `body` is raw JSON. */
-const SYSTEM_MESSAGE_LABELS: Record<string, string> = {
-  post_card: 'Shared a post',
-  discovery_card: 'Shared a place',
-  compass_card: 'Shared a Compass result',
-  meetup: 'Created a meetup',
-  meetup_confirmed: 'Meetup confirmed', meetup_cancelled: 'Meetup cancelled', event_context_card: 'Event details', hidden_gem: 'Shared a hidden gem', booking_card: 'Booking update', // census-telegraph T448: a card's preview body carries nothing from its source, so every card kind needs its label
-  ai_recommendation: 'AI suggestion',
-};
 
 /**
  * Resolves the inbox row preview text for a thread's last message. Shared cards
@@ -75,12 +65,8 @@ function systemMessageInboxPreviewLines(
   // §6.2's typed kinds FIRST, keyed on msgType: their `subtype` is a discriminator WITHIN the kind and
   // COLLIDES with this table's keys — an ACTION proposing a meetup would otherwise read "Created a
   // meetup". Argument in features/telegraph/inbox/typedPreviewLabels.ts. Shared cards below store msgType 'system' with the card kind in `subtype`; a few older ones key off msgType instead.
-  const typed = typedKindPreviewLabel(lmp.msgType, lmp.subtype); if (typed) return [isMine ? `You: ${typed}` : typed];
-  const kind = lmp.msgType === 'booking_card' ? 'booking_card' : (lmp.subtype ?? lmp.msgType);
-  if (kind === 'circle_status_card') {
-    return [circleCardInboxPreview(lmp.body)];
-  }
-  const label = kind ? SYSTEM_MESSAGE_LABELS[kind] : undefined;
+  const label = structuredMessageLabel(lmp.msgType, lmp.subtype);
+  if (!label && (lmp.subtype ?? lmp.msgType) === 'circle_status_card') return [circleCardInboxPreview(lmp.body)];
   if (label) {
     return [isMine ? `You: ${label}` : label];
   }

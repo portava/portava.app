@@ -27,8 +27,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
   StyleSheet, Alert, Image, Share, ActionSheetIOS, Platform, Linking,
-  Animated,
+  Animated, Modal,
 } from 'react-native';
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { openMapsNavigation } from '../../src/lib/maps';
@@ -176,6 +177,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   const [showDashboard, setShowDashboard] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showRsvpMenu, setShowRsvpMenu] = useState(false);
+  const rsvpFocus = useMenuFocusReturn(showRsvpMenu);
+  const dismissRsvpMenu = () => { rsvpFocus.request(); setShowRsvpMenu(false); };
   const [isSaved, setIsSaved] = useState<boolean | null>(null);
   const saving = useRef(false);
   const [hiding, setHiding] = useState(false);
@@ -1331,7 +1334,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             <View style={styles.rsvpRow}>
               <Pressable
                 style={styles.rsvpCurrentBtn}
-                onPress={() => setShowRsvpMenu((v) => !v)}
+                ref={rsvpFocus.opener}
+                accessibilityRole="button"
+                accessibilityLabel={`Change RSVP, ${RSVP_OPTIONS.find(o => o.key === event.myRsvp)?.label ?? 'Going'}`}
+                accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
+                onPress={() => setShowRsvpMenu(true)}
                 disabled={rsvpLoading}
               >
                 <Text style={styles.rsvpCurrentText}>
@@ -1402,7 +1409,10 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             /* ⑫ Open/started and not banned — RSVP picker */
             <Pressable
               style={styles.rsvpBtn}
-              onPress={() => setShowRsvpMenu((v) => !v)}
+              ref={rsvpFocus.opener}
+              accessibilityRole="button" accessibilityLabel="RSVP"
+              accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
+              onPress={() => setShowRsvpMenu(true)}
               disabled={rsvpLoading}
             >
               {rsvpLoading
@@ -1414,29 +1424,32 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       )}
 
       {/* RSVP dropdown menu */}
-      {showRsvpMenu && event && (
-        <Pressable
-          style={styles.rsvpMenuOverlay}
-          onPress={() => setShowRsvpMenu(false)}
-        >
-          <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
+      <Modal visible={showRsvpMenu && !!event} transparent animationType="none"
+        onRequestClose={dismissRsvpMenu} onDismiss={rsvpFocus.onDismiss}>
+        <View style={styles.rsvpMenuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissRsvpMenu}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+            accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
+          {event && <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
             {RSVP_OPTIONS.filter((o) => (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
               <Pressable
                 key={o.key}
                 style={[styles.rsvpMenuItem, event.myRsvp === o.key && styles.rsvpMenuItemActive]}
+                accessibilityRole="button" accessibilityLabel={o.label}
+                accessibilityState={{ selected: event.myRsvp === o.key }}
+                disabled={rsvpLoading}
                 onPress={() => handleRsvpWithMenu(o.key)}
               >
                 <Text style={styles.rsvpMenuItemText}>{o.emoji} {o.label}</Text>
               </Pressable>
             ))}
             {event.myRsvp && (
-              <Pressable style={styles.rsvpMenuLeave} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
+              <Pressable style={styles.rsvpMenuLeave} accessibilityRole="button" disabled={rsvpLoading} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
                 <Text style={styles.rsvpMenuLeaveText}>Remove RSVP</Text>
               </Pressable>
             )}
-          </View>
-        </Pressable>
-      )}
+          </View>}
+        </View>
+      </Modal>
 
       {/* Host Dashboard */}
       {showDashboard && event && (

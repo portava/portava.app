@@ -144,10 +144,11 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     }
   }
 
-  async function handleDecline() {
-    if (!response) return;
-    await declineCommandAction(response.commandId);
+  function handleDecline() {
+    if (!confirmAction) return;
+    // Close immediately so Confirm cannot run while a cancellation is in flight.
     setConfirmAction(null);
+    void declineCommandAction(confirmAction.commandId);
   }
 
   return (
@@ -158,7 +159,8 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           <View style={s.icon}><Zap size={12} color={color.signal} fill={color.signal} /></View>
           <Text style={s.title}>Ask Telegraph</Text>
           {response && (
-            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8}>
+            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8} accessibilityRole="button"
+              accessibilityLabel={expanded ? 'Collapse response' : 'Expand response'} accessibilityState={{ expanded }}>
               {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
             </Pressable>
           )}
@@ -180,7 +182,9 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           />
           <Pressable
             style={[s.sendBtn, (!text.trim() || loading) && { opacity: 0.4 }]}
-            onPress={() => submit(text)}
+            accessibilityRole="button" accessibilityLabel="Send request to Telegraph"
+            accessibilityState={{ busy: loading }}
+            onPress={() => { void submit(text); }}
             disabled={!text.trim() || loading}
             hitSlop={6}
           >
@@ -272,7 +276,7 @@ function ResponseCard({
         <View style={rc.actionRow}>
           {response.proposedActions.map((a) => (
             <Pressable
-              key={a.id}
+              key={a.id} accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ busy: confirming }}
               style={[rc.actionBtn, confirming && { opacity: 0.5 }]}
               onPress={() => onActionTap(a)}
               disabled={confirming}
@@ -283,7 +287,7 @@ function ResponseCard({
         </View>
       )}
 
-      <Pressable style={rc.dismiss} onPress={onDismiss} hitSlop={8}>
+      <Pressable style={rc.dismiss} accessibilityRole="button" onPress={onDismiss} hitSlop={8}>
         <Text style={rc.dismissText}>Dismiss</Text>
       </Pressable>
     </View>
@@ -301,21 +305,22 @@ function ConfirmationSheet({
   if (!action) return null;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onDecline}>
-      <Pressable style={cs.overlay} onPress={onDecline}>
+      <View style={cs.overlay} accessibilityViewIsModal onAccessibilityEscape={onDecline}>
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDecline} />
         <View style={cs.sheet}>
           <View style={cs.handle} />
           <Text style={cs.title}>Confirm action</Text>
           <Text style={cs.body}>{action.label}</Text>
           <Text style={cs.sub}>This will make changes to your trip plan. Review before confirming.</Text>
           <View style={cs.btnRow}>
-            <Pressable style={cs.cancelBtn} onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
-            <Pressable style={cs.confirmBtn} onPress={onConfirm}>
+            <Pressable style={cs.cancelBtn} accessibilityRole="button" onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
+            <Pressable style={cs.confirmBtn} accessibilityRole="button" onPress={onConfirm}>
               <CheckCircle size={14} color={color.onInk} />
               <Text style={cs.confirmText}>Confirm</Text>
             </Pressable>
           </View>
         </View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }

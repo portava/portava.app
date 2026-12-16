@@ -188,7 +188,7 @@ add({ id: 'comments.disabledBanner', fg: color.muteStrong, was: color.mute, on: 
 const REPLY_CTX: Needle = [CS, /replyContext: \{[^}]*backgroundColor: color\.paper,/];
 add({ id: 'comments.replyContext.text', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [REPLY_CTX, [CS, "replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginRight: space.sm },"]] });
 // The sheet's own JSX (CommentsSection repeats it one indent deeper; the guard anchors that copy separately).
-add({ id: 'comments.replyContext.close', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'ui', at: [REPLY_CTX, [CS, '\n              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>\n                <X size={14} color={color.mute} />']] });
+add({ id: 'comments.replyContext.close', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'ui', at: [REPLY_CTX, [CS, '\n              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">\n                <X size={14} color={color.mute} />']] });
 const INPUT: Needle = [CS, /input: \{[^}]*color: color\.ink,\s*backgroundColor: color\.paper,/];
 add({ id: 'comments.input.text', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [INPUT] });
 add({ id: 'comments.input.placeholder', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [INPUT, [CS, '\n                placeholder={inputPlaceholder}\n                placeholderTextColor={color.mute}']] });

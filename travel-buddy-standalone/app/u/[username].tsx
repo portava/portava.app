@@ -36,6 +36,7 @@ import { blockUser, getBlockStatus, unblockUser } from '../../src/services/block
 import { muteUser, unmuteUser, getMuteStatus } from '../../src/services/mutes';
 import { saveProfile, unsaveProfile, getSaveStatus } from '../../src/services/saves';
 import { submitReport, type ReportReason } from '../../src/services/reports';
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { ReportSheet } from '../../src/components/ReportSheet';
 import { HostReviewsSummary } from '../../src/components/profile/HostReviewsSummary';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
@@ -298,6 +299,8 @@ function KebabMenu({
   userId, name, handle, onBlocked,
 }: { userId: string; name: string | null; handle: string | null; onBlocked: () => void }) {
   const [open, setOpen] = useState(false);
+  const menuFocus = useMenuFocusReturn(open);
+  const dismissMenu = () => { menuFocus.request(); setOpen(false); };
   const [blocking, setBlocking] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -378,18 +381,22 @@ function KebabMenu({
 
   return (
     <>
-      <Pressable hitSlop={12} onPress={() => setOpen(true)} style={{ padding: 4 }} disabled={blocking}>
+      <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityLabel="More options"
+        accessibilityState={{ expanded: open, busy: blocking }}
+        hitSlop={12} onPress={() => setOpen(true)} style={{ padding: 4 }} disabled={blocking}>
         {blocking
           ? <ActivityIndicator size="small" color={color.mute} />
           : <MoreVertical size={20} color={color.mute} />}
       </Pressable>
 
       {/* Dropdown menu */}
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={st.menuOverlay} onPress={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={dismissMenu} onDismiss={menuFocus.onDismiss}>
+        <View style={st.menuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close profile menu" onPress={dismissMenu} />
           <View style={st.menuCard}>
             <Pressable
               style={st.menuItem}
+              accessibilityRole="button" accessibilityState={{ selected: isSaved, busy: statusLoading || busy === 'save' }}
               onPress={handleSaveToggle}
               disabled={statusLoading || busy === 'save'}
             >
@@ -402,6 +409,7 @@ function KebabMenu({
             </Pressable>
             <Pressable
               style={[st.menuItem, st.menuItemBorder]}
+              accessibilityRole="button" accessibilityState={{ selected: isMuted, busy: statusLoading || busy === 'mute' }}
               onPress={handleMuteToggle}
               disabled={statusLoading || busy === 'mute'}
             >
@@ -410,16 +418,16 @@ function KebabMenu({
                 : <BellOff size={16} color={color.mute} />}
               <Text style={st.menuItemText}>{isMuted ? 'Unmute' : 'Mute'}</Text>
             </Pressable>
-            <Pressable style={[st.menuItem, st.menuItemBorder]} onPress={handleReport}>
+            <Pressable style={[st.menuItem, st.menuItemBorder]} accessibilityRole="button" onPress={handleReport}>
               <Flag size={16} color={color.warn} />
               <Text style={[st.menuItemText, { color: color.warn }]}>Report</Text>
             </Pressable>
-            <Pressable style={[st.menuItem, st.menuItemBorder]} onPress={handleBlock}>
+            <Pressable style={[st.menuItem, st.menuItemBorder]} accessibilityRole="button" onPress={handleBlock}>
               <ShieldAlert size={16} color={color.signal} />
               <Text style={[st.menuItemText, { color: color.signal }]}>Block user</Text>
             </Pressable>
           </View>
-        </Pressable>
+        </View>
       </Modal>
 
       <ReportSheet
@@ -793,6 +801,7 @@ function PublicPassportScreenNative() {
             iconSize={18}
           />
           <KebabMenu
+            key={profile.id}
             userId={profile.id}
             name={social.name}
             handle={social.handle}

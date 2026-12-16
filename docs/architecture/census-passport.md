@@ -2280,7 +2280,7 @@ defects that path actually hits.
   (`artifacts/api-server/src/routes/passport.ts:430#...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
   `artifacts/api-server/src/routes/passportStamps.ts:558#...(stampsEarnedResult.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
   `artifacts/api-server/src/routes/profile.ts:474#stampsEarned: stampsEarned.count,`); the profile
-  screen shows "—" (`travel-buddy-standalone/app/u/[username].tsx:738#const stampsEarned: number | null`).
+  screen shows "—" (`travel-buddy-standalone/app/u/[username].tsx:746#const stampsEarned: number | null`).
 - `artifacts/api-server/src/services/passport/PassportMapService.ts:450#async function readAllActiveUserStamps(`
   — the whole read behind `buildStats`; the stats row shows "—" for a failed or `readFailed` read
   (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:296#statsFailed ? '—'`).

@@ -149,7 +149,7 @@ POST /api/threads/:threadId/telegraph/suggestions/:suggestionId/dismiss
   server   artifacts/api-server/src/routes/telegraphChat.ts:255
   client   dismissSuggestion()  src/services/telegraphChat.ts:139 (fetch at :144)
   compnt   src/components/TelegraphSuggestionTray.tsx:262
-  screen   app/messages/[id].tsx:2337          <- second hop, not in `screens`
+  screen   app/messages/[id].tsx:2355          <- second hop, not in `screens`
 ```
 
 So `screens: []` means "not reached in one hop", never "unreachable". 402 of the 849
