@@ -129,6 +129,14 @@ Direct RSVPs could take a seat held by a live offer. A race on a single-seat eve
 - The [mobile Events service](../../travel-buddy-standalone/src/services/events.ts) reuses the signed-in request owner. A 200 response must match the event and requested status. A 202 queue position does not increase the count or record an RSVP conversion on Event Details or Live Pulse. Search waits for the reply and reports a refusal. Local tests cover changed logins and double presses.
 - The 1,452 wider API checks, 216 separate flow checks and 382 mounted mobile checks passed. Test selections overlap with focused runs. The target still needs 3906 and 4337 verified together, including permissions, concurrent writes and rollback under the deployment runner. Drain admission writes before the rollback documented in the migration. Removing the triggers reopens the race. No data conversion is needed. This local run does not establish device behavior or prove continuous authorization during changes to external membership or moderation.
 
+## Layover disruption and offline return
+
+The [dashboard](<../../travel-buddy-standalone/app/layover/[id].tsx>) showed the revised 14:50 return time after resume but kept 13:40 on disk. An earlier read could also undo a disruption report. Resume and polling now reuse the existing deadline and plan writers with the server's original freshness bounds. The revised overview takes precedence over late reads, including when optional suggestions stall. Offline planning requires matching certification times. A temporary outage keeps the last certified answer.
+
+The existing [storage cleanup](../../travel-buddy-standalone/src/lib/layoverOfflineStorage.ts) now covers disruption memory and invalidates pending dashboard and report writes on sign-out. Explicit loss of session access clears only that session's keys. The [overview reader](../../travel-buddy-standalone/src/services/layover.ts) rejects a mismatched session or offline bundle. The local lifecycle and transport tests include a similarly named adjacent session and a response that arrives after logout.
+
+At `9788ec215`, 831 mobile checks, 2,682 API checks and all 31 decision comparisons passed. The [commands and logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/layover-deadline/README.md) preserve the original failures. The certification check still classifies five contracts as partial. Its cutover record is historical. Physical-device notifications, offline restart and live flight observations remain separate.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
