@@ -1843,3 +1843,39 @@ describe("census-media §28.8 — an unreadable header setting masks with the ge
     assert.ok(r.location?.includes("generic"), `an unreadable setting must mask, got: ${r.location}`);
   });
 });
+
+describe("Crew story media follows the exact trip", () => {
+  const path = OWNER + "/crew-story.jpg";
+  const story = { owner_id: OWNER, media_url: "post-media/" + path, state: "active", visibility: "trip_crew",
+    trip_id: TRIP, close_friends_only: false, expires_at: new Date(Date.now() + 60_000).toISOString() };
+  const trip = { id: TRIP, owner_id: OWNER };
+  const accepted = { trip_id: TRIP, user_id: VIEWER, role: "viewer", status: "accepted" };
+  const read = (overrides: FakeState) => authorizeMediaAccess(makeClient({
+    stories: [story], trips: [trip], tripMembers: [accepted], ...overrides,
+  }), VIEWER, "post-media", path);
+  it("serves an accepted viewer when the owner has no membership row", async () => {
+    assert.equal(await read({}), true);
+  });
+  it("rejects unrelated, removed or pending membership and missing trips", async () => {
+    for (const patch of [{ status: "removed" }, { status: "invited" }, { role: "invited" }, { trip_id: OWNER }]) {
+      assert.equal(await read({ tripMembers: [{ ...accepted, ...patch }] }), false);
+    }
+    assert.equal(await read({ tripMembers: [accepted, { ...accepted, user_id: OWNER, role: "owner", status: "removed" }] }), false);
+    assert.equal(await read({ trips: [] }), false);
+    assert.equal(await read({ stories: [{ ...story, trip_id: null }] }), false);
+    assert.equal(await read({ tableErrors: { trip_members: { code: "57014", message: "unreadable" } } }), false);
+    assert.equal(await read({ stories: [{ ...story, expires_at: "2021-01-01" }] }), false);
+  });
+  it("a legacy close friends flag cannot widen a trip audience", async () => {
+    const restricted = { stories: [{ ...story, close_friends_only: true }] };
+    const closeFriends = [{ owner_id: OWNER, friend_user_id: VIEWER }];
+    assert.equal(await read(restricted), false);
+    assert.equal(await read({ ...restricted, closeFriends, tripMembers: [] }), false);
+    assert.equal(await read({ ...restricted, closeFriends }), true);
+  });
+  it("a removed member can no longer fetch the trip cover either", async () => {
+    const sc = makeClient({ trips: [{ ...trip, cover_url: story.media_url }],
+      tripMembers: [{ ...accepted, role: "member", status: "removed" }] });
+    assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), false);
+  });
+});

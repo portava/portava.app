@@ -490,7 +490,7 @@ export async function requireTripMember(
   return { role: row.role };
 }
 
-function isAcceptedMembership(row: { role: string; status?: string | null }): boolean {
+export function isAcceptedMembership(row: { role: string; status?: string | null }): boolean {
   return ["owner", "co_host", "member", "viewer"].includes(row.role)
     && (row.status == null || row.status === "accepted");
 }

@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, avatar, icon, aspect, dot} from '../theme/tokens.ts';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import type { StoryVisibility } from '../services/stories.ts';
+import { listMyTrips, type TripRow } from '../services/trips.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts';
 import {
@@ -67,7 +68,10 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   const [caption, setCaption] = useState('');
   const [visibility, setVisibility] = useState<StoryVisibility>('public');
   const [hideViewerList, setHideViewerList] = useState(false);
-  const [tripId] = useState<string | null>(defaultTripId ?? null);
+  const [crewTrip, setCrewTrip] = useState<Pick<TripRow, 'id' | 'title' | 'startDate'> | null>(null);
+  const tripId = crewTrip?.id ?? defaultTripId ?? null;
+  const [trips, setTrips] = useState<TripRow[] | 'loading' | 'failed' | null>(null);
+  const tripRead = useRef(0);
   const [posting, setPosting] = useState(false);
   const postLockRef = useRef(false);
   const locked = !!pending || !!stamp.pending || posting;
@@ -119,8 +123,28 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     setMediaType(asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg'));
   }
 
+  function closeVisibility() {
+    tripRead.current++;
+    setTrips(null);
+    setVisibilityOpen(false);
+  }
+
+  async function chooseCrew() {
+    const request = ++tripRead.current;
+    if (!owner?.isCurrent()) { setTrips('failed'); return; }
+    const current = () => request === tripRead.current && mounted.current && owner.isCurrent();
+    setTrips('loading');
+    try {
+      const rows = await listMyTrips({ owner, isCurrent: current });
+      if (current()) setTrips(rows.filter(row => row.id && (!defaultTripId || row.id === defaultTripId)));
+    } catch {
+      if (current()) setTrips('failed');
+    }
+  }
+
   async function handlePost() {
-    if (postLockRef.current || !mounted.current) return;
+    if (postLockRef.current || !mounted.current || visibilityOpen) return;
+    if (visibility === 'trip_crew' && !tripId) { Alert.alert('Choose a trip before sharing.'); return; }
     if (!owner?.isCurrent()) { Alert.alert('Please sign in again and reopen your story.'); return; }
     const current = () => mounted.current && owner.isCurrent();
     if (stamp.pending) {
@@ -224,6 +248,8 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     setMediaUri(null);
     setCaption('');
     setVisibility('public');
+    setCrewTrip(null);
+    closeVisibility();
     setHideViewerList(false);
   }
 
@@ -362,7 +388,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
             <selectedVis.Icon size={16} color={color.deep} />
             <View style={{ flex: 1 }}>
               <Text style={s.visLabel}>{selectedVis.label}</Text>
-              <Text style={s.visSub}>{selectedVis.sub}</Text>
+              <Text style={s.visSub}>{visibility === 'trip_crew' && crewTrip ? crewTrip.title + (crewTrip.startDate ? ' · ' + crewTrip.startDate : '') : selectedVis.sub}</Text>
             </View>
             <ChevronDown size={16} color={color.mute} />
           </Pressable>
@@ -388,16 +414,48 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
 
         {/* Visibility picker sheet */}
         {visibilityOpen && (
-          <Modal visible={visibilityOpen} transparent animationType="slide" onRequestClose={() => setVisibilityOpen(false)}>
-            <Pressable style={s.sheetOverlay} onPress={() => setVisibilityOpen(false)} />
+          <Modal visible={visibilityOpen} transparent animationType="slide" onRequestClose={closeVisibility}>
+            <Pressable accessibilityLabel="Close audience picker" style={s.sheetOverlay} onPress={closeVisibility} />
             <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <View style={s.sheetHandle} />
-              <Text style={s.sheetTitle}>Who can see this story?</Text>
-              {VISIBILITY_OPTIONS.map((opt) => (
+              <Text style={s.sheetTitle}>{trips ? 'Choose a trip crew' : 'Who can see this story?'}</Text>
+              {trips ? (
+                <>
+                  {trips === 'loading' ? <ActivityIndicator accessibilityLabel="Loading your trips" /> :
+                    trips === 'failed' ? <Pressable accessibilityRole="button" onPress={chooseCrew} style={s.visOption}>
+                      <Text style={s.visOptionLabel}>Could not load trips. Try again</Text>
+                    </Pressable> : trips.length === 0 ? <Text style={s.visOptionSub}>No available trips found.</Text> : (
+                      <ScrollView style={{ maxHeight: 300 }}>
+                        {trips.map(trip => (
+                          <Pressable key={trip.id} accessibilityRole="button" style={s.visOption}
+                            onPress={() => {
+                              if (!owner?.isCurrent()) return;
+                              setCrewTrip({ id: trip.id, title: trip.title, startDate: trip.startDate });
+                              setVisibility('trip_crew');
+                              closeVisibility();
+                            }}>
+                            <View>
+                              <Text style={s.visOptionLabel}>{trip.title}</Text>
+                              <Text style={s.visOptionSub}>{[trip.destinationCity, trip.startDate, trip.endDate].filter(Boolean).join(' · ')}</Text>
+                            </View>
+                          </Pressable>
+                        ))}
+                      </ScrollView>
+                    )}
+                  <Pressable accessibilityRole="button" style={s.visOption} onPress={() => { tripRead.current++; setTrips(null); }}>
+                    <Text style={s.visOptionLabel}>Back to audiences</Text>
+                  </Pressable>
+                </>
+              ) : VISIBILITY_OPTIONS.map((opt) => (
                 <Pressable
                   key={opt.value}
                   style={[s.visOption, visibility === opt.value && s.visOptionActive]}
-                  onPress={() => { setVisibility(opt.value); setVisibilityOpen(false); }}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (opt.value === 'trip_crew') { void chooseCrew(); return; }
+                    setVisibility(opt.value);
+                    closeVisibility();
+                  }}
                 >
                   <opt.Icon size={18} color={visibility === opt.value ? color.deep : color.mute} />
                   <View style={{ flex: 1 }}>

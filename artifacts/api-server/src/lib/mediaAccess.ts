@@ -18,6 +18,7 @@ import { filterCurrentPostAuthors } from './postAuthorAudience.js';
  * signed URL (both buckets are PRIVATE).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAcceptedTripMember, tripExists } from "./http.js";
 import { fetchBlockedSet } from "./blocks.js";
 import { resolveProfileVisibility } from "./profileVisibility.js";
 import {
@@ -109,23 +110,22 @@ async function isCloseFriend(
   } catch { return false; }
 }
 
-async function isTripMember(
-  sc: SupabaseClient,
-  tripId: string,
-  viewerId: string,
-): Promise<boolean> {
+async function isTripMember(sc: SupabaseClient, tripId: string, viewerId: string): Promise<boolean> {
+  try { return await isAcceptedTripMember(sc, tripId, viewerId); }
+  catch { return false; }
+}
+
+/** A crew story is visible only while both parties belong to its linked trip. */
+async function canReadCrewStory(sc: SupabaseClient, story: {
+  trip_id?: string | null; owner_id: string; expires_at?: string | null;
+}, viewerId: string): Promise<boolean> {
+  const trip = story.trip_id;
+  if (!trip || !story.expires_at || !(Date.parse(story.expires_at) > Date.now())) return false;
   try {
-    const [{ data: t }, { data: m }] = await Promise.all([
-      sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-      sc
-        .from("trip_members")
-        .select("user_id")
-        .eq("trip_id", tripId)
-        .eq("user_id", viewerId)
-        .in("role", ["owner", "member"])
-        .maybeSingle(),
+    const checks = await Promise.all([
+      tripExists(sc, trip), isAcceptedTripMember(sc, trip, story.owner_id), isAcceptedTripMember(sc, trip, viewerId),
     ]);
-    return (t as any)?.owner_id === viewerId || Boolean(m);
+    return checks.every(Boolean);
   } catch { return false; }
 }
 
@@ -730,12 +730,12 @@ async function decide(
     }
   } catch { /* fall through */ }
 
-  // 3d. Story media — active + public, or close-friends when viewer qualifies.
-  //     Richer lists (friends_only/circle/trip_crew/custom) → conservative deny.
+  // 3d. Story media — public, checked close friends or exact accepted trip crew.
+  //     Other restricted audiences remain denied here.
   try {
     const { data: stories, error: storiesErr } = await sc
       .from("stories")
-      .select("owner_id, state, visibility, close_friends_only, expires_at")
+      .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id")
       .in("media_url", urlForms)
       .limit(1);
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
@@ -782,9 +782,9 @@ async function decide(
         const needsClose =
           story.close_friends_only === true ||
           story.visibility === "close_friends";
-        if (needsClose)
-          return isCloseFriend(sc, story.owner_id, viewerId);
-        return story.visibility === "public";
+        if (needsClose && !(await isCloseFriend(sc, story.owner_id, viewerId))) return false;
+        if (story.visibility === "trip_crew") return canReadCrewStory(sc, story, viewerId);
+        return story.visibility === "public" || story.visibility === "close_friends";
       }
     }
   } catch { /* fall through */ }

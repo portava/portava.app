@@ -16,7 +16,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
+import { requireUser, sendError, isAcceptedMembership as isAcceptedMembershipRow } from "../lib/http.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
@@ -71,23 +71,13 @@ async function storiesEnabled(sc: any): Promise<boolean> {
  * This is the same defect migration 2530 repaired in the RLS policy behind
  * highlights (highlights_select_active), and the same one routes/highlights.ts
  * fixed app-side in sharesAcceptedTrip. Stories carried it untouched. The rule
- * is duplicated here rather than imported because that is already this repo's
- * shape for it (lib/circleAccessGuard.ts, lib/mediaEligibility.ts,
- * routes/geofence.ts and routes/highlights.ts each hold their own copy); a
- * single home for all five is worth doing and is not this change.
+ * uses the same membership predicate as the Trips owner in lib/http.ts.
  *
  * FAIL CLOSED. supabase-js RESOLVES on a database error, so an unchecked
  * `.data` reads as an empty result. Every read below checks `.error` and
  * returns { ok: false }; callers withhold rather than serve on the strength of
  * a lookup that did not happen.
  * ============================================================================ */
-const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
-
-function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
-  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
-  return r.status == null || r.status === "accepted";
-}
-
 type CrewRead = { ok: true; ids: Set<string> } | { ok: false; error: unknown };
 
 /**
@@ -97,21 +87,8 @@ type CrewRead = { ok: true; ids: Set<string> } | { ok: false; error: unknown };
  * status='removed' is NOT crew).
  */
 async function acceptedCrewOfTrip(sc: any, tripId: string): Promise<CrewRead> {
-  const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
-    sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-  ]);
-  if (rows.error) return { ok: false, error: rows.error };
-  if (trip.error) return { ok: false, error: trip.error };
-  const ids = new Set<string>();
-  const rowUsers = new Set<string>();
-  for (const r of (rows.data ?? []) as any[]) {
-    rowUsers.add(r.user_id as string);
-    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
-  }
-  const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
-  if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
-  return { ok: true, ids };
+  const crews = await acceptedCrews(sc, [tripId]);
+  return crews.ok ? { ok: true, ids: crews.byTrip.get(tripId) ?? new Set() } : crews;
 }
 
 /** The trips `userId` is accepted crew of, owner fallback included. */
@@ -215,13 +192,14 @@ export async function checkStoryAccess(sc: any, story: any, viewerId: string): P
 
   const vis: StoryVisibility = story.visibility ?? "public";
 
-  if (vis === "public") return ALLOW;
-
+  // A legacy close-friends flag can narrow an audience, never widen it.
   if (vis === "close_friends" || story.close_friends_only) {
     const r = await isCloseFriend(sc, story.owner_id, viewerId);
     if (!r.ok) return undecidable(r.error);
-    return r.allowed ? ALLOW : DENY;
+    if (!r.allowed) return DENY;
+    if (vis === "close_friends") return ALLOW;
   }
+  if (vis === "public") return ALLOW;
 
   if (vis === "friends_only") {
     const [fwd, back] = await Promise.all([
@@ -351,6 +329,16 @@ router.post("/stories", asyncHandler(async (req, res) => {
     return;
   }
 
+  if (d.visibility === "trip_crew" && !d.tripId) {
+    sendError(res, "invalid_payload", "Choose a trip before sharing with its crew.");
+    return;
+  }
+  if (d.tripId) {
+    const crew = await acceptedCrewOfTrip(sc, d.tripId);
+    if (!crew.ok) { sendError(res, "degraded_unavailable", "Trip membership could not be verified."); return; }
+    if (!crew.ids.has(user.id)) { sendError(res, "forbidden", "You must be a member of this trip."); return; }
+  }
+
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
   const { data, error } = await client
@@ -466,21 +454,16 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   // Get trip member IDs for shared trips (for trip_crew visibility).
   // Accepted crew only, owner fallback included, and an unreadable crew refuses
   // for the same reason as the context reads above.
+  const crews = await acceptedCrews(sc, viewerTripIds);
+  if (!crews.ok) {
+    req.log.error({ err: crews.error, viewerId: user.id }, "stories/feed: trip crew unreadable");
+    sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again.");
+    return;
+  }
+  // The union only finds candidate authors. Each story still needs its own trip.
   const tripCrewIds = new Set<string>();
-  if (viewerTripIds.length > 0) {
-    const crews = await Promise.all(viewerTripIds.map((t) => acceptedCrewOfTrip(sc, t)));
-    const crewErr = crews.find((c) => !c.ok);
-    if (crewErr) {
-      req.log.error({ err: (crewErr as { error: unknown }).error, viewerId: user.id },
-        "stories/feed: trip crew unreadable — refusing rather than reporting an empty feed");
-      sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again.");
-      return;
-    }
-    for (const c of crews) {
-      for (const uid of (c as { ids: Set<string> }).ids) {
-        if (uid !== user.id) tripCrewIds.add(uid);
-      }
-    }
+  for (const ids of crews.byTrip.values()) {
+    if (ids.has(user.id)) for (const uid of ids) if (uid !== user.id) tripCrewIds.add(uid);
   }
 
   // Fetch active stories from relevant users — over-fetch then filter
@@ -510,12 +493,15 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
     if (isExcluded(blockedIds, s.owner_id as string)) return false;
     if (s.owner_id === user.id) return true;
     const vis: StoryVisibility = s.visibility;
-    if (vis === "public") return true;
-    if (vis === "close_friends" || s.close_friends_only) return closeFriendOfOwnerIds.has(s.owner_id as string);
+    if ((vis === "close_friends" || s.close_friends_only) && !closeFriendOfOwnerIds.has(s.owner_id)) return false;
+    if (vis === "public" || vis === "close_friends") return true;
     // friends_only = mutual follow: viewer follows owner AND owner follows viewer back
     if (vis === "friends_only") return followingIds.has(s.owner_id as string) && followerIds.has(s.owner_id as string);
     if (vis === "circle_only") return circleOwnerIds.has(s.owner_id as string);
-    if (vis === "trip_crew") return tripCrewIds.has(s.owner_id as string);
+    if (vis === "trip_crew") {
+      const crew = crews.byTrip.get(s.trip_id);
+      return !!crew && crew.has(user.id) && crew.has(s.owner_id);
+    }
     if (vis === "custom") {
       const hidden: string[] = s.hidden_user_ids ?? [];
       const allowed: string[] = s.allowed_user_ids ?? [];
@@ -1091,3 +1077,36 @@ router.get("/me/stories", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/** Keep each crew separate and use the same rule for one story, publishing
+ * and the feed. A partial read cannot prove that an owner has no explicit
+ * membership row. An explicit removal always wins over owner fallback. */
+async function acceptedCrews(sc: any, tripIds: string[]): Promise<
+  { ok: true; byTrip: Map<string, Set<string>> } | { ok: false; error: unknown }
+> {
+  const byTrip = new Map<string, Set<string>>();
+  for (let i = 0; i < tripIds.length; i += 32) {
+    const ids = tripIds.slice(i, i + 32);
+    const [members, trips] = await Promise.all([
+      sc.from("trip_members").select("trip_id, user_id, role, status", { count: "exact" }).in("trip_id", ids),
+      sc.from("trips").select("id, owner_id", { count: "exact" }).in("id", ids),
+    ]);
+    for (const result of [members, trips]) {
+      if (result.error || !Array.isArray(result.data) || result.count !== result.data.length) {
+        return { ok: false, error: result.error ?? new Error("Incomplete trip roster") };
+      }
+    }
+    const owners = new Map<string, string>();
+    for (const trip of trips.data) {
+      if (!ids.includes(trip.id)) continue;
+      byTrip.set(trip.id, new Set());
+      if (trip.owner_id) owners.set(trip.id, trip.owner_id);
+    }
+    for (const row of members.data) {
+      if (row.user_id === owners.get(row.trip_id)) owners.delete(row.trip_id);
+      if (isAcceptedMembershipRow(row)) byTrip.get(row.trip_id)?.add(row.user_id);
+    }
+    for (const [id, owner] of owners) byTrip.get(id)!.add(owner);
+  }
+  return { ok: true, byTrip };
+}

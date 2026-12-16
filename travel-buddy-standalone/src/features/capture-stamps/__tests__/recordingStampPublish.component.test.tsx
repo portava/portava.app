@@ -9,6 +9,8 @@ import { createStory, uploadStoryMedia, confirmStoryPublication } from '../../..
 jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
   ...jest.requireActual('../../../services/messagingOwnerRequest.ts'), captureMessagingOwnerRequest: () => mockOwner,
 }));
+import { listMyTrips } from '../../../services/trips.ts';
+jest.mock('../../../services/trips.ts', () => ({ ...jest.requireActual('../../../services/trips.ts'), listMyTrips: jest.fn() }));
 let mockAsset: any;
 const mockPostCreate = jest.fn();
 const mockOwner = { ownerId: 'creator', sessionId: 's', isCurrent: () => true, invalidate: jest.fn() };
@@ -113,4 +115,22 @@ it('a changed session during a gallery upload never posts under a new account', 
   await fireEvent.press(screen.getByText('Share'));
   expect(uploadStoryMedia).toHaveBeenCalled();
   expect(createStory).not.toHaveBeenCalled();
+});
+
+it('uses the explicitly selected crew after a failed trip read, with the same draft', async () => {
+  jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
+  jest.mocked(listMyTrips).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([
+    { id: 'first', title: 'First trip' }, { id: 'second', title: 'Second trip', startDate: '2026-12-31' },
+  ] as any);
+  await render(<StoryComposer visible onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByTestId('test-device-picker'));
+  expect(listMyTrips).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Public'));
+  await fireEvent.press(screen.getByText('Trip Crew'));
+  expect(createStory).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Could not load trips. Try again'));
+  await fireEvent.press(screen.getByText('Second trip'));
+  expect(screen.getByText('Second trip · 2026-12-31')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Share'));
+  expect(createStory).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'trip_crew', tripId: 'second' }), mockOwner);
 });
