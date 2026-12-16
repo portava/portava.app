@@ -73,6 +73,25 @@ describe('Edit trip — join requests and discovery', () => {
     mockUpdateTrip.mockResolvedValue({ ...TRIP });
   });
 
+  it('a rename sends only the new title, preserving the reviewed trip and any newer settings', async () => {
+    mockGetTrip.mockResolvedValue({ ...TRIP, coverUrl: 'stored.jpg', coverMediaType: 'image',
+      startDate:'2027-02-02', endDate:'2027-02-05', tripNotes:'Private' });
+    await renderLoaded();
+    await act(async () => { await fireEvent.changeText(screen.getByDisplayValue(TRIP.title), '  New title  '); });
+    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip).toHaveBeenCalledTimes(1);
+    expect(mockUpdateTrip).toHaveBeenCalledWith(TRIP.id, { title:'New title' });
+  });
+
+  it('a rename with a privacy change still submits the owner setting', async () => {
+    mockGetTrip.mockResolvedValue(TRIP);
+    await renderLoaded();
+    await act(async () => { await fireEvent.changeText(screen.getByDisplayValue(TRIP.title), 'Changed'); });
+    await act(async () => { await fireEvent(screen.getByLabelText('Let people ask to join'), 'valueChange', true); });
+    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip.mock.calls[0]![1]).toMatchObject({ title:'Changed',allowJoinRequests:true });
+  });
+
   it('the owner sees both switches with their saved values, and saving sends them', async () => {
     mockGetTrip.mockResolvedValue(TRIP);
     await renderLoaded();

@@ -40,6 +40,14 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   if (path.startsWith("rpc/")) {
     if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
+    // A rollout must not strand an existing decision or prevent withdrawal.
+    if (path === "rpc/trail_review_action" && typeof body === "string") {
+      try {
+        const op = JSON.parse(body)?.op;
+        if (["read","withdraw","withdraw_payment","withdraw_attendance","decline_payment","decline_attendance"].includes(op))
+          files.delete("4349_trail_title_history.sql");
+      } catch { /* Unknown commands require the current review contract. */ }
+    }
     if (path === "rpc/roam_replace_trip_draft") {
       // Replacing a draft revokes the old job and opens a fresh party review.
       need("roam_coordinate()");

@@ -33,7 +33,9 @@ pass=$(n pass); skip=$(n skipped); fail=$(n fail)
 echo "race-db tests: pass=${pass:-?} fail=${fail:-?} skipped=${skip:-?} (exit $rc, owners $rc_owners)"
 [ "$rc" = "0" ] || exit "$rc"
 [ "$rc_owners" = "0" ] || exit "$rc_owners"
-for needle in "Independent Buddy acceptance survived" "Native PostgreSQL: two concurrent payer decisions" \
+for needle in "Title history retained the original approvals and replay only with complete evidence" \
+  "Title edit retained paid seats, decisions, ledger, calendars and both departures" \
+  "Independent Buddy acceptance survived" "Native PostgreSQL: two concurrent payer decisions" \
   "Missing Roam publication withheld funded departure for each stop" "Carrier evidence and Roam admission recovered" "Independent service publications retained" \
   "Unrelated private flight survived replacement" "Revocation before acknowledgment retained" "Paid replacement preserved its earlier quote" "Two paid services and four carrier legs" "Two independent service cancellations" "Roam waited for the independent transport receipt"; do
   grep -qF "$needle" "$OUT_OWNERS" || { echo "::error::race-db: the PostgreSQL-only section did not run: $needle" >&2; exit 1; }

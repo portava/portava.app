@@ -1044,6 +1044,18 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     await srv.close();
   });
 
+  it("a rename reaches the Trip Kernel with just the title and recomputed status", async () => {
+    const { port, state } = srv;
+    const path = `/api/trips/${TRIP_ID}`;
+    const answer = await call(port, "PATCH", path, "alice-tok", { title: "Lisboa" });
+    assert.equal(answer.status, 200);
+    const command = state.rpcCalls[0].args.p_command;
+    assert.equal(command.type, "UPDATE_TRIP");
+    assert.deepEqual(command.payload.patch, { title: "Lisboa", status: "upcoming" });
+    assert.equal(answer.body.title, "Lisboa");
+    await srv.close();
+  });
+
   it("UPDATE_TRIP: owner only; status computed by the route is validated by the kernel; If-Match conflict; terminal status sticky", async () => {
     const { port, state } = srv;
     const p = await call(port, "PATCH", `/api/trips/${TRIP_ID}`, "alice-tok", { title: "Lisboa", showInDiscovery: true }, { "if-match": "0" });

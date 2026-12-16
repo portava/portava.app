@@ -9,7 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { CalendarDays, MapPin, X, ImagePlus, Film } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
-import { getTrip, updateTrip, getTripMemberRole } from '../../src/services/trips';
+import { getTrip, updateTrip, getTripMemberRole, type TripRow } from '../../src/services/trips';
 import { uploadMedia, type PickedMedia } from '../../src/services/media';
 import { VIDEO_MAX_DURATION_SECONDS } from '../../src/constants/mediaLimits';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
@@ -84,6 +84,7 @@ export default function EditTrip() {
   // Pressable's `disabled` prop. Unlike the React state flag, a ref update
   // is immediate and visible within the same JS turn.
   const saveLock = useRef(false);
+  const opened = useRef<{ trip: TripRow; destination: Place | null; viewer: typeof userId } | null>(null);
 
   // Register the geographic field policies once (§5/§52 — idempotent).
   useEffect(() => { registerGeographicFields(); }, []);
@@ -104,7 +105,9 @@ export default function EditTrip() {
       // carried no canonicalId, so saving without re-picking persisted a
       // non-canonical destination (audit bug). The value is now canonically
       // resolved on save (see `save` below).
-      setPlace(hydrateTripDestination(tr.destinationCity, tr.destinationCountry));
+      const destination = hydrateTripDestination(tr.destinationCity, tr.destinationCountry);
+      opened.current = { trip: tr, destination, viewer: userId };
+      setPlace(destination);
       setDestBinding(null); storedHasPoint.current = tr.destinationLat != null && tr.destinationLng != null;
       setStartDate(tr.startDate ?? null);
       setEndDate(tr.endDate ?? null);
@@ -211,9 +214,20 @@ export default function EditTrip() {
       // the saved destination is canonical — not the raw text. resolveCanonical
       // is capped (~1.3s) and returns the input unchanged on any failure, so the
       // save never blocks (§38).
-      const { needsResolution } = prepareTripDestinationForSave(place);
-      const dest = needsResolution ? await resolveCanonicalPlace(place) : place;
-      const updated = await updateTrip(id, {
+      // Resubmitting unrelated fields on a rename can overwrite newer settings
+      // and makes the Trip Kernel record a change to the reviewed itinerary.
+      const original = opened.current;
+      const trip = original?.trip;
+      const renameOnly = original && original.viewer === userId && trip?.id === id && title.trim() !== trip.title
+        && place === original.destination && !destBinding
+        && startDate === trip.startDate && endDate === trip.endDate && visibility === trip.visibility
+        && tripNotes === (trip.tripNotes ?? '') && coverUrl === trip.coverUrl
+        && coverMediaType === trip.coverMediaType && !coverImageDims
+        && showHeaderPublicly === (trip.showHeaderPublicly ?? false)
+        && allowJoinRequests === trip.allowJoinRequests && showInDiscovery === trip.showInDiscovery;
+      const dest = !renameOnly && prepareTripDestinationForSave(place).needsResolution
+        ? await resolveCanonicalPlace(place) : place;
+      const updated = await updateTrip(id, renameOnly ? { title: title.trim() } : {
         title: title.trim(),
         // Prefer the canonical binding's spelling when the destination was
         // re-picked (§53), else the resolved place's fields.

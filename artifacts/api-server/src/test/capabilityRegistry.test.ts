@@ -451,6 +451,29 @@ describe("v2 migration checks on the service client", () => {
       assert.equal((await rpc("roam_core_finish_outcome")).status,200);
     }
   });
+  it("requires the title history check for new reviews and approvals without blocking withdrawals", async () => {
+    for (const mismatch of [false,true]) {
+      const forwarded: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4349_")
+            ? mismatch ? [{...row,checksum:"old"}] : [] : [row]));
+        forwarded.push(String(input));
+        return Response.json({});
+      });
+      const rpc=(name:string,body:string)=>guarded(url+"rpc/"+name,{method:"POST",body});
+      const review=(op:string)=>rpc("trail_review_action",JSON.stringify({op}));
+      assert.equal((await rpc("open_trail_itinerary","{}")).status,503);
+      for (const op of ["allocate","share","approve","approve_attendance","approve_payment","other"])
+        assert.equal((await review(op)).status,503,op);
+      assert.equal((await rpc("trail_review_action","{")).status,503);
+      assert.deepEqual(forwarded,[]);
+      for (const op of ["read","withdraw","withdraw_payment","withdraw_attendance","decline_payment","decline_attendance"])
+        assert.equal((await review(op)).status,200,op);
+      assert.equal((await rpc("trail_reconcile_fare_credit","{}")).status,200);
+      assert.equal(forwarded.length,7);
+    }
+  });
   it("requires the dispatch and host checks to acquire seats while preserving stop and receipt recovery", async () => {
     for (const prefix of ["4333_", "4348_"]) for (const mismatch of [false,true]) {
       const sent: string[] = [];

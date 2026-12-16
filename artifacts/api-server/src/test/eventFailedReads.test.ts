@@ -74,6 +74,7 @@ import { createDiscoveryMenuShadow, createEventMenuShadow } from "../lib/masterR
 import type { MasterRankingShadow } from "../lib/masterRanking/shadow.js";
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { recordTitle, titleHistoryTables, verifyTitleHistory } from './helpers/trailTitleReview.js';
 import { openRaceFixture, raceDatabaseConfigured } from './helpers/nativeTrailFixture.js';
 import { PGlite } from '@electric-sql/pglite';
 import { discoveryMenuOwnerSchema, eventMenuOwnerSchema, installMenuSources } from './helpers/eventMenuOwnerSchema.js';
@@ -1650,6 +1651,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
   try {
     await db.exec(eventMenuOwnerSchema);
     await db.exec(discoveryMenuOwnerSchema);
+    await db.exec(titleHistoryTables);
     await db.exec(`ALTER TABLE route_stops ADD COLUMN order_index int DEFAULT 0, ADD COLUMN checkpoint_status text DEFAULT 'pending',
       ADD COLUMN planned_arrival_time timestamptz;
       ALTER TABLE trips ADD COLUMN version bigint NOT NULL DEFAULT 0, ADD COLUMN status text NOT NULL DEFAULT 'planning';
@@ -1701,6 +1703,23 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     assert.deepEqual((await db.query(`SELECT to_regprocedure('public.reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)') IS NULL gone,
       to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') IS NOT NULL original`)).rows,[{gone:true,original:true}]);
     await db.exec(bookingSql);
+    const titleSql=migration('4349_trail_title_history');
+    const definitions=()=>db.query(`SELECT proname,prosrc,proacl::text FROM pg_proc
+      WHERE pronamespace='public'::regnamespace AND proname IN ('trail_request_current','open_trail_itinerary') ORDER BY proname`);
+    const earlier=(await definitions()).rows;
+    await db.exec(titleSql);
+    if (!serviceKind) {
+      const roles=await db.query(`SELECT role,has_function_privilege(role,
+        'public.trail_review_binding_matches(uuid,jsonb,jsonb)','EXECUTE') usable
+        FROM unnest(ARRAY['anon','authenticated','service_role']) role ORDER BY role`);
+      assert.deepEqual(roles.rows.map(row=>row.usable),[false,false,true]);
+      await db.exec(`CREATE TABLE schema_migration_ledger(filename text PRIMARY KEY);
+        INSERT INTO schema_migration_ledger VALUES ('4275_trail_review_parties.sql'),('4349_trail_title_history.sql')`);
+      await db.exec(readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4349-trail-title-history-rollback.sql'),'utf8'));
+      assert.deepEqual((await definitions()).rows,earlier);
+      assert.deepEqual((await db.query('SELECT filename FROM schema_migration_ledger')).rows,[{filename:'4275_trail_review_parties.sql'}]);
+      await db.exec(titleSql);
+    }
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
@@ -2597,6 +2616,13 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const history=()=>db.query('SELECT to_jsonb(d) AS receipt FROM trail_itinerary_decisions d WHERE version=$1 ORDER BY person,revision',[movingVersion]);
             const originalHistory=(await history()).rows;
             assert.ok(originalHistory.length>=6);
+            if (!serviceKind) {
+              await verifyTitleHistory(db,TRIP,VIEWER,async()=>Boolean((await db.query<{ok:boolean}>(
+                'SELECT trail_request_current(r,$2) ok FROM trail_itinerary_requests r WHERE r.id=$1',[movingRequest,clock])).rows[0]?.ok),
+                status=>post(base,scopedViewer,{...requestBody,id:movingRequest},status));
+              assert.deepEqual((await history()).rows,originalHistory);
+              t.diagnostic('Title history retained the original approvals and replay only with complete evidence');
+            }
             for(const change of ['attendee','payer','occurrence','day','detour']) {
               await db.exec('SAVEPOINT amended_scope');
               try {
@@ -3913,6 +3939,28 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const states=async()=> (await call('GET',recovery,scopedViewer)).body.items as
               {id:string;rab_confirmed:boolean;roam_admitted:boolean;state:string}[];
             const complete=await states();
+            // A presentation change leaves the funded departure intact for both
+            // attendees. The payer-only viewer still cannot depart on this review.
+            await db.exec('SAVEPOINT funded_title; RESET ROLE');
+            try {
+              const records=async()=> (await db.query(`SELECT
+                (SELECT jsonb_agg(d ORDER BY person,revision) FROM trail_itinerary_decisions d WHERE version=$1) decisions,
+                (SELECT jsonb_agg(c ORDER BY person) FROM trail_itinerary_contributions c WHERE version=$1) contributions,
+                (SELECT jsonb_agg(p ORDER BY payer) FROM trail_party_funding p WHERE version=$1) claims,
+                (SELECT jsonb_agg(l ORDER BY to_jsonb(l)::text) FROM payment_ledger_entries l) entries`,[version])).rows;
+              const prior=await records();
+              await recordTitle(db,TRIP,VIEWER);
+              assert.equal((await compass(scopedViewer)).departure_ready,true);
+              assert.equal((await compass('host')).departure_ready,true);
+              assert.equal((await compass('admin')).departure_ready,false);
+              assert.deepEqual(await states(),complete);
+              await db.exec('RESET ROLE');
+              for (const pair of mixedOwners.pairs) await mixedOwners.checkCompleted(pair.roam);
+              assert.deepEqual(mixedOwners.counts(),[2,2]);
+              assert.deepEqual(await records(),prior);
+              assert.deepEqual(await flightFacts(),preservedFlight);
+              t.diagnostic('Title edit retained paid seats, decisions, ledger, calendars and both departures');
+            } finally {await db.exec('ROLLBACK TO SAVEPOINT funded_title; RELEASE SAVEPOINT funded_title');}
             for(const pair of mixedOwners.pairs) {
               const original=complete.find(item=>item.id===pair.id)!;
               assert.deepEqual([original.state,original.rab_confirmed,original.roam_admitted],['completed',true,true]);

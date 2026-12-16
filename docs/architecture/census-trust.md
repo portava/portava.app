@@ -5663,7 +5663,7 @@ S4 (2), which check:silent-supabase-reads demanded. Two existing cases pinned th
 eventAgendaItems (an unread RSVP is now 503, still no items) and eventsFailClosedAuthorization (an unread blocks table
 is `unavailable`, still not ok).
 
-**Tests.** `artifacts/api-server/src/test/eventFailedReads.test.ts:308#describe("A. the feed, the city / nearby / search`
+**Tests.** `artifacts/api-server/src/test/eventFailedReads.test.ts:309#describe("A. the feed, the city / nearby / search`
 is one suite of 134 cases over the real events and admin routers, the real global error handler, and the schema-strict
 double with a real `.or()`, `.range()` and read faults: at least one case per route touched (74 routes), each class's
 answer, the item-3 restore, checkEventEligibility, and four structural pins (no read in the file ignores its error at
