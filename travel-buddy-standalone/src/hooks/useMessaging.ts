@@ -1,3 +1,4 @@
+import { offlineHistory, offlineInbox } from '../features/telegraph/sharing/historyVisibility.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * Messaging hooks — same {data, loading, error, reload} shape as other hooks.
@@ -157,11 +158,15 @@ export function useIncomingMessageRequests() {
 // ── Threads list (with inbox polling) ─────────────────────────────────────────
 
 export function useMyThreads() {
-  // Cache key bumped to v2: pre-fix snapshots could carry threads whose
-  // otherMembers profile join silently failed (BP), painting "Unknown" from
-  // a locally-cached copy even after the server-side fix shipped. The v2 key
-  // makes every client fetch fresh data once instead of trusting old bytes.
-  const { snapshot, save: saveSnapshot, clear: clearSnapshot } = useSnapshotCache<ThreadSummary[]>('messages_v2');
+  const { userId } = useSession();
+  // Older snapshots may contain source projections and historical preview text.
+  const { snapshot, save: saveSnapshot, clear: clearSnapshot } = useSnapshotCache<ThreadSummary[]>('messages_v3');
+  const clearRef = useRef(clearSnapshot);
+  clearRef.current = clearSnapshot;
+  const inbox = useRef({ userId, issued: 0, applied: 0, signature: '' });
+  if (inbox.current.userId !== userId) inbox.current = { userId, issued: 0, applied: 0, signature: '' };
+  const scope = inbox.current;
+  const [visibleScope, setVisibleScope] = useState(scope);
   const [data, setData] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -172,64 +177,66 @@ export function useMyThreads() {
   const networkFetchedRef = useRef(false);
   const mountedAtRef = useRef(Date.now());
 
-  // Paint snapshot immediately when AsyncStorage read completes (second open).
   useEffect(() => {
-    if (snapshot === null) return;
-    if (networkFetchedRef.current) return; // network already painted fresher data
-    setData(snapshot);
+    setData([]);
+    setVisibleScope(scope);
+    setRefreshing(false);
+    setError(null);
+    setLoading(!!userId);
+    mountedAtRef.current = Date.now();
+    networkFetchedRef.current = false;
+    return () => { scope.applied = ++scope.issued; };
+  }, [scope, userId]);
+
+  useEffect(() => {
+    if (!snapshot || networkFetchedRef.current) return;
+    setData(offlineInbox(snapshot));
     setLoading(false);
-    if (__DEV__) {
-      const elapsed = Date.now() - mountedAtRef.current;
-      // eslint-disable-next-line no-console
-      console.log(`[PerfTiming] Messages second=${elapsed}ms`);
-    }
+    if (__DEV__) console.log(`[PerfTiming] Messages second=${Date.now() - mountedAtRef.current}ms`);
   }, [snapshot]);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const res = await getMyThreads();
-    if (res.ok) {
-      const threads: ThreadSummary[] = (res.data as any)?.threads ?? [];
-      setData(threads);
-      saveSnapshot(threads); // persist first page for next open
-    } else {
-      setError(res.message ?? 'Failed to load threads');
+  const pending = useRef(false);
+  const readInbox = useCallback(async (mode: 'load' | 'refresh' | 'poll') => {
+    if (!userId || inbox.current !== scope || (mode === 'poll' && appStateRef.current !== 'active')) return;
+    if (mode === 'refresh') {
+      clearRef.current();
+      scope.signature = '';
+      setRefreshing(true);
     }
-    networkFetchedRef.current = true;
-    setLoading(false);
-  }, [saveSnapshot]);
-
-  /**
-   * Pull-to-refresh: wipe the snapshot so the next mount starts fresh, then
-   * do a full network reload.
-   */
-  const refresh = useCallback(async () => {
-    clearSnapshot();
-    networkFetchedRef.current = false;
-    setRefreshing(true);
-    setError(null);
+    if (mode === 'load') setLoading(true);
+    if (mode !== 'poll') { pending.current = true; setError(null); }
+    const request = ++scope.issued;
     const res = await getMyThreads();
-    if (res.ok) {
-      const threads: ThreadSummary[] = (res.data as any)?.threads ?? [];
-      setData(threads);
-      saveSnapshot(threads);
-    } else {
-      setError(res.message ?? 'Failed to load threads');
-    }
-    networkFetchedRef.current = true;
-    setRefreshing(false);
-  }, [clearSnapshot, saveSnapshot]);
-
-  const lastInboxSigRef = useRef<string | null>(null); const silentPoll = useCallback(async () => {
-    if (appStateRef.current !== 'active') return;
-    const res = await getMyThreads();
+    if (inbox.current !== scope || request <= scope.applied) return;
     if (res.ok && res.data) {
-      const threads: ThreadSummary[] = (res.data as any).threads ?? []; const sig = JSON.stringify(threads); if (sig === lastInboxSigRef.current) return; lastInboxSigRef.current = sig; // unchanged inbox: no re-render and no AsyncStorage write (this polls every 7 s, app-wide)
-      setData(threads);
-      saveSnapshot(threads);
-    }
-  }, [saveSnapshot]);
+      const threads = res.data.threads ?? [];
+      const signature = JSON.stringify(threads);
+      scope.applied = request;
+      networkFetchedRef.current = true;
+      if (mode !== 'poll' || scope.signature !== signature) {
+        scope.signature = signature;
+        setData(threads);
+        saveSnapshot(offlineInbox(threads));
+      } else if (!pending.current) return;
+      setError(null);
+    } else if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
+      scope.applied = request;
+      networkFetchedRef.current = true;
+      scope.signature = '';
+      clearRef.current();
+      setData([]);
+      setError('Inbox unavailable.');
+    } else if (mode !== 'poll') {
+      scope.signature = '';
+      setError(res.message ?? 'Failed to load threads');
+    } else return;
+    pending.current = false;
+    setLoading(false);
+    setRefreshing(false);
+  }, [scope, userId, saveSnapshot]);
+  const reload = useCallback(() => readInbox('load'), [readInbox]);
+  const refresh = useCallback(() => readInbox('refresh'), [readInbox]);
+  const silentPoll = useCallback(() => readInbox('poll'), [readInbox]);
 
   useEffect(() => {
     reload();
@@ -261,7 +268,7 @@ export function useMyThreads() {
     return unsub;
   }, [silentPoll]);
 
-  return { data, loading, refreshing, error, reload, refresh };
+  return { data: visibleScope === scope && userId ? data : [], loading, refreshing, error, reload, refresh };
 }
 
 // ── Thread chat (with message polling) ────────────────────────────────────────
@@ -269,9 +276,9 @@ export function useMyThreads() {
 export function useThreadMessages(threadId: string | null) {
   const { userId } = useSession();
   // Use a stable placeholder key when threadId is null so the hook call is unconditional.
-  const snapshotKey = threadId ? `messages:thread:${threadId}` : 'messages:thread:__none__';
+  const snapshotKey = threadId ? `messages:thread:v2:${threadId}` : 'messages:thread:v2:__none__';
   const { snapshot, save: saveSnapshot, clear: clearSnapshot } = useSnapshotCache<Message[]>(snapshotKey);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [history, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -294,14 +301,32 @@ export function useThreadMessages(threadId: string | null) {
   if (readScope.current.key !== `${userId}:${threadId}`) readScope.current = { key: `${userId}:${threadId}`, epoch: readScope.current.epoch + 1, issued: 0, applied: 0 };
   useEffect(() => () => { readScope.current.epoch += 1; }, []);
 
+  const [visibleScope, setVisibleScope] = useState(readScope.current);
+  const messages = visibleScope === readScope.current && userId && threadId && !accessLost ? history : [];
+  const clearRef = useRef(clearSnapshot);
+  clearRef.current = clearSnapshot;
+  const denyHistory = useCallback(() => {
+    // Invalidate pre-refusal polls, optimistic acknowledgements and partial resumes.
+    readScope.current.epoch += 1;
+    networkFetchedRef.current = true;
+    clearRef.current();
+    setAccessLost(true);
+    setMessages([]);
+    setLoading(false);
+    setError('Conversation unavailable.');
+    sendingRef.current = false;
+    setSending(false);
+  }, []);
+
   // Reset per-thread tracking whenever the thread changes.
   useEffect(() => {
     networkFetchedRef.current = false;
     mountedAtRef.current = Date.now();
     // Clear the previous thread's messages immediately — otherwise they stay
     // visible (and mergeable) until the new thread's fetch resolves.
+    setVisibleScope(readScope.current);
     setMessages([]);
-    setLoading(true);
+    setLoading(!!threadId && !!userId);
     setError(null); setAccessLost(false);
     sendingRef.current = false; setSending(false);
   }, [threadId, userId]);
@@ -310,7 +335,7 @@ export function useThreadMessages(threadId: string | null) {
   useEffect(() => {
     if (snapshot === null) return;
     if (networkFetchedRef.current) return; // network already painted fresher data
-    setMessages(snapshot);
+    setMessages(offlineHistory(snapshot));
     setLoading(false);
     if (__DEV__) {
       const elapsed = Date.now() - mountedAtRef.current;
@@ -320,7 +345,7 @@ export function useThreadMessages(threadId: string | null) {
   }, [snapshot]);
 
   const reload = useCallback(async () => {
-    if (!threadId) return;
+    if (!threadId || !userId) return;
     setLoading(true);
     setError(null);
     const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
@@ -334,30 +359,53 @@ export function useThreadMessages(threadId: string | null) {
       const msgs = [...(res.data.messages ?? [])].reverse();
       setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
       // Only cache confirmed server messages — exclude optimistic entries.
-      const toCache = msgs.filter(
-        (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
-      );
-      saveSnapshot(toCache);
+      saveSnapshot(offlineHistory(msgs));
     } else {
-      setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res)) setAccessLost(true);
+      setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
     }
     networkFetchedRef.current = true;
     setLoading(false);
-  }, [threadId, userId, saveSnapshot]);
+  }, [threadId, userId, saveSnapshot, denyHistory]);
 
   const silentPoll = useCallback(async () => {
-    if (!threadId || appStateRef.current !== 'active' || sendingRef.current) return;
+    if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
     const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
     const res = await getThreadMessages(threadId);
     if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     // Fence: discard results that arrive after the user switched threads.
     if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
-    if (!res.ok || !res.data) { if (isAccessLoss(res)) setAccessLost(true); return; } // §6.3 T62: a refused poll is an access loss, not silence
+    if (!res.ok || !res.data) {
+      if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
+      return;
+    }
     scope.applied = request; networkFetchedRef.current = true; setLoading(false);
     const incoming = [...(res.data.messages ?? [])].reverse();
-    if (incoming.length === 0) return;
+    if (accessLost) {
+      setMessages(incoming);
+      setAccessLost(false);
+      setError(null);
+      saveSnapshot(offlineHistory(incoming));
+      return;
+    }
+    if (incoming.length === 0) {
+      if (messagesRef.current.some(m => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed')) {
+        setMessages(previous => mergePendingMessages([], previous));
+        clearRef.current();
+      }
+      return;
+    }
+    const incomingById = new Map(incoming.map((m) => [m.id, m]));
+    const changed = (m: Message) => {
+      const next = incomingById.get(m.id);
+      if (!next) return false;
+      // A source can be corrected or revoked without editing the message.
+      return next.editedAt !== m.editedAt || next.deleted !== m.deleted ||
+        next.replyToBody !== m.replyToBody ||
+        (!!(next.card || m.card) && (next.body !== m.body || JSON.stringify(next.card) !== JSON.stringify(m.card)));
+    };
+    // Update the cached page on a correction, never on an unchanged poll.
+    if (messagesRef.current.some(changed)) saveSnapshot(offlineHistory(incoming));
     setMessages((prev) => {
-      const incomingById = new Map(incoming.map((m) => [m.id, m]));
       const existingIds = new Set(prev.map((m) => m.id));
       const fresh = incoming.filter((m) => !existingIds.has(m.id));
 
@@ -367,7 +415,10 @@ export function useThreadMessages(threadId: string | null) {
       let hasTranslationUpdate = false;
       const confirmedClients = new Set(incoming.map((message) => message.clientId).filter(Boolean));
       const updated = prev.filter((message) => !(message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed') || !confirmedClients.has(message.clientId)).map((m) => {
-        const edited = incomingById.get(m.id); if (edited && (edited.editedAt !== m.editedAt || edited.deleted !== m.deleted)) { hasTranslationUpdate = true; return edited; } // WP-08 TEL-F07: an edit or delete replaces the stale copy
+        if (changed(m)) {
+          hasTranslationUpdate = true;
+          return incomingById.get(m.id)!;
+        }
         if (m.translationStatus === 'pending') { const refreshed = incomingById.get(m.id);
           if (refreshed && refreshed.translationStatus !== 'pending') {
             hasTranslationUpdate = true;
@@ -381,27 +432,33 @@ export function useThreadMessages(threadId: string | null) {
       if (fresh.length === 0) return updated;
       return [...updated, ...fresh];
     });
-  }, [threadId, userId]);
+  }, [threadId, userId, denyHistory, accessLost, saveSnapshot]);
 
-  useThreadOutbox(threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError);
+  useThreadOutbox(accessLost ? null : threadId, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void reload(); }, setError);
 
   // T233 (§17.2): catch up from the last acknowledged sequence before the ordinary poll, so a gap longer
   // than one page is closed instead of skipped. No cursor (server capability OFF) ⇒ no request at all.
   const messagesRef = useRef<Message[]>(messages); messagesRef.current = messages; useCompactPlaybackSource(threadId, messages, !accessLost); // §6.3 T62: compact playback stops when its message leaves this thread, or the thread leaves the viewer
   useEffect(() => { noteThreadCursor(threadId, cursorOf(messages)); }, [threadId, messages]); // §71: the stream's reconnect replays from here
   const resumeThenPoll = useCallback(async () => {
-    if (!threadId || appStateRef.current !== 'active' || sendingRef.current) return;
-    const scope = readScope.current; const epoch = scope.epoch;
+    if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
+    const scope = readScope.current; const epoch = scope.epoch; const request = ++scope.issued;
     const outcome = await resumeFromCursor(cursorOf(messagesRef.current), async (after) => {
+      if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return { ok: false };
       const r = await resumeThreadMessages(threadId, after);
+      if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return { ok: false };
+      if (isAccessLoss(r) || r.errorKind === 'unauthenticated') {
+        denyHistory();
+        return { ok: false };
+      }
       return { ok: r.ok, status: r.errorKind === 'rate_limited' ? 429 : undefined, retryAfterSeconds: r.retryAfterSeconds ?? null, messages: r.data?.messages, resume: r.data?.resume ?? null };
     });
     if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
-    if (readScope.current !== scope || scope.epoch !== epoch) return;
+    if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     if (outcome.messages.length > 0) setMessages((prev) => mergeResumed(prev, outcome.messages));
     if (outcome.kind === 'fallback' && outcome.reason === 'backpressure') return; // the server is shedding: the interval poll comes back
     void silentPoll();
-  }, [threadId, userId, silentPoll]);
+  }, [threadId, userId, silentPoll, denyHistory]);
 
   useEffect(() => {
     reload();
@@ -420,11 +477,12 @@ export function useThreadMessages(threadId: string | null) {
 
   // Realtime: react to events scoped to this thread.
   useEffect(() => {
-    if (!threadId) return;
+    if (!threadId || !userId) return;
     const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
       if (evt.type !== 'stream.resumed' && evt.threadId !== threadId) return;
 
       switch (evt.type) {
+        case 'member.left':
         case 'message.created':
         case 'message.updated':
         case 'message.translated':
@@ -440,13 +498,14 @@ export function useThreadMessages(threadId: string | null) {
     });
 
     return unsub;
-  }, [threadId, silentPoll, resumeThenPoll]);
+  }, [threadId, userId, silentPoll, resumeThenPoll]);
 
   /** Optimistically append a message, then reconcile with the server response. */
   const send = useCallback(
     async (body: string, opts?: { msgType?: string; subtype?: string; replyToId?: string; replyToBody?: string | null; replyToSenderName?: string | null; isE2ee?: boolean }) => {
       const trimmed = body.trim();
-      if (!threadId || !trimmed || sendingRef.current) return;
+      if (!threadId || !userId || accessLost || !trimmed || sendingRef.current) return;
+      const scope = readScope.current; const epoch = scope.epoch;
       const clientId = makeClientId();
       const optimistic: Message = {
         id: clientId,
@@ -483,7 +542,7 @@ export function useThreadMessages(threadId: string | null) {
       let res: MsgResult<Message>;
       try { res = await sendMessage(threadId, trimmed, { ...opts, clientId }); }
       catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
-      if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
+      if (readScope.current !== scope || scope.epoch !== epoch || activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
       if (res.ok && res.data) {
         const server = res.data as Message;
         setMessages((prev) => {
@@ -506,7 +565,7 @@ export function useThreadMessages(threadId: string | null) {
     },
     // userId must be a dep: a stale null senderId makes the optimistic
     // message render as incoming instead of outgoing.
-    [threadId, userId],
+    [threadId, userId, accessLost],
   );
 
   /** Resend a previously-failed optimistic message (matched by its clientId). */
@@ -518,7 +577,8 @@ export function useThreadMessages(threadId: string | null) {
 
   const retrySend = useCallback(
     async (clientId: string) => {
-      if (!threadId || sendingRef.current) return;
+      if (!threadId || !userId || accessLost || sendingRef.current) return;
+      const scope = readScope.current; const epoch = scope.epoch;
       const failed = messages.find((m) => m.clientId === clientId);
       if (!failed || !failed.body || failed.deliveryStatus !== 'failed') return;
       sendingRef.current = true; setSending(true);
@@ -532,7 +592,7 @@ export function useThreadMessages(threadId: string | null) {
         msgType: failed.msgType, subtype: failed.subtype ?? undefined,
         clientId, replyToId: failed.replyToId ?? undefined, isE2ee: failed.pendingIsE2ee === true,
       }); } catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
-      if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
+      if (readScope.current !== scope || scope.epoch !== epoch || activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
       sendingRef.current = false; setSending(false);
       if (res.ok && res.data) {
         const server = res.data as Message;
@@ -550,7 +610,7 @@ export function useThreadMessages(threadId: string | null) {
       }
       return res;
     },
-    [threadId, messages, userId],
+    [threadId, messages, userId, accessLost],
   );
 
   const retry = useCallback(
@@ -575,30 +635,10 @@ export function useThreadMessages(threadId: string | null) {
    * fresh, then do a full network reload.
    */
   const refresh = useCallback(async () => {
-    if (!threadId) return;
+    if (!threadId || !userId) return;
     clearSnapshot();
-    networkFetchedRef.current = false;
-    setLoading(true);
-    setError(null);
-    const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
-    const res = await getThreadMessages(threadId);
-    if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
-    scope.applied = request;
-    // Fence: discard results that arrive after the user switched threads.
-    if (activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return;
-    if (res.ok && res.data) {
-      const msgs = [...(res.data.messages ?? [])].reverse();
-      setMessages((previous) => mergePendingMessages(msgs, previous)); setAccessLost(false);
-      const toCache = msgs.filter(
-        (m) => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed',
-      );
-      saveSnapshot(toCache);
-    } else {
-      setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res)) setAccessLost(true);
-    }
-    networkFetchedRef.current = true;
-    setLoading(false);
-  }, [threadId, userId, clearSnapshot, saveSnapshot]);
+    await reload();
+  }, [threadId, userId, clearSnapshot, reload]);
 
   return {
     messages,

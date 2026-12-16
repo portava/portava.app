@@ -21,7 +21,7 @@ import { useThreadMessages, useOutgoingRequestStatus } from '../useMessaging.ts'
 // NOTE: intentionally exhaustive — the real hook touches AsyncStorage. The
 // return value is ONE stable object: reload() depends on `save`, and a fresh
 // function per render would re-run the initial load on every render.
-const mockSnapshotCache = { snapshot: null, save: () => {}, clear: () => {} };
+const mockSnapshotCache = { snapshot: null as unknown, save: jest.fn(), clear: jest.fn() };
 jest.mock('../useSnapshotCache.ts', () => ({
   useSnapshotCache: () => mockSnapshotCache,
 }));
@@ -32,10 +32,12 @@ jest.mock('../../context/SessionContext.tsx', () => ({
 }));
 
 const mockGetThreadMessages = jest.fn();
+const mockResume = jest.fn();
 const mockGetOutgoing = jest.fn();
 // NOTE: intentionally exhaustive — the real module imports the Supabase and
 // API-token stack; these hooks only call the functions listed.
 jest.mock('../../services/messaging.ts', () => ({
+  resumeThreadMessages: (...a: unknown[]) => mockResume(...a),
   getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
   getOutgoingRequestStatus: (...a: unknown[]) => mockGetOutgoing(...a),
   sendMessage: jest.fn(),
@@ -49,7 +51,10 @@ jest.mock('../../services/telegraphRealtimeService.ts', () => ({
   telegraphRealtime: {
     subscribe: (l: (e: unknown) => void) => {
       realtimeListeners.push(l);
-      return () => {};
+      return () => {
+        const index = realtimeListeners.indexOf(l);
+        if (index !== -1) realtimeListeners.splice(index, 1);
+      };
     },
   },
 }));
@@ -62,7 +67,7 @@ const M = (id: string, body: string, editedAt: string | null = null) => ({
 }) as any;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  jest.clearAllMocks(); mockSnapshotCache.snapshot = null;
   realtimeListeners.length = 0;
   appListeners.length = 0;
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((_t: string, l: (s: AppStateStatus) => void) => {
@@ -128,5 +133,68 @@ describe('useOutgoingRequestStatus — the request id a Cancel needs (TEL-F03)',
     const { result } = await renderHook(() => useOutgoingRequestStatus('u-9'));
     await waitFor(() => expect(result.current.pending).toBe(true));
     expect(result.current.requestId).toBe('req-7');
+  });
+});
+
+describe('thread visibility after a change in authority', () => {
+  const event = async (type = 'message.updated') => act(async () => {
+    for (const listener of realtimeListeners) listener({ type, threadId: 't-1' });
+  });
+  const page = (...messages: unknown[]) => ({ ok: true, data: { messages } });
+  beforeEach(() => {
+    Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+    mockGetThreadMessages.mockReset().mockResolvedValueOnce(page({ ...M('m', 'private'), sequence: 1 }));
+  });
+  it.each(['forbidden', 'not_found'])('clears history on %s and ignores earlier polls until a fresh read', async errorKind => {
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    let release!: (value: unknown) => void;
+    mockGetThreadMessages.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    await event();
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: false, errorKind });
+    await event();
+    await act(async () => { release(page(M('late', 'old scope'))); });
+    expect(result.current.messages).toEqual([]);
+    expect(mockSnapshotCache.clear).toHaveBeenCalled();
+    mockGetThreadMessages.mockResolvedValueOnce(page(M('new', 'allowed')));
+    await event();
+    expect(result.current.messages.map(m => m.body)).toEqual(['allowed']);
+  });
+  it('discards partial reconnect pages if membership is withdrawn mid-resume', async () => {
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    mockResume.mockResolvedValueOnce({ ok: true, data: { messages: [M('new', 'secret')], resume: { nextSequence: 2, hasMore: true } } })
+      .mockResolvedValueOnce({ ok: false, errorKind: 'forbidden' });
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: false, errorKind: 'network_unreachable' });
+    await event('stream.resumed');
+    expect(mockResume).toHaveBeenCalledTimes(2);
+    expect(result.current.messages).toEqual([]);
+  });
+  it('keeps ordinary messages on network failure but drops withdrawn projections without an edit', async () => {
+    const card = { ...M('card', 'old place name'), subtype: 'discovery_card', msgType: 'system', card: { state: 'live' } };
+    mockGetThreadMessages.mockReset().mockResolvedValueOnce(page(card, M('text','ordinary')));
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    mockGetThreadMessages.mockResolvedValueOnce({ ok: false, errorKind: 'network_unreachable' });
+    await event();
+    expect(result.current.messages[0].body).toBe('ordinary');
+    mockGetThreadMessages.mockResolvedValueOnce(page({ ...card, body: '', displayBody: '', card: { state: 'withheld' } }, M('text','ordinary')));
+    await event();
+    expect(JSON.stringify(result.current.messages)).not.toContain('old place name');
+    expect(JSON.stringify(mockSnapshotCache.save.mock.calls)).not.toContain('old place name');
+  });
+  it('retires a cached body after a confirmed delete without writing on identical polls', async () => {
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    mockGetThreadMessages.mockResolvedValueOnce(page({ ...M('m','private'), sequence: 1 }));
+    await event();
+    expect(mockSnapshotCache.save).toHaveBeenCalledTimes(1);
+    mockGetThreadMessages.mockResolvedValueOnce(page({ ...M('m',''), sequence: 1, deleted: true }));
+    await event();
+    expect(result.current.messages[0].deleted).toBe(true);
+    expect(mockSnapshotCache.save).toHaveBeenLastCalledWith([expect.objectContaining({ deleted: true, body: '' })]);
+  });
+  it('keeps legacy live payloads out of cached history', async () => {
+    mockSnapshotCache.snapshot = [{ ...M('old','raw historical note'), msgType: 'card', subtype: 'live_reference' }, M('regular','ordinary')];
+    mockGetThreadMessages.mockReset().mockReturnValueOnce(new Promise(() => {}));
+    const { result } = await renderHook(() => useThreadMessages('t-1'));
+    expect(JSON.stringify(result.current.messages)).not.toContain('raw historical note');
+    expect(result.current.messages.some(m => m.body === 'ordinary')).toBe(true);
   });
 });

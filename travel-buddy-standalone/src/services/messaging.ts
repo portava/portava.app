@@ -17,6 +17,7 @@ import { pendingMessage } from '../features/telegraph/outbox/pendingMessages.ts'
 import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
@@ -467,7 +468,12 @@ export async function cancelMessageRequest(
 // ── Threads ───────────────────────────────────────────────────────────────────
 
 export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgResult<{ threads: ThreadSummary[] }>> {
-  return apiGet('/api/me/threads', owner, undefined, telegraphIndexHeaders());
+  const reader = owner ?? captureMessagingOwnerRequest();
+  if (!reader?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const result = await apiGet<{ threads: ThreadSummary[] }>('/api/me/threads', reader, undefined, telegraphIndexHeaders());
+  if (!reader.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!result.ok || !result.data?.threads) return result;
+  return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
 }
 
 export async function getUnreadCounts(): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
@@ -594,7 +600,7 @@ export async function resumeThreadMessages(
 async function hydrateMessages(threadId: string, messages: Message[], owner: MessagingOwnerRequest): Promise<Message[]> {
   assertMessagingOwnerRequest(owner);
   const port = ownerCryptoPort(owner);
-  messages = messages.map((message) => message.deleted ? { ...message, body: '', displayBody: '', originalBody: '', e2eeFailed: false } : message);
+  messages = messages.map(safeHistoryRow);
   for (const message of messages) if (message.deleted && port.isNative()) {
     try { await port.reconcileMessage?.(threadId, message.id, message.ciphertext ?? null, true); }
     catch { assertMessagingOwnerRequest(owner); }
