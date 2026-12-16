@@ -137,9 +137,12 @@ export const LAYOVER_CERTIFICATION: readonly CertificationEntry[] = [
     proof: [
       node("layoverEnvelope.test.ts", "L50 — a certainly-unreachable place is BLOCKED, not rated and served"),
       node("layoverExecutableRecommendationContract.test.ts", "a one-way measured leg cannot masquerade as an executable return plan"),
+      node("layoverExecutableRecommendationContract.test.ts", "buffer arithmetic that rules out a measured activity yields an unavailable BLOCKED card"),
+      node("layoverAdminHideVisibility.test.ts", "unsafe and refused cards never become a plan stop when status publishing is off"),
+      node("layoverAdminHideVisibility.test.ts", "a classified stop requires the same current snapshot with status publishing enabled"),
+      db("layoverCanonicalSnapshot.db.test.ts", "L50 UNSAFE cannot be stored as available and BLOCKED has a non-restricted explanation"),
     ],
-    gaps: "'unsafe' is broader than 'unreachable': a card the buffer arithmetic rates not_recommended is still generated and served (census L50)",
-    production: {},
+    production: { migrations: ["3871"], flags: ["layover_recommendation_status_enabled"] },
   },
   {
     id: "HI-5", class: "deterministic_scenarios", census: ["L51"],
@@ -191,9 +194,11 @@ export const LAYOVER_CERTIFICATION: readonly CertificationEntry[] = [
   {
     id: "S-L223", class: "deterministic_scenarios", census: ["L223"],
     claim: "Overnight → Overnight state / expanded options",
-    proof: [node("layoverScenarioMatrix.test.ts", "an overnight layover crosses the local day and is tiered for sleep")],
-    gaps: "the overnight STATE is proved; 'expanded options' are not — every session gets the same airside rest card (census L223)",
-    production: {},
+    proof: [
+      node("layoverScenarioMatrix.test.ts", "an overnight layover crosses the local day and is tiered for sleep"),
+      db("airportCurationWorkflow.db.test.ts", "W10 L223 — an overnight layover gets the published airside lodging and lounges; an uncurated airport gets none"),
+    ],
+    production: { migrations: ["3874", "3881"], data: "reviewed, published and unexpired overnight lodging or lounge facts for the airport" },
   },
   {
     id: "S-L224", class: "deterministic_scenarios", census: ["L224"],
@@ -268,9 +273,12 @@ export const LAYOVER_CERTIFICATION: readonly CertificationEntry[] = [
       node("layoverEventReplanner.test.ts", "names both the infeasible candidates and the ones certified under another hash"),
       node("layoverEventReplanner.test.ts", "a material move emits one, with the reason spelled out"),
       node("layoverEventReplanner.test.ts", "a planned option that stopped fitting is a high-priority notification"),
+      db("layoverPressedSnapshot.db.test.ts", "S8 L44 L238 — event → replan → snapshot → invalidation → notification, end to end on the real tables"),
     ],
-    gaps: "the SNAPSHOT stage is proved only where the ledger is pressed (2700 → 2992 → 3623 → 3792)",
-    production: LEDGER,
+    production: {
+      migrations: [...(LEDGER.migrations ?? []), "3871", "3896"],
+      flags: [...(LEDGER.flags ?? []), "layover_recommendation_snapshot_enabled", "layover_recommendation_status_enabled"],
+    },
   },
   {
     id: "D-2", class: "synthetic_disruption", census: ["L92", "L257"],
@@ -326,11 +334,12 @@ export const LAYOVER_CERTIFICATION: readonly CertificationEntry[] = [
     id: "A-1", class: "database_authorization", census: ["L236", "L295", "L201"],
     claim: "Database tests against a real CI schema for column names, enum literals, RLS and migration postconditions",
     proof: [
+      db("layoverClientBoundary.db.test.ts", "B1. 3620's catalogue"),
       db("layoverClientBoundary.db.test.ts", "B2. 0127's owner policies"),
       db("layoverClientBoundary.db.test.ts", "B3. every client write is refused — and nothing changed"),
       db("layoverClientBoundary.db.test.ts", "B4. anon reads nothing on the four tables"),
     ],
-    gaps: "its first real-PostgreSQL run is CI's local-db job; whether a chain-replay database counts as 'a real CI schema' is the lead's grading call U-1 (census L236, L295)",
+    gaps: "local PostgreSQL replay covers ownership, grants and client refusals. Shared CI evidence on its actual schema and migration postconditions remains open (census L236, L295)",
     production: { migrations: ["3620"] },
   },
   {

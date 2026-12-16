@@ -319,3 +319,47 @@ function stagePairedGeneration(tables: Record<string, any[]>, sessionId: string,
   });
   return snapshotIdFor(sessionId, inputHash);
 }
+
+describe("L50 independent of status rollout", () => {
+  it("unsafe and refused cards never become a plan stop when status publishing is off", async () => {
+    for (const patch of [
+      { safety_rating: "not_recommended" },
+      { recommendation_status: "BLOCKED", risk_band: "UNSAFE" },
+      { recommendation_status: "BLOCKED" },
+      { recommendation_status: "ELIGIBLE", risk_band: "UNSAFE" },
+      { recommendation_status: "ELIGIBLE", expires_at: "2001-01-01T00:00:00Z" },
+      { recommendation_status: "SUPERSEDED" },
+      { recommendation_status: "STALE" },
+      { recommendation_status: "EXPIRED" },
+    ]) {
+      const tables = stageRoute("active");
+      Object.assign(tables.layover_recommendations![0], patch);
+      const snapshotId = stagePairedGeneration(tables, SESSION_ID, HIDE_USER);
+      const r = await post("/api/airport/sessions/session-1/stops/from-recommendation", { recommendationId: "rec-1", snapshotId });
+      assert.equal(r.status, 409, JSON.stringify(patch));
+      assert.equal(r.body.reason, "RECOMMENDATION_UNAVAILABLE");
+      assert.equal(tables.layover_plan_stops!.length, 0);
+      assert.equal(tables.layover_events!.length, 1, "only the original generation receipt remains");
+    }
+  });
+});
+
+it("a classified stop requires the same current snapshot with status publishing enabled", async () => {
+  for (const state of ["current", "replaced", "expired", "unsafe"] as const) {
+    const tables = stageRoute("active");
+    tables.feature_flags!.push({ flag: "layover_recommendation_status_enabled", enabled: true });
+    const row = tables.layover_recommendations![0];
+    Object.assign(row, {
+      recommendation_status: state === "unsafe" ? "BLOCKED" : "ELIGIBLE",
+      risk_band: state === "unsafe" ? "UNSAFE" : "LOW",
+      expires_at: new Date(Date.now() + (state === "expired" ? -60_000 : 60_000)).toISOString(),
+    });
+    const snapshotId = stagePairedGeneration(tables, SESSION_ID, HIDE_USER);
+    row.snapshot_id = snapshotId;
+    tables.layover_sessions![0].active_snapshot_id = state === "replaced" ? "other" : snapshotId;
+    const r = await post("/api/airport/sessions/session-1/stops/from-recommendation", {recommendationId:"rec-1", snapshotId});
+    assert.equal(r.status, state === "current" ? 200 : 409, JSON.stringify([state,r.body]));
+    assert.equal(tables.layover_plan_stops!.length, state === "current" ? 1 : 0);
+    if (state !== "current") assert.equal(r.body.reason, "RECOMMENDATION_UNAVAILABLE");
+  }
+});
