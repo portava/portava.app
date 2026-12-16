@@ -35,7 +35,7 @@ const RING_TIMEOUT_MS = 45_000;
 // ── Media bridge port (implemented with @livekit/react-native) ──────────────
 
 export interface LiveKitBridge {
-  connect(opts: { url: string; token: string; videoEnabled: boolean }): Promise<void>;
+  connect(opts: { url: string; token: string; videoEnabled: boolean; microphoneEnabled?: boolean }): Promise<void>;
   disconnect(): Promise<void>;
   setMicEnabled(on: boolean): Promise<void>;
   setCameraEnabled(on: boolean): Promise<void>;
