@@ -203,7 +203,21 @@ export async function cancelSession(sessionId: string): Promise<{ ok: boolean; e
 export async function startLiveShare(
   sessionId: string,
   opts: { recipientContactId: string; durationMinutes?: number },
+  context?: OwnedApiContext,
 ): Promise<{ ok: boolean; share?: { id: string; expiresAt: string | null }; error?: string; recipientNotified?: boolean; recipientNoticeReason?: string }> {
+  if (context) {
+    try {
+      const result = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/live-share/start`, {
+        ...context, method:'POST', body:opts,
+      });
+      const data = await result.json();
+      if (result.ok && data?.ok === true && data.share?.status === 'active' &&
+          typeof data.share.id === 'string' && data.share.id.trim() &&
+          (data.share.expiresAt === null || typeof data.share.expiresAt === 'string' &&
+          Number.isFinite(Date.parse(data.share.expiresAt)))) return data;
+    } catch { /* A lost acknowledgement is reconciled by reading, never replayed. */ }
+    return {ok:false,error:'start_unconfirmed'};
+  }
   return apiFetch(`/api/me/safe-return/sessions/${sessionId}/live-share/start`, {
     method: 'POST',
     body: JSON.stringify(opts),
@@ -224,12 +238,14 @@ export interface SessionContact {
  * alerted" — during an active session that is the difference between a working
  * safety net and a user who believes they have none.
  */
-export async function getSessionContacts(sessionId: string): Promise<SessionContact[] | null> {
+export async function getSessionContacts(sessionId: string, context?: OwnedApiContext): Promise<SessionContact[] | null> {
   const data = await apiRead<{ contacts?: SessionContact[] }>(
-    `/api/me/safe-return/sessions/${sessionId}/contacts`,
+    `/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/contacts`, context,
   );
-  if (!data) return null;
-  return data.contacts ?? [];
+  if (!Array.isArray(data?.contacts) || !data.contacts.every(c =>
+    typeof c?.id === 'string' && !!c.id.trim() && typeof c.canReceiveLiveLocation === 'boolean' &&
+    (c.contactName == null || typeof c.contactName === 'string'))) return null;
+  return data.contacts;
 }
 
 export async function stopLiveShare(sessionId: string, shareId: string, context?: OwnedApiContext): Promise<{ ok: boolean; error?: string }> {
@@ -301,4 +317,40 @@ export async function getTrustedContacts(context?: OwnedApiContext): Promise<Tru
     '/api/me/safe-return/trusted-contacts', context,
   );
   return Array.isArray(data?.contacts) ? data.contacts : null;
+}
+
+// A sender can have multiple open shares for one contact. Only the server's
+// per-share identifiers can be used to withdraw them individually.
+export interface SenderShare {
+  id: string;
+  recipientName: string | null;
+  startedAt: string;
+  expiresAt: string | null;
+}
+export interface SenderPage {
+  shares: SenderShare[];
+  next: string | null;
+}
+
+function validSenderShare(row: SenderShare): boolean {
+  return typeof row?.id === 'string' && !!row.id.trim() &&
+    (row.recipientName === null || typeof row.recipientName === 'string') &&
+    typeof row.startedAt === 'string' && Number.isFinite(Date.parse(row.startedAt)) &&
+    (row.expiresAt === null || typeof row.expiresAt === 'string' && Number.isFinite(Date.parse(row.expiresAt)));
+}
+
+export async function getSenderShares(sessionId: string, context: OwnedApiContext, after?: string): Promise<SenderPage | null> {
+  const path = `/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/live-shares`;
+  const page = await apiRead<SenderPage & {sessionId:string}>(
+    path + (after ? '?after=' + encodeURIComponent(after) : ''), context,
+  );
+  if (!page || page.sessionId !== sessionId || !Array.isArray(page.shares) || page.shares.length > 20 ||
+      !page.shares.every(validSenderShare)) return null;
+  let cursor = after ?? '';
+  for (const row of page.shares) {
+    if (row.id <= cursor) return null;
+    cursor = row.id;
+  }
+  if (page.next !== null && (typeof page.next !== 'string' || page.next <= (after ?? '') || page.next < cursor)) return null;
+  return {shares:page.shares, next:page.next};
 }

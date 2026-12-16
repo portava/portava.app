@@ -26,6 +26,53 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     server = await new Promise<Server>((resolve) => { const s = api.listen(0, "127.0.0.1", () => resolve(s)); }); base = `http://127.0.0.1:${(server.address() as any).port}`;
   });
   after(async () => { if (server) await new Promise<void>((resolve) => server.close(() => resolve())); await app?.close(); await db?.close(); });
+  it("restores only the sender's grants with bounded pages, even after a concurrent stop", async () => {
+    const owner = await db.seedUser("sender");
+    const other = await db.seedUser("recipient");
+    const created = await call("/sessions", owner, {timerMinutes:30,liveShareEnabled:true,contacts:[
+      {contactUserId:other.id,contactName:"Chosen contact",contactMethod:"in_app",canReceiveLiveLocation:true},
+    ]});
+    assert.equal(created.status,201);
+    const id = created.body.session.id;
+    const path = "/sessions/" + id;
+    assert.equal((await call(path + "/start",owner)).status,200);
+    const read = async (viewer:PressedUser, cursor="") => {
+      const res = await fetch(base+"/api/me/safe-return"+path+"/live-shares"+cursor,{
+        headers:{authorization:`Bearer ${viewer.token}`},
+      });
+      return {status:res.status,body:await res.json() as any};
+    };
+    const [contact] = await db.query<{id:string}>(`SELECT id FROM public.safe_return_contacts WHERE session_id='${id}'`);
+    assert.ok(contact);
+    await db.exec(`INSERT INTO public.safe_return_live_shares(session_id,user_id,recipient_user_id,recipient_contact_id,expires_at)
+      SELECT '${id}','${owner.id}','${other.id}','${contact.id}',CASE WHEN n=1 THEN NULL ELSE now()+interval '20 minutes' END
+      FROM generate_series(1,21) AS i(n)`);
+    assert.equal((await read(other)).status,404);
+    const first = await read(owner);
+    assert.equal(first.status,200,JSON.stringify(first.body));
+    assert.equal(first.body.shares.length,20);
+    assert.equal(first.body.shares[0].recipientName,"Chosen contact");
+    assert.equal(first.body.next,first.body.shares[19].id);
+    const shareId = first.body.shares[0].id;
+    const stop = () => call(path+"/live-share/stop",owner,{shareId});
+    const responses = await Promise.all([stop(),stop()]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,404]);
+    const audit = await db.query(`SELECT metadata->>'shareId' AS stopped FROM public.safe_return_events
+      WHERE session_id='${id}' AND user_id='${owner.id}' AND event_type='live_share_stopped'`);
+    assert.deepEqual(audit,[{stopped:shareId}]);
+    const second = await read(owner,"?after="+first.body.next);
+    assert.equal(second.status,200);
+    assert.equal(second.body.shares.length,1);
+    assert.equal(second.body.next,null);
+    assert.equal(new Set([...first.body.shares,...second.body.shares].map(r=>r.id)).size,21);
+    const remaining = await read(owner);
+    assert.equal(remaining.body.shares.length,20);
+    assert.ok(remaining.body.shares.every((s:any)=>s.id !== shareId));
+    await db.exec(`DELETE FROM public.safe_return_contacts WHERE id='${contact.id}'`);
+    const detached = await read(owner);
+    assert.equal(detached.body.shares.length,20);
+    assert.ok(detached.body.shares.every((s:any)=>s.recipientName === null));
+  });
   it("applies one reviewed extension and one check-in for the owner of an ordinary Pulse timer", async () => {
     const owner = await db.seedUser("pulsetimer");
     const other = await db.seedUser("pulsevisitor");

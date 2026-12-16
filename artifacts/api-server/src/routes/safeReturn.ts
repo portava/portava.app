@@ -63,7 +63,7 @@ import {
 } from "../services/safeReturn/SafeReturnNotificationService";
 import {
   startShare,
-  stopShareSettled, sessionCarriesLiveShare,
+  stopShareSettled, sessionCarriesLiveShare, listSenderShares,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
 import {
@@ -1250,6 +1250,36 @@ router.get("/me/safe-return/contacts/:userId/passport", async (req, res) => {
     req.log.error({ err, userId }, "safe-return contact passport projection failed");
     sendError(res, "db_error", "Could not load contact passport");
   }
+});
+
+// Restore the traveler's stop controls after a restart or an uncertain write.
+// Like stop, this remains available when new starts have been switched off.
+router.get("/me/safe-return/sessions/:id/live-shares", async (req, res) => {
+  res.set("Cache-Control","private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = getServiceClient() ?? auth.client;
+  const flag = await isFlagEnabled(db, "safe_return_enabled");
+  if (flag === "unknown") { sendFlagUnknown(res, "safe_return_enabled"); return; }
+  if (flag === "off") { sendError(res, "feature_disabled"); return; }
+  const sessionId = req.params.id;
+  const cursor = z.string().uuid().optional().safeParse(req.query.after);
+  if (!z.string().uuid().safeParse(sessionId).success || !cursor.success) {
+    sendError(res, "invalid_payload", "Invalid session or share cursor"); return;
+  }
+  const page = await listSenderShares(db, sessionId, auth.user.id, cursor.data);
+  // The page itself is filtered by BOTH owner and session. Check that the
+  // session is still open after reading, even when the page would be empty.
+  const session = await getSessionById(db, sessionId, auth.user.id);
+  if (!session.ok || !page) {
+    sendError(res,"degraded_unavailable","Could not check location shares. Please retry."); return;
+  }
+  if (!session.value || !sessionCarriesLiveShare(session.value.status)) {
+    sendError(res,"not_found","No open Safe Return session"); return;
+  }
+  const now = Date.now();
+  const shares = page.shares.filter(row => row.expiresAt === null || Date.parse(row.expiresAt) >= now);
+  res.json({sessionId, shares, next:page.next});
 });
 
 export default router;

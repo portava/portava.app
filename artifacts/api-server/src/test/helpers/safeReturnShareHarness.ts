@@ -468,7 +468,7 @@ export const clock = {
 
 // ── The mounted application ──────────────────────────────────────────────────
 
-export interface Answer { status: number; body: any; text: string }
+export interface Answer { status: number; body: any; text: string; cacheControl?: string }
 
 export class ShareApp {
   private server: http.Server | null = null;
@@ -521,7 +521,13 @@ export class ShareApp {
       }, (res) => {
         let text = "";
         res.on("data", (c) => { text += c; });
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, text, body: text ? JSON.parse(text) : null }));
+        res.on("end", () => {
+          try {
+            resolve({status:res.statusCode ?? 0, cacheControl:res.headers["cache-control"], text, body:text ? JSON.parse(text) : null});
+          } catch {
+            reject(new Error(`Expected JSON from ${method} ${path}, received HTTP ${res.statusCode} with an unreadable body`));
+          }
+        });
       });
       r.on("error", reject);
       r.end(payload);

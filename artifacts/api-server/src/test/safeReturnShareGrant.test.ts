@@ -586,3 +586,114 @@ describe("a notice that was already queued", () => {
     assert.equal((await app.notices()).body.notifications.length, 0);
   });
 });
+
+describe("the sender can recover stop controls on a different device", () => {
+  const list = (as = SHARER, id = SESSION, query = "") =>
+    app.request("GET", `/me/safe-return/sessions/${id}/live-shares${query}`, as);
+
+  it("restores only the sender's session and returns the minimum display projection", async () => {
+    withOtherSession(store);
+    store.rows("safe_return_live_shares").push(share({id:OTHER_CONTACT,user_id:OTHER_TRAVELER}));
+    await app.restart();
+    const r = await list();
+    assert.equal(r.status, 200);
+    assert.equal(r.cacheControl, "private, no-store");
+    assert.deepEqual(r.body, {sessionId:SESSION,shares:[{
+      id:SHARE, startedAt:iso(T0 - 5*MINUTE), expiresAt:iso(T0 + 30*MINUTE), recipientName:"Synthetic Contact",
+    }], next:null});
+    assertNothingPrivate(r.text);
+    for (const secret of [SHARER, RECIPIENT, OTHER_SESSION, CONTACT, AREA]) assert.ok(!r.text.includes(secret));
+  });
+  for (const as of [STRANGER,RECIPIENT,OTHER_TRAVELER]) {
+    it(`even a recipient cannot list the owner's other shares (${as.slice(-4)})`, async () => {
+      const r = await list(as);
+      assert.equal(r.status,404);
+      assert.equal(r.body.shares,undefined);
+      assert.ok(!r.text.includes(SHARE));
+      assertNothingPrivate(r.text);
+    });
+  }
+  it("a lost start acknowledgement can be recovered and stopped once without reissuing start", async () => {
+    store.rows("safe_return_live_shares").length = 0;
+    store.fail(writing("safe_return_live_shares","insert"), {afterCommit:true,times:1});
+    assert.equal((await app.startShare()).status,500);
+    await app.restart();
+    const r = await list();
+    assert.equal(r.body.shares.length,1);
+    const id = r.body.shares[0].id;
+    assert.equal((await app.stopShare(id)).status,200);
+    await app.restart();
+    assert.deepEqual((await list()).body.shares,[]);
+    assert.equal(store.rows("safe_return_live_shares").length,1);
+    assert.equal(events("live_share_stopped").length,1);
+  });
+  for (const committed of [true,false]) {
+    it(`reconciles an interrupted stop after restart (committed=${committed})`, async () => {
+      store.fail(writing("safe_return_live_shares","update"), {afterCommit:committed,times:1});
+      assert.equal((await app.stopShare()).status,503);
+      await app.restart();
+      assert.deepEqual((await list()).body.shares.map((s:any)=>s.id),committed ? [] : [SHARE]);
+      assert.equal((await app.view()).status,committed ? 404 : 200);
+    });
+  }
+  it("keeps distinct stops across a page boundary, even after a first-page stop", async () => {
+    const rows = store.rows("safe_return_live_shares");
+    rows.length = 0;
+    for (let i=23;i>0;i--) rows.push(share({id:`10000000-0000-4000-8000-${String(i).padStart(12,"0")}`}));
+    const expected = rows.map(s=>s.id).sort();
+    const a = await list();
+    assert.deepEqual(a.body.shares.map((s:any)=>s.id),expected.slice(0,20));
+    assert.equal(a.body.next,expected[19]);
+    assert.equal((await app.stopShare(expected[1])).status,200);
+    const b = await list(SHARER,SESSION,`?after=${a.body.next}`);
+    assert.deepEqual(b.body.shares.map((s:any)=>s.id),expected.slice(20));
+    assert.equal(b.body.next,null);
+    assert.equal((await list(SHARER,SESSION,"?after=not-an-id")).status,400);
+    assert.equal((await list(SHARER,SESSION,"?after=a&after=b")).status,400);
+  });
+  it("matches the existing hard cutoff and keeps an indefinite row reachable", async () => {
+    theShare().expires_at=iso(T0);
+    assert.equal((await list()).body.shares.length,1);
+    clock.set(T0+1);
+    assert.deepEqual((await list()).body.shares,[]);
+    theShare().expires_at=null;
+    assert.equal((await list()).body.shares[0].id,SHARE);
+    theShare().status="expired";
+    assert.deepEqual((await list()).body.shares,[]);
+  });
+  it("a stop remains reachable after the start flag closes or a contact is deleted", async () => {
+    store.rows("feature_flags").find(r=>r.flag==="safe_return_live_share_enabled")!.enabled=false;
+    store.deleteContact(CONTACT);
+    const r = await list();
+    assert.equal(r.body.shares[0].recipientName,null);
+    assert.equal((await app.stopShare(r.body.shares[0].id)).status,200);
+  });
+  it("does not expose a contact from another session or a reassigned one", async () => {
+    withOtherSession(store);
+    theShare().recipient_contact_id=OTHER_SESSION_CONTACT;
+    assert.equal((await list()).body.shares[0].recipientName,null);
+    theShare().recipient_contact_id=CONTACT;
+    theContact().contact_user_id=OTHER_CONTACT_USER;
+    assert.equal((await list()).body.shares[0].recipientName,null);
+  });
+  it("refuses a session that ends while reading the page", async () => {
+    const hold=store.pause(s=>s.table==="safe_return_live_shares" && s.kind==="select");
+    const pending=list();
+    const first=await Promise.race([hold.reached.then(()=>null),pending]);
+    assert.equal(first,null);
+    assert.equal((await app.confirm()).status,200);
+    hold.release();
+    assert.equal((await pending).status,404);
+    assert.equal((await list()).status,404);
+  });
+  for (const table of ["safe_return_sessions","safe_return_live_shares","safe_return_contacts"]) {
+    it(`distinguishes unreadable ${table} from an empty list`, async () => {
+      store.fail(s=>s.kind==="select" && s.touches.includes(table));
+      const r=await list();
+      assert.equal(r.status,503);
+      assert.equal(r.body.shares,undefined);
+      store.heal();
+      assert.equal((await list()).body.shares.length,1);
+    });
+  }
+});

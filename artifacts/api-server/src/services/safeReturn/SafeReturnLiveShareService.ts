@@ -503,3 +503,39 @@ export async function getRecipientView(
     return { error: "unavailable" };
   }
 }
+
+// A stop belongs to a stored share, not just to a contact. A contact may have
+// several grants or have been removed since the traveler started sharing.
+export async function listSenderShares(db: SupabaseClient, sessionId: string, userId: string, after?: string) {
+  const pageSize = 20;
+  try {
+    let query = db.from("safe_return_live_shares")
+      .select("id, started_at, expires_at, recipient_user_id, contact:safe_return_contacts!safe_return_live_shares_recipient_contact_id_fkey(session_id, contact_user_id, contact_name)")
+      .eq("user_id", userId)
+      .eq("session_id", sessionId)
+      .eq("status", "active")
+      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString()}`)
+      .order("id", { ascending: true })
+      .limit(pageSize + 1);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) return null;
+    const rows = data.slice(0, pageSize);
+    const shares = [];
+    for (const row of rows) {
+      if (!row.id || !Number.isFinite(Date.parse(row.started_at)) ||
+          (row.expires_at !== null && !Number.isFinite(Date.parse(row.expires_at)))) return null;
+      // Keep a detached share stoppable without disclosing a different contact.
+      const contact: unknown = row.contact;
+      if (contact !== null && (typeof contact !== "object" ||
+          !("session_id" in contact && "contact_user_id" in contact && "contact_name" in contact))) return null;
+      const name = contact?.session_id === sessionId && contact.contact_user_id === row.recipient_user_id
+        ? contact.contact_name : null;
+      shares.push({ id:row.id, startedAt:row.started_at, expiresAt:row.expires_at,
+        recipientName:typeof name === "string" ? name.trim() || null : null });
+    }
+    return { shares, next:data.length > pageSize ? rows[pageSize-1]!.id : null };
+  } catch {
+    return null;
+  }
+}

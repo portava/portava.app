@@ -41,13 +41,19 @@ import { getTripEssentials } from '../../services/countryEssentials.ts';
 import { getSessionContacts } from '../../services/safeReturn.ts';
 
 const mockPush = jest.fn();
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+
 jest.mock('expo-router', () => ({
+  useFocusEffect: (fn:()=>void) => require('react').useEffect(fn,[fn]),
   ...jest.requireActual('expo-router'),
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
 }));
 
 jest.mock('../../services/safeReturn', () => ({
   ...jest.requireActual('../../services/safeReturn'),
+  getSenderShares: jest.fn(async () => ({ shares:[], next:null })),
   getSessionContacts: jest.fn(),
   startLiveShare: jest.fn(),
   confirmSafe: jest.fn(),
@@ -87,11 +93,15 @@ const JP = [{
 let alertSpy: jest.SpyInstance;
 let openSpy: jest.SpyInstance;
 beforeEach(() => {
+  setDiscoveryViewerFromSession('owner');
+  seedObservedOwnerSession('owner','session');
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   mockTrip.mockResolvedValue(JP);
 });
 afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
   alertSpy.mockRestore();
   openSpy.mockRestore();
   cleanup();
@@ -110,6 +120,9 @@ describe('ActiveSafeReturnCard → EmergencyHelpSheet', () => {
     expect(mockTrip).toHaveBeenCalledWith('trip-jp');
     await press(screen.getByText('Call 119 — ambulance, fire'));
     expect(openSpy.mock.calls.map((c) => String(c[0]))).toEqual(['tel:119']);
+    await press(screen.getByRole('button',{name:'Close Emergency Help'}));
+    expect(screen.queryByText('Call 110 — police')).toBeNull();
+    expect(screen.getByRole('button',{name:'Emergency help'})).toBeTruthy();
   });
 
   it('hands it the share and message handlers it already has; host and crew stay hidden', async () => {
@@ -120,7 +133,7 @@ describe('ActiveSafeReturnCard → EmergencyHelpSheet', () => {
     expect(screen.queryByText('Contact trip host')).toBeNull();
     expect(screen.queryByText('Contact trip crew')).toBeNull();
     await press(screen.getByText('Share your location'));
-    await waitFor(() => expect(mockContacts).toHaveBeenCalledWith('sess-1'));
+    await waitFor(() => expect(mockContacts).toHaveBeenCalledWith('sess-1', expect.objectContaining({ owner:expect.objectContaining({ownerId:'owner'}), isCurrent:expect.any(Function) })));
     await press(screen.getByText('Message Trusted Circle'));
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages');
   });

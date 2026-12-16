@@ -27,7 +27,11 @@ import {
   startLiveShare,
   getSessionContacts,
   type SafeReturnSession,
+  type SessionContact,
 } from '../../services/safeReturn.ts';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy } from '../../lib/liveShareRecipient.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -84,7 +88,13 @@ const STATUS_LABEL: Record<string, string> = {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated, compact = false, deadlineLocked = false, onConfirmArrival }: Props) {
+export function ActiveSafeReturnCard(props: Props) {
+  const scope = usePrivateSurfaceKey();
+  const { id, status, liveShareEnabled } = props.session;
+  return <ActiveCard key={JSON.stringify([scope, id, status, liveShareEnabled])} {...props} />;
+}
+
+function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false, deadlineLocked = false, onConfirmArrival }: Props) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [showEmergency, setShowEmergency] = useState(false);
@@ -115,57 +125,77 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
     }
   }, [session.id, onSessionUpdated]);
 
+  const [focused, setFocused] = useState(false);
+  const [shareRevision, setShareRevision] = useState(0);
+  const attempt = React.useRef(0);
+  const sending = React.useRef(false);
+  usePrivateFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => {
+      ++attempt.current;
+      sending.current = false;
+      setShareLoading(false);
+      setFocused(false);
+    };
+  }, []));
+
   const handleShareLocation = useCallback(async () => {
+    if (!focused || sending.current) return;
     if (!session.liveShareEnabled) {
       Alert.alert('Not configured', 'Enable "Share my approximate area" in Safe Return settings to use this feature.');
       return;
     }
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) {
+      Alert.alert('Sign in required', 'Sign in again to share your approximate area.');
+      return;
+    }
+    const ticket = ++attempt.current;
+    const isCurrent = () => ticket === attempt.current && owner.isCurrent();
+    const context = {owner, isCurrent};
+    sending.current = true;
     setShareLoading(true);
-    const contacts = await getSessionContacts(session.id);
+    const contacts = await getSessionContacts(session.id, context);
+    if (!isCurrent()) return;
+    sending.current = false;
     setShareLoading(false);
-
-    // `null` = the session's contact list could not be read. Reporting that as
-    // "no contacts have location sharing enabled" tells someone mid-safety-flow
-    // that their alert list is empty when it may be full.
     if (contacts === null) {
       Alert.alert('Error', "Could not load this session's contacts. Please try again.");
       return;
     }
 
-    const eligible = contacts.filter((c) => c.canReceiveLiveLocation);
-
-    if (eligible.length === 0) {
+    const eligible = contacts.filter(c => c.canReceiveLiveLocation);
+    if (!eligible.length) {
       Alert.alert('No contacts', 'No contacts in this session have location sharing enabled.');
       return;
     }
 
-    if (eligible.length === 1) {
-      const contact = eligible[0]!;
-      const r = await startLiveShare(session.id, { recipientContactId: contact.id });
-      if (r.ok) {
-        const notice = liveShareNoticeCopy(r, contact.contactName ?? 'Your contact'); if (notice) Alert.alert('Contact not notified', notice); else Alert.alert('Sharing started', `Your approximate area is now visible to ${contact.contactName ?? 'your contact'} for 1 hour.`); // TRUST-F10: `recipientNotified: false` used to read as "now visible to Ana" — never imply a contact was told
-      } else {
-        Alert.alert('Error', 'Could not start location share. Please try again.');
+    async function send(contact: SessionContact) {
+      if (!isCurrent() || sending.current) return;
+      sending.current = true;
+      setShareLoading(true);
+      const result = await startLiveShare(session.id, { recipientContactId: contact.id }, context);
+      if (!isCurrent()) return;
+      ++attempt.current;
+      sending.current = false;
+      setShareLoading(false);
+      // A dropped acknowledgement can still leave a valid grant to withdraw.
+      setShareRevision(value => value + 1);
+      if (!result.ok) {
+        Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active.');
+        return;
       }
-      return;
+      const notice = liveShareNoticeCopy(result, contact.contactName ?? 'Your contact');
+      if (notice) Alert.alert('Contact not notified', notice);
+      else Alert.alert('Sharing started', `Your approximate area is now visible to ${contact.contactName ?? 'your contact'} for 1 hour.`);
     }
 
-    // Multiple contacts — let user pick
-    Alert.alert(
-      'Share with…',
-      'Choose a contact to share your approximate area with.',
-      [
-        ...eligible.map((c) => ({
-          text: c.contactName ?? 'Contact',
-          onPress: async () => {
-            const r = await startLiveShare(session.id, { recipientContactId: c.id });
-            if (!r.ok) Alert.alert('Error', 'Could not start location share.'); else { const notice = liveShareNoticeCopy(r, c.contactName ?? 'Your contact'); if (notice) Alert.alert('Contact not notified', notice); } // this branch said nothing on success
-          },
-        })),
-        { text: 'Cancel', style: 'cancel' },
-      ],
-    );
-  }, [session.id, session.liveShareEnabled]);
+    if (eligible.length === 1) return send(eligible[0]!);
+    Alert.alert('Share with…', 'Choose a contact to share your approximate area with.', [
+      ...eligible.map(c => ({ text: c.contactName ?? 'Contact', onPress: () => send(c) })),
+      { text: 'Cancel', style: 'cancel', onPress: () => { if (isCurrent()) ++attempt.current; } },
+    ]);
+  }, [session.id, session.liveShareEnabled, focused]);
 
   const handleMessageCircle = useCallback(() => {
     router.push('/(tabs)/messages' as any);
@@ -190,6 +220,8 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
     );
   }, [session.id, onSessionEnded]);
 
+  const shareControls = focused && session.liveShareEnabled && ['pending', 'active', 'missed'].includes(session.status)
+    ? <SessionShares key={shareRevision} sessionId={session.id} /> : null;
   const statusColor = STATUS_COLOR[session.status] ?? color.mute;
   const statusLabel = STATUS_LABEL[session.status] ?? session.status;
 
@@ -198,7 +230,7 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
   if (compact) {
     return (
       <>
-        <Pressable style={[styles.banner, { borderLeftColor: statusColor }]} onPress={() => setExpanded(true)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open Safe Return, ${statusLabel}`} style={[styles.banner, { borderLeftColor: statusColor }]} onPress={() => setExpanded(true)}>
           <Shield size={16} color={statusColor} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.bannerStatus, { color: statusColor }]}>{statusLabel}</Text>
@@ -214,6 +246,7 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
             statusColor={statusColor}
             loading={loading}
             shareLoading={shareLoading}
+            shareControls={shareControls}
             onClose={() => setExpanded(false)}
             onConfirmSafe={handleConfirmSafe}
             onExtend={handleExtend} deadlineLocked={deadlineLocked} confirmationLabel={onConfirmArrival ? "I'm back at the airport" : "I'm Safe"}
@@ -263,7 +296,8 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
 
         {/* Quick-action row */}
         <View style={styles.quickActions}>
-          <Pressable style={styles.quickBtn} onPress={handleShareLocation} disabled={shareLoading}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Share Location" accessibilityState={{busy:shareLoading,disabled:shareLoading}}
+            style={styles.quickBtn} onPress={handleShareLocation} disabled={shareLoading}>
             {shareLoading
               ? <ActivityIndicator size="small" color={color.deep} />
               : <>
@@ -279,6 +313,7 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
           </Pressable>
         </View>
 
+        {shareControls}
         <Pressable style={styles.cancelLink} onPress={handleCancel}>
           <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
         </Pressable>
@@ -290,13 +325,14 @@ export function ActiveSafeReturnCard({ session, onSessionEnded, onSessionUpdated
 
 // ── Full-screen expand modal ──────────────────────────────────────────────────
 
-function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading, shareLoading, onClose, onConfirmSafe, onExtend, onCancel, onEmergency, onShareLocation, onMessageCircle, deadlineLocked, confirmationLabel }: {
+function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading, shareLoading, shareControls, onClose, onConfirmSafe, onExtend, onCancel, onEmergency, onShareLocation, onMessageCircle, deadlineLocked, confirmationLabel }: {
   session: SafeReturnSession; deadlineLocked?: boolean; confirmationLabel?: string;
   countdown: string;
   statusLabel: string;
   statusColor: string;
   loading: boolean;
   shareLoading: boolean;
+  shareControls: React.ReactNode;
   onClose: () => void;
   onConfirmSafe: () => void;
   onExtend: () => void;
@@ -311,7 +347,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
         <View style={styles.modalHeader}>
           <Shield size={20} color={statusColor} />
           <Text style={styles.modalTitle}>Safe Return</Text>
-          <Pressable onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return" onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={styles.modalBody}>
           <View style={[styles.statusBox, { borderColor: statusColor }]}>
@@ -343,7 +379,8 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
           {!deadlineLocked ? <Pressable style={styles.modalSecondaryBtn} onPress={onExtend} disabled={loading}>
             <Text style={styles.modalSecondaryBtnText}>Extend 15 minutes</Text>
           </Pressable> : null}
-          <Pressable style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onShareLocation} disabled={shareLoading}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Share Location Now" accessibilityState={{busy:shareLoading,disabled:shareLoading}}
+            style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onShareLocation} disabled={shareLoading}>
             {shareLoading
               ? <ActivityIndicator size="small" color={color.deep} />
               : <>
@@ -360,6 +397,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
           <Pressable style={styles.modalSecondaryBtn} onPress={onEmergency}>
             <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>Emergency Help</Text>
           </Pressable>
+          {shareControls}
           <Pressable style={styles.modalCancelLink} onPress={onCancel}>
             <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
           </Pressable>
