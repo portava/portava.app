@@ -69,9 +69,9 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { deriveTripDisplayStatus } from '../../src/lib/tripStatus';
 import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
-
 import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
+import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
 import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
 import { EventSession } from '../../src/features/eventMenu/EventSession';
 import { useScreenFocused } from '../../src/hooks/useScreenFocused';
@@ -1106,23 +1106,23 @@ function EventCoverImage({ uri, style, emptyStyle }: { uri: string; style: any; 
 
 function EventsNearTripSection({ tripId, revision }: { tripId: string; revision: number }) {
   const focused = useScreenFocused();
-  const [events, setEvents] = useState<EventSummary[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const menuRevision = useEventMenuRevision();
+  const [batch, setBatch] = useState<{ revision: number; menuRevision: number; events: EventSummary[] }>();
+  const events = focused && batch?.revision === revision && batch.menuRevision === menuRevision ? batch.events : [];
 
   useEffect(() => {
-    if (!focused) {setEvents([]);setLoaded(false);return;}
+    if (!focused) { setBatch(undefined); return; }
     let cancelled = false;
     getEventsNearTrip(tripId).then((res) => {
       if (cancelled) return;
-      setEvents(res.ok && res.data ? res.data.events.slice(0,10) : []);
-      setLoaded(true);
+      setBatch({ revision, menuRevision, events: res.ok && res.data ? res.data.events.slice(0,10) : [] });
     }).catch(() => {
-      if (!cancelled) {setEvents([]);setLoaded(true);}
+      if (!cancelled) setBatch(undefined);
     });
     return () => { cancelled = true; };
-  }, [tripId, revision, focused]);
+  }, [tripId, revision, focused, menuRevision]);
 
-  if (!loaded || events.length === 0) return null;
+  if (!events.length) return null;
 
   return (
     <View style={ev.wrap}>

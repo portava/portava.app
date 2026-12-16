@@ -16,6 +16,16 @@
  */
 
 import React from 'react';
+// NOTE: control the initiating session and delay the owned transport across navigation.
+jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
+  captureMessagingOwnerRequest: jest.fn().mockReturnValue(null),
+}));
+// NOTE: use local replies only. The real evidence service checks these replies.
+jest.mock('../../../src/services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+import { recordCardEvidence } from '../../../src/services/eventMenuEvidence.ts';
+import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
+
 import { render, act, waitFor, screen } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
@@ -274,4 +284,33 @@ it('publishes preferences for this trip and refreshes its nearby events', async 
   } finally {
     editor.mockRestore();
   }
+});
+
+it('retires a returned Trips menu when a delayed hide settles and does not replay a lost write', async () => {
+  const { getEventsNearTrip } = require('../../../src/services/events');
+  getEventsNearTrip.mockClear();
+  getEventsNearTrip.mockResolvedValueOnce({ ok: true, data: { events: [{ id: 'e', title: 'Before hide' }] } })
+    .mockResolvedValueOnce({ ok: true, data: { events: [{ id: 'other', title: 'Still available' }] } })
+    .mockResolvedValueOnce({ ok: true, data: { events: [] } });
+  let reply!: (value: object) => void;
+  (fetchOwnedApi as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }))
+    .mockRejectedValueOnce(new Error('lost reply'));
+  const owner = { ownerId: 'viewer', sessionId: 'login', isCurrent: () => true, invalidate: jest.fn() };
+  jest.mocked(captureMessagingOwnerRequest).mockReturnValueOnce(owner);
+  const hiding = recordCardEvidence('e', 'issued', 'hide');
+  await render(<TripDetail />);
+  expect(await screen.findByText('Before hide')).toBeTruthy();
+  await act(async () => {
+    reply({ ok: true, status: 200, json: async () => ({ status: 'replayed' }) });
+    expect(await hiding).toBe(true);
+  });
+  expect(screen.queryByText('Before hide')).toBeNull();
+  expect(await screen.findByText('Still available')).toBeTruthy();
+  await act(async () => {
+    jest.mocked(captureMessagingOwnerRequest).mockReturnValueOnce(owner);
+    await expect(recordCardEvidence('other', 'next', 'hide')).rejects.toThrow('lost reply');
+  });
+  expect(screen.queryByText('Still available')).toBeNull();
+  expect(getEventsNearTrip).toHaveBeenCalledTimes(3);
+  expect(fetchOwnedApi).toHaveBeenCalledTimes(2);
 });

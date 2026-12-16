@@ -5,6 +5,7 @@ import { filterPulse } from '../lib/recommend.ts';
 import { resolveStatus } from '../lib/availability.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { useAvailabilityStore } from '../context/AvailabilityStore.tsx';
+import { useEventMenuRevision } from '../services/eventMenuRevision.ts';
 import { freshToken } from '../services/apiToken.ts';
 export { mapApiEvent, fetchCityEvents, resolveEventsOnSuccess, resolveEventsOnError, sortEventsByStartTime } from './cityPulseUtils.ts';
 export type { FetchCityEventsResult } from './cityPulseUtils.ts';
@@ -55,10 +56,11 @@ export function useCityPulse({
 }) {
   const { availability } = useAvailability();
   const accountEpoch=useInputAccountEpoch();
+  const menuRevision = useEventMenuRevision();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   const [batch, setBatch] = useState<{
-    accountEpoch:number; city: string; events: CityEvent[]; sessionId?: string; error?: string;
+    accountEpoch:number; menuRevision: number; city: string; events: CityEvent[]; sessionId?: string; error?: string;
   }>();
   const [fetching, setFetching] = useState(false);
 
@@ -75,9 +77,9 @@ export function useCityPulse({
         if (cancelled) return;
         if (!token) throw new Error('City events unavailable');
         const result = await fetchCityEvents(base, token, cityName ?? slug.replace(/-/g, ' '), slug);
-        if (!cancelled) setBatch({ accountEpoch, city: slug, ...result });
+        if (!cancelled) setBatch({ accountEpoch, menuRevision, city: slug, ...result });
       } catch {
-        if (!cancelled) setBatch({ accountEpoch, city: slug, events: [], error: 'City events unavailable' });
+        if (!cancelled) setBatch({ accountEpoch, menuRevision, city: slug, events: [], error: 'City events unavailable' });
       } finally {
         if (!cancelled) {
           setFetching(false);
@@ -87,9 +89,9 @@ export function useCityPulse({
     }
     timer = setTimeout(load, DEBOUNCE_MS);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [currentCitySlug, cityName, revision, ttlMs, paused, accountEpoch]);
+  }, [currentCitySlug, cityName, revision, ttlMs, paused, accountEpoch, menuRevision]);
 
-  const current = !paused && currentCitySlug && batch?.accountEpoch===accountEpoch && batch.city === currentCitySlug ? batch : undefined;
+  const current = !paused && currentCitySlug && batch?.accountEpoch===accountEpoch && batch.menuRevision === menuRevision && batch.city === currentCitySlug ? batch : undefined;
   const events = current?.events ?? EMPTY_EVENTS;
   const buckets: PulseBuckets = useMemo(
     () => filterPulse(events, {
