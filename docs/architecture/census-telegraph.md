@@ -7302,7 +7302,7 @@ With the fix: **4 / 4.**
 | guard unconditional — `if (true) break;` | 1 — the healthy-tree control | the control is load-bearing: the route really can emit a span |
 | blanket — hashtag spans suppressed too | 1 — the scoped-refusal control | the refusal is scoped to mentions and is held there |
 
-The fix is `artifacts/api-server/src/routes/telegraph.ts:295#if (blockErr)` — on a
+The fix is `artifacts/api-server/src/routes/telegraph.ts:301#if (blockErr)` — on a
 block-read error, no mention span is emitted at all. Hashtag spans are untouched;
 they do not consult the block set, and dropping them too would be a blanket answer
 rather than a scoped one, which is what the third mutation exists to prevent.
@@ -11916,7 +11916,7 @@ fail-closed helpers in `lib/exclusionSet.ts`, each line-neutral so no citation m
 - `canMessage`, the send and call permission resolver
   (`artifacts/api-server/src/lib/messagingPermissions.ts:157#const pair = await readPairExclusion(sc, senderId, recipientId);`);
 - the recommendation route's mention filter, which built its `.or()` from a string of ids
-  (`artifacts/api-server/src/routes/telegraph.ts:245#const blockSet = await readBlockExclusions(sc, auth.user.id, { among: profileIds });`).
+  (`artifacts/api-server/src/routes/telegraph.ts:251#const blockSet = await readBlockExclusions(sc, auth.user.id, { among: profileIds });`).
 
 Every answer is unchanged: a block either way refuses, an unreadable read fails closed (blocked,
 `unavailable` or `unknown`, as each site already said), a mutual block's two rows are read with

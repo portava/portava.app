@@ -412,10 +412,10 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/place-recaps/:id/remove` | `artifacts/api-server/src/routes/placeRecaps.ts:150` |
 | POST | `/api/place-recaps/:id/restore` | `artifacts/api-server/src/routes/placeRecaps.ts:149` |
 | POST | `/api/place-recaps/:id/review` | `artifacts/api-server/src/routes/placeRecaps.ts:109` |
-| GET | `/api/places/:id/dedup-groups` | `artifacts/api-server/src/routes/places.ts:1576` |
+| GET | `/api/places/:id/dedup-groups` | `artifacts/api-server/src/routes/places.ts:1575` |
 | GET | `/api/places/:id/thin-buckets` | `artifacts/api-server/src/routes/placesCanonical.ts:147` |
 | GET | `/api/places/:placeId/recaps` | `artifacts/api-server/src/routes/placeRecaps.ts:152` |
-| GET | `/api/places/photo/media` | `artifacts/api-server/src/routes/places.ts:739` |
+| GET | `/api/places/photo/media` | `artifacts/api-server/src/routes/places.ts:738` |
 | PUT | `/api/postcards/:id/event-link` | `artifacts/api-server/src/routes/postcards.ts:1225` |
 | POST | `/api/postcards/sweep-orphans` | `artifacts/api-server/src/routes/postcards.ts:1337` |
 | POST | `/api/posts/:postId/location-event` | `artifacts/api-server/src/routes/posts.ts:2203` |
@@ -442,7 +442,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/shared-moments/suggestions/mine` | `artifacts/api-server/src/routes/sharedMoments.ts:91` |
 | POST | `/api/tags` | `artifacts/api-server/src/routes/tags.ts:47` |
 | GET | `/api/telegraph/commands/:commandId` | `artifacts/api-server/src/routes/telegraphCommands.ts:371` |
-| GET | `/api/telegraph/threads/:threadId/header/:userId` | `artifacts/api-server/src/routes/telegraph.ts:370` |
+| GET | `/api/telegraph/threads/:threadId/header/:userId` | `artifacts/api-server/src/routes/telegraph.ts:376` |
 | PATCH | `/api/threads/:threadId/messages/:messageId` | `artifacts/api-server/src/routes/messaging.ts:2462` |
 | GET | `/api/trips/:tripId/activity` | `artifacts/api-server/src/routes/trips-expansion.ts:2770` |
 | POST | `/api/trips/:tripId/archive` | `artifacts/api-server/src/routes/trips-expansion.ts:615` |

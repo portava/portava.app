@@ -1708,7 +1708,7 @@ Settled by enumeration, not by grep-and-stop:
   over `rewatch`/`completion`/`qualified_view`/`impression`, one `share`, and
   the batch endpoint.
 - On the client, **one** file posts to that endpoint —
-  `travel-buddy-standalone/src/hooks/useMediaAnalytics.ts:125#await fetch(` —
+  `travel-buddy-standalone/src/hooks/useMediaAnalytics.ts:151#await fetch(` —
   **one** component consumes the hook —
   `travel-buddy-standalone/src/features/media/components/MediaActionRail.tsx:115#const { record } = useMediaAnalytics();`
   — and its recorder is called from exactly **one** place,
@@ -15500,7 +15500,7 @@ Each is the same class of disclosure, recorded with the reason.
    - They carry sample media ids, in the living payload
      (`artifacts/api-server/src/routes/placeLiving.ts:421#dedupGroups:  dedupGroupsOut,`)
      and at GET /places/:id/dedup-groups
-     (`artifacts/api-server/src/routes/places.ts:1628#.from("media_dedup_groups")`).
+     (`artifacts/api-server/src/routes/places.ts:1627#.from("media_dedup_groups")`).
    - A withheld post's media can be in a group.
    - Why not fixed: the groups are written by Media's dedup worker keyed on
      media, not posts. The fix belongs in that writer.

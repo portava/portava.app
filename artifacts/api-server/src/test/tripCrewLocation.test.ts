@@ -868,6 +868,9 @@ describe("Trip Crew Location — allowedMemberIds validation", () => {
     });
     assert.equal(r.status, 400);
     assert.equal(r.body.error, "invalid_payload");
+    // Regression control for the mobile diagnostics test. Keep the response
+    // and the log distinct even when a caller's own input appears in the reply.
+    assert.ok(r.body.message.includes(NON_MEMBER_ID));
   });
 
   it("29. Live-share start rejects pending-invite user in allowedMemberIds → 400", async () => {

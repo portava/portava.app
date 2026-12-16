@@ -1194,7 +1194,7 @@ Two separate problems, and the second is the more serious:
 a server-held `FOURSQUARE_API_KEY` (`lib/foursquarePlaces.ts:41#FOURSQUARE_API_KEY`),
 same API version (`lib/foursquarePlaces.ts:16#FSQ_API_VERSION`) *(both re-cited
 2026-09-05; they read lines 35 and 15 and the file has moved under them)*. A
-`GET /places/photo` endpoint already exists (`routes/places.ts:775#/places/photo`) but is
+`GET /places/photo` endpoint already exists (`routes/places.ts:774#/places/photo`) but is
 **Google-backed**, so it is a sibling rather than a drop-in.
 
 **Steps**

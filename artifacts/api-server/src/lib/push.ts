@@ -16,6 +16,11 @@ import { logger } from "./logger.js";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 
+// Provider text may contain all or part of the token, even on failures.
+const pushTicketCodes = new Set([
+  "DeviceNotRegistered", "MessageTooBig", "MessageRateExceeded", "MismatchSenderId", "InvalidCredentials",
+]);
+
 export interface PushPayload {
   title: string;
   body: string;
@@ -155,7 +160,15 @@ export async function sendPushNotification(
         const token  = valid[i] ?? "unknown";
         const errCode = ticket.details?.error ?? "unknown";
         const errMsg  = ticket.message;
-        logger.warn({ token, errCode, errMsg }, "expo push: per-token error");
+        const code = pushTicketCodes.has(errCode) ? errCode : "unknown";
+        logger.warn({
+          ticketIndex: i, errCode: code,
+          errMsg: code === "DeviceNotRegistered"
+            ? (errMsg === "The recipient device is not registered"
+              ? "The recipient device is not registered"
+              : "This device is not a registered push notification recipient")
+            : undefined,
+        }, "expo push: per-token error");
         errors.push({ token, error: errCode, message: errMsg });
       }
     });

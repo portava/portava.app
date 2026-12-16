@@ -9,9 +9,12 @@
  * • Best-effort only: failures are silently swallowed; analytics must never
  *   affect the user experience.
  * • Dedup: identical events within the dedup window are dropped.
+ * • One account per batch: the server stamps the bearer as the viewer, so events
+ *   recorded while one person was signed in are dropped, not sent, as another.
  */
 import { useCallback, useEffect, useRef } from 'react';
 import { freshToken } from '../services/apiToken.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryViewerKey } from '../services/discoveryViewerScope.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -98,9 +101,28 @@ export function useMediaAnalytics(sessionId?: string) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dedupRef = useRef<Map<string, number>>(new Map());
   const unmountedRef = useRef(false);
+  /** Who was signed in when the queued events were recorded. */
+  const viewerRef = useRef<DiscoveryViewerKey | undefined>(undefined);
+  const generation = useRef(0);
+
+  const syncViewer = useCallback(() => {
+    const { viewer } = currentDiscoveryScope();
+    if (viewerRef.current === viewer) return;
+    generation.current++;
+    viewerRef.current = viewer;
+    queue.current = [];
+    dedupRef.current.clear();
+    if (timerRef.current != null) clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
 
   useEffect(() => {
+    unmountedRef.current = false;
+    // Observe sign-out immediately, even if the same account returns before
+    // the debounce expires. A visibility-only cache change retains the batch.
+    const unsubscribe = onDiscoveryScopeChange(syncViewer);
     return () => {
+      unsubscribe();
       unmountedRef.current = true;
       // Flush on unmount (best-effort)
       if (queue.current.length > 0) void flush();
@@ -117,13 +139,17 @@ export function useMediaAnalytics(sessionId?: string) {
     if (queue.current.length === 0) return;
 
     const events = queue.current.splice(0);
+    const viewer = viewerRef.current;
+    const started = generation.current;
+    if (!viewer?.startsWith('u:') || currentDiscoveryScope().viewer !== viewer) return;
     try {
       const token = await freshToken();
-      if (!token) return;
+      if (!token || generation.current !== started || currentDiscoveryScope().viewer !== viewer
+          || viewerKeyForToken(token) !== viewer) return;
       const base = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
       // Best-effort — ignore errors
       await fetch(`${base}/api/media/analytics/batch`, {
-        method: 'POST',
+        method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -137,6 +163,10 @@ export function useMediaAnalytics(sessionId?: string) {
 
   const record = useCallback(
     (type: MediaEventType, payload: MediaEventPayload = {}) => {
+      if (unmountedRef.current) return;
+      syncViewer();
+      if (!viewerRef.current?.startsWith('u:')) return;
+
       // Dedup check for impression/view events
       const deduplicatedTypes: MediaEventType[] = ['impression', 'qualified_view', 'completion'];
       if (deduplicatedTypes.includes(type)) {
@@ -159,7 +189,7 @@ export function useMediaAnalytics(sessionId?: string) {
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => void flush(), DEBOUNCE_MS);
     },
-    [flush, sessionId],
+    [flush, sessionId, syncViewer],
   );
 
   return { record, flush };

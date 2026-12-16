@@ -332,7 +332,7 @@ router.get("/discovery/search", async (req, res) => {
       logSearchServe(results);
     }
   } catch (err) {
-    logger.warn({ err, q: effectiveQ, type }, "discovery/search failed");
+    logger.warn({ err, qLength: effectiveQ.length, type }, "discovery/search failed");
     // D11 / `11` §9. Same body as before plus the one key that tells the caller
     // this is a failure and not a search that found nothing.
     sendDiscoveryRefusal(
@@ -489,7 +489,7 @@ router.get("/discovery/suggest", async (req, res) => {
       Promise.all(plan.map((p, i) =>
         dispatchSearch(sc, q, user.id, blockedSet, ageRestrictedSet, p.type, 0, p.limit, ctx)
           .catch((err: unknown) => {
-            logger.warn({ err, type: p.type, q }, "discovery/suggest: type unreadable");
+            logger.warn({ err, type: p.type, qLength: q.length }, "discovery/suggest: type unreadable");
             unreadableAt[i] = p.type;
             return [] as SearchResult[];
           }),
@@ -549,7 +549,7 @@ router.get("/discovery/suggest", async (req, res) => {
       context: { groupCount: servedGroups.length },
     });
   } catch (err) {
-    logger.warn({ err, q }, "discovery/suggest failed");
+    logger.warn({ err, qLength: q.length }, "discovery/suggest failed");
     sendDiscoveryRefusal(
       res,
       { query: q, groups: [] },

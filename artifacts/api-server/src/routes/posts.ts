@@ -962,7 +962,7 @@ router.post("/posts", async (req, res) => {
         // "unknown": the cap could not be counted. Award nothing, accuse nobody,
         // leave the post exactly as it is. See isGeotagCreditRateLimited.
         req.log.warn(
-          { postId, venueName },
+          { postId },
           "geotag credit cap unreadable — credit withheld, post left unflagged",
         );
       }

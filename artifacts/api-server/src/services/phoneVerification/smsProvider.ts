@@ -65,8 +65,9 @@ const mockProvider: SmsProvider = {
   name: "mock",
   async send(msg: SmsMessage): Promise<SmsSendResult> {
     _mockOutbox.push({ to: msg.to, body: msg.body, at: new Date().toISOString() });
-    // The body carries a live credential, so only the destination is logged.
-    logger.info({ to: msg.to }, "mock SMS queued (no message actually sent)");
+    // The body carries a live credential and the destination is a phone number;
+    // tests read both from _mockSentMessages(), so the log carries neither.
+    logger.info({ queued: _mockOutbox.length }, "mock SMS queued (no message actually sent)");
     return { messageId: `mock-${_mockOutbox.length}` };
   },
 };

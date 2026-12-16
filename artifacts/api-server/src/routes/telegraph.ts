@@ -183,7 +183,13 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
     try {
       parsed = JSON.parse(raw);
     } catch {
-      req.log.error({ raw }, "Telegraph: AI response not valid JSON");
+      // The reply is written from the chat context and the recipient's name, so
+      // only its size and the stop reason are logged (a cut-off reply is the usual cause).
+      const reason = completion.choices[0]?.finish_reason;
+      req.log.error(
+        { replyLength: raw.length, finishReason: reason && ["stop", "length", "content_filter", "tool_calls", "function_call"].includes(reason) ? reason : null },
+        "Telegraph: AI response not valid JSON",
+      );
       sendError(res, "db_error", "Recommendation engine returned invalid response", { exposeDetail: true });
       return;
     }

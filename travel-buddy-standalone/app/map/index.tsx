@@ -1576,26 +1576,26 @@ function FullScreenMapScreenInner() {
         headers: { 'User-Agent': 'TravelBuddyApp/1.0 (map-search)' },
       });
       if (!res.ok) {
-        console.debug('[Map] geocode: HTTP', res.status, 'for', query);
+        console.debug('[Map] geocode: HTTP', res.status);
         return;
       }
       const hits: Array<{ lat: string; lon: string; display_name: string }> = await res.json();
       if (!hits[0]) {
-        console.debug('[Map] geocode: no results for', query);
+        console.debug('[Map] geocode: no results');
         return;
       }
       const lat = parseFloat(hits[0].lat);
       const lng = parseFloat(hits[0].lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      console.debug('[Map] geocode succeeded', { query, lat, lng, place: hits[0].display_name });
+      console.debug('[Map] geocode succeeded');
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
-        console.debug('[Map] geocode: calling easeTo → center', [lng, lat]);
+        console.debug('[Map] geocode: calling easeTo');
         cameraRef.current.easeTo({ center: [lng, lat], zoom: 11, duration: 700 });
       } else {
         console.debug('[Map] geocode: camera ref not ready');
       }
     } catch (err) {
-      console.debug('[Map] geocode error', err);
+      console.debug('[Map] geocode error', err instanceof TypeError ? 'TypeError' : 'Error');
     }
     // cameraRef is a stable React ref — intentionally excluded from deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
