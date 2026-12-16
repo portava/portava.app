@@ -244,22 +244,20 @@ it("keeps the checked-in revision visible when the host moves and offers no reco
   expect(screen.getByText("Withdraw this party request")).toBeTruthy();
 });
 it("submits the selected Trips roster as a proposal and leaves each person's consent outstanding", async () => {
-  jest.mocked(tripOutingPanel).mockResolvedValue({
-    choices: [
-      {
-        stop: "s",
-        title: "Shared stop",
-        version: 3,
-        outing: "o",
-        activity: "Walk",
-        meeting: "Arch",
-        checkpoint: 4,
-        starts_at: "2040-05-01T01:00:00Z",
-        ends_at: "2040-05-01T03:00:00Z",
-      },
-    ],
-    links: [],
-  });
+  const choices = [
+    {
+      stop: "s",
+      title: "Shared stop",
+      version: 3,
+      outing: "o",
+      activity: "Walk",
+      meeting: "Arch",
+      checkpoint: 4,
+      starts_at: "2040-05-01T01:00:00Z",
+      ends_at: "2040-05-01T03:00:00Z",
+    },
+  ];
+  jest.mocked(tripOutingPanel).mockResolvedValue({ choices, links: [] });
   jest.mocked(getTripMembers).mockResolvedValue({
     ok: true,
     data: {
@@ -271,7 +269,9 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
   await render(<TripRoamPanel trip="trip" viewer="me" />);
   await tap("Review Roam outings for this trip");
   await tap("Include Alex");
+  jest.mocked(tripPartyAction).mockRejectedValueOnce(new Error("Response interrupted"));
   await tap("Propose for 2");
+  expect(screen.getByText("Response interrupted")).toBeTruthy();
   expect(tripPartyAction).toHaveBeenCalledTimes(1);
   expect(tripPartyAction).toHaveBeenCalledWith(expect.any(String), {
     action: "propose",
@@ -281,6 +281,51 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
     checkpoint: 4,
     people: ["friend", "me"],
   });
+
+  // Same review after a delayed response keeps its command identity.
+  const first = jest.mocked(tripPartyAction).mock.calls[0]![0];
+  await tap("Review Roam outings for this trip");
+  await tap("Include Alex");
+  await tap("Propose for 2");
+  expect(jest.mocked(tripPartyAction).mock.calls.at(-1)?.[0]).toBe(first);
+  jest.mocked(tripOutingPanel).mockResolvedValue({ choices, links: [first] });
+  jest.mocked(tripPartyAction).mockResolvedValue({
+    id: first, outing: "o", title: "Shared stop", meeting: "Arch", checkpoint: 4,
+    reviewedCheckpoint: 4, memberCheckpoint: null, booker: "me", attendees: ["friend", "me"],
+    consentCount: 2, myConsent: true, currentState: null, wholePartyApproved: false,
+    meetUntil: "2040-05-01T03:00:00Z", receipt: null,
+  });
+  await tap("Review Roam outings for this trip");
+  await tap("Propose for 2");
+  expect(jest.mocked(tripPartyAction).mock.calls.at(-2)?.[0]).toBe(first);
+
+  // The owner retires this link after an overlapping withdrawal. A new
+  // proposal for the same outing and people must get its own identity.
+  jest.mocked(tripOutingPanel).mockResolvedValue({ choices, links: [] });
+  await tap("Review Roam outings for this trip");
+  expect(screen.queryByText("Request places for this party")).toBeNull();
+  await tap("Propose for 2");
+  const fresh = jest.mocked(tripPartyAction).mock.calls.at(-1)!;
+  expect(fresh[0]).not.toEqual(first);
+  expect(fresh[1]).toEqual(jest.mocked(tripPartyAction).mock.calls[0]![1]);
+});
+
+it.each(["withdrawn", "ended", "expired", "closed"])("retains the original receipt without offering new grants on a %s request", async currentState => {
+  jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
+  jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });
+  jest.mocked(tripPartyAction).mockResolvedValue({
+    id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
+    reviewedCheckpoint: 1, memberCheckpoint: 1, booker: "me", attendees: ["me"],
+    consentCount: 0, myConsent: false, currentState, wholePartyApproved: false,
+    meetUntil: "2040-05-01T03:00:00Z", receipt: {outcome:"pending"},
+  });
+  await render(<TripRoamPanel trip="trip" viewer="me" />);
+  await tap("Review Roam outings for this trip");
+  expect(screen.getByText(/Request receipt: pending/)).toBeTruthy();
+  expect(screen.queryByText("Confirm my place at this meeting")).toBeNull();
+  expect(screen.queryByText("Review coordinator permission")).toBeNull();
+  expect(screen.queryByText("Request places for this party")).toBeNull();
+  expect(screen.getByText("Withdraw coordinator permission")).toBeTruthy();
 });
 
 describe("exclusive offer deadlines", () => {

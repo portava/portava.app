@@ -23,7 +23,14 @@ parser.add_argument("--postgrest", required=True, type=Path)
 parser.add_argument("--reference", required=True, type=Path, help="Frozen Roam directory containing live.py")
 parser.add_argument("--output", required=True, type=Path, help="Directory for the concrete non-secret replay trace")
 parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
+parser.add_argument("--replacements-only", action="store_true", help="Run just the mounted Trips replacement case in a clean clone")
+parser.add_argument("--upgrade-replacements", action="store_true",
+                    help="Prepare pending work on 4323 and apply 4330 only inside the disposable copy")
 args = parser.parse_args()
+if args.upgrade_replacements and not (args.replacements_only and args.migrated_template):
+    parser.error("The pending upgrade requires --replacements-only and an integrated --migrated-template")
+if args.replacements_only and args.rehearse_rollout:
+    parser.error("Choose either the replacement scenario or the rollout scenario")
 if args.migrated_template and args.rehearse_rollout:
     parser.error("Rollout requires the pre-Roam template")
 args.output.mkdir(parents=True, exist_ok=True)
@@ -143,12 +150,13 @@ try:
                     if gateway.poll() is not None: raise RuntimeError("Local gateway exited")
                     time.sleep(.1)
             else: raise RuntimeError("Gateway failed readiness check")
-            fixture = dict(origin=origin, service=service, moment=moment, place=place, reference=str(args.reference.resolve()), users=users,
+            fixture = dict(origin=origin, service=service, upgradeReplacements=args.upgrade_replacements, moment=moment, place=place, reference=str(args.reference.resolve()), users=users,
                            tokens={r: secrets.token_urlsafe(32) for r in users})
-            subprocess.run(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs"))],
+            subprocess.run(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs")),
+                            *(["--replacements-only"] if args.replacements_only else [])],
                            env=os.environ | {"ROAM_FIXTURE":json.dumps(fixture),"ROAM_ROLLOUT":str(int(args.rehearse_rollout)),"PGDATABASE":db,"ROAM_TRACE":str(trace)},
                            cwd=api, check=True)
-            if not args.rehearse_rollout:
+            if not args.rehearse_rollout and not args.replacements_only:
                 subprocess.run([sys.executable, str(Path(__file__).with_name("compare_discovery.py")), str(args.reference), str(trace.parent / "discovery-comparison.json")], check=True)
                 subprocess.run([sys.executable, str(Path(__file__).with_name("replay_native_seats.py")), str(args.reference), str(trace)], check=True)
         finally:

@@ -17,6 +17,17 @@ import {
 } from "../../services/roamOutings.ts";
 import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx";
 
+// A submitted party can still approve a changed meeting while it is
+// active. Its receipt remains visible after the owner closes the request.
+function activeParty(link: TripPartyReview) {
+  return ["held", "waitlisted", "pending", "approved", "reconfirm", "checked_in"]
+    .includes(link.currentState ?? "");
+}
+
+function canReview(link: TripPartyReview) {
+  return activeParty(link) || (!link.receipt && link.currentState == null);
+}
+
 export function TripRoamPanel({
   trip,
   viewer,
@@ -34,7 +45,7 @@ export function TripRoamPanel({
     (CoordinatorProposal & { link: string }) | null
   >(null);
   const pending = useRef(false),
-    intent = useRef({ key: "", id: "" });
+    intent = useRef({ key: "", id: "", observed: false });
   const { isCurrent } = useMediaSurfaceActivity(() => {
     setChoices([]);
     setMembers([]);
@@ -66,6 +77,13 @@ export function TripRoamPanel({
       if (!isCurrent()) return;
       const roster = new Set([viewer, ...crew.data.members.map(member => member.id)]);
       setSelected(previous => previous.filter(member => roster.has(member)));
+      // Retry an uncertain proposal under its original ID. Only a complete
+      // owner refresh can retire an already acknowledged review.
+      if (panel.links.includes(intent.current.id)) {
+        intent.current.observed = true;
+      } else if (intent.current.observed) {
+        intent.current = { key: "", id: "", observed: false };
+      }
       setChoices(panel.choices);
       setMembers(crew.data.members);
       setLinks(reviews);
@@ -73,7 +91,7 @@ export function TripRoamPanel({
         const link = reviews.find(row => row.id === reviewLink);
         const party = new Set(terms.attendees);
         if (
-          link?.booker === viewer &&
+          link?.booker === viewer && canReview(link) &&
           link.meeting === terms.meeting &&
           link.checkpoint === terms.checkpoint &&
           link.reviewedCheckpoint === link.checkpoint &&
@@ -114,10 +132,14 @@ export function TripRoamPanel({
       checkpoint: c.checkpoint,
       people: [...selected].sort(),
     };
-    const signature = JSON.stringify(command);
+    const signature = JSON.stringify([trip, viewer, command]);
     if (intent.current.key !== signature)
-      intent.current = { key: signature, id: uuid.v4() };
-    void refresh(() => tripPartyAction(intent.current.id, command));
+      intent.current = { key: signature, id: uuid.v4(), observed: false };
+    const attempt = intent.current;
+    void refresh(async () => {
+      const accepted = await tripPartyAction(attempt.id, command);
+      if (accepted?.id === attempt.id) attempt.observed = true;
+    });
   }
   return (
     <View>
@@ -187,7 +209,7 @@ export function TripRoamPanel({
               {l.wholePartyApproved ? "Whole party approved." : ""}
             </Text>
           )}
-          {l.currentState !== "checked_in" &&
+          {canReview(l) && l.currentState !== "checked_in" &&
             (!l.myConsent || l.checkpoint !== l.reviewedCheckpoint) && (
               <Button
                 label="Confirm my place at this meeting"
@@ -209,15 +231,7 @@ export function TripRoamPanel({
             </Text>
           )}
           {viewer === l.booker &&
-            l.currentState &&
-            [
-              "held",
-              "waitlisted",
-              "pending",
-              "approved",
-              "reconfirm",
-              "checked_in",
-            ].includes(l.currentState) && (
+            activeParty(l) && (
               <Button
                 label="Withdraw this party request"
                 disabled={busy}
@@ -280,7 +294,7 @@ export function TripRoamPanel({
           )}
           {viewer === l.booker && (
             <>
-              {proposal?.link === l.id ? (
+              {canReview(l) && (proposal?.link === l.id ? (
                 <>
                   <Text>
                     {proposal.handle || proposal.principal} can submit for{" "}
@@ -314,7 +328,7 @@ export function TripRoamPanel({
                   disabled={busy || l.consentCount !== l.attendees.length}
                   run={() => void refresh(undefined, l.id)}
                 />
-              )}
+              ))}
               <Button
                 label="Withdraw coordinator permission"
                 disabled={busy}

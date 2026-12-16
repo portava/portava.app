@@ -1,3 +1,4 @@
+import { exerciseReplacements } from "./exercise_replacements.mjs";
 import { exerciseExtensions } from "./exercise_extensions.mjs";
 import { exerciseAssistance } from "./exercise_assistance.mjs";
 import { writeFileSync } from "node:fs";
@@ -871,6 +872,8 @@ async function exerciseSeats() {
   assert.equal(pendingState(), original);
   try {
     sql(sharedFlag+"false where flag='shared_moments_enabled'");
+    const retireDown=migrate("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
+    assert.equal(retireDown.status,0,retireDown.stderr);
     const rollback = migrate(down);
     assert.equal(rollback.status, 0, rollback.stderr);
     assert.equal(pendingState(), original);
@@ -889,6 +892,8 @@ async function exerciseSeats() {
     assert.notEqual(JSON.parse(reclaimed)[0].lease, JSON.parse(original)[0].lease);
     const reapply = migrate(up);
     assert.equal(reapply.status, 0, reapply.stderr);
+    const retireUp=migrate("src/migrations/4330_roam_trip_replacement_consent.sql");
+    assert.equal(retireUp.status,0,retireUp.stderr);
     assert.equal(pendingState(), reclaimed);
     log("Two workers preserved the pending reservation during flag and schema rollback", {
       workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,
@@ -1151,6 +1156,10 @@ async function exerciseSeats() {
     "existing dated Trips stop, two independent consents, revoked consent blocks host approval, one receipt and revision refusal",
     { link, party: 2 },
   );
+  await exerciseReplacements({
+    f, sql, call, action, cmd, publication, owner, client, log,
+    runRoamCoordinator: (await src("server/trips/roamCoordinator.ts")).runRoamCoordinator,
+  });
   // Isolate the city picker from preceding synthetic outings.
   await action("host", cmd("end"), 200, live);
   assert.ok(
@@ -1218,7 +1227,17 @@ async function exerciseSeats() {
 }
 
 try {
-  if (process.env.ROAM_ROLLOUT === "1") {
+  if (process.argv.includes("--replacements-only")) {
+    const postId = randomUUID();
+    sql(`update places set city='Fixture City' where id='${f.place}';
+         insert into posts(id,author_id,canonical_place_id) values ('${postId}','${f.users.host}','${f.place}')`);
+    await exerciseReplacements({
+      f, sql, call, action, cmd, client, log,
+      publication: { ...terms, postId, publicMedia:true, placeId:f.place, activity:"walk", zone:"UTC", cohosts:[] },
+      owner: (await src("services/roam/TripsCoordination.ts")).roamTripsOwner(base, async () => f.tokens.manager),
+      runRoamCoordinator: (await src("server/trips/roamCoordinator.ts")).runRoamCoordinator,
+    });
+  } else if (process.env.ROAM_ROLLOUT === "1") {
     const { rehearseRollout } = await import("./rehearse_rollout.mjs");
     await rehearseRollout({ f, call, sql, src, client, base });
   } else {

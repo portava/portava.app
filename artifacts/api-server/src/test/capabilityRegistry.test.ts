@@ -170,12 +170,12 @@ describe("v2 migration checks on the service client", () => {
     for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
     assert.equal(probes, 1);
   });
-  for (const prefix of ["4309_", "4323_"]) {
+  for (const prefix of ["4309_", "4323_", "4330_"]) {
     it("keeps Roam effects closed without the " + prefix.slice(0, 4) + " receipt, including stale checksums", async () => {
       for (const mismatch of [false, true]) {
         const sent: string[] = [];
         const guarded = withV2SchemaCapability(base, async input => {
-          const path = new URL(String(input)).pathname;
+          const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
           if (path.endsWith("/schema_migration_ledger")) {
             return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
               ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
@@ -188,10 +188,22 @@ describe("v2 migration checks on the service client", () => {
           assert.equal((await rpc("roam_coordinate",op)).status,503,op);
         for (const name of ["roam_core_enqueue","roam_core_claim","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit"])
           assert.equal((await rpc(name)).status,503,name);
+        if (prefix==="4330_") {
+          for (const op of ["propose", "consent", "submit"])
+            assert.equal((await rpc("roam_trip_action", op)).status, 503, op);
+          assert.equal((await rpc("roam_trip_action")).status, 503);
+        }
         if (prefix==="4309_") assert.equal((await rpc("roam_core_finish_outcome")).status,503);
         assert.deepEqual(sent,[]);
         for (const op of ["undelegate","fence"])
           assert.equal((await rpc("roam_coordinate",op)).status,200,op);
+        if (prefix==="4330_") {
+          for (const op of ["read","revoke"]) {
+            const request = new Request(url+"rpc/roam_trip_action", {method:"POST", body:JSON.stringify({op})});
+            assert.equal((await guarded(request)).status,200,op);
+          }
+          assert.equal((await rpc("roam_admission_command","withdraw")).status,200);
+        }
         assert.equal((await rpc("trail_mixed_status")).status,200);
       }
     });

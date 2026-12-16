@@ -107,4 +107,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4318_trail_replacement_identity.sql", "903dbf60fef544283227152237abc915fd21b863062be937fb048cee49b8fc75", ["trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_register()", "trail_mixed_effect_permit()", "trail_departure_facts()"]],
   ["4319_trip_opportunity_access.sql", "4c0b016946390f42785d674779948f773b9369995d3943ace87f9708635b910c", ["publish_trip_access_session()", "trip_opportunity_access", "trip_opportunity_place_access"]],
   ["4323_roam_coordinator_expiry.sql", "bdb213c72161dff4d7bf141a2a566748833bb67d1ae06cb08b52e17f683d3863", ["roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()"]],
+  ["4330_roam_trip_replacement_consent.sql", "b59efb6c3c2fed08eeb92d9da527896d78b2fb38fb9c8ad2eea88531a6930001", ["roam_trip_action()", "roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()"]],
 ];

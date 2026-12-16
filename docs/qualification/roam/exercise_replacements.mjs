@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+
+// Run through the installed admission, Trips, coordinator and Compass owners.
+// Only the dated stop, its crew and the coordinator grant are fixture records.
+export async function exerciseReplacements({
+  f, sql, call, action, cmd, publication, owner, client, runRoamCoordinator, log,
+}) {
+  const trip = randomUUID(), stop = randomUUID();
+  const { booker, attendee, manager } = f.users;
+  const people = [booker, attendee];
+  const base = Date.now();
+  const at = (minutes) => new Date(base + minutes * 60_000).toISOString();
+  sql(`insert into trips(id,owner_id,title,destination_city) values ('${trip}','${booker}','Return','Fixture City');
+    insert into trip_members(trip_id,user_id,status) values ('${trip}','${attendee}','accepted');
+    insert into trip_plan_items(id,trip_id,creator_id,title,place_id,starts_at,ends_at,location_is_private)
+      values ('${stop}','${trip}','${booker}','Reviewed stop','${f.place}',now()-interval '5 minutes',now()+interval '5 hours',false);
+    insert into roam_trip_coordinators values ('${trip}','${manager}',now()+interval '1 hour')`);
+  async function publish(meeting, start=30) {
+    const id = randomUUID();
+    const result = await call("host", "/roam/publications", {
+      ...publication, id, meeting, startsAt: at(start), endsAt: at(start+55),
+      requestUntil: at(start+15), decisionUntil: at(start+30), meetUntil: at(start+40),
+    });
+    assert.equal(result.outcome, "published");
+    return id;
+  }
+  const propose = async (outing) => {
+    const id = randomUUID();
+    const request = { action:"propose", stop, version:0, outing, checkpoint:1, people };
+    const link = (role, body, status) => call(role, "/roam/trip-links/"+id, body, status);
+    const consent = role => link(role, { action:"consent", checkpoint:1 });
+    const coordinate = (role, body, status) => call(role, "/roam/coordination/"+id, body, status);
+    const submit = status => link("booker", {action:"submit"}, status);
+    const review = () => link("booker", request);
+    const enqueue = async () => {
+      const { scope } = await coordinate("booker", {action:"proposal"});
+      return call("booker", "/trips/roam/"+id+"/dispatch", { scope, checkpoint:1 });
+    };
+    assert.equal((await review()).consentCount,0);
+    await consent("booker");
+    await submit(409);
+    await consent("attendee");
+    assert.equal((await review()).consentCount,2);
+    await link("outsider", { action:"read" },404);
+    return { id, outing, link, submit, enqueue, coordinate, review };
+  };
+  const approve = async p => {
+    const command=cmd("approve",{requestId:p.id,bookerId:booker,party:2});
+    const receipt=await action("host",command,200,p.outing);
+    assert.equal(receipt.outcome,"approved");
+    assert.deepEqual(await action("host",command,200,p.outing),receipt);
+    assert.equal((await p.link("attendee",{action:"read"})).wholePartyApproved,true);
+    assert.equal((await call("booker","/roam/outings/"+p.outing)).remaining,1);
+  };
+  const compass = async (...active) => {
+    for(const who of ["attendee","booker","outsider","manager"]) {
+      const { outings } = await call(who,"/compass/roam-outings");
+      assert.deepEqual(outings.map(row=>row.id).sort(),
+        ["attendee","booker"].includes(who) ? active.map(p=>p.id).sort() : [],who);
+    }
+  };
+  const work = () => runRoamCoordinator(client,manager,owner);
+  const original=await propose(await publish("First"));
+  const later=await propose(await publish("Later",120));
+  for (const p of [original,later]) {
+    assert.equal((await p.submit()).receipt.actionKey,p.id);
+    await approve(p);
+  }
+  await compass(original,later);
+  const next=await publish("Second");
+  const staged=await propose(next);
+  const queued=await staged.enqueue();
+  const op={operation:queued.operation,review:(await owner.review(staged.id)).review};
+  assert.equal((await owner.command(staged.id,"reserve",op)).state,"reserved");
+  await staged.submit(409);
+  const staleScope=(await original.coordinate("booker",{action:"proposal"})).scope;
+  const withdrawal=cmd("withdraw",{requestId:original.id});
+  const withdraw=()=>action("booker",withdrawal,200,original.outing);
+  const released=await withdraw();
+  assert.equal(released.outcome,"withdrawn");
+  await compass(later);
+  if (f.upgradeReplacements) {
+    const before = () => sql(`select jsonb_agg(to_jsonb(l)-'retired_by_request' order by id) from roam_trip_links l where stop_id='${stop}'`);
+    const history=before();
+    const installed=spawnSync("psql",["-XAtq","-v","ON_ERROR_STOP=1","-f","src/migrations/4330_roam_trip_replacement_consent.sql"],{encoding:"utf8"});
+    assert.equal(installed.status,0,installed.stderr);
+    assert.equal(before(),history);
+    await compass(later);
+    log("Migrated with a queued alternative and a withdrawn ancestor", {recordsPreserved:true});
+  }
+  const outcome=await work();
+  const receipts = p => Number(sql(`select count(*) from roam_admission_receipts
+    where outing_id='${p.outing}' and actor_id='${booker}' and action_key='${p.id}'`));
+  log("Pre-withdrawal alternate on the same stop after original withdrawal",
+    {outcome, priorConsents:2, newRequests:receipts(staged)});
+  assert.equal(receipts(staged),0,"pre-withdrawal consent cannot submit an alternative");
+  assert.equal(outcome,"fenced");
+  await staged.submit(404);
+  await staged.link("attendee",{action:"consent",checkpoint:1},404);
+  await assert.rejects(owner.command(staged.id,"execute",op));
+  assert.equal(await work(),"idle");
+  const ancestry = sql(`select retired_by_request from roam_trip_links where id='${staged.id}'`);
+  assert.equal(ancestry,original.id);
+  assert.equal(sql(`select cardinality(consented) from roam_trip_links where id='${staged.id}'`),"2");
+  const panel = await call("attendee","/roam/trips/"+trip);
+  assert.ok(!panel.links.includes(staged.id));
+  assert.ok(panel.links.includes(original.id) && panel.links.includes(later.id));
+  assert.equal((await staged.coordinate("manager",{action:"reconcile",...op},409)).error,"review_selection_again");
+  const newTripRevision = async title => {
+    // Change only the trip title via the existing Trips kernel.
+    const before = Number(sql(`select version from trips where id='${trip}'`));
+    const command = {command_id:randomUUID(),actor_role:"user",idempotency_key:randomUUID(),
+      correlation_id:randomUUID(),client_observed_at:new Date().toISOString(),
+      actor_user_id:booker,trip_id:trip,type:"UPDATE_TRIP",payload:{patch:{title}}};
+    const result=JSON.parse(sql(`set role service_role;select public.trip_kernel_execute('${JSON.stringify(command)}'::jsonb)`));
+    assert.equal(result.ok,true,JSON.stringify(result));
+    const after = Number(sql(`select version from trips where id='${trip}' and title='${title}'`));
+    assert.equal(after,before+1);
+    return after;
+  };
+  const changed=await newTripRevision("New trip title");
+  await staged.submit(404);
+  await compass(later);
+  await original.coordinate("booker",{action:"delegate",checkpoint:1,scope:staleScope},409);
+  await original.link("attendee",{action:"revoke"});
+  await original.link("attendee",{action:"consent",checkpoint:1},409);
+  assert.equal((await original.link("attendee",{action:"read"})).myConsent,false);
+  await original.coordinate("booker",{action:"delegate",checkpoint:1,scope:staleScope},409);
+  const second=await propose(next);
+  const fresh=await second.enqueue();
+  assert.deepEqual(await second.enqueue(),fresh);
+  const pendingState=()=>sql(`select jsonb_agg(jsonb_build_array(to_jsonb(l),to_jsonb(j),to_jsonb(n)) order by l.id)
+    from roam_trip_links l left join roam_core_jobs j on j.link=l.id
+    left join roam_coord_operations n on n.operation=j.operation
+    where l.stop_id='${stop}'`);
+  const migrate = file => spawnSync("psql", ["-XAtq","-v","ON_ERROR_STOP=1","-f",file],{encoding:"utf8"});
+  const down = "../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql";
+  const up = "src/migrations/4330_roam_trip_replacement_consent.sql";
+  const snapshot = pendingState();
+  assert.ok(snapshot);
+  const rejected=migrate(down);
+  assert.notEqual(rejected.status,0);
+  assert.match(rejected.stderr,/Pause the Roam owner/);
+  sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
+  try {
+    const reversed=migrate(down);
+    assert.equal(reversed.status,0,reversed.stderr);
+    assert.equal(pendingState(),snapshot);
+    const restored=migrate(up);
+    assert.equal(restored.status,0,restored.stderr);
+    assert.equal(pendingState(),snapshot);
+  } finally {
+    sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
+  }
+  assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
+      from unnest(array['anon','authenticated','service_role']) r,
+      unnest(array['roam_retire_competing_reviews(uuid,uuid,uuid)','roam_release_review_authority()','roam_review_open(roam_trip_links,roam_occurrences)']) f`),"t");
+  await staged.submit(404);
+  assert.equal(await newTripRevision("Final trip title"),changed+1);
+  assert.deepEqual(await second.enqueue(),fresh);
+  assert.equal((await second.review()).consentCount,2);
+  log("Changing only the trip title twice and rolling back with a pending review", {
+    earlierAuthority:false, latestConsentCount:2, pendingOperationPreserved:true, grantsPrivate:true,
+  });
+  assert.equal(await work(),"submitted");
+  assert.equal(await work(),"idle");
+  assert.equal(receipts(second),1);
+  await compass(later);
+  await approve(second);
+  await compass(second,later);
+  assert.deepEqual(await withdraw(),released);
+  assert.deepEqual((await second.review()).receipt,(await second.submit()).receipt);
+  assert.deepEqual(await second.enqueue(),{...fresh,state:"submitted"});
+  assert.equal(await work(),"idle");
+  await compass(second,later);
+  const thirdOuting=await publish("Third");
+  const priorThird=await propose(thirdOuting);
+  await action("host",cmd("end"),200,second.outing);
+  await compass(later);
+  await priorThird.submit(404);
+  const third=await propose(thirdOuting);
+  await third.submit();
+  await approve(third);
+  assert.deepEqual(await withdraw(),released);
+  await compass(third,later);
+  for(const p of [original,later,second,third]) {
+    assert.equal(receipts(p),1);
+    assert.equal((await p.link("booker",{action:"read"})).receipt.actionKey,p.id);
+  }
+  assert.equal(receipts(priorThird),0);
+  for(const p of [original,second,later,third]) {
+    assert.equal(sql(`select roam_seats_used('${p.outing}',now())`),[later,third].includes(p)?"2":"0");
+  }
+  log("Two successive replacements with ancestor replay and an independent later stop", {
+    grantsPerNewLink:2, requestsPerAcceptedLink:1,
+    earlierSeats:0, activeSeats:4, attendeeCalendarEntries:2, outsiderEntries:0,
+  });
+  // Have the authorized owner hold its transaction after release while the
+  // API attempts a previously reviewed alternative on another connection.
+  const contested = await propose(await publish("Contested"));
+  const concurrentOuting=await publish("Racing proposal");
+  const holder = spawn("psql", ["-XAtq","-v","ON_ERROR_STOP=1"],{stdio:["pipe","pipe","inherit"]});
+  const waiting = once(holder.stdout, "data", {signal: AbortSignal.timeout(6000)});
+  const exited = once(holder,"exit");
+  const {key,...terms}=cmd("withdraw",{requestId:third.id});
+  holder.stdin.write(`begin;set local role service_role;select pg_backend_pid(),
+    roam_admission_command('${third.outing}','${booker}','${key}','${JSON.stringify(terms)}'::jsonb)->>'outcome';\n`);
+  try {
+    const [pid,result]=String((await waiting)[0]).trim().split("|");
+    assert.match(pid,/^\d+$/);
+    assert.equal(result,"withdrawn");
+    const replyToNew = await call("booker","/roam/trip-links/"+randomUUID(), {
+      action:"propose", stop, version:0, outing:concurrentOuting, checkpoint:1, people,
+    },409);
+    assert.equal(replyToNew.error,"review_selection_again");
+    const concurrent=contested.submit(404).catch(e=>e);
+    const until=Date.now()+5000;
+    let blocked=false;
+    while (!blocked && Date.now()<until) {
+      blocked=sql(`select exists(select from pg_stat_activity a where datname=current_database()
+        and ${pid}=any(pg_blocking_pids(a.pid)) and query like '%roam_trip_action%')`)==="t";
+      if (!blocked) await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    assert.equal(blocked,true,"the delayed submit must reach the real row lock");
+    holder.stdin.end("commit;\n");
+    const reply=await concurrent;
+    if (reply instanceof Error) throw reply;
+    assert.equal(reply.error,"not_found");
+  } finally {
+    if (!holder.stdin.writableEnded) holder.stdin.end("rollback;\n");
+    assert.equal((await exited)[0],0);
+  }
+  assert.equal(receipts(contested),0);
+  await compass(later);
+  assert.equal((await action("booker",{key,...terms},200,third.outing)).outcome,"withdrawn");
+  log("A submit queued behind the original release cannot create a request", {blocked:true,newRequests:0});
+  const postCommit = await propose(concurrentOuting);
+  assert.equal((await postCommit.review()).consentCount,2);
+  await action("host",cmd("end"),200,concurrentOuting);
+  await action("host",cmd("end"),200,contested.outing);
+  for (const p of [later,third]) await action("host",cmd("end"),200,p.outing);
+  await action("host",cmd("end"),200,original.outing);
+
+  const arriving=await propose(await publish("Arrival",-1));
+  await arriving.submit();
+  await approve(arriving);
+  await action("host",cmd("start"),200,arriving.outing);
+  const checkin=await action("booker",cmd("checkin",{requestId:arriving.id}),200,arriving.outing);
+  assert.equal(checkin.outcome,"checked_in");
+  await compass(arriving);
+  const during=await propose(await publish("In service",12));
+  await action("host",cmd("end"),200,arriving.outing);
+  await during.submit(404);
+  assert.equal(receipts(during),0);
+  await compass();
+  assert.equal(sql(`select state from roam_parties where request_id='${arriving.id}'`),"checked_in");
+  assert.equal(receipts(arriving),1);
+  await action("host",cmd("end"),200,during.outing);
+  log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
+}

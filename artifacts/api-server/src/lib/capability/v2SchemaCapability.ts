@@ -26,10 +26,14 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
     need(path.slice(4) + "()");
     // The previous owner already supports withdrawing authority and fencing
     // an operation. Never require a new dispatch migration to stop an effect.
-    if (path === "rpc/roam_coordinate" && typeof body === "string") {
+    if ((path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action") && typeof body === "string") {
       try {
         const action: unknown = JSON.parse(body)?.op;
-        if (action === "undelegate" || action === "fence") {
+        if (path === "rpc/roam_trip_action" && (action === "read" || action === "revoke")) {
+          files.delete("4330_roam_trip_replacement_consent.sql");
+        }
+        if (path === "rpc/roam_coordinate" && (action === "undelegate" || action === "fence")) {
+          files.delete("4330_roam_trip_replacement_consent.sql");
           files.delete("4309_roam_abandoned_execution.sql");
           files.delete("4323_roam_coordinator_expiry.sql");
         }
@@ -87,7 +91,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const url = new URL(request?.url ?? String(input));
     if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
-    const inspectBody = fields.has(path) || path === "rpc/roam_coordinate";
+    const inspectBody = fields.has(path) || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);
     if (files.size) {
