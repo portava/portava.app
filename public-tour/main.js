@@ -148,7 +148,7 @@
       veil.classList.add("is-measuring");
       holes.textContent = ""; edges.textContent = "";
       const stacked = W < 768 && H > W;
-      const lines = stacked ? ["Look", "up"] : ["Look up"];
+      const lines = document.documentElement.lang === "en" && stacked ? ["Look", "up"] : [window.rumaziText("Look up")];
       const probes = lines.map((l) => { const t = text(l, 0, 0, 100); holes.appendChild(t); return t.getComputedTextLength(); });
       holes.textContent = "";
       const dotK = 0.16, dotGap = 0.05;
@@ -335,7 +335,7 @@
     const fmt = {};
     const tickClock = () => cityButtons.forEach((b) => {
       const el = b.querySelector("[data-tz]"); const tz = el.dataset.tz;
-      fmt[tz] ||= new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz });
+      fmt[tz] ||= new Intl.DateTimeFormat(document.documentElement.lang, { hour: "2-digit", minute: "2-digit", timeZone: tz });
       el.textContent = fmt[tz].format(new Date());
     });
     tickClock(); setInterval(tickClock, 15000);
@@ -805,11 +805,11 @@
       form.hidden = true; done.hidden = false;
       done.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.city === state.city)));
       done.querySelector("[data-done-body]").textContent = state.city
-        ? `Noted. We’ll tell you the moment ${state.city} opens.`
-        : "Which city should we open for you first?";
+        ? window.rumaziText(state.city) + " · " + window.rumaziText("We’ll notify you when this city opens.")
+        : window.rumaziText("Which city should we open for you first?");
     });
     joinButtons.forEach((b) => b.classList.add("is-joined"));
-    joinLabels.forEach((l) => (l.textContent = "You’re on the list"));
+    joinLabels.forEach((l) => (l.textContent = window.rumaziText("You’re on the list")));
     if (focusRoot) focusRoot.querySelector(".done__title")?.focus({ preventScroll: true });
   };
   const renderDone = (state, focusRoot) => {
@@ -826,7 +826,7 @@
       form.classList.remove("is-invalid");
       if (text) { void form.offsetWidth; form.classList.add("is-invalid"); }
       input.setAttribute("aria-invalid", text ? "true" : "false");
-      msg.textContent = text || "";
+      msg.textContent = window.rumaziText(text || "");
     };
     input.addEventListener("input", () => { if (form.classList.contains("is-invalid")) setError(""); });
     form.addEventListener("submit", async (e) => {
@@ -836,7 +836,7 @@
       if (!EMAIL_RE.test(email)) { setError("That doesn’t look like a full email address. Try name@example.com."); input.focus(); return; }
       setError("");
       form.classList.add("is-loading");
-      btn.disabled = true; btn.setAttribute("aria-label", "Joining the waitlist");
+      btn.disabled = true; btn.setAttribute("aria-label", window.rumaziText("Joining the waitlist"));
       try {
         await send({ email, city: null, source: root.closest("section")?.className.split(" ")[0] || "page" });
         const state = { email, city: null, at: new Date().toISOString() };
