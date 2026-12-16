@@ -11,6 +11,8 @@
 
 import * as _Sentry from "@sentry/node";
 
+import { diagnosticOptions } from "./sentryPrivacy.js";
+
 const dsn = process.env["SENTRY_DSN"];
 
 if (dsn) {
@@ -25,6 +27,7 @@ if (dsn) {
     // "express is not instrumented" warning — request context IS available via
     // setupExpressErrorHandler() registered in app.ts, just without OTel wrapping.
     _Sentry.init({
+      ...diagnosticOptions,
       dsn,
       // Include the environment so events are bucketed correctly in the Sentry UI.
       environment: process.env["NODE_ENV"] ?? "development",

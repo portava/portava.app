@@ -2,6 +2,7 @@ import { useCallback, useEffect, type PropsWithChildren } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
+import { diagnosticOptions } from '@/src/lib/sentryPrivacy';
 // Register the geofence background task at module root — must be imported
 // before any call to Location.startGeofencingAsync.
 import '../src/tasks/geofenceExitTask';
@@ -17,6 +18,7 @@ import { Platform, Linking, AppState } from 'react-native';
 // When the DSN is absent (e.g. local dev without the secret) Sentry is a no-op.
 const startupSentryDsn = sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN);
 if (startupSentryDsn) Sentry.init({
+  ...diagnosticOptions,
   dsn: sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN), // a beta build: only an allowlisted beta DSN (deploymentConsistency.ts)
   // Disable Sentry in dev mode to keep the local console clean.
   enabled: !__DEV__,

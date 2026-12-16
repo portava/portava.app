@@ -37,6 +37,7 @@ import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
 import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
 import * as Sentry from '@sentry/react-native';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { icon } from '../../src/theme/tokens';
 
 // ── Privacy section ────────────────────────────────────────────────────────────
@@ -96,11 +97,11 @@ function CheckinModal({
   const done = result != null;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.modal}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Verify Your Visit</Text>
-          <TouchableOpacity onPress={onClose}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close visit verification" style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={24} color="#E8F0FE" />
           </TouchableOpacity>
         </View>
@@ -114,6 +115,8 @@ function CheckinModal({
             </Text>
             <TouchableOpacity
               style={[styles.primaryBtn, loading && styles.btnDisabled]}
+              accessibilityRole="button" accessibilityLabel="Check In"
+              accessibilityState={{ busy: loading, disabled: loading }}
               onPress={handleCheckin}
               disabled={loading}
             >
@@ -146,7 +149,7 @@ function CheckinModal({
                 </Text>
               </>
             )}
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => { onSuccess(); onClose(); }}>
+            <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => { onSuccess(); onClose(); }}>
               <Text style={styles.primaryBtnText}>Done</Text>
             </TouchableOpacity>
           </>
@@ -175,12 +178,12 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
 
   if (done) {
     return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
         <View style={styles.modal}>
           <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
           <Text style={styles.modalSuccessTitle}>Report Submitted</Text>
           <Text style={styles.modalDesc}>Thank you. Our team will review this gem.</Text>
-          <TouchableOpacity style={styles.primaryBtn} onPress={onClose}>
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={onClose}>
             <Text style={styles.primaryBtnText}>Close</Text>
           </TouchableOpacity>
         </View>
@@ -189,11 +192,11 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.modal}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Report this Gem</Text>
-          <TouchableOpacity onPress={onClose}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>
             <Ionicons name="close" size={24} color="#E8F0FE" />
           </TouchableOpacity>
         </View>
@@ -202,6 +205,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
           <TouchableOpacity
             key={r.key}
             style={[styles.reasonRow, reason === r.key && styles.reasonRowActive]}
+            accessibilityRole="radio" accessibilityLabel={r.label} accessibilityState={{ checked: reason === r.key }}
             onPress={() => setReason(r.key)}
           >
             <View style={[styles.radio, reason === r.key && styles.radioActive]} />
@@ -213,6 +217,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
           style={styles.notesInput}
           value={notes}
           onChangeText={setNotes}
+          accessibilityLabel="Additional notes (optional)"
           placeholder="Additional notes (optional)"
           placeholderTextColor="#8A9BB5"
           multiline
@@ -221,6 +226,8 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
 
         <TouchableOpacity
           style={[styles.primaryBtn, (!reason || loading) && styles.btnDisabled]}
+          accessibilityRole="button" accessibilityLabel="Submit Report"
+          accessibilityState={{ busy: loading, disabled: !reason || loading }}
           onPress={() => reason && report(gemId, reason, notes || undefined)}
           disabled={!reason || loading}
         >
@@ -328,16 +335,15 @@ function GemDetailForViewer() {
     }
   }, [gem]);
 
-  // Log the raw technical error to Sentry once per occurrence, but never
-  // render it — a raw DB/network message (e.g. a Postgres column error) is
-  // not something a user should ever see. The UI always shows a friendly,
-  // generic fail-soft message with a retry action instead.
+  // The service error can quote the underlying row or the user's input.
+  // Keep the operation and screen for diagnostics and the visible retry.
+  const loadProblem = loading ? null : error ? 'We could not load this place right now.' : !gem ? 'Gem not found.' : null;
+  const { attempt, beginAttempt } = useAuthAnnouncement(loadProblem);
   useEffect(() => {
     if (error) {
-      Sentry.captureException(new Error(`GemDetailScreen load failed: ${error}`), {
-        tags: { screen: 'gems/[id]' },
-        extra: { gemId: id, rawError: error },
-      });
+      try {
+        Sentry.captureException(new Error('Gem detail load failed'), { tags: { screen: 'gems/[id]' } });
+      } catch { /* The recovery actions must remain available. */ }
     }
   }, [error, id]);
 
@@ -356,15 +362,15 @@ function GemDetailForViewer() {
       <SafeAreaView style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
           <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
-          <Text style={styles.errorText}>
-            {error ? 'We could not load this place right now.' : 'Gem not found.'}
+          <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>
+            {loadProblem}
           </Text>
           {error ? (
-            <TouchableOpacity onPress={refresh} style={styles.retryBtnFull}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { beginAttempt(); void refresh(); }} style={styles.retryBtnFull}>
               <Text style={styles.retryBtnText}>Try Again</Text>
             </TouchableOpacity>
           ) : null}
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtnFull}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => router.back()} style={styles.backBtnFull}>
             <Text style={styles.backBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -377,7 +383,7 @@ function GemDetailForViewer() {
       <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
         {/* Header */}
         <View style={styles.detailHeader}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
           </TouchableOpacity>
           <SaveButton entityType="gem" entityId={id!} initialSaved={savedByMe} recordRankOutcome={false} size={22} />
@@ -602,23 +608,23 @@ function GemDetailForViewer() {
               />
             </View>
           ) : null}
-          <TouchableOpacity style={styles.actionBtn} onPress={() => setShowCheckin(true)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Check In" style={styles.actionBtn} onPress={() => setShowCheckin(true)}>
             <Ionicons name="location" size={20} color="#4C8BF5" />
             <Text style={styles.actionBtnText}>Check In</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={handleAddToPlan}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add to Plan" style={styles.actionBtn} onPress={handleAddToPlan}>
             <Ionicons name="calendar-outline" size={20} color="#4CAF7D" />
             <Text style={[styles.actionBtnText, { color: '#4CAF7D' }]}>Add to Plan</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={() => setBuilderVisible(true)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add to Route" style={styles.actionBtn} onPress={() => setBuilderVisible(true)}>
             <Ionicons name="navigate-outline" size={20} color="#60A5FA" />
             <Text style={[styles.actionBtnText, { color: '#60A5FA' }]}>Add to Route</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={handleShare} disabled={sharing}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Share" style={styles.actionBtn} onPress={handleShare} accessibilityState={{ busy: sharing, disabled: sharing }} disabled={sharing}>
             <Ionicons name="paper-plane-outline" size={20} color="#A78BFA" />
             <Text style={[styles.actionBtnText, { color: '#A78BFA' }]}>Share</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={() => setShowReport(true)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Report" style={styles.actionBtn} onPress={() => setShowReport(true)}>
             <Ionicons name="flag-outline" size={20} color="#FF6B6B" />
             <Text style={[styles.actionBtnText, { color: '#FF6B6B' }]}>Report</Text>
           </TouchableOpacity>
@@ -684,18 +690,20 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#0A1628' },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
   errorText: { color: '#FF6B6B', fontSize: 16, textAlign: 'center' },
-  backBtnFull: { backgroundColor: '#1E2D45', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12, marginTop: 8 },
+  backBtnFull: { minHeight: 48, justifyContent: 'center', backgroundColor: '#1E2D45', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12, marginTop: 8 },
   backBtnText: { color: '#4C8BF5', fontWeight: '600' },
-  retryBtnFull: { backgroundColor: '#4C8BF5', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12, marginTop: 8 },
+  retryBtnFull: { minHeight: 48, justifyContent: 'center', backgroundColor: '#4C8BF5', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12, marginTop: 8 },
   retryBtnText: { color: '#fff', fontWeight: '700' },
 
   detailHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  backBtn: { padding: 4 },
+  backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  closeBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   saveBtn: { padding: 4 },
   coverImage: { width: '100%', height: 220 },
 
@@ -831,12 +839,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 24,
   },
-  modalTitle: { fontSize: 20, fontWeight: '700', color: '#E8F0FE' },
+  modalTitle: { flexShrink: 1, fontSize: 20, fontWeight: '700', color: '#E8F0FE' },
   modalIcon: { alignSelf: 'center', marginBottom: 16 },
   modalDesc: { color: '#B0C4DE', fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: 24 },
   modalSuccessTitle: { fontSize: 22, fontWeight: '800', color: '#4CAF7D', textAlign: 'center', marginBottom: 8 },
 
   primaryBtn: {
+    minHeight: 48,
     backgroundColor: '#4C8BF5',
     borderRadius: 14,
     paddingVertical: 14,
@@ -847,6 +856,7 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
 
   reasonRow: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,

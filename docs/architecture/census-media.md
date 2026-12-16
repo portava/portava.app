@@ -3895,7 +3895,7 @@ linked to what the same visitor reported within 72 hours `artifacts/api-server/s
 gem state's own polarity sets, and summarised `artifacts/api-server/src/services/hiddenGems/HiddenGemOutcomeService.ts:133#export function summarizeGemOutcomes(` behind a privacy floor —
 below `artifacts/api-server/src/services/hiddenGems/HiddenGemOutcomeService.ts:43#export const OUTCOME_MIN_REPORTERS = 3;` reporting visitors NO number is shown, not even the visitor
 count. The gem detail carries it `artifacts/api-server/src/routes/hiddenGems.ts:799#(safe as any).visitOutcomes = await import(`; the gem page states it in one
-sentence only when there is a number `travel-buddy-standalone/app/gems/[id].tsx:565#gemVisitOutcomeSentence(gem.visitOutcomes) ?`, `travel-buddy-standalone/src/services/hiddenGemsMappers.ts:95#export function gemVisitOutcomeSentence(`. Tests:
+sentence only when there is a number `travel-buddy-standalone/app/gems/[id].tsx:571#gemVisitOutcomeSentence(gem.visitOutcomes) ?`, `travel-buddy-standalone/src/services/hiddenGemsMappers.ts:95#export function gemVisitOutcomeSentence(`. Tests:
 `src/test/hiddenGemOutcome.test.ts` (11 cases, route-level included) and the
 client suite.
 
@@ -4280,7 +4280,7 @@ OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:163#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
 (`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:158#export function installPostcardUploadResume`,
-mounted at `travel-buddy-standalone/app/_layout.tsx:347#<MediaUploadResumeSetup />`).
+mounted at `travel-buddy-standalone/app/_layout.tsx:349#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
 With it off, the composer takes the pre-existing signed-PUT path. The only
@@ -4322,7 +4322,7 @@ Saved places and current or upcoming trips are cached BEFORE they are needed
 (`travel-buddy-standalone/src/services/media/mediaOffline.ts:282#export async function prepareOfflineMedia`,
 `travel-buddy-standalone/src/services/media/mediaOfflineDevice.ts:75#export function installMediaOfflineWarmup(`).
 That warm-up is mounted only while `MEDIA_WORLD_SHELL_ENABLED` is on
-(`travel-buddy-standalone/app/_layout.tsx:348#<MediaOfflineWarmupSetup />`).
+(`travel-buddy-standalone/app/_layout.tsx:350#<MediaOfflineWarmupSetup />`).
 
 **§40 services, under `travel-buddy-standalone/src/services/media/`.** They sit
 beside `features/media/services/`, not inside it, because the file ownership

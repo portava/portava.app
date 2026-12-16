@@ -20,15 +20,21 @@
  * warnings under React 19 + jest-expo.
  */
 import React from 'react';
-import { render, waitFor, screen } from '@testing-library/react-native';
+import { render, waitFor, screen, fireEvent } from '@testing-library/react-native';
 import GemDetailScreen from '../../../app/gems/[id].tsx';
 import { getCanonicalPlace } from '../../services/places.ts';
 
 // ── Global mock overrides ─────────────────────────────────────────────────────
 
+const mockBack = jest.fn();
+const mockCapture = jest.fn();
+jest.mock('@sentry/react-native', () => ({
+  ...jest.requireActual('@sentry/react-native'),
+  captureException: (...args: unknown[]) => mockCapture(...args),
+}));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn() }),
   useLocalSearchParams: () => ({ id: 'gem-1' }),
 }));
 jest.mock('react-native-safe-area-context', () => {
@@ -119,6 +125,45 @@ jest.setTimeout(20000);
 describe('Gem detail — duplicate/missing canonical place', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('keeps raw service failures out of the report and provides reachable retry and return', async () => {
+    const refresh = jest.fn();
+    useGemDetail.mockReturnValue({gem:null, loading:false, error:'PRIVATE_GEM_NOTE', refresh});
+    await render(<GemDetailScreen />);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    const [err, fields] = mockCapture.mock.calls[0]!;
+    expect(err.message).not.toContain('PRIVATE_');
+    expect(JSON.stringify(fields)).not.toContain('PRIVATE_');
+    expect(fields.tags.screen).toBe('gems/[id]');
+    expect(screen.getByRole('alert')).toHaveTextContent('We could not load this place right now.');
+    await fireEvent.press(screen.getByRole('button',{name:'Try Again'}));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button',{name:'Go Back'}));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers separate visit and report exits and a reachable Back control', async () => {
+    useGemDetail.mockReturnValue({gem:baseGem, loading:false, error:null, refresh:jest.fn()});
+    await render(<GemDetailScreen />);
+    const button = (name: string) => screen.getByRole('button',{name});
+    const target = (name: string) => expect(button(name)).toHaveStyle({width:48,height:48});
+    target('Go Back');
+    await fireEvent.press(button('Check In'));
+    target('Close visit verification');
+    await fireEvent.press(button('Close visit verification'));
+    expect(screen.queryByText('Verify Your Visit')).toBeNull();
+    await fireEvent.press(button('Report'));
+    target('Close report');
+    expect(button('Submit Report')).toBeDisabled();
+    const choice = screen.getByRole('radio',{name:'Duplicate listing',checked:false});
+    await fireEvent.press(choice);
+    expect(screen.getByRole('radio',{name:'Duplicate listing',checked:true})).toBeTruthy();
+    expect(button('Submit Report')).toBeEnabled();
+    await fireEvent.press(button('Close report'));
+    expect(screen.queryByText('Report this Gem')).toBeNull();
+    await fireEvent.press(button('Go Back'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
   it('renders without crashing and shows the About section from gem fields when the linked place resolves null', async () => {

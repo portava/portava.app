@@ -5,6 +5,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { messagingSessionIdentity } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { diagnosticError, diagnosticUserId } from '../lib/sentryPrivacy.ts';
 import { getSentry } from '../lib/sentry.ts';
 import { timeoutSignal } from '../lib/timeoutSignal.ts';
 
@@ -14,12 +15,16 @@ import { timeoutSignal } from '../lib/timeoutSignal.ts';
  * same convention as crashReporter.ts.
  */
 export function reportEnsureProfileFailure(stage: string, userId: string, e: unknown): void {
-  const sentry = getSentry();
-  sentry?.withScope(scope => {
-    scope.setUser({ id: userId });
-    scope.setTag('ensureProfile_stage', stage);
-    sentry.captureException(e);
-  });
+  try {
+    const sentry = getSentry();
+    sentry?.withScope(scope => {
+      if (diagnosticUserId(userId)) scope.setUser({ id: userId });
+      scope.setTag('ensureProfile_stage', stage);
+      const status = e instanceof Error && /^ensureProfile: API returned ([1-5]\d\d)\b/.exec(e.message);
+      if (status) scope.setTag('ensureProfile_status', status[1]);
+      sentry.captureException(diagnosticError(e));
+    });
+  } catch { /* A diagnostic outage cannot interrupt sign-in. */ }
 }
 
 /** Test seam — set to a fake token to bypass supabase.auth.getSession in ensureProfile. */

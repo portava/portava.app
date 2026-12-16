@@ -23,11 +23,12 @@ const VALID_BODY = {
   componentStack: "at App (App.tsx:10)\nat ErrorBoundary (ErrorBoundary.tsx:5)",
 };
 
+const writes: string[] = [];
 function buildApp() {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as any).log = pino({ level: "silent" });
+    (req as any).log = pino({ level: "error" }, {write: line => { writes.push(line); }});
     next();
   });
   app.use(crashReportRouter);
@@ -58,6 +59,7 @@ describe("POST /crash-report — rate limiter", () => {
   after(() => stopServer(server));
 
   beforeEach(async () => {
+    writes.length = 0;
     await _resetRateLimiter();
   });
 
@@ -68,6 +70,19 @@ describe("POST /crash-report — rate limiter", () => {
       body:    JSON.stringify(body),
     });
   }
+
+  it("accepts older app reports without trusting any client text as a log field", async () => {
+    const res = await post({timestamp:"PRIVATE_TIME", errorMessage:"TypeError: PRIVATE_NOTE",
+      errorStack:"at screen (/Users/PRIVATE_PATH/main.jsbundle:42:13)",
+      componentStack:"at Row (PRIVATE_PERSON.tsx:22:3)", userId:"PRIVATE_EMAIL"});
+    assert.equal(res.status,200);
+    assert.deepEqual(await res.json(),{ok:true});
+    assert.equal(writes.length,1);
+    assert.doesNotMatch(writes[0]!, /PRIVATE_/);
+    assert.match(writes[0]!, /TypeError/);
+    assert.match(writes[0]!, /42:13/);
+    assert.match(writes[0]!, /22:3/);
+  });
 
   it("accepts exactly MAX_REPORTS (10) requests with HTTP 200", async () => {
     for (let i = 0; i < 10; i++) {
