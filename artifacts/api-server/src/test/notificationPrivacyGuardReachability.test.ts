@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
+import { randomUUID } from "node:crypto";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import notificationsRouter from "../routes/notifications.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -74,6 +75,8 @@ function makeClient() {
       feature_flags: [{ flag: "push_notifications_enabled", enabled: false }],
     },
     inserted,
+    // 0062 generates this ID in PostgreSQL. Keep the raw request available for the privacy assertions.
+    insertDefaults: { notifications: () => ({ id: randomUUID() }) },
     users: { [USER_TOK]: USER_ID, [ADMIN_TOK]: ADMIN_ID },
   });
 }

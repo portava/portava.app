@@ -155,6 +155,19 @@ beforeEach(() => {
 afterEach(() => { _setTestFetch(null); });
 
 describe("NotificationService.create — the notification row is actually POSTed", () => {
+  for (const receipt of [null, {}, {id:""}, {id:"notice",user_id:"someone-else"}]) {
+    it("refuses an unverified call notification receipt " + JSON.stringify(receipt), async () => {
+      const sc = realClient(c => c.method === "POST" && c.path === "/rest/v1/notifications"
+        ? new Response(JSON.stringify(receipt), {status:201, headers:{"content-type":"application/json"}})
+        : healthyResponder(c));
+      const result = await new NotificationService(sc as any).createDetailed({
+        userId: USER_ID, eventType: "call.event_room_started", params: { eventTitle:"Test event" },
+      });
+      assert.equal(callsTo("notifications", "POST").length, 1);
+      assert.deepEqual(result, {row:null, refusal:"insert_failed"});
+    });
+  }
+
   it("issues exactly one POST to /rest/v1/notifications, carrying the row", async () => {
     const sc = realClient(healthyResponder);
     const row = await new NotificationService(sc as any).create({

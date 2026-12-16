@@ -236,8 +236,8 @@ export class NotificationService {
       .select('*')
       .single();
 
-    if (error) {
-      logger.error('NotificationService.create: DB insert failed');
+    if (error || typeof data?.id !== 'string' || !data.id.trim() || data.user_id !== input.userId) {
+      logger.error('NotificationService.create: DB insert unconfirmed');
       return { row: null, refusal: 'insert_failed' };
     }
 

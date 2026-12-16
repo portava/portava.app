@@ -103,6 +103,8 @@ export interface FakeClientSpec {
   failOn?: (ctx: FakeReadContext) => FakeDbError | null | undefined;
   /** Rows appended by `.insert(...)`, keyed by table — for asserting writes. */
   inserted?: Record<string, any[]>;
+  /** Database defaults for INSERT RETURNING only. Recorded requests remain unchanged. */
+  insertDefaults?: Record<string, () => Record<string, unknown>>;
   /** Payloads passed to `.update(...)`, keyed by table — for asserting writes. */
   updated?: Record<string, any[]>;
   /** Tables whose writes should resolve as an error. */
@@ -301,7 +303,8 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
               : Array.isArray(writePayload)
                 ? writePayload
                 : [writePayload];
-        return { data: affected, error: null, count: null };
+        const defaults = writeKind === "insert" ? spec.insertDefaults?.[table] : undefined;
+        return { data: defaults ? affected.map(row => ({ ...defaults(), ...row })) : affected, error: null, count: null };
       }
 
       const builder: any = {
