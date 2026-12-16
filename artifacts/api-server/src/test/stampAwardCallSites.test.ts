@@ -202,7 +202,7 @@ const REGISTRY: readonly Site[] = [
     args: /definitionSlug: "top_rated_buddy"/,
     slugs: ["top_rated_buddy"],
     basis: "action_itself",
-    guard: /Number\(summary\.data\.averageAsBuddy\) >= 4\.8 && Number\(summary\.data\.asBuddy\) >= 3/,
+    guard: /if \(Number\(summary\.data\.averageAsBuddy\) >= 4\.8 && Number\(summary\.data\.asBuddy\) >= 3\) \{/,
     why: "a ratings property; no place",
   },
   // ── routes/safeReturn.ts ─────────────────────────────────────────────────
