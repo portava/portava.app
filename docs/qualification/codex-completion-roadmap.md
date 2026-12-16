@@ -60,6 +60,7 @@ December 15 · `447970f9d` · [Commands and logs](/Users/areyouok/build/rumazi-l
 ## 3. Core and Roam — recovery across owners
 
 - [x] Rehearsed [both committed Payments fixes](claude-integration-review.md#committed-payments-review) with `08dd60ecd` locally. Verified the Buddy 4344 checksum, original Trail 4320 and new 4347 together. All 437 application tests, 102 database tests and six additional races passed. Independently verified both worker orders and repeated recovery.
+- [ ] Claude to restore the intended pre-4200 boundary in the [historical RAB permission fixture](claude-integration-review.md#later-evidence-from-both-claude-sessions). All 15 tests passed in the isolated trial. Repeat after integration.
 - [ ] Claude to commit the [4347 rollback correction](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/4347-suggested.patch) and retain the [regression](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-ledger.mjs). The submitted rollback leaves a stale receipt. The isolated correction passed. Codex to retain both test registrations and migration contracts at integration and repeat the tests. Resolve the separate RAB and Trail 4320 collision against authoritative migration history and the ten RAB conflicts before including the RAB review release.
 
 **Verify additional combinations · CORE-01, CHANGE-04–06, ROAM-01, PROD-02**
