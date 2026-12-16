@@ -18,7 +18,9 @@ import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
   Modal, Alert, Platform,
 } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
+import { usePrivateSurfaceKey, usePrivateFocusEffect } from '../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { CalendarClock, ChevronDown, ChevronUp, Zap, X } from 'lucide-react-native';
 import {
   getTripAvailability, patchTripOpenDays,
@@ -84,10 +86,10 @@ function CellEditSheet({ date, currentStatus, onChoose, onClose }: CellEditSheet
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={ts.overlay} onPress={onClose}>
-        <Pressable style={ts.sheet} onPress={() => {}}>
+      <Pressable accessible={false} style={ts.overlay} onPress={onClose}>
+        <Pressable accessible={false} style={ts.sheet} onPress={() => {}}>
           <View style={ts.handle} />
-          <Pressable style={ts.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close availability editor" style={ts.closeBtn} onPress={onClose} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>
 
@@ -96,7 +98,8 @@ function CellEditSheet({ date, currentStatus, onChoose, onClose }: CellEditSheet
 
           {options.map((opt) => (
             <Pressable
-              key={opt.key}
+              key={opt.key} accessibilityRole="radio" accessibilityState={{checked:opt.active}}
+              accessibilityLabel={opt.key === 'free' ? 'Mark as Free' : opt.key === 'busy' ? 'Mark as Busy' : 'Clear'}
               style={[ts.optionRow, opt.active && ts.optionRowActive]}
               onPress={() => { onChoose(opt.key); onClose(); }}
             >
@@ -122,7 +125,12 @@ interface Props {
   onPlanMeetup?: (date: string) => void;
 }
 
-export function TripAvailabilitySection({
+export function TripAvailabilitySection(props: Props) {
+  const scope = usePrivateSurfaceKey();
+  return <TripAvailability key={JSON.stringify([scope,props.currentUserId,props.tripId,props.startDate,props.endDate])} {...props}/>;
+}
+
+function TripAvailability({
   tripId,
   currentUserId,
   startDate,
@@ -137,26 +145,55 @@ export function TripAvailabilitySection({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [editSheet,   setEditSheet]   = useState<{ date: string; status: CellStatus } | null>(null);
 
+  const active = React.useRef<AbortController | null>(null);
+  const saving = React.useRef(false);
+  const [pending, setPending] = useState(false);
   const load = useCallback(async () => {
+    const controller = active.current;
+    if (!controller || controller.signal.aborted) return;
+    const owner = captureMessagingOwnerRequest();
     setLoading(true);
     setError(null);
-    const res = await getTripAvailability(tripId);
+    setMembers([]);
+    setBestDays([]);
+    setSelectedDay(null);
+    setEditSheet(null);
+    if (!owner || owner.ownerId !== currentUserId) {
+      setLoading(false);
+      setError('Sign in again to view availability.');
+      return;
+    }
+    const res = await getTripAvailability(tripId,{owner,signal:controller.signal});
+    if (controller.signal.aborted || !owner.isCurrent()) return;
     setLoading(false);
     if (res.ok && res.data) {
       const ms = res.data.members;
       setMembers(ms);
-      setBestDays(res.data.bestDays ?? []);
+      setBestDays(res.data.bestDays);
       if (ms.length > COLLAPSE_THRESHOLD) setCollapsed(true);
-    } else {
-      setError(res.message ?? null);
-    }
-  }, [tripId]);
+    } else setError('Could not load trip availability.');
+  }, [tripId,currentUserId]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePrivateFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    void load();
+    return () => {
+      controller.abort();
+      active.current = null;
+      saving.current = false;
+      setPending(false);
+      setMembers([]);
+      setBestDays([]);
+      setSelectedDay(null);
+      setEditSheet(null);
+      setLoading(true);
+    };
+  }, [load]));
 
   // ── Own-cell tap handler ────────────────────────────────────────────────────
   const handleOwnCellPress = useCallback((date: string, status: CellStatus) => {
-    setEditSheet({ date, status });
+    if (active.current && !saving.current) setEditSheet({ date, status });
   }, []);
 
   // ── Toggle choice → optimistic update → API ─────────────────────────────────
@@ -166,7 +203,11 @@ export function TripAvailabilitySection({
 
     const prevOpenDays = me.openDays ?? {};
     const date = editSheet?.date;
-    if (!date) return;
+    const controller = active.current;
+    const owner = captureMessagingOwnerRequest();
+    if (!date || !controller || controller.signal.aborted || saving.current || !owner || owner.ownerId !== currentUserId) return;
+    saving.current = true;
+    setPending(true);
 
     const newOpenDays: Record<string, TimeBlock[]> = { ...prevOpenDays };
     if (choice === 'free')       newOpenDays[date] = ALL_BLOCKS;
@@ -177,15 +218,16 @@ export function TripAvailabilitySection({
       prev.map((m) => m.userId === currentUserId ? { ...m, openDays: newOpenDays } : m),
     );
 
-    const result = await patchTripOpenDays(tripId, newOpenDays);
-
+    const result = await patchTripOpenDays(tripId, newOpenDays, {owner,signal:controller.signal});
+    if (controller.signal.aborted || !owner.isCurrent()) return;
     if (!result.ok) {
-      setMembers((prev) =>
-        prev.map((m) => m.userId === currentUserId ? { ...m, openDays: prevOpenDays } : m),
-      );
-      Alert.alert('Could not update', result.message ?? 'Please try again.');
+      Alert.alert('Could not confirm the update', 'Checking the saved availability again.');
+      await load();
     }
-  }, [members, currentUserId, editSheet, tripId]);
+    if (controller.signal.aborted || !owner.isCurrent()) return;
+    saving.current = false;
+    setPending(false);
+  }, [members, currentUserId, editSheet, tripId, load]);
 
   const days      = generateTripDays(startDate, endDate);
   const freeNow   = members.filter((m) => m.quickStatus?.status === 'free_now').length;
@@ -205,7 +247,15 @@ export function TripAvailabilitySection({
     );
   }
 
-  if (error || members.length === 0) return null;
+  if (error) return (
+    <View style={s.wrap}>
+      <Text accessibilityRole="alert" style={s.noDates}>{error}</Text>
+      <Pressable accessibilityRole="button" style={s.editBtn} onPress={load}>
+        <Text style={s.editBtnText}>Retry availability</Text>
+      </Pressable>
+    </View>
+  );
+  if (members.length === 0) return null;
 
   return (
     <View style={s.wrap}>
@@ -254,6 +304,7 @@ export function TripAvailabilitySection({
               mode="trip"
               onEditOwn={() => router.push('/availability')}
               onPlanMeetup={onPlanMeetup}
+              saving={pending}
               onOwnCellPress={handleOwnCellPress}
               selectedDay={selectedDay}
               onSelectedDayChange={setSelectedDay}
