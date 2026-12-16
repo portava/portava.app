@@ -102,14 +102,20 @@ async function history(actor:string,target:string,request_id:string|null) {
   const result=await rpc('trail_fare_instruction',{actor,target,request_id,op:'history',p:{}});
   return z.array(instruction).parse(result.instructions);
 }
-async function recordObservation(provider:PaymentProvider,s:PaymentIntentSnapshot) {
+function checkedObservation(s:PaymentIntentSnapshot) {
   const v=observation.safeParse({at:s.updatedAt,captured:s.amountCapturedMinor,refunded:s.amountRefundedMinor,capturable:s.amountCapturableMinor,state:s.state});
   if(!v.success || v.data.refunded>v.data.captured || v.data.captured>s.amount.amountMinor-v.data.capturable ||
     (['succeeded','canceled'].includes(s.state) && v.data.capturable!==0) || (s.state==='succeeded' && v.data.captured===0)) return null;
-  return observation.nullable().parse(await rpc('trail_link_fare_intent',{instruction_id:s.reference.id,provider:provider.id,
-    handle:intentHandle(s),observed:{...s.amount,...v.data,rank:intentCounters(s)[2]}}));
+  return v.data;
 }
-async function paymentStatus(row:History,provider:PaymentProvider) {
+async function recordObservation(provider:PaymentProvider,s:PaymentIntentSnapshot) {
+  const v=checkedObservation(s);
+  if(!v) return null;
+  return observation.nullable().parse(await rpc('trail_link_fare_intent',{instruction_id:s.reference.id,provider:provider.id,
+    handle:intentHandle(s),observed:{...s.amount,...v,rank:intentCounters(s)[2]}}));
+}
+// A read-only caller checks the processor's reply the same way but records nothing.
+async function paymentStatus(row:History,provider:PaymentProvider,persist=true) {
   const unknown={state:'reconciling',processorExposure:row.amount};
   if(!row.claimed) return {processorExposure:0,state:row.withdrawn?'withdrawn':row.until<=Math.floor(Date.now()/1000)?'expired':'authorized_by_payer'};
   if(!row.intent || provider.id!==row.intent.processor) return unknown;
@@ -122,7 +128,7 @@ async function paymentStatus(row:History,provider:PaymentProvider) {
       !n.safeParse(s.amountCapturedMinor).success || !n.safeParse(s.amountRefundedMinor).success ||
       !n.safeParse(s.amountCapturableMinor).success || s.amountCapturableMinor>row.amount-s.amountCapturedMinor ||
       s.amountCapturedMinor>row.amount || s.amountRefundedMinor>s.amountCapturedMinor) return unknown;
-    const recorded=await recordObservation(provider,s);
+    const recorded=persist ? await recordObservation(provider,s) : checkedObservation(s);
     if(!recorded) return unknown;
     const {captured,refunded,capturable,state:processorState}=recorded;
     const state=refunded>0?(refunded===captured?'refunded':'partially_refunded'):
@@ -174,25 +180,31 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
   return summaries;
 }
 
+const nativeShare=z.object({canceled:z.boolean(),provider:name,booking:name,native_receipt:name,settlement,locator,version:id,
+  currency,amount,quote_digest:digest,revision_digest:digest});
+type NativeShare=z.infer<typeof nativeShare>;
+type Reviewed={version:string;generation?:number;quote:string;currency:string};
+interface CountedLine {
+  status:Awaited<ReturnType<typeof paymentStatus>>|null;
+  value:bigint; released:boolean; releaseUnrecorded:boolean; selected:boolean;
+}
 // Keep currencies independent. An exact current fare can already be present in the
 // selected plan. Credit only that part of processor exposure, once, to its own payer.
-export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
-  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void) {
-  // Load both sets in one database snapshot so a concurrent payer registration
-  // cannot remove a share from one read before it appears in the other.
-  const snapshot=await rpc('trail_fare_instruction',{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
-  const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
-    await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
-  const rows=z.array(instruction).parse(snapshot.instructions);
-  const nativeOnly=z.array(z.object({canceled:z.boolean(),provider:name,booking:name,native_receipt:name,settlement,locator,version:id,
-    currency,amount,quote_digest:digest,revision_digest:digest})).parse(snapshot.native);
+// Every reader counts obligations with this one rule. Only the dispatch path
+// persists processor observations and carrier releases. A read-only caller keeps
+// an unrecorded release at its full value and reports it as unrecorded.
+async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[],nativeOnly:NativeShare[],owners:TrailFareOwners|undefined,persist:boolean) {
   const totals=new Map<string,bigint>();
   const obligations=new Map<string,bigint>();
+  const lines=new Map<History|NativeShare,CountedLine>();
   const provider=owners?.payments??getPaymentProvider();
   const candidates=rows.filter(row=>row.request===scope.request_id && row.version===reviewed.version && row.quote===reviewed.quote);
   const active=candidates.length || nativeOnly.some(row=>row.version===reviewed.version) ? await current(scope) : null;
   const ctx=active && active.request===scope.request_id && active.version===reviewed.version &&
     active.quote===reviewed.quote && active.generation===reviewed.generation ? active : null;
+  const released=async(binding:Parameters<typeof cancellationFor>[0])=>persist
+    ? {release:await recordRelease(scope,binding,owners),unrecorded:false}
+    : {release:null,unrecorded:!!await cancellationFor(binding,owners)};
   // A matching amount or carrier booking alone cannot fund a different selection.
   // Keep the full obligation until the current payer, trip, quote and source all match.
   const credited=new Set<number>();
@@ -210,11 +222,12 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
     row.version===reviewed.version && row.locator.quote===reviewed.quote)]);
   let selected=0n;
   for(const row of rows) {
-    const status=await paymentStatus(row,provider);
+    const status=await paymentStatus(row,provider,persist);
     const processor=BigInt(status.processorExposure);
     if(row.claimed) totals.set(row.currency,(totals.get(row.currency)??0n)+processor);
     let native=BigInt(row.binding.native_amount_minor);
-    const release=row.native_canceled ? {unsubmitted:!row.claimed} : await recordRelease(scope,row.binding,owners);
+    const read=row.native_canceled ? {release:{unsubmitted:!row.claimed},unrecorded:false} : await released(row.binding);
+    const release=read.release;
     if(row.void_requested || release) {
       // Preserve the original booking. Only settled corrections or a durable
       // pre-dispatch fence plus a carrier release can eliminate its exposure.
@@ -225,6 +238,8 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
     if(!release && !row.void_requested) native-=BigInt(row.refund_credited_minor??0);
     const value=native>processor?native:processor;
     obligations.set(row.currency,(obligations.get(row.currency)??0n)+value);
+    const counted:CountedLine={status,value,released:!!release,releaseUnrecorded:read.unrecorded,selected:false};
+    lines.set(row,counted);
     if(release || row.void_requested || !ctx || row.currency!==reviewed.currency || row.version!==ctx.version || row.quote!==ctx.quote) continue;
     const b=row.binding;
     const l=selectedLine(row.line,b.locator);
@@ -234,15 +249,19 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
       isDeepStrictEqual(b.settlement,proof.p.settlement) && isDeepStrictEqual(allocation.parse(b),l.allocation)) {
       credited.add(l.line);
       selected+=value;
+      counted.selected=true;
       if(!row.withdrawn && row.until>Math.floor(Date.now()/1000)) pendingReceipts.delete(row);
     }
   }
   for(const row of nativeOnly) {
-    const release=row.canceled ? {unsubmitted:true} : await recordRelease(scope,{...row,issuer:row.provider},owners);
+    const read=row.canceled ? {release:{unsubmitted:true},unrecorded:false} : await released({...row,issuer:row.provider});
+    const release=read.release;
     // A claim may have won while the carrier was being read. Carry the full
     // amount for this snapshot. The next atomic budget read joins its intent.
     const original=release?.unsubmitted ? 0n : BigInt(row.amount);
     obligations.set(row.currency,(obligations.get(row.currency)??0n)+original);
+    const counted:CountedLine={status:null,value:original,released:!!release,releaseUnrecorded:read.unrecorded,selected:false};
+    lines.set(row,counted);
     if(release || !ctx || row.currency!==reviewed.currency || row.version!==ctx.version || row.locator.quote!==ctx.quote) continue;
     const l=selectedLine(row.locator.line,row.locator);
     if(!l || row.quote_digest!==l.allocation.quote_digest || row.revision_digest!==l.allocation.revision_digest ||
@@ -252,9 +271,23 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
       isDeepStrictEqual(row.settlement,proof.p.settlement)) {
       credited.add(l.line);
       selected+=original;
+      counted.selected=true;
       pendingReceipts.delete(row);
     }
   }
+  return {totals,obligations,selected,pendingReceipts,lines};
+}
+
+export async function personalFareExposure(scope:FareScope,reviewed:{version:string;generation?:number;quote:string;currency:string;my_amount:number;
+  my_facts:{budget_minor:number;reserve_minor:number;currency_limits?:Record<string,{budget_minor:number;reserve_minor:number}>}|null},owners?:TrailFareOwners, onSnapshot?:(snapshot:unknown,service:{known:string;selected:string},receiptsCurrent:boolean)=>void) {
+  // Load both sets in one database snapshot so a concurrent payer registration
+  // cannot remove a share from one read before it appears in the other.
+  const snapshot=await rpc('trail_fare_instruction',{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
+  const service=z.object({known:z.string().regex(/^\d+$/),selected:z.string().regex(/^\d+$/)}).parse(
+    await rpc('trail_service_evidence',{actor:scope.actor,target:scope.target,version_id:reviewed.version,generation_id:reviewed.generation??null,c:reviewed.currency}));
+  const rows=z.array(instruction).parse(snapshot.instructions);
+  const nativeOnly=z.array(nativeShare).parse(snapshot.native);
+  const {totals,obligations,selected,pendingReceipts}=await countObligations(scope,reviewed,rows,nativeOnly,owners,true);
   onSnapshot?.(snapshot,service,pendingReceipts.size===0);
   const amounts=[...totals].sort(([a],[b])=>a.localeCompare(b)).map(([currency,value])=>({currency,amount_minor:value.toString()}));
   const facts=reviewed.my_facts;
@@ -278,6 +311,213 @@ export async function personalFareExposure(scope:FareScope,reviewed:{version:str
   return {fare_processor_exposure:amounts,...(additionalBudgets.length?{additional_fare_budgets:additionalBudgets}:{}),
     fare_budget:{currency:reviewed.currency,selected_credit_minor:selected.toString(),
     known_exposure_minor:exposure.toString(),...(service.known!=='0'?{service_exposure_minor:service.known,service_selected_credit_minor:service.selected}:{}),party_reserved_minor:heldElsewhere.toString(),reserve_minor:facts.reserve_minor,remaining_minor:balance.toString()}};
+}
+
+/**
+ * Read-only funding facts for comparing reviewed optional visits with a fixed
+ * Trail (Trips `readTrailFundedOptions`). The shape is the Trips fixture's funding
+ * part; that reader adds its own reviewed `visits`. It holds every participant's
+ * private exposure, so it never leaves the server. Nothing here reserves money,
+ * records evidence, captures, voids or refunds.
+ */
+export const FUNDING_SNAPSHOT_TTL_S=60;
+/** Minor units by participant, then currency. Every participant of the reviewed
+ * plan appears, with exactly the currencies of their reviewed limits. */
+export type FundingAmounts=Record<string,Record<string,number>>;
+export interface TrailFundingScope {trip:string;version:string;generation:number;request:string;quote:string;surface:string}
+/** The parts of a reviewed optional visit that a paid receipt must match exactly. */
+export interface FundingVisit {id:string;source_key:string;source_revision:number;source_receipt:string;quote:string;
+  starts:readonly number[];costs:FundingAmounts}
+/** One paid receipt line that funds exactly one visit's cost for its own payer. */
+export interface CreditableReceiptLine {id:string;source_key:string;source_revision:number;source_receipt:string;quote:string;
+  start:number;payer:string;currency:string;amount:number;receipt:string;line:number}
+export type WithheldReason='duplicate'|'partial'|'refunded'|'expired'|'payer_changed'|'currency'|'released'|'unverified';
+/** A receipt line bound to a visit that cannot be credited. Its obligation stays in `commitments`. */
+export interface WithheldReceiptLine {visit:string;payer:string;currency:string;amount:number;receipt:string;line:number;reason:WithheldReason}
+export interface TrailFundingSnapshot {
+  scope:TrailFundingScope;
+  /** True only when every obligation was read from its owner. Trips must not compare otherwise. */
+  complete:boolean;
+  incomplete:string[];
+  /** Epoch seconds. Usable while observed <= now < until. */
+  observed:number;
+  until:number;
+  /** Owed or paid, less what the reviewed plan already prices. */
+  commitments:FundingAmounts;
+  /** Held by funding reservations for the payer's other current reviews. */
+  reserves:FundingAmounts;
+  /** commitments + reserves: what Trips subtracts from each limit. */
+  exposure:FundingAmounts;
+  credits:CreditableReceiptLine[];
+  withheld:WithheldReceiptLine[];
+}
+const fundingPlan=z.object({trip:id,request:id,version:id,generation:n,quote:id,private_until:n.optional(),
+  binding:z.object({surface:name,currency,until:n}).passthrough(),
+  people:z.array(z.object({id,facts:z.object({currency_limits:z.record(currency,z.unknown()).optional()}).passthrough()}).passthrough()).min(1),
+}).passthrough();
+const visitReceipt=receipt.extend({terms:serviceTerms});
+const minor=z.string().regex(/^\d+$/);
+type BudgetRow=History|NativeShare;
+
+// Settled, unrefunded and wholly this payer's: anything less needs finer evidence.
+function withheldFor(row:BudgetRow,counted:CountedLine,payer:string,visit:FundingVisit,observed:number):WithheldReason|null {
+  const status=counted.status;
+  if('binding' in row) {
+    if(row.binding.payer!==payer) return 'payer_changed';
+    if(row.withdrawn || row.void_requested || row.native_canceled) return 'released';
+  } else if(row.canceled) return 'released';
+  if(counted.released || counted.releaseUnrecorded) return 'released';
+  // The reviewed plan already prices this line. Crediting it again would count it twice.
+  if(counted.selected) return 'duplicate';
+  if('binding' in row && ((row.refund_pending_minor??0)>0 || (row.refund_credited_minor??0)>0 ||
+    (status && 'refunded' in status && (status.refunded??0)>0))) return 'refunded';
+  if(counted.value===0n) return 'refunded';
+  if(status?.state==='reconciling') return 'unverified';
+  if(status?.state==='expired' || ('binding' in row && row.until<=observed)) return 'expired';
+  if(counted.value!==BigInt(row.amount)) return 'partial';
+  const cost=visit.costs[payer];
+  if(!cost) return 'payer_changed';
+  if(cost[row.currency]===undefined) return 'currency';
+  if(cost[row.currency]!==row.amount) return 'partial';
+  if(visit.starts.length!==1) return 'unverified';
+  return null;
+}
+// The receipt is read from its issuer by the original locator. Returns its expiry.
+async function visitReceiptProof(row:BudgetRow,payer:string,visit:FundingVisit,owners?:TrailFareOwners):Promise<number|WithheldReason> {
+  const [issuer,ref,booking,native]='binding' in row
+    ? [row.binding.issuer,row.binding.locator,row.binding.booking,row.binding.native_receipt]
+    : [row.provider,row.locator,row.booking,row.native_receipt];
+  const owner=owners?.carriers.get(issuer);
+  if(!owner) return 'unverified';
+  try {
+    const v=visitReceipt.safeParse(await owner.lookup(ref));
+    if(!v.success) return 'unverified';
+    const r=v.data, t=r.terms;
+    if(r.issuer!==issuer || !isDeepStrictEqual(r.locator,ref) || r.booking!==booking || r.receipt!==native ||
+      t.source_receipt!==visit.source_receipt || t.source_revision!==visit.source_revision || t.start!==visit.starts[0]) return 'unverified';
+    if(r.billing.currency!==row.currency || t.currency!==row.currency) return 'currency';
+    const share=r.billing.shares[payer];
+    if(!share) return 'payer_changed';
+    if(share!==row.amount) return 'partial';
+    if(owner.readCancellation && await owner.readCancellation(ref)!=null) return 'released';
+    return r.valid_until;
+  } catch {return 'unverified';}
+}
+
+/**
+ * Current commitments, reserves and creditable receipt lines for each participant
+ * and currency of one reviewed whole Trail. `actor` is a payer named on the
+ * request; the plan is read as that payer. Returns null when the plan is not
+ * current for exactly this scope, changes during the read, or expires. Throws
+ * when storage is unavailable.
+ */
+export async function readTrailFundingSnapshot(request:TrailFundingScope&{actor:string},visits:readonly FundingVisit[],
+  owners?:TrailFareOwners,clock:()=>number=()=>Math.floor(Date.now()/1000)):Promise<TrailFundingSnapshot|null> {
+  const observed=clock();
+  const scope:TrailFundingScope={trip:request.trip,version:request.version,generation:request.generation,
+    request:request.request,quote:request.quote,surface:request.surface};
+  const planArgs={actor:request.actor,target:scope.trip,request_id:scope.request,version_id:scope.version};
+  const raw=await rpc('trail_fare_plan',planArgs);
+  const parsed=fundingPlan.safeParse(raw);
+  if(!parsed.success) return null;
+  const plan=parsed.data;
+  if(plan.trip!==scope.trip || plan.request!==scope.request || plan.version!==scope.version ||
+    plan.generation!==scope.generation || plan.quote!==scope.quote || plan.binding.surface!==scope.surface) return null;
+  const session=plan.binding.currency;
+  const reviewed={version:scope.version,generation:scope.generation,quote:scope.quote,currency:session};
+  let until=Math.min(observed+FUNDING_SNAPSHOT_TTL_S,plan.binding.until,plan.private_until??Infinity);
+  const incomplete=new Set<string>();
+  const commitments:Record<string,Record<string,bigint>>={}, reserves:Record<string,Record<string,bigint>>={};
+  type Eligible={visit:FundingVisit;payer:string;currency:string;amount:number;receipt:string;line:number;until:number};
+  const eligible:Eligible[]=[];
+  const withheld:WithheldReceiptLine[]=[];
+  for(const person of plan.people) {
+    const payer=person.id;
+    if(commitments[payer]) continue;
+    // One budget snapshot per participant. Mixed currencies stay separate.
+    const personal={actor:payer,target:scope.trip,request_id:scope.request};
+    const budget=await rpc('trail_fare_instruction',{...personal,request_id:null,op:'budget',p:{}});
+    const rows=z.array(instruction).parse(budget.instructions);
+    const nativeOnly=z.array(nativeShare).parse(budget.native);
+    const counted=await countObligations(personal,reviewed,rows,nativeOnly,owners,false);
+    commitments[payer]={}; reserves[payer]={};
+    for(const unit of [...new Set([session,...Object.keys(person.facts.currency_limits??{})])].sort()) {
+      const args={actor:payer,target:scope.trip,version_id:scope.version,generation_id:scope.generation,c:unit};
+      const [held,service]=await Promise.all([rpc('trail_other_reservations',args),rpc('trail_service_evidence',args)]);
+      const booked=z.object({known:minor,selected:minor}).parse(service);
+      reserves[payer]![unit]=BigInt(minor.parse(held));
+      const owed=(counted.obligations.get(unit)??0n)-(unit===session?counted.selected:0n)+BigInt(booked.known)-BigInt(booked.selected);
+      commitments[payer]![unit]=owed;
+      if(owed<0n) incomplete.add('negative_commitment');
+    }
+    for(const [row,line] of counted.lines) {
+      // Unknown processor state or an unrecorded release is counted in full, so the read is incomplete.
+      if(line.status?.state==='reconciling') incomplete.add('processor_unconfirmed');
+      if(line.releaseUnrecorded) incomplete.add('release_unrecorded');
+      const planned='binding' in row ? row.request===scope.request && row.version===scope.version && row.quote===scope.quote
+        : row.version===scope.version && row.locator.quote===scope.quote;
+      const settled=line.selected || line.released || ('binding' in row && (row.withdrawn || row.void_requested));
+      if(planned && !settled) incomplete.add('plan_receipt_unverified');
+    }
+    for(const visit of visits) {
+      for(const [row,line] of counted.lines) {
+        const ref='binding' in row ? row.binding.locator : row.locator;
+        if(ref.trip!==scope.trip || ref.quote!==visit.quote || ref.receipt!==visit.source_receipt) continue;
+        const native='binding' in row ? row.binding.native_receipt : row.native_receipt;
+        const base={visit:visit.id,payer,currency:row.currency,amount:row.amount,receipt:native,line:ref.line};
+        const reason=withheldFor(row,line,payer,visit,observed);
+        if(reason) {withheld.push({...base,reason});continue;}
+        const proof=await visitReceiptProof(row,payer,visit,owners);
+        if(typeof proof==='string') withheld.push({...base,reason:proof});
+        else if(proof<=observed) withheld.push({...base,reason:'expired'});
+        else eligible.push({...base,visit,until:proof});
+      }
+    }
+  }
+  // Count one receipt line once. Two lines for one visit and payer, or one line
+  // offered for two visits, is ambiguous: keep every obligation and credit neither.
+  const unique=new Map<string,Eligible>();
+  for(const e of eligible) unique.set(JSON.stringify([e.visit.id,e.payer,e.receipt,e.line]),e);
+  const tally=(key:string,counts:Map<string,number>)=>counts.set(key,(counts.get(key)??0)+1);
+  const perVisit=new Map<string,number>(), perLine=new Map<string,number>();
+  for(const e of unique.values()) {
+    tally(JSON.stringify([e.visit.id,e.payer,e.currency]),perVisit);
+    tally(JSON.stringify([e.payer,e.receipt,e.line]),perLine);
+  }
+  const credits:CreditableReceiptLine[]=[];
+  for(const e of unique.values()) {
+    const {visit,until:expires,...line}=e;
+    if(perVisit.get(JSON.stringify([visit.id,e.payer,e.currency]))!==1 || perLine.get(JSON.stringify([e.payer,e.receipt,e.line]))!==1) {
+      withheld.push({...line,visit:visit.id,reason:'duplicate'});
+      continue;
+    }
+    credits.push({id:visit.id,source_key:visit.source_key,source_revision:visit.source_revision,source_receipt:visit.source_receipt,
+      quote:visit.quote,start:visit.starts[0]!,payer:e.payer,currency:e.currency,amount:e.amount,receipt:e.receipt,line:e.line});
+    until=Math.min(until,expires);
+  }
+  const order=(a:{payer:string;currency:string;receipt:string;line:number},b:typeof a)=>
+    JSON.stringify([a.payer,a.currency,a.receipt,a.line])<JSON.stringify([b.payer,b.currency,b.receipt,b.line])?-1:1;
+  credits.sort((a,b)=>a.id===b.id?order(a,b):a.id<b.id?-1:1);
+  withheld.sort((a,b)=>a.visit===b.visit?(a.reason===b.reason?order(a,b):a.reason<b.reason?-1:1):a.visit<b.visit?-1:1);
+  // The plan must not change while it is read, and the snapshot must still be usable.
+  if(!isDeepStrictEqual(raw,await rpc('trail_fare_plan',planArgs)) || until<=observed || clock()>=until) return null;
+  const limit=BigInt(Number.MAX_SAFE_INTEGER);
+  const amounts=(source:Record<string,Record<string,bigint>>,add?:Record<string,Record<string,bigint>>)=>{
+    const result:FundingAmounts={};
+    for(const [payer,units] of Object.entries(source)) {
+      result[payer]={};
+      for(const [unit,value] of Object.entries(units)) {
+        const total=value+(add?.[payer]?.[unit]??0n);
+        if(total>limit || total< -limit) return null;
+        result[payer]![unit]=Number(total);
+      }
+    }
+    return result;
+  };
+  const owed=amounts(commitments), held=amounts(reserves), exposure=amounts(commitments,reserves);
+  if(!owed || !held || !exposure) return null;
+  return {scope,complete:incomplete.size===0,incomplete:[...incomplete].sort(),observed,until,
+    commitments:owed,reserves:held,exposure,credits,withheld};
 }
 
 export async function readFareReview(scope:FareScope,owners?:TrailFareOwners) {
