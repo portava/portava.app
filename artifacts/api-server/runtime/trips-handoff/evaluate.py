@@ -9,7 +9,10 @@ from pde.handoff import evaluate_proposal
 
 try:
     job = json.load(sys.stdin)
-    if 'replan_whole_trail' in job:
+    if 'funded_options' in job:
+        from funded_options import compare_options
+        outcome = compare_options(job['replan_whole_trail'], job['now'], job['funded_options'], job['node_limit'])
+    elif 'replan_whole_trail' in job:
         from whole_trail import replan_reviewed_trail
         outcome = replan_reviewed_trail(job['replan_whole_trail'], job['now'])
     elif 'whole_trail' in job:

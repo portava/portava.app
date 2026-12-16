@@ -13,7 +13,7 @@ const artifactDir = path.dirname(fileURLToPath(import.meta.url));
 
 const runtimeAssets = [
   ...["evaluate.py", "pde/__init__.py", "pde/common.py", "pde/ranking.py", "pde/service.py",
-    "whole_trail.py", "itinerary/planning.py", "itinerary/bootstrap.py", "pde/handoff.py", "vendor/trips_v1_0_3/planner.py"].map(name => {
+    "whole_trail.py", "funded_options.py", "itinerary/planning.py", "itinerary/bootstrap.py", "pde/handoff.py", "vendor/trips_v1_0_3/planner.py"].map(name => {
     const asset = "runtime/trips-handoff/" + name;
     return [asset, asset];
   }),

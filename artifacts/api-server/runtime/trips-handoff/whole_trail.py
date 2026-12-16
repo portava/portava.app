@@ -103,6 +103,11 @@ def build_scenario(job, now):
 
 def evaluate_whole_trail(job, now):
     scenario, chosen = build_scenario(job, now)
+    return evaluate_selection(job, now, scenario, chosen)
+
+
+def evaluate_selection(job, now, scenario, chosen):
+    # Both the original review and any shadow alternative must use the named legs.
     result = trips_module().evaluate(scenario, chosen)
     if result['feasible']:
         places, departures, _, expected = personal_routes(job)

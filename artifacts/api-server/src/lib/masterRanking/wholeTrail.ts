@@ -321,10 +321,20 @@ export const selectWholeTrail = asyncHandler(async (req, res) => {
   req.log?.info({ mode: 'SHADOW', served: false, outcome: outcome.status }, 'Whole Trail proposal review');
   res.json({ scope: 'whole_trail', proposal_only: true, version: job.version, quote: job.quote, generation: job.generation, reviewed: true });
   try {
-    const comparison=await shadowReplanReviewedTrip(job,clock);
+    // Optional offers are server-owned. A client selection never supplies budgets or receipts.
+    const readOptions=req.app.locals.readTrailFundedOptions;
+    const comparison=await shadowReplanReviewedTrip(job,clock,readOptions ? {
+      read:()=>readOptions({actor:args.actor,device,item:item.data,version:job.version,now:clock}),
+      refresh:async()=>{
+        const rows=await read('ready_whole_trail',{...args,t:host.nowSeconds()});
+        return rows.length===1 ? rows[0] : null;
+      },
+      clock:()=>host.nowSeconds(),
+    } : undefined);
     if(!('error' in comparison)) {
       const {status,complete,certificate,nodes}=comparison;
-      req.log?.info({mode:'SHADOW',served:false,status,complete,certificate,nodes},'Whole Trail schedule comparison');
+      req.log?.info({mode:'SHADOW',served:false,status,complete,certificate,nodes},
+        readOptions ? 'Whole Trail optional comparison' : 'Whole Trail schedule comparison');
     }
   } catch {
     req.log?.info({mode:'SHADOW',served:false},'Whole Trail schedule comparison unavailable');

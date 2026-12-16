@@ -248,6 +248,7 @@ before(async () => {
     const cap = (level: string) => (o: unknown, m?: string) => { logs.push({ level, msg: String(m ?? o) }); };
     req.log = { error: cap("error"), warn: cap("warn"), info(data:{outcome?:string},message?:string) {
       if (message==='Whole Trail proposal review') logs.push({level:'info',msg:'whole '+data.outcome});
+      if (message==='Whole Trail optional comparison') logs.push({level:'info',msg:JSON.stringify(data)});
     }, debug() {} };
     next();
   });
@@ -3817,6 +3818,35 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             return pick;
           };
           const original=await select('two-stop-chain','FEASIBLE');
+          if (!serviceKind) {
+            // The mounted review comes from SQL. Only the independent add-on
+            // and its current funding snapshot are synthetic owner evidence.
+            const reviewed=wholeJob as {trip:string;request:string;attendees:string[];people:{id:string}[];
+              binding:{stops:{place:string;start:number;duration:number}[]}};
+            const stop=reviewed.binding.stops[0]!;
+            const start=stop.start+stop.duration;
+            const visit={id:'private-extra',source_key:'extra-source',source_receipt:'private-visit',source_revision:1,
+              quote:'private-quote',place:stop.place,starts:[start],duration:30,open_windows:[[start,start+30]],
+              attendees:reviewed.attendees,capacity:2,valid_until:evaluation+120,price:{USD:60},costs:{[VIEWER]:{USD:60}}};
+            const terms={scope:{trip:reviewed.trip,request:reviewed.request,surface,...original},
+              complete:true,observed:evaluation,until:evaluation+120,visits:[visit],
+              exposure:Object.fromEntries(reviewed.people.map(p=>[p.id,{USD:p.id===VIEWER?60:0}])),
+              credits:[{id:visit.id,source_key:visit.source_key,source_receipt:visit.source_receipt,source_revision:1,
+                quote:visit.quote,start,payer:VIEWER,currency:'USD',amount:60,receipt:'private-credit',line:0}]};
+            const calls:unknown[]=[];
+            app.locals.readTrailFundedOptions=async (args:unknown)=>{calls.push(args);return terms;};
+            try {
+              const before=logs.length;
+              const reply=await post(selectionPath,scopedViewer,original);
+              assert.deepEqual(reply,{scope:'whole_trail',proposal_only:true,...original,reviewed:true});
+              const completed=()=>logs.slice(before).find(l=>l.msg.includes('"served":false'));
+              for(let i=0;i<100 && !completed();i++) await settle();
+              assert.deepEqual(calls,Array(2).fill({actor:VIEWER,device:FIXTURE_SESSION,item:trail,version,now:evaluation}));
+              const record=JSON.parse(completed()?.msg??'{}');
+              assert.equal(record.status,'OPTIMAL',JSON.stringify(record));
+              assert.deepEqual(Object.keys(record).sort(),['certificate','complete','mode','nodes','served','status']);
+            } finally {delete app.locals.readTrailFundedOptions;}
+          }
           termsForWhole=context; changeWholeOnRead=true;
           await post(selectionPath,scopedViewer,original,409);
           await db.query("UPDATE event_menu_contexts SET hidden_ids='{}' WHERE id=$1",[context]);

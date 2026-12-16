@@ -78,10 +78,29 @@ export async function evaluateReviewedTrip(job: TripsJob | {whole_trail: Record<
   return runTripsWorker<Evaluation>(job,4);
 }
 
-type ReplanSummary={status:string;complete:boolean;certificate:string|null;nodes:number};
-export async function shadowReplanReviewedTrip(review:Record<string,unknown>,now:number) {
+type ReplanSummary={status:string;complete:boolean;certificate:string|null;nodes:number;optional?:string[]};
+type FundedComparison = {
+  // Only the trusted owner can supply the reviewed visits and exposure snapshot.
+  read: () => Promise<unknown>;
+  refresh: () => Promise<unknown>;
+  clock: () => number;
+  nodeLimit?: number;
+};
+export async function shadowReplanReviewedTrip(review:Record<string,unknown>,now:number, options?:FundedComparison) {
   // Leave capacity for interactive reviews. A skipped comparison changes no client result.
-  return runTripsWorker<ReplanSummary>({replan_whole_trail:review,now},1);
+  const job = {replan_whole_trail:review,now};
+  if (!options) return runTripsWorker<ReplanSummary>(job,1);
+  const stale = {error:'FRESH_OPTION_EVIDENCE_REQUIRED'};
+  const original = rankingDigest(review);
+  const snapshot = await options.read();
+  if (!snapshot || options.clock() !== now) return stale;
+  const digest = rankingDigest(snapshot);
+  const result = await runTripsWorker<ReplanSummary>({...job,funded_options:snapshot,node_limit:options.nodeLimit??512},1);
+  if ('error' in result) return result;
+  const [current, refreshed] = await Promise.all([options.read(), options.refresh()]);
+  if (!current || !refreshed || rankingDigest(current)!==digest ||
+      rankingDigest(refreshed)!==original || options.clock()!==now) return stale;
+  return result;
 }
 
 async function runTripsWorker<T>(job:unknown,concurrency:number):Promise<T|Refusal> {
