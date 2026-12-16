@@ -153,6 +153,14 @@ At `63a821c02` the [postcard queue](../../travel-buddy-standalone/src/services/m
 
 [Local evidence and commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/media-retry-ownership/README.md) cover 323 mobile checks, 85 transport and restart checks and 72 server checks. The in-memory restart recreates the queue over the previous bytes. The shipped upload switch remains off. Device termination, OS background transfer, the default single-upload path after lost completion, story publication and real storage are separate outstanding checks.
 
+## Post detail and sharing after a change of audience
+
+At `c4e0ea1b6` the existing post route uses the current viewer, login and focused screen. The post and overflow no longer form one keyboard dismissal control. Retry, Back, the original author, comment identity and owner-only delete remain separate. Backgrounding retires the private read. Navigating over an open video pauses it. A stale confirmation cannot perform another login’s delete.
+
+At `569b48601` the same post endpoint accepts `?check=share`. It returns the id and share and repost decisions without counts, post text, saves or media. The sheet checks again when delivering a link, entering the profile composer and sending a reference. It checks before creating a chat and again before sending. A mismatched reference, changed account or a response without the permission fields stops the action. The receipt endpoint separately verifies audience, current author, deletion, publication, follower or trip access, block state and sharing restrictions. This needs the updated API and client together. Sending a link does not confer access to its contents.
+
+[Raw local results and commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/post-sharing-accessibility/README.md) include 579 client and 674 API passes. Two database write suites stopped at their CI guard. End-to-end recipient access, downstream publication, database roles and physical system sheets require separate evidence.
+
 ## Postcard confirmation after a lost reply
 
 At `60528b5f0`, the regular composer reuses the original media slot for **Retry confirmation** while it stays open. Before the fix a timeout after publication caused the client to delete the post. The existing upload transport checks the session before and after network work. A canceled draft or replaced session cannot continue through the next stage. The optional queue protects a possibly published post across local queue reconstruction, including a later refusal, cancellation and exhausted retries.
