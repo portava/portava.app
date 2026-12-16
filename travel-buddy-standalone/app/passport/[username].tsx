@@ -5,7 +5,7 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Modal,
+  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Modal, Platform,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -109,6 +109,21 @@ function PassportDocumentScreenInner() {
   const [messageStarting, setMessageStarting] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [reportPickerOpen, setReportPickerOpen] = useState(false);
+  const afterMenuDismiss = React.useRef<(() => void) | null>(null);
+  const menuOwner = React.useMemo(() => ({ active: false }), [profile?.id, viewerUserId, isAuthed]);
+  React.useLayoutEffect(() => {
+    menuOwner.active = true;
+    setMoreMenuOpen(false);
+    setReportPickerOpen(false);
+    return () => { menuOwner.active = false; afterMenuDismiss.current = null; };
+  }, [menuOwner]);
+  const presentAfterMenu = (next: () => void) => {
+    if (!menuOwner.active || afterMenuDismiss.current) return;
+    if (Platform.OS === 'ios') afterMenuDismiss.current = next;
+    setMoreMenuOpen(false);
+    setReportPickerOpen(false);
+    if (Platform.OS !== 'ios') next();
+  };
   const insets = useSafeAreaInsets();
   const navBarScrollHandler = useNavBarScrollHandler();
   const bottomInset = usePlainBottomInset();
@@ -193,18 +208,18 @@ function PassportDocumentScreenInner() {
 
   const handleMorePress = useCallback(() => {
     if (!profile) return;
+    afterMenuDismiss.current = null;
     setMoreMenuOpen(true);
   }, [profile]);
 
   const handleReportPress = useCallback(() => {
-    setMoreMenuOpen(false);
     setReportPickerOpen(true);
   }, []);
 
   const handleBlockPress = useCallback(() => {
     if (!profile) return;
-    setMoreMenuOpen(false);
     const displayName = truncateDisplayName(resolveDisplayName(profile));
+    let confirmed = false;
     Alert.alert(`Block ${displayName}?`,
       "They won't be able to message you, follow you, or see your profile.",
       [
@@ -212,6 +227,8 @@ function PassportDocumentScreenInner() {
         {
           text: 'Block', style: 'destructive',
           onPress: async () => {
+            if (confirmed || !menuOwner.active) return;
+            confirmed = true;
             const res = await blockUser(profile.id);
             if (res.ok) {
               router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
@@ -222,11 +239,12 @@ function PassportDocumentScreenInner() {
         },
       ],
     );
-  }, [profile]);
+  }, [profile, menuOwner]);
 
   async function doReport(reason: ReportReason) {
     if (!profile) return;
     const res = await submitReport({ targetUserId: profile.id, reason });
+    if (!menuOwner.active) return;
     if (res.ok) Alert.alert('Report submitted', 'Thank you for helping keep the community safe.');
     else Alert.alert('Could not submit report', res.error ?? 'Please try again.');
   }
@@ -402,7 +420,7 @@ function PassportDocumentScreenInner() {
           {truncateDisplayName(resolveDisplayName(profile))}
         </Text>
         {isAuthed && !isOwner ? (
-          <Pressable style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
             <MoreVertical size={20} color={PP.ink} />
           </Pressable>
         ) : (
@@ -416,48 +434,54 @@ function PassportDocumentScreenInner() {
       {/* Overflow menu — Modal-based (not Alert.alert, which doesn't render
           multi-button dialogs reliably on web) */}
       <Modal
+        testID="passport-actions"
         visible={moreMenuOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setMoreMenuOpen(false)}
+        onRequestClose={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }}
+        onDismiss={() => {
+          const next = afterMenuDismiss.current;
+          afterMenuDismiss.current = null;
+          next?.();
+        }}
       >
-        <Pressable style={vs.menuOverlay} onPress={() => setMoreMenuOpen(false)}>
+        <View style={vs.menuOverlay} accessibilityViewIsModal>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false}
+            onPress={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }} />
           <View style={vs.menuCard}>
-            <Pressable style={vs.menuItem} onPress={handleReportPress}>
-              <Text style={vs.menuItemText}>Report</Text>
-            </Pressable>
-            <Pressable style={[vs.menuItem, vs.menuItemBorder]} onPress={handleBlockPress}>
-              <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
+            {reportPickerOpen ? (
+              (['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason, i) => (
+                <Pressable
+                  key={reason}
+                  accessibilityRole="button"
+                  style={[vs.menuItem, i > 0 && vs.menuItemBorder]}
+                  onPress={() => presentAfterMenu(() => void doReport(reason))}
+                >
+                  <Text style={vs.menuItemText}>
+                    {reason === 'spam' ? 'Spam'
+                      : reason === 'harassment' ? 'Harassment'
+                      : reason === 'fake_account' ? 'Fake account'
+                      : 'Other'}
+                  </Text>
+                </Pressable>
+              ))
+            ) : (
+              <>
+                <Pressable accessibilityRole="button" style={vs.menuItem} onPress={handleReportPress}>
+                  <Text style={vs.menuItemText}>Report</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
+                  onPress={() => presentAfterMenu(handleBlockPress)}>
+                  <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
+                </Pressable>
+              </>
+            )}
+            <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
+              onPress={() => { setMoreMenuOpen(false); setReportPickerOpen(false); }}>
+              <Text style={vs.menuItemText}>Cancel</Text>
             </Pressable>
           </View>
-        </Pressable>
-      </Modal>
-
-      {/* Report reason picker */}
-      <Modal
-        visible={reportPickerOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setReportPickerOpen(false)}
-      >
-        <Pressable style={vs.menuOverlay} onPress={() => setReportPickerOpen(false)}>
-          <View style={vs.menuCard}>
-            {(['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason, i) => (
-              <Pressable
-                key={reason}
-                style={[vs.menuItem, i > 0 && vs.menuItemBorder]}
-                onPress={() => { setReportPickerOpen(false); doReport(reason); }}
-              >
-                <Text style={vs.menuItemText}>
-                  {reason === 'spam' ? 'Spam'
-                    : reason === 'harassment' ? 'Harassment'
-                    : reason === 'fake_account' ? 'Fake account'
-                    : 'Other'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
+        </View>
       </Modal>
 
       <ScrollView
@@ -644,7 +668,7 @@ const vs = StyleSheet.create({
     backgroundColor: PP.paper, borderRadius: radius.md,
     borderWidth: 1, borderColor: PP.inkFaint, minWidth: 160, overflow: 'hidden',
   },
-  menuItem: { paddingVertical: 12, paddingHorizontal: 16 },
+  menuItem: { minHeight: 48, justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 16 },
   menuItemText: { fontSize: 14, fontWeight: '600', color: PP.ink },
   menuItemBorder: { borderTopWidth: 1, borderTopColor: PP.inkFaint },
   header: {

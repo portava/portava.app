@@ -627,7 +627,7 @@ function tripsCardAdopters(): TokenAdopter[] {
   ];
   const badge: Needle[] = [...inList,
     [cmc, "<View style={[s.badge, { borderColor: status.color + '33', backgroundColor: status.color + '11' }]}>"],
-    [cmc, '<Text style={[s.badgeText, { color: status.color }]}>{status.label}</Text>']];
+    [cmc, '<Text accessible={false} style={[s.badgeText, { color: status.color }]}>{status.label}</Text>']];
   const lssSheet: Needle[] = [[lss, '<View style={s.sheet}>'], [lss, /\bsheet: \{\s*backgroundColor: color\.paperRaised,/]];
   const scPrimary: Needle = [sc, 'primary: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'];
   const scLabel = (id: string, line: string): AdopterPair =>

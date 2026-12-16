@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
 import { MoreVertical } from 'lucide-react-native';
 import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';
@@ -26,7 +27,13 @@ export interface UserOverflowMenuProps {
   iconSize?: number;
 }
 
-export function UserOverflowMenu({
+export function UserOverflowMenu(props: UserOverflowMenuProps) {
+  // A recycled row or another viewer must never inherit a confirmation or report.
+  const epoch = useInputAccountEpoch();
+  return <UserMenuForTarget key={JSON.stringify([epoch, props.userId])} {...props} />;
+}
+
+function UserMenuForTarget({
   userId,
   displayName,
   isMuted = false,
@@ -41,7 +48,23 @@ export function UserOverflowMenu({
   const { blockedIds } = useBlockedIds();
   const isAlreadyBlocked = blockedIds.has(userId);
 
+  const afterDismiss = useRef<(() => void) | null>(null);
+  function selectAction(open: () => void) {
+    if (afterDismiss.current) return;
+    setConfirmationFailed(false);
+    if (Platform.OS === 'ios') afterDismiss.current = open;
+    setMenuOpen(false);
+    if (Platform.OS !== 'ios') open();
+  }
+
+  function finishDismiss() {
+    const show = afterDismiss.current;
+    afterDismiss.current = null;
+    show?.();
+  }
+
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmationFailed, setConfirmationFailed] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
   const [restrictOpen, setRestrictOpen] = useState(false);
@@ -52,27 +75,37 @@ export function UserOverflowMenu({
   const { doRestrict, doUnrestrict, loading: restricting } = useRestrictUser();
   const { doReport, loading: reporting } = useReportUser();
 
-  async function handleBlock() {
-    setBlockOpen(false);
-    const ok = await doBlock(userId);
-    if (ok) onBlockSuccess?.(userId);
+  const inFlight = useRef(false);
+  const busy = blocking || muting || restricting || reporting;
+  async function confirm(request: () => Promise<boolean>, close: () => void, success: () => void) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setConfirmationFailed(false);
+    try {
+      if (await request()) { close(); success(); }
+      else setConfirmationFailed(true);
+    } finally {
+      inFlight.current = false;
+    }
   }
 
-  async function handleMuteToggle() {
-    setMuteOpen(false);
-    const ok = isMuted ? await doUnmute(userId) : await doMute(userId);
-    if (ok) onMuteSuccess?.(userId, !isMuted);
+  function handleBlock() {
+    void confirm(() => doBlock(userId), () => setBlockOpen(false), () => onBlockSuccess?.(userId));
   }
 
-  async function handleRestrictToggle() {
-    setRestrictOpen(false);
-    const ok = isRestricted ? await doUnrestrict(userId) : await doRestrict(userId);
-    if (ok) onRestrictSuccess?.(userId, !isRestricted);
+  function handleMuteToggle() {
+    void confirm(() => isMuted ? doUnmute(userId) : doMute(userId),
+      () => setMuteOpen(false), () => onMuteSuccess?.(userId, !isMuted));
   }
 
-  async function handleReport(reason: ReportReason, details?: string) {
-    const ok = await doReport({ targetUserId: userId, reason, details });
-    if (ok) { setReportOpen(false); onReportSuccess?.(userId); }
+  function handleRestrictToggle() {
+    void confirm(() => isRestricted ? doUnrestrict(userId) : doRestrict(userId),
+      () => setRestrictOpen(false), () => onRestrictSuccess?.(userId, !isRestricted));
+  }
+
+  function handleReport(reason: ReportReason, details?: string) {
+    void confirm(() => doReport({ targetUserId: userId, reason, details }),
+      () => setReportOpen(false), () => onReportSuccess?.(userId));
   }
 
   if (isAlreadyBlocked) return null;
@@ -80,37 +113,41 @@ export function UserOverflowMenu({
   return (
     <>
       <Pressable
-        onPress={() => setMenuOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`More options for ${displayName.trim() || 'this traveler'}`}
+        disabled={busy}
+        accessibilityState={{ expanded: menuOpen, busy, disabled: busy }}
+        onPress={() => { afterDismiss.current = null; setMenuOpen(true); }}
         hitSlop={8}
         style={styles.trigger}
       >
         <MoreVertical size={iconSize} color={iconColor ?? color.mute} />
       </Pressable>
 
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setMenuOpen(false)}>
-          <Pressable style={styles.menu} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.menuTitle} numberOfLines={1}>{displayName}</Text>
+      <Modal onDismiss={finishDismiss} visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable accessible={false} style={styles.backdrop} onPress={() => setMenuOpen(false)}>
+          <Pressable accessible={false} accessibilityViewIsModal style={styles.menu} onPress={(e) => e.stopPropagation()}>
+            <Text accessibilityRole="header" style={styles.menuTitle} numberOfLines={1}>{displayName}</Text>
 
-            <Pressable style={styles.menuItem} onPress={() => { setMenuOpen(false); setMuteOpen(true); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? 'Unmute' : 'Mute'} style={styles.menuItem} onPress={() => selectAction(() => setMuteOpen(true))}>
               <Text style={styles.menuItemText}>{isMuted ? '🔊 Unmute' : '🔇 Mute'}</Text>
             </Pressable>
 
-            <Pressable style={styles.menuItem} onPress={() => { setMenuOpen(false); setRestrictOpen(true); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={isRestricted ? 'Unrestrict' : 'Restrict'} style={styles.menuItem} onPress={() => selectAction(() => setRestrictOpen(true))}>
               <Text style={styles.menuItemText}>{isRestricted ? '✅ Unrestrict' : '⚠️ Restrict'}</Text>
             </Pressable>
 
-            <Pressable style={styles.menuItem} onPress={() => { setMenuOpen(false); setReportOpen(true); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Report" style={styles.menuItem} onPress={() => selectAction(() => setReportOpen(true))}>
               <Text style={styles.menuItemText}>🚩 Report</Text>
             </Pressable>
 
             <View style={styles.separator} />
 
-            <Pressable style={styles.menuItem} onPress={() => { setMenuOpen(false); setBlockOpen(true); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Block" style={styles.menuItem} onPress={() => selectAction(() => setBlockOpen(true))}>
               <Text style={[styles.menuItemText, styles.destructive]}>🚫 Block</Text>
             </Pressable>
 
-            <Pressable style={[styles.menuItem, styles.cancelItem]} onPress={() => setMenuOpen(false)}>
+            <Pressable accessibilityRole="button" style={[styles.menuItem, styles.cancelItem]} onPress={() => setMenuOpen(false)}>
               <Text style={styles.menuItemText}>Cancel</Text>
             </Pressable>
           </Pressable>
@@ -123,6 +160,7 @@ export function UserOverflowMenu({
         onConfirm={handleBlock}
         onCancel={() => setBlockOpen(false)}
         loading={blocking}
+        failed={confirmationFailed}
       />
       <MuteUserSheet
         visible={muteOpen}
@@ -131,6 +169,7 @@ export function UserOverflowMenu({
         onConfirm={handleMuteToggle}
         onCancel={() => setMuteOpen(false)}
         loading={muting}
+        failed={confirmationFailed}
       />
       <RestrictUserSheet
         visible={restrictOpen}
@@ -139,6 +178,7 @@ export function UserOverflowMenu({
         onConfirm={handleRestrictToggle}
         onCancel={() => setRestrictOpen(false)}
         loading={restricting}
+        failed={confirmationFailed}
       />
       <ReportUserSheet
         visible={reportOpen}
@@ -146,6 +186,7 @@ export function UserOverflowMenu({
         onSubmit={handleReport}
         onCancel={() => setReportOpen(false)}
         loading={reporting}
+        failed={confirmationFailed}
       />
     </>
   );
@@ -154,6 +195,7 @@ export function UserOverflowMenu({
 const styles = StyleSheet.create({
   trigger: {
     padding: 4,
+    minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center',
   },
   backdrop: {
     flex: 1,
@@ -175,6 +217,7 @@ const styles = StyleSheet.create({
     paddingBottom: space.sm,
   },
   menuItem: {
+    minHeight: 48, justifyContent: 'center',
     padding: space.md,
     borderRadius: radius.md,
   },

@@ -16,12 +16,10 @@ import { render, screen } from '@testing-library/react-native';
 import { CrewMemberCard } from '../CrewMemberCard.tsx';
 import type { CrewMemberCard as Card } from '../tripCrewLocation.ts';
 
-// NOTE: intentional stubs — the identity link and the overflow menu reach the
-// auth client and the block service; neither is what this file tests.
-jest.mock('../../../../components/interaction/UserIdentityLink.tsx', () => {
-  const RN = jest.requireActual('react-native');
-  return { UserIdentityLink: ({ children, style }: { children?: React.ReactNode; style?: unknown }) => <RN.View style={style}>{children}</RN.View> };
-});
+// NOTE: exercise the real identity label without account I/O.
+jest.mock('../../../../context/BlockedIdsContext.tsx', () => ({
+  useBlockedIds: () => ({ blockedIds: new Set(), blockerIds: new Set(), isLoading: false }),
+}));
 // NOTE: intentional stub — the overflow menu opens the block / report flow
 // through the auth client; it renders nothing here so the card's own text is
 // all the tree contains. It is the only export this test file touches.

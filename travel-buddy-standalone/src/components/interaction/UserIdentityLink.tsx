@@ -58,6 +58,8 @@ export interface UserIdentityLinkProps {
    */
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /** Only for identity rows without any nested actions. */
+  accessibilityLabel?: string;
   /**
    * census-trust TV-2c — the server's `identityBadge` for this person (the
    * defined CURRENT identity verification, OD-TRUST-3). Drawn after the
@@ -86,6 +88,7 @@ export function UserIdentityLink({
   disabled,
   style,
   testID,
+  accessibilityLabel,
   identityBadge,
   children,
 }: UserIdentityLinkProps) {
@@ -122,8 +125,10 @@ export function UserIdentityLink({
       disabled={disabled || (!handle && !onProfilePress)}
       testID={testID}
       style={style}
-      // Ensure the pressable doesn't eat pointer events when children are interactive
-      accessible={false}
+      // Interactive descendants remain independent in all other callers.
+      accessible={!!accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={accessibilityLabel ? (disabled || isBlocked || (!handle && !onProfilePress) ? 'text' : 'link') : undefined}
     >
       {children}
       {identityBadge != null ? <VerifiedBadge badge={identityBadge} /> : null}
