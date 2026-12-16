@@ -159,6 +159,8 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
    * consumer of this callback is Portava code that speaks the former.
    */
   onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
+  /** An explicit center picker must invalidate an old target as soon as motion starts. */
+  onCameraUnsettled?: () => void;
   /**
    * §30 USER_PANNED. Fired when the region change was a USER gesture, so the
    * shell can hand manual control of the camera to the state machine
@@ -293,6 +295,7 @@ export function DiscoveryMapView({
   selectedEntityId, transportLayerOn,
   filterRowOffset,
   onCameraChange,
+  onCameraUnsettled,
   onUserPan,
   onLongPressMap,
 }: DiscoveryMapViewProps) {
@@ -462,7 +465,17 @@ export function DiscoveryMapView({
     if (e?.nativeEvent?.userInteraction === true) onUserPan?.();
 
     const now = Date.now();
-    if (now - zoomAt.current <= 250) return;
+    // A throttled final event could leave a picker pointing at the prior area.
+    // Preserve the ordinary browse throttle when no picker is open.
+    if (onCameraUnsettled) {
+      const center = e?.nativeEvent?.center;
+      if (!Number.isFinite(e?.nativeEvent?.zoom) || !Array.isArray(center) ||
+          !Number.isFinite(center[0]) || !Number.isFinite(center[1]) ||
+          Math.abs(center[0]) > 180 || Math.abs(center[1]) > 90) {
+        onCameraUnsettled();
+        return;
+      }
+    } else if (now - zoomAt.current <= 250) return;
     zoomAt.current = now;
     const z = e?.nativeEvent?.zoom;
     if (typeof z === 'number') setZoom(z);
@@ -565,6 +578,7 @@ export function DiscoveryMapView({
         }}
         logo={false}
         attribution={false}
+        onRegionWillChange={onCameraUnsettled}
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
       >

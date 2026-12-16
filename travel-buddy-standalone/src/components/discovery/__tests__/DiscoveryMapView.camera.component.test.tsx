@@ -36,8 +36,9 @@ import { render, screen, act } from '@testing-library/react-native';
 // real gesture would test MapLibre's event plumbing, not this component's.
 jest.mock('@maplibre/maplibre-react-native', () => {
   const RN = jest.requireActual('react-native');
-  const holder: { onRegionDidChange?: (e: unknown) => void } = {};
-  const Map = (props: { children?: React.ReactNode; onRegionDidChange?: (e: unknown) => void }) => {
+  const holder: { onRegionDidChange?: (e: unknown) => void; onRegionWillChange?: () => void } = {};
+  const Map = (props: { children?: React.ReactNode } & typeof holder) => {
+    holder.onRegionWillChange = props.onRegionWillChange;
     holder.onRegionDidChange = props.onRegionDidChange;
     return <RN.View testID="map-container">{props.children}</RN.View>;
   };
@@ -174,6 +175,23 @@ describe('DiscoveryMapView — onCameraChange', () => {
     await regionDidChange(9.5, 121.5, 14.9);
 
     expect(seen.map((c) => c.zoom)).toEqual([11, 16, 9.5]);
+  });
+
+  it('invalidates a protected center while moving and reports even a rapid second stop', async () => {
+    const seen: Camera[] = [];
+    const moving = jest.fn();
+    await render(<DiscoveryMapView places={[]} onSelectPlace={noop} fallbackLat={AT[0]} fallbackLng={AT[1]}
+      onCameraChange={camera => seen.push(camera)} onCameraUnsettled={moving} />);
+    advancePastThrottle();
+    await regionDidChange(14, 121, 15);
+    const { __holder } = jest.requireMock('@maplibre/maplibre-react-native');
+    await act(async () => { __holder.onRegionWillChange(); });
+    expect(moving).toHaveBeenCalledTimes(1);
+    await regionDidChange(14, 122, 16);
+    expect(seen.at(-1)?.center).toEqual({ lat: 16, lng: 122 });
+    await act(async () => { __holder.onRegionDidChange({ nativeEvent: { zoom: 14 } }); });
+    expect(moving).toHaveBeenCalledTimes(2);
+    expect(seen).toHaveLength(3);
   });
 
   it('does not throw when no camera callback is given', async () => {

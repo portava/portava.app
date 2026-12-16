@@ -16,6 +16,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { contributeNavigationIntent, saveProtectedPlace, type ProtectedCategory } from '../../src/services/mapPrivacy.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForUser } from '../../src/services/discoveryViewerScope.ts';
 import { useIsFocused } from '@react-navigation/native';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
@@ -718,9 +719,6 @@ export default function FullScreenMapScreen() {
 /** Inner implementation — reads map state from the store via useMapStore(). */
 function FullScreenMapScreenInner() {
   const screenFocused = useIsFocused();
-  const privacyActive = useRef(true); const privacySaving = useRef(false);
-  privacyActive.current = screenFocused;
-  useEffect(() => () => { privacyActive.current = false; }, []);
   const insets = useSafeAreaInsets();
   // §22's eighth prompt needs a camera, and this screen is where one lives.
   // The shared picker is used rather than a map-specific one so the capture
@@ -777,6 +775,20 @@ function FullScreenMapScreenInner() {
     tripId?: string;
     protectArea?: string;
   }>();
+  const areaParam = firstParam(params.protectArea);
+  const protectArea: ProtectedCategory | null =
+    areaParam === 'home' || areaParam === 'work' || areaParam === 'school' ? areaParam : null;
+  const privacyEpoch = useRef(0);
+  const savingArea = useRef(false);
+  const [protectBusy, setProtectBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
+  React.useLayoutEffect(() => () => {
+    privacyEpoch.current++;
+  }, [screenFocused, protectArea, userId]);
+  const invalidateCenter = useCallback(() => {
+    privacyEpoch.current++;
+    setMoving(true);
+  }, []);
 
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
@@ -977,14 +989,44 @@ function FullScreenMapScreenInner() {
     useState<{ zoom: number; lat: number; lng: number } | null>(null);
   const handleCameraChange = useCallback(
     (cam: { zoom: number; center: { lat: number; lng: number } }) => {
+      if (protectArea) {
+        if (!Number.isFinite(cam.center.lat) || !Number.isFinite(cam.center.lng) ||
+            Math.abs(cam.center.lat) > 90 || Math.abs(cam.center.lng) > 180) {
+          invalidateCenter();
+          return;
+        }
+        privacyEpoch.current++;
+        setMoving(false);
+      }
       setLiveCamera((prev) =>
         prev && prev.zoom === cam.zoom && prev.lat === cam.center.lat && prev.lng === cam.center.lng
           ? prev
           : { zoom: cam.zoom, lat: cam.center.lat, lng: cam.center.lng },
       );
     },
-    [],
+    [protectArea, invalidateCenter],
   );
+
+  function confirmProtectedArea() {
+    if (!screenFocused || !protectArea || !liveCamera || moving || savingArea.current || !userId) return;
+    const owner = currentDiscoveryScope();
+    if (owner.viewer !== viewerKeyForUser(userId)) return;
+    const epoch = privacyEpoch.current;
+    const point = { lat: liveCamera.lat, lng: liveCamera.lng };
+    const current = () => epoch === privacyEpoch.current && isCurrentDiscoveryScope(owner);
+    Alert.alert('Protect this area?', 'Only the rounded map center and protective radius will be stored. No address is saved.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Protect', onPress: () => {
+        if (!current() || savingArea.current) return;
+        savingArea.current = true;
+        setProtectBusy(true);
+        void saveProtectedPlace(protectArea, point)
+          .then(() => { if (current()) router.back(); })
+          .catch(() => { if (current()) Alert.alert('Protection not confirmed', 'Please try again.'); })
+          .finally(() => { savingArea.current = false; setProtectBusy(false); });
+      } },
+    ]);
+  }
 
   /**
    * §36 Phase 7 World Intelligence through the gateway.
@@ -2630,6 +2672,7 @@ function FullScreenMapScreenInner() {
         onSelectEntity={handleSelectEntity}
         selectedEntityId={selectedEntityId}
         onCameraChange={handleCameraChange}
+        onCameraUnsettled={protectArea ? invalidateCenter : undefined}
         // §30: a user drag/pinch hands the camera to the machine (FREE_EXPLORE).
         // Gated inside DiscoveryMapView on the SDK's userInteraction flag, so a
         // programmatic easeTo (recenter, carousel, focus) never lands here.
@@ -3168,16 +3211,20 @@ function FullScreenMapScreenInner() {
         }}
       />
 
-      {(['home', 'work', 'school'] as string[]).includes(firstParam(params.protectArea) ?? '') && cameraCenter ? (
-        <View style={[s2.ttlChooser, { bottom: insets.bottom + 200 }]}>
-          <Text style={s2.ttlChooserTitle}>Protect your {firstParam(params.protectArea)} area</Text>
-          <Text>Move the map to choose its center. A rounded center and 1.5 km radius will be protected.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Protect this area" style={s2.optimizeChip} onPress={() => {
-            const area = firstParam(params.protectArea) as ProtectedCategory;
-            const point = cameraCenter;
-            Alert.alert('Protect this area?', 'Only the rounded map center and protective radius will be stored. No address is saved.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Protect', onPress: () => { if (!privacyActive.current || privacySaving.current) return; privacySaving.current = true; void saveProtectedPlace(area, point).then(() => { if (privacyActive.current) router.back(); }).catch(() => { if (privacyActive.current) Alert.alert('Protection not confirmed', 'Please try again.'); }).finally(() => { privacySaving.current = false; }); } }]);
-          }}><Text style={s2.optimizeChipText}>Protect this area</Text></Pressable>
-        </View>
+      {protectArea && screenFocused && userId ? (
+        <>
+          <View pointerEvents="none" style={s2.protectCenter} />
+          <View style={[s2.ttlChooser, s2.protectPanel, { bottom: insets.bottom + 80 }]}>
+            <Text style={s2.ttlChooserTitle}>Protect your {protectArea} area</Text>
+            <Text style={s2.optimizeChipText}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Protect this area"
+              accessibilityState={{ busy: protectBusy, disabled: protectBusy || moving || !liveCamera }}
+              disabled={protectBusy || moving || !liveCamera}
+              style={[s2.optimizeChip, s2.protectButton]} onPress={confirmProtectedArea}>
+              <Text style={s2.optimizeChipText}>{protectBusy ? 'Saving…' : moving || !liveCamera ? 'Waiting for map…' : 'Protect this area'}</Text>
+            </Pressable>
+          </View>
+        </>
       ) : null}
 
       {/* ── §12 Locate My Friends ───────────────────────────────────────────
@@ -3421,6 +3468,13 @@ const s2 = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: 'rgba(14,18,22,0.88)',
   },
+  protectCenter: {
+    position: 'absolute', left: '50%', top: '50%', marginLeft: -8, marginTop: -8,
+    width: 16, height: 16, borderRadius: 8, borderWidth: 3,
+    borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
+  },
+  protectPanel: { width: '90%', maxWidth: 360 },
+  protectButton: { position: 'relative', minHeight: 44, justifyContent: 'center' },
   optimizeChip: {
     position: 'absolute',
     alignSelf: 'center',
