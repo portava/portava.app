@@ -207,7 +207,11 @@ export async function createStory(input: CreateStoryInput, owner = captureMessag
 /** Read only. A missing, truncated or ambiguous result never authorizes a second POST. */
 export async function confirmStoryPublication(input: CreateStoryInput, owner: MessagingOwnerRequest): Promise<Story | null> {
   if (!owner.isCurrent()) return null;
-  const mine = await getMyStories(owner);
+  const prefix = 'post-media/' + owner.ownerId + '/';
+  if (!input.mediaUrl.startsWith(prefix)) return null;
+  const upload = input.mediaUrl.slice(prefix.length);
+  if (!/^(?:capture-stamps\/)?[A-Za-z0-9_-]{1,128}\.[A-Za-z0-9]{1,10}$/.test(upload)) return null;
+  const mine = await getMyStories(owner, upload);
   if (!owner.isCurrent() || !mine.ok || mine.user.userId !== owner.ownerId || mine.user.stories.length >= 100) return null;
   const candidates = mine.user.stories.filter(row => row?.media_url === input.mediaUrl);
   return candidates.length === 1 && matchesPublication(candidates[0], input, owner) ? candidates[0]! : null;
@@ -325,10 +329,10 @@ import { videoUriForUpload } from './media/videoCompression.ts';
 // GET /me/stories. The feed never includes the viewer's own stories, so this is
 // how the owner opens the story they posted (and reaches save-to-highlight).
 // Appended at the foot so no cited line above moves.
-export async function getMyStories(owner = captureMessagingOwnerRequest()): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string }> {
+export async function getMyStories(owner = captureMessagingOwnerRequest(), upload?: string): Promise<{ ok: true; user: StoryFeedUser } | { ok: false; disabled: boolean; message: string }> {
   try {
     if (!owner?.isCurrent()) return { ok: false, disabled: false, message: 'Please sign in again.' };
-    const res = await fetchOwnedApi('/api/me/stories', { owner });
+    const res = await fetchOwnedApi('/api/me/stories', { owner, headers: upload ? { 'X-Story-Upload': upload } : undefined });
     const j = await res.json().catch(() => null) as { error?: string; message?: string; author?: StoryAuthor; stories?: Story[] } | null;
     if (!res.ok) return { ok: false, disabled: j?.error === 'feature_disabled', message: j?.message ?? 'Your stories could not be loaded.' };
     if (res.status !== 200 || !owner.isCurrent() || j?.author?.userId !== owner.ownerId || !Array.isArray(j.stories)

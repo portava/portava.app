@@ -432,6 +432,8 @@ describe('Story publication receipts', () => {
     expect(await createStory(input, owner)).toMatchObject({ ok: false, uncertain: true });
     mine([row]);
     expect(await confirmStoryPublication(input, owner)).toEqual(row);
+    expect(fetchMock.mock.lastCall[1].headers['X-Story-Upload']).toBe('item.jpg');
+    expect(fetchMock.mock.lastCall[1].cache).toBe('no-store');
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
       ['https://api.test/api/stories', 'POST'], ['https://api.test/api/stories', 'POST'], ['https://api.test/api/me/stories', 'GET'],
     ]);
@@ -444,7 +446,7 @@ describe('Story publication receipts', () => {
     expect(await createStory(input, owner)).toMatchObject({ ok: false });
     response(503, {});
     mine([row], 'other');
-    mine([row, row]); mine([]); mine([row, ...Array(99).fill({ media_url: 'another' })]);
+    mine([row, row]); mine([]); mine([row, ...Array(99).fill({ owner_id: 'owner-a', media_url: 'another' })]);
     for (let i = 0; i < 5; i++) expect(await confirmStoryPublication(input, owner)).toBeNull();
     expect(fetchMock.mock.calls.slice(2).every(([, init]) => init.method === 'GET')).toBe(true);
   });

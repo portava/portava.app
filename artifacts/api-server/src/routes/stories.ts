@@ -1046,17 +1046,27 @@ router.get("/me/stories", asyncHandler(async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
   if (!(await storiesEnabled(sc))) { sendError(res, "feature_disabled", "Stories are not enabled"); return; }
 
-  const { data: rows, error } = await sc
-    .from("stories")
-    .select(STORY_COLS)
-    .eq("owner_id", user.id)
-    .eq("state", "active")
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: true })
-    .limit(100);
+  res.set("Cache-Control", "private, no-store");
+  const upload = req.get("X-Story-Upload");
+  if (upload !== undefined && !/^(?:capture-stamps\/)?[A-Za-z0-9_-]{1,128}\.[A-Za-z0-9]{1,10}$/.test(upload)) {
+    sendError(res, "invalid_payload", "Invalid story upload reference.");
+    return;
+  }
+  // Confirmation narrows the same owner read before the ordinary list limit.
+  // Two matching rows prove ambiguity. Never accept an owner from the client.
+  let query = sc.from("stories").select(STORY_COLS)
+    .eq("owner_id", user.id).eq("state", "active")
+    .gt("expires_at", new Date().toISOString());
+  if (upload) query = query.eq("media_url", `post-media/${user.id}/${upload}`);
+  const { data: rows, error } = await query.order("created_at", { ascending: true }).limit(upload ? 2 : 100);
   if (error) {
     req.log.error({ err: error, ownerId: user.id }, "stories/me: own stories unreadable — refusing rather than reporting none");
     sendError(res, "degraded_unavailable", "We could not load your stories. Please try again.");
+    return;
+  }
+
+  if (upload) {
+    res.status(200).json({ author: { userId: user.id, handle: null, name: null, avatarUrl: null }, stories: rows ?? [] });
     return;
   }
 
