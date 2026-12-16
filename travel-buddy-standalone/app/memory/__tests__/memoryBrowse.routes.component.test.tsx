@@ -12,12 +12,19 @@ import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
+const grant = 'a'.repeat(64);
+jest.mock('../../../src/services/tagDisplayWatch.ts', () => ({
+  ...jest.requireActual('../../../src/services/tagDisplayWatch.ts'), retainTagDisplayWatch: () => () => {},
+}));
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { setTagDisplayGrant } from '../../../src/services/tagDisplayPrivacy.ts';
 let mockParams: Record<string, string> = {};
 
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator.
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: (...a: unknown[]) => mockPush(...a) },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (cb: () => void | (() => void)) => require('react').useEffect(cb, [cb]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -117,4 +124,36 @@ describe('/memory/saved', () => {
     expect(await screen.findByTestId('memory-rows-error')).toBeTruthy();
     expect(screen.queryByText('Nothing saved yet')).toBeNull();
   });
+});
+
+it('hides by-person rows and navigation after revocation, ignores a name in the URL, and requires a fresh read on reconnect', async () => {
+  setDiscoveryViewerFromSession('viewer'); setTagDisplayGrant('viewer', grant);
+  mockParams = { personId: PERSON, name: '@withdrawn-route-param' };
+  const rows = [{ memory_id: M1, title: 'Shared Sunday', location_city: 'Lisbon' }];
+  let finish!: (value: unknown) => void;
+  mockPeople.mockResolvedValueOnce({ ok: true, tagDisplayGrant: grant, rows, truncated: false })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await render(<PeopleHistoryRoute />);
+  expect(await screen.findByText('Shared Sunday')).toBeTruthy();
+  expect(screen.queryByText(/withdrawn-route-param/)).toBeNull();
+  await act(() => { setTagDisplayGrant('viewer', null); });
+  expect(screen.queryByText('Shared Sunday')).toBeNull();
+  await act(() => { setTagDisplayGrant('viewer', grant); });
+  expect(screen.queryByText('Shared Sunday')).toBeNull();
+  await act(() => finish({ ok: true, tagDisplayGrant: grant, rows: [], truncated: false }));
+  expect(await screen.findByText('No shared memories yet')).toBeTruthy();
+});
+
+it('removes stale companion counts from an open timeline while keeping title, media and place', async () => {
+  setDiscoveryViewerFromSession('viewer'); setTagDisplayGrant('viewer', grant);
+  mockTimeline.mockResolvedValue({ ok: true, tagDisplayGrant: grant, truncated: false, rows: [{
+    memory_id: M1, title: 'City walk', media_count: 3, people: [PERSON], location_city: 'Lisbon',
+  }] });
+  await render(<TimelineRoute />);
+  expect(await screen.findByText(/with 1 person/)).toBeTruthy();
+  await act(() => { setTagDisplayGrant('viewer', 'b'.repeat(64)); });
+  expect(screen.queryByText(/with 1 person/)).toBeNull();
+  expect(screen.getByText('City walk')).toBeTruthy();
+  expect(screen.getByText('3 photos')).toBeTruthy();
+  expect(screen.getByText('Lisbon')).toBeTruthy();
 });

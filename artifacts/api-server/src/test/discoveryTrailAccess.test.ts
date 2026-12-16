@@ -29,6 +29,7 @@
  *   DV-24        a sub-Trail whose `child` edge write failed was unreachable
  *                although its `parent_trail_id` named the parent.
  */
+import { fakeTrailReport } from "./helpers/fakeTrailReport.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -76,6 +77,7 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
     profiles: [VIEWER, BLOCKED, AUTHOR, C1, C2, C3].map((id) => ({ id, account_status: "active" })),
     ...seed,
   };
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: "public", ...row }));
   tables.discovery_places = tables.discovery_places!.map(row => ({ status: 'active', ...row }));
   const broken = new Set(erroring);
   const writes: Array<{ table: string; op: string }> = [];
@@ -156,7 +158,11 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
         : { data: { user: null }, error: { message: "invalid token" } };
     },
   };
-  return { from, auth, _tables: tables, _writes: writes };
+  async function rpc(name: string, args: Row) {
+    if (name === "trail_file_report") return fakeTrailReport(tables, args);
+    throw new Error(`Unmodelled RPC ${name}`);
+  }
+  return { from, auth, rpc, _tables: tables, _writes: writes };
 }
 
 const trail = (id: string, over: Row = {}): Row => ({
@@ -228,6 +234,7 @@ describe("ARCHIVED — a Trail the database hides from clients is hidden by the 
       ["POST", "/content", { labels: [{ sourceType: "place", sourceId: PLACE_2, relationship: "supporting" }] }],
       ["POST", "/suggestions", { labels: [{ sourceType: "place", sourceId: PLACE_2, relationship: "supporting" }] }],
       ["POST", "/reports", { reason: "stale" }],
+      ["POST", "/membership-visibility", { ids: [], includeRelated: true }],
     ];
     for (const [method, path, body] of cases) {
       const db = makeDb(seed());
@@ -327,9 +334,9 @@ describe("REVOCATION — content removed or hidden after it was attached is no l
     })), []);
   });
 
-  it("a post made PRIVATE is withheld from everyone but its author", async () => {
+  it("a post made private is withheld inside Trails for all viewers", async () => {
     assert.deepEqual(await withPost(post(POST_1, { visibility: "private" })), []);
-    assert.deepEqual(await withPost(post(POST_1, { visibility: "private" }), AUTHOR), ["m-p"]);
+    assert.deepEqual(await withPost(post(POST_1, { visibility: "private" }), AUTHOR), []);
   });
 
   it("a creator whose account is no longer active is not distributed", async () => {

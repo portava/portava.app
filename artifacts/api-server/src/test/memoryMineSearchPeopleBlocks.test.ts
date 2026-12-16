@@ -81,7 +81,7 @@ function mineTables(opts: { withBlocks?: boolean } = {}): Record<string, any[]> 
     ],
     memory_derivative_registry: [],
     profiles: [OWNER, BLOCKED, BLOCKER, FRIEND, STRANGER].map((id) => ({
-      id, account_status: "active", name: id.slice(-2), handle: id.slice(-2), avatar_url: null,
+      id, account_status: "active", name: id.slice(-2), handle: id.slice(-2), avatar_url: null, tag_permission: "anyone",
     })),
     blocks: opts.withBlocks === false ? [] : [
       { blocker_id: OWNER, blocked_id: BLOCKED },

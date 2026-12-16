@@ -7,7 +7,8 @@ type Rule = { days: Set<number>; spans: Array<[number, number]> };
 
 /** Conservative weekly-hours subset. Holidays, seasons and solar times stay
  * unknown. A geographic IANA zone handles DST and fractional UTC offsets. */
-export function discoveryOpenNow(hours: string | null, lat: number | null, lng: number | null, now = Date.now()): boolean | null {
+export function discoveryOpenNow(hours: string | null, lat: number | null, lng: number | null, at: number | Date = Date.now()): boolean | null {
+  const now = typeof at === 'number' ? at : at.getTime();
   if (!hours || hours.length > 2048 || !Number.isFinite(now)) return null;
   if (hours.trim() === '24/7') return true;
   if (/^(off|closed)$/.test(hours.trim())) return false;

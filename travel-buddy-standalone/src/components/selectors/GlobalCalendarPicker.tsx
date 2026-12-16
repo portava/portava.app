@@ -29,7 +29,7 @@ import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   toMidnight, isSameDay, isBeforeDay, isAfterDay, isBetweenDays,
   toISODate, fromISODate, formatDisplayDate, formatDisplayDateRange,
-  monthName,
+  monthName, dateInRanges,
 } from '../../lib/dateTime/formatters.ts';
 
 const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -40,6 +40,7 @@ type RangeValue = { start: string | null; end: string | null };
 export type CalendarValue = SingleValue | RangeValue;
 
 interface SingleProps {
+  disabledRanges?: readonly { startDate: string; endDate: string }[];
   mode: 'single';
   value?: SingleValue;
   onConfirm: (value: SingleValue) => void;
@@ -77,6 +78,7 @@ function buildGrid(year: number, month: number): (Date | null)[][] {
 }
 
 export function GlobalCalendarPicker(props: Props) {
+  const disabledRanges = props.mode === "single" ? props.disabledRanges : undefined;
   const { visible, mode, minDate, maxDate, allowPast = false, disabledDates, disabledDatesNote, onCancel, title } = props;
   const disabledSet = React.useMemo(() => new Set(disabledDates ?? []), [disabledDates]);
   const insets = useSafeAreaInsets();
@@ -119,12 +121,12 @@ export function GlobalCalendarPicker(props: Props) {
     if (!allowPast && isBeforeDay(d, today)) return true;
     if (minD && isBeforeDay(d, minD)) return true;
     if (maxD && isAfterDay(d, maxD)) return true;
-    if (disabledSet.size > 0 && disabledSet.has(toISODate(d))) return true;
-    return false;
+    return isBlockedDate(d);
   }
 
   function isBlockedDate(d: Date): boolean {
-    return disabledSet.size > 0 && disabledSet.has(toISODate(d));
+    const day = toISODate(d);
+    return disabledSet.has(day) || (!!disabledRanges && dateInRanges(day, disabledRanges));
   }
 
   function prevMonth() {
@@ -160,6 +162,7 @@ export function GlobalCalendarPicker(props: Props) {
   function handleToday() {
     setViewYear(today.getFullYear());
     setViewMonth(today.getMonth());
+    if (isDisabled(today)) return;
     if (mode === 'single') setSingleSel(today);
     else {
       setRangeStart(today);
@@ -169,6 +172,7 @@ export function GlobalCalendarPicker(props: Props) {
   }
 
   function handleConfirm() {
+    if (!canConfirm) return;
     if (mode === 'single') {
       (props as SingleProps).onConfirm(singleSel ? toISODate(singleSel) : null);
     } else {
@@ -219,7 +223,9 @@ export function GlobalCalendarPicker(props: Props) {
     else if (rangeStart) summaryLabel = selectingEnd ? `${formatDisplayDate(rangeStart)} → pick end` : formatDisplayDate(rangeStart);
   }
 
-  const canConfirm = mode === 'single' ? !!singleSel : !!rangeStart;
+  const canConfirm = mode === 'single'
+    ? !!singleSel && !isDisabled(singleSel)
+    : !!rangeStart && !isDisabled(rangeStart) && (!rangeEnd || !isDisabled(rangeEnd));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
@@ -294,7 +300,7 @@ export function GlobalCalendarPicker(props: Props) {
           ))}
 
           {/* Blocked-dates note */}
-          {disabledSet.size > 0 && (
+          {(disabledSet.size > 0 || !!disabledRanges?.length) && (
             <Text style={s.blockedNote}>
               {disabledDatesNote ?? 'Crossed-out dates are unavailable.'}
             </Text>
@@ -302,7 +308,7 @@ export function GlobalCalendarPicker(props: Props) {
 
           {/* Summary + quick actions */}
           <View style={s.footer}>
-            <Pressable onPress={handleToday} style={s.todayBtn}>
+            <Pressable onPress={handleToday} disabled={isDisabled(today)} accessibilityState={{ disabled: isDisabled(today) }} style={s.todayBtn}>
               <Text style={s.todayText}>Today</Text>
             </Pressable>
             {summaryLabel ? (

@@ -17,7 +17,7 @@
  *   I5  a source that cannot be read admits NOTHING (503, retryable), for the
  *       content table, the place tables and the block list alike
  *   I6  what the actor cannot see is refused with the SAME answer as what does
- *       not exist: another author's private post (its author may attach it),
+ *       not exist: a private post (including the author’s own),
  *       a blocked author in either direction, an inactive creator
  *   I7  retries: a refused request refused identically twice; an admitted one
  *       leaves ONE row
@@ -58,13 +58,13 @@ function post(author: string, visibility = "public"): string {
 
 function event(host: string): string {
   const id = randomUUID();
-  exec(`INSERT INTO public.events (id, title, host_id) VALUES ('${id}', '${TAG} event', '${host}');`);
+  exec(`INSERT INTO public.events (id, title, host_id, visibility, state) VALUES ('${id}', '${TAG} event', '${host}', 'public', 'open');`);
   return id;
 }
 
 function route(owner: string): string {
   const id = randomUUID();
-  exec(`INSERT INTO public.route_plans (id, owner_user_id, title) VALUES ('${id}', '${owner}', '${TAG} route');`);
+  exec(`INSERT INTO public.route_plans (id, owner_user_id, title, status, accepted_at, accepted_by_user_id) VALUES ('${id}', '${owner}', '${TAG} route', 'active', now(), '${owner}');`);
   return id;
 }
 
@@ -237,10 +237,10 @@ describe("I — DC-20: attach and suggest name real content the actor may see", 
     assert.deepEqual(seen.body.contentRefusals.map((x: any) => x.reason), hidden.map(() => "unknown_content"));
     assert.equal(members(t), 0);
 
-    // Cross-viewer: the private post's own author may attach it (they can see it); the actor may not.
+    // A private source is ineligible even when its owner attempts to attach it.
     const mine = post(author, "private");
     assert.equal((await attach(t, actor, [one("post", mine)])).status, 409);
-    assert.equal((await attach(t, author, [one("post", mine)])).status, 201);
+    assert.equal((await attach(t, author, [one("post", mine)])).status, 409);
   });
 
   test("I7. retries: a refused request is refused identically twice; an admitted one leaves ONE row", async () => {

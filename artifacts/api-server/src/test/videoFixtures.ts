@@ -12,6 +12,8 @@
  * its suites twice in the same process.
  */
 
+import { PLAIN_MP4 } from "./videoProbeFixtures.js";
+
 /** ISO-6709 coordinate string a phone writes into `©xyz` (San Francisco). */
 export const FIXTURE_ISO6709 = "+37.7749-122.4194+010.000/";
 
@@ -90,6 +92,28 @@ export function mp4WithLocation(opts: Mp4FixtureOptions = {}): Buffer {
   if (appleMeta) moovChildren.push(appleLocationMetaBox());
   const moov = box("moov", Buffer.concat(moovChildren));
   return Buffer.concat([ftyp, mdat, moov]);
+}
+
+/** A real 64×48, 1.5-second H.264 file, with optional phone-style location boxes
+ * appended to its terminal moov. Existing mdat offsets and tracks stay valid. */
+export function recordedMp4WithLocation(opts: Mp4FixtureOptions = {}): Buffer {
+  const { xyz = true, appleMeta = true } = opts;
+  if (!xyz && !appleMeta) return Buffer.from(PLAIN_MP4);
+  const metadata = Buffer.concat([
+    ...(xyz ? [box("udta", xyzBox())] : []),
+    ...(appleMeta ? [appleLocationMetaBox()] : []),
+  ]);
+  const bytes = Buffer.concat([PLAIN_MP4, metadata]);
+  for (let at = 0; at + 8 <= PLAIN_MP4.length;) {
+    const size = PLAIN_MP4.readUInt32BE(at);
+    if (size < 8 || at + size > PLAIN_MP4.length) break;
+    if (at + size === PLAIN_MP4.length && PLAIN_MP4.toString("ascii", at + 4, at + 8) === "moov") {
+      bytes.writeUInt32BE(size + metadata.length, at);
+      return bytes;
+    }
+    at += size;
+  }
+  throw new Error("The recorded MP4 fixture must end in a moov box");
 }
 
 /** A WebM/Matroska buffer whose tag block names geo coordinates. */

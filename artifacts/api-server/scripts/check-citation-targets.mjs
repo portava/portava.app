@@ -647,7 +647,7 @@ import {
  * vocabulary) had drifted the same way and were anchored onto their claims
  * too. Every other line of the list is the same pointer at a shifted line.
  * Same rule as above. */
-export const MAX_DEAD_TARGETS = 145; // RATCHETED 2026-11-14 149 -> 145: reviewed Media playback, seek, mute, endpoint and rank-event writer citations now carry their current semantic anchors.
+export const MAX_DEAD_TARGETS = 145; // MERGED 2026-12-16 (#827 into main): main ratcheted 149 -> 145 and #827 repointed two census-telegraph citations; re-measured after the merge. RATCHETED 2026-11-14 149 -> 145: reviewed Media playback, seek, mute, endpoint and rank-event writer citations now carry their current semantic anchors. RATCHETED 2026-12-07 150 -> 149: two census-telegraph citations repointed to the trip-member check (PR #827).
 
 /** Pinned to a commit by its own declaration; its lines must not track HEAD. */
 const PINNED_DOCS = new Set([

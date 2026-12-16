@@ -171,8 +171,8 @@ describe("enrichSpans: an unreadable block list makes every @mention plain text"
       { id: "t2", source_id: POST, source_type: "post", tagged_user_id: BLOCKED, status: "approved", suppressed: false },
     ],
     profiles: [
-      { id: FRIEND, handle: "friend" },
-      { id: BLOCKED, handle: "blocked" },
+      { id: FRIEND, handle: "friend", tag_permission: "anyone" },
+      { id: BLOCKED, handle: "blocked", tag_permission: "anyone" },
     ],
     blocks: BLOCK_ROWS,
     hashtag_usage: [],

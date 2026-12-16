@@ -48,7 +48,7 @@ function buildFakeClient() {
     { blocker_id: REVERSE_BLOCKER, blocked_id: VIEWER_ID     },
   ];
 
-  function from(table: string) {
+  function from(table: string, candidates?: any[]) {
     const tableRows: Record<string, any[]> = {
       profiles,
       profile_privacy_settings: privacySettings,
@@ -56,7 +56,7 @@ function buildFakeClient() {
       user_follows: [],
       user_privacy_settings: [],
     };
-    let rows: any[] = tableRows[table] ?? [];
+    let rows: any[] = candidates ?? tableRows[table] ?? [];
     const filters: Array<(r: any) => boolean> = [];
     let _offset = 0;
     let _limit: number | null = null;
@@ -105,7 +105,7 @@ function buildFakeClient() {
         return { data: { user: null }, error: { message: "invalid token" } };
       },
     },
-    from,
+    from, rpc: fixturePeopleRpc(from, profiles, privacySettings),
   };
 }
 
@@ -214,3 +214,5 @@ describe("Discovery search — privacy exclusions", () => {
     assert.ok(!ids.includes(REVERSE_BLOCKER), "reverse-blocker must not appear");
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

@@ -46,7 +46,7 @@
  * Mapping (vendor-documented shapes, unverified against the vendor):
  *   createSession            -> POST /resources/applicants?levelName=…
  *                               then POST /resources/sdkIntegrations/levels/
- *                                        {levelName}/websdkLink
+ *                                        -/websdkLink
  *   handleWebhook            -> verify X-Payload-Digest, then normalize
  *                               applicantReviewed / applicantPending /
  *                               applicantOnHold / applicantCreated /
@@ -456,7 +456,7 @@ async function sumsubCall(
   if (!res.ok) {
     // Sumsub's error envelope can echo the request. Only the status and the
     // documented numeric code are surfaced; the body is never embedded, and neither
-    // the token, the signature nor the query (externalUserId = a user id) appears.
+    // the token, the signature nor the query appears.
     let code = "";
     try {
       code = String((JSON.parse(text) as { code?: unknown } | null)?.code ?? "");
@@ -506,9 +506,8 @@ export async function sumsubCreateSession(
 
   const link = (await sumsubCall(
     "POST",
-    `/resources/sdkIntegrations/levels/${encodeURIComponent(levelName)}/websdkLink` +
-      `?externalUserId=${encodeURIComponent(req.userId)}`,
-    JSON.stringify({ ttlInSecs: 3600 }),
+    "/resources/sdkIntegrations/levels/-/websdkLink",
+    JSON.stringify({ levelName, userId: req.userId, ttlInSecs: 3600 }),
     env,
   )) as { url?: unknown };
   const url = typeof link.url === "string" ? link.url : "";
@@ -608,9 +607,8 @@ export async function sumsubRequestDeletion(
 // ── Error text that reaches logs (appended at the foot so every line keeps its number) ──
 //
 // routes/verification.ts logs a failed createSession / poll as `{ err }`, so the
-// message above is a log line. The websdkLink call carries the Portava user id in
-// its query (`?externalUserId=<uuid>`), and the applicant call carries the level
-// name; neither belongs in an error message. Everything from the first `?` on is
+// message above is a log line. The applicant call carries the configured level
+// name in its query. Everything from the first `?` on is
 // dropped. The PATH is kept: it names the operation, and the only id in a path is
 // Sumsub's own applicant id (the redaction handle erasure already reports by hand).
 export function pathForLogs(pathWithQuery: string): string {

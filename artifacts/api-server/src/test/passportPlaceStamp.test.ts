@@ -47,6 +47,7 @@ function fakeDb(o: Opts = {}) {
   const reads: string[] = [];
   function from(table: string) {
     const filters: Array<(r: Row) => boolean> = [];
+    let exactCount = false;
     let insertRow: Row | null = null;
     const run = (single: boolean) => {
       if (insertRow) {
@@ -63,7 +64,7 @@ function fakeDb(o: Opts = {}) {
       return { data: single ? rows[0] ?? null : rows, error: null, count: table === "map_personal_protected_places" ? (o.personalCount ?? rows.length) : rows.length };
     };
     const b: any = {
-      select() { return b; },
+      select(_cols: string, options?: { count?: string }) { exactCount = options?.count === "exact"; return b; },
       insert(r: Row) { insertRow = r; return b; },
       update() { return b; },
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },

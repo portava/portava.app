@@ -2,7 +2,7 @@
  * PAY-T03 — the provider-agnostic payment contract (services/payments/
  * PaymentProvider.ts) and the tax-provider interface (TaxProvider.ts).
  *
- *   PC1  the no-money provider: all thirteen operations answer
+ *   PC1  the no-money provider: all fourteen operations answer
  *        `unavailable / payments_disabled`, reach no network primitive, and
  *        report no capability and no market
  *   PC2  create-intent validation: amounts are integer minor units with an ISO
@@ -105,10 +105,10 @@ before(() => {
 after(() => { for (const [o, k, v] of saved.reverse()) o[k] = v; });
 
 describe("PC1 — the no-money provider", () => {
-  it("all thirteen operations answer unavailable / payments_disabled and reach no network primitive", async () => {
+  it("all fourteen operations answer unavailable / payments_disabled and reach no network primitive", async () => {
     reached.length = 0;
     const results = await callEveryOperation(NONE_PAYMENT_PROVIDER);
-    assert.equal(results.length, 13);
+    assert.equal(results.length, 14);
     assert.deepEqual(results.map(([op]) => op), [...PAYMENT_PROVIDER_OPERATIONS]);
     for (const [op, r] of results) assert.deepEqual([r.provider, ...tag(r)], ["none", "unavailable", "payments_disabled"], op);
     assert.deepEqual(reached, [], "the no-money provider touched the network");
@@ -413,6 +413,7 @@ describe("PC6 — nothing is thrown, and nothing malformed passes", () => {
       capturePaymentIntent: { idempotencyKey: "k", intent: null, amountMinor: "full", partial: null },
       cancelPaymentIntent: { idempotencyKey: "", intent: { intentRef: "pi_1", chargeModel: "direct", recipientRef: "acct_1" }, reason: "abandoned" },
       getPaymentIntent: {},
+      getIntentDisputeClearance: {},
       refundPayment: { idempotencyKey: "k", intent: { intentRef: "pi_1", chargeModel: "direct", recipientRef: "acct_1" }, amountMinor: "full", reason: "duplicate", refundPlatformFee: true },
       createRecipient: { idempotencyKey: "k", profileId: "p", country: "usa", entityType: "individual", settlementCurrency: "USD", returnUrl: "a://b", refreshUrl: "a://c" },
       createRecipientOnboardingLink: { recipientRef: "acct_1", returnUrl: "a://b", refreshUrl: "a://c" },

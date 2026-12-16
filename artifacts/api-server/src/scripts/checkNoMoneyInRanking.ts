@@ -241,7 +241,7 @@ export const OUT_OF_SCOPE: readonly { file: string; why: string }[] = [
   },
   {
     file: "lib/rankingDebugSamplePurgeScheduler.ts",
-    why: "census-discovery §133 (DV-52): the hourly caller of purge_old_ranking_debug_samples(), behind its own flag. It deletes stored debug samples older than seven days; it scores, orders and reads no ranking input. \"ranking\" is the table's name, not its role.",
+    why: "census-discovery §133 (DV-52): the minute scheduler calls purge_ranking_incident_samples() for mandatory retention. It deletes stored debug samples older than seven days; it scores, orders and reads no ranking input. \"ranking\" is the table's name, not its role.",
   },
 ];
 
@@ -256,9 +256,9 @@ export interface AllowEntry {
 }
 
 export const ALLOWLIST: readonly AllowEntry[] = [
-  ...(["readBuddyPaymentReadiness", "payments", "bookingPayments", "payout", "payment", "layoverBuddyPaymentReadiness", "payment_parties", "rent_buddy_payment_recipients"] as const).map((identifier) => ({
+  ...(["buddyPaymentReadiness", "payments", "bookingPayments", "payout", "payment"] as const).map((identifier) => ({
     file: "services/airport/LayoverBuddyBooking.ts", identifier,
-    why: "ENFORCES eligibility for the owner-authorized L273 specialist booking: current identity, trust and payout readiness may only refuse an offer or booking. The narrow adapter reads party identity and recipient eligibility, never price, revenue, commission or ranking weight. The existing Buddy list-price ban remains unchanged.",
+    why: "ENFORCES eligibility for the owner-authorized L273 specialist booking: current identity, trust and payout readiness may only refuse an offer or booking. The shared readiness reader returns only its eligibility decision, never price, revenue, commission or ranking weight. The existing Buddy list-price ban remains unchanged.",
   })),
   ...(["currency", "amountMinor"] as const).map((identifier) => ({
     file: "services/airport/layoverObjectiveEvidence.ts", identifier,

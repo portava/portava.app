@@ -344,3 +344,30 @@ describe("§14.1 — the projection reports capabilities; it does not enforce th
     );
   });
 });
+
+it("scrubs a legacy AI recommendation on the thread, inbox, quote and saved-message readers", async () => {
+  const state = seed();
+  const privateToken = "@private_ai_only";
+  const staleIdentity = "untrusted-original-mention-id";
+  const body = JSON.stringify({ title: "Walk", reason: privateToken + " #dock", category: "activity",
+    tagSpans: [{ id: staleIdentity, matchToken: "private_ai_only", startChar: 0, endChar: privateToken.length }] });
+  state.messages[0] = { ...state.messages[0], msg_type: "ai_recommendation", body };
+  state.saved_messages = [{ user_id: ALICE, message_id: M1, saved_at: state.messages[0].created_at }];
+  use(state);
+  for (const path of [`/threads/${TRIP_THREAD}/messages`, "/me/threads", "/me/saved-messages"]) {
+    const response = await call(harness.base, "GET", path, ALICE);
+    assert.equal(response.status, 200, path);
+    const wire = JSON.stringify(response.body);
+    assert.ok(wire.includes("•••"), path + " returned the projected card");
+    assert.ok(!wire.includes(privateToken) && !wire.includes(staleIdentity), path + " returned stale card data");
+  }
+  const reply = { ...state.messages[0], id: "cccc0000-1111-4222-8333-555555555555", sender_id: BOB,
+    body: "Reply", msg_type: "text", reply_to_id: M1, created_at: "2026-03-12T00:00:00.000Z" };
+  state.messages.push(reply);
+  use(state);
+  const response = await call(harness.base, "GET", `/threads/${TRIP_THREAD}/messages`, ALICE);
+  assert.equal(response.status, 200);
+  const quote = response.body.messages.find((m: any) => m.id === reply.id)?.replyToBody;
+  assert.ok(quote?.includes("•••") && !quote.includes(staleIdentity));
+  assert.equal(state.messages[0].body, body);
+});

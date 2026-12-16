@@ -91,6 +91,9 @@ import {
   type DisputeSnapshot,
   type DisputeState,
   type IntentHandle,
+  type IntentDisputeClearance,
+  type IntentDisputeClearanceRequest,
+  validateIntentDisputeClearance,
   type MarketQuery,
   type MarketSupport,
   type Money,
@@ -478,6 +481,8 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       onboarding: r.onboarding,
       chargesEnabled: r.chargesEnabled,
       payoutsEnabled: r.payoutsEnabled,
+      transfersActive: r.onboarding === "verified",
+      cardPaymentsActive: r.onboarding === "verified",
       requirementsDue: Object.freeze([...r.requirementsDue]),
       requirementsDeadline: r.requirementsDeadline,
       disabledReason: r.disabledReason,
@@ -838,6 +843,20 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
       return isRefusal(r) ? r : paymentOk(id, intentSnapshot(r));
     },
 
+    async getIntentDisputeClearance(req: IntentDisputeClearanceRequest): Promise<PaymentResult<IntentDisputeClearance>> {
+      const refused = gate("getIntentDisputeClearance") ?? validateIntentDisputeClearance(id, req);
+      if (refused) return refused;
+      const intent = findIntent(req.intent);
+      if (isRefusal(intent)) return intent;
+      let sawRequiredWin = req.requiredWonDisputeRef === undefined;
+      for (const dispute of disputes.values()) {
+        if (dispute.intentRef !== intent.intentRef || dispute.recipientRef !== intent.recipientRef) continue;
+        if (dispute.state !== "won") return paymentOk(id, "held");
+        if (dispute.disputeRef === req.requiredWonDisputeRef) sawRequiredWin = true;
+      }
+      return paymentOk(id, sawRequiredWin ? "clear" : "held");
+    },
+
     async refundPayment(req: RefundPaymentRequest): Promise<PaymentResult<RefundSnapshot>> {
       const refused = gate("refundPayment") ?? validateRefundPayment(id, req);
       if (refused) return refused;
@@ -1115,6 +1134,7 @@ export function createFakePaymentProvider(options: FakePaymentProviderOptions = 
         providerEventId: e.id,
         endpoint: delivery.endpoint,
         providerEventType: e.type,
+        ...(e.data.kind === "payment_intent" && e.type === "payment_intent.succeeded" ? { confirmsCapture: true as const } : {}),
         livemode: e.livemode,
         occurredAt: e.created,
         accountRef: e.account as string | null,

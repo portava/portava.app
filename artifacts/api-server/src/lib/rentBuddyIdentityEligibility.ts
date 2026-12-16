@@ -103,7 +103,8 @@ export async function checkBookingParties(
   deps: BookingPartiesDeps = {},
 ): Promise<BookingPartyEligibility> {
   const readVerification = deps.readVerification ?? ((d: any, u: string) => readCurrentIdentityVerification(d, u));
-  const readRestrictions = deps.readRestrictions ?? ((d: any, u: string) => getRestrictionState(d, u)); const readPaymentReadiness = deps.readPaymentReadiness ?? buddyPaymentReadiness;
+  const readRestrictions = deps.readRestrictions ?? ((d: any, u: string) => getRestrictionState(d, u));
+  const readPaymentReadiness = deps.readPaymentReadiness ?? buddyBookingPaymentReadiness;
   const buddyUserId = input.buddyUserId;
   // A buddy profile with no user behind it cannot be verified, so it cannot be booked.
   if (typeof buddyUserId !== "string" || buddyUserId.length === 0) return BUDDY_UNAVAILABLE;
@@ -111,13 +112,13 @@ export async function checkBookingParties(
   let traveler: CurrentIdentityVerification;
   let buddy: CurrentIdentityVerification;
   let travelerRestrictions: RestrictionState;
-  let buddyRestrictions: RestrictionState; let buddyPayments: BuddyPaymentReadiness;
+  let buddyRestrictions: RestrictionState;
   try {
-    [traveler, buddy, travelerRestrictions, buddyRestrictions, buddyPayments] = await Promise.all([
+    [traveler, buddy, travelerRestrictions, buddyRestrictions] = await Promise.all([
       readVerification(db, input.travelerId),
       readVerification(db, buddyUserId),
       readRestrictions(db, input.travelerId),
-      readRestrictions(db, buddyUserId), readPaymentReadiness(db, buddyUserId),
+      readRestrictions(db, buddyUserId),
     ]);
   } catch {
     return UNAVAILABLE;
@@ -125,7 +126,7 @@ export async function checkBookingParties(
 
   if (traveler.state === "unreadable" || buddy.state === "unreadable") return UNAVAILABLE;
   // fail_closed = the restriction table could not be read: the check did not run. Never a restriction message.
-  if (travelerRestrictions.degradedReason === "fail_closed" || buddyRestrictions.degradedReason === "fail_closed") return UNAVAILABLE; if (buddyPayments.state === "unreadable") return PAYMENTS_UNAVAILABLE; // the payment check did not run
+  if (travelerRestrictions.degradedReason === "fail_closed" || buddyRestrictions.degradedReason === "fail_closed") return UNAVAILABLE;
 
   if (traveler.state !== "verified") {
     return {
@@ -160,7 +161,14 @@ export async function checkBookingParties(
     };
   }
 
-  if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost || buddyPayments.state !== "ready") return BUDDY_UNAVAILABLE;
+  if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost) return BUDDY_UNAVAILABLE;
+  try {
+    const payment = await readPaymentReadiness(db, buddyUserId);
+    if (payment.state === "unreadable") return PAYMENTS_UNAVAILABLE;
+    if (payment.state !== "ready") return BUDDY_UNAVAILABLE;
+  } catch {
+    return PAYMENTS_UNAVAILABLE;
+  }
 
   return { allowed: true };
 }
@@ -182,10 +190,10 @@ export async function requireVerifiedBookingParties(
 }
 
 // ── OD-PAY-10, second half: the buddy's payment-provider verification ─────────
-// Appended at the foot so every cited line above keeps its number. Read with
-// the identity reads, decided last: the traveller learns what THEY must do
-// first, and about the buddy only that this Buddy can't take bookings right now.
-import { buddyPaymentReadiness, type BuddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
+// The provider read follows the identity and restriction checks. Travellers see
+// only whether the booking can proceed.
+import { buddyBookingPaymentReadiness } from "../services/payments/bookingPayments/bookingRecipientReadiness.js";
+import type { BuddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
 
 /** The buddy's payout status could not be read: the check did not run. Says nothing about the buddy. */
 const PAYMENTS_UNAVAILABLE: BookingPartyRefusal = {

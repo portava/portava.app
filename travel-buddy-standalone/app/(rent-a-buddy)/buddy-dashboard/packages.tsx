@@ -1,3 +1,4 @@
+import { HostTourEditor } from '../../../src/features/rent-a-buddy/itinerary/HostTourEditor';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
@@ -179,7 +180,7 @@ function EditSheet({
           <View style={sh.toggleRow}>
             <View style={{ flex: 1 }}>
               <Text style={sh.toggleLabel}>Active</Text>
-              <Text style={sh.toggleSub}>Travellers can see and book this package</Text>
+              <Text style={sh.toggleSub}>List this package once approved</Text>
             </View>
             <Switch value={form.isActive} onValueChange={(v) => update({ isActive: v })} trackColor={{ false: color.haze, true: color.success }} thumbColor={color.onInk} />
           </View>
@@ -203,10 +204,12 @@ function PackageCard({
   pkg,
   onEdit,
   onDelete,
+  onItinerary,
 }: {
   pkg: BuddyPackage;
   onEdit: () => void;
   onDelete: () => void;
+  onItinerary: () => void;
 }) {
   return (
     <TravelCard style={{ padding: space.lg }}>
@@ -218,10 +221,11 @@ function PackageCard({
         <Text style={pc.price}>${pkg.priceUsd}</Text>
       </View>
       {pkg.description ? <Text style={pc.desc} numberOfLines={2}>{pkg.description}</Text> : null}
+      <Pressable accessibilityRole="button" onPress={onItinerary} style={{ paddingVertical: space.md }}><Text style={{ color: color.deep, fontWeight: '700' }}>Edit tour itinerary</Text></Pressable>
       <View style={pc.footer}>
         <View style={[pc.status, { backgroundColor: pkg.isActive ? '#E6F4ED' : color.haze }]}>
           <Text style={[pc.statusText, { color: pkg.isActive ? color.success : color.mute }]}>
-            {pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
+            {!pkg.isActive ? 'INACTIVE' : pkg.adminReviewStatus === 'pending' ? 'AWAITING REVIEW' : pkg.adminReviewStatus === 'disabled' ? 'DISABLED' : 'ACTIVE'}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
@@ -243,6 +247,7 @@ export default function BuddyPackages() {
   const [error, setError] = useState<string | null>(null);
   const [packages, setPackages] = useState<BuddyPackage[]>([]);
   const [editing, setEditing] = useState<{ pkg: BuddyPackage | null; form: PackageForm } | null>(null);
+  const [tour, setTour] = useState<BuddyPackage | null>(null);
   const saveLockRef = useRef(false);
 
   const load = useCallback(async () => {
@@ -316,12 +321,14 @@ export default function BuddyPackages() {
         </Pressable>
       </View>
 
+      {tour && <HostTourEditor packageId={tour.id} title={tour.title} durationH={tour.durationH} onClose={() => setTour(null)} />}
       <FlatList
         data={packages}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <PackageCard
             pkg={item}
+            onItinerary={() => setTour(item)}
             onEdit={() => setEditing({
               pkg: item,
               form: {

@@ -582,6 +582,7 @@ describe("FP9 — the fake is refused in production and on hosted deployments", 
         capturePaymentIntent: await fake.capturePaymentIntent({ idempotencyKey: "k2", intent: intentHandle(intent), amountMinor: "full", partial: null }),
         cancelPaymentIntent: await fake.cancelPaymentIntent({ idempotencyKey: "k3", intent: intentHandle(intent), reason: "abandoned" }),
         getPaymentIntent: await fake.getPaymentIntent(intentHandle(intent)),
+        getIntentDisputeClearance: await fake.getIntentDisputeClearance({ intent: intentHandle(intent) }),
         refundPayment: await fake.refundPayment({ idempotencyKey: "k4", intent: intentHandle(intent), amountMinor: "full", reason: "duplicate", refundPlatformFee: true, reverseTransfer: false }),
         createRecipient: await fake.createRecipient({ idempotencyKey: "k5", profileId: "p", country: "US", entityType: "individual", settlementCurrency: "USD", returnUrl: "a://b", refreshUrl: "a://c" }),
         createRecipientOnboardingLink: await fake.createRecipientOnboardingLink({ idempotencyKey: "k8", recipientRef, returnUrl: "a://b", refreshUrl: "a://c" }),
@@ -890,5 +891,29 @@ describe("FP15 — currency granularity", () => {
     const h = intentHandle(done);
     assert.deepEqual(tag(await fake.refundPayment({ idempotencyKey: "rf1", intent: h, amountMinor: 1005, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false })), ["failed", "invalid_amount"], "1.005 KWD cannot be refunded");
     assert.equal(okValue(await fake.refundPayment({ idempotencyKey: "rf2", intent: h, amountMinor: 1000, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "1.000 KWD").amount.amountMinor, 1000);
+  });
+});
+
+describe("fake provider dispute clearance", () => {
+  it("reads the exact connected intent and requires every one of its disputes to be terminal and favorable", async () => {
+    const fake = fresh();
+    const { intent: snapshot } = await capturedCharge(fake, "clearance");
+    const intent = intentHandle(snapshot);
+    const other = (await capturedCharge(fake, "other")).intent;
+    const read = (requiredWonDisputeRef?: string) => fake.getIntentDisputeClearance({ intent, requiredWonDisputeRef });
+    assert.equal(okValue(await read(), "no history"), "clear");
+    assert.equal(okValue(await read("missing"), "named absent"), "held");
+    assert.notEqual((await fake.getIntentDisputeClearance({ intent: { ...intent, recipientRef: other.recipientRef } })).status, "ok");
+    const a = fake.control.openDispute(intent.intentRef);
+    const b = fake.control.openDispute(intent.intentRef);
+    const unrelated = fake.control.openDispute(other.intentRef);
+    fake.control.resolveDispute(a.disputeRef, "won");
+    assert.equal(okValue(await read(a.disputeRef), "second still open"), "held");
+    fake.control.resolveDispute(b.disputeRef, "won");
+    assert.equal(okValue(await read(a.disputeRef), "both won"), "clear");
+    assert.equal(okValue(await read(unrelated.disputeRef), "unrelated dispute"), "held");
+    const loss = fake.control.openDispute(intent.intentRef);
+    fake.control.resolveDispute(loss.disputeRef, "lost");
+    assert.equal(okValue(await read(b.disputeRef), "loss survives other wins"), "held");
   });
 });

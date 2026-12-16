@@ -506,6 +506,7 @@ function scriptedClient(
       select: () => q, in: () => q, gte: () => q, lte: () => q, neq: () => q,
       order: () => q, limit: () => q,
       eq: (k: string, v: unknown) => { eqs[k] = v; return q; },
+      lt: (k: string, v: unknown) => { eqs[`lt.${k}`] = v; return q; },
       maybeSingle: async () => plan(table, eqs),
       single: async () => plan(table, eqs),
       insert: () => q, upsert: () => q, update: () => q, delete: () => q,
@@ -615,4 +616,22 @@ describe("loadPdeViewer — a failed read is no longer spelled 'no rows'", () =>
     ), "u-1", "paris");
     assert.deepEqual(viewer.degraded, []);
   });
+});
+
+it("a ranked continuation uses only impressions from before its first page", async () => {
+  const opened = Date.now() - 3000;
+  const history = [
+    { item_id: "earlier", at: opened - 1 },
+    { item_id: "first-page", at: opened },
+  ];
+  const client = scriptedClient((table, filters) => {
+    if (table !== "rank_events" || filters.surface !== "discovery") return EMPTY;
+    const cutoff = filters["lt.served_at"];
+    const rows = cutoff === undefined ? history : history.filter(row => row.at < Date.parse(String(cutoff)));
+    return { data: rows, error: null };
+  });
+  const next = await loadPdeViewer(client, "u-1", "miami", opened);
+  assert.deepEqual([...next.seenIds!], ["earlier"]);
+  const refresh = await loadPdeViewer(client, "u-1", "miami");
+  assert.deepEqual([...refresh.seenIds!], ["earlier", "first-page"]);
 });

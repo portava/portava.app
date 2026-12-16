@@ -34,6 +34,7 @@ import {
 } from '../../services/rentABuddy.ts';
 import { describeGateRefusal, type GateRefusal } from '../../services/rentABuddyGates.ts';
 import { lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
+import type { TourUseOption } from '../../features/rent-a-buddy/itinerary/types.ts';
 import { RabGateRefusalState } from './RabGateRefusalState.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
@@ -103,7 +104,9 @@ export function BookingLifecyclePanel({
   party,
   onChanged,
   onOpenDispute,
+  useOption,
 }: {
+  useOption?: TourUseOption;
   booking: BuddyBooking;
   party: BookingParty | null;
   /** Reload the booking — called only after the server accepted a transition. */
@@ -114,6 +117,9 @@ export function BookingLifecyclePanel({
   const actions = lifecycleActions(booking.status, party);
   const [busy, setBusy] = useState<string | null>(null);
   const lock = useRef(false);
+  const [selectedKey, setSelectedKey] = useState<string>();
+  const canReportUse = party === 'traveler' && (actions.complete || actions.confirmCompletion) && useOption;
+  const selectedUse = canReportUse && selectedKey === useOption.revisionKey ? useOption : undefined;
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
 
@@ -147,10 +153,13 @@ export function BookingLifecyclePanel({
     lock.current = true;
     setBusy(key);
     try {
-      const res = await call() as { ok: true } | Failure;
+      const res = await call() as { ok: true; data?: { itineraryCounted?: boolean } } | Failure;
       if (res.ok) {
         setGate(null);
-        Alert.alert(success.title, success.body);
+        const reported = res.data?.itineraryCounted;
+        const useFeedback = reported === true ? ' Your itinerary use was counted.'
+          : reported === false ? ' Your itinerary use could not be counted.' : '';
+        Alert.alert(success.title, success.body + useFeedback);
         onChanged();
         void loadChanges();
         return;
@@ -207,6 +216,15 @@ export function BookingLifecyclePanel({
         </Pressable>
       ) : null}
 
+      {canReportUse ? (
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!selectedUse, disabled: busy !== null }}
+          disabled={busy !== null} style={p.btn} testID="tour-use-choice"
+          onPress={() => setSelectedKey(selectedUse ? undefined : useOption.revisionKey)}>
+          <View><Text style={p.btnText}>{selectedUse ? '☑' : '☐'} I used this itinerary (optional)</Text>
+            <Text style={p.note}>When you confirm the session, Rumazi adds one to a private count for this itinerary version.</Text></View>
+        </Pressable>
+      ) : null}
+
       {actions.complete ? (
         <Pressable
           style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
@@ -221,7 +239,7 @@ export function BookingLifecyclePanel({
               { text: 'Keep going', style: 'cancel' },
               {
                 text: 'Complete',
-                onPress: () => run('complete', () => completeBooking(booking.id),
+                onPress: () => run('complete', () => selectedUse ? completeBooking(booking.id, selectedUse) : completeBooking(booking.id),
                   party === 'buddy'
                     ? { title: 'Marked complete', body: 'Waiting for the traveller to confirm.' }
                     : { title: 'Session complete', body: 'Thanks — you can leave a review now.' },
@@ -247,7 +265,7 @@ export function BookingLifecyclePanel({
               style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
               disabled={busy !== null}
               testID="lifecycle-confirm"
-              onPress={() => run('confirm', () => travelerConfirmComplete(booking.id),
+              onPress={() => run('confirm', () => selectedUse ? travelerConfirmComplete(booking.id, selectedUse) : travelerConfirmComplete(booking.id),
                 { title: 'Confirmed', body: 'The booking is complete. You can leave a review now.' },
                 'Could not confirm the booking.')}
             >

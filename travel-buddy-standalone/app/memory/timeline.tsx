@@ -6,7 +6,8 @@
  * so it can only ever show the viewer's own timeline.
  */
 import React, { useCallback } from 'react';
-import { MemoryRowsScreen, formatMemoryDate, placeLine, type MemoryRowsLoad } from '../../src/features/memories/social/MemoryRowsScreen.tsx';
+import { MemoryRowsContent, formatMemoryDate, placeLine, type MemoryRowsState } from '../../src/features/memories/social/MemoryRowsScreen.tsx';
+import { useTagDisplayRead } from '../../src/hooks/useTagDisplayRead.ts';
 import { getMemoryTimeline } from '../../src/services/memorySocial.ts';
 import { CandidateInbox } from '../../src/features/memories/candidates/CandidateInbox.tsx';
 import { SharedExperienceInvitations } from '../../src/features/memories/SharedExperienceInvitations.tsx';
@@ -15,27 +16,31 @@ import { router } from 'expo-router';
 import { color, space } from '../../src/theme/tokens.ts';
 
 export default function MemoryTimelineRoute() {
-  const load = useCallback<MemoryRowsLoad>(async () => {
+  const load = useCallback(async () => {
     const res = await getMemoryTimeline();
-    if (!res.ok) return { ok: false, message: res.message };
-    return {
-      ok: true,
-      truncated: res.truncated,
-      rows: res.rows.map((r) => {
-        const people = r.people?.length ?? 0;
-        const photos = r.media_count ?? 0;
-        const bits = [formatMemoryDate(r.occurred_at), photos ? `${photos} photo${photos === 1 ? '' : 's'}` : null, people ? `with ${people} ${people === 1 ? 'person' : 'people'}` : null];
-        return { memoryId: r.memory_id, title: r.title || 'Untitled memory', subtitle: placeLine(r.location_city, r.location_country), meta: bits.filter(Boolean).join(' · ') || null };
-      }),
-    };
+    if (!res.ok) return res;
+    return { ok: true as const, data: res, grant: res.tagDisplayGrant };
   }, []);
+  const read = useTagDisplayRead('timeline', load);
+  let state: MemoryRowsState;
+  if (read.loading) state = { kind: 'loading' };
+  else if (!read.data) state = { kind: 'error', message: read.error };
+  else {
+    state = { kind: 'ready', truncated: read.data.truncated, rows: read.data.rows.map(row => {
+      const people = read.tagsVisible ? row.people?.filter(person => person !== read.viewerId || read.ownTagsVisible).length ?? 0 : 0;
+      const photos = row.media_count ?? 0;
+      const bits = [formatMemoryDate(row.occurred_at), photos ? `${photos} photo${photos === 1 ? '' : 's'}` : null,
+        people ? `with ${people} ${people === 1 ? 'person' : 'people'}` : null];
+      return { memoryId: row.memory_id, title: row.title || 'Untitled memory', subtitle: placeLine(row.location_city, row.location_country), meta: bits.filter(Boolean).join(' · ') || null };
+    }) };
+  }
   return (
-    <MemoryRowsScreen
+    <MemoryRowsContent
       testID="memory-timeline-screen"
       title="Your timeline"
       intro="Only you can see this."
       header={<><Pressable accessibilityRole="button" onPress={() => router.push('/memory/chapters' as never)} style={{ padding: space.lg }}><Text style={{ color: color.deep }}>Your Life Chapters</Text></Pressable><SharedExperienceInvitations /><CandidateInbox /></>}
-      load={load}
+      state={state} run={read.reload}
       emptyTitle="No memories yet"
       emptyBody="Memories you make from your trips and places will line up here."
     />

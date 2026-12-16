@@ -13,6 +13,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
+import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { createRentABuddyPaymentsRouter, createPaymentWebhookHandler, paymentWebhookRawParser, productionPaymentDeps } from "../routes/rentABuddyPayments.js";
@@ -38,7 +39,7 @@ let base = "";
 /** Auth, profiles (role, account_status) and feature_flags — all the routes read through supabase. */
 function authClient() {
   return {
-    auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "invalid token" } }) },
+    auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token], email: token + "@example.test", email_confirmed_at: token === "t-buddy" ? "2026-11-30" : null } }, error: null } : { data: { user: null }, error: { message: "invalid token" } }) },
     from(table: string) {
       const f: Record<string, unknown> = {};
       const q: any = {
@@ -86,6 +87,7 @@ before(async () => {
   // As app.ts: the webhook BEFORE the JSON parser, so the raw bytes reach the signature check.
   app.post("/api/payments/webhooks/:endpoint", paymentWebhookRawParser, createPaymentWebhookHandler(() => deps));
   app.use(express.json());
+  app.use(specAliasRewrite);
   app.use("/api", createRentABuddyPaymentsRouter(() => deps));
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", () => resolve());
@@ -127,6 +129,26 @@ beforeEach(() => {
 });
 
 describe("the slice over HTTP, end to end against the fake provider", () => {
+  it("checks a Stripe email opt-in against the authenticated confirmed address and deployment", async () => {
+    const url = "/api/rent-a-buddy/me/payouts/onboarding";
+    const body = { country: "US", settlementCurrency: "USD", stripeContactEmail: "t-buddy@example.test" };
+    const oldEnv = process.env.PORTAVA_DEPLOYMENT_ENV;
+    try {
+      process.env.PORTAVA_DEPLOYMENT_ENV = "beta";
+      for (const [token, email] of [["t-traveler", "t-traveler@example.test"], ["t-buddy", "other@example.test"]]) {
+        assert.equal((await call("POST", url, token, { ...body, stripeContactEmail: email })).status, 400);
+      }
+      process.env.PORTAVA_DEPLOYMENT_ENV = "production";
+      assert.equal((await call("POST", url, "t-buddy", body)).status, 400);
+      assert.equal(store.recipients.size, 0);
+      process.env.PORTAVA_DEPLOYMENT_ENV = "beta";
+      assert.equal((await call("POST", url, "t-buddy", body)).status, 200);
+    } finally {
+      if (oldEnv === undefined) delete process.env.PORTAVA_DEPLOYMENT_ENV;
+      else process.env.PORTAVA_DEPLOYMENT_ENV = oldEnv;
+    }
+  });
+
   it("onboard -> quote -> checkout -> confirm -> signed webhooks over HTTP -> captured; then a refund", async () => {
     const ob = await call("POST", "/api/rent-a-buddy/me/payouts/onboarding", "t-buddy", { country: "us", settlementCurrency: "usd" });
     assert.equal(ob.status, 200, JSON.stringify(ob.body));
@@ -186,6 +208,28 @@ describe("HTTP refusals", () => {
     assert.equal(p.status, 403);
     const ok = await call("POST", "/api/admin/rent-a-buddy/payouts/plan", "t-admin", { period: "2026-07" });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  });
+
+  it("reaches the monthly controls through the app aliases and validates the whole execution batch", async () => {
+    const id = "ac000000-0000-4000-8000-000000000001";
+    const execute = "/api/admin/rent-a-buddy/payouts/execute";
+    const monthly = `/api/admin/rent-a-buddy/monthly-payouts/${id}`;
+    for (const [route, body] of [[execute, { payoutIds: [id] }], [monthly + "/hold", { reason: "Admin review" }],
+      [monthly + "/release", { reason: "Review complete" }]] as const) {
+      assert.equal((await call("POST", route, null, body)).status, 401);
+      assert.equal((await call("POST", route, "t-traveler", body)).status, 403);
+    }
+    for (const payoutIds of [[], [id, "bad-id"], [id, "deadbeef"], [id, id.toUpperCase()], Array(501).fill(id)]) {
+      assert.equal((await call("POST", execute, "t-admin", { payoutIds })).status, 400);
+    }
+    const eligible = await call("POST", execute, "t-admin", { payoutIds: [id] });
+    assert.equal(eligible.status, 200);
+    assert.deepEqual(eligible.body.results, [{ payoutId: id, result: "not_found" }]);
+    const invalid = await call("POST", "/api/admin/rent-a-buddy/monthly-payouts/bad-id/hold", "t-admin", { reason: "Admin review" });
+    assert.equal(invalid.status, 400);
+    const missing = await call("POST", monthly + "/hold", "t-admin", { reason: "Admin review" });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.error, "not_found");
   });
 
   it("malformed amounts and unknown triggers are 400; an unknown webhook endpoint is 404", async () => {

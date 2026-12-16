@@ -32,6 +32,8 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
+import { PlaceCrowdWarning } from './PlaceCrowdWarning.tsx';
+import { isSpecialistOnlyCrowd } from '../../../lib/intel/contracts.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -351,7 +353,7 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
   }
 
   // Crowd chip — suppressed when the rich Live-intel chips render crowd below.
-  if (living.crowdLevel && !(liveLabelEnabled && richHasCrowd)) {
+  if (living.crowdLevel && !isSpecialistOnlyCrowd(living.crowdLevel) && !(liveLabelEnabled && richHasCrowd)) {
     const crowdColor = CROWD_COLORS[living.crowdLevel.toLowerCase()] ?? color.mute;
     chips.push(
       <View key="crowd" style={[strip.chip, { borderColor: crowdColor + '44' }]}>
@@ -1112,12 +1114,13 @@ type ContentTab =
   | { type: 'bucket'; bucket: string };
 
 interface PlaceBucketTabsProps {
+  readTimeline: typeof getPlaceTimeline;
   living: PlaceLivingResponse;
   placeName: string;
   placeId: string;
 }
 
-function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
+function PlaceBucketTabs({ living, placeName, placeId, readTimeline }: PlaceBucketTabsProps) {
   const [activeTab, setActiveTab] = useState<ContentTab>({ type: 'featured' });
   const [weekPosts, setWeekPosts] = useState<LivingTimelinePost[] | null>(null);
   const [weekLoading, setWeekLoading] = useState(false);
@@ -1128,7 +1131,7 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
     if (activeTab.type !== 'top_week') return;
     const controller = new AbortController();
     setWeekPosts(null); setWeekLoading(true); setWeekError(false);
-    getPlaceTimeline(placeId, 'week', { signal: controller.signal, isCurrent: () => !controller.signal.aborted })
+    readTimeline(placeId, 'week', { signal: controller.signal, isCurrent: () => !controller.signal.aborted })
       .then((result) => {
         if (controller.signal.aborted) return;
         if (!result) { setWeekError(true); return; }
@@ -1137,7 +1140,7 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
       .catch(() => { if (!controller.signal.aborted) setWeekError(true); })
       .finally(() => { if (!controller.signal.aborted) setWeekLoading(false); });
     return () => controller.abort();
-  }, [activeTab.type, placeId, weekRetry]);
+  }, [activeTab.type, placeId, weekRetry, readTimeline]);
 
   const tabs: ContentTab[] = [
     { type: 'featured' },
@@ -1325,6 +1328,7 @@ interface PlaceLiveStatusBarProps {
 }
 
 function PlaceLiveStatusBar({ crowdLevel, weatherBrief }: PlaceLiveStatusBarProps) {
+  if (crowdLevel && isSpecialistOnlyCrowd(crowdLevel)) crowdLevel = null;
   if (!crowdLevel && !weatherBrief) return null;
   const crowdColor = crowdLevel ? (CROWD_COLORS[crowdLevel.toLowerCase()] ?? color.mute) : color.mute;
 
@@ -1380,14 +1384,15 @@ const TIMELINE_SLICES: { slice: TimelineSlice; label: string }[] = [
 ];
 
 interface PlaceTimelinePickerProps {
+  readTimeline: typeof getPlaceTimeline;
+  crowdLevel: string | null;
   placeId: string;
   initial: PlaceLivingResponse['timeline'];
 }
 
-function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
+function PlaceTimelinePicker({ placeId, initial, crowdLevel, readTimeline }: PlaceTimelinePickerProps) {
   const [activeSlice, setActiveSlice] = useState<TimelineSlice>('today');
   const [posts, setPosts] = useState<LivingTimelinePost[]>(initial.posts);
-  const [crowdLevel, setCrowdLevel] = useState<string | null>(initial.crowdLevel);
   const [weatherBrief, setWeatherBrief] = useState<string | null>(initial.weatherBrief);
   const [loading, setLoading] = useState(false);
 
@@ -1395,7 +1400,7 @@ function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
   const request = useRef<{ version: number; controller: AbortController | null }>({ version: 0, controller: null });
   useEffect(() => () => { request.current.version++; request.current.controller?.abort(); }, []);
   useEffect(() => {
-    if (activeSlice === 'today') { setPosts(initial.posts); setCrowdLevel(initial.crowdLevel); setWeatherBrief(initial.weatherBrief); }
+    if (activeSlice === 'today') { setPosts(initial.posts); setWeatherBrief(initial.weatherBrief); }
   }, [initial, activeSlice]);
   const selectSlice = useCallback(async (slice: TimelineSlice, retry = false) => {
     if (slice === activeSlice && !retry) return;
@@ -1403,19 +1408,19 @@ function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
     const controller = new AbortController(); const version = ++request.current.version;
     request.current.controller = controller;
     const isCurrent = () => !controller.signal.aborted && request.current.version === version;
-    setActiveSlice(slice); setReadError(false); setPosts([]); setCrowdLevel(null); setWeatherBrief(null);
+    setActiveSlice(slice); setReadError(false); setPosts([]); setWeatherBrief(null);
     if (slice === 'today') {
-      setLoading(false); setPosts(initial.posts); setCrowdLevel(initial.crowdLevel); setWeatherBrief(initial.weatherBrief); return;
+      setLoading(false); setPosts(initial.posts); setWeatherBrief(initial.weatherBrief); return;
     }
     setLoading(true);
     try {
-      const result = await getPlaceTimeline(placeId, slice, { signal: controller.signal, isCurrent });
+      const result = await readTimeline(placeId, slice, { signal: controller.signal, isCurrent });
       if (!isCurrent()) return;
       if (!result) { setReadError(true); return; }
-      setPosts(result.posts); setCrowdLevel(result.crowdLevel); setWeatherBrief(result.weatherBrief);
+      setPosts(result.posts); setWeatherBrief(result.weatherBrief);
     } catch { if (isCurrent()) setReadError(true); }
     finally { if (isCurrent()) setLoading(false); }
-  }, [activeSlice, placeId, initial]);
+  }, [activeSlice, placeId, initial, readTimeline]);
 
   return (
     <View>
@@ -1684,6 +1689,8 @@ export function LivingDestinationPage(props: LivingDestinationPageProps) {
   return <LivingDestinationForViewer key={`${scope}:${props.place.id}`} {...props} />;
 }
 
+type CurrentCrowd = Pick<PlaceLivingResponse, 'crowdLevel' | 'crowdWarningUntil' | 'liveConditionsUnavailable' | 'liveClaims'>;
+
 function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }: LivingDestinationPageProps) {
   const scrollY = useRef(new Animated.Value(0)).current;
 
@@ -1695,6 +1702,22 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
   });
 
   const { sparseMode } = living;
+  const timelineOrder = useRef(0);
+  const [update, setUpdate] = useState<{ source: PlaceLivingResponse; order: number; crowd: CurrentCrowd } | null>(null);
+  const readTimeline = useCallback<typeof getPlaceTimeline>(async (id, slice, context) => {
+    const order = ++timelineOrder.current;
+    const result = await getPlaceTimeline(id, slice, context);
+    if (!result || result.placeId !== living.placeId || result.slice !== slice) return null;
+    if (!context?.signal?.aborted && context?.isCurrent?.() !== false && typeof result.liveConditionsUnavailable === 'boolean') {
+      const { crowdWarningUntil, liveConditionsUnavailable } = result;
+      const crowdLevel = crowdWarningUntil || liveConditionsUnavailable ? null : result.crowdLevel;
+      const crowd = { crowdLevel, crowdWarningUntil, liveConditionsUnavailable, liveClaims: result.liveClaims ?? [] };
+      setUpdate(previous => previous && previous.order > order ? previous : { source: living, order, crowd });
+    }
+    return result;
+  }, [living]);
+  const refreshed = update?.source === living ? update.crowd : null;
+  const current = refreshed ? { ...living, ...refreshed } : living;
 
   return (
     <View style={ld.root}>
@@ -1719,7 +1742,8 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         <PlaceHeroCarousel living={living} place={place} />
 
         {/* ── Info strip ── */}
-        <PlaceInfoStrip living={living} placeName={place.name} category={place.category} /><PlaceLivePanel placeId={place.id} neighborhood={place.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
+        <PlaceCrowdWarning validUntil={current.crowdWarningUntil} unavailable={current.liveConditionsUnavailable} />
+        <PlaceInfoStrip living={current} placeName={place.name} category={place.category} /><PlaceLivePanel placeId={place.id} neighborhood={place.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
 
         {/* ── Directions ── */}
         {living.directionsUrl ? (
@@ -1775,12 +1799,14 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
               <Text style={ld.sectionTitle}>Community</Text>
             </View>
             {living.communityStatus === 'unavailable' ? <Text style={pg.caption}>Community posts are temporarily unavailable. Reopen this place to retry.</Text> : null}
-            <PlaceBucketTabs living={living} placeName={place.name} placeId={living.placeId} />
+            <PlaceBucketTabs readTimeline={readTimeline} living={living} placeName={place.name} placeId={living.placeId} />
 
             {/* ── Timeline ── */}
             <PlaceTimelinePicker
               placeId={living.placeId}
               initial={living.timeline}
+              crowdLevel={refreshed ? refreshed.crowdLevel : living.timeline.crowdLevel}
+              readTimeline={readTimeline}
             />
 
             {/* ── Best-of shelves ── */}

@@ -30,6 +30,7 @@
  *        SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test src/test/telegraphSafetyNotifications.test.ts
  * (the door cases listen on loopback)
  */
+import { mentionNoticeAllowedByFixture } from "./helpers/mentionNoticeRpcFixture.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -116,7 +117,8 @@ function fake(seed: Record<string, Row[]>, opts: FakeOpts = {}) {
     const p: any = new Proxy(t, { get(o, k) { if (k in o) return o[k as string]; if (k === "catch" || k === "finally") return undefined; return () => p; } });
     return p;
   }
-  return { db, reads, from, rpc: async () => ({ data: null, error: { code: "PGRST202" } }) } as any;
+  return { db, reads, from, rpc: async (name: string, args: Record<string, unknown>) => name === "mention_notice_allowed"
+    ? { data: mentionNoticeAllowedByFixture(db, args), error: null } : { data: null, error: { code: "PGRST202" } } } as any;
 }
 
 const member = (user_id: string, over: Row = {}) => ({ thread_id: THREAD, user_id, left_at: null, muted_at: null, ...over });
@@ -348,10 +350,14 @@ describe("dedupe and the privacy guard, through the real NotificationService", (
   });
 
   it("the help request's causal id makes a later ordinary report of the SAME message a duplicate", async () => {
-    const sc = fake(twoMembers());
+    const sc = fake({
+      ...twoMembers(),
+      profiles: [{ id: ALICE, handle: "alice" }, { id: BOB, tag_permission: "anyone" }],
+      tags: [{ source_type: "message", source_id: MSG, tagger_id: ALICE, tagged_user_id: BOB, status: "approved", suppressed: false }],
+    });
     const ns = new NotificationService(sc);
     await notifySafetySignal(sc, signal(), { deps: { create: (i) => ns.create(i), route: async () => undefined } });
-    const again = await ns.createDetailed({ userId: BOB, eventType: "telegraph.mention", actorId: ALICE, sourceType: "thread", sourceId: THREAD, params: { actor: "@alice", threadId: THREAD }, causalEventId: `MESSAGE:${MSG}` });
+    const again = await ns.createDetailed({ userId: BOB, eventType: "telegraph.mention", actorId: ALICE, sourceType: "message", sourceId: MSG, params: { actor: "@alice", threadId: THREAD }, causalEventId: `MESSAGE:${MSG}` });
     assert.equal(again.refusal, "duplicate");
   });
 

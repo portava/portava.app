@@ -203,12 +203,12 @@ export interface Message {
   /** Local delivery state for optimistic UI. Absent for messages loaded from the server. */
   deliveryStatus?: 'sending' | 'sent' | 'failed'; /** Why the server refused it, when it said (set with `failed`). */ sendFailure?: import('../features/telegraph/lifecycle/readState.ts').SendFailure | null;
   /** Saved @mention annotations — whitelist for RichText rendering. */
-  tags?: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags?: Array<{ type: 'user'; id: string; displayGrant?: string; tagRowId?: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations — whitelist for RichText rendering. */
   hashtagUsages?: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
   /** Reply threading — populated after migration 0057_reply_to_messages.sql is applied. */
   replyToId?: string | null;
-  replyToBody?: string | null;
+  replyToBody?: string | null; replyToTags?: Message['tags'];
   replyToSenderName?: string | null;
   /** Media fields — null for text-only messages (migration 0152_messages_media.sql). */
   mediaUrl?: string | null;

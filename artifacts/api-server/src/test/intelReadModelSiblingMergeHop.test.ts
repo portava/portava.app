@@ -34,6 +34,7 @@ import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
 import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
+import { countedRows } from "./helpers/selectProjection.js";
 
 const USER_ID = "31111111-1111-4111-8111-111111111111";
 /** The id the CLIENT asks about — merged away. */
@@ -117,7 +118,7 @@ function makeClient(opts: FixtureOpts) {
       if (table === "places") return makeFakeClient({places:PLACES},opts.placesError?{errors:{places:{message:'places read failed'}}}:{}).from('places');
       if (table === "intel_live_promoted_scopes") {
         const q: any = { select: () => q };
-        return Object.assign(q, { then: (res: any) => res({ data: promoted.map((k) => ({ scope_key: k })), error: null }) });
+        return Object.assign(q, { then: (res: any) => res(countedRows(promoted.map((k) => ({ scope_key: k })))) });
       }
       if (table === "feature_flags") {
         let flagName = "";
@@ -144,7 +145,7 @@ function makeClient(opts: FixtureOpts) {
         const rows = () => (opts.snapshots ?? []).filter((r) =>
           eqs.every(([k, v]) => (r as any)[k] === v)
           && gts.every(([k, v]) => typeof (r as any)[k] === "string" && (r as any)[k] > v));
-        return Object.assign(q, { then: (res: any) => res({ data: rows(), error: null }) });
+        return Object.assign(q, { then: (res: any) => res(countedRows(rows())) });
       }
       if (table === "intel_historical_patterns") {
         // eq('subject_id', …) is honoured FOR REAL — this is the whole point.

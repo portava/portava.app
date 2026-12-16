@@ -4,6 +4,7 @@
 //
 // Discovery: src/**/*.test.ts and server/**/*.test.ts
 // Exclusions:
+//   - *.webrender.test.* files (run under the web Jest config)
 //   - *.component.test.* files (run under jest via `pnpm test:component`)
 //   - src/test/** (special runners, e.g. `pnpm test:stamps`)
 //   - KNOWN_BROKEN below (documented failures; this script fails loudly if
@@ -83,7 +84,8 @@ function collect(dir, out) {
       collect(full, out);
     } else if (
       entry.name.endsWith('.test.ts') &&
-      !entry.name.includes('.component.test.')
+      !entry.name.includes('.component.test.') &&
+      !entry.name.includes('.webrender.test.')
     ) {
       out.push(full);
     }

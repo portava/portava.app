@@ -14,6 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { sendPushNotification } from "../../lib/push.js";
+import { isTagNotice, neutralActivityPush, persistedTagPushDecision } from "./memoryTagNoticeVisibility.js";
 import { PushRetryQueue } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
@@ -340,7 +341,7 @@ export class NotificationRouter {
       const pushChannelId: string | undefined =
         notification.eventType === "call.incoming" ? "incoming_calls_v2" : undefined; // NOT "incoming_calls": earlier builds created that id at DEFAULT importance and Android never raises it
 
-      const pushPayload = {
+      let pushPayload = {
         title:    strippedPayload.title,
         body:     strippedPayload.body,
         data:     strippedPayload.data ?? {},
@@ -348,6 +349,13 @@ export class NotificationRouter {
         ...((pushChannelId ?? returnDelivery.channelId) !== undefined ? { channelId: pushChannelId ?? returnDelivery.channelId } : {}), ...(timeSensitiveTokens.length > 0 ? { timeSensitiveTokens } : {}),
       };
 
+      if (isTagNotice(notification.eventType)) {
+        if (await persistedTagPushDecision(this.db, userId, notification.id, notification.eventType) !== "neutral") {
+          await this.logAttempt(notification.id, userId, "push", "suppressed", "tag unavailable");
+          return;
+        }
+        pushPayload = neutralActivityPush();
+      }
       const pushResult = await sendPushNotification(tokens, pushPayload);
 
       // ── Retry queue for transient failures ─────────────────────────────────
@@ -366,6 +374,7 @@ export class NotificationRouter {
           userId,
           tokens:             tokens as string[],
           payload:            pushPayload,
+          ...(isTagNotice(notification.eventType) ? { tagNoticeType: notification.eventType } : {}),
           deliveryAttemptId:  attemptId,
           lastError:          'transient failure on initial attempt',
         });
@@ -529,6 +538,11 @@ export class NotificationRouter {
 
   private async sendTelegraphSystemMsg(notification: NotificationRow, userId: string): Promise<void> {
     try {
+      // An Activity mention has no separately revocable system-message copy.
+      if (isTagNotice(notification.eventType)) {
+        await this.logAttempt(notification.id, userId, "telegraph", "suppressed", "tag available in Activity");
+        return;
+      }
       // Find the telegraph thread for this user (if sourceId is a threadId)
       const threadId = notification.sourceId;
       if (!threadId) {

@@ -346,7 +346,7 @@ describe("rule 7 (lib/serverOnlyTables.ts) — fires on every shape that hands m
 
 describe("the premise: no client path reads public.memories as a client role", () => {
   const CLIENT_ROOTS = ["travel-buddy-standalone/src", "travel-buddy-standalone/app", "src", "app", "packages", "posts-ui", "lib"];
-  const SKIP_DIR = /(^|\/)(node_modules|__tests__|\.expo|dist|build)(\/|$)/;
+  const SKIP_DIR = /^(node_modules|__tests__|\.expo|dist|build)$/;
   function* walk(dir: string): Generator<string> {
     let entries: string[];
     try {
@@ -356,7 +356,7 @@ describe("the premise: no client path reads public.memories as a client role", (
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(e)) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e)) yield p;

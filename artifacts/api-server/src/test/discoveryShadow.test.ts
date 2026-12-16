@@ -40,6 +40,7 @@ function captureClient(result: { error?: unknown } = {}) {
 
 const BASE = {
   userId: "u-1",
+  servedAt: "2026-01-04T01:02:03.456Z",
   destination: "Paris, France",
   category: "food",
   radiusKm: 10,
@@ -58,6 +59,7 @@ const BASE = {
   pdeSuppressedWrites: 6,
   engineMode: "shadow",
   modeReason: "resolved",
+  cohortReason: "user_listed",
 };
 
 describe("shadow comparison", () => {
@@ -124,6 +126,7 @@ describe("shadow write", () => {
     assert.deepEqual(row.pde_ids,    ["c", "a", "b"]);
     assert.equal(row.serve_point, 1);
     // Both timings.
+    assert.equal(row.observed_at, BASE.servedAt, "a delayed shadow write keeps the original serve time");
     assert.equal(row.legacy_ms, 12);
     assert.equal(row.pde_ms,    40);
     // Provenance — "shadow by configuration" must stay distinguishable from a
@@ -345,5 +348,34 @@ describe("Phase 9 — the WRITER actually stores the dimensions", () => {
       "a caller with no page rows must write NO dimensions; zeros would be indistinguishable from a measured collapse",
     );
     assert.equal(rows[0].row.pde_stages.portavaRank, true, "and the row is otherwise unchanged");
+  });
+});
+
+describe("the divergence report uses the DB's shadow scope", () => {
+  it("falls back only on both named missing relations and refuses malformed, missing-half and permission failures", async () => {
+    const { readShadowDivergence } = await import("../lib/discoveryShadowDivergenceRead.js");
+    const control = "discovery_shadow_retention_policy";
+    const bounded = "discovery_shadow_serves_visible";
+    const legacy = "discovery_shadow_serves";
+    const missing = (name: string) => ({code:"PGRST205",message:`Could not find public.${name} in the schema cache`});
+    const denied = {code:"42501",message:"permission denied"};
+    for (const [controlError, readError, expected, reachesRaw] of [
+      [null,null,true,false], [missing(control),missing(bounded),true,true],
+      [missing(control),null,false,false], [null,missing(bounded),false,false],
+      [denied,null,false,false], [missing("other"),missing(bounded),false,false],
+    ] as const) {
+      const seen: string[] = [];
+      const db = {from(name: string) {
+        seen.push(name);
+        const reply = name===control ? {data:controlError?null:{cutoff:null},error:controlError}
+          : {data:name===bounded && readError ? null : [],error:name===bounded?readError:null};
+        const query = {select:()=>query,gte:()=>query,lte:()=>query,single:async()=>reply,
+          then: (resolve:(value:typeof reply)=>void) => resolve(reply)};
+        return query;
+      }};
+      const result = await readShadowDivergence(db as any,{since:"2026-01-01",until:null});
+      assert.equal(!result.error,expected);
+      assert.equal(seen.includes(legacy),reachesRaw);
+    }
   });
 });

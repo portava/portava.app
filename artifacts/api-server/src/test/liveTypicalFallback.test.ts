@@ -40,7 +40,7 @@ function client(opts: { patterns?: any[]; patternError?: boolean; liveFlag?: boo
         return fq;
       }
       if (table === "intel_live_promoted_scopes") {
-        const pq: any = { select: () => pq, then: (res: any) => res({ data: [], error: null }) };
+        const pq: any = { select: () => pq, then: (res: any) => res({ data: [], count: 0, error: null }) };
         return pq;
       }
       if (table === "intel_historical_patterns") {

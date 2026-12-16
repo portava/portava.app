@@ -48,7 +48,7 @@ const CreateAppealSchema = z.object({
     "event_membership",
     "trip",
     "trip_membership",
-    "review", "trust_restriction", // 3933 (lane B wave 3): the person's own ACTIVE Trust restriction; checked below
+    "review", "creator_payout_eligibility", "trust_restriction", // 3933 (lane B wave 3): the person's own ACTIVE Trust restriction; checked below
   ]),
   targetId:    z.string().uuid(),
   reason:      z.string().min(10).max(3000),
@@ -66,6 +66,9 @@ router.post("/appeals", asyncHandler(async (req, res) => {
   }
 
   const { targetType, targetId, reason, evidenceUrl } = parsed.data;
+  if (targetType === "creator_payout_eligibility" && targetId !== auth.user.id) {
+    sendError(res, "not_found", "Payout eligibility is private to the creator."); return;
+  }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; } if (targetType === "trust_restriction" && !await requireOwnActiveRestriction(sc, auth.user.id, targetId, req, res)) return; // foot of file
 
@@ -86,7 +89,7 @@ router.post("/appeals", asyncHandler(async (req, res) => {
   if (error) {
     if (error.code === "23505") {
       sendError(res, "appeal_already_active", "An active appeal already exists for this target");
-    } else if (error.code === "22P02" && targetType === "trust_restriction") { res.status(503).json({ error: "appeal_target_unavailable", message: "Appealing a restriction isn't available yet. Please try again later." }); /* 3933 not applied: never db_error, never filed as another target */ } else {
+    } else if (error.code === "22P02" && (targetType === "trust_restriction" || targetType === "creator_payout_eligibility")) { res.status(503).json({ error: "appeal_target_unavailable", message: "This appeal type isn't available yet. Please try again later." }); /* 3933 not applied: never db_error, never filed as another target */ } else {
       req.log.error({ err: error }, "create appeal");
       sendError(res, "db_error", error.message);
     }
@@ -397,7 +400,8 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       // moderator supplied a resolution note — so the appellant most likely to
       // be reassured by a personal note was the one who never learned the
       // removal had not actually been undone.
-      body:              restorationDeferred
+      body:              reversal?.action === "creator_eligibility_reviewed"
+        ? `Your creator eligibility appeal was reviewed. Payouts remain disabled.${resolutionNote ? ` ${resolutionNote}` : ""}` : restorationDeferred
         ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
         : (resolutionNote
             ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : ""}`
@@ -410,7 +414,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
         reversalAction: reversal!.action, ...((reversal as any).stateKept ? { stateKept: (reversal as any).stateKept } : {}),
         // Explicit, so an audit reader never has to infer restoration from the
         // appeal reaching 'approved'.
-        restored:       !restorationDeferred,
+        restored:       !restorationDeferred && reversal?.action !== "creator_eligibility_reviewed",
         ...(restorationDeferred ? { restorationPending: (reversal as any).reason, restorationPendingCode: pendingOf(reversal)?.code ?? null } : {}),
       },
     });
@@ -464,7 +468,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
           reversalAction: reversal.action,
           // The admin who approved must see, in the response to their own
           // request, that the restoration is still owed.
-          restored:       !restorationDeferred,
+          restored:       !restorationDeferred && reversal?.action !== "creator_eligibility_reviewed",
           ...(restorationDeferred
             ? {
                 restorationRequired: (reversal as any).reason,

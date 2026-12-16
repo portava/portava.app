@@ -181,15 +181,20 @@ describe("3909 — production's 2098 post_media moderation design, codified", { 
       `SELECT verdict, key_role, subject_user_id FROM public.post_media_moderation_ledger WHERE storage_path = '${REJECTED_KEY}'`);
     assert.deepEqual(ledger, [{ verdict: "rejected", key_role: "original", subject_user_id: OWNER }]);
 
-    const insert = (key: string) =>
-      psql(`BEGIN;\n${as(OWNER)}INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
+    // Test 3909's row policy independently of 4047's stricter direct-write boundary.
+    // The descriptor grant lasts only for the rolled-back historical probe.
+    const insert = (key: string, historical = false) =>
+      psql(`BEGIN;\n${historical ? "GRANT INSERT(post_id,user_id,media_type,mime_type,storage_path) ON public.post_media TO authenticated;" : ""}\n${as(OWNER)}INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
             VALUES ('${POST}', '${OWNER}', 'image', 'image/jpeg', '${key}');\nROLLBACK;`);
-    const again = insert(REJECTED_KEY);
+    const current = insert(`${OWNER}/m3909-current.jpg`);
+    assert.notEqual(current.status, 0);
+    assert.match(current.stderr, /permission denied for table post_media/);
+    const again = insert(REJECTED_KEY, true);
     assert.notEqual(again.status, 0, "re-attaching a moderated key is refused");
     assert.match(again.stderr, /row-level security/);
-    const fresh = insert(`${OWNER}/m3909-fresh.jpg`);
+    const fresh = insert(`${OWNER}/m3909-fresh.jpg`, true);
     assert.equal(fresh.status, 0, `a fresh key of the owner's own is admitted: ${fresh.stderr}`);
-    const foreign = insert(`${OTHER}/m3909-not-mine.jpg`);
+    const foreign = insert(`${OTHER}/m3909-not-mine.jpg`, true);
     assert.notEqual(foreign.status, 0, "a key under another user's prefix is refused");
     assert.match(foreign.stderr, /row-level security/);
   });
@@ -211,7 +216,7 @@ describe("3909 — production's 2098 post_media moderation design, codified", { 
 // 4034 keeps the existing client grants and serializes late inserts with discard.
 import { Client } from 'pg';
 import { currentDatabaseUrl } from './localDb.js';
-describe('4034 cancellation serialization', { skip: !HAVE_DB }, () => { it('a client upload waiting behind cancellation cannot resurrect draft media', async () => {
+describe('4034 cancellation serialization', { skip: !HAVE_DB }, () => { it('an upload waiting behind cancellation cannot resurrect draft media', async () => {
   const owner = seedUser('draftRace');
   const post = randomUUID();
   const cancel = new Client({ connectionString: currentDatabaseUrl() });
@@ -224,16 +229,23 @@ describe('4034 cancellation serialization', { skip: !HAVE_DB }, () => { it('a cl
     await Promise.all([cancel.connect(), upload.connect(), observer.connect()]);
     await cancel.query('BEGIN');
     await cancel.query('SELECT public.cancel_postcard_draft($1,$2)', [owner,post]);
+    // 4047 (owner ruling 2026-12-02): clients hold no post_media INSERT at all,
+    // so the only writer that can race cancellation is the upload service.
     await upload.query('BEGIN');
     await upload.query("SELECT set_config('request.jwt.claim.sub',$1,true)", [owner]);
     await upload.query('SET LOCAL ROLE authenticated');
+    await assert.rejects(upload.query(`INSERT INTO public.post_media(post_id,user_id,media_type,mime_type,storage_path)
+      VALUES($1,$2,'image','image/jpeg',$3)`, [post,owner,`${owner}/draft-race-client.jpg`]), /permission denied for table post_media/);
+    await upload.query('ROLLBACK');
+    await upload.query('BEGIN');
+    await upload.query('SET LOCAL ROLE service_role');
     const pid = (await upload.query('SELECT pg_backend_pid() AS pid')).rows[0].pid as number;
     pending = upload.query(`INSERT INTO public.post_media(post_id,user_id,media_type,mime_type,storage_path)
       VALUES($1,$2,'image','image/jpeg',$3)`, [post,owner,`${owner}/draft-race.jpg`])
       .then(() => null, (error: unknown) => error);
     let waiting = false;
     for (let attempt=0; attempt<100; attempt++) {
-      const locks = await observer.query("SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted", [pid]);
+      const locks = await observer.query("SELECT 1 FROM pg_locks WHERE pid=$1 AND NOT granted", [pid]);
       if (locks.rowCount) { waiting=true; break; }
       await new Promise(resolve => setTimeout(resolve,25));
     }
@@ -241,7 +253,7 @@ describe('4034 cancellation serialization', { skip: !HAVE_DB }, () => { it('a cl
     await cancel.query('COMMIT');
     const failure = await pending;
     assert.ok(failure instanceof Error);
-    assert.match(failure.message,/post_unavailable|row-level security/);
+    assert.match(failure.message,/draft_cancelled/);
     await upload.query('ROLLBACK');
     assert.equal((await observer.query('SELECT count(*)::int AS n FROM public.post_media WHERE post_id=$1',[post])).rows[0].n,0);
     assert.equal((await observer.query('SELECT postcard_draft_state FROM public.posts WHERE id=$1',[post])).rows[0].postcard_draft_state,'cancelled');

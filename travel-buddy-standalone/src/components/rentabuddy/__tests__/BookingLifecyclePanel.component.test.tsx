@@ -119,6 +119,35 @@ describe('BookingLifecyclePanel', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it('includes the displayed revision only when the traveler selects it', async () => {
+    const option = { revision: 2, revisionKey: '00000000-0000-4000-8000-000000000002' };
+    const props = { booking: booking('completed_pending_traveler_confirmation'), party: 'traveler' as const, onChanged: jest.fn() };
+    mockConfirm.mockResolvedValue({ ok: true, data: { itineraryCounted: true } });
+    const view = await render(<BookingLifecyclePanel {...props} useOption={option} />);
+    expect(view.getByTestId('tour-use-choice').props.accessibilityState.checked).toBe(false);
+    await fireEvent.press(view.getByTestId('tour-use-choice'));
+    await fireEvent.press(view.getByTestId('lifecycle-confirm'));
+    await waitFor(() => expect(mockConfirm).toHaveBeenCalledWith('bk-1', option));
+    expect(Alert.alert).toHaveBeenCalledWith('Confirmed', expect.stringContaining('was counted'));
+    await view.rerender(<BookingLifecyclePanel {...props} useOption={{ revision: 3, revisionKey: '00000000-0000-4000-8000-000000000003' }} />);
+    expect(view.getByTestId('tour-use-choice').props.accessibilityState.checked).toBe(false);
+    await fireEvent.press(view.getByTestId('lifecycle-confirm'));
+    await waitFor(() => expect(mockConfirm).toHaveBeenLastCalledWith('bk-1'));
+  });
+
+  it('allows the traveler to complete service when optional itinerary use is unavailable', async () => {
+    const option = { revision: 2, revisionKey: '00000000-0000-4000-8000-000000000002' };
+    mockComplete.mockResolvedValue({ ok: true, data: { itineraryCounted: false } });
+    const onChanged = jest.fn();
+    const view = await render(<BookingLifecyclePanel booking={booking('in_progress')} party="traveler" onChanged={onChanged} useOption={option} />);
+    await fireEvent.press(view.getByTestId('tour-use-choice'));
+    await fireEvent.press(view.getByTestId('lifecycle-complete'));
+    await act(async () => { pressAlertButton('Complete'); });
+    await waitFor(() => expect(mockComplete).toHaveBeenCalledWith('bk-1', option));
+    expect(Alert.alert).toHaveBeenCalledWith('Session complete', expect.stringContaining('could not be counted'));
+    expect(onChanged).toHaveBeenCalled();
+  });
+
   it('L3 the buddy sees they are waiting, and cannot confirm', async () => {
     const { getByTestId, queryByTestId } = await render(
       <BookingLifecyclePanel booking={booking('completed_pending_traveler_confirmation')} party="buddy" onChanged={jest.fn()} />,

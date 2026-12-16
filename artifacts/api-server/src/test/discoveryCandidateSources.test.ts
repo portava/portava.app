@@ -215,8 +215,8 @@ describe("S8–S9 — the record and the flag", () => {
 describe("M — a generated row is the route's row", () => {
   const route = readFileSync(new URL("../routes/discovery.ts", import.meta.url), "utf8");
   it("M1. the two selects are the route's, verbatim", () => {
-    assert.ok(route.includes(`.select("${DISCOVERY_PLACES_SELECT}")`), "queryDbPlaces select");
-    assert.ok(route.includes(`.select("${CANONICAL_PLACES_SELECT}")`), "queryCanonicalPlaces select");
+    assert.ok(route.includes(`.select("${DISCOVERY_PLACES_SELECT}", { count: "exact" })`), "queryDbPlaces select");
+    assert.ok(route.includes(`.select("${CANONICAL_PLACES_SELECT}", { count: "exact" })`), "queryCanonicalPlaces select");
   });
   it("M2. the demo sources are the route's", async () => {
     const { DEMO_DISCOVERY_SOURCES } = await import("../routes/discovery.js");

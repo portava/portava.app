@@ -61,6 +61,8 @@ import { cleanupCancelledComposerUploads } from './CancelledComposerUploadCleanu
  * The cutoff and the batch are the values the route shipped with. Neither is a
  * ratified product number; see `PENDING_UPLOAD_ORPHAN_CUTOFF_MS`.
  */
+import { randomUUID } from "node:crypto";
+import { isMissingColumnError } from "../../lib/media/mediaSchemaCapability.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ALLOWED_MEDIA_MIME } from "../../lib/mediaPipeline.js";
 import { removeTransportArtifacts, partsFolderFor, MAX_RESUMABLE_PARTS } from "../../lib/postcardMediaTransport.js";
@@ -277,8 +279,50 @@ export async function latestSlotActivityMs(
 export async function renewPendingSlot(
   sc: SupabaseClient,
   mediaId: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+  nowMs: number = Date.now(),
+): Promise<{ ok: true } | { ok: false; code: "conflict" | "upstream_error"; message: string }> {
+  // A live completion lease (4092) owns the slot's bytes: refuse to renew under
+  // it. An expired lease is released first, because renewal refreshes
+  // updated_at and would otherwise revive it. 4039's trigger refuses any update
+  // to a withdrawn row; that refusal is the same conflict as a non-pending row.
+  const release = await sc.from("post_media").update({ completion_attempt_id: null }, { count: "exact" })
+    .eq("id", mediaId).eq("processing_status", "pending")
+    .or(availableCompletionAttempt(nowMs));
+  if (String(release.error?.message ?? "").includes("postcard_upload_withdrawn")) {
+    return { ok: false, code: "conflict", message: "The upload is no longer pending." };
+  }
+  if (!missingCompletionAttempt(release.error)) {
+    if (release.error || release.count == null) {
+      return { ok: false, code: "upstream_error", message: String(release.error?.message ?? "Missing lease release count") };
+    }
+    if (release.count === 0) return { ok: false, code: "conflict", message: "The upload is no longer pending." };
+  }
   const { data, error } = await sc.rpc("renew_postcard_upload", { p_media: mediaId });
-  if (error || data !== true) return { ok: false, message: String(error?.message ?? "Upload is no longer accepting renewal") };
+  if (error) return { ok: false, code: "upstream_error", message: String(error.message ?? "Upload renewal failed") };
+  if (data !== true) return { ok: false, code: "conflict", message: "The upload is no longer pending." };
   return { ok: true };
+}
+
+// A pre-4092 database has no completion lease column. Completion then proceeds
+// unleased, as it did before; only this specific missing column falls back.
+function missingCompletionAttempt(error: { message?: string } | null) {
+  return isMissingColumnError(error) && error?.message?.includes("completion_attempt_id");
+}
+
+function availableCompletionAttempt(nowMs: number) {
+  const cutoff = new Date(nowMs - PENDING_UPLOAD_ORPHAN_CUTOFF_MS).toISOString();
+  return `completion_attempt_id.is.null,updated_at.lt.${cutoff}`;
+}
+
+export async function beginPostcardCompletion(sc: SupabaseClient, mediaId: string, status: string) {
+  const now = Date.now();
+  const attempt = randomUUID();
+  const result = await sc.from("post_media")
+    .update({ completion_attempt_id: attempt, updated_at: new Date(now).toISOString() }, { count: "exact" })
+    .eq("id", mediaId).eq("processing_status", status)
+    .or(availableCompletionAttempt(now));
+  if (missingCompletionAttempt(result.error)) return { ok: true as const, attempt: null };
+  if (result.error || result.count == null) return { ok: false as const, code: "upstream_error" as const };
+  if (result.count === 0) return { ok: false as const, code: "conflict" as const };
+  return { ok: true as const, attempt };
 }

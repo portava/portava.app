@@ -218,3 +218,37 @@ describe("payout policy", () => {
     })), 4440);
   });
 });
+
+it("cumulative booking allocations preserve every minor unit across partial captures, refunds and reversals", () => {
+  const p = payment();
+  const full = { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 };
+  const captured = { ...zero, capturedMinor: 2701, feeCollectedMinor: 401 };
+  const refunded = { ...full, refundedMinor: 2701, feeRefundedMinor: 401 };
+  const complete = { ...full, refundedMinor: 5400, feeRefundedMinor: 800 };
+  function totals(path: typeof zero[], event?: string) {
+    const entries = new Map<string, number>();
+    path.slice(1).forEach((next, i) => {
+      const postings = planPaymentPostings(p, path[i]!, next, "2026-01-01", event && event + i);
+      for (const posting of postings) {
+        assert.equal(postingBalance(posting), 0);
+        for (const leg of posting.entries) {
+          const key = [posting.kind, leg.account, leg.reason].join("/");
+          entries.set(key, (entries.get(key) ?? 0) + leg.amountMinor);
+        }
+      }
+    });
+    return entries;
+  }
+  const one = totals([zero, full, complete], "verified-event");
+  assert.equal(one.get("capture/platform_revenue/platform_fee"), -400);
+  assert.equal(one.get("capture/tax_withheld/tax"), -400);
+  assert.equal(one.get("capture/user_payable/tip"), -1000);
+  assert.equal(one.get("refund/user_payable/tip"), 1000);
+  assert.deepEqual(totals([zero, captured, full, refunded, full, refunded, complete], "verified-event"), one);
+  const legacy = totals([zero, captured, full, refunded, complete]);
+  assert.equal(legacy.get("capture/platform_revenue/platform_fee"), -401);
+  assert.equal(legacy.get("capture/user_payable/tip"), -999);
+  const micro = totals([zero, { ...zero, capturedMinor: 5, feeCollectedMinor: 1 }], "verified-event");
+  assert.equal(micro.get("capture/platform_revenue/platform_fee") ?? 0, 0);
+  assert.equal(micro.get("capture/tax_withheld/tax"), -1);
+});

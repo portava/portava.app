@@ -214,10 +214,14 @@ describe('DiscoveryHub — context mode chips', () => {
 
   it('loads category counts once when stored filters match and skips an unused trip lookup', async () => {
     mockLocationState = { place: { city: 'Cebu', country: 'Philippines' }, coords: { lat: 10.3, lng: 123.9 } };
-    await render(<DiscoveryHub />);
+    const view = await render(<DiscoveryHub />);
     await act(async () => {});
     expect(getDiscoveryCategoryCounts).toHaveBeenCalledTimes(1);
     expect(listMyTrips).not.toHaveBeenCalled();
+    const signal = jest.mocked(getDiscoveryCategoryCounts).mock.calls[0]?.[8];
+    expect(signal?.aborted).toBe(false);
+    await view.unmount();
+    expect(signal?.aborted).toBe(true);
   });
 
   // NOTE (standalone fork): unlike the mobile tree, this screen has no

@@ -76,27 +76,30 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string>, rpcLog: RpcC
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    rpc: async (name: string, args: any) => {
+    rpc(name: string, args: any): any {
+      if (name === "discovery_people_name_matches") return fixturePeopleRpc(this.from, state.profiles ?? [], state.profile_privacy_settings ?? [])(name, args);
       rpcLog.push({ name, args });
       if (tableErrors.has(`rpc:${name}`)) return { data: null, error: { message: "simulated rpc error" } };
       // 3783: a consented downstream outcome is counted in the aggregate (OD-INPUT-2).
       if (name === "input_record_task_outcome") return { data: true, error: null };
       return { data: null, error: null };
     },
-    from: (table: string) => {
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
       let _limitN = Infinity;
+      let exactCount = false;
       let profileCols: string[] | null = null;
       function project(rowsIn: any[]): any[] {
         if (table !== "profiles" || !profileCols) return rowsIn;
         return rowsIn.map((r) => Object.fromEntries(profileCols!.filter((c) => c in r).map((c) => [c, r[c]])));
       }
       const builder: any = {
-        select(cols?: string) {
+        select(cols?: string, options?: { count?: string }) {
+          exactCount = options?.count === "exact";
           if (table === "profiles" && typeof cols === "string" && cols !== "*") {
             profileCols = cols.split(",").map((c) => c.trim());
           }
@@ -161,10 +164,9 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string>, rpcLog: RpcC
           };
         },
         then(onF: any, onR: any) {
-          const matched = project(sourceRows
-            .filter((r) => filters.every((f) => f(r)))
-            .slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined));
-          return Promise.resolve({ data: matched, error: null }).then(onF, onR);
+          const matched = sourceRows.filter((r) => filters.every((f) => f(r)));
+          const page = matched.slice(_rangeStart, Math.min(_rangeEnd + 1, _rangeStart + _limitN));
+          return Promise.resolve({ data: project(page), count: exactCount ? matched.length : null, error: null }).then(onF, onR);
         },
       };
       return builder;
@@ -919,3 +921,5 @@ describe("§44 telemetry ingest — the serve log the client had no destination 
     assert.ok(body.serverMs >= 0 && body.serverMs < 60_000);
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

@@ -526,6 +526,11 @@ export async function resolveAppeal(
 
     // ── Unknown ────────────────────────────────────────────────────────────
 
+    case "creator_payout_eligibility":
+      // The moderator's decision and note are recorded in the existing appeal queue.
+      // Upholding this appeal does not grant admission or change payment state.
+      return target_id === appellant_id ? { ok: true, action: "creator_eligibility_reviewed" } : matchedNothing(appeal, "creator eligibility review");
+
     default: {
       console.warn(`[resolveAppeal] Unknown target_type="${target_type}" for appeal ${appeal.id} — no-op`);
       return { ok: false, action: "noop", reason: `unknown target_type: ${target_type}` };

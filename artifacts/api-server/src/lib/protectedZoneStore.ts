@@ -52,22 +52,8 @@ export function clearProtectedZoneCache(): void {
  */
 export async function loadActiveProtectedZones(sc: any): Promise<ProtectedZone[] | null> {
   if (cache && Date.now() - cache.at < PROTECTED_ZONE_CACHE_TTL_MS) return cache.zones;
-  if (!sc || typeof sc.from !== "function") return null;
-
-  let data: unknown;
-  let error: unknown;
-  try {
-    ({ data, error } = await sc
-      .from("protected_zones")
-      .select(
-        "id, category, action, privacy_floor, shape, center_lat, center_lng, radius_meters, ring, jurisdiction, policy_ref",
-      )
-      .eq("active", true));
-  } catch {
-    // A throw is a failed read, not an empty policy.
-    return null;
-  }
-  if (error || !Array.isArray(data)) return null;
+  const data = await readActiveProtectedZoneRows(sc);
+  if (data === null) return null;
 
   const zones: ProtectedZone[] = [];
   for (const row of data as any[]) {
@@ -93,4 +79,21 @@ export async function loadActiveProtectedZones(sc: any): Promise<ProtectedZone[]
   }
   cache = { zones, at: Date.now() };
   return zones;
+}
+
+/** The exact count and rows share a database snapshot. A successful HTTP
+ * response can contain only the first page of the active policy. */
+export async function readActiveProtectedZoneRows(sc: any): Promise<any[] | null> {
+  if (!sc || typeof sc.from !== "function") return null;
+  try {
+    const { data, error, count } = await sc.from("protected_zones")
+      .select(
+        "id, category, action, privacy_floor, shape, center_lat, center_lng, radius_meters, ring, jurisdiction, policy_ref",
+        { count: "exact" },
+      )
+      .eq("active", true);
+    return !error && Array.isArray(data) && count === data.length ? data : null;
+  } catch {
+    return null;
+  }
 }

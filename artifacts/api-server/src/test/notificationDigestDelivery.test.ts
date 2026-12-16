@@ -243,3 +243,30 @@ describe("NotificationDigestService — category digest preference", () => {
     assert.equal(h.digests().length, 1, "no override means the digest is on — otherwise the cases above prove nothing");
   });
 });
+
+it("a trip digest retains neighboring events and never copies revocable Memory tag text", async () => {
+  const tag = { ...source("tag", "trips", isoAt(1, 9)), event_type: "trip.memory_tagged", body: "Tap to approve or remove the tag." };
+  const other = source("other", "trips", isoAt(1, 10));
+  const h = harness([tag, other]);
+  await new NotificationDigestService(h.db).sendDailyDigest(USER_ID);
+  assert.equal(h.digests().length, 1);
+  assert.equal(h.digests()[0].body, other.body);
+  assert.equal(h.digests()[0].metadata.count, 1);
+});
+
+it("keeps a normal post comment in the Pulse digest and excludes every mention from copied text and totals", async () => {
+  const ordinary = { ...source("comment", "pulse", isoAt(1, 9)), event_type: "pulse.post_comment" };
+  const postTag = { ...source("tag-on-post", "pulse", isoAt(1, 10)), event_type: "pulse.user_tagged" };
+  const commentTag = { ...source("tag-on-comment", "pulse", isoAt(1, 11)), event_type: "pulse.user_tagged" };
+  const chatTag = { ...source("tag-in-chat", "telegraph", isoAt(1, 12)), event_type: "telegraph.mention" };
+  const h = harness([postTag, commentTag, chatTag, ordinary]);
+  await new NotificationDigestService(h.db).sendDailyDigest(USER_ID);
+  assert.equal(h.digests().length, 1);
+  const [digest] = h.digests();
+  assert.equal(digest.category, ordinary.category);
+  assert.equal(digest.body, ordinary.body);
+  assert.equal(digest.metadata.count, 1);
+  for (const tag of [postTag, commentTag, chatTag]) {
+    assert.ok(!JSON.stringify(digest).includes(tag.id));
+  }
+});

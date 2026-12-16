@@ -78,9 +78,9 @@ job (`services/stories/storyRetention.ts`) work in production. The scan now reco
 | U53 | services/memory/memoryDeletionDeadLetters.ts:64 *(branch)* | DELETE /api/memories/:id | 204, but every deletion is falsely dead-lettered, with an ERROR log | 3670_memory_deletion_dead_letters → main 213 | **yes** |
 | U54 | services/memory/memoryDeletionLifecycle.ts:89 *(branch)* | same | same | 3670 → main 213 | **yes** |
 | U55 | services/memory/memoryImportBatches.ts:59 *(branch)* | GET /api/memory-import-batches/:id; POST …/abort | 503 | 3992_memory_import_batches → main 293 | **yes** |
-| U56 | services/memory/memoryNarrativeService.ts:198 | PUT/DELETE /api/me/memory-narrative-ai-consent (withdrawal) | Withdrawal always fails with 503 | 3802_memory_narrative_ai_consent → main 259 | **yes** |
-| U57 | services/memory/memorySharedExperiences.ts:56 *(branch)* | decline invitation; leave; remove a shared experience | 503 on every way out | 3997_memory_visibility_policies_and_shared_experiences → **addendum** 298 | **yes, with the addendum** |
-| U58 | services/memory/memorySharedExperiences.ts:113 *(branch)* | DELETE /api/memories/:id/shared-experience/invitations/:userId | 503 | 3997 → **addendum** 298 | **yes, with the addendum** |
+| U56 | services/memory/memoryNarrativeService.ts:199 | PUT/DELETE /api/me/memory-narrative-ai-consent (withdrawal) | Withdrawal always fails with 503 | 3802_memory_narrative_ai_consent → main 259 | **yes** |
+| U57 | services/memory/memorySharedExperiences.ts:57 *(branch)* | decline invitation; leave; remove a shared experience | 503 on every way out | 3997_memory_visibility_policies_and_shared_experiences → **addendum** 298 | **yes, with the addendum** |
+| U58 | services/memory/memorySharedExperiences.ts:114 *(branch)* | DELETE /api/memories/:id/shared-experience/invitations/:userId | 503 | 3997 → **addendum** 298 | **yes, with the addendum** |
 | U59 | services/payments/bookingPayments/supabaseStore.ts:420 | POST /api/admin/rent-a-buddy/payouts/plan | 503 | 3931_rent_buddy_payments → main 271 | **yes** |
 | U60 | services/payments/bookingPayments/supabaseStore.ts:431 | POST …/payouts/execute; …/:payoutId/hold\|release | execute answers 200 with every payout `unreadable`; hold/release answer 503 | 3931 → main 271 | **yes** |
 | U62 | services/telegraph/sharedRideWrites.ts:151 | POST /api/threads/:threadId/coordination (ride proposal) | Replay dedupe is lost: a retry makes a second ride | 2810_telegraph_message_kernel → main 064 | **yes** |

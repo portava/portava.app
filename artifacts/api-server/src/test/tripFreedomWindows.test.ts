@@ -34,7 +34,7 @@ const DEST = northOf(ORIGIN.lat, ORIGIN.lng, SEPARATION_M);
 const TRAVEL_MIN = driveMinutes(SEPARATION_M);
 
 type Row = Record<string, any>;
-function makeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
+function makeClient(tables: Record<string, Row[]>, errorOn: string[] = [], commitmentCap = Infinity) {
   return {
     auth: {
       getUser: async (token: string) => {
@@ -56,18 +56,24 @@ function makeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
       if (table === "places") return canonicalPlaceFixture(tables.places ?? []);
       const filters: Array<(r: Row) => boolean> = [];
       let single = false;
+      let counted = false;
+      let orderById = false;
       const settle = () => {
         const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
-        return { data: single ? rows[0] ?? null : rows, error: null };
+        if (orderById) rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        const page = table === "trip_commitments" ? rows.slice(0, commitmentCap) : rows;
+        return { data: single ? page[0] ?? null : page, error: null, count: counted ? rows.length : null };
       };
       const chain: any = {
-        select: () => chain,
+        select: (_cols: string, options?: { count?: string }) => { counted = options?.count === "exact"; return chain; },
         eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return chain; },
         in: (c: string, v: any[]) => { filters.push((r) => v.includes(r[c])); return chain; },
         is: (c: string, v: any) => { filters.push((r) => (r[c] ?? null) === v); return chain; },
         gte: (c: string, v: any) => { filters.push((r) => String(r[c]) >= String(v)); return chain; },
         lte: (c: string, v: any) => { filters.push((r) => String(r[c]) <= String(v)); return chain; },
-        or: () => chain, gt: () => chain, order: () => chain, limit: () => chain,
+        or: () => chain,
+        gt: (c: string, v: unknown) => { filters.push((r) => String(r[c]) > String(v)); return chain; },
+        order: (c: string) => { orderById = c === "id"; return chain; }, limit: () => chain,
         maybeSingle: async () => { single = true; return settle(); },
         then: (onF: any, onR: any) => Promise.resolve(settle()).then(onF, onR),
       };
@@ -132,6 +138,18 @@ describe("GET /trips/:id/freedom-windows — §7.3 through the §12.1 read", () 
     assert.deepEqual(r.body.provider, { id: "google-routes-v2-gated", routed: false, assumptionsModel: "TripDepartureAssumptions/static-bands" }); // TR128: gated routed provider, unconfigured here, so the windows are the straight-line bound (next line)
     assert.match(r.body.disclosure, /lower bounds/);
     assert.equal(r.body.tripId, TRIP_ID);
+  });
+
+  it("keeps a later commitment in the freedom windows when the database limits each response", async () => {
+    const tables = base();
+    tables.trip_commitments.unshift(commitment("C", { starts_at: T("08:00"), place_id: PLACE_A }));
+    const client = makeClient(tables, [], 2);
+    _setTestClient(client as any, true); _setTestServiceClient(client as any);
+    const { status, body } = await get("freedom-windows", "member-token");
+    assert.equal(status, 200);
+    assert.equal(body.commitmentCount, 3);
+    const reserved = body.windows.find((window: any) => window.beginsAt === T("10:00"));
+    assert.equal(reserved?.endsAt, new Date(Date.parse(T("14:00")) - (TRAVEL_MIN + 10) * 60_000).toISOString());
   });
 
   it("a hop that cannot be made is a conflict beside the windows, and temporal_conflict_total counts it", async () => {

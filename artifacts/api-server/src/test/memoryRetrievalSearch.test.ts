@@ -30,6 +30,7 @@ import {
   type ClientLike,
 } from "../services/memoryProjections/derivativeRegistry.js";
 import type { MemorySourceRow, ProjectionId } from "../services/memoryProjections/projectionRegistry.js";
+import { readRegisteredPayload } from "../services/memoryProjections/derivativeRegistryRead.js";
 import { scoreSignificance } from "../services/memoryProjections/significance.js";
 import {
   NAMESPACE_PROJECTIONS,
@@ -66,6 +67,7 @@ function fixture(): Tables {
       memory({ id: "private", title: "Not for anyone", visibility: "only_me", location_city: "Tokyo", starts_at: "2026-01-12T12:00:00.000Z" }),
     ],
     memory_items: [],
+    profiles: [FRIEND].map(id => ({ id, tag_permission: "anyone" })),
     memory_tags: [
       { memory_id: "sushi", tagged_user_id: FRIEND, status: "approved" },
       { memory_id: "bangkok", tagged_user_id: FRIEND, status: "approved" },
@@ -428,4 +430,46 @@ describe("section 15: ranking dimensions are reported, not asserted", () => {
     const bangkok = r.value.hits.find((h) => h.memory_id === "bangkok")!;
     assert.ok(bangkok.dimensions.temporal_relevance > sushi.dimensions.temporal_relevance);
   });
+});
+
+it("an already registered Memory projection rechecks each tag on every read, including after private removal", async () => {
+  const tables = fixture();
+  const neighbor = "eligible-neighbor";
+  tables.profiles.push({ id: neighbor, tag_permission: "friends_only" });
+  tables.memory_tags.push({ memory_id: "sushi", tagged_user_id: neighbor, status: "approved" });
+  const client = await seeded(tables);
+  const base = { ownerId: OWNER, viewerId: OWNER, namespace: "PRIVATE_PERSONAL" as const, authorizedProjection: "MemoryTimelineProjection" as const, now: NOW };
+  const find = async (id: string) => hitIds(await searchMemories(client, { ...base, people: [id] }));
+  assert.deepEqual((await find(FRIEND)).sort(), ["bangkok","sushi"]);
+  tables.profiles.find(p => p.id === FRIEND)!.tag_permission = "nobody";
+  assert.deepEqual(await find(FRIEND), []);
+  assert.deepEqual(await find(neighbor), ["sushi"]);
+  const all = await searchMemories(client, base);
+  assert.ok(all.ok);
+  assert.equal(all.value.hits.some(hit => Array.isArray(hit.row.people) && hit.row.people.includes(FRIEND)), false);
+  tables.memory_tags = tables.memory_tags.filter(t => t.tagged_user_id !== FRIEND || t.memory_id !== "sushi");
+  tables.profiles.find(p => p.id === FRIEND)!.tag_permission = "anyone";
+  assert.deepEqual(await find(FRIEND), ["bangkok"]);
+});
+
+it("registered narrative sentences and person membership recheck participation without a rebuild", async () => {
+  const tables = fixture();
+  const client = await seeded(tables);
+  const personal = { owner_id: OWNER, viewer_id: OWNER };
+  const person = { owner_id: OWNER, person_id: FRIEND };
+  const original = await rebuildProjection(client, "NarrativeDerivative", personal, NOW);
+  assert.ok(original.ok);
+  assert.match(String(original.value.rows.find(row => row.memory_id === "sushi")?.summary), /1 person/);
+  tables.profiles.find(profile => profile.id === FRIEND)!.tag_permission = "nobody";
+  const byPerson = await readRegisteredPayload(client, "PeopleMemoryProjection", person);
+  assert.ok(byPerson.ok);
+  assert.deepEqual(byPerson.value.rows, []);
+  assert.deepEqual(byPerson.value.registration.source_memory_ids, []);
+  assert.deepEqual(byPerson.value.registration.payload_json, []);
+  const narrative = await readRegisteredPayload(client, "NarrativeDerivative", personal);
+  assert.ok(narrative.ok);
+  const sushi = narrative.value.rows.find(row => row.memory_id === "sushi");
+  assert.ok(sushi);
+  assert.doesNotMatch(String(sushi.summary), /1 person/);
+  assert.ok(!(sushi.supporting_fact_ids as string[]).includes("sushi:people_count"));
 });

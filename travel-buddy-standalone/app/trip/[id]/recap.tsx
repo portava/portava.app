@@ -9,13 +9,14 @@
  * Three answers kept apart: not on this trip (not_found — nothing to retry),
  * could not build it (an error and a retry), and a trip with no memories yet.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { firstParam } from '../../../src/lib/routeParams.ts';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../src/theme/tokens.ts';
+import { useTagDisplayRead } from '../../../src/hooks/useTagDisplayRead.ts';
 import { getTripMemoryRecap, type TripRecapRow } from '../../../src/services/memorySocial.ts';
 
 type State =
@@ -33,18 +34,15 @@ export default function TripRecapRoute() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
   const tripId = firstParam(params.id);
-  const [state, setState] = useState<State>({ kind: 'loading' });
-
-  const load = useCallback(async () => {
-    if (!tripId) { setState({ kind: 'unavailable' }); return; }
-    setState({ kind: 'loading' });
-    const res = await getTripMemoryRecap(tripId);
-    if (res.ok) setState({ kind: 'ready', rows: res.rows });
-    else if (res.kind === 'not_found') setState({ kind: 'unavailable' });
-    else setState({ kind: 'error', message: res.message });
+  const readRecap = useCallback(async () => {
+    const res = tripId ? await getTripMemoryRecap(tripId) : null;
+    if (!res || (!res.ok && res.kind === 'not_found')) return { ok: true as const, data: { kind: 'unavailable' as const }, grant: null };
+    if (!res.ok) return res;
+    return { ok: true as const, data: { kind: 'ready' as const, rows: res.rows }, grant: res.tagDisplayGrant };
   }, [tripId]);
-
-  useEffect(() => { void load(); }, [load]);
+  const read = useTagDisplayRead<Extract<State, { kind: 'ready' | 'unavailable' }>>(tripId ?? '', readRecap);
+  const state: State = read.data ?? (read.loading ? { kind: 'loading' } : { kind: 'error', message: read.error });
+  const load = read.reload;
 
   return (
     <View style={s.screen}>
@@ -78,7 +76,7 @@ export default function TripRecapRoute() {
           keyExtractor={(r) => r.memory_id}
           contentContainerStyle={[s.list, { paddingBottom: insets.bottom + space.xl }]}
           renderItem={({ item }) => {
-            const people = item.people?.length ?? 0;
+            const people = read.tagsVisible ? item.people?.filter(person => person !== read.viewerId || read.ownTagsVisible).length ?? 0 : 0;
             const photos = item.media_count ?? 0;
             const place = [item.location_city, item.location_country].filter(Boolean).join(', ');
             const meta = [when(item.occurred_at), photos ? `${photos} photo${photos === 1 ? '' : 's'}` : null, people ? `with ${people} ${people === 1 ? 'person' : 'people'}` : null].filter(Boolean).join(' · ');

@@ -52,7 +52,7 @@
  * THE LIMITS, STATED. The worker does not re-store, re-encode, thumbnail or
  * transcode anything: a stored object is either already what the pipeline
  * produced, or it is refused. It keeps the row's existing thumbnail and, when
- * the container is silent on it, its existing duration. A video whose container
+ * the container is silent on it, an unknown duration. A video whose container
  * states no display size cannot be completed here — there is no decoder in this
  * tier (lib/mediaProcessing.ts's header) — and fails terminally.
  *
@@ -147,7 +147,7 @@ export type StoredAssetOutcome =
  * Re-run the upload pipeline over an asset's STORED object. Never throws, never
  * writes: it answers what the lifecycle transition should be.
  */
-export async function processStoredMediaAsset(sc: any, asset: ClaimedAssetRow): Promise<StoredAssetOutcome> {
+export async function processStoredMediaAsset(sc: any, asset: Pick<ClaimedAssetRow, "media_type" | "storage_bucket" | "storage_path">): Promise<StoredAssetOutcome> {
   const kind = asset.media_type === "image" || asset.media_type === "video" ? asset.media_type : null;
   if (!kind) return { ok: false, permanent: true, message: `Unknown media_type "${String(asset.media_type)}"` };
 
@@ -280,7 +280,7 @@ export async function runMediaProcessingPass(
           done = await completeMediaProcessing(db, claim, {
             width: outcome.width,
             height: outcome.height,
-            durationMs: outcome.durationMs ?? asset.duration_ms ?? null,
+            durationMs: outcome.durationMs,
             // Completion writes both thumbnail columns; pass the row's own through
             // so completing an asset never erases the thumbnail it already has.
             thumbnailPath: asset.thumbnail_path ?? null,

@@ -296,9 +296,9 @@ export interface HashtagSpan {
   endChar: number;
   isBlocked?: boolean;
 }
-
 /** Minimal @mention span used for RichText rendering (compatible with RichTextTag). */
 export interface TagSpan {
+  displayGrant?: string;
   type: 'user';
   id: string;
   matchToken: string;
@@ -499,6 +499,8 @@ export type PostcardVisibility = 'public' | 'private' | 'trip_only';
 
 /** Media item returned by the post_media backend (snake_case keys match API response). */
 export interface PostcardMediaItem {
+  caption?: string | null;
+  altText?: string | null;
   id: string;
   media_type: 'image' | 'video';
   url: string;

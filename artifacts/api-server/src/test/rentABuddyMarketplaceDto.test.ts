@@ -213,7 +213,7 @@ function makeClient(profileRows: any[]) {
 let server: http.Server;
 let base: string;
 
-function get(path: string): Promise<{ status: number; raw: string; body: any }> {
+function get(path: string, method = "GET"): Promise<{ status: number; raw: string; body: any }> {
   return new Promise((resolve, reject) => {
     const url = new URL(path, base);
     const r = http.request(
@@ -221,7 +221,7 @@ function get(path: string): Promise<{ status: number; raw: string; body: any }> 
         hostname: url.hostname,
         port: Number(url.port),
         path: url.pathname + url.search,
-        method: "GET",
+        method,
         headers: { authorization: `Bearer ${TOKEN}` },
       },
       (res) => {
@@ -255,6 +255,7 @@ before(async () => {
     next();
   });
   app.use("/api", marketplaceRouter);
+  app.use("/api", tourRouter);
   await new Promise<void>((resolve) => {
     // Bind loopback explicitly: a host-less listen(0) binds [::] and a foreign
     // IPv4 listener can then answer the request.
@@ -352,5 +353,154 @@ describe("GET /api/rent-a-buddy/sections — buddy DTO", () => {
   it("serves nothing rather than a partial card when the row is null", async () => {
     const { all } = await sections([]);
     assert.deepEqual(all, []);
+  });
+});
+
+import tourRouter from "../routes/rentBuddyTourItineraries.js";
+import { runTourPhotoCleanupTick } from "../lib/rentBuddyLandmarkPhotos.js";
+import { bookingHasTourAccess, itinerarySnapshot, itineraryUpdate, tourPreview } from "../lib/rentBuddyTourItinerary.js";
+
+describe("bookable landmark tours", () => {
+  const market = { landmark: "Market", kind: "market" as const, teaser: "A tasting stop", details: "Private stall number", minutes: 15, preview: true };
+  const garden = { ...market, landmark: "Quiet garden", preview: false };
+
+  it("whitelists the selected landmark fields and keeps the order chosen by its host", () => {
+    const third = { ...market, landmark: "Bridge", kind: "viewpoint" as const };
+    assert.deepEqual(tourPreview([garden, third, market]), {
+      totalStops: 3, stops: [
+        { landmark: "Bridge", kind: "viewpoint", teaser: market.teaser },
+        { landmark: "Market", kind: "market", teaser: market.teaser },
+      ],
+    });
+  });
+  it("returns only reviewed, selected preview fields and requires a matching booking for guest notes", async () => {
+    const packageId = "3811dcb9-e371-4e51-8531-e54860409303";
+    const bookingId = "e81988ed-8757-416e-999e-5610ab7c779c";
+    const host = { user_id: "host", status: "active", admin_status: "active", city: "Sunrise" };
+    const pkg = { id: packageId, buddy_id: "profile", is_active: true, admin_review_status: "approved", city: "Sunrise", host };
+    const booking = { id: bookingId, traveler_id: USER, buddy_id: pkg.buddy_id, status: "scheduled", host, package: pkg };
+    let blocked = false;
+    const selectedId = "e52ec5ac-b688-4850-9698-983140ae796d";
+    const hiddenId = "809d2c92-5b59-45a1-836c-a57bbf88ee39";
+    const imagePaths: string[] = [];
+    const db = { ...makeClient([]), storage: { from: () => ({ download: async (path: string) => {
+      imagePaths.push(path); return { data: new Blob(["JPEG fixture"]), error: null };
+    } }) }, from(table: string) {
+      if (table === "rent_buddy_landmark_photos") return buildQuery([selectedId, hiddenId].map(id => ({ id, owner_id: host.user_id, package_id: packageId, ready: true, removing: false, expires_at: null })));
+      if (table === "rent_buddy_package_itineraries") {
+        const q = buildQuery([{ package_id: packageId, revision: 1, stops: [{ ...garden, photoId: hiddenId }, { ...market, photoId: selectedId }] }]);
+        const single = q.maybeSingle;
+        q.maybeSingle = async () => {
+          const result = await single();
+          return result.data ? { data: { stops: result.data.stops, revision: result.data.revision }, error: null } : result;
+        };
+        return q;
+      }
+      const rows = table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }]
+        : table === "rent_buddy_packages" ? [{ ...pkg, "host.status": host.status, "host.user_id": host.user_id, "host.admin_status": host.admin_status }]
+        : table === "rent_buddy_bookings" ? [booking]
+        : table === "blocks" && blocked ? [{ blocker_id: "host" }] : [];
+      return buildQuery(rows);
+    } };
+    _setTestClient(db, true);
+    try {
+      const preview = () => get(`/api/rent-a-buddy/packages/${packageId}/itinerary-preview`);
+      const full = () => get(`/api/rent-a-buddy/bookings/${bookingId}/itinerary`);
+      const reply = await preview();
+      assert.equal(reply.status, 200);
+      assert.deepEqual(reply.body, { revision: 1, totalStops: 2, city: "Sunrise", stops: [{ landmark: "Market", teaser: market.teaser, kind: "market", hasPhoto: true }] });
+      assert.equal((await get(`/api/rent-a-buddy/dashboard/packages/${packageId}/itinerary`)).status, 404);
+      assert.deepEqual((await full()).body.stops, [{ ...garden, hasPhoto: true }, { ...market, hasPhoto: true }]);
+      const previewPhoto = (slot: string) => get(`/api/rent-a-buddy/packages/${packageId}/itinerary-preview/photos/${slot}`);
+      const bookedPhoto = () => get(`/api/rent-a-buddy/bookings/${bookingId}/itinerary/photos/1/0`);
+      assert.deepEqual((await previewPhoto("1/0")).body, { dataUri: "data:image/jpeg;base64," + Buffer.from("JPEG fixture").toString("base64") });
+      assert.equal(imagePaths.pop(), `host/${packageId}/${selectedId}.jpg`);
+      assert.equal((await previewPhoto("1/1")).status, 404);
+      assert.equal((await previewPhoto("0/0")).status, 404);
+      assert.equal((await bookedPhoto()).status, 200);
+      assert.equal(imagePaths.pop(), `host/${packageId}/${hiddenId}.jpg`);
+      assert.equal(imagePaths.length, 0);
+      pkg.admin_review_status = "pending"; assert.equal((await preview()).status, 404);
+      pkg.admin_review_status = "approved"; host.admin_status = "disabled"; assert.equal((await preview()).status, 404);
+      host.admin_status = "active"; blocked = true; assert.equal((await preview()).status, 404); assert.equal((await full()).status, 404);
+      assert.equal((await previewPhoto("1/0")).status, 404);
+      assert.equal((await bookedPhoto()).status, 404);
+      blocked = false; booking.status = "requested"; assert.equal((await full()).status, 404);
+      assert.equal((await bookedPhoto()).status, 404); assert.equal(imagePaths.length, 0);
+      booking.status = "scheduled"; booking.buddy_id = "unrelated"; assert.equal((await full()).status, 404);
+      booking.buddy_id = pkg.buddy_id; booking.traveler_id = "another-user"; assert.equal((await full()).status, 404);
+    } finally { _setTestClient(null, false); }
+  });
+  it("refuses reads, writes and uploads before either migration is ready and retries after deployment", async () => {
+    const pkg = "3811dcb9-e371-4e51-8531-e54860409303";
+    const portfolio = "rent_buddy_package_itineraries", photos = "rent_buddy_landmark_photos";
+    let absent = portfolio;
+    let checkedListing = false;
+    const db = { ...makeClient([]), from(name: string) {
+      if (name === absent) {
+        const probe = { select: () => probe, eq: () => probe, maybeSingle: async () => ({ data: null, error: { code: "PGRST205" } }) };
+        return probe;
+      }
+      if (name === "rent_buddy_packages") checkedListing = true;
+      if (name === "feature_flags") return buildQuery([{ flag: "rent_buddy_enabled", enabled: true }]);
+      return buildQuery([]);
+    } };
+    _setTestClient(db, true);
+    try {
+      for (const missing of [portfolio, photos]) {
+        absent = missing;
+        assert.equal((await get(`/api/rent-a-buddy/packages/${pkg}/itinerary-preview`)).status, 503);
+        assert.equal((await get(`/api/rent-a-buddy/dashboard/packages/${pkg}/itinerary`, "PUT")).status, 503);
+        assert.equal((await get(`/api/rent-a-buddy/dashboard/packages/${pkg}/itinerary/photos`, "POST")).status, 503);
+        assert.equal(checkedListing, false);
+      }
+      absent = "";
+      assert.equal((await get(`/api/rent-a-buddy/packages/${pkg}/itinerary-preview`)).status, 404);
+      assert.equal(checkedListing, true);
+    } finally { _setTestClient(null, false); }
+  });
+
+  it("keeps photo cleanup idle on a pre-migration database and distinguishes an outage from an empty queue", async () => {
+    let error: { code: string } | null = { code: "42P01" };
+    const db = { from: (name: string) => {
+      assert.equal(name, "rent_buddy_landmark_photos");
+      const read = { select: () => read, lte: () => read, order: () => read, limit: async () => ({ error, data: error ? null : [] }) };
+      return read;
+    } };
+    _setTestClient(db, true);
+    try {
+      const waiting = await runTourPhotoCleanupTick();
+      assert.equal(waiting.schemaPending, true);
+      assert.equal(waiting.lastSuccessAt, null);
+      assert.equal(waiting.consecutiveFailures, 0);
+      error = { code: "57014" };
+      assert.equal((await runTourPhotoCleanupTick()).consecutiveFailures, 1);
+      error = null;
+      const ready = await runTourPhotoCleanupTick();
+      assert.equal(ready.consecutiveFailures, 0); assert.equal(ready.schemaPending, false);
+      assert.ok(ready.lastSuccessAt);
+    } finally { _setTestClient(null, false); }
+  });
+  it("accepts an empty itinerary and refuses oversized routes, previews and unsupported fields", () => {
+    const valid = (stops: unknown[]) => itineraryUpdate.safeParse({ revision: 0, stops }).success;
+    assert.equal(valid([]), true);
+    assert.equal(valid([market, garden]), true);
+    assert.equal(valid(Array(4).fill(market)), false);
+    assert.equal(valid(Array(21).fill(garden)), false);
+    assert.equal(valid([{ ...market, detailLeak: true }]), false);
+    assert.equal(valid([{ ...market, landmark: " " }]), false);
+    assert.equal(valid([{ ...market, minutes: 1.5 }]), false);
+    assert.equal(itineraryUpdate.safeParse({ revision: -1, stops: [] }).success, false);
+  });
+  it("can read the last stored revision and stops edits before integer overflow", () => {
+    const last = { revision: 2_147_483_647, stops: [garden] };
+    assert.ok(itineraryUpdate.safeParse({ ...last, revision: last.revision - 1 }).success);
+    assert.ok(itinerarySnapshot.safeParse(last).success);
+    assert.equal(itineraryUpdate.safeParse(last).success, false);
+    assert.equal(itinerarySnapshot.safeParse({ ...last, revision: last.revision + 1 }).success, false);
+  });
+  it("releases guest notes for accepted bookings and closes access for unpaid requests and cancellations", () => {
+    for (const status of ["scheduled", "confirmed", "in_progress", "completed"]) assert.equal(bookingHasTourAccess(status), true);
+    for (const status of ["requested", "pending", "cancelled", "expired", "declined", "no_show_pending", "disputed", null]) assert.equal(bookingHasTourAccess(status), false);
   });
 });

@@ -1,0 +1,64 @@
+services:
+  - type: web
+    name: rumazi-staging
+    runtime: node
+    plan: free
+    region: virginia
+    branch: codex/render-free-staging
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/healthz
+    buildCommand: >-
+      test "$RENDER_EXTERNAL_HOSTNAME" = "$EXPO_PUBLIC_DOMAIN" &&
+      pnpm install --frozen-lockfile --prod=false &&
+      pnpm --dir travel-buddy-standalone install --frozen-lockfile --prod=false &&
+      bash scripts/build-production.sh
+    startCommand: >-
+      cd artifacts/api-server &&
+      exec node --max-old-space-size=256 --import ./dist/sentry-preload.mjs ./dist/index.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: 24.16.0
+      - key: NODE_ENV
+        value: production
+      - key: PORTAVA_DEPLOYMENT_ENV
+        value: beta
+      - key: EXPO_PUBLIC_DEPLOYMENT_ENV
+        value: beta
+      - key: EXPO_PUBLIC_DOMAIN
+        value: rumazi-staging.onrender.com
+      - key: EXPO_PUBLIC_API_BASE_URL
+        value: https://rumazi-staging.onrender.com
+      - key: EXPO_PUBLIC_WEB_ORIGIN
+        value: https://rumazi-staging.onrender.com
+      - key: ALLOWED_ORIGINS
+        value: https://rumazi-staging.onrender.com
+      - key: SUPABASE_URL
+        value: https://emfpckykpzfturllshly.supabase.co
+      - key: EXPO_PUBLIC_SUPABASE_URL
+        value: https://emfpckykpzfturllshly.supabase.co
+      - key: EXPO_PUBLIC_SUPABASE_ANON_KEY
+        value: sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC
+      - key: SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED
+        value: "false"
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: INTERNAL_API_SECRET
+        generateValue: true
+      - key: PAYMENTS_ALLOW_LIVE
+        value: "false"
+
+  - type: web
+    name: rumazi-tour-preview
+    runtime: static
+    branch: codex/render-free-staging
+    rootDir: public-tour
+    buildCommand: test -s index.html && test -s tour.css && test -s castillo.jpg && test -s bridge.jpg
+    staticPublishPath: .
+    domains:
+      - rumazi.com
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"

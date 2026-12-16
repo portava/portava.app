@@ -106,7 +106,7 @@ function seed(over: Record<string, any[]> = {}): Record<string, any[]> {
     blocks: [],
     profiles: [
       { id: ALICE, handle: "alice", name: "Alice", account_status: null, auto_translate_messages: true },
-      { id: BOB, handle: "bob", name: "Bob", account_status: null, preferred_language: "es", auto_translate_messages: true },
+      { id: BOB, handle: "bob", name: "Bob", tag_permission: "anyone", account_status: null, preferred_language: "es", auto_translate_messages: true },
       { id: CAROL, handle: "carol", name: "Carol", account_status: null, auto_translate_messages: true },
     ],
     user_message_settings: [],
@@ -531,4 +531,41 @@ describe("GET /trips/:tripId/chat — the same translation read §14 fixed in me
         "and §18 already has a word for 'we did not translate this'",
     );
   });
+});
+
+import { mentionTokenDigest } from "../lib/mentionTokenDigest.js";
+
+describe("group chat mention consent on signed-in initial reads", () => {
+  for (const mode of ["trip", "circle"] as const) {
+    it(mode + " withholds repeated saved tags and their translation while preserving unrelated text and approved tags", async () => {
+      const data = seed();
+      if (mode === "circle") {
+        Object.assign(data.message_threads[0], { thread_type: "circle", circle_owner_id: ALICE, trip_id: null });
+        data.circle_memberships.push({ user_id: ALICE, other_id: BOB, status: "accepted" });
+      }
+      const source = data.messages.find(row => row.id === M_QUOTED);
+      source.body = "@bob then @carol and @independent, then @bob.";
+      data.profiles.find(row => row.id === BOB).tag_permission = "nobody";
+      data.profiles.find(row => row.id === CAROL).tag_permission = "anyone";
+      data.tags = [[BOB, "bob"], [CAROL, "carol"]].map(([id, handle]) => ({
+        id, tagged_user_id: id, source_id: M_QUOTED, source_type: "message", suppressed: false, status: "approved",
+        mention_token_digest: mentionTokenDigest("message", M_QUOTED, id, handle),
+      }));
+      data.message_translations = [{ message_id: M_QUOTED, recipient_id: ALICE, source_language: "en", target_language: "es",
+        translated_body: "translation still contains @bob", status: "translated" }];
+      use(data);
+      const response = await call(groupChatHarness.base, "GET", mode === "trip" ? `/trips/${TRIP}/chat` : `/circles/${ALICE}/chat`, ALICE);
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      const message = response.body.messages.find((row: {id:string}) => row.id === M_QUOTED);
+      assert.equal(message.body, "[mention] then @carol and @independent, then [mention].");
+      assert.equal(message.displayBody, message.body);
+      assert.equal(message.translated, false);
+      assert.equal(JSON.stringify(message).includes("@bob"), false);
+      assert.deepEqual(message.tags.map((tag: {matchToken:string}) => tag.matchToken), ["carol"]);
+      const reply = await call(messagingHarness.base, "POST", `/threads/${THREAD}/messages`, ALICE, { body: "Reply", replyToId: M_QUOTED });
+      assert.equal(reply.status, 201, JSON.stringify(reply.body));
+      assert.equal(reply.body.replyToBody, message.body);
+      assert.deepEqual(reply.body.replyToTags.map((tag: {matchToken:string}) => tag.matchToken), ["carol"]);
+    });
+  }
 });

@@ -78,20 +78,23 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
           ? { data: { user: { id: ME } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => {
+    rpc(fn: string, args: { p_query: string }): any { return fixturePeopleRpc(this.from, state.profiles ?? [], state.profile_privacy_settings ?? [])(fn, args); },
+    from: (table: string, candidates?: any[]) => {
       if (tableErrors.has(table)) return errorBuilder;
-      const sourceRows: any[] = [...(state[table] ?? [])];
+      const sourceRows: any[] = [...(candidates ?? state[table] ?? [])];
       const filters: Array<(r: any) => boolean> = [];
       let _rangeStart = 0;
       let _rangeEnd = Infinity;
       let _limitN = Infinity;
+      let countRequested = false;
       let profileCols: string[] | null = null;
       function project(rowsIn: any[]): any[] {
         if (table !== "profiles" || !profileCols) return rowsIn;
         return rowsIn.map((r) => Object.fromEntries(profileCols!.filter((c) => c in r).map((c) => [c, r[c]])));
       }
       const builder: any = {
-        select(cols?: string) {
+        select(cols?: string, options?: { count?: string }) {
+          countRequested = options?.count === "exact";
           if (table === "profiles" && typeof cols === "string" && cols !== "*") {
             profileCols = cols.split(",").map((c) => c.trim());
           }
@@ -142,10 +145,9 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
           return Promise.resolve({ data: matched[0] ?? null, error: null });
         },
         then(onF: any, onR: any) {
-          const matched = project(sourceRows
-            .filter((r) => filters.every((f) => f(r)))
-            .slice(_rangeStart, _rangeEnd < Infinity ? _rangeEnd + 1 : _limitN < Infinity ? _limitN : undefined));
-          return Promise.resolve({ data: matched, error: null }).then(onF, onR);
+          const matched = sourceRows.filter((r) => filters.every((f) => f(r)));
+          const data = project(matched.slice(_rangeStart, Math.min(_rangeEnd + 1, _rangeStart + _limitN)));
+          return Promise.resolve({ data, error: null, count: countRequested ? matched.length : null }).then(onF, onR);
         },
       };
       return builder;
@@ -787,3 +789,5 @@ describe("neighbourhood read — LIKE wildcards in the typed text are literal (V
     assert.deepEqual(patterns, ["%\\%\\%%", "%old\\_q 50\\%\\\\%"]);
   });
 });
+
+import { fixturePeopleRpc } from "./helpers/peopleSearchFixture.js";

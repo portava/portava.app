@@ -20,6 +20,7 @@
  *   • `throwTables` makes the builder REJECT, which is the other shape a read
  *     can fail in (a network reset), and which every reader must also survive.
  */
+import { fixturePeopleRows } from "./helpers/peopleSearchFixture.js";
 import { createServer, type Server } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
@@ -31,6 +32,7 @@ export const VIEWER_TOKEN = "tok-viewer";
 export interface KitError { code?: string; message: string }
 
 export interface KitState {
+  rowCap?: number;
   /** Rows per table. Mutated in place by a test to model a change between requests. */
   rows: Record<string, any[]>;
   /** Tables whose every read resolves with this error. */
@@ -94,10 +96,11 @@ const UNMODELLED = ["csv", "geojson", "explain", "rollback", "returns", "abortSi
 
 /** Build the fake. `state` is read at CALL time, so a test may mutate it between requests. */
 export function makeKitClient(state: KitState, calls: KitCalls) {
-  function builder(table: string) {
-    calls.tables.push(table);
+  function builder(table: string, candidates?: any[], rpcCount = false) {
+    calls.tables.push(candidates ? "rpc:discovery_people_name_matches" : table);
     const filters: Array<(r: any) => boolean> = [];
     const named = new Set<string>();
+    let exactCount = rpcCount;
     let rangeFrom = 0;
     let rangeTo = Infinity;
     let limitN = Infinity;
@@ -118,7 +121,7 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       }
       return null;
     };
-    const rowsNow = () => (state.rows[table] ?? []).filter((r) => filters.every((f) => f(r)));
+    const rowsNow = () => (candidates ?? state.rows[table] ?? []).filter((r) => filters.every((f) => f(r)));
     const project = (rs: any[]) =>
       selectCols === null ? rs : rs.map((r) => ({
         ...Object.fromEntries(selectCols!.filter((c) => c in r).map((c) => [c, r[c]])),
@@ -127,7 +130,8 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       }));
 
     const b: any = {
-      select(cols?: string) {
+      select(cols?: string, options?: { count?: "exact" }) {
+        exactCount = rpcCount || options?.count === "exact";
         if (mode === "write") return b; // RETURNING after a write
         calls.selects.push({ table, cols: typeof cols === "string" ? cols : "*" });
         if (typeof cols === "string" && cols.trim() !== "*") {
@@ -174,6 +178,12 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       },
       or(expr: string) {
         calls.ors.push({ table, expr });
+        const overlap = /^and\(end_date\.is\.null,exception_date\.gte\.(\d{4}-\d{2}-\d{2})\),end_date\.gte\.\1$/.exec(expr);
+        if (table === "buddy_availability_exceptions" && overlap) {
+          const day = overlap[1]!;
+          filters.push(row => (row.end_date ?? row.exception_date) >= day);
+          return b;
+        }
         const parts = expr.split(",").map((p) => {
           const m = p.trim().match(/^([\w]+)\.(ilike|eq|is|gt|gte)\.(.*)$/);
           if (!m) throw new Error(`kit: unmodelled .or() clause "${p}"`);
@@ -215,8 +225,9 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           const f = failure("then");
           if (f) return f;
           if (mode === "write") return { data: null, error: null };
-          const end = rangeTo < Infinity ? rangeTo + 1 : limitN < Infinity ? rangeFrom + limitN : undefined;
-          return { data: project(rowsNow().slice(rangeFrom, end)), error: null };
+          const end = Math.min(rangeTo + 1, rangeFrom + limitN, rangeFrom + (state.rowCap ?? Infinity));
+          const matching = rowsNow();
+          return { data: project(matching.slice(rangeFrom, end)), error: null, count: exactCount ? matching.length : null };
         };
         return settle().then(onF, onR);
       },
@@ -252,8 +263,13 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           ? { data: { user: { id: VIEWER } }, error: null }
           : { data: { user: null }, error: { message: "bad token" } },
     },
-    from: (table: string) => (table === "feature_flags" ? flagBuilder() : builder(table)),
-    rpc: async () => ({ data: null, error: null }),
+    from: (table: string, candidates?: any[]) => (table === "feature_flags" ? flagBuilder() : builder(table, candidates)),
+    rpc(fn: string, args?: { p_query?: string }, options?: { count?: string }): any {
+      if (fn === "discovery_people_name_matches") {
+        return builder("profiles", fixturePeopleRows(state.rows.profiles ?? [], state.rows.profile_privacy_settings ?? [], args?.p_query ?? ""), options?.count === "exact");
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
   };
 }
 

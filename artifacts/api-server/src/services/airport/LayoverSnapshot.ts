@@ -586,8 +586,8 @@ export async function certifiedActionUniverse(
   // ONE clock value for the whole answer, taken from the certified record
   // rather than read here: the bands, the corridor's staleness and the deadline
   // are then all measured against the same instant.
-  const nowMs = record.inputs.nowMs;
-  const departAt = new Date(nowMs);
+  const nowMs = certifiedPlanningInstant(record);
+  const departAt = new Date(certifiedLandsideStart(record));
 
   const landside = candidates.filter((c) => c.insideAirport !== true);
   /**
@@ -598,7 +598,7 @@ export async function certifiedActionUniverse(
    * make the return corridor a function of the outbound one and restore the
    * `travelTimeMin * 2` symmetry this whole term exists to remove.
    */
-  const returnDepartAt = new Date(nowMs + Math.max(0, snapshot.usableMinutes) * 60_000);
+  const returnDepartAt = record.deadline.hardReturnTime;
   const returnRisks = new Map<string, ReturnCorridorRisk>();
   // Sequential on purpose. Every iteration is two BILLED requests once the
   // spend gate is open, and `Promise.all` over a candidate list would turn one
@@ -967,3 +967,5 @@ async function liveConditionedLayoverRecord(
 //     `certifiedLayoverSnapshot` callers), read ONE stored snapshot.
 // ═══════════════════════════════════════════════════════════════════════════
 import { canonicalLayoverRecordOr } from "../layover/LayoverActiveSnapshot.js";
+
+import { certifiedLandsideStart, certifiedPlanningInstant } from "../layover/layoverCanonicalValidity.js";

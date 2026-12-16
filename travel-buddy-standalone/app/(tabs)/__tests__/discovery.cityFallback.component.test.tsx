@@ -299,6 +299,15 @@ describe('DiscoveryHub — no city is ever invented', () => {
     }
   });
 
+  it('pairs an upcoming trip city with its own coordinates instead of the previous GPS fix', async () => {
+    mockLocationState = { place: { city: null, country: null }, coords: { lat: 14.6, lng: 120.98 } };
+    require('../../../src/services/trips').listMyTrips.mockResolvedValueOnce([
+      { status: 'upcoming', destinationCity: 'Lisbon', destinationLat: 38.72, destinationLng: -9.14, endDate: '2099-01-01' },
+    ]);
+    await renderHub();
+    expect(tabProps.at(-1)).toMatchObject({ destination: 'Lisbon', lat: 38.72, lng: -9.14 });
+  });
+
   it('uses the known city, with the coordinates that go with it', async () => {
     mockLocationState = {
       place: { city: 'Manila', country: 'Philippines' },

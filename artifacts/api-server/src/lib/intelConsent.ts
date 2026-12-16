@@ -610,77 +610,50 @@ export async function readContributorPayees(
     };
   }
 
-  // ── Pre-3002: the stored id IS the account, so the map is the identity and
-  // the consent read can be narrowed to exactly the ids in hand.
+  // Before tokenization the consent lookup is restricted to the requested
+  // accounts. A tokenized store needs the bounded consenting population.
+  const batches: Array<string[] | null> = [];
   if (shape === "account") {
-    try {
-      const { data, error } = await sc
-        .from("intel_contribution_consent")
-        .select("user_id")
-        .in("user_id", ids)
-        .eq("enabled", true)
-        .is("withdrawn_at", null);
-      if (error) {
-        return {
-          ok: false,
-          reason: "consent_read_failed",
-          detail: String((error as any).message ?? "consent read failed"),
-        };
-      }
-      const accountFor = new Map<string, string>();
-      for (const row of ((data as any[]) ?? [])) {
-        const u = row?.user_id;
-        if (typeof u === "string" && u !== "") accountFor.set(u, u);
-      }
-      return { ok: true, accountFor, via: "account_id", consentingAccounts: accountFor.size };
-    } catch (e) {
-      return {
-        ok: false,
-        reason: "consent_read_failed",
-        detail: e instanceof Error ? e.message : "consent read threw",
-      };
-    }
+    for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+  } else {
+    batches.push(null);
   }
-
-  // ── Post-3002: enumerate consenting ACCOUNTS, then derive their tokens.
-  let accounts: string[];
+  const accounts: string[] = [];
   try {
-    const { data, error } = await sc
-      .from("intel_contribution_consent")
-      .select("user_id")
-      .eq("enabled", true)
-      .is("withdrawn_at", null)
-      .limit(MAX_PAYEE_ACCOUNTS + 1);
-    if (error) {
-      return {
-        ok: false,
-        reason: "consent_read_failed",
-        detail: String((error as any).message ?? "consent read failed"),
-      };
+    for (const batch of batches) {
+      let after: string | null = null;
+      let expected: number | null = null;
+      for (;;) {
+        let q = sc.from("intel_contribution_consent").select("user_id", { count: "exact" })
+          .eq("enabled", true).is("withdrawn_at", null);
+        if (batch) q = q.in("user_id", batch);
+        if (after !== null) q = q.gt("user_id", after);
+        const { data, count, error } = await q.order("user_id", { ascending: true }).limit(1000);
+        if (error) return { ok: false, reason: "consent_read_failed", detail: String(error.message ?? "consent read failed") };
+        if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length
+            || (count > 0 && !data.length) || (expected !== null && count !== expected)) {
+          return { ok: false, reason: "consent_read_failed", detail: "Incomplete consent directory" };
+        }
+        if (batch === null && accounts.length + count > MAX_PAYEE_ACCOUNTS) {
+          return { ok: false, reason: "too_many_consenting_accounts", detail: `Consent directory exceeds ${MAX_PAYEE_ACCOUNTS} accounts` };
+        }
+        for (const row of data) {
+          const id = row?.user_id;
+          if (typeof id !== "string" || !id || (after !== null && id <= after) || (batch && !batch.includes(id))) {
+            return { ok: false, reason: "consent_read_failed", detail: "Invalid consent directory order" };
+          }
+          after = id;
+          accounts.push(id);
+        }
+        expected = count - data.length;
+        if (expected === 0) break;
+      }
     }
-    accounts = [
-      ...new Set(
-        ((data as any[]) ?? [])
-          .map((r) => r?.user_id)
-          .filter((u): u is string => typeof u === "string" && u !== ""),
-      ),
-    ];
   } catch (e) {
-    return {
-      ok: false,
-      reason: "consent_read_failed",
-      detail: e instanceof Error ? e.message : "consent read threw",
-    };
+    return { ok: false, reason: "consent_read_failed", detail: e instanceof Error ? e.message : "consent read threw" };
   }
-
-  if (accounts.length > MAX_PAYEE_ACCOUNTS) {
-    return {
-      ok: false,
-      reason: "too_many_consenting_accounts",
-      detail:
-        `${accounts.length} consenting accounts exceeds MAX_PAYEE_ACCOUNTS=${MAX_PAYEE_ACCOUNTS}. ` +
-        "Booking a subset would starve the same accounts every pass, so nothing is booked. Batch the derivation.",
-    };
+  if (shape === "account") {
+    return { ok: true, accountFor: new Map(accounts.map(id => [id, id])), via: "account_id", consentingAccounts: accounts.length };
   }
 
   const wanted = new Set(ids);

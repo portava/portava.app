@@ -41,6 +41,7 @@ import {
   type ConfidenceBand,
   type SourceClass,
 } from "./intelContracts.js";
+import { crowdLevelOf, crowdWarningReading, envelopeIsObservational, liveConstraintEligible, UNSAFE_CROWD_LEVEL } from "./liveEnvelopeTruth.js";
 import { meetsKAnonymity } from "./kAnonymity.js";
 import { logger } from "./logger.js";
 import {
@@ -50,7 +51,7 @@ import {
   type ConflictState,
   type ConflictBlock,
 } from "./intelConflict.js";
-
+import { discoveryDirectoryReadSignal, readCompletePlaceRows } from "./discoveryPlaceWindow.js";
 export interface LiveClaim {
   /** Snapshot id — the provenance reference the "why" surface points at. */
   id: string;
@@ -257,12 +258,12 @@ async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | nul
     return activeKeys(_promotedScopeCache.rows);
   }
   try {
-    let { data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS);
+    let { data, error } = await readPromotedScopeRows(sc, PROMOTED_SCOPE_COLUMNS);
     if (error && isUndefinedColumnError(error)) {
       // 2430 not applied here: no row can carry a horizon or a withdrawal, so
       // the pre-2430 projection is the honest read and the behaviour is 2179's.
       logger.warn({ err: error }, "liveClaimRead: promoted-scope expiry columns not present; reading without them");
-      ({ data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS_PRE_2430));
+      ({ data, error } = await readPromotedScopeRows(sc, PROMOTED_SCOPE_COLUMNS_PRE_2430));
     }
     if (error || !data) return null; // fail-closed (nothing serves) and visible to the caller; do not cache an error
     const rows = ((data as any[]) ?? []).map((r) => ({
@@ -359,18 +360,18 @@ export async function readLiveClaims(
   if (promotedScopes.size === 0) return [];
 
   try {
-    const runSnapshotQuery = async (columns: string) => {
+    const runSnapshotQuery = (columns: string) => completeLiveRows("id", () => {
       let q = sc
         .from("intel_state_snapshots")
-        .select(columns)
+        .select(columns, { count: "exact" })
         .eq("subject_id", subjectId)
         .eq("privacy_eligible", true)
         .gt("expires_at", now.toISOString());
       if (opts.claimTypes && opts.claimTypes.length > 0) {
         q = q.in("claim_type", opts.claimTypes);
       }
-      return await q;
-    };
+      return q;
+    });
 
     // source_class (2279) MUST be in the select list — deriveSourceClass's truth
     // boundary and the consensus-badge rule read it, and a column that is never
@@ -451,17 +452,7 @@ export async function readLiveCrowdLevel(
   subjectId: string | null | undefined,
   opts: { now?: Date } = {},
 ): Promise<string | null> {
-  const claims = await readLiveClaims(sc, subjectId, { claimTypes: ["crowd.level"], now: opts.now });
-  const crowd = claims.find((c) => c.claimType === "crowd.level");
-  if (!crowd) return null;
-  // A bare string cannot carry a "Reports differ" marker, so serving the
-  // plurality value here under a MATERIAL conflict would be exactly the silent
-  // averaging §1 forbids. The rich envelope (readLiveClaimEnvelopes) still
-  // serves the value WITH its conflict block; this legacy string is null.
-  if (crowd.conflictState === "material") return null;
-  const v = crowd.value as any;
-  const level = typeof v === "string" ? v : v?.level;
-  return typeof level === "string" && level.length > 0 ? level : null;
+  return (await readPlaceLiveConditions(sc, subjectId, { ...opts, claimTypes: ["crowd.level"] })).crowdLevel;
 }
 
 /**
@@ -469,9 +460,8 @@ export async function readLiveCrowdLevel(
  * shape), deterministically ordered best/current first. Returns [] in every
  * suppressed/empty case — same fail-closed contract as `readLiveClaims`, never
  * a fabricated or stale answer. This is what `placeLiving.liveClaims` serves;
- * the existing `crowdLevel` string is untouched and read separately, so the two
- * always agree (both come from this one projection) yet neither can break the
- * other.
+ * the venue and its timeline derive their crowd summary and warning from a
+ * single eligible set via readPlaceLiveConditions.
  */
 export async function readLiveClaimEnvelopes(
   sc: any,
@@ -667,4 +657,43 @@ function carryLiveClaimReadFailure<T extends object>(from: object, to: T): T {
  */
 export function liveClaimReadFailed(result: readonly unknown[]): boolean {
   return _failedLiveClaimReads.has(result);
+}
+
+function readPromotedScopeRows(sc: any, columns: string) {
+  return completeLiveRows("scope_key", () => sc.from("intel_live_promoted_scopes").select(columns, { count: "exact" }));
+}
+
+/** A warning or its scope may be on a later page. Only publish a complete read. */
+async function completeLiveRows(key: "id" | "scope_key", query: () => any) {
+  try {
+    const data = await readCompletePlaceRows(query, key, undefined, discoveryDirectoryReadSignal());
+    return { data, error: null };
+  } catch (error) {
+    // Keep the database's error code for the two supported older projections.
+    return { data: null, error: error instanceof Error ? error.cause ?? error : error };
+  }
+}
+
+/** Project the detail page and timeline from one current, permission-checked set of envelopes. */
+export async function readPlaceLiveConditions(
+  sc: any,
+  subjectId: string | null | undefined,
+  opts: { claimTypes?: readonly string[]; now?: Date } = {},
+) {
+  const nowMs = opts.now ? opts.now.getTime() : Date.now();
+  const now = opts.now ?? new Date(nowMs);
+  const envelopes = await readLiveClaimEnvelopes(sc, subjectId, { ...opts, now });
+  const current = envelopes.filter((claim) => Date.parse(claim.validUntil) > nowMs);
+  const warning = crowdWarningReading(current.filter((e) => liveConstraintEligible(e, nowMs) && envelopeIsObservational(e, nowMs)));
+  const liveClaims = current.filter((e) => {
+    if (e.claimType === "crowd.level" || e.claimType === "crowd") return !warning && crowdLevelOf(e.value) !== UNSAFE_CROWD_LEVEL;
+    return !warning || (e.claimType !== "crowd.trajectory" && e.claimType !== "vibe.state");
+  });
+  const crowd = liveClaims.find((e) => e.claimType === "crowd.level");
+  const crowdLevel = crowd && crowd.conflictState !== "material" ? crowdLevelOf(crowd.value) || null : null;
+  return {
+    liveClaims, crowdLevel,
+    crowdWarningUntil: warning ? new Date(warning.validUntil).toISOString() : null,
+    liveConditionsUnavailable: liveClaimReadFailed(envelopes),
+  };
 }

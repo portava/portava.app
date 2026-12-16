@@ -24,7 +24,6 @@ import { parseSequenceCursor } from '../services/telegraphMessageKernel.js';
  * circle memberships, or trip memberships are exposed through any of these
  * endpoints. Thread access is gated ONLY by message_thread_members rows.
  */
-
 import { Router } from 'express'; import { decoratePlatformReads, negotiateStoredMessageRows } from '../services/telegraph/platformReadDecorations.js'; import { notifyNewMessage, messageCausalEventId } from '../services/telegraph/messageNotifications.js'; // census-telegraph T256 (wave 5): the MESSAGE notification
 import { isBlockedBetween } from '../lib/blockGuard.js';
 // Telegraph §22 — the six travel-scam families and link reputation, computed
@@ -95,7 +94,8 @@ import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEng
 import { recordTrustEvent } from '../services/trust/TrustEventService.js';
 import { getRestrictionState, DegradedPermissionCheckError } from '../services/trust/TrustRestrictionService.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichSpans, projectSentMessageMentions, type SpanTag } from '../lib/enrichSpans';
+import { storedRecommendationBody } from '../lib/storedTelegraphRecommendation.js';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
@@ -2183,8 +2183,12 @@ router.get('/me/threads', async (req, res) => {
     req.log.warn({ userId: user.id }, 'me/threads: needs-action inputs unreadable — omitting the count rather than reporting zero');
   }
 
+  const previews = Object.values(lastMsgByThread).filter(m => m.body?.includes('@'));
+  const previewSpans = await enrichSpans(sc, 'message', previews.map(m => ({ id: m.id, content: m.body })), user.id);
   const threads = (threadsRes.data ?? []).map((t: any) => {
-    const lm = lastMsgByThread[t.id];
+    const original = lastMsgByThread[t.id];
+    const projected = original && (storedRecommendationBody(original.msg_type, original.body) ?? previewSpans[original.id]?.redactedContent);
+    const lm = projected !== undefined && original ? { ...original, body: projected } : original;
     const mem = membershipMap[t.id] ?? {};
     const lastReadAt: string | null = mem.last_read_at ?? null;
 
@@ -2202,7 +2206,7 @@ router.get('/me/threads', async (req, res) => {
 
     let lastMessagePreview: any = null;
     if (lm) {
-      const tRow = lm.sender_id !== user.id && !isSharedCardRow(lm) && !lm.shared_card && !lm.structured_fallback ? translationsByMsgId[lm.id] : undefined; /* T448: never a card's translated snapshot; unsupported schemas also carry only their fallback. */
+      const tRow = projected === undefined && lm.sender_id !== user.id && !isSharedCardRow(lm) && !lm.shared_card && !lm.structured_fallback ? translationsByMsgId[lm.id] : undefined; /* T448: never a card's translated snapshot; unsupported schemas also carry only their fallback. */
       const display = buildDisplayFields( // decides exactly as the thread reader does, from the same row and the same helper
         { body: lm.body ?? null, deleted: false, senderId: lm.sender_id },
         user.id,
@@ -2454,7 +2458,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   let replyLinkageUnreadable = false;
   let replyQuotesUnreadable = false;
   let replyToIdMap: Record<string, string | null> = {};
-  let replyContextMap: Record<string, { body: string; senderName: string | null }> = {};
+  let replyContextMap: Record<string, { body: string; senderName: string | null; tags?: SpanTag[] }> = {};
   try {
     const allIds = rows.map((m) => m.id as string);
     if (allIds.length > 0) {
@@ -2518,11 +2522,12 @@ router.get('/threads/:threadId/messages', async (req, res) => {
             withinWindow(qr.created_at, visibleFrom, { senderId: qr.sender_id, viewerId: user.id })))).rows, { threadId, log: req.log })).rows; // a quoted shared card is the card as it is NOW (T448) — PR-TREL-5: a quoted location obeys the same rule
           // Universal display-name rule: quoted sender shows @handle unless opted in.
           const qAllowed = await nameVisibilitySet(sc, quotedWindowed.map((q: any) => q.sender_id)); const qIdentity = await identityWithheldAcrossBlocks(sc, user.id, quotedWindowed.map((q: any) => q.sender_id)); // §45d.3: a quoted sender's name does not cross a block either
+          const quotedSpans = await enrichSpans(sc, 'message', quotedWindowed.filter(q => q.body?.includes('@')).map(q => ({ id: q.id, content: q.body })), user.id);
           for (const qr of quotedWindowed) {
             const nameOk = !qIdentity.withhold(qr.sender_id) && (qr.sender_id === user.id || qAllowed.has(qr.sender_id as string));
             const qHandle = qIdentity.withhold(qr.sender_id) ? null : resolveHandle(qr.profile);
-            replyContextMap[qr.id] = {
-              body: qr.body ?? '',
+            replyContextMap[qr.id] = { tags: qr.msg_type === 'ai_recommendation' ? undefined : quotedSpans[qr.id]?.tags,
+              body: storedRecommendationBody(qr.msg_type, qr.body) ?? quotedSpans[qr.id]?.redactedContent ?? qr.body ?? '',
               senderName: nameOk
                 ? (qr.profile?.name ?? qr.profile?.full_name ?? null)
                 : (qHandle ? `@${qHandle}` : null),
@@ -2545,17 +2550,17 @@ router.get('/threads/:threadId/messages', async (req, res) => {
     const p = m.profile ?? {};
     const isDeleted = Boolean(m.deleted_at);
     const tRow = translationMap[m.id] ?? null;
+    const storedRecommendation = storedRecommendationBody(m.msg_type, m.body);
     const spans = !isDeleted ? ((msgSpansMap as any)[m.id] ?? { tags: [], hashtagUsages: [] }) : null;
-
     const display = buildDisplayFields(
       {
-        body: isDeleted ? null : m.body,
+        body: isDeleted ? null : (storedRecommendation ?? spans?.redactedContent ?? m.body),
         deleted: isDeleted,
         senderId: m.sender_id,
         originalLanguage: m.original_language,
       },
       user.id,
-      tRow
+      tRow && storedRecommendation === undefined && !spans?.redactedContent
         ? {
             source_language: tRow.source_language,
             target_language: tRow.target_language,
@@ -2572,7 +2577,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
       senderHandle: resolveHandle(p),
       senderName: p.name ?? p.full_name ?? null,
       senderAvatarUrl: p.avatar_url ?? null,
-      body: isDeleted ? null : m.body,
+      body: isDeleted ? null : (storedRecommendation ?? spans?.redactedContent ?? m.body),
       ciphertext: isDeleted ? null : (m.ciphertext ?? null),
       ...((seqRead?.ok || canonicalSequence) ? { clientId: m.client_message_id ?? null } : {}),
       deleted: isDeleted,
@@ -2589,7 +2594,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
       msgType: (m.msg_type as string) ?? 'text',
       subtype: (m.subtype as string | null) ?? null, ...(sharedCards.truth.has(m.id) ? { card: sharedCards.truth.get(m.id) } : {}), // T448: a shared card's truth for this viewer — live projection, or unavailable/withheld with nothing from the source
       // Rich-text span metadata (absent for deleted messages)
-      ...(spans ? { tags: spans.tags, hashtagUsages: spans.hashtagUsages } : {}),
+      ...(spans && storedRecommendation === undefined ? { tags: spans.tags, hashtagUsages: spans.hashtagUsages } : {}),
       // Reply threading (populated after migration 0057_reply_to_messages.sql)
       //
       // census T344/T363. The three fields below are OMITTED rather than sent
@@ -2610,7 +2615,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
           ? { replyToId: replyToIdMap[m.id], replyContext: 'unavailable' as const }
           : {
               replyToId: replyToIdMap[m.id] ?? null,
-              replyToBody: replyToIdMap[m.id] ? (replyContextMap[replyToIdMap[m.id]!]?.body ?? null) : null,
+              ...(replyToIdMap[m.id] && replyContextMap[replyToIdMap[m.id]!]?.tags?.length ? { replyToTags: replyContextMap[replyToIdMap[m.id]!].tags } : {}), replyToBody: replyToIdMap[m.id] ? (replyContextMap[replyToIdMap[m.id]!]?.body ?? null) : null,
               replyToSenderName: replyToIdMap[m.id] ? (replyContextMap[replyToIdMap[m.id]!]?.senderName ?? null) : null,
             }),
       // Media fields (migration 0152_messages_media.sql).
@@ -3185,17 +3190,17 @@ router.post('/threads/:threadId/messages', async (req, res) => {
     }
   }
 
-  // Respond after tagging side-effects; translation and realtime dispatch remain background.
+  const sentSpans = await projectSentMessageMentions(sc, user.id, m.id, m.body);
   res.status(201).json({
     id: m.id,
     threadId: m.thread_id,
     senderId: m.sender_id,
-    body: m.body,
+    body: sentSpans?.redactedContent ?? m.body, ...(sentSpans ? { tags: sentSpans.tags, hashtagUsages: sentSpans.hashtagUsages } : {}),
     deleted: false,
     createdAt: m.created_at,
     editedAt: null,
-    displayBody: m.body,
-    originalBody: m.body,
+    displayBody: sentSpans?.redactedContent ?? m.body,
+    originalBody: sentSpans?.redactedContent ?? m.body,
     originalLanguage: null,
     translated: false,
     translationStatus: null,
@@ -4357,6 +4362,10 @@ router.get('/me/saved-messages', async (req, res) => {
     }))
     .sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0));
 
+  const savedSpans = await enrichSpans(sc, 'message', items.filter(m => m.body?.includes('@')).map(m => ({
+    id: m.messageId, content: m.body!,
+  })), user.id);
+  for (const item of items) item.body = storedRecommendationBody(item.msgType, item.body) ?? savedSpans[item.messageId]?.redactedContent ?? item.body;
   res.status(200).json({ saved: items });
 });
 

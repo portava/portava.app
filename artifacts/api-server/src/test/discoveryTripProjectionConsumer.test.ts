@@ -19,7 +19,7 @@
  *     deepEqual to the flag-OFF body for the same fixtures — Discovery's
  *     blocked / age-restricted / active-owner filters still apply, on ownerId.
  *  3. Flag ON, projection read fails (resolved error or thrown client): `[]`,
- *     status 200, no trip id in the body. Never a crash, never a leak.
+ *     status 200, explicit refusal, no trip id in the body.
  *  4. The policy consequence, pinned rather than buried: with the flag ON the
  *     owner's show_exact_dates / show_destination_city / show_header_publicly
  *     toggles reach a searcher's card; OFF they do not. And the by-id reader
@@ -186,9 +186,9 @@ function makeFakeClient(state: Record<string, any[]>, override: Override = () =>
         if (o === "throw") throw new Error(`fake client: ${table} threw`);
         if (o) return Promise.resolve(o);
         if (verb === "insert") return Promise.resolve({ data: null, error: null });
-        const matched = rows.filter((r) => filters.every((f) => f(r)))
-          .slice(rangeStart, rangeEnd < Infinity ? rangeEnd + 1 : limitN < Infinity ? limitN : undefined);
-        return Promise.resolve({ data: matched, error: null });
+        const matched = rows.filter((r) => filters.every((f) => f(r)));
+        const page = matched.slice(rangeStart, rangeEnd < Infinity ? rangeEnd + 1 : limitN < Infinity ? limitN : undefined);
+        return Promise.resolve({ data: page, error: null, count: matched.length });
       };
       const b: any = {};
       const chain = (m: string, fn: (...a: any[]) => void) => { b[m] = (...args: any[]) => { rec.calls.push([m, args]); fn(...args); return b; }; };
@@ -315,7 +315,7 @@ function assertLegacyTripsSearchRead(rec: Recorded, extra: { gte?: string; lt?: 
   assert.equal(rec.select, LEGACY_TRIPS_COLUMNS);
   const pat = "%lisbon%";
   const expected: Array<[string, any[]]> = [
-    ["select", [LEGACY_TRIPS_COLUMNS]],
+    ["select", [LEGACY_TRIPS_COLUMNS, { count: "exact" }]],
     ["or", [`title.ilike.${pat},destination_city.ilike.${pat},destination_country.ilike.${pat}`]],
     ["eq", ["visibility", "public"]],
     ["eq", ["show_in_discovery", true]],
@@ -333,10 +333,11 @@ function assertLegacyPlanTripsRead(rec: Recorded, tripIds: string[]) {
   assert.equal(rec.table, "trips");
   assert.equal(rec.select, LEGACY_PLAN_TRIPS_COLUMNS);
   assert.deepEqual(rec.calls, [
-    ["select", [LEGACY_PLAN_TRIPS_COLUMNS]],
+    ["select", [LEGACY_PLAN_TRIPS_COLUMNS, { count: "exact" }]],
     ["in", ["id", tripIds]],
     ["not", ["status", "in", EXCLUDED_STATUS_LITERAL]],
-  ], "the legacy plans parent-trip read, byte for byte");
+    ["order", ["id"]], ["range", [0, tripIds.length - 1]],
+  ], "the legacy plans parent-trip read");
 }
 
 /** What a searcher is owed for the fixtures, either path: only ALICE's discoverable trips. */
@@ -502,7 +503,7 @@ describe("capability READY (flag ON + trips.version present) — the projection 
     const reads = tripsReads();
     assert.equal(reads.length, 1);
     assert.equal(reads[0]!.select, TRIP_DISCOVERY_SOURCE_COLUMNS);
-    assert.deepEqual(reads[0]!.calls.map(([m]) => m), ["select", "in"], "by id only; admission is not restated in SQL");
+    assert.deepEqual(reads[0]!.calls.map(([m]) => m), ["select", "in", "order", "range"], "by id only; admission is not restated in SQL");
     assert.deepEqual(reads[0]!.calls[1]![1], ["id", [T_PUB, T_PUB2, T_PRIV, T_DRAFT, T_BLOCKED, T_OPTOUT, T_SUSP, T_AGE]]);
   });
 
@@ -620,6 +621,8 @@ describe("capability READY — a projection read that fails AFTER the probe pass
     assert.equal(status, 200);
     assert.deepEqual(body.results, []);
     assert.equal(body.hasMore, false);
+    assert.equal(body.refusal?.code, "search_failed");
+    assert.equal(body.refusal?.coverage, "nothing");
     const json = JSON.stringify(body);
     for (const id of [...EXPECTED_TRIP_IDS, ...NEVER_TRIP_IDS]) assert.equal(json.includes(id), false, id);
     assert.equal(probeReads().length, 1);
@@ -633,6 +636,7 @@ describe("capability READY — a projection read that fails AFTER the probe pass
     const { status, body } = await search("plans", "belem");
     assert.equal(status, 200);
     assert.deepEqual(body.results, []);
+    assert.equal(body.refusal?.code, "search_failed");
     const json = JSON.stringify(body);
     for (const id of [...EXPECTED_PLAN_IDS, ...NEVER_PLAN_IDS]) assert.equal(json.includes(id), false, id);
   });
@@ -641,9 +645,11 @@ describe("capability READY — a projection read that fails AFTER the probe pass
     setup(baseState(true), PROBE_OK_BUT_READ_FAILS("throw"));
     const t = await search("trips");
     assert.deepEqual(t.body.results, []);
+    assert.equal(t.body.refusal?.coverage, "nothing");
     setup(baseState(true), PROBE_OK_BUT_READ_FAILS("throw"));
     const p = await search("plans", "belem");
     assert.deepEqual(p.body.results, []);
+    assert.equal(p.body.refusal?.coverage, "nothing");
   });
 });
 

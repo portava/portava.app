@@ -147,6 +147,18 @@ router.post("/memories/:id/narrative/ai", asyncHandler(async (req: Request, res:
   if (controls.state === "excluded") { controlsRefusal(res, controls.controls); return; }
 
   const out = await draftAiNarrative(source);
+  // The model may take up to 20 seconds. A tag can be withdrawn while it runs.
+  const latest = await loadOwnerNarrativeSource(sc, id, auth.user.id);
+  if (latest.state === "not_found") { sendError(res, "not_found", "Memory not found"); return; }
+  if (latest.state === "unreadable") {
+    sendError(res, "degraded_unavailable", "This Memory could not be summarized right now. Please try again.");
+    return;
+  }
+  if (latest.counts.people !== source.counts.people) {
+    const narrative = deterministicNarrativeOf(latest);
+    res.json({ accepted: false, fallback_reason: "unsupported_fact", narrative, deterministic: narrative });
+    return;
+  }
   if (!out.accepted) {
     // The reason only: the draft and the facts are never logged.
     if (out.fallback_reason === "model_unavailable") req.log.warn({ reason: out.fallback_reason }, "memory narrative ai: model call failed — serving the deterministic summary");

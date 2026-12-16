@@ -49,7 +49,7 @@ function item(itemId: string, itemType: string): RankingInput {
 
 const ITEMS = () => [item(`db/${DB_UUID}`, "place"), item("node/4242", "place"), item(UUID, "post")];
 
-type Mode = "ok" | "error" | "reject" | "throw";
+type Mode = "ok" | "error" | "reject" | "throw" | "no_grant" | "scope_error";
 interface Recorded { table: string; row: any }
 
 /** Recording stub: every read resolves empty; `mode` decides how a debug-sample insert settles. */
@@ -62,28 +62,25 @@ function stubDb(mode: Mode) {
   };
   return {
     inserts,
+    rpc(name: string, row: any) {
+      if (name === "current_ranking_debug_scope") return Promise.resolve({ data: mode === "no_grant" ? null : UUID, error: mode === "scope_error" ? {code:"XX000"} : null });
+      if (name !== "capture_ranking_debug_sample") return Promise.resolve({ data: null, error: null });
+      inserts.push({table:name,row});
+      if (mode === "throw") throw new Error("sensitive payload");
+      if (mode === "reject") return Promise.reject(new Error("sensitive payload"));
+      if (mode === "error") return Promise.resolve({data:null,error:{code:"23502",message:"sensitive payload"}});
+      return Promise.resolve({data:true,error:null});
+    },
     from(table: string) {
-      return {
-        ...chain,
-        insert(row: any) {
-          inserts.push({ table, row });
-          if (table !== "ranking_debug_samples") return Promise.resolve({ data: null, error: null });
-          if (mode === "throw") throw new Error("connection reset");
-          if (mode === "reject") return Promise.reject(new Error("socket hang up"));
-          if (mode === "error") {
-            return Promise.resolve({ data: null, error: { code: "23502", message: 'null value in column "content_id" of relation "ranking_debug_samples" violates not-null constraint' } });
-          }
-          return Promise.resolve({ data: null, error: null });
-        },
-      };
+      return { ...chain, insert(row: any) { inserts.push({table,row}); return Promise.resolve({data:null,error:null}); } };
     },
   } as any;
 }
 
-const FLAGS_ON = { flags: { RANKING_EXPERIMENT_ENABLED: true }, activityScores: new Map(), fatiguedCreators: new Set() } as any;
-const FLAGS_OFF = { flags: { RANKING_EXPERIMENT_ENABLED: false }, activityScores: new Map(), fatiguedCreators: new Set() } as any;
+const FLAGS_ON = { flags: { RANKING_EXPERIMENT_ENABLED: false, ranking_debug_incident_capture_enabled: true }, activityScores: new Map(), fatiguedCreators: new Set() } as any;
+const FLAGS_OFF = { flags: { RANKING_EXPERIMENT_ENABLED: true }, activityScores: new Map(), fatiguedCreators: new Set() } as any;
 const settle = () => new Promise((r) => setTimeout(r, 20));
-const samples = (db: { inserts: Recorded[] }) => db.inserts.filter((i) => i.table === "ranking_debug_samples").map((i) => i.row);
+const samples = (db: { inserts: Recorded[] }) => db.inserts.filter((i) => i.table === "capture_ranking_debug_sample").map((i) => i.row);
 
 async function run(mode: Mode, overrides = FLAGS_ON) {
   const db = stubDb(mode);
@@ -114,16 +111,12 @@ describe("ranking debug sample (census-discovery §62, DV-52)", () => {
     assert.equal(sampleContentId(`${UUID}x`), null);
   });
 
-  it("D2. every sample carries the item's type, a uuid content_id only where one exists, and exactly the writer's columns", async () => {
+  it("D2. sampled candidates use the scoped RPC with the item type and score components", async () => {
     const { db } = await run("ok");
     const rows = samples(db);
     assert.equal(rows.length, 3, "one sample per scored item");
-    assert.deepEqual(rows.map((r) => [r.item_id, r.content_type, r.content_id]).sort(),
-      [[`db/${DB_UUID}`, "place", null], ["node/4242", "place", null], [UUID, "post", UUID]].sort());
-    for (const r of rows) {
-      assert.deepEqual(Object.keys(r).sort(), ["components", "content_id", "content_type", "explanation_key", "final_score",
-        "item_id", "sampled_at", "session_id", "surface", "viewer_id"]);
-    }
+    assert.deepEqual(rows.map(r=>r.p_item).sort(), [`db/${DB_UUID}`,"node/4242",UUID].sort());
+    for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ["p_components","p_incident","p_item","p_score","p_session","p_surface","p_type","p_viewer"]);
     assert.equal(warnings.filter((w) => w.msg === "rankingDebugSample: insert refused").length, 0, "a healthy write logs nothing");
   });
 
@@ -140,8 +133,7 @@ describe("ranking debug sample (census-discovery §62, DV-52)", () => {
       assert.equal(w.ctx.code, "23502");
       assert.equal(w.ctx.table, "ranking_debug_samples");
       assert.equal(w.ctx.surface, "discovery");
-      assert.ok(typeof w.ctx.itemId === "string" && typeof w.ctx.itemType === "string");
-      assert.match(String(w.ctx.hint), /3421/, "a 23502 names the migration that ends it");
+      assert.ok(!("itemId" in w.ctx) && !("err" in w.ctx) && !JSON.stringify(w).includes("sensitive payload"));
     }
   });
 
@@ -170,7 +162,7 @@ describe("ranking debug sample (census-discovery §62, DV-52)", () => {
     assert.equal(_debugSampleRefusalCount() - before, 3);
     const logged = warnings.filter((w) => w.msg === "rankingDebugSample: insert refused");
     assert.equal(logged.length, 3, "each throw is logged");
-    assert.ok(logged.every((w) => /connection reset/.test(String(w.ctx.err?.message))), "with the error that was thrown");
+    assert.ok(logged.every((w) => !("err" in w.ctx) && !JSON.stringify(w.ctx).includes("sensitive payload")), "logs omit raw errors and sample identities");
   });
 
   it("D6. flag off: no sample is attempted and nothing is logged", async () => {
@@ -180,4 +172,8 @@ describe("ranking debug sample (census-discovery §62, DV-52)", () => {
     assert.equal(_debugSampleRefusalCount(), before);
     assert.equal(warnings.filter((w) => w.msg === "rankingDebugSample: insert refused").length, 0);
   });
+});
+
+describe("incident authorization failure", () => {
+  for (const mode of ["no_grant","scope_error"] as const) it(mode, async () => { const r=await run(mode); assert.equal(samples(r.db).length,0); assert.equal(r.out.length,3); });
 });

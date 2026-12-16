@@ -76,6 +76,7 @@ export interface PaymentEventState {
   readonly intents: ReadonlyMap<string, PaymentIntentSnapshot>;
   readonly refunds: ReadonlyMap<string, RefundSnapshot>;
   readonly recipients: ReadonlyMap<string, RecipientSnapshot>;
+  readonly disconnectedRecipients: ReadonlyMap<string, number>;
   readonly payouts: ReadonlyMap<string, PayoutSnapshot>;
   readonly disputes: ReadonlyMap<string, DisputeSnapshot>;
 }
@@ -103,7 +104,7 @@ export interface PaymentEventApplication {
 }
 
 export function emptyPaymentEventState(): PaymentEventState {
-  return { seenEventIds: new Set(), intents: new Map(), refunds: new Map(), recipients: new Map(), payouts: new Map(), disputes: new Map() };
+  return { seenEventIds: new Set(), intents: new Map(), refunds: new Map(), recipients: new Map(), disconnectedRecipients: new Map(), payouts: new Map(), disputes: new Map() };
 }
 
 /** Canonical text of a value: object keys sorted, so equal snapshots have equal text. */
@@ -133,7 +134,10 @@ type Counters<T> = (snapshot: T) => readonly number[];
 
 const intentCounters: Counters<PaymentIntentSnapshot> = (s) => [s.amountRefundedMinor, s.amountCapturedMinor, INTENT_RANK[s.state] ?? 0];
 const refundCounters: Counters<RefundSnapshot> = (s) => [REFUND_RANK[s.state] ?? 0];
-const recipientCounters: Counters<RecipientSnapshot> = (s) => [RECIPIENT_RANK[s.onboarding] ?? 0];
+const recipientCounters: Counters<RecipientSnapshot> = (s) => [
+  s.onboarding === "verified" && s.chargesEnabled && s.payoutsEnabled && s.transfersActive && s.cardPaymentsActive ? 0 : 1,
+  RECIPIENT_RANK[s.onboarding] ?? 0,
+];
 const payoutCounters: Counters<PayoutSnapshot> = (s) => [s.amountReversedMinor, PAYOUT_RANK[s.state] ?? 0];
 const disputeCounters: Counters<DisputeSnapshot> = (s) => [DISPUTE_RANK[s.state] ?? 0];
 
@@ -195,8 +199,22 @@ export function applyPaymentEvent(state: PaymentEventState, event: PaymentWebhoo
       const r = put(state.refunds, body.refund.refundRef, body.refund, refundCounters);
       return done({ refunds: r.map }, r.applied);
     }
+    case "recipient_disconnected": {
+      const time = Date.parse(body.observedAt);
+      const held = state.recipients.get(body.recipientRef);
+      if ((held && Date.parse(held.updatedAt) > time) || (state.disconnectedRecipients.get(body.recipientRef) ?? -Infinity) >= time) return done({}, false);
+      const recipients = new Map(state.recipients);
+      recipients.delete(body.recipientRef);
+      return done({ recipients, disconnectedRecipients: new Map(state.disconnectedRecipients).set(body.recipientRef, time) }, true);
+    }
     case "recipient": {
+      if ((state.disconnectedRecipients.get(body.recipient.recipientRef) ?? -Infinity) >= Date.parse(body.recipient.updatedAt)) return done({}, false);
       const r = put(state.recipients, body.recipient.recipientRef, body.recipient, recipientCounters);
+      if (r.applied && state.disconnectedRecipients.has(body.recipient.recipientRef)) {
+        const disconnectedRecipients = new Map(state.disconnectedRecipients);
+        disconnectedRecipients.delete(body.recipient.recipientRef);
+        return done({ recipients: r.map, disconnectedRecipients }, true);
+      }
       return done({ recipients: r.map }, r.applied);
     }
     case "payout": {

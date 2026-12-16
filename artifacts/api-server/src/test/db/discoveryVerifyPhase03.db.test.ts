@@ -80,7 +80,14 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
     const ids = fresh();
     const pendingId = randomUUID();
     const r = inRolledBackTx(ids, [
+      `UPDATE public.profiles SET tag_permission = 'anyone' WHERE id = '${ids.z}';`,
       `INSERT INTO public.tags (id, source_type, source_id, tagger_id, tagged_user_id, status) VALUES ('${pendingId}', 'post', '${randomUUID()}', '${ids.x}', '${ids.z}', 'pending');`,
+      `UPDATE public.profiles SET tag_permission = 'nobody' WHERE id = '${ids.z}';`,
+      `SET LOCAL ROLE service_role;`,
+      attempt("p2-service-after-optout", `INSERT INTO public.tags (source_type, source_id, tagger_id, tagged_user_id) VALUES ('post','${randomUUID()}','${ids.x}','${ids.z}')`),
+      `RESET ROLE;`, asRole("authenticated", ids.x),
+      `SELECT 'p2-tagger-sees:' || count(1) FROM public.tags WHERE id = '${pendingId}';`,
+      `RESET ROLE;`,
       asRole("authenticated", ids.y),
       `SELECT 'p2-third-party-sees:' || count(1) FROM public.tags WHERE id = '${pendingId}';`,
       `RESET ROLE;`,
@@ -102,8 +109,31 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
     // everything before it printed.
     assert.notEqual(r.status, 0, "an anonymous insert is refused");
     assert.match(r.stderr, /permission denied for table tags/i, `refused by privilege since 3422 (was: row-level security)\n${r.stderr}`);
-    for (const line of ["p2-third-party-sees:0", "p2-tagged-sees:1", "p2-tagger-promote:42501", "p2-tagger-promoted:0", "p2-status:pending"]) {
+    for (const line of ["p2-service-after-optout:42501", "p2-tagger-sees:0", "p2-third-party-sees:0", "p2-tagged-sees:1", "p2-tagger-promote:42501", "p2-tagger-promoted:0", "p2-status:pending"]) {
       assert.ok(r.stdout.includes(line), `${line}\n${r.stdout}`);
+    }
+  });
+
+  test("the DM rule needs a surviving human message from each participant in the same two-person direct thread", () => {
+    const ids = fresh();
+    const [first, second, group, circle] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const threads = [first, second, group, circle];
+    const membership = threads.flatMap(id => [ids.x, ids.y].map(user => `('${id}','${user}')`));
+    membership.push(`('${group}','${ids.z}')`);
+    const read = (label: string) => `SELECT '${label}:' || cardinality(public.reciprocal_tag_dm_peers('${ids.x}',ARRAY['${ids.y}'::uuid]));`;
+    const sent = (thread: string, user: string) => `INSERT INTO public.messages(thread_id,sender_id,body) VALUES ('${thread}','${user}','synthetic test');`;
+    const r = inRolledBackTx(ids, [
+      `INSERT INTO public.message_threads(id,thread_type,status,created_by,circle_owner_id) VALUES ${threads.map(id => `('${id}','${id === circle ? 'circle' : 'direct'}','active','${ids.x}',${id === circle ? `'${ids.x}'` : 'NULL'})`).join(',')};`,
+      `INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ${membership.join(',')};`,
+      `SET LOCAL ROLE service_role;`, read('empty'), sent(first, ids.x), read('one-way'),
+      sent(second, ids.y), read('different-threads'), sent(circle,ids.x), sent(circle,ids.y), read('shared-circle'), sent(group,ids.x), sent(group,ids.y), read('multi-member'),
+      sent(first, ids.y), read('reciprocal'),
+      `UPDATE public.messages SET deleted_at=now() WHERE thread_id='${first}' AND sender_id='${ids.y}';`, read('deleted'),
+      `RESET ROLE;`, asRole("authenticated", ids.x), attempt('client-read', `PERFORM * FROM public.reciprocal_tag_dm_peers('${ids.x}',ARRAY['${ids.y}'::uuid])`),
+    ].join('\n'));
+    assert.equal(r.status, 0, r.stderr);
+    for (const expected of ['empty:0','one-way:0','different-threads:0','shared-circle:0','multi-member:0','reciprocal:1','deleted:0','client-read:42501']) {
+      assert.ok(r.stdout.split('\n').includes(expected), `${expected}: ${r.stdout}`);
     }
   });
 
@@ -115,7 +145,7 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
     let b: Bridge;
 
     before(async () => {
-      author = seedUser("p15tagA"); allows = seedUser("p15tagB"); nobody = seedUser("p15tagN"); stranger = seedUser("p15tagS"); interacted = seedUser("p16tagI"); friendsOnly = seedUser("p16tagF"); viewerC = seedUser("p16tagC");  // §63: three more
+      author = seedUser("p15tagA"); allows = seedUser("p15tagB"); nobody = seedUser("p15tagN"); stranger = seedUser("p15tagS"); interacted = seedUser("p16tagi"); friendsOnly = seedUser("p16tagF"); viewerC = seedUser("p16tagC");  // §63: three more
       exec(`UPDATE public.profiles SET tag_permission = 'nobody' WHERE id = '${nobody}';\n` + `UPDATE public.profiles SET tag_permission = 'interacted' WHERE id = '${interacted}';\n` + `UPDATE public.profiles SET tag_permission = 'friends_only' WHERE id = '${friendsOnly}';\n` +
            `UPDATE public.profiles SET tag_permission = 'anyone' WHERE id = '${allows}';`);
       ownPost = scalar(`INSERT INTO public.posts (author_id) VALUES ('${author}') RETURNING id`)!;
@@ -211,18 +241,50 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       assert.equal(after.status, 201, JSON.stringify(after.body));
       assert.equal(after.body?.status, "approved");
       assert.equal(tagRows(p), 1);
+      exec(`DELETE FROM public.user_follows WHERE follower_id='${interacted}' AND following_id='${author}';`);
+      const thread = randomUUID();
+      const p2 = newPost(author);
+      try {
+        exec(`INSERT INTO public.message_threads(id,thread_type,status,created_by) VALUES ('${thread}','direct','active','${author}');
+          INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('${thread}','${author}'),('${thread}','${interacted}');
+          INSERT INTO public.messages(thread_id,sender_id,body) VALUES ('${thread}','${author}','synthetic test');`);
+        const handle = scalar(`SELECT handle FROM public.profiles WHERE id='${interacted}'`)!;
+        const suggestions = async () => {
+          const response = await fetch(`${base}/api/tags/suggestions?surface=message&q=${encodeURIComponent(handle)}`, {headers:{authorization:'Bearer author-token'}});
+          assert.equal(response.status, 200);
+          const result = await response.json() as {suggestions:{id:string}[]};
+          assert.ok(result.suggestions.every(suggestion => !('tagPermission' in suggestion))); return result.suggestions.some(suggestion => suggestion.id === interacted);
+        };
+        const { processTagging } = await import("../../services/tagging/TaggingService.js");
+        const inlinePost = newPost(author);
+        const inline = () => processTagging({ db:b.client, authorId:author, sourceType:"post", sourceId:inlinePost, content:`@${handle}` });
+        assert.equal(await suggestions(), false);
+        assert.deepEqual(await inline(), []);
+        const oneWay = await post({ source_type: "post", source_id: p2, tagged_user_id: interacted });
+        assert.equal(oneWay.status, 403);
+        exec(`INSERT INTO public.messages(thread_id,sender_id,body) VALUES ('${thread}','${interacted}','synthetic reply');`);
+        assert.equal(await suggestions(), true);
+        await inline();
+        assert.equal(tagRows(inlinePost), 1);
+        const reciprocal = await post({ source_type: "post", source_id: p2, tagged_user_id: interacted });
+        assert.equal(reciprocal.status, 201, JSON.stringify(reciprocal.body));
+      } finally {
+        exec(`DELETE FROM public.message_threads WHERE id='${thread}';`);
+      }
+
     });
 
-    test("P4c. (§63) 'friends_only': a mutual follow is not a friendship (403); a friendship row admits (201)", async () => {
+    test("P4c. Friends requires two follow edges even with a friendship record", async () => {
       const p = newPost(author);
-      exec(`INSERT INTO public.user_follows (follower_id, following_id) VALUES ('${author}', '${friendsOnly}'), ('${friendsOnly}', '${author}');`);
-      const mutual = await post({ source_type: "post", source_id: p, tagged_user_id: friendsOnly });
-      assert.equal(mutual.status, 403, JSON.stringify(mutual.body));
-      assert.equal(tagRows(p), 0);
       const [ua, ub] = author < friendsOnly ? [author, friendsOnly] : [friendsOnly, author];
       exec(`INSERT INTO public.user_friendships (user_a, user_b) VALUES ('${ua}', '${ub}');`);
+      exec(`INSERT INTO public.user_follows (follower_id, following_id) VALUES ('${author}', '${friendsOnly}');`);
       const friend = await post({ source_type: "post", source_id: p, tagged_user_id: friendsOnly });
-      assert.equal(friend.status, 201, JSON.stringify(friend.body));
+      assert.equal(friend.status, 403, JSON.stringify(friend.body));
+      assert.equal(tagRows(p), 0);
+      exec(`INSERT INTO public.user_follows (follower_id, following_id) VALUES ('${friendsOnly}', '${author}');`);
+      const mutual = await post({ source_type: "post", source_id: p, tagged_user_id: friendsOnly });
+      assert.equal(mutual.status, 201, JSON.stringify(mutual.body));
       assert.equal(tagRows(p), 1);
     });
 
@@ -239,6 +301,21 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       const retryOld = await post({ source_type: "post", source_id: ownPost, tagged_user_id: allows });
       assert.equal(retryOld.status, 403, JSON.stringify(retryOld.body));
       assert.equal(tagRows(ownPost), 1, "the refused retry wrote nothing and removed nothing");
+      const ownerList = await fetch(`${base}/api/me/tags/hidden`, { headers: { authorization: 'Bearer allows-token' } });
+      assert.equal(ownerList.status, 200);
+      const page = await ownerList.json() as { tags: { id: string; sourceType: string; taggedAt: string; taggerHandle: string | null }[]; nextCursor: string | null };
+      assert.equal(page.tags.length, 1);
+      assert.equal(page.tags[0]!.sourceType, 'post');
+      assert.equal(page.nextCursor, null);
+      assert.deepEqual(Object.keys(page.tags[0]!).sort(), ['id', 'sourceType', 'taggedAt', 'taggerHandle']);
+      assert.equal(page.tags[0]!.taggerHandle, scalar(`SELECT handle FROM public.profiles WHERE id='${author}'`));
+      const hiddenId = page.tags[0]!.id;
+      const another = await fetch(`${base}/api/me/tags/hidden`, { headers: { authorization: 'Bearer author-token' } });
+      assert.equal(another.status, 403);
+      const removed = await fetch(`${base}/api/tags/${hiddenId}`, { method: 'DELETE', headers: { authorization: 'Bearer allows-token' } });
+      assert.equal(removed.status, 200);
+      const refreshed = await fetch(`${base}/api/me/tags/hidden`, { headers: { authorization: 'Bearer allows-token' } });
+      assert.deepEqual(await refreshed.json(), { tags: [], nextCursor: null });
       const on = await patchPerm("allows-token", "anyone");
       assert.equal(on.status, 200, JSON.stringify(on.body));
       const again = await post({ source_type: "post", source_id: p, tagged_user_id: allows });
@@ -254,6 +331,31 @@ describe("DV-76 — Phase 0.3 at the database, for a client that skips the route
       assert.equal(Number(scalar(`SELECT count(1) FROM public.tags WHERE tagged_user_id = '${nobody}'`)), 0);
       assert.deepEqual(b.unmodelled, [], `every request P4b–P4e issued was modelled:\n${b.unmodelled.join("\n")}`);
       assert.deepEqual(b.failed.map((f) => /:: (\S+)/.exec(f)?.[1]), ["23505"], `still only P3a's provoked duplicate:\n${b.failed.join("\n")}`);
+    });
+
+    test("private review paginates every hidden tag exactly once and excludes other recipients", async () => {
+      const tagIds = Array.from({length: 36}, () => randomUUID()).sort();
+      const other = randomUUID();
+      const ownRows = tagIds.map(id => `('${id}', 'post', '${randomUUID()}', '${author}', '${allows}')`);
+      const otherRow = `('${other}', 'post', '${randomUUID()}', '${author}', '${stranger}')`;
+      exec(`INSERT INTO public.tags (id,source_type,source_id,tagger_id,tagged_user_id) VALUES ${[...ownRows,otherRow].join(',')};`);
+      assert.equal((await patchPerm("allows-token", "nobody")).status, 200);
+      const get = async (cursor?: string) => {
+        const response = await fetch(`${base}/api/me/tags/hidden` + (cursor ? `?cursor=${cursor}` : ''), {headers:{authorization:'Bearer allows-token'}});
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), 'private, no-store');
+        return await response.json() as {tags: {id:string}[]; nextCursor:string|null};
+      };
+      const first = await get();
+      assert.equal(first.tags.length, 30);
+      assert.equal(first.nextCursor, first.tags.at(-1)?.id);
+      const last = await get(first.nextCursor!);
+      assert.equal(last.nextCursor, null);
+      const actual = [...first.tags,...last.tags].map(row => row.id);
+      assert.equal(new Set(actual).size, actual.length);
+      const expectedIds = new Set<string>(tagIds);
+      assert.deepEqual(actual.filter(id => expectedIds.has(id)), tagIds);
+      assert.equal(actual.includes(other), false);
     });
   });
 });

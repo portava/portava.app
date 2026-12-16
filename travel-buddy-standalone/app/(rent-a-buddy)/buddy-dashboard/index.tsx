@@ -355,6 +355,11 @@ export default function BuddyDashboard() {
           onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/meetup-pin' as any)}
         />
         <NavTile
+          label="My host trips"
+          sub="Share travel history, plan private trips, and review requests to join"
+          onPress={() => router.push('/(rent-a-buddy)/host-trips' as any)}
+        />
+        <NavTile
           label="Packages"
           sub="Create and manage your service packages"
           onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/packages' as any)}

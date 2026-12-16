@@ -3,16 +3,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockUserId: string | null = 'owner-a';
 let mockAuthListener: ((userId: string | null) => void) | undefined;
-let mockFocusCallback: (() => (() => void) | void) | undefined;
-let mockFocusCleanup: (() => void) | void;
+const mockFocusEntries = new Map<() => (() => void) | void, (() => void) | void>();
+function mockBlur() { for (const close of mockFocusEntries.values()) close?.(); }
+function mockFocus() { for (const open of mockFocusEntries.keys()) mockFocusEntries.set(open, open()); }
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('../../../src/__mocks__/expo-router.tsx'),
   router: { ...jest.requireActual('../../../src/__mocks__/expo-router.tsx').router, push: (...args: unknown[]) => mockPush(...args) },
   useFocusEffect: (callback: () => (() => void) | void) => jest.requireActual('react').useEffect(() => {
-    mockFocusCallback = callback;
-    mockFocusCleanup = callback();
-    return () => { mockFocusCleanup?.(); mockFocusCallback = undefined; };
+    mockFocusEntries.set(callback, callback());
+    return () => { mockFocusEntries.get(callback)?.(); mockFocusEntries.delete(callback); };
   }, [callback]),
 }));
 jest.mock('../../../src/context/SessionContext.tsx', () => ({
@@ -31,6 +31,11 @@ jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+jest.mock('../../../src/services/tagDisplayWatch.ts', () => ({
+  ...jest.requireActual('../../../src/services/tagDisplayWatch.ts'), retainTagDisplayWatch: () => () => {},
+}));
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { setTagDisplayGrant } from '../../../src/services/tagDisplayPrivacy.ts';
 import ChaptersRoute from '../chapters.tsx';
 import { getLifeChapters } from '../../../src/services/memoryChapters.ts';
 import { MemoryBrowseLinks } from '../../../src/features/memories/social/MemoryBrowseLinks.tsx';
@@ -114,9 +119,9 @@ it('aborts work on unmount', async () => {
 it('rebuilds chapters after returning from a deleted memory', async () => {
   await render(<ChaptersRoute />);
   expect(await screen.findByTestId('chapter-0')).toBeTruthy();
-  await act(async () => { mockFocusCleanup?.(); });
+  await act(async () => { mockBlur(); });
   (getLifeChapters as jest.Mock).mockResolvedValue({ ...result, chapters: [] });
-  await act(async () => { mockFocusCleanup = mockFocusCallback?.(); });
+  await act(async () => { mockFocus(); });
   expect(await screen.findByText(/No chapters yet/)).toBeTruthy();
   expect(screen.queryByTestId('chapter-0')).toBeNull();
 });
@@ -126,7 +131,7 @@ it('refuses a late response after the screen loses focus', async () => {
   (getLifeChapters as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   await render(<ChaptersRoute />);
   const signal = (getLifeChapters as jest.Mock).mock.calls[0][0] as AbortSignal;
-  await act(async () => { mockFocusCleanup?.(); });
+  await act(async () => { mockBlur(); });
   await act(async () => { finish?.(result); });
   expect(signal.aborted).toBe(true);
   expect(screen.queryByTestId('chapter-0')).toBeNull();
@@ -139,4 +144,22 @@ it('exposes the entry point only from an owned memory', async () => {
   expect(mockPush).toHaveBeenCalledWith('/memory/chapters');
   await view.rerender(<MemoryBrowseLinks memory={memory} isOwner={false} />);
   expect(screen.queryByTestId('memory-open-chapters')).toBeNull();
+});
+
+it('removes an expanded companion chapter and blocks its stale Memory link while leaving place chapters visible', async () => {
+  const grant = 'a'.repeat(64);
+  setDiscoveryViewerFromSession('owner-a'); setTagDisplayGrant('owner-a', grant);
+  const person = { ...result.chapters[0], id: 'life_chapter:person:peer', kind: 'person' };
+  (getLifeChapters as jest.Mock).mockResolvedValue({ ...result, tagDisplayGrant: grant, chapters: [person, ...result.chapters] });
+  await render(<ChaptersRoute />);
+  await act(async () => { fireEvent.press(screen.getByText('A companion across visits')); });
+  const button = screen.getByRole('button', { name: 'Open memory 1' });
+  const stalePress = button.props.onStartShouldSetResponder.testOnly_pressabilityConfig().onPress;
+  expect(typeof stalePress).toBe('function');
+  await act(() => { setTagDisplayGrant('owner-a', null); });
+  expect(screen.queryByText('A companion across visits')).toBeNull();
+  expect(screen.queryByText('Open memory 1')).toBeNull();
+  expect(screen.getByText('A place you return to')).toBeTruthy();
+  await act(() => { stalePress(); });
+  expect(mockPush).not.toHaveBeenCalled();
 });

@@ -52,7 +52,8 @@ export function resolveRoute(result: UnifiedSearchResult): string | null {
 
   // Buddies → dedicated rent-a-buddy buddy profile page
   if (type === 'buddies') {
-    return `/(rent-a-buddy)/buddy/${id}`;
+    const query = result.recommendationId ? `&recommendationId=${encodeURIComponent(result.recommendationId)}` : '';
+    return `/(rent-a-buddy)/buddy/${encodeURIComponent(id)}?byUser=1${query}`;
   }
 
   // Places and hidden gems both land on /gems/:id, UNLESS the result carries a

@@ -6,7 +6,7 @@
  *
  * Mounted alongside the existing trips router via routes/index.ts.
  */
-import { Router } from "express";
+import { approveSharedTripRequest } from "./rentBuddyHostTrips.js"; import { Router } from "express";
 import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { z } from "zod";
@@ -1095,54 +1095,54 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   // joined now); an existing row => SET_PARTICIPANT_ROLE to member (the kernel
   // refuses to touch the owner's row, which the upsert would silently
   // downgrade). The route's owner/co_host check above is the authorization;
-  // the kernel re-checks `host` (owner or accepted co_host; 2500 — under 2450
-  // alone a co_host approver is refused TRIP_AUTH_NOT_OWNER). Off => the
-  // direct upsert below, exactly as before.
-  const kernelApprove = await tripKernel();
-  let kernelApproved = false;
-  if (kernelApprove) {
-    const env = readCommandEnvelope(req);
-    if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
-    const { data: existingRow, error: existingErr } = await kernelApprove
-      .from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
-    if (existingErr) { sendError(res, "db_error", existingErr.message); return; }
-    const r = await executeTripCommand(kernelApprove, {
-      commandId: crypto.randomUUID(),
-      tripId,
-      actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
-      idempotencyKey: env.idempotencyKey,
-      type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",
-      payload: existingRow
-        ? { user_id: requestedUserId, role: "member" }
-        : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
-    });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-    kernelApproved = true;
+  if (req_.rent_buddy_host_id) {
+    if (!await approveSharedTripRequest(req, res, sc, user.id, tripId, requestId)) return;
+  } else {
+    const kernelApprove = await tripKernel();
+    let kernelApproved = false;
+    if (kernelApprove) {
+      const env = readCommandEnvelope(req);
+      if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
+      const { data: existingRow, error: existingErr } = await kernelApprove
+        .from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
+      if (existingErr) { sendError(res, "db_error", existingErr.message); return; }
+      const r = await executeTripCommand(kernelApprove, {
+        commandId: crypto.randomUUID(),
+        tripId,
+        actorUserId: user.id,
+        expectedTripVersion: env.expectedTripVersion,
+        idempotencyKey: env.idempotencyKey,
+        type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",
+        payload: existingRow
+          ? { user_id: requestedUserId, role: "member" }
+          : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
+      });
+      if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+      setTripVersionHeader(res, r.version);
+      kernelApproved = true;
+    }
+
+    // Add to trip_members
+    // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
+    const { error: memErr } = kernelApproved ? { error: null } : await sc
+      .from("trip_members")
+      .upsert({ trip_id: tripId, user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
+               { onConflict: "trip_id,user_id" });
+    if (memErr) { sendError(res, "db_error", memErr.message); return; }
+
+    // The member row above is committed by this point, so a request that stays
+    // 'pending' here is the WORST outcome this route has: the user IS on the trip
+    // and the owner's join-request queue still shows an unanswered request they
+    // can "approve" again. The write bound no `.error` and had no `.select()`, so
+    // both a failure and a zero-row match answered {status:"approved"}.
+    const { data: approvedRows, error: approvedErr } = await sc
+      .from("trip_join_requests")
+      .update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+      .eq("id", requestId)
+      .select("id");
+    if (approvedErr) { sendError(res, "db_error", approvedErr.message); return; }
+    if ((approvedRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
   }
-
-  // Add to trip_members
-  // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
-  const { error: memErr } = kernelApproved ? { error: null } : await sc
-    .from("trip_members")
-    .upsert({ trip_id: tripId, user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
-             { onConflict: "trip_id,user_id" });
-  if (memErr) { sendError(res, "db_error", memErr.message); return; }
-
-  // The member row above is committed by this point, so a request that stays
-  // 'pending' here is the WORST outcome this route has: the user IS on the trip
-  // and the owner's join-request queue still shows an unanswered request they
-  // can "approve" again. The write bound no `.error` and had no `.select()`, so
-  // both a failure and a zero-row match answered {status:"approved"}.
-  const { data: approvedRows, error: approvedErr } = await sc
-    .from("trip_join_requests")
-    .update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
-    .eq("id", requestId)
-    .select("id");
-  if (approvedErr) { sendError(res, "db_error", approvedErr.message); return; }
-  if ((approvedRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
-
   await logActivity(sc, tripId, user.id, "join_request_approved", { userId: requestedUserId });
 
   // Fire-and-forget: notify the requester their join request was approved.
@@ -1223,7 +1223,7 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
     .update({ status: "declined", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
     .eq("id", requestId)
     .select("id");
-  if (declinedErr) { sendError(res, "db_error", declinedErr.message); return; }
+  if (declinedErr) { if (declinedErr.code === "40001") { sendError(res, "conflict", "This request was already decided."); return; } sendError(res, "db_error", declinedErr.message); return; }
   if ((declinedRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
 
   await logActivity(sc, tripId, user.id, "join_request_declined", { requestId });
@@ -1300,7 +1300,7 @@ router.post("/trips/:tripId/join-requests/:requestId/cancel", async (req, res) =
     .update({ status: "cancelled" })
     .eq("id", requestId)
     .select("id");
-  if (cancelledErr) { sendError(res, "db_error", cancelledErr.message); return; }
+  if (cancelledErr) { if (cancelledErr.code === "40001") { sendError(res, "conflict", "This request was already decided."); return; } sendError(res, "db_error", cancelledErr.message); return; }
   if ((cancelledRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
   res.json({ status: "cancelled", requestId });
 });

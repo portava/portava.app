@@ -65,7 +65,7 @@ import {
 } from "../highlights/highlightProjectionPolicy.js";
 import { acceptedCrewOfTrip, isBlocked } from "./memoryReadPolicy.js";
 import { nameVisibilitySet } from "../../lib/publicIdentity.js";
-
+import { publicTagRecipientIds } from "../tagging/tagDisplayEligibility.js";
 export type { PersonVisibilityRung, PersonDisclosure };
 
 /**
@@ -192,9 +192,9 @@ export function discloseMemoryParticipant(
   const rung = participantRungFor(facts);
   return { rung, disclosure: discloseParticipant(person, rung, { viewerIsCrew: facts.viewerIsCrew }) };
 }
-
 /** The per-Memory context a batch of participant decisions shares. */
 export interface ParticipantVisibilityContext {
+  readonly displayAllowedIds: ReadonlySet<string>;
   readonly memoryOwnerId: string;
   readonly memoryVisibility: string | null | undefined;
   readonly viewerId: string;
@@ -241,7 +241,7 @@ export async function loadParticipantVisibility(
     viewerIsCrew = crew.ok ? crew.ids.has(viewerId) : false;
   }
 
-  const nameAllowedIds = await nameVisibilitySet(sc, ids);
+  const [nameAllowedIds, displayAllowedIds] = await Promise.all([nameVisibilitySet(sc, ids), publicTagRecipientIds(sc, ids)]);
 
   return {
     memoryOwnerId: memory.owner_id,
@@ -249,7 +249,7 @@ export async function loadParticipantVisibility(
     viewerId,
     viewerIsCrew,
     blockedIds,
-    nameAllowedIds,
+    nameAllowedIds, displayAllowedIds,
   };
 }
 
@@ -315,7 +315,7 @@ export function projectParticipants(
 
   for (const t of tags) {
     const pid = String(t.tagged_user_id ?? "");
-    if (!pid) continue;
+    if (!ctx.displayAllowedIds.has(pid)) continue;
     const profile = profilesById.get(pid);
     const facts = factsFor(ctx, pid, t.status ?? null);
     const { rung, disclosure } = discloseMemoryParticipant(
@@ -394,5 +394,5 @@ export async function canSeeParticipant(
   }
 
   const ctx = await loadParticipantVisibility(sc, memory, viewerId, [participantId]);
-  return participantRungFor(factsFor(ctx, participantId, tagStatus));
+  return ctx.displayAllowedIds.has(participantId) ? participantRungFor(factsFor(ctx, participantId, tagStatus)) : "HIDDEN";
 }

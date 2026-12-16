@@ -51,7 +51,7 @@ import {
   TRAIL_EXPOSURE_MIN_EVIDENCE, TRAIL_EXPOSURE_EXPAND_RATE, TRAIL_EXPLORATION_IMPRESSION_CEILING, TRAIL_EXPLORATION_SLOT_PCT,
 } from "../../lib/discoveryTrailHealth.js";
 import { isTrailContentTransitionAllowed, isTrailContentState, type TrailContentState } from "../../lib/discoveryTrailObject.js";
-import { readBoundedTrailRows } from "./trailRead.js";
+import { readBoundedTrailRows, readTrailRowsById } from "./trailRead.js";
 
 const logger = rootLogger.child({ mod: "trailExploration" });
 
@@ -210,20 +210,16 @@ export async function readTrailOwnExposures(sc: any, trailId: string, nowMs: num
 
 /** 3486's stamp per membership row; `null` when the column or the read is unavailable. */
 export async function readStateChangedAt(sc: any, rowIds: readonly string[]): Promise<Map<string, number | null> | null> {
-  if (rowIds.length === 0) return new Map();
-  try {
-    const { data, error } = await sc.from("content_trails").select("id, content_state_changed_at").in("id", [...rowIds]);
-    if (error || !Array.isArray(data)) return null;
-    const out = new Map<string, number | null>();
-    for (const r of data as any[]) {
-      const at = typeof r.content_state_changed_at === "string" ? Date.parse(r.content_state_changed_at) : NaN;
-      if (r.content_state_changed_at === null) out.set(String(r.id), null);
-      else if (Number.isFinite(at)) out.set(String(r.id), at);
-    }
-    return out;
-  } catch {
-    return null;
+  const data = await readTrailRowsById(rowIds, batch => sc.from("content_trails")
+    .select("id, content_state_changed_at", { count: "exact" }).in("id", batch));
+  if (!data) return null;
+  const out = new Map<string, number | null>();
+  for (const row of data) {
+    const at = typeof row.content_state_changed_at === "string" ? Date.parse(row.content_state_changed_at) : NaN;
+    if (row.content_state_changed_at === null) out.set(row.id, null);
+    else if (Number.isFinite(at)) out.set(row.id, at);
   }
+  return out;
 }
 
 export interface ContentTransition { rowId: string; from: TrailContentState; to: TrailContentState }
@@ -261,11 +257,11 @@ export async function recordTrailModuleExposures(
   }).map((i) => ({ source_type: i.sourceType, source_id: i.sourceId }));
   if (payload.length === 0) return "skipped";
   try {
-    const { error } = await sc.rpc("trail_record_member_exposures", {
+    const { data, error } = await sc.rpc("trail_record_member_exposures", {
       p_trail_id: trailId, p_items: payload, p_at: new Date(nowMs).toISOString(),
     });
     if (error) { logger.warn({ trailId, code: error?.code }, "trail module exposures not counted"); return "failed"; }
-    return "written";
+    return data === 0 ? "skipped" : "written";
   } catch {
     return "failed";
   }

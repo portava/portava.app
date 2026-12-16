@@ -17,6 +17,8 @@ import express from "express";
 import pino from "pino";
 import discoveryRouter, { _setTestDbPlacesOverride, DEMO_DISCOVERY_SOURCES } from "../routes/discovery.js";
 import { isDemoEvent } from "../lib/eventPostsDiscovery.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { newWorld, worldClient } from "./helpers/fakeDiscoveryWorld.js";
 
 // ── Block external network calls ───────────────────────────────────────────────
 // queryOverpass and geocode use fetchWithTimeout which catches all errors and
@@ -86,12 +88,13 @@ describe("GET /discovery/feed", () => {
   after(() => new Promise<void>((done) => server.close(() => done())));
 
   beforeEach(() => {
-    // Default: two active Miami rows returned by the DB for every test
+    _setTestServiceClient(worldClient(newWorld()) as any);
     _setTestDbPlacesOverride(async () => [WYNWOOD, SOUTHBCH]);
   });
 
   afterEach(() => {
     _setTestDbPlacesOverride(null);
+    _setTestServiceClient(null);
   });
 
   // ── Validation ────────────────────────────────────────────────────────────

@@ -225,15 +225,43 @@ export function tripDiscoveryIlikePattern(text: string): string {
 export async function currentTripPage(query: any, offset: number, limit: number, now: Date) {
   const dayFloor = new Date(now.getTime() - 12 * 3_600_000).toISOString().slice(0, 10);
   query = query.or(`end_date.is.null,end_date.gte.${dayFloor}`).order("id", { ascending: true });
+  return readTripSearchWindow(query, offset, limit, rows => rows.filter(row => !tripHasEnded(row, now)));
+}
+
+/** Read a stable window of matching rows through PostgREST's per-response cap.
+ * Filtering here applies the offset after eligibility, including across database pages. */
+export async function readTripSearchWindow<T extends Record<string, any> = Record<string, any>>(
+  query: { range(from: number, to: number): PromiseLike<{ data: T[] | null; count: number | null; error: any }> },
+  offset: number, limit: number,
+  visiblePage?: (rows: T[]) => T[] | Promise<T[]>,
+  key: (row: T) => string = row => row.id,
+) {
   const target = offset + limit;
   const size = Math.min(200, Math.max(1, target));
-  const current: Record<string, any>[] = [];
-  for (let from = 0; current.length < target; from += size) {
+  const current: T[] = [];
+  const seen = new Set<string>();
+  let total: number | undefined;
+  let from = 0;
+  while (current.length < target) {
     const result = await query.range(from, from + size - 1);
     if (result.error) return { data: null, error: result.error };
-    if (!Array.isArray(result.data)) break;
-    current.push(...result.data.filter((row: any) => !tripHasEnded(row, now)));
-    if (result.data.length < size) break;
+    const { data, count } = result;
+    if (!Array.isArray(data) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0 || (total !== undefined && total !== count)
+      || data.length > size || from + data.length > count || (data.length === 0 && from < count)) {
+      return { data: null, error: { message: "Incomplete trip search page" } };
+    }
+    total = count;
+    for (const row of data) {
+      const id = row && key(row);
+      if (typeof id !== "string" || !id || seen.has(id)) {
+        return { data: null, error: { message: "Unstable trip search order" } };
+      }
+      seen.add(id);
+    }
+    current.push(...(visiblePage ? await visiblePage(data) : data));
+    // PostgREST can cap a successful range. Advance by rows delivered, including expired trips.
+    from += data.length;
+    if (from === count) break;
   }
   return { data: current.slice(offset, target), error: null };
 }
@@ -249,7 +277,7 @@ export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySe
     const pat = tripDiscoveryIlikePattern(q.text);
     let query: any = sc
       .from("trips")
-      .select(TRIP_DISCOVERY_SOURCE_COLUMNS)
+      .select(TRIP_DISCOVERY_SOURCE_COLUMNS, { count: "exact" })
       .or(`title.ilike.${pat},destination_city.ilike.${pat},destination_country.ilike.${pat}`)
       .eq("visibility", "public")
       .eq("show_in_discovery", true)
@@ -275,7 +303,8 @@ export async function readTripDiscoveryProjections(sc: any, tripIds: readonly st
   const ids = [...new Set(tripIds)].filter((id) => typeof id === "string" && id.length > 0);
   if (ids.length === 0) return { ok: true, generatedAt, projections: [] };
   try {
-    const { data, error } = await sc.from("trips").select(TRIP_DISCOVERY_SOURCE_COLUMNS).in("id", ids);
+    const query = sc.from("trips").select(TRIP_DISCOVERY_SOURCE_COLUMNS, { count: "exact" }).in("id", ids).order("id");
+    const { data, error } = await readTripSearchWindow(query, 0, ids.length);
     if (error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(error.message ?? error) };
     const rows: any[] = Array.isArray(data) ? data : [];
     return { ok: true, generatedAt, projections: rows.map((r) => projectTripForDiscovery(r, generatedAt)) };

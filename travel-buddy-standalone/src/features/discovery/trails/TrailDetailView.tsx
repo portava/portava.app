@@ -8,7 +8,7 @@
  *   Draw an unreadable module list as "nothing here".
  *   Report anything the server did not accept: a report is "sent" only on 202.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator } from 'react-native';
 import { MapPin, FileText, Calendar, Route as RouteIcon, Flag } from 'lucide-react-native';
 
@@ -17,12 +17,13 @@ import { ds } from '../shared/discoveryStyles.ts';
 import { writeFailureText, type ApiRead } from '../shared/discoveryApi.ts';
 import { usePlaceName, placeLabel, fetchPlaceName } from '../shared/placeNames.ts';
 import {
-  getTrail, getTrailModules, getRelatedTrails, getTrailFollow, setTrailFollow, followAfter, reportTrail, getMoreTrailContent,
+  getTrail, getTrailModules, getRelatedTrails, getTrailFollow, setTrailFollow, followAfter, reportTrail, getMoreTrailContent, recheckTrailMembership,
   TRAIL_REPORT_REASONS, type TrailDetail, type TrailModule, type RelatedTrail, type TrailModuleItem, type TrailReportReason,
 } from './trailsApi.ts';
 import { moduleLabel, hrefForItem, SOURCE_LABEL, REPORT_REASON_LABEL, lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
 import { useDiscoveryTrailOpen } from '../../../hooks/useDiscoveryTrailOpen.ts';
 import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { useTrailMembershipVisibility } from './useTrailMembershipVisibility.ts';
 import { TrailContributionForm } from './TrailContributionForm.tsx';
 
 export interface TrailDetailDeps {
@@ -34,12 +35,14 @@ export interface TrailDetailDeps {
   report?: typeof reportTrail;
   loadPlaceName?: typeof fetchPlaceName;
   loadMore?: typeof getMoreTrailContent;
+  recheck?: typeof recheckTrailMembership;
 }
 
 interface Props extends TrailDetailDeps {
   trailId: string;
   onNavigate: (href: string) => void;
   visible?: boolean;
+  viewerId?: string | null;
 }
 
 export function TrailDetailView(props: Props) {
@@ -47,10 +50,10 @@ export function TrailDetailView(props: Props) {
 }
 
 function TrailDetailContent({
-  trailId, onNavigate, visible = false,
+  trailId, onNavigate, visible, viewerId,
   loadTrail = getTrail, loadModules = getTrailModules, loadRelated = getRelatedTrails,
   loadFollow = getTrailFollow, follow = setTrailFollow, report = reportTrail, loadPlaceName = fetchPlaceName,
-  loadMore = getMoreTrailContent,
+  loadMore = getMoreTrailContent, recheck = recheckTrailMembership,
 }: Props) {
   const [detail, setDetail] = useState<ApiRead<TrailDetail> | undefined>(undefined);
   const [modules, setModules] = useState<ApiRead<TrailModule[]> | undefined>(undefined);
@@ -69,7 +72,10 @@ function TrailDetailContent({
   const [moreCursor, setMoreCursor] = useState<string | null | undefined>(undefined);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
-  useDiscoveryTrailOpen(trailId, detail?.state === 'ok', visible);
+  useDiscoveryTrailOpen(trailId, detail?.state === 'ok', visible ?? false);
+  const candidates = useMemo(() => [...(modules?.state === 'ok' ? modules.data.flatMap(m => m.items) : []), ...moreItems], [modules, moreItems]);
+  const permission = useTrailMembershipVisibility(trailId, viewerId, visible ?? true, detail?.state === 'ok',
+    candidates, related?.state === 'ok', recheck);
 
   const run = useCallback(async () => {
     const request = ++generation.current;
@@ -105,7 +111,17 @@ function TrailDetailContent({
       </View>
     );
   }
-  const { trail, status } = detail.data;
+  const trail = permission.trail ?? detail.data.trail;
+  const { status } = detail.data;
+  const showDetail = !!permission.trail || (permission.allowFreshDetail && modules === undefined);
+  const allowedModules = modules?.state === 'ok' ? modules.data.map(module => ({
+    ...module, items: module.items.filter(permission.permits),
+  })) : [];
+  const allowedMore = moreItems.filter(permission.permits);
+  const allowedRelated = permission.relatedLinks ?? (related?.state === 'ok' ? related.data.filter(edge => permission.permitsRelated(edge.trail.id)) : []);
+  const openMember = async (item: TrailModuleItem, href: string) => {
+    if (await permission.verifyPress(item)) onNavigate(href);
+  };
   // Lead ruling D-66: a Trail under review is its creator's alone — it cannot be followed, reported or linked yet.
   const underReview = isUnderReview(trail.review);
 
@@ -165,7 +181,12 @@ function TrailDetailContent({
 
   return (
     <KeyboardSafeView scrollViewProps={{ testID: 'trail-detail' }}>
-      <View style={[ds.card, { padding: space.lg }]}>
+      {!showDetail && <View testID="trail-visibility">
+        {permission.failed ? <Pressable accessibilityRole="button" onPress={permission.retry} testID="trail-visibility-retry">
+          <Text style={ds.notice}>Trail visibility could not be checked. Try again.</Text>
+        </Pressable> : <ActivityIndicator accessibilityLabel="Checking Trail visibility" />}
+      </View>}
+      {showDetail ? <View style={[ds.card, { padding: space.lg }]}>
         <Text style={[ds.title, { fontSize: 20 }]}>{trail.title}</Text>
         {trail.destination ? <Text style={ds.detail}>{trail.destination}</Text> : null}
         {trail.description ? <Text style={[ds.body, { marginTop: space.sm }]}>{trail.description}</Text> : null}
@@ -210,9 +231,14 @@ function TrailDetailContent({
             {reportState !== 'idle' && reportState !== 'busy' && reportState !== 'sent' ? <Text style={ds.warn} testID="trail-report-error">{reportState}</Text> : null}
           </View>
         ) : null}
-      </View>
+      </View> : null}
 
-      {contributing && !underReview ? <TrailContributionForm trailId={trailId} onDone={() => { setContributing(false); void run(); }} /> : null}
+      {contributing ? <View style={permission.draftVisible && !underReview ? undefined : { display: 'none' }}
+        accessibilityElementsHidden={!permission.draftVisible || underReview}
+        importantForAccessibility={permission.draftVisible && !underReview ? 'auto' : 'no-hide-descendants'}>
+        <TrailContributionForm trailId={trailId} onDone={() => { setContributing(false); void run(); }} />
+      </View> : null}
+      {showDetail ? <>
 
       {modules === undefined ? <ActivityIndicator color={color.signal} testID="trail-modules-loading" /> : modules.state !== 'ok' ? (
         <View>
@@ -221,22 +247,22 @@ function TrailDetailContent({
         </Text>
         {modules.state === 'unavailable' ? <Pressable accessibilityRole="button" testID="trail-modules-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable> : null}
         </View>
-      ) : modules.data.every((m) => m.items.length === 0) ? (
+      ) : !permission.trail ? <ActivityIndicator accessibilityLabel="Checking Trail content" /> : allowedModules.every((m) => m.items.length === 0) ? (
         <Text style={ds.notice} testID="trail-modules-empty">Nothing has been added to this Trail yet.</Text>
       ) : (
-        modules.data.filter((m) => m.items.length > 0).map((m) => (
+        allowedModules.filter((m) => m.items.length > 0).map((m) => (
           <View key={m.key} style={ds.card} testID={`trail-module-${m.key}`}>
             <Text style={ds.heading}>{moduleLabel(m.key)}</Text>
             {m.items.map((item, i) => (
-              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />
+              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={openMember} name={permission.placeName(item)} loadPlaceName={loadPlaceName} />
             ))}
           </View>
         ))
       )}
 
-      {moreItems.length > 0 ? <View style={ds.card} testID="trail-more-content">
+      {allowedMore.length > 0 ? <View style={ds.card} testID="trail-more-content">
         <Text style={ds.heading}>More from this Trail</Text>
-        {moreItems.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />)}
+        {allowedMore.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={openMember} name={permission.placeName(item)} loadPlaceName={loadPlaceName} />)}
       </View> : null}
       {moreError ? <Text style={ds.warn} testID="trail-more-error">{moreError}</Text> : null}
       {modules?.state === 'ok' && moreCursor !== null ? <Pressable style={ds.ghost} accessibilityRole="button" disabled={moreBusy}
@@ -247,11 +273,11 @@ function TrailDetailContent({
         <Text style={ds.notice}>Related Trails couldn't be loaded.</Text>
         <Pressable accessibilityRole="button" testID="trail-related-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable>
       </View> : null}
-      {!underReview && related?.state === 'ok' && related.data.length > 0 ? (
+      {!underReview && allowedRelated.length > 0 ? (
         <View style={ds.card} testID="trail-related">
           <Text style={ds.heading}>Related Trails</Text>
-          {related.data.map((r, i) => (
-            <Pressable key={`${r.trail.id}:${r.edgeType}`} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`)} accessibilityRole="button" testID={`trail-related-${r.trail.id}`}>
+          {allowedRelated.map((r, i) => (
+            <Pressable key={`${r.trail.id}:${r.edgeType}:${r.direction}`} style={[ds.row, i > 0 && ds.rowDivider]} onPress={async () => { if (await permission.verifyPress(null, r)) onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`); }} accessibilityRole="button" testID={`trail-related-${r.trail.id}`}>
               <RouteIcon size={16} color={color.deep} />
               <Text style={[ds.title, { flex: 1 }]}>{r.trail.title}</Text>
             </Pressable>
@@ -259,19 +285,23 @@ function TrailDetailContent({
         </View>
       ) : null}
       <View style={{ height: space.xxl }} />
+      </> : null}
     </KeyboardSafeView>
   );
 }
 
-function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
-  item: TrailModuleItem; first: boolean; onNavigate: (href: string) => void; loadPlaceName: typeof fetchPlaceName;
+function TrailItemRow({ item, first, onNavigate, name, loadPlaceName }: {
+  item: TrailModuleItem; first: boolean; name?: string | null; onNavigate: (item: TrailModuleItem, href: string) => Promise<void>; loadPlaceName: typeof fetchPlaceName;
 }) {
   const href = hrefForItem(item);
   const Icon = item.sourceType === 'place' ? MapPin : item.sourceType === 'event' ? Calendar : item.sourceType === 'route' ? RouteIcon : FileText;
-  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <Text style={ds.title}>{SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
+  // Older servers omit the name. A current visibility response can supply it in the same authorized read.
+  const label = item.sourceType === 'place' && name === undefined
+    ? <PlaceLabel id={item.sourceId} load={loadPlaceName} />
+    : <Text style={name === null ? ds.detail : ds.title}>{name ?? SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
   return (
     <Pressable
-      style={[ds.row, !first && ds.rowDivider]} onPress={href ? () => onNavigate(href) : undefined} disabled={!href}
+      style={[ds.row, !first && ds.rowDivider]} onPress={href ? () => { void onNavigate(item, href); } : undefined} disabled={!href}
       accessibilityRole={href ? 'button' : undefined} testID={`trail-item-${item.id}`}
     >
       <Icon size={16} color={color.mute} />

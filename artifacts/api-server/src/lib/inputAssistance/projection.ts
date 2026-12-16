@@ -44,12 +44,12 @@ import type {
 function tierConfidence(tier: number): number {
   switch (tier) {
     case 3: return 0.99;
+    case 2.5: return 0.92;
     case 2: return 0.85;
     case 1: return 0.6;
     default: return 0.4;
   }
 }
-
 /** §15 signals the caller resolved once per request and passes down. */
 export interface ProjectionSignals {
   allowPersonalization?: boolean;
@@ -107,7 +107,7 @@ export function projectSearchResult(
         applyTripFit(
           applyTemporalFit(
             applyTrustConfidence(
-              tierConfidence(matchTier(r.title, q, r.subtitle)),
+              tierConfidence(peopleTierFor(r, q) ?? matchTier(r.title, q, r.subtitle)),
               r.verified,
               r.isOfficial,
             ),
@@ -170,7 +170,7 @@ export function projectSearchResult(
     suggestion.canonicalUri = `portava:${r.destinationRoute}`;
   }
 
-  return suggestion;
+  return Object.assign(suggestion, copyPeopleMatch(r));
 }
 
 // ── Geographic core projection (§12/§17/§19/§53) ──────────────────────────────
@@ -611,7 +611,7 @@ const FRESH_LIVE_STATES: ReadonlySet<string> = new Set(['fresh', 'recently_confi
 function textTiersOf(s: InputSuggestion, ctx: TrustOrderContext): { direct: number; alias: number } {
   const q = (ctx.query ?? '').trim();
   if (q.length === 0) return { direct: 0, alias: 0 };
-  const direct = matchTier(s.label, q, s.subtitle);
+  const direct = peopleTierFor(s, q) ?? matchTier(s.label, q, s.subtitle);
   const a = (ctx.aliasedQuery ?? '').trim();
   const alias = a.length > 0 && a.toLowerCase() !== q.toLowerCase() ? matchTier(s.label, a, s.subtitle) : 0;
   return { direct, alias };
@@ -669,3 +669,5 @@ export function trustPosition(s: InputSuggestion, ctx: TrustOrderContext = {}): 
 
 // §20 G123 / §28 G177 (wave 4) — imported at the foot so no cited line above moves.
 import { eventAvailability, eventUnavailable } from './operatingStatus';
+
+import { copyPeopleMatch, peopleTierFor } from "../peopleNameSearch.js";

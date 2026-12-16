@@ -73,7 +73,7 @@ import {
 } from "../lib/mediaProcessing.js";
 import { POSTER_MAX_DIM } from "../lib/postcardMediaTransport.js";
 import { renderOgImagePng } from "../lib/ogImage.js";
-import { buildDerivatives } from "../lib/visuals/derivatives.js"; import { encodeImageVariants } from "../lib/media/imageVariants/encoder.js"; import { prepareImageUnderstandingPixels } from "../lib/media/vendors/imageUnderstandingPixels.js"; // main's later sharp users, on this line so no cited line moves
+import { buildDerivatives } from "../lib/visuals/derivatives.js"; import { encodeImageVariants } from "../lib/media/imageVariants/encoder.js"; import { prepareImageUnderstandingPixels } from "../lib/media/vendors/imageUnderstandingPixels.js"; import { prepareLandmarkPhoto } from "../lib/rentBuddyLandmarkPhotos.js"; // main's later sharp users, on this line so no cited line moves
 import { exifFactsFrom } from "../lib/exifFacts.js";
 import { processStoredMediaAsset } from "../lib/media/mediaProcessingWorker.js";
 import postsRouter from "../routes/posts.js";
@@ -136,7 +136,7 @@ const PRODUCERS: Record<string, Array<{ call: string; run: (input: Buffer) => Pr
 
 /** Renderers outside lib/mediaProcessing.ts that re-encode stored or fetched images. */
 const OTHER_RENDERERS: Array<{ name: string; run: (input: Buffer) => Promise<Buffer[]> }> = [
-  { name: "lib/ogImage.ts renderOgImagePng (public OG card from a stored cover)", run: async (b) => [await renderOgImagePng(b)] },
+  { name: "lib/ogImage.ts renderOgImagePng (public OG card from a stored cover)", run: async (b) => [await renderOgImagePng(b)] }, { name: "lib/rentBuddyLandmarkPhotos.ts prepareLandmarkPhoto (a guide's uploaded landmark photo)", run: async (b) => [await prepareLandmarkPhoto(b)] },
   { name: "lib/visuals/derivatives.ts buildDerivatives (place visuals)", run: async (b) => (await buildDerivatives(b)).map((d) => d.buffer) }, { name: "lib/media/imageVariants/encoder.ts encodeImageVariants (the stored adaptive variants of an upload)", run: async (b) => Object.values((await encodeImageVariants(b)).buffers) }, { name: "lib/media/vendors/imageUnderstandingPixels.ts prepareImageUnderstandingPixels (the bytes the vision vendor is sent)", run: async (b) => [await prepareImageUnderstandingPixels(b, sniffMedia(b)!.mime)] },
 ];
 
@@ -198,7 +198,7 @@ const SHARP_IMPORTERS: Record<string, string> = {
   "lib/visuals/derivatives.ts": "place visuals from an image provider, not user bytes; plain re-encode, nothing kept",
   "lib/stamps/composition/rasterize.ts": "server-composed stamp SVG, not user bytes",
   "scripts/backfillFeedVariants.ts": "reads metadata only; its variants come from makeFeedVariant",
-  "lib/ogImage.ts": "public OG card re-encoded from a stored cover (user bytes) — in B (OTHER_RENDERERS)",
+  "lib/ogImage.ts": "public OG card re-encoded from a stored cover (user bytes) — in B (OTHER_RENDERERS)", "lib/rentBuddyLandmarkPhotos.ts": "a guide's uploaded landmark photo (user bytes), re-encoded to JPEG with no withMetadata — in B (OTHER_RENDERERS)",
   "routes/passport.ts": "server-composed passport / stamp OG SVG, not user bytes", "lib/media/imageVariants/encoder.ts": "the stored adaptive variants of an upload (user bytes), re-encoded from processImage's stripped output — in B (OTHER_RENDERERS)", "lib/media/imageVariants/encoderChild.ts": "the isolated child that runs encoder.ts; sets sharp's concurrency and cache, encodes nothing itself", "lib/media/vendors/imageUnderstandingPixels.ts": "a stored image re-encoded for the vision vendor, never stored (user bytes leave the server) — in B (OTHER_RENDERERS)", "lib/media/visualIndex/canonicalImageAcquisition.ts": "decodes a stored image to raw pixels only to verify it, then zeroes them; writes and sends no image",
 };
 
@@ -281,12 +281,14 @@ function makeFake() {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
     let pending: any = null;
+    let patch: any = null; // an update applies when the query runs, so a later filter on the patched column sees it
     const rows = () => (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
+    const applied = () => { const hit = rows(); if (patch) for (const r of hit) Object.assign(r, patch); return hit; };
     const b: any = {
       select() { return b; },
       insert(row: any) { pending = Array.isArray(row) ? row[0] : row; return b; },
       upsert(row: any) { pending = Array.isArray(row) ? row[0] : row; return b; },
-      update() { return b; },
+      update(p: any) { patch = p; return b; },
       delete() { return b; },
       eq(col: string, val: any) { filters.push((r) => String(r[col]) === String(val)); return b; },
       neq(col: string, val: any) { filters.push((r) => String(r[col]) !== String(val)); return b; },
@@ -297,14 +299,14 @@ function makeFake() {
       order() { return b; }, limit() { return b; }, range() { return b; }, returns() { return b; },
       maybeSingle() { return Promise.resolve({ data: pending ? { id: "new-row-id", ...pending } : rows()[0] ?? null, error: null }); },
       single() { return Promise.resolve({ data: pending ? { id: "new-row-id", ...pending } : rows()[0] ?? null, error: null }); },
-      then(onF: any, onR: any) { return Promise.resolve({ data: pending ? [] : rows(), error: null, count: rows().length }).then(onF, onR); },
+      then(onF: any, onR: any) { const hit = pending ? [] : applied(); return Promise.resolve({ data: hit, error: null, count: pending ? 0 : hit.length }).then(onF, onR); },
     };
     return b;
   }
 
   const client: any = {
     from,
-    rpc: async (name: string, args: any) => (name === "account_recovery_status" ? activeMediaAccountRead(name, args) : { data: null, error: null }),
+    rpc: async (name: string, args: any) => (name === "account_recovery_status" ? activeMediaAccountRead(name, args) : name === "renew_postcard_upload" ? { data: db.post_media.some((r) => r.id === args.p_media && r.processing_status === "pending" && r.deleted_at == null), error: null } : { data: null, error: null }),
     auth: {
       getUser: async (t: string) => (t === TOKEN
         ? { data: { user: { id: USER, app_metadata: {}, user_metadata: {} } }, error: null }
@@ -483,8 +485,7 @@ describe("E. lib/exifFacts reads a WebP EXIF chunk the way libwebp writes it", (
     const webp = await sharpWrittenGeotaggedWebp();
     const sc = { storage: { from: () => ({ download: async () => ({ data: new Blob([webp]), error: null }) }) } };
     const outcome = await processStoredMediaAsset(sc, {
-      id: "a1", storage_bucket: "post-media", storage_path: `${USER}/1.webp`, media_type: "image",
-      duration_ms: null, thumbnail_path: null, thumbnail_url: null,
+      storage_bucket: "post-media", storage_path: `${USER}/1.webp`, media_type: "image",
     });
     assert.deepEqual(outcome, { ok: false, permanent: true, message: "The stored image still carries GPS metadata" });
   });

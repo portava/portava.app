@@ -517,7 +517,7 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
       } finally {await a.client.query('ROLLBACK');await waiting?.catch(()=>{});}
     });
 
-  it('owner thumbnail writes keep their active-source permission but cannot bypass retained dependency protection',async()=>{
+  it('owner thumbnail writes are refused by the 4047 column boundary and service writes cannot bypass retained dependency protection',async()=>{
     const s=await source(),recorded=await recordMediaAssetDetailed(db.client,s.input);assert.ok(recorded.assetId);
     const session=await connect(),path=`${s.path}.thumb.jpg`;
     const ownerUpdate=async(value:string)=>{
@@ -529,9 +529,11 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
         await session.client.query('COMMIT');return result;
       } catch(error) {await session.client.query('ROLLBACK');throw error;}
     };
-    assert.equal((await ownerUpdate(path)).rowCount,1);
+    // 4047 (owner ruling 2026-12-02): authors update only caption and alt_text.
+    await assert.rejects(ownerUpdate(path),/permission denied for table post_media/);
+    await db.exec(`UPDATE post_media SET thumbnail_storage_path=${lit(path)} WHERE id='${s.media}'`);
     await db.exec(`SELECT retire_media_asset('${recorded.assetId}','${owner}')`);
-    await assert.rejects(ownerUpdate(`${path}.changed`),/postcard_retained_dependency_immutable/);
+    await assert.rejects(db.exec(`UPDATE post_media SET thumbnail_storage_path=${lit(`${path}.changed`)} WHERE id='${s.media}'`),/postcard_retained_dependency_immutable/);
     assert.equal((await db.query(`SELECT thumbnail_storage_path FROM post_media WHERE id='${s.media}'`))[0].thumbnail_storage_path,path);
     for(const role of ['anon','authenticated'])assert.equal((await db.query(`SELECT has_function_privilege('${role}','guard_removed_media_legacy_publication()','EXECUTE') AS allowed`))[0].allowed,false);
   });

@@ -60,6 +60,7 @@ export function createMemoryStore(): MemoryStore {
   const payments = new Map<string, BookingPaymentRecord>();
   const refunds = new Map<string, RefundRecord>();
   const payouts = new Map<string, MonthlyPayoutRecord>();
+  const firstDispatch = new Map<string, number>();
   const events = new Map<string, { processed: WebhookEventOutcome | null }>();
   const bookingStatusWrites: Array<{ bookingId: string; status: string }> = [];
   const parties = new Map<string, string>();
@@ -89,6 +90,9 @@ export function createMemoryStore(): MemoryStore {
       return p;
     }),
 
+    holdsBookingCommission: () => r("holdsBookingCommission", () => false),
+    recordCommissionProof: async () => ({ok:true} as const),
+    bookingAllocationVersion: () => r("bookingAllocationVersion", () => 1 as const),
     loadBooking: (id) => r("loadBooking", () => clone(bookings.get(id) ?? null)),
     setBookingPaymentStatus: (id, status) => w("setBookingPaymentStatus", () => {
       const b = bookings.get(id);
@@ -102,6 +106,13 @@ export function createMemoryStore(): MemoryStore {
     getRecipient: (partyId) => r("getRecipient", () => clone(recipients.get(partyId) ?? null)),
     findRecipientByRef: (provider, ref) => r("findRecipientByRef", () => clone([...recipients.values()].find((x) => x.provider === provider && x.recipientRef === ref) ?? null)),
     upsertRecipient: (rec) => w("upsertRecipient", () => { recipients.set(rec.partyId, clone(rec)); return ok; }),
+
+    updateExistingRecipient: (rec) => r("updateExistingRecipient", () => {
+      const held = recipients.get(rec.partyId);
+      if (!held || held.provider !== rec.provider || held.recipientRef !== rec.recipientRef) return null;
+      if (!olderRecipientProof(rec, held)) recipients.set(rec.partyId, clone(rec));
+      return clone(recipients.get(rec.partyId)!);
+    }),
 
     listPaymentsForBooking: (id) => r("listPaymentsForBooking", () => clone([...payments.values()].filter((p) => p.bookingId === id).sort((a, b) => a.attemptNo - b.attemptNo))),
     findPaymentByIntent: (provider, ref) => r("findPaymentByIntent", () => clone([...payments.values()].find((p) => p.provider === provider && p.intentRef === ref) ?? null)),
@@ -126,6 +137,7 @@ export function createMemoryStore(): MemoryStore {
       payments.set(id, { ...p, ...clone(patch) });
       return ok;
     }),
+    listReservedPayoutPayments: (id) => r("listReservedPayoutPayments", () => clone([...payments.values()].filter((p) => p.payoutId === id))),
     listUnpaidSucceededPayments: (partyId) => r("listUnpaidSucceededPayments", () =>
       clone([...payments.values()].filter((p) => p.payoutId === null && (partyId === null || p.recipientPartyId === partyId) && (p.state === "succeeded" || p.state === "partially_refunded" || p.state === "disputed")))),
 
@@ -143,6 +155,16 @@ export function createMemoryStore(): MemoryStore {
     }),
     listRefundsForPayment: (id) => r("listRefundsForPayment", () => clone([...refunds.values()].filter((x) => x.bookingPaymentId === id))),
 
+    claimPayoutDispatch: (id, version, now) => r("claimPayoutDispatch", () => {
+      const payout = payouts.get(id);
+      if (!payout || payout.state !== "planned" || payout.payoutRef || payout.updatedAt !== version) return "changed_concurrently" as const;
+      const first = firstDispatch.get(id);
+      if (first !== undefined && (first > now.getTime() || now.getTime() - first >= 23*60*60*1000)) return "dispatch_window_expired" as const;
+      const next = new Date(Math.max(Date.parse(version) + 1, now.getTime())).toISOString();
+      firstDispatch.set(id, first ?? now.getTime());
+      payouts.set(id, { ...payout, updatedAt: next });
+      return first === undefined ? "first" as const : "retry" as const;
+    }),
     insertPayout: (rec) => w("insertPayout", () => {
       if ([...payouts.values()].some((x) => x.idempotencyKey === rec.idempotencyKey)) return { ok: false, conflict: true, detail: "duplicate idempotency key" };
       payouts.set(rec.id, clone(rec));
@@ -163,7 +185,7 @@ export function createMemoryStore(): MemoryStore {
       const k = `${provider}:${id}`;
       const e = events.get(k);
       if (!e) events.set(k, { processed: null });
-      return { alreadyProcessed: e?.processed != null };
+      return { alreadyProcessed: e?.processed != null, previouslyIgnored: e?.processed === "ignored" };
     }),
     markWebhookEventProcessed: (provider, id, outcome) => w("markWebhookEventProcessed", () => {
       events.set(`${provider}:${id}`, { processed: outcome });
@@ -212,3 +234,5 @@ export function createMemoryLedger(): MemoryLedger {
     },
   };
 }
+
+import { olderRecipientProof } from "../../services/payments/bookingPayments/recipientProof.js";

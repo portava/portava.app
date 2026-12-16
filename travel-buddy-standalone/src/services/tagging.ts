@@ -4,6 +4,7 @@
  * /api/me/tag-permission, and /api/tags/:id (self-removal) endpoints.
  */
 
+import { readOwnTagChoice, changeOwnTagChoice, removeTagFromDisplay } from './tagDisplayPrivacy.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { serviceFailure, thrownFailure } from './serviceFailure.ts';
@@ -14,7 +15,7 @@ function apiBase(): string {
 
 async function freshToken(): Promise<string | null> {
   try {
-    return freshApiToken();
+    return await freshApiToken();
   } catch {
     return null;
   }
@@ -82,9 +83,9 @@ export type TagPermission = 'anyone' | 'interacted' | 'friends_only' | 'nobody' 
 
 export const TAG_PERMISSION_OPTIONS: { key: TagPermission; label: string; desc: string }[] = [
   { key: 'anyone',       label: 'Anyone',                       desc: 'Anyone can @mention you in posts and messages' },
-  { key: 'interacted',   label: "People I've interacted with",  desc: "Only people you've followed or messaged" },
-  { key: 'friends_only', label: 'Friends & circle members',     desc: 'Only mutual follows and circle members' },
-  { key: 'nobody',       label: 'Nobody',                       desc: "Your name won't appear in @ suggestions" },
+  { key: 'interacted',   label: "People I've interacted with",  desc: "People you follow, or people who have exchanged one-on-one messages with you" },
+  { key: 'friends_only', label: 'Friends only',                  desc: 'People you follow who also follow you' },
+  { key: 'nobody',       label: 'Nobody',                       desc: "Nobody can add new tags. Existing tags are hidden across Rumazi. You can still review and remove them privately here." },
 ];
 
 // ── Tag suggestion types ───────────────────────────────────────────────────────
@@ -196,17 +197,45 @@ export function buildDisplayText(suggestion: AnyMentionSuggestion): string {
 
 /** Get the current user's tag_permission setting. */
 export async function getTagPermission() {
-  return apiGet<{ tagPermission: TagPermission }>('/api/me/tag-permission');
+  const updateDisplay = readOwnTagChoice();
+  const result = await apiGet<{ tagPermission: TagPermission }>('/api/me/tag-permission');
+  const choice = result.data?.tagPermission;
+  updateDisplay(choice);
+  if (result.ok && !tagPermissionOptions(true).some(option => option.key === choice)) {
+    return { ...result, ok: false, data: undefined, error: 'Could not verify your tag setting.' };
+  }
+  return result;
 }
 
 /** Update the current user's tag_permission setting. */
 export async function updateTagPermission(tagPermission: TagPermission) {
-  return apiPatch<{ tagPermission: TagPermission }>('/api/me/tag-permission', { tagPermission });
+  const settleDisplay = changeOwnTagChoice(tagPermission === 'nobody');
+  const result = await apiPatch<{ tagPermission: TagPermission }>('/api/me/tag-permission', { tagPermission });
+  const confirmed = result.ok && result.data?.tagPermission === tagPermission;
+  settleDisplay(confirmed);
+  if (result.ok && !confirmed) return { ...result, ok: false, error: 'Could not confirm your tag setting.' };
+  return result;
 }
 
 /** Tagged user removes their own @mention tag row. The tag text stays; the link is removed. */
 export async function removeSelfTag(tagRowId: string) {
-  return apiDelete<{ ok: boolean }>(`/api/tags/${encodeURIComponent(tagRowId)}`);
+  const hide = removeTagFromDisplay(tagRowId);
+  const result = await apiDelete<{ ok: boolean }>(`/api/tags/${encodeURIComponent(tagRowId)}`);
+  if (result.ok && result.data?.ok) hide();
+  return result;
+}
+
+export interface HiddenTag {
+  id: string;
+  taggerHandle: string | null;
+  sourceType: string;
+  taggedAt: string | null;
+}
+
+export function fetchHiddenTags(cursor?: string) {
+  return apiGet<{ tags: HiddenTag[]; nextCursor: string | null }>(
+    '/api/me/tags/hidden' + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''),
+  );
 }
 
 // ── "Ask me first" (census-discovery §95; §81.4 routed hunk R3; DV-76) ─────────
@@ -217,8 +246,7 @@ export async function removeSelfTag(tagRowId: string) {
 // GET /api/me/tags/pending: `feature_disabled` means off, so the settings list
 // stays the four options above, byte for byte. A person whose stored setting is
 // already `approval_required` still sees it selected, whatever the probe says.
-// Nothing here decides what "interacted" or "friends" mean — that copy is the
-// owner's consent question (D-W10S2-9), and its flag stays FALSE.
+// The owner-approved relationship choices apply independently of the approval inbox.
 
 export const ASK_ME_FIRST_OPTION: { key: TagPermission; label: string; desc: string } =
   { key: 'approval_required', label: 'Ask me first', desc: 'Tags of you wait for your approval' };
@@ -304,4 +332,16 @@ export function pendingTagLine(t: PendingTag): string {
   const who = t.taggerHandle ? `@${t.taggerHandle}` : 'Someone';
   const where = t.sourceType === 'comment' ? 'a comment' : t.sourceType === 'message' ? 'a message' : 'a post';
   return `${who} tagged you in ${where}`;
+}
+
+export interface HiddenMemoryTag {
+  id: string;
+  status: 'approved' | 'pending';
+  taggedAt: string | null;
+}
+
+export function fetchHiddenMemoryTags(cursor?: string) {
+  return apiGet<{ tags: HiddenMemoryTag[]; nextCursor: string | null }>(
+    '/api/me/tags/hidden-memories' + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''),
+  );
 }

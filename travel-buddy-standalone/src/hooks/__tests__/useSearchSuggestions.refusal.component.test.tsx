@@ -123,9 +123,9 @@ describe('useSearchSuggestions — a refusal is not a cacheable empty typeahead'
     await waitFor(() => expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(2), PAST_DEBOUNCE);
     await act(async () => { rerender({ q: 'zzzz' }); });
 
-    // Served from cache — still 2, not 3.
-    await new Promise((r) => setTimeout(r, 600));
+    // The cached empty result renders during a fresh eligibility check.
     expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(3), PAST_DEBOUNCE);
   });
 
   it('CONTROL: a PARTIAL refusal carries real groups, so it is rendered and cached', async () => {
@@ -144,8 +144,8 @@ describe('useSearchSuggestions — a refusal is not a cacheable empty typeahead'
     await waitFor(() => expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(2), PAST_DEBOUNCE);
     await act(async () => { rerender({ q: 'satay' }); });
 
-    await new Promise((r) => setTimeout(r, 600));
     expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(3), PAST_DEBOUNCE);
   });
 
   /**

@@ -1,3 +1,6 @@
+import type { TourUseOption } from '../../../src/features/rent-a-buddy/itinerary/types';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+import { ListingTour } from '../../../src/features/rent-a-buddy/itinerary/ListingTour';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
@@ -17,7 +20,7 @@ import { getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optI
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
-import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
+import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, dateInRanges } from '../../../src/lib/dateTime/formatters';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset';
 import { useSession } from '../../../src/context/SessionContext';
@@ -193,29 +196,13 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
   );
 }
 
-/** Expand blocked ranges into individual ISO dates (capped at 366 days per range). */
-function expandBlockedRanges(ranges: BuddyBlockedRange[]): string[] {
-  const out: string[] = [];
-  for (const r of ranges) {
-    const start = fromISODate(r.startDate);
-    const end = fromISODate(r.endDate) ?? start;
-    if (!start || !end) continue;
-    const d = new Date(start);
-    for (let i = 0; i <= 366 && d <= end; i++) {
-      out.push(toISODate(d));
-      d.setDate(d.getDate() + 1);
-    }
-  }
-  return out;
-}
-
-function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: boolean; onClose: () => void; onRebook: (date: string, time: string) => void; disabledDates?: string[] }) {
+function RebookModal({ visible, onClose, onRebook, blockedRanges }: { visible: boolean; onClose: () => void; onRebook: (date: string, time: string) => void; blockedRanges: BuddyBlockedRange[] }) {
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
-  const dateValid = date.length > 0;
+  const dateValid = date.length > 0 && !dateInRanges(date, blockedRanges);
   const timeValid = time.length > 0;
   const dateLabel = date ? (() => { const d = fromISODate(date); return d ? formatDisplayDate(d) : date; })() : null;
   const timeLabel = time ? (() => { const d = fromHHmm(time); return d ? formatDisplayTime(d) : time; })() : null;
@@ -248,7 +235,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
             value={date || null}
             minDate={today}
             title="New booking date"
-            disabledDates={disabledDates}
+            disabledRanges={blockedRanges}
             disabledDatesNote="Crossed-out dates are unavailable — this Buddy is away or fully blocked."
             onConfirm={(v) => { setDate(v ?? ''); setShowDatePicker(false); }}
             onCancel={() => setShowDatePicker(false)}
@@ -388,6 +375,12 @@ export default function BookingDetail() {
   const [error, setError] = useState<string | null>(null);
   const [loadGate, setLoadGate] = useState<GateRefusal | null>(null);
   const { userId } = useSession();
+  const surfaceKey = usePrivateSurfaceKey();
+  const tourScope = JSON.stringify([surfaceKey, userId, id, booking?.id, booking?.status]);
+  const [offeredUse, setOfferedUse] = useState<{ scope: string; option: TourUseOption } | null>(null);
+  const onUseOption = useCallback((option?: TourUseOption) => {
+    setOfferedUse(option ? { scope: tourScope, option } : null);
+  }, [tourScope]);
   const [confirmBannerVisible, setConfirmBannerVisible] = useState(fromCheckout === '1');
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [safetyOpen, setSafetyOpen] = useState(false);
@@ -432,7 +425,6 @@ export default function BookingDetail() {
     return () => { alive = false; };
   }, [booking?.buddyId]);
 
-  const blockedDates = React.useMemo(() => expandBlockedRanges(blockedRanges), [blockedRanges]);
 
   const handleCancel = async (reason: string) => {
     if (!booking) return;
@@ -535,6 +527,7 @@ export default function BookingDetail() {
         </View>
 
         {/* Meetup plan: map placeholder + route steps */}
+        {booking.packageId && <ListingTour key={tourScope} id={booking.id} booked onUseOption={onUseOption} />}
         <MeetupBlock city={booking.city} />
 
         {/* Cash balance reminder */}
@@ -622,6 +615,8 @@ export default function BookingDetail() {
 
         {/* Session lifecycle: start / complete / confirm / check-in / suggested changes (testing mode, lane tm-rab) */}
         <BookingLifecyclePanel
+          key={tourScope}
+          useOption={offeredUse?.scope === tourScope ? offeredUse.option : undefined}
           booking={booking}
           party={party}
           onChanged={load}
@@ -769,7 +764,7 @@ export default function BookingDetail() {
 
       <RebookModal
         visible={rebookVisible}
-        disabledDates={blockedDates}
+        blockedRanges={blockedRanges}
         onClose={() => setRebookVisible(false)}
         onRebook={async (date, time) => {
           const res = await rebookBooking(id as string, { bookingDate: date, startTime: time });

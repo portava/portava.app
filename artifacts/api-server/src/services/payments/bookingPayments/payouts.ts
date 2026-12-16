@@ -71,6 +71,7 @@ export function periodBounds(period: string): { start: Date; endExclusive: Date 
 }
 
 export type IneligibleReason =
+  | "commission_rehearsal"
   | "not_completed"
   | "completed_after_period"
   | "dispute_window_open"
@@ -125,6 +126,41 @@ async function payoutEligibilityRefusal(
   return null;
 }
 
+async function paymentEligibilityRefusal(
+  deps: PaymentSliceDeps, payment: BookingPaymentRecord, endExclusive: Date, now: Date,
+): Promise<IneligibleReason | null> {
+  if ((payment.state !== "succeeded" && payment.state !== "partially_refunded") ||
+      payment.failureReason === "dispute_amount_unverified" || !(payment.amountCapturedMinor > payment.amountRefundedMinor)) return "not_settled";
+  const held = await deps.store.holdsBookingCommission(payment.bookingId);
+  if (!held.ok) return "booking_unreadable";
+  if (held.value) return "commission_rehearsal";
+  const read = await deps.store.loadBooking(payment.bookingId);
+  if (!read.ok || !read.value) return "booking_unreadable";
+  const booking = read.value;
+  if (booking.status !== "completed" || !booking.completedAt) return "not_completed";
+  const completed = Date.parse(booking.completedAt);
+  if (!Number.isFinite(completed) || completed >= endExclusive.getTime()) return "completed_after_period";
+  const closes = Date.parse(booking.disputeWindowExpiresAt ?? "");
+  if (!Number.isFinite(closes)) return "finalisation_unknown";
+  if (closes > now.getTime()) return "dispute_window_open";
+  const refunds = await deps.store.listRefundsForPayment(payment.id);
+  if (!refunds.ok) return "booking_unreadable";
+  let successful = 0;
+  for (const refund of refunds.value) {
+    if (refund.state === "requested" || refund.state === "pending") return "refund_pending";
+    if (refund.state !== "succeeded") continue;
+    if (refund.amountMinor === null || !Number.isSafeInteger(refund.amountMinor) || refund.amountMinor <= 0 ||
+        refund.currency !== payment.amount.currency) return "refund_pending";
+    successful += refund.amountMinor;
+  }
+  if (!Number.isSafeInteger(successful) || successful > payment.amountRefundedMinor) return "refund_pending";
+  const settlement = payment.settlement;
+  if (!settlement?.settled.currency) return "not_settled";
+  if (settlement.settled.currency !== payment.amount.currency ||
+      (settlement.providerFee?.paidBy === "recipient" && settlement.providerFee.amount.currency !== payment.amount.currency)) return "settled_in_other_currency";
+  return null;
+}
+
 /** PLAN the payouts for a period. Admin-triggered; idempotent per (recipient account, period, currency). */
 export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutPolicy, period: string): Promise<SliceOutcome> {
   const bounds = periodBounds(period);
@@ -138,19 +174,8 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
   const ineligible: Array<{ paymentId: string; reason: IneligibleReason }> = [];
   const groups = new Map<string, BookingPaymentRecord[]>();
   for (const p of unpaid.value) {
-    if (p.state !== "succeeded" && p.state !== "partially_refunded") { ineligible.push({ paymentId: p.id, reason: "not_settled" }); continue; }
-    const b = await deps.store.loadBooking(p.bookingId);
-    if (!b.ok || !b.value) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
-    const booking = b.value;
-    if (!booking.completedAt) { ineligible.push({ paymentId: p.id, reason: "not_completed" }); continue; }
-    if (Date.parse(booking.completedAt) >= bounds.endExclusive.getTime()) { ineligible.push({ paymentId: p.id, reason: "completed_after_period" }); continue; }
-    if (!booking.disputeWindowExpiresAt) { ineligible.push({ paymentId: p.id, reason: "finalisation_unknown" }); continue; }
-    if (Date.parse(booking.disputeWindowExpiresAt) > now.getTime()) { ineligible.push({ paymentId: p.id, reason: "dispute_window_open" }); continue; }
-    const refunds = await deps.store.listRefundsForPayment(p.id);
-    if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
-    if (refunds.value.some((r) => r.state === "requested" || r.state === "pending")) { ineligible.push({ paymentId: p.id, reason: "refund_pending" }); continue; }
-    const settled = p.settlement?.settled.currency;
-    if (settled && settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
+    const reason = await paymentEligibilityRefusal(deps, p, bounds.endExclusive, now);
+    if (reason) { ineligible.push({ paymentId: p.id, reason }); continue; }
     const key = `${p.recipientPartyId}\u0000${p.recipientRef}\u0000${p.amount.currency}\u0000${p.provider}`;
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
@@ -221,6 +246,56 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
   return outcome(200, { period, report, ineligible });
 }
 
+/** A provider may already have accepted a request whose reference could not be saved.
+ * Keep the original payment reservations on every refusal, for signed webhook recovery. */
+async function reservedPayoutRefusal(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord): Promise<string | null> {
+  const bounds = periodBounds(payout.period);
+  const ids = new Set(payout.bookingPaymentIds);
+  if (!bounds || !ids.size || ids.size !== payout.bookingPaymentIds.length) return "payout_reservation_changed";
+  const reserved = await deps.store.listReservedPayoutPayments(payout.id);
+  if (!reserved.ok) return "payout_payments_unreadable";
+  const cleared = new Map<string, BookingPaymentRecord>();
+  for (const payment of reserved.value) {
+    if (!ids.delete(payment.id) || payment.payoutId !== payout.id || payment.provider !== payout.provider ||
+        payment.recipientPartyId !== payout.recipientPartyId || payment.recipientRef !== payout.recipientRef ||
+        payment.amount.currency !== payout.currency) return "payout_reservation_changed";
+    if (payment.state !== "succeeded" && payment.state !== "partially_refunded") return "not_settled";
+    if (!payment.intentRef) return "dispute_clearance_unavailable";
+    try {
+      const proof = await deps.provider.getIntentDisputeClearance({
+        intent: { intentRef: payment.intentRef, chargeModel: payment.chargeModel, recipientRef: payment.recipientRef },
+      });
+      if (proof.status !== "ok") return "dispute_clearance_unavailable";
+      if (proof.value !== "clear") return "provider_dispute";
+    } catch {
+      return "dispute_clearance_unavailable";
+    }
+    cleared.set(payment.id, payment);
+  }
+  if (ids.size) return "payout_reservation_changed";
+  // Network clearance may take time. Use the funds, refunds and bookings as they
+  // stand after those responses, and verify they still belong to the cleared intents.
+  const current = await deps.store.listReservedPayoutPayments(payout.id);
+  if (!current.ok) return "payout_payments_unreadable";
+  let amount = 0;
+  const now = deps.now();
+  if (now < bounds.endExclusive) return "period_not_closed";
+  for (const payment of current.value) {
+    const previous = cleared.get(payment.id);
+    if (!previous || payment.intentRef !== previous.intentRef || payment.provider !== previous.provider ||
+        payment.recipientRef !== previous.recipientRef || payment.recipientPartyId !== previous.recipientPartyId ||
+        payment.chargeModel !== previous.chargeModel || payment.bookingId !== previous.bookingId ||
+        payment.amount.currency !== payout.currency || payment.payoutId !== payout.id) return "payout_reservation_changed";
+    cleared.delete(payment.id);
+    const refusal = await paymentEligibilityRefusal(deps, payment, bounds.endExclusive, now);
+    if (refusal) return refusal;
+    amount += netForRecipientMinor(payment);
+  }
+  if (cleared.size) return "payout_reservation_changed";
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount !== payout.amountMinor) return "payout_amount_changed";
+  return null;
+}
+
 /** EXECUTE: request every planned (not held) payout of a period from the provider. */
 export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: readonly string[]): Promise<SliceOutcome> {
   const results: Array<{ payoutId: string; result: string }> = [];
@@ -232,6 +307,18 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     if (payout.state !== "planned") { results.push({ payoutId: id, result: `skipped_${payout.state}` }); continue; }
     const eligibilityRefusal = await payoutEligibilityRefusal(deps, payout);
     if (eligibilityRefusal) { results.push({ payoutId: id, result: eligibilityRefusal }); continue; }
+    const fundsRefusal = await reservedPayoutRefusal(deps, payout);
+    if (fundsRefusal) { results.push({ payoutId: id, result: fundsRefusal }); continue; }
+    // An operator hold or a recovered provider event may land while checking the payments.
+    const current = await deps.store.getPayout(id);
+    if (!current.ok || !current.value) { results.push({ payoutId: id, result: "unreadable" }); continue; }
+    if (current.value.state !== "planned") { results.push({ payoutId: id, result: `skipped_${current.value.state}` }); continue; }
+    if (current.value.updatedAt !== payout.updatedAt || current.value.payoutRef !== null) {
+      results.push({ payoutId: id, result: "changed_concurrently" }); continue;
+    }
+    const claim = await deps.store.claimPayoutDispatch(payout.id, payout.updatedAt, deps.now());
+    if (!claim.ok) { results.push({ payoutId: id, result: "dispatch_unavailable" }); continue; }
+    if (claim.value !== "first" && claim.value !== "retry") { results.push({ payoutId: id, result: claim.value }); continue; }
     const res = await deps.provider.requestPayout({
       idempotencyKey: payout.idempotencyKey,
       kind: "payout",
@@ -241,11 +328,20 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
     });
     const nowIso = deps.now().toISOString();
     if (res.status === "ok") {
+      const snapshot = res.value;
+      if (res.provider !== payout.provider || snapshot.livemode !== false || snapshot.kind !== "payout" || !snapshot.payoutRef ||
+          snapshot.recipientRef !== payout.recipientRef || snapshot.amount.currency !== payout.currency ||
+          snapshot.amount.amountMinor !== payout.amountMinor || snapshot.reference?.kind !== "rab_monthly_payout" ||
+          snapshot.reference.id !== payout.id) {
+        results.push({ payoutId: id, result: "payout_acknowledgment_unverified" }); continue;
+      }
       const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "requested", payoutRef: res.value.payoutRef, updatedAt: nowIso });
       results.push({ payoutId: id, result: w.ok ? "requested" : w.conflict ? "changed_concurrently" : "write_failed" });
       continue;
     }
     if ((res.status === "failed" && !res.retriable) || res.status === "declined") {
+      // A refusal after an earlier ambiguous send cannot prove that no transfer exists.
+      if (claim.value === "retry" || res.provider !== payout.provider) { results.push({ payoutId: id, result: "dispatch_outcome_unconfirmed" }); continue; }
       const w = await deps.store.transitionPayout(payout.id, ["planned"], { state: "failed", failureCode: res.reason, updatedAt: nowIso });
       let released = w.ok;
       if (w.ok) {

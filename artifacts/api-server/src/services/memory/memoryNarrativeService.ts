@@ -36,6 +36,7 @@
  * (fail-closed default for open owner question Q-NARR-4). The only write in
  * this module is the person's own consent row.
  */
+import { readDisplayableMemoryTags } from "../memoryProjections/derivativeRegistry.js";
 import { getOpenAI } from "../../lib/openai.js";
 import { readFlagState } from "../../lib/capability/schemaCapability.js";
 import { isTableAbsentError } from "../../lib/tableAbsence.js";
@@ -101,14 +102,14 @@ export async function loadOwnerNarrativeSource(sc: any, memoryId: string, ownerI
   if (!row || row.owner_id !== ownerId || row.state === "deleted" || row.state === "removed") return { state: "not_found" };
 
   const [tags, items] = await Promise.all([
-    sc.from("memory_tags").select("memory_id", { count: "exact", head: true }).eq("memory_id", memoryId).eq("status", "approved"),
+    readDisplayableMemoryTags(sc, [memoryId]),
     sc.from("memory_items").select("memory_id", { count: "exact", head: true }).eq("memory_id", memoryId),
   ]);
-  const people = countOf(tags, "memory_tags");
-  if (!people.ok) return { state: "unreadable", detail: people.detail };
+  if (tags.error) return { state: "unreadable", detail: "memory_tags unreadable" };
+  const people = tags.data.filter(tag => tag.status === "approved").length;
   const photos = countOf(items, "memory_items");
   if (!photos.ok) return { state: "unreadable", detail: photos.detail };
-  return { state: "ok", memory: row, counts: { photos: photos.n, people: people.n }, precisionGate };
+  return { state: "ok", memory: row, counts: { photos: photos.n, people }, precisionGate };
 }
 
 /** The deterministic summary over a loaded source. Pure; the route's default. */

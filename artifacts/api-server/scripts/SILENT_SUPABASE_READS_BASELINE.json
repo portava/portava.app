@@ -64,5 +64,5 @@
   "artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts::S2": 2,
   "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts::S2": 1,
   "artifacts/api-server/src/services/ranking/MediaFeedRankingService.ts::S2": 1,
-  "artifacts/api-server/src/services/tagging/TaggingService.ts::S4": 6
+  "artifacts/api-server/src/services/tagging/TaggingService.ts::S4": 5
 }

@@ -84,7 +84,8 @@ function makeDb(opts: FakeOpts) {
         const row = store.find((r) => r.flag === flag);
         return { data: row ? { enabled: !!row.enabled } : null, error: null };
       }
-      return { data: store.filter(match), error: null };
+      const rows = store.filter(match);
+      return { data: rows, count: rows.length, error: null };
     }
     const one = () => {
       const r = run();

@@ -3,7 +3,7 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 import {isFlagEnabled} from '../../lib/featureFlags.js';
 import {isBlockedBetween} from '../../lib/blockGuard.js';
 import {readCurrentIdentityVerification} from '../identityVerification/currentVerification.js';
-import {readBuddyPaymentReadiness} from '../payments/bookingPayments/recipientReadiness.js';
+import {buddyPaymentReadiness} from '../payments/bookingPayments/recipientReadiness.js';
 import {getRestrictionState} from '../trust/TrustRestrictionService.js';
 import {getSession} from './LayoverSessionService.js';
 import {consumerLayoverRecord,resolveSessionAirport} from './LayoverSnapshot.js';
@@ -36,7 +36,7 @@ export async function verifiedLayoverSpecialists<T extends {user_id:string;categ
 
 async function layoverSpecialistEligibility(db:SupabaseClient,userId:string):Promise<{ok:true}|Refusal>{
  const identity=await liveLayoverIdentity(db,userId);if(!identity.ok)return identity;
- const [payment,restrictions]=await Promise.all([layoverBuddyPaymentReadiness(db,userId),getRestrictionState(db,userId)]);
+ const [payment,restrictions]=await Promise.all([buddyPaymentReadiness(db,userId),getRestrictionState(db,userId)]);
  if(payment.state==='unreadable'||restrictions.degradedReason==='fail_closed')return refuse(503,'layover_specialist_checks_unavailable');
  if(payment.state!=='ready'||!restrictions.canHost)return refuse(403,'layover_specialist_unavailable');return {ok:true};
 }
@@ -105,12 +105,4 @@ export async function acceptLayoverBuddyChange(db:SupabaseClient,booking:Record<
  const prepared=await revalidateLayoverBuddyBooking(db,booking,{field:request.change_field,value:request.proposed_value??{}});if(!prepared.ok)return prepared;const c=prepared.context;
  const write=await db.rpc('layover_buddy_accept_change',{p_booking_id:booking.id,p_request_id:request.id,p_actor_id:actorId,p_note:typeof note==='string'?note:null,p_earliest_start:c.earliestStartsAt,p_end_by:c.endsBy,p_certification:c.certification});
  return write.error?refuse(409,'layover_change_not_applied'):{ok:true};
-}
-
-/** Only the existing readiness policy's two reads; no payment writer/provider surface enters this adapter. */
-async function layoverBuddyPaymentReadiness(db:SupabaseClient,userId:string){
- return readBuddyPaymentReadiness({
-  partyForProfile:async(profileId)=>{const r=await db.from('payment_parties').select('id').eq('profile_id',profileId).maybeSingle();return r.error?{ok:false,detail:'payment party unavailable'}:{ok:true,value:r.data?.id??null};},
-  getRecipient:async(partyId)=>{const r=await db.from('rent_buddy_payment_recipients').select('onboarding,charges_enabled').eq('party_id',partyId).maybeSingle();return r.error?{ok:false,detail:'payment recipient unavailable'}:{ok:true,value:r.data?{onboarding:r.data.onboarding,chargesEnabled:r.data.charges_enabled===true}:null};},
- },userId);
 }

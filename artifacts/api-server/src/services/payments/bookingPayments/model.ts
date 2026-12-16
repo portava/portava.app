@@ -55,6 +55,8 @@ export interface BookingForPayment {
   readonly travelerId: string;
   readonly buddyProfileId: string;
   readonly buddyUserId: string | null;
+  /** Present only for bookings admitted under a signed, effective rate edition. */
+  readonly bookedCommission?: { readonly bps: number; readonly version: string };
   /** The service country snapshotted on the booking (2212). */
   readonly serviceCountry: string | null;
   /** PRE-TAX service price in minor units (total_usd, which includes add-ons). Null when unreadable as money. */
@@ -85,6 +87,8 @@ export interface RecipientRecord {
   readonly onboarding: RecipientOnboardingState;
   readonly chargesEnabled: boolean;
   readonly payoutsEnabled: boolean;
+  readonly transfersActive: boolean;
+  readonly cardPaymentsActive: boolean;
   readonly requirementsDue: readonly string[];
   readonly providerUpdatedAt: string | null;
 }
@@ -243,9 +247,17 @@ export type WebhookEventOutcome = "applied" | "duplicate" | "stale" | "ignored";
 export interface WebhookEventReceipt {
   /** True when this event id was already PROCESSED (not merely received). */
   readonly alreadyProcessed: boolean;
+  readonly previouslyIgnored: boolean;
 }
 
 export interface BookingPaymentStore {
+  /** Immutable at booking creation, shared by every payment attempt. */
+  bookingAllocationVersion(bookingId: string): Promise<Read<1 | 2>>;
+  holdsBookingCommission(bookingId: string): Promise<Read<boolean>>;
+  recordCommissionProof(proof: {
+    provider: string; event: string; kind: "capture" | "refund" | "dispute"; payment: string;
+    reference: string; intent: string; recipient: string; currency: string; amount: number; fee: number | null;
+  }): Promise<Write>;
   loadBooking(bookingId: string): Promise<Read<BookingForPayment | null>>;
   /** The only booking write this slice makes: the `payment_status` projection. */
   setBookingPaymentStatus(bookingId: string, status: "pending" | "captured" | "partial" | "refunded" | "failed"): Promise<Write>;
@@ -261,6 +273,7 @@ export interface BookingPaymentStore {
   getRecipient(partyId: string): Promise<Read<RecipientRecord | null>>;
   findRecipientByRef(provider: string, recipientRef: string): Promise<Read<RecipientRecord | null>>;
   upsertRecipient(rec: RecipientRecord): Promise<Write>;
+  updateExistingRecipient(rec: RecipientRecord): Promise<Read<RecipientRecord | null>>;
 
   listPaymentsForBooking(bookingId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
   findPaymentByIntent(provider: string, intentRef: string): Promise<Read<BookingPaymentRecord | null>>;
@@ -274,6 +287,7 @@ export interface BookingPaymentStore {
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
+  listReservedPayoutPayments(payoutId: string): Promise<Read<readonly BookingPaymentRecord[]>>;
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
 
   insertRefund(rec: RefundRecord): Promise<Write>;
@@ -281,6 +295,7 @@ export interface BookingPaymentStore {
   updateRefund(id: string, patch: Partial<RefundRecord>): Promise<Write>;
   listRefundsForPayment(bookingPaymentId: string): Promise<Read<readonly RefundRecord[]>>;
 
+  claimPayoutDispatch(id: string, expectedUpdatedAt: string, now: Date): Promise<Read<"first" | "retry" | "changed_concurrently" | "dispatch_window_expired">>;
   insertPayout(rec: MonthlyPayoutRecord): Promise<Write>;
   getPayout(id: string): Promise<Read<MonthlyPayoutRecord | null>>;
   findPayoutByRef(provider: string, payoutRef: string): Promise<Read<MonthlyPayoutRecord | null>>;

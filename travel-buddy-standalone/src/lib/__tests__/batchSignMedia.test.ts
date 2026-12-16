@@ -18,8 +18,11 @@
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import {
   batchSignUrls,
+  _evictBatchSignEntry,
+  lastSignOutcome,
   _resetBatchSignCache,
   _getCacheSize,
   _setTestSignTokenProvider,
@@ -123,6 +126,65 @@ describe('batchSignUrls', () => {
     assert.equal(signCalled, false, 'sign endpoint should not be called without a token');
     assert.equal(result.get(URL_A), URL_A);
     assert.equal(result.get(URL_B), URL_B);
+  });
+
+  it('refreshes a short-lived story URL when its lease ends', async () => {
+    let calls = 0;
+    let now = 1000;
+    Date.now = () => now;
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      signed: { [URL_A]: SIGNED_A + ++calls }, ttlSeconds: 15,
+    }));
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), SIGNED_A + '1');
+    now += 16000;
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), SIGNED_A + '2');
+  });
+
+  it('evicts every cached size of an image when a load needs to retry', async () => {
+    let requests = 0;
+    stubFlagFetch(true, () => ({ [URL_A]: SIGNED_A + ++requests }));
+    await batchSignUrls([URL_A], { width: 128 });
+    await batchSignUrls([URL_A], { width: 512 });
+    _evictBatchSignEntry(URL_A);
+    await batchSignUrls([URL_A], { width: 128 });
+    await batchSignUrls([URL_A], { width: 512 });
+    assert.equal(requests, 4);
+  });
+
+  it('clears cached sizes when the server denies the same image at another size', async () => {
+    stubFlagFetch(true);
+    await batchSignUrls([URL_A], { width: 128 });
+    stubFlagFetch(true, () => ({ [URL_A]: null }));
+    await batchSignUrls([URL_A], { width: 512 });
+    assert.equal((await batchSignUrls([URL_A], { width: 128 })).get(URL_A), URL_A);
+    assert.equal(lastSignOutcome(URL_A), 'denied');
+  });
+
+  it('drops pending and cached links when the signed-in viewer changes', async () => {
+    setDiscoveryViewerFromSession('first-media-viewer');
+    try {
+      stubFlagFetch(true);
+      await batchSignUrls([URL_B]);
+      let release!: () => void;
+      const started = new Promise<void>((ready) => {
+        globalThis.fetch = async () => {
+          ready();
+          await new Promise<void>((done) => { release = done; });
+          return new Response(JSON.stringify({ signed: { [URL_A]: SIGNED_A }, ttlSeconds: 3600 }));
+        };
+      });
+      const pending = batchSignUrls([URL_A]);
+      await started;
+      setDiscoveryViewerFromSession('second-media-viewer');
+      release();
+      assert.equal((await pending).get(URL_A), URL_A);
+      assert.equal(_getCacheSize(), 0);
+      globalThis.fetch = async () => new Response(null, { status: 403 });
+      assert.equal((await batchSignUrls([URL_B])).get(URL_B), URL_B);
+      assert.equal(lastSignOutcome(URL_B), 'denied');
+    } finally {
+      setDiscoveryViewerFromSession(null);
+    }
   });
 
   it('cache miss fires POST and returns signed URLs', async () => {

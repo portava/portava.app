@@ -71,8 +71,8 @@
  *     No provider operation, onboarding, account creation or payout is run.
  *     Checkout still revalidates with the provider; payout timing and finalized
  *     earnings remain the payment domain's responsibility (OD-PAY-1/4/10).
- *     The gate retains its existing capability polarity: absent, disabled or
- *     unreadable means the previous resolver. Once enabled, missing payment
+ *     A disabled or absent rollout keeps the previous resolver. Unreadable
+ *     rollout state withholds the Buddy lane. Once enabled, missing payment
  *     or verification schema is unavailable, never ready. Currency support
  *     follows the current booking store's USD pricing, not a new quote system.
  *
@@ -84,8 +84,9 @@
  * fan-out → `partial` naming `buddies`). A buddy whose standing could not be
  * read is never served on the strength of a missing row.
  */
+import { exceptionOverlappingFrom, readBuddySchedulePages } from "./rentBuddyAvailability.js";
 import { getCategoryRiskLevel } from "./rentaBuddyScanner.js";
-import { isFlagEnabled } from "./featureFlags.js";
+import { readFlagState } from "./capability/schemaCapability.js";
 import { checkBookingKycGate } from "./rentBuddyKycGate.js";
 import { readCurrentIdentityVerification } from "../services/identityVerification/currentVerification.js";
 import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
@@ -95,6 +96,12 @@ import { selectChargeModel } from "../services/payments/PaymentProvider.js";
 import { readBuddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
 import { supabaseBookingPaymentStore } from "../services/payments/bookingPayments/supabaseStore.js";
 import { mapLimit } from "../services/telegraph/inboxReads.js";
+
+export const DISCOVERY_BUDDY_LAUNCH_GATE_FLAG = "discovery_buddy_launch_gate_enabled";
+
+export function readBuddyRollout(sc: any) {
+  return readFlagState(sc, DISCOVERY_BUDDY_LAUNCH_GATE_FLAG);
+}
 
 // ── The ask ──────────────────────────────────────────────────────────────────
 
@@ -295,7 +302,7 @@ export type BuddyEligibilityRead =
   | { ok: true; ineligible: ReadonlyMap<string, BuddyIneligibleReason> }
   | { ok: false; relation: string; error: unknown };
 
-type Resolved = { data: unknown; error: unknown };
+type Resolved = { data: unknown; error: unknown; count?: number | null };
 
 async function settle(p: PromiseLike<Resolved>): Promise<Resolved> {
   try {
@@ -315,6 +322,7 @@ export async function readBuddyEligibility(
   sc: any,
   userIds: readonly string[],
   ask: BuddyAsk,
+  launchGate?: "on" | "off",
 ): Promise<BuddyEligibilityRead> {
   const ids = [...new Set(userIds)].filter(Boolean);
   if (ids.length === 0) return { ok: true, ineligible: new Map() };
@@ -341,40 +349,37 @@ export async function readBuddyEligibility(
 
   // Windows are read only when the request asked about a window, and only for
   // buddies that could otherwise be served.
-  const windowsByBuddy = new Map<string, { unavailableDates: Set<string>; exceptions: Array<{ exception_date: string; end_date: string | null }> }>();
-  const askedDates = ask.dates !== null && ask.dates.length > 0 ? ask.dates : null;
-  if (askedDates) {
-    const buddyIds = [...rowByUser.values()].map((r) => r.id).filter(Boolean);
+  const blockedDates = new Map<string, Set<string>>();
+  const askedDates = ask.dates;
+  if (askedDates?.length) {
+    const buddyIds = ids.map((userId) => rowByUser.get(userId)?.id).filter((id): id is string => Boolean(id));
     if (buddyIds.length > 0) {
-      const lastDay = [...askedDates].sort().at(-1)!;
-      const [availQ, excQ] = await Promise.all([
-        settle(sc.from("rent_buddy_availability")
-          .select("buddy_id, date, is_available")
-          .in("buddy_id", buddyIds)
-          .in("date", [...askedDates])),
-        settle(sc.from("buddy_availability_exceptions")
-          .select("buddy_id, exception_date, end_date")
-          .in("buddy_id", buddyIds)
-          .lte("exception_date", lastDay)),
-      ]);
-      if (availQ.error) return { ok: false, relation: "rent_buddy_availability", error: availQ.error };
-      if (excQ.error) return { ok: false, relation: "buddy_availability_exceptions", error: excQ.error };
-      const slot = (id: string) => {
-        let w = windowsByBuddy.get(id);
-        if (!w) { w = { unavailableDates: new Set(), exceptions: [] }; windowsByBuddy.set(id, w); }
-        return w;
+      const days = [...new Set(askedDates)].sort();
+      const firstDay = days[0]!;
+      const lastDay = days.at(-1)!;
+      const block = (buddyId: string, day: string) => {
+        const dates = blockedDates.get(buddyId) ?? new Set<string>();
+        dates.add(day);
+        blockedDates.set(buddyId, dates);
       };
-      for (const r of (Array.isArray(availQ.data) ? availQ.data : []) as any[]) {
-        if (r && r.is_available === false && typeof r.date === "string") slot(String(r.buddy_id)).unavailableDates.add(r.date);
-      }
-      for (const r of (Array.isArray(excQ.data) ? excQ.data : []) as any[]) {
-        if (r && typeof r.exception_date === "string") {
-          slot(String(r.buddy_id)).exceptions.push({
-            exception_date: r.exception_date,
-            end_date: typeof r.end_date === "string" ? r.end_date : null,
-          });
-        }
-      }
+      const [availabilityError, exceptionError] = await Promise.all([
+        readBuddySchedulePages(() => sc.from("rent_buddy_availability")
+          .select("id, buddy_id, date", { count: "exact" })
+          .in("buddy_id", buddyIds).in("date", days).eq("is_available", false),
+          row => block(row.buddy_id, row.date)),
+        readBuddySchedulePages(() => sc.from("buddy_availability_exceptions")
+          .select("id, buddy_id, exception_date, end_date", { count: "exact" })
+          .in("buddy_id", buddyIds).lte("exception_date", lastDay)
+          .or(exceptionOverlappingFrom(firstDay)),
+          row => {
+            const end = row.end_date ?? row.exception_date;
+            for (const day of days) {
+              if (row.exception_date <= day && day <= end) block(row.buddy_id, day);
+            }
+          }),
+      ]);
+      if (availabilityError) return { ok: false, relation: "rent_buddy_availability", error: availabilityError };
+      if (exceptionError) return { ok: false, relation: "buddy_availability_exceptions", error: exceptionError };
     }
   }
 
@@ -384,14 +389,16 @@ export async function readBuddyEligibility(
     const verdict = buddyEligibility(
       row,
       limitsByUser.get(uid) ?? null,
-      row ? (windowsByBuddy.get(row.id) ?? null) : null,
+      row ? { unavailableDates: blockedDates.get(row.id) ?? new Set<string>(), exceptions: [] } : null,
       ask,
     );
     if (!verdict.eligible) ineligible.set(uid, verdict.reason);
   }
   const candidates = ids.filter((userId) => !ineligible.has(userId));
   if (candidates.length === 0) return { ok: true, ineligible };
-  if (!(await isFlagEnabled(sc, "discovery_buddy_launch_gate_enabled"))) return { ok: true, ineligible };
+  const rollout = launchGate ?? await readBuddyRollout(sc);
+  if (rollout === "unreadable") return { ok: false, relation: "feature_flags", error: new Error("Buddy launch status unavailable") };
+  if (rollout !== "on") return { ok: true, ineligible };
 
   const readiness = paymentsReadiness();
   const resolution = resolvePaymentProvider();

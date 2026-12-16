@@ -340,7 +340,7 @@ export function judgeRoutedCandidate(args: {
   const { key, record, legs, risk, straightLine } = args;
   const nowMs = certifiedPlanningInstant(record);
   const hardReturnMs = record.deadline.hardReturnTime.getTime();
-  const windowStartMs = Math.max(nowMs, record.envelope.earliestOutTime.getTime());
+  const windowStartMs = certifiedLandsideStart(record);
   const out = legs.outbound;
   const back = legs.returnLeg;
   const robustness = robustnessOf(legs, policy);
@@ -444,7 +444,7 @@ export async function routeLayoverCandidates(input: RouteLayoverCandidatesInput)
   const policy = LAYOVER_ROUTED_POLICY;
   const { record, airport } = input;
   const nowMs = certifiedPlanningInstant(record);
-  const windowStartMs = Math.max(nowMs, record.envelope.earliestOutTime.getTime());
+  const windowStartMs = certifiedLandsideStart(record);
   const usable = record.envelope.usableMinutes;
   const provider = layoverRoutesGuardedCorridor(input.corridorProvider ?? LAYOVER_RETURN_CORRIDOR_PROVIDER);
   const prefiltered: Partial<Record<RoutedPrefilter, number>> = {};
@@ -624,7 +624,7 @@ export function universeRoutingPlan<T extends UniverseRoutable>(args: {
 }): UniverseRoutingPlan<T> {
   const policy = LAYOVER_ROUTED_POLICY;
   const { record, centre } = args;
-  const windowStartMs = Math.max(certifiedPlanningInstant(record), record.envelope.earliestOutTime.getTime());
+  const windowStartMs = certifiedLandsideStart(record);
   const usable = record.envelope.usableMinutes;
   const results = new Map<string, RoutedCandidate>();
   const terms = new WeakMap<T, RoutedFeasibilityTerms>();
@@ -913,7 +913,7 @@ export async function applyRoutedRecommendationPass<C extends RoutableRecommenda
 
 const routedLogger = rootLogger.child({ service: "LayoverRoutedFeasibility" });
 
-import { certifiedPlanningInstant } from "../layover/layoverCanonicalValidity.js";
+import { certifiedLandsideStart, certifiedPlanningInstant } from "../layover/layoverCanonicalValidity.js";
 
 import { assessReturnRisk } from '../../lib/providers/returnRouteRisk.js';
 import { logger as transitLogger } from '../../lib/logger.js';

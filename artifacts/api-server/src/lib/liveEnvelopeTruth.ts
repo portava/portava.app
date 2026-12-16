@@ -5,7 +5,7 @@
  *
  * PURE. No I/O, no clock of its own.
  */
-import type { ConfidenceBand } from "./intelContracts.js";
+import { mayRenderAsLive, type ConfidenceBand } from "./intelContracts.js";
 import { deriveFreshness } from "./mapObjects.js";
 import { composeTruth, type TruthMetadata } from "./experienceTruth.js";
 import { coverageFromBucket, deriveWallTruthClass } from "./wallProjection.js";
@@ -38,4 +38,24 @@ export function truthOfEnvelopes(envelopes: readonly LiveClaimEnvelope[], nowMs:
 /** True when the envelope's class may be rendered as a current observation (observed / corroborated). */
 export function envelopeIsObservational(e: LiveClaimEnvelope, nowMs: number): boolean {
   return truthClassMayRenderAsObservation(truthOfEnvelope(e, nowMs).truthClass);
+}
+
+/** The shared live constraint gate for a snapshot used in ranking or on a venue. */
+export function liveConstraintEligible(env: LiveClaimEnvelope, nowMs: number): boolean {
+  if (!env || env.state !== "live" || (env.band !== "live" && env.band !== "strong")) return false;
+  const until = Date.parse(env.validUntil);
+  return mayRenderAsLive(env.sourceClass) && Number.isFinite(until) && until > nowMs;
+}
+
+export function crowdLevelOf(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && "level" in value && typeof value.level === "string") return value.level;
+  return null;
+}
+
+export const UNSAFE_CROWD_LEVEL = "unsafe_density";
+
+/** The input contains only current observational readings, in the source's confidence order. */
+export function crowdWarningReading(qualified: readonly LiveClaimEnvelope[]): LiveClaimEnvelope | undefined {
+  return qualified.find((e) => (e.claimType === "crowd.level" || e.claimType === "crowd") && crowdLevelOf(e.value) === UNSAFE_CROWD_LEVEL);
 }

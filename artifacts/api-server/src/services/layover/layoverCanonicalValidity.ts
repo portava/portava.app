@@ -11,3 +11,8 @@ export function markCanonicalValidation(record: ClockedRecord, nowMs: number): v
 export function certifiedPlanningInstant(record: ClockedRecord): number {
   return VALIDATED_AT.get(record) ?? record.inputs.nowMs;
 }
+
+/** A landside journey can begin only after the certified exit time and the latest validation. */
+export function certifiedLandsideStart(record: ClockedRecord & { envelope: { earliestOutTime: Date } }): number {
+  return Math.max(certifiedPlanningInstant(record), record.envelope.earliestOutTime.getTime());
+}

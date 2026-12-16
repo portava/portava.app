@@ -28,7 +28,7 @@ export type MemoryRowsLoad = () => Promise<
   { ok: true; rows: MemoryRowView[]; truncated?: boolean } | { ok: false; message: string }
 >;
 
-type State =
+export type MemoryRowsState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'ready'; rows: MemoryRowView[]; truncated: boolean };
@@ -45,18 +45,17 @@ export function placeLine(city: string | null | undefined, country: string | nul
   return s || null;
 }
 
-export function MemoryRowsScreen({
-  title, intro, load, emptyTitle, emptyBody, testID, header,
-}: {
+type RowsProps = {
   title: string;
-  intro?: string | null; /** Rendered above the list in every state (the §7 candidate inbox on the timeline). */ header?: React.ReactNode;
-  load: MemoryRowsLoad;
+  intro?: string | null;
+  header?: React.ReactNode;
   emptyTitle: string;
   emptyBody: string;
   testID?: string;
-}) {
-  const insets = useSafeAreaInsets();
-  const [state, setState] = useState<State>({ kind: 'loading' });
+};
+
+export function MemoryRowsScreen({ load, ...props }: RowsProps & { load: MemoryRowsLoad }) {
+  const [state, setState] = useState<MemoryRowsState>({ kind: 'loading' });
 
   const run = useCallback(async () => {
     setState({ kind: 'loading' });
@@ -66,6 +65,12 @@ export function MemoryRowsScreen({
 
   useEffect(() => { void run(); }, [run]);
 
+  return <MemoryRowsContent {...props} state={state} run={run} />;
+}
+
+export function MemoryRowsContent({ title, intro, emptyTitle, emptyBody, testID, header, state, run }:
+  RowsProps & { state: MemoryRowsState; run: () => void }) {
+  const insets = useSafeAreaInsets();
   return (
     <View style={s.screen} testID={testID}>
       <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>

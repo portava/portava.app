@@ -413,3 +413,15 @@ describe("GET /api/trips/:tripId/posts — delayed-publish gate", () => {
     }
   });
 });
+
+
+describe("Pulse video duration", () => {
+  it("accepts measured durations through the 60-second composer limit", async () => {
+    const { createPostSchema } = await import("../lib/postSchemas.js");
+    const post = { content: "Video from the waterfront", mediaType: "video/mp4" };
+    for (const seconds of [12, 60]) {
+      assert.equal(createPostSchema.safeParse({ ...post, mediaDurationSeconds: seconds }).success, true);
+    }
+    assert.equal(createPostSchema.safeParse({ ...post, mediaDurationSeconds: 61 }).success, false);
+  });
+});

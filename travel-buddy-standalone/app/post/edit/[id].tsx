@@ -3,8 +3,8 @@
  *
  * Fixes the beta-audit P0 where PostCard's "Edit" action navigated to a
  * nonexistent route. Owners can edit the post's caption and visibility via
- * the existing updatePost service (content + visibility are the fields the
- * API contract supports; media editing is out of scope here).
+ * the existing updatePost service (each owned attachment also has
+ * independently editable description fields).
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import {
@@ -14,6 +14,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Globe, Lock, Luggage } from 'lucide-react-native';
 import { getPostById, updatePost, type PostRow, type PostVisibility } from '../../../src/services/posts';
+import { updateMediaDescription } from '../../../src/services/postcards';
 import { useSession } from '../../../src/context/SessionContext';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 
@@ -132,6 +133,12 @@ export default function EditPostScreen() {
           />
           <Text style={s.count}>{content.length}/{CONTENT_MAX}</Text>
 
+          {post.media?.map((item, index) => item.id && item.altText !== undefined ? (
+            <AttachmentDescription key={item.id} postId={post.id} mediaId={item.id}
+              title={`${item.media_type === 'video' ? 'Video' : 'Photo'} ${index + 1}`}
+              initialCaption={item.caption ?? ''} initialAlt={item.altText ?? ''} />
+          ) : null)}
+
           <Text style={s.label}>VISIBILITY</Text>
           <View style={s.visRow}>
             {VISIBILITY_OPTIONS.map(({ value, label, Icon }) => {
@@ -158,6 +165,40 @@ export default function EditPostScreen() {
         </ScrollView>
       )}
     </KeyboardAvoidingView>
+  );
+}
+
+function AttachmentDescription({ postId, mediaId, title, initialCaption, initialAlt }: {
+  postId: string; mediaId: string; title: string; initialCaption: string; initialAlt: string;
+}) {
+  const [caption, setCaption] = useState(initialCaption);
+  const [alt, setAlt] = useState(initialAlt);
+  const [saved, setSaved] = useState({ caption: initialCaption, alt: initialAlt });
+  const [saving, setSaving] = useState(false);
+  const dirty = saved.caption !== caption || saved.alt !== alt;
+  async function save() {
+    if (saving || !dirty) return;
+    setSaving(true);
+    const result = await updateMediaDescription(postId, mediaId, {
+      ...(caption !== saved.caption ? { caption: caption || null } : {}),
+      ...(alt !== saved.alt ? { altText: alt || null } : {}),
+    });
+    setSaving(false);
+    if (result.ok) setSaved({ caption, alt });
+    else Alert.alert('Could not save media description', result.message ?? 'Please try again.');
+  }
+  return (
+    <View>
+      <Text style={s.label}>{title} caption</Text>
+      <TextInput accessibilityLabel={`${title} caption`} multiline maxLength={2000} editable={!saving}
+        style={s.input} value={caption} onChangeText={setCaption} />
+      <Text style={s.label}>{title} alt text</Text>
+      <TextInput accessibilityLabel={`${title} alt text`} multiline maxLength={1000} editable={!saving}
+        style={s.input} value={alt} onChangeText={setAlt} />
+      <Pressable accessibilityRole="button" onPress={save} disabled={!dirty || saving}>
+        <Text style={[s.saveText, !dirty && s.saveTextDisabled]}>{saving ? 'Saving…' : `Save ${title.toLowerCase()} description`}</Text>
+      </Pressable>
+    </View>
   );
 }
 

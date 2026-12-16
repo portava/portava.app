@@ -21,6 +21,11 @@ import {
   type ListNotificationsParams,
 } from '../services/notifications.ts';
 import { getDeviceTimezone } from '../services/pushTokenService.ts';
+import { useTagDisplayGrant } from './useTagDisplayRead.ts';
+import { useNotificationTagRows } from './useNotificationTagRows.ts';
+import { activityUpdate, isProtectedTagNotice, protectedTagEventType, tagNoticeViewer } from '../services/notificationTagPrivacy.ts';
+import { tagDisplayState } from '../services/tagDisplayPrivacy.ts';
+import { viewerKeyForToken, currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import { freshToken } from '../services/apiToken.ts';
 import { showNotificationToast } from '../components/NotificationToast.tsx';
 import { _connectOnce, STREAM_RECONNECT_BASE_MS, nextStreamReconnectDelay, grownReconnectDelay } from './notificationStreamUtils.ts';
@@ -35,7 +40,9 @@ const NOTIF_POLL_MS  = 120_000;
 // ── useNotifications ──────────────────────────────────────────────────────────
 
 export function useNotifications(params: ListNotificationsParams = {}) {
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const refresh = useRef<() => void>(() => {});
+  const queryKey = JSON.stringify(params);
+  const { rows: notifications, start, replace, update: setNotifications, totalVerified, canOpen } = useNotificationTagRows(queryKey, refresh);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,43 +53,53 @@ export function useNotifications(params: ListNotificationsParams = {}) {
   const limit = params.limit ?? 20;
 
   const reload = useCallback(async () => {
+    const request = start();
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
     offsetRef.current = 0;
     const res = await listNotifications({ ...params, limit, offset: 0 });
+    if (!request.current()) return;
     if (res.ok && res.data) {
-      setNotifications(res.data.notifications);
+      replace(res.data.notifications);
       setTotal(res.data.total);
     } else {
       setError(res.message ?? 'Failed to load notifications');
     }
     setLoading(false);
-  }, [JSON.stringify(params), limit]);
+  }, [queryKey, limit, start, replace]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore) return;
     const nextOffset = offsetRef.current + limit;
     if (nextOffset >= total) return;
+    const request = start();
     setLoadingMore(true);
     const res = await listNotifications({ ...params, limit, offset: nextOffset });
+    if (!request.current()) return;
     if (res.ok && res.data) {
-      setNotifications((prev) => [...prev, ...res.data!.notifications]);
+      replace(res.data.notifications, (previous, received) => [...previous, ...received]);
       setTotal(res.data.total);
       offsetRef.current = nextOffset;
     }
     setLoadingMore(false);
-  }, [params, limit, total, loadingMore]);
+  }, [queryKey, limit, total, loadingMore, start, replace]);
 
   const refetchFirstPage = useCallback(async () => {
+    const request = start();
     const res = await listNotifications({ ...params, limit, offset: 0 });
+    if (!request.current()) return;
+    setLoading(false);
+    setLoadingMore(false);
     if (res.ok && res.data) {
-      setNotifications(res.data.notifications);
+      replace(res.data.notifications);
       setTotal(res.data.total);
       // The list now holds exactly page 1, so pagination must restart from 0 —
       // otherwise the next loadMore would skip the pages the replace dropped.
       offsetRef.current = 0;
     }
-  }, [JSON.stringify(params), limit]);
+  }, [queryKey, limit, start, replace]);
+  useEffect(() => { refresh.current = refetchFirstPage; }, [refetchFirstPage]);
 
   const silentPoll = useCallback(async () => {
     if (appStateRef.current !== 'active') return;
@@ -111,7 +128,7 @@ export function useNotifications(params: ListNotificationsParams = {}) {
     setNotifications((prev) =>
       prev.map((n) => n.id === id ? { ...n, readAt: new Date().toISOString() } : n),
     );
-  }, []);
+  }, [setNotifications]);
 
   const markAllRead = useCallback(async (category?: NotificationCategory) => {
     await markAllNotificationsRead(category);
@@ -119,111 +136,92 @@ export function useNotifications(params: ListNotificationsParams = {}) {
     setNotifications((prev) =>
       prev.map((n) => (!n.readAt && (!category || n.category === category)) ? { ...n, readAt: now } : n),
     );
-  }, []);
+  }, [setNotifications]);
 
   const dismiss = useCallback(async (id: string) => {
     await dismissNotification(id);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
-  }, []);
+  }, [setNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.readAt).length;
 
-  return { notifications, total, loading, error, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss };
+  return { notifications, canOpenNotification: canOpen, total: totalVerified ? total : notifications.length, loading, error, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss };
 }
 
 // ── useUnreadNotificationCount ────────────────────────────────────────────────
 
 export function useUnreadNotificationCount() {
-  const [count, setCount] = useState(0);
+  const [counts, setCounts] = useState<import('../services/notifications.ts').UnreadNotificationCounts | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-
+  const sequence = useRef(0);
+  const invalidate = useCallback(() => { sequence.current++; }, []);
   const refresh = useCallback(async () => {
-    const c = await getUnreadNotificationCount();
-    setCount(c);
+    const request = ++sequence.current;
+    const response = await getUnreadNotificationCount(true);
+    if (request !== sequence.current) return;
+    setCounts(previous => response ?? (previous ? { ...previous, tagDisplayGrant: null, memoryTagUnreadCount: 0 } : null));
   }, []);
-
-  useEffect(() => { refresh(); }, [refresh]);
-
+  const permission = useTagDisplayGrant({
+    grant: counts?.tagDisplayGrant, viewerId: counts?.viewerId ?? null,
+    receipt: counts, refresh, invalidatePending: invalidate,
+  });
+  useEffect(() => { void refresh(); return invalidate; }, [refresh, invalidate, permission.viewerId]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
       appStateRef.current = next;
-      if (next === 'active') refresh();
+      if (next === 'active') void refresh();
     });
     const timer = setInterval(() => {
-      if (appStateRef.current === 'active') refresh();
+      if (appStateRef.current === 'active') void refresh();
     }, UNREAD_POLL_MS);
     return () => { sub.remove(); clearInterval(timer); };
   }, [refresh]);
 
-  // Realtime: bump the badge immediately on a bus event, then reconcile with
-  // the server count (the optimistic bump covers SSE→DB read lag).
-  useEffect(() => {
-    return subscribeNotificationEvents(() => {
-      setCount((c) => c + 1);
-      refresh();
-    });
-  }, [refresh]);
-
+  // SSE is only a wake-up. A late tag notice cannot increment the bell before
+  // the database verifies that it still belongs in this recipient's inbox.
+  useEffect(() => subscribeNotificationEvents(() => { void refresh(); }), [refresh]);
+  const count = counts && counts.viewerId === permission.viewerId
+    ? counts.ordinaryUnreadCount + (permission.tagsVisible && permission.ownTagsVisible ? counts.memoryTagUnreadCount : 0)
+    : 0;
   return { count, refresh };
 }
 
 // ── useRecentNotifications (for bell popover) ─────────────────────────────────
 
 export function useRecentNotifications() {
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const refresh = useRef<() => void>(() => {});
+  const { rows: notifications, start, replace, update, canOpen } = useNotificationTagRows('recent', refresh);
   const [loading, setLoading] = useState(false);
-  // Ids prepended optimistically from SSE payloads that the server hasn't
-  // confirmed yet — preserved across reconciling refetches so a stale server
-  // read (SSE→DB lag) can't silently drop a just-arrived notification.
-  const optimisticIdsRef = useRef<Set<string>>(new Set());
-  // Monotonic fetch sequence so an older refetch resolving late can't
-  // overwrite the result of a newer one.
-  const fetchSeqRef = useRef(0);
-
-  /** Merge a server list with still-pending optimistic entries. */
-  const applyServerList = useCallback((items: AppNotification[]) => {
-    setNotifications((prev) => {
-      const serverIds = new Set(items.map((n) => n.id));
-      for (const id of optimisticIdsRef.current) {
-        if (serverIds.has(id)) optimisticIdsRef.current.delete(id);
-      }
-      const pending = prev.filter((n) => optimisticIdsRef.current.has(n.id));
-      return pending.length ? [...pending, ...items] : items;
-    });
-  }, []);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    const seq = ++fetchSeqRef.current;
-    const items = await getRecentNotifications();
-    if (seq === fetchSeqRef.current) applyServerList(items);
-    setLoading(false);
-  }, [applyServerList]);
-
-  // Realtime: optimistically prepend the arriving notification (the SSE payload
-  // carries the full record) so an open popover updates with zero latency, then
-  // reconcile silently with the server (covers SSE→DB read lag). Mirrors the
-  // optimistic bump pattern in useUnreadNotificationCount.
-  useEffect(() => {
-    return subscribeNotificationEvents((event) => {
-      if (event.id) {
-        setNotifications((prev) => {
-          if (prev.some((n) => n.id === event.id)) return prev;
-          optimisticIdsRef.current.add(event.id!);
-          return [event as AppNotification, ...prev];
-        });
-      }
-      const seq = ++fetchSeqRef.current;
-      getRecentNotifications()
-        .then((items) => { if (seq === fetchSeqRef.current) applyServerList(items); })
-        .catch(() => { /* keep current list */ });
-    });
-  }, [applyServerList]);
-
-  return { notifications, loading, reload };
+  const optimistic = useRef(new Set<string>());
+  const confirmed = useCallback(async (showLoading = false) => {
+    const request = start();
+    if (showLoading) setLoading(true);
+    try {
+      const items = await getRecentNotifications();
+      if (!request.current()) return;
+      replace(items, (previous, received) => {
+        const settled = new Set(received.map(n => n.id));
+        for (const id of settled) optimistic.current.delete(id);
+        return [...previous.filter(n => !isProtectedTagNotice(n) && optimistic.current.has(n.id)), ...received];
+      });
+    } finally { if (request.current()) setLoading(false); }
+  }, [start, replace]);
+  const reload = useCallback(() => confirmed(true), [confirmed]);
+  useEffect(() => { refresh.current = () => { void confirmed().catch(() => {}); }; }, [confirmed]);
+  useEffect(() => subscribeNotificationEvents(event => {
+    if (event.id && typeof event.eventType === 'string' && !isProtectedTagNotice(event) && typeof event.title === 'string') {
+      update(previous => {
+        if (previous.some(n => n.id === event.id)) return previous;
+        optimistic.current.add(event.id!);
+        return [event as AppNotification, ...previous];
+      });
+    }
+    void confirmed().catch(() => {});
+  }), [confirmed, update]);
+  return { notifications, loading, reload, canOpenNotification: canOpen };
 }
 
-// ── useNotificationStream ─────────────────────────────────────────────────────
+// ── useNotificationStream ────────────────────────────────────────────────────
 // Connects to the SSE notification stream endpoint and fires in-app toast banners
 // for every `notification.created` event received while the app is in the foreground.
 // Uses XMLHttpRequest (React Native compatible; EventSource is not available).
@@ -274,8 +272,25 @@ export function useNotificationStream() {
           if (eventName === 'notification.created') {
             try {
               const notification = JSON.parse(dataStr) as AppNotification;
-              showNotificationToast(notification);
-              emitNotificationEvent(notification as unknown as import('../services/notificationEvents.ts').NotificationCreatedEvent);
+              const tagType = protectedTagEventType(notification);
+              if (tagType) {
+                // No raw actor, source, title, id or deep link reaches the bus.
+                emitNotificationEvent({ eventType: tagType });
+                const viewer = tagDisplayState().ownerId;
+                const scope = currentDiscoveryScope();
+                if (viewer && tagDisplayState().ownTagsVisible && viewerKeyForToken(token) === 'u:' + viewer && tagNoticeViewer(notification) === viewer && notification.id) {
+                  void listNotifications({ id: notification.id, limit: 1 }).then(result => {
+                    if (!activeRef.current || appStateRef.current !== 'active' || scope.epoch !== currentDiscoveryScope().epoch ||
+                        tagDisplayState().ownerId !== viewer || !tagDisplayState().ownTagsVisible || !result.ok) return;
+                    const row = result.data?.notifications.find(n => n.id === notification.id && tagNoticeViewer(n) === viewer &&
+                      protectedTagEventType(n) === tagType && /^[a-f0-9]{64}$/.test(n.tagDisplayGrant ?? ''));
+                    if (row) showNotificationToast(activityUpdate(viewer));
+                  }).catch(() => {});
+                }
+              } else if (typeof notification.eventType === 'string' && typeof notification.title === 'string') {
+                showNotificationToast(notification);
+                emitNotificationEvent(notification);
+              }
             } catch { /* ignore parse errors */ }
           }
           eventName = '';

@@ -204,6 +204,17 @@ describe('check-route-registry.mjs', () => {
     );
   });
 
+  it('refuses a screen registered only as a layout', () => {
+    const tmp = makeTmpDir();
+    tmps.push(tmp);
+    writeFileSync(join(tmp, 'app', 'creator-payout.tsx'), 'export default function Screen() { return null; }');
+    const wrongRegistry = makeRoutesTs().replace("path: '_layout'", "path: 'creator-payout'");
+    writeFileSync(join(tmp, 'src', 'navigation', 'portavaRoutes.ts'), wrongRegistry);
+    const result = runGuard(tmp);
+    assert.equal(result.status, 1);
+    assert.match((result.stderr ?? '') + (result.stdout ?? ''), /screen file.*not found in PORTAVA_ROUTES/);
+  });
+
   it('exits 0 and prints the ok message when every screen and layout is registered', () => {
     const tmp = makeTmpDir();
     tmps.push(tmp);

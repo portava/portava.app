@@ -108,6 +108,14 @@ test('200 with valid url → ok:true, url and mediaType returned', async () => {
   assert.equal(result.errorKind, undefined, 'errorKind must be absent on success');
 });
 
+test('an expired browser file URL reports a read failure without uploading the error page', async () => {
+  const read = jest.fn(async () => new Response('Missing file', { status: 404 }));
+  globalThis.fetch = read;
+  const result = await uploadMedia(FAKE_MEDIA);
+  expect(result.errorKind).toBe('read_failed');
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
  test('normalized photo capture time reaches the binary upload header', async () => {
   const calls: Array<{url:string;headers:unknown}>=[];
   const reply=makeFetch(201,{url:'https://cdn.example/photo.jpg'});

@@ -72,9 +72,9 @@
  * PURE. No I/O, no clock of its own (`nowMs` is injected), no identity.
  */
 import type { TruthMetadata } from "./experienceTruth.js";
-import { envelopeIsObservational, truthOfEnvelope, truthOfEnvelopes } from "./liveEnvelopeTruth.js";
+import { crowdWarningReading, envelopeIsObservational, truthOfEnvelope, truthOfEnvelopes } from "./liveEnvelopeTruth.js";
 import type { LiveClaimEnvelope } from "./liveClaimRead.js";
-import { isEmergingInfluenceEligible, isLiveConstraintEligible } from "../compass/CompassLiveConstraints.js";
+import { crowdLevelOf, isEmergingInfluenceEligible, isLiveConstraintEligible } from "../compass/CompassLiveConstraints.js";
 import { compassPolicyContract, type CompassPolicy } from "./compassPolicy.js";
 
 /** §10's seven decisions, verbatim. */
@@ -266,8 +266,8 @@ export function summariseLiveState(
   const eligible = env.filter((e) => isLiveConstraintEligible(e, nowMs));
   const qualified = eligible.filter((e) => isReading(e, nowMs));
   const emerging = env.some((e) => isEmergingInfluenceEligible(e, nowMs));
-  const crowd = firstReading(qualified, CROWD_LEVEL_TYPES);
-  const crowdLevel = crowd ? stringScalar(crowd.value, "level") : null;
+  const crowd = governingCrowdReading(qualified);
+  const crowdLevel = crowd ? crowdLevelOf(crowd.value) : null;
   const traj = firstReading(qualified, new Set(["crowd.trajectory"]));
   const vibeEnv = firstReading(qualified, new Set(["vibe.state"]));
   const walkInEnv = firstReading(qualified, new Set(["access.walk_in"]));
@@ -469,7 +469,7 @@ export function summariseDecision(
   } else {
     parts.push(`No current crowd reading (${TRUTH_WORDS[state.truth.truthClass]}).`);
   }
-  if (state.live && state.vibe && VIBE_WORDS[state.vibe]) parts.push(`Vibe reported as ${VIBE_WORDS[state.vibe]}.`);
+  if (!state.unsafe && state.live && state.vibe && VIBE_WORDS[state.vibe]) parts.push(`Vibe reported as ${VIBE_WORDS[state.vibe]}.`);
   if (reasons.includes("window_may_decay_before_arrival") && interception.marginMinutes !== null) {
     parts.push(`The reading may have changed before you arrive (${Math.abs(interception.marginMinutes)} min past its horizon).`);
   }
@@ -479,4 +479,9 @@ export function summariseDecision(
   if (reasons.includes("building_not_yet_live")) parts.push("It is building, below the live floor.");
   if (reasons.includes("evidence_not_observational")) parts.push("What is served here is not an observation.");
   return parts.join(" ");
+}
+
+/** A place can have independent crowd readings in several zones, ordered by confidence. */
+function governingCrowdReading(qualified: readonly LiveClaimEnvelope[]): LiveClaimEnvelope | undefined {
+  return crowdWarningReading(qualified) ?? firstReading(qualified, CROWD_LEVEL_TYPES);
 }

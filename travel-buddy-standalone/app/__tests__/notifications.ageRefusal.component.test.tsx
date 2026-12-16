@@ -166,3 +166,25 @@ describe('Requests — census-trust §31 (TV-5b): circle-invite age refusals are
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Error', 'Invite expired'));
   });
 });
+
+it.each(['trip.memory_tagged', 'pulse.user_tagged', 'telegraph.mention'])('rechecks %s before navigating or marking it read', async eventType => {
+  const { router } = require('expo-router');
+  const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+  const read = jest.fn();
+  let allowed = true;
+  const row = { id: 'memory-notice', userId: 'viewer', eventType, category: 'trips',
+    priority: 'normal', title: 'Existing notice', body: 'Details', actionUrl: '/memory/11111111-0000-4000-8000-000000000001',
+    readAt: null, createdAt: new Date().toISOString(), metadata: {} };
+  mockUseNotifications.mockReturnValue({ notifications: [row], loading: false, unreadCount: 0, canOpenNotification: () => allowed,
+    reload: jest.fn(), loadMore: jest.fn(), markRead: read, markAllRead: jest.fn(), dismiss: jest.fn() });
+  try {
+    await render(<ActivityCenter />);
+    const card = screen.getByText('Existing notice');
+    allowed = false;
+    await fireEvent.press(card);
+    expect(push).not.toHaveBeenCalled(); expect(read).not.toHaveBeenCalled();
+    allowed = true;
+    await fireEvent.press(card);
+    expect(push).toHaveBeenCalledWith(row.actionUrl); expect(read).toHaveBeenCalledWith(row.id);
+  } finally { push.mockRestore(); }
+});

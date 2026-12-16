@@ -62,6 +62,8 @@ function makeFakeClient(opts: {
 
     const obj: any = {
       select() { return obj; },
+      order() { return obj; },
+      limit() { return obj; },
       eq(col: string, val: unknown) {
         eqFilters.push((r) => r[col] === val);
         return obj;
@@ -77,7 +79,7 @@ function makeFakeClient(opts: {
         }
         const allFilters = [...eqFilters, ...inFilters];
         const matched    = rows.filter((r) => allFilters.every((f) => f(r)));
-        return resolve({ data: matched, error: null });
+        return resolve({ data: matched, error: null, count: matched.length });
       },
     };
     return obj;
@@ -110,7 +112,7 @@ afterEach(() => {
 
 describe("enrichOsmSavedCounts — vote data attached when discovery_places row exists", () => {
   it("populates worthItCount, avgRating, reviewCount, and savedCount from matched row", async () => {
-    const OSM_ID = "node/cafe-enrich-1";
+    const OSM_ID = "node/15001";
     const UUID   = "uuid-cafe-enrich-1";
 
     const fake = makeFakeClient({
@@ -140,7 +142,7 @@ describe("enrichOsmSavedCounts — vote data attached when discovery_places row 
   });
 
   it("does not alter other fields while attaching vote aggregates", async () => {
-    const OSM_ID = "node/cafe-fields-1";
+    const OSM_ID = "node/15002";
     const UUID   = "uuid-cafe-fields-1";
 
     const fake = makeFakeClient({
@@ -161,7 +163,7 @@ describe("enrichOsmSavedCounts — vote data attached when discovery_places row 
 
 describe("enrichOsmSavedCounts — place without a matching discovery_places row is unchanged", () => {
   it("returns the place unchanged when no discovery_places row matches", async () => {
-    const OSM_ID = "node/park-no-match-1";
+    const OSM_ID = "node/15003";
 
     const fake = makeFakeClient({
       discoveryPlaces: [], // no match for this osm_id
@@ -182,8 +184,8 @@ describe("enrichOsmSavedCounts — place without a matching discovery_places row
   });
 
   it("handles a mixed list — matched place gets counts, unmatched place stays unchanged", async () => {
-    const MATCHED_ID   = "node/bar-matched-1";
-    const UNMATCHED_ID = "node/bar-unmatched-1";
+    const MATCHED_ID   = "node/15004";
+    const UNMATCHED_ID = "node/15005";
     const UUID         = "uuid-bar-matched-1";
 
     const fake = makeFakeClient({
@@ -216,7 +218,7 @@ describe("enrichOsmSavedCounts — place without a matching discovery_places row
 
 describe("enrichOsmSavedCounts — non-fatal on DB error", () => {
   it("returns places unchanged when the discovery_places query returns an error", async () => {
-    const OSM_ID = "node/err-place-1";
+    const OSM_ID = "node/15006";
 
     const fake = makeFakeClient({
       discoveryPlaces: [],

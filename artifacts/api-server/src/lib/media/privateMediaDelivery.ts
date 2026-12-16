@@ -46,7 +46,7 @@ function storageRequest(bucket: string, path: string, transform?: MediaImageTran
     if (base.username || base.password || base.search || base.hash || base.pathname !== "/"
       || base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname))) return null;
     const parts = [bucket, ...path.split("/")].map(encodeURIComponent).join("/");
-    const transformed = transform && (transform.width !== undefined || transform.quality !== undefined);
+    const transformed = imageResizeEnabled() && transform && (transform.width !== undefined || transform.quality !== undefined);
     const url = new URL(`/storage/v1/${transformed ? "render/image/authenticated" : "object"}/${parts}`, base);
     if (transformed) {
       // The route normalizes its user-facing controls. Reject an invalid
@@ -198,4 +198,12 @@ export async function deliverPrivateMedia(
     void reader?.cancel().catch(() => {});
     req.removeListener("aborted", abort); res.removeListener("close", abort);
   }
+}
+
+/** Existing production installations use Supabase's image resizing service.
+ * The free beta plan has none, so there the stored original is served.
+ * SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED overrides either default. */
+function imageResizeEnabled(): boolean {
+  const setting = process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED;
+  return setting === undefined ? process.env.PORTAVA_DEPLOYMENT_ENV !== "beta" : setting === "true";
 }

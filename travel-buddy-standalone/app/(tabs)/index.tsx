@@ -176,7 +176,7 @@ function Pulse() {
 
   // Stale-while-revalidate: pre-paint the Pulse feed from the previous session's
   // snapshot before any network round-trip completes.
-  const { snapshot: pulseSnapshot, save: savePulseSnapshot, clear: clearPulseSnapshot } = useSnapshotCache<PulseFeedItem[]>('pulse');
+  const { snapshot: pulseSnapshot, save: savePulseSnapshot, clear: clearPulseSnapshot } = useSnapshotCache<PulseFeedItem[]>('pulse-tag-safe');
   const { locationState, openCityPicker } = useLocationContext();
   const activeCity = locationState.place.city ?? null;
   const activeCitySlug = (activeCity ?? '').toLowerCase().replace(/\s+/g, '-');
@@ -315,7 +315,7 @@ function Pulse() {
   // Use snapshot only while the initial load is in-flight. Once any response
   // arrives (even empty) live data always wins — no stale items left on screen.
   const realItems = useMemo<PulseFeedItem[]>(
-    () => pulseLoadedOnce ? pulseFeed.items : (pulseSnapshot ?? pulseFeed.items),
+    () => pulseLoadedOnce ? pulseFeed.items : (pulseSnapshot?.map(tagSafePulseSnapshot) ?? pulseFeed.items),
     [pulseFeed.items, pulseSnapshot, pulseLoadedOnce],
   );
 
@@ -323,10 +323,12 @@ function Pulse() {
   // Save even on empty arrays so a genuinely-empty feed clears the old snapshot.
   useEffect(() => {
     if (!pulseFeed.loading && !pulseFeed.error) {
-      savePulseSnapshot(pulseFeed.items);
+      savePulseSnapshot(pulseFeed.items.map(tagSafePulseSnapshot));
     }
   }, [pulseFeed.items, pulseFeed.loading, pulseFeed.error, savePulseSnapshot]);
 
+  useTagContentRefresh(feedMode === 'following' ? (followingFeed.data ?? []).map(row => row.tags) : realItems.map(row => row.spanTags),
+    feedMode === 'following' ? followingFeed.reload : pulseFeed.reload);
   const forYouFeed = useMemo<PulseFeedItem[]>(() => {
     // QA round 2, bug 9: was `realItems.filter(() => false)` for every filter
     // other than All/Posts — i.e. the Food filter could only ever return nothing.
@@ -779,4 +781,14 @@ export default function PulseScreen() {
       </LayoverSessionProvider>
     </ScreenErrorBoundary>
   );
+}
+
+import { useTagContentRefresh } from '../../src/hooks/useTagContentRefresh';
+import { redactCachedMentions, withoutCachedUserTags } from '../../src/services/tagDisplayPrivacy';
+
+function tagSafePulseSnapshot(row: PulseFeedItem): PulseFeedItem {
+  const tags = row.spanTags;
+  return { ...row, caption: redactCachedMentions(row.caption, tags),
+    blurb: redactCachedMentions(row.blurb, tags), question: redactCachedMentions(row.question, tags),
+    title: redactCachedMentions(row.title, tags), spanTags: withoutCachedUserTags(tags) };
 }

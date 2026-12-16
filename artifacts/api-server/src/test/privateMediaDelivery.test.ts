@@ -118,6 +118,21 @@ describe("private media delivery transport", () => {
     assert.equal(r.headers.get("content-type"), "image/webp");
   });
 
+  it("serves the stored original when image resizing is unavailable (free beta)", async (t) => {
+    const previous = process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED;
+    process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED = "false";
+    t.after(() => {
+      if (previous === undefined) delete process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED;
+      else process.env.SUPABASE_IMAGE_TRANSFORMATIONS_ENABLED = previous;
+    });
+    reset(); provide = async () => response("image", { "Content-Type": "image/webp" });
+    const r = await fetch(`${base}/file?transform=true`);
+    assert.equal(r.status, 200); assert.equal(await r.text(), "image");
+    const u = upstreamCalls[0]!.url;
+    assert.match(u.pathname, /^\/storage\/v1\/object\/profile-media\//);
+    assert.deepEqual(Object.fromEntries(u.searchParams), {});
+  });
+
   it("invalid or multipart ranges never reach storage", async () => {
     reset();
     for (const range of ["bytes=0-1,3-4", "bytes=-0", "bytes=9-2", "bytes=9007199254740992-", "items=0-1", "bytes=-"]) {

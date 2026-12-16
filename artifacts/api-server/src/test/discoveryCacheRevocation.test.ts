@@ -329,6 +329,29 @@ describe("the rule, as pure functions", () => {
     assert.equal(await inactiveSubmitterIds(c, [S]), null);
   });
 
+  it("reads all inactive authors across gateway pages and withholds uncertain standing", async () => {
+    const authors = [A, S, T].sort();
+    const offsets: number[] = [];
+    let failNextPage = false;
+    const query = {
+      select: () => query, in: () => query, not: () => query, order: () => query,
+      limit: () => page(0), range: (offset: number) => page(offset),
+    };
+    function page(offset: number) {
+      offsets.push(offset);
+      const failed = failNextPage && offset > 0;
+      return Promise.resolve({
+        data: failed ? null : [{ id: authors[offset] }], count: authors.length,
+        error: failed ? { message: "profile read interrupted" } : null,
+      });
+    }
+    const sc = { from: () => query };
+    assert.deepEqual([...(await inactiveSubmitterIds(sc, authors))!], authors);
+    assert.deepEqual(offsets, [0, 1, 2]);
+    failNextPage = true;
+    assert.equal(await inactiveSubmitterIds(sc, authors), null);
+  });
+
   it("U8 submitterInGoodStanding and the embed form", () => {
     assert.equal(submitterInGoodStanding(null, null), true, "a venue fact has no author to be uncertain about");
     assert.equal(submitterInGoodStanding(S, null), false, "unknown standing withholds an authored row");
@@ -361,7 +384,7 @@ describe("where the rule is wired (source guards)", () => {
     const call = route.slice(at, route.indexOf("});", at));
     assert.match(call, /eligibleDbIds:\s*eligibleDbIdSet\(dbPlaces\)/,
       "the route no longer hands cacheBEntryUsable the current eligible set — row revocation is silently off");
-    assert.match(route, /const cFiltered = applyFilters\(cCacheHit\.places && withCurrentRows\(cCacheHit\.places, dbPlaces\)\)/,
+    assert.match(route, /const popularity = await readOsmPopularity\(getServiceClient\(\), withCurrentRows\(cCacheHit\.places, dbPlaces\)\);[^}]*const cFiltered = applyFilters\(popularity\.places\)/,
       "the cache-B hit no longer replays the CURRENT row content");
     assert.match(route, /const cBlockKey = authorizedContextKey\(viewerBlockedIds, dbFailedSources\)/,
       "the cache-B key no longer records unread sources — a page ranked during an outage would be replayed after it");
@@ -378,7 +401,7 @@ describe("where the rule is wired (source guards)", () => {
     assert.match(comm, /submitterInGoodStanding\(row\.submitted_by, inactive\)/);
     assert.match(comm, /profiles:submitted_by!left \([^)]*account_status/, "the byline embed no longer carries account_status");
     const feed = route.slice(route.indexOf('router.get("/discovery/feed"'), route.indexOf('router.get("/discovery/community"'));
-    assert.match(feed, /placeBlockedIds = await withMutedAuthors\(sc, viewerId, viewerBlocks\)/);
+    assert.match(feed, /blockedIds = await fetchBlockedSet\(sc, viewerId\);\s*placeBlockedIds = await withMutedAuthors\(sc, viewerId, blockedIds\)/);
   });
 
   it("G3 DiscoveryRankingService's viewer blockedCreatorIds / mutedCreatorIds are read by nothing — threading real sets there would be inert", () => {

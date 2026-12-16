@@ -216,7 +216,7 @@ auth behaviour, and there is no route to wire it to.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
 mounted at `app/map/index.tsx:3201` - and it already searches, via `searchUnified()`
-(`src/services/discovery.ts:793`) against `GET /api/discovery/search`
+(`src/services/discovery.ts:819`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 
 1. The sheet's own spec (`MapSearchSheet.tsx:3-6`) lists nine searchable types.
@@ -388,10 +388,10 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/media/:id/comments` | `artifacts/api-server/src/routes/mediaFeed.ts:2305` |
 | POST | `/api/media/:id/view` | `artifacts/api-server/src/routes/mediaFeed.ts:1849` |
 | GET | `/api/media/file/:bucket/*path` | `artifacts/api-server/src/routes/mediaFile.ts:139` |
-| DELETE, POST | `/api/memories/:id/save` | `artifacts/api-server/src/routes/memories.ts:1185` |
-| POST | `/api/memories/:id/share` | `artifacts/api-server/src/routes/memories.ts:1244` |
-| GET | `/api/memories/:id/tags` | `artifacts/api-server/src/routes/memories.ts:1025` |
-| PATCH | `/api/memories/:id/tags/:userId` | `artifacts/api-server/src/routes/memories.ts:1071` |
+| DELETE, POST | `/api/memories/:id/save` | `artifacts/api-server/src/routes/memories.ts:1166` |
+| POST | `/api/memories/:id/share` | `artifacts/api-server/src/routes/memories.ts:1225` |
+| GET | `/api/memories/:id/tags` | `artifacts/api-server/src/routes/memories.ts:1006` |
+| PATCH | `/api/memories/:id/tags/:userId` | `artifacts/api-server/src/routes/memories.ts:1052` |
 | GET | `/api/og/:type/:id` | `artifacts/api-server/src/routes/og.ts:373` |
 | GET | `/api/og/:type/:id/image.png` | `artifacts/api-server/src/routes/og.ts:462` |
 | GET | `/api/passport/:userId/journeys` | `artifacts/api-server/src/routes/passport.ts:1554` |
@@ -623,8 +623,8 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | PATCH, POST | `/api/rent-a-buddy/admin/city-status/:city` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1695` |
 | POST | `/api/rent-a-buddy/admin/kill-switch` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1628` |
 | GET | `/api/rent-a-buddy/admin/marketplace/cities` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2466` |
-| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/hold` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2406` |
-| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/release` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2455` |
+| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/hold` | `artifacts/api-server/src/routes/rentABuddySpec.ts` at line 2406 in the pinned snapshot |
+| POST | `/api/rent-a-buddy/admin/payouts/:payoutId/release` | `artifacts/api-server/src/routes/rentABuddySpec.ts` at line 2455 in the pinned snapshot |
 | GET | `/api/rent-a-buddy/admin/pricing/outliers` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2621` |
 | POST | `/api/rent-a-buddy/admin/profiles/:id/city-ambassador` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2529` |
 | DELETE, POST | `/api/rent-a-buddy/admin/profiles/:id/feature` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2487` |

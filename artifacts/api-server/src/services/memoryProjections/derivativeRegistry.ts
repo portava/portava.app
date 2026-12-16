@@ -41,6 +41,7 @@ import {
   scopeKeyOf,
   sourceVersionOf, recapExcludedOf,
 } from "./projectionRegistry.js";
+import { publicTagRecipientIds } from "../tagging/tagDisplayEligibility.js";
 import type { SignificanceExplanation } from "./significance.js"; import { isTableAbsentError } from "../../lib/tableAbsence.js"; import { hiddenItemKeys } from "../memory/memoryItemVisibility.js"; import { memoriesAssertedAtPlace, placesThroughCorrections } from "../memory/memoryCorrections.js"; import { fieldServed, readCanonicalGates, occurrenceNameKeptWithRef, type CanonicalGates } from "../memory/memoryCanonicalFields.js"; import { logProjectionOperation, type ProjectionTrace } from "./projectionLog.js"; import { audienceCeilingFor, loadAudienceCeilings } from "../memory/memoryVisibilityPolicies.js"; import { CONTROL_EFFECTS } from "../highlights/highlightResurfacing.js"; // one line: cited by line
 
 export const DERIVATIVE_REGISTRY_TABLE = "memory_derivative_registry";
@@ -154,7 +155,7 @@ export async function readProjectionSources(
     }
     items = (itemRes.data ?? []) as MemoryItemRow[];
 
-    const tagRes = await readCompleteSource(client.from("memory_tags").select("memory_id, tagged_user_id, status", { count: "exact" }).in("memory_id", ids), ["memory_id", "tagged_user_id"]);
+    const tagRes = await readDisplayableMemoryTags(client, ids);
     if (tagRes.error) {
       return {
         ok: false, reason: "source_unavailable", table: "memory_tags",
@@ -873,4 +874,21 @@ async function readPublicIndexSources(client: ClientLike, scope: ProjectionScope
       ...(rung === "exact" ? {} : { placeCorrections: { "public-location-ceiling": rung } }),
     },
   };
+}
+
+
+/** The stored records remain available to private tag management. Every other
+ * Memory projection works from the positive set of current display choices. */
+export async function readDisplayableMemoryTags(client: { from(table: string): any }, memoryIds: readonly string[]) {
+  const ids = [...new Set(memoryIds)];
+  const tags: MemoryTagRow[] = [];
+  for (let i = 0; i < ids.length; i += 64) {
+    const selected = await readCompleteSource(client.from("memory_tags")
+      .select("memory_id, tagged_user_id, status", { count: "exact" }).in("memory_id", ids.slice(i, i + 64)),
+      ["memory_id", "tagged_user_id"]);
+    if (selected.error) return { data: null, error: selected.error };
+    tags.push(...(selected.data as MemoryTagRow[]));
+  }
+  const visible = await publicTagRecipientIds(client, tags.map(tag => tag.tagged_user_id));
+  return { data: tags.filter(tag => visible.has(tag.tagged_user_id)), error: null };
 }

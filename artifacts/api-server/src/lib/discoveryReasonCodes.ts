@@ -244,7 +244,7 @@ const PLAIN_LANGUAGE: Readonly<Partial<Record<DiscoveryReasonCode, string>>> = {
   trending_local:   "Picking up locally this week.",
   creator_affinity: "From travelers whose posts you follow.",
   exploration:      "Newer here, and worth a look.",
-  saved_similar:    "Because you saved similar places.", trip_match: "Fits your trip.", // §78: fixed text — names no destination, date or companion; true under way and upcoming alike
+  saved_similar:    "Matches your interests.", trip_match: "Fits your trip.", // §78: fixed text — names no destination, date or companion; true under way and upcoming alike
   social_context:   "Fits how you like to travel with others.", season_match: "What people here do at this time of year.", // season_match: fixed text, names no month or category (§47)
 };
 

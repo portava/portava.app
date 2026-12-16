@@ -715,7 +715,7 @@ import { withVerifiedBookingParties } from "./helpers/verifiedBookingParties.js"
 const BUDDY_TOKEN = "gate-buddy-token";
 
 /** The suite's client with the buddy's payment state set, the buddy able to sign in, and every publish write recorded. */
-function installPayments(payments: Record<string, "no_party" | "no_recipient" | "onboarding_incomplete" | "charges_disabled" | "unreadable">) {
+function installPayments(payments: Record<string, "no_party" | "no_recipient" | "onboarding_incomplete" | "charges_disabled" | "capability_inactive" | "provider_revoked" | "unreadable">) {
   const base = makeClient();
   const c: any = withVerifiedBookingParties(base, [TRAVELER_ID, BUDDY_USER], { payments });
   c.auth = {
@@ -749,7 +749,7 @@ let publishWrites: string[] = [];
 describe("OD-PAY-10: no booking is created against a buddy whose payment-provider verification does not hold", () => {
   const all = [...paths, { name: "direct", run: () => directBooking() }];
   for (const p of all) {
-    for (const why of ["no_recipient", "onboarding_incomplete", "charges_disabled"] as const) {
+    for (const why of ["no_recipient", "onboarding_incomplete", "charges_disabled", "capability_inactive", "provider_revoked"] as const) {
       it(`${p.name}: buddy ${why} -> 403 buddy_unavailable ("This Buddy can't take bookings right now."), no row seated`, async () => {
         currentCategory = "city";
         installPayments({ [BUDDY_USER]: why });

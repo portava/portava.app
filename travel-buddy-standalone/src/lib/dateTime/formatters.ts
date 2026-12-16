@@ -122,3 +122,8 @@ export function formatRelativeTime(iso: string): string {
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d`;
 }
+
+/** Calendar ranges use inclusive ISO days, independent of the device time zone. */
+export function dateInRanges(day: string, ranges: readonly { startDate: string; endDate: string }[]): boolean {
+  return ranges.some(range => range.startDate <= day && day <= range.endDate);
+}

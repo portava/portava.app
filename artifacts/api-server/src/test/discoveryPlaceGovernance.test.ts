@@ -86,7 +86,7 @@ describe('Discovery current canonical moderation at public boundaries', () => {
   it('reads more than one database batch without silently truncating', async () => {
     const rows = Array.from({ length: 205 }, (_, i) => canonical(i + 1));
     assert.equal((await readDiscoveryPlaceFacts(makeFakeClient({ places: rows }), rows.map(row => row.id)))!.length, 205);
-    assert.equal(await readDiscoveryPlaceFacts(makeFakeClient({ places: rows }, { maxRows: 1 }), [id(1), id(2)]), null);
+    assert.deepEqual((await readDiscoveryPlaceFacts(makeFakeClient({ places: rows }, { maxRows: 1 }), [id(1), id(2)]))?.map(row => row.id), [id(1), id(2)]);
   });
   it('removes withheld place geography and same-ID community coordinate shadows', async () => {
     const db = makeFakeClient({ places: [canonical(1, { moderation_status: 'withheld' })], discovery_places: [community(1)] });
@@ -302,3 +302,30 @@ for (const surface of [
     });
   });
 }
+
+describe('place moderation across capped alias pages', () => {
+  const candidates = [1, 2, 3, 4].map(i => `db/${id(i)}`);
+  const osm = ['node/11', 'node/12', 'node/13', 'node/14'];
+  const registry = {
+    discovery_places: [1, 2, 3, 4].map(i => ({ ...community(i), osm_id: osm[i - 1] })),
+    external_place_references: [1, 2, 3, 4].map(i => ({
+      provider: 'osm', provider_place_id: osm[i - 1], place_id: id(i + 10),
+    })),
+    places: [1, 2, 3, 4].map(i => canonical(i + 10, { moderation_status: i === 4 ? 'withheld' : 'visible' })),
+  };
+
+  it('reads every community and provider mapping and suppresses a later withheld target under both aliases', async () => {
+    const db = makeFakeClient(registry, { maxRows: 2 });
+    const result = await governDiscoveryPlaces(db, [...candidates, ...osm], value => value);
+    assert.equal(result.readable, true);
+    assert.deepEqual(result.rows, [...candidates.slice(0, 3), ...osm.slice(0, 3)]);
+  });
+
+  it('withholds all affected candidates if the final provider mapping page cannot be checked', async () => {
+    const db = makeFakeClient(registry, { maxRows: 2, errors: {
+      external_place_references: { code: '57014', message: 'later page unavailable', afterOps: 2 },
+    } });
+    const result = await governDiscoveryPlaces(db, [...candidates, ...osm], value => value);
+    assert.deepEqual(result, { readable: false, rows: [] });
+  });
+});

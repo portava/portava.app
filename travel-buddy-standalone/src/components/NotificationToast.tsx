@@ -8,7 +8,7 @@
  * Banner text always uses the privacy-guarded title/body from the notification
  * record — never raw metadata.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Animated, Pressable, StyleSheet, Text, View, Platform,
 } from 'react-native';
@@ -16,6 +16,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { X } from 'lucide-react-native';
 import { color, space, type as t, radius, shadow } from '../theme/tokens.ts';
+import { ACTIVITY_UPDATE_NOTICE, isProtectedTagNotice } from '../services/notificationTagPrivacy.ts';
+import { subscribeTagDisplay, tagDisplayState } from '../services/tagDisplayPrivacy.ts';
+import { currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import type { AppNotification } from '../services/notifications.ts';
 
 const DISPLAY_DURATIONS: Record<string, number> = {
@@ -50,6 +53,7 @@ const CATEGORY_ICONS: Record<string, string> = {
 
 interface ToastItem {
   id: string;
+  epoch: number;
   notification: AppNotification;
 }
 
@@ -59,9 +63,9 @@ interface NotificationToastProps {
 }
 
 function SingleToast({
-  notification,
+  notification, epoch,
   onDismiss,
-}: { notification: AppNotification; onDismiss: () => void }) {
+}: { notification: AppNotification; epoch: number; onDismiss: () => void }) {
   const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(-120)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -86,14 +90,18 @@ function SingleToast({
   }, []);
 
   const style = PRIORITY_STYLES[notification.priority] ?? PRIORITY_STYLES.normal;
-  const icon = CATEGORY_ICONS[notification.category] ?? '🔔';
+  const icon = notification.eventType === ACTIVITY_UPDATE_NOTICE ? '🔔' : (CATEGORY_ICONS[notification.category] ?? '🔔');
 
   const handlePress = useCallback(() => {
     dismiss();
+    if (notification.eventType === ACTIVITY_UPDATE_NOTICE) {
+      if (tagDisplayState().ownerId === notification.userId && currentDiscoveryScope().epoch === epoch) router.push('/notifications' as any);
+      return;
+    }
     if (notification.actionUrl) {
       router.push(notification.actionUrl as any);
     }
-  }, [notification, dismiss]);
+  }, [notification, dismiss, epoch]);
 
   return (
     <Animated.View
@@ -130,19 +138,33 @@ const toastQueue: Array<() => void> = [];
 let globalShowToast: ((notification: AppNotification) => void) | null = null;
 
 export function showNotificationToast(notification: AppNotification) {
+  // A raw tag or mention event can never supply text or a destination to a toast.
+  if (isProtectedTagNotice(notification)) return;
+  const epoch = currentDiscoveryScope().epoch;
+  const current = () => notification.eventType !== ACTIVITY_UPDATE_NOTICE ||
+    (notification.userId === tagDisplayState().ownerId && currentDiscoveryScope().epoch === epoch);
+  if (!current()) return;
   if (globalShowToast) {
     globalShowToast(notification);
   } else {
-    toastQueue.push(() => globalShowToast?.(notification));
+    toastQueue.push(() => { if (current()) globalShowToast?.(notification); });
   }
 }
 
 export function NotificationToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const owner = useSyncExternalStore(subscribeTagDisplay, tagDisplayState, tagDisplayState).ownerId;
+  useEffect(() => { setToasts(list => list.filter(item => item.notification.eventType !== ACTIVITY_UPDATE_NOTICE ||
+    (item.notification.userId === owner && item.epoch === currentDiscoveryScope().epoch))); }, [owner]);
 
   const show = useCallback((notification: AppNotification) => {
+    const epoch = currentDiscoveryScope().epoch;
     const id = `${notification.id}_${Date.now()}`;
-    setToasts((prev) => [...prev.slice(-1), { id, notification }]);
+    setToasts(prev => {
+      if (notification.eventType === ACTIVITY_UPDATE_NOTICE && prev.some(item => item.epoch === epoch &&
+        item.notification.eventType === ACTIVITY_UPDATE_NOTICE && item.notification.userId === notification.userId)) return prev;
+      return [...prev.slice(-1), { id, notification, epoch }];
+    });
   }, []);
 
   useEffect(() => {
@@ -160,10 +182,10 @@ export function NotificationToastProvider({ children }: { children: React.ReactN
   return (
     <>
       {children}
-      {toasts.map((item) => (
+      {toasts.filter(item => item.notification.eventType !== ACTIVITY_UPDATE_NOTICE || (item.notification.userId === owner && item.epoch === currentDiscoveryScope().epoch)).map((item) => (
         <SingleToast
           key={item.id}
-          notification={item.notification}
+          notification={item.notification} epoch={item.epoch}
           onDismiss={() => dismiss(item.id)}
         />
       ))}

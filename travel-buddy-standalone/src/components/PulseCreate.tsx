@@ -498,6 +498,7 @@ function PostDraft({
       let uploadedMedia = submitted.uploadedMedia;
       let mediaUrl: string | null = null; let mediaThumbnailUrl: string | null = null;
       let mediaType: string | undefined = undefined;
+      let mediaDurationSeconds: number | undefined;
       if (media && submitted.uploadCompleted && operation && submitted.uploadedMedia) {
         mediaUrl = submitted.uploadedMedia.url; mediaThumbnailUrl = submitted.uploadedMedia.thumbnailUrl ?? null; mediaType = submitted.uploadedMedia.mediaType;
       } else if (media) {
@@ -525,6 +526,13 @@ function PostDraft({
         if (!await draft.persist()) { setError('Your upload is private, but this device could not save recovery information. Free storage and try again.'); return; }
         mediaUrl = outcome.url; mediaThumbnailUrl = outcome.thumbnailUrl;
         mediaType = outcome.mediaType ?? undefined;
+        if (mediaType?.startsWith('video/') && up.durationSeconds != null) {
+          mediaDurationSeconds = Math.ceil(up.durationSeconds);
+          if (mediaDurationSeconds > 60) {
+            setError('Choose a video up to 60 seconds for this post.');
+            return;
+          }
+        }
       }
 
       const placePrefix = needsPlace(selectedType) && placeName.trim() ? `📍 ${placeName.trim()}\n` : '';
@@ -554,6 +562,7 @@ function PostDraft({
         visibility: vis,
         mediaUrls: mediaUrl ? [mediaUrl] : [], ...(mediaThumbnailUrl ? { mediaThumbnailUrl } : {}), ...(tripId ? { tripId } : {}), // the video's poster, so the post has a still to show; the trip it was posted to (members only — the server refuses anyone else)
         ...(mediaType ? { mediaType } : {}),
+        mediaDurationSeconds,
         addToPassport: autoPassport || addToPassport,
         ...locationFields,
         filterId,

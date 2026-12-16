@@ -47,7 +47,8 @@ test('existing mappings are unchanged', () => {
   assert.equal(resolveRoute(row('hidden_gems', '/hidden-gem/g1')), '/gems/g1');
   assert.equal(resolveRoute(row('stamps', '/stamps/first-flight')), '/stamp/first-flight');
   assert.equal(resolveRoute(row('circles', '/circle/u9')), '/circle?ownerId=u9');
-  assert.equal(resolveRoute(row('buddies', '/passport/ana')), '/(rent-a-buddy)/buddy/buddies-1');
+  assert.equal(resolveRoute(row('buddies', '/passport/ana')), '/(rent-a-buddy)/buddy/buddies-1?byUser=1');
+  assert.equal(resolveRoute({ ...row('buddies', '/passport/ana'), recommendationId: 'a+b' }), '/(rent-a-buddy)/buddy/buddies-1?byUser=1&recommendationId=a%2Bb');
   assert.equal(resolveRoute(row('posts', '/post/p1')), '/post/p1');
   assert.equal(resolveRoute(row('posts', null)), null);
 });

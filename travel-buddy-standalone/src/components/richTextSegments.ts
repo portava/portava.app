@@ -25,6 +25,7 @@ export interface RichTextTag {
   isDeleted?: boolean;
   isPrivate?: boolean;
   tagRowId?: string;
+  displayGrant?: string;
 }
 
 /** A persisted #hashtag annotation returned by the API (from `hashtag_usage`). */

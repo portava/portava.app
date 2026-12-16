@@ -50,10 +50,11 @@ function makeDb(tables: Record<string, Row[]>, faults: { erroring?: string[]; mi
       if (faults.missing?.includes(table)) return { data: null, error: { code: "42P01", message: `relation "public.${table}" does not exist` } };
       if (faults.erroring?.includes(table)) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
       let out = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+      const count = out.length;
       for (const o of [...orders].reverse()) out = [...out].sort((a, b) => (String(a[o.col] ?? "") < String(b[o.col] ?? "") ? -1 : String(a[o.col] ?? "") > String(b[o.col] ?? "") ? 1 : 0) * (o.asc ? 1 : -1));
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limitN !== null) out = out.slice(0, limitN);
-      return { data: out.map((r) => ({ ...r })), error: null };
+      return { data: out.map((r) => ({ ...r })), count, error: null };
     };
     const b: any = {
       select() { return b; },

@@ -1,3 +1,5 @@
+import { withoutPeopleGroups, usePeopleSearchActivity } from './usePeopleSearchActivity.ts';
+import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { tripSearchType, useTripSearchMinute } from './useTripSearchMinute.ts';
 /**
  * useSearchSuggestions — live grouped typeahead for the global search bar.
@@ -7,7 +9,7 @@ import { tripSearchType, useTripSearchMinute } from './useTripSearchMinute.ts';
  *  - Previous groups stay rendered while the next request runs (progressive),
  *    so the panel never flashes empty mid-typing.
  *  - 60s in-memory LRU cache (60 entries) keyed by query + coarse coords, so
- *    backspacing over a word re-renders instantly with zero network.
+ *    backspacing restores safe groups while the server checks people again.
  *  - Stale-response guard: only the latest request may commit state.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -42,6 +44,15 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
    */
   const [refused, setRefused] = useState(false); const [incomplete, setIncomplete] = useState(false); // §80: a partial answer, rows real, list short
 
+  const accountEpoch = useInputAccountEpoch();
+  const active = usePeopleSearchActivity(enabled && query.trim().length >= MIN_CHARS);
+  const allowedKey = JSON.stringify([accountEpoch, active.generation, query.trim().toLowerCase(), lat, lng, city, enabled]);
+  const decision = useRef('');
+  const renderedEpoch = useRef(accountEpoch);
+  const currentKey = useRef(allowedKey);
+  currentKey.current = allowedKey;
+  const safeGroups = withoutPeopleGroups;
+
   const cacheRef = useRef<Map<string, CacheEntry>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -54,6 +65,9 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (renderedEpoch.current !== accountEpoch) {
+      renderedEpoch.current = accountEpoch; cacheRef.current.clear(); decision.current = ''; setGroups([]);
+    }
 
     if (!enabled || trimmed.length < MIN_CHARS) {
       abortRef.current?.abort();
@@ -65,7 +79,11 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
       return;
     }
 
-    const key = `${trimmed}|${latKey ?? ''}|${lngKey ?? ''}`;
+    const key = JSON.stringify([accountEpoch, trimmed, latKey, lngKey, city]);
+    if (!active.available) {
+      abortRef.current?.abort(); seqRef.current++; decision.current = '';
+      setGroups(safeGroups); setLoading(false); return;
+    }
     if (earlierMinute.current !== minute) {
       earlierMinute.current = minute;
       setGroups(previous => previous.filter(group => !tripSearchType(group.type)));
@@ -75,11 +93,9 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
       // Refresh LRU position
       cacheRef.current.delete(key);
       cacheRef.current.set(key, cached);
-      seqRef.current++;
-      setGroups(cached.groups);
+      setGroups(safeGroups(cached.groups));
       setLoading(false);
       setRefused(false); setIncomplete(cached.incomplete);
-      return;
     }
 
     setLoading(true); // keep previous groups visible while fetching
@@ -96,7 +112,7 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
         ctrl.signal,
       );
 
-      if (mySeq !== seqRef.current) return; // superseded by a newer keystroke
+      if (mySeq !== seqRef.current || currentKey.current !== allowedKey || !active.isCurrent(active.generation)) return; // superseded by a newer keystroke
 
       if (res.ok) {
         // `ok: true` IS NOT "the server answered". A refusal arrives as
@@ -116,6 +132,7 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
         const refusedNow = res.refusal?.coverage === 'nothing';
         setRefused(refusedNow); setIncomplete(!refusedNow && res.refusal?.coverage === 'partial');
         if (refusedNow) {
+          decision.current = ''; setGroups(safeGroups);
           // Identical handling to the transport-error arm below, and for the
           // same stated reason: keep whatever was on screen, never flash empty.
           // Caching this would freeze the outage in for 60s with no further
@@ -124,15 +141,17 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
           return;
         }
         const cache = cacheRef.current;
-        cache.set(key, { groups: res.groups, ts: Date.now(), incomplete: res.refusal?.coverage === 'partial' });
+        cache.set(key, { groups: safeGroups(res.groups), ts: Date.now(), incomplete: res.refusal?.coverage === 'partial' });
         while (cache.size > CACHE_MAX) {
           const oldest = cache.keys().next().value;
           if (oldest == null) break;
           cache.delete(oldest);
         }
+        decision.current = allowedKey;
         setGroups(res.groups);
         setLoading(false);
       } else if (!res.aborted) {
+        decision.current = ''; setGroups(safeGroups);
         // Transient error: keep whatever was on screen (never flash empty)
         setLoading(false);
       }
@@ -141,10 +160,10 @@ export function useSearchSuggestions(query: string, opts: UseSearchSuggestionsOp
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [trimmed, enabled, latKey, lngKey, city, lat, lng, minute]);
+  }, [trimmed, enabled, latKey, lngKey, city, lat, lng, minute, accountEpoch, active.available, allowedKey]);
 
   // Abort any in-flight request on unmount
   useEffect(() => () => { abortRef.current?.abort(); }, []);
 
-  return { groups, loading, refused, incomplete };
+  return { groups: renderedEpoch.current !== accountEpoch ? [] : (active.available && decision.current === allowedKey ? groups : safeGroups(groups)), loading, refused, incomplete };
 }

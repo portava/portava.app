@@ -47,6 +47,10 @@ import type { DiscoveryPlace } from '../../../services/discovery.ts';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
+// NOTE: intentionally exhaustive — the FSQ photo hook performs network lookups,
+// and the preview and navigation assertions do not need a remote photo.
+jest.mock('../../../hooks/useFsqPhoto.ts', () => ({ useFsqPhoto: () => null }));
+
 const mockReportTap  = jest.fn();
 const mockReportSave = jest.fn();
 const mockUseRankOutcome = jest.fn(() => ({
@@ -168,6 +172,22 @@ beforeEach(() => {
 afterEach(() => openURLSpy.mockRestore());
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+describe('PlaceDetailSheet crowd warnings', () => {
+  const warning = { truthClass: 'observed', freshness: { state: 'fresh' }, whyNow: ['crowd_unsafe_density'], whyNowValidForMs: 60_000 };
+  it('carries the active warning into the sheet with the link to the venue', async () => {
+    const sheet = await mountSheet({ place: { ...PLACE, canonicalPlaceId: PLACE.id.slice(3), candidate: { ...warning, receivedAtMs: Date.now() } } });
+    expect(sheet.getByRole('alert')).toHaveTextContent('Unsafe crowding reported at this place.');
+    expect(sheet.getByTestId('place-sheet-open-full')).toBeTruthy();
+  });
+  it('withholds a warning without its receipt time or after it expires', async () => {
+    for (const receivedAtMs of [undefined, Date.now() - 60_001]) {
+      const sheet = await mountSheet({ place: { ...PLACE, candidate: { ...warning, receivedAtMs } } });
+      expect(sheet.queryByRole('alert')).toBeNull();
+      await sheet.unmount();
+    }
+  });
+});
 
 describe('PlaceDetailSheet — rank outcome wiring', () => {
   it("constructs the hook with the owner's surface, and with null when none was passed", async () => {

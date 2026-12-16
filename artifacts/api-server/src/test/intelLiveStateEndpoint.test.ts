@@ -27,6 +27,7 @@ import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { TRUTH_CLASSES } from "../lib/truthClass.js";
 import { makeFakeClient } from "./telegraphCertificationHarness.js";
+import { countedRows } from "./helpers/selectProjection.js";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const PLACE_ID = "22222222-2222-4222-8222-222222222222";
@@ -77,7 +78,7 @@ function makeClient(opts: FixtureOpts) {
       if (table === "intel_live_promoted_scopes") {
         const q: any = { select: () => q };
         return Object.assign(q, {
-          then: (res: any) => res({ data: promoted.map((k) => ({ scope_key: k })), error: null }),
+          then: (res: any) => res(countedRows(promoted.map((k) => ({ scope_key: k })))),
         });
       }
       if (table === "feature_flags") {
@@ -109,7 +110,7 @@ function makeClient(opts: FixtureOpts) {
         const rows = () => (opts.snapshots ?? []).filter((r) =>
           eqs.every(([k, v]) => (r as any)[k] === v)
           && gts.every(([k, v]) => typeof (r as any)[k] === "string" && (r as any)[k] > v));
-        return Object.assign(q, { then: (res: any) => res({ data: rows(), error: null }) });
+        return Object.assign(q, { then: (res: any) => res(countedRows(rows())) });
       }
       if (table === "intel_historical_patterns") {
         const q: any = {

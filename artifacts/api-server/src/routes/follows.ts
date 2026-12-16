@@ -1,18 +1,18 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { getServiceClient } from "../lib/supabase.js";
 import { notifyFollowed, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
-import { requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
-import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib/publicIdentity";
+import { privateNoStore, requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
+import { nameVisibilitySet, nameVisibleFor, presentedName, readNameVisibilitySet } from "../lib/publicIdentity";
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
 import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
-import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
-
+import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
+import { readDiscoveryInvisiblePeople } from "../lib/discoveryPeoplePrivacy.js";
+import { foldPeopleName, peopleNameCandidates } from "../lib/peopleNameSearch.js";
 const router = Router();
 
-/* Helper: does a profile exist? (service-role read) */
 async function profileExists(client: any, userId: string): Promise<boolean> {
   const { data, error } = await client.from("profiles").select("id").eq("id", userId).maybeSingle();
   if (error) return false;
@@ -669,7 +669,7 @@ function rowToUser(r: any, allowedNames?: Set<string>, viewerId?: string | null)
  * table is available (graceful no-op if not). Private profiles appear in
  * results with minimal info (name, avatar, isPrivate=true); no follow action.
  */
-router.get("/users/search", async (req, res) => {
+router.get("/users/search", privateNoStore, async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -680,14 +680,6 @@ router.get("/users/search", async (req, res) => {
   if (!q) { res.status(200).json({ users: [] }); return; }
 
   const limit = Math.min(Math.max(parseInt((req.query.limit as string) ?? "20", 10) || 20, 1), 50);
-  // safeOrIlikeValue, not a bare wildcard escape: `pattern` is spliced into an
-  // .or() FILTER EXPRESSION below, where `,` ends a predicate and starts the
-  // next one. Escaping only %/_ leaves that structure hazard open — a query of
-  // `zzz,name.ilike.` injected a bare `name.ilike.%` and returned arbitrary
-  // profiles instead of search matches. See lib/postgrestFilter.ts: the two
-  // hazards need two different functions and are not interchangeable.
-  const pattern = `%${safeOrIlikeValue(q)}%`;
-
   const { getServiceClient } = await import("../lib/supabase");
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
@@ -704,30 +696,31 @@ router.get("/users/search", async (req, res) => {
   const filterLanguage = (req.query.language as string | undefined)?.trim() ?? null;
   const filterInterest = (req.query.interest as string | undefined)?.trim() ?? null;
 
-  // Fetch matching profiles (ILIKE on name, handle, or username), excluding the caller.
+  // Match opted-in names, handles, and usernames before limiting the page.
   // Exclude deactivated/suspended/banned/deleted accounts.
-  let profileQuery = sc
-    .from("profiles")
-    .select("id, handle, username, name, avatar_url, is_private, account_status, home_city, home_country, spoken_languages, interests, verified, is_official")
-    .or(`name.ilike.${pattern},handle.ilike.${pattern},username.ilike.${pattern}`)
-    .neq("id", user.id)
-    .in("account_status", ["active"])
-    .limit(limit);
+  const columns = "id, handle, username, name, display_name, avatar_url, is_private, account_status, home_city, home_country, spoken_languages, interests, verified, is_official";
+  const { data: profiles, error: profErr } = await peopleNameCandidates(sc, q, user.id, columns, ranked => {
+    let matches = ranked.neq("id", user.id).in("account_status", ["active"]);
+    if (filterCity) matches = matches.ilike("home_city", `%${filterCity}%`);
+    if (filterCountry) matches = matches.ilike("home_country", `%${filterCountry}%`);
+    if (filterInterest) matches = matches.contains("interests", [filterInterest]);
+    if (filterLanguage) matches = matches.contains("spoken_languages", [filterLanguage]);
+    return matches.limit(limit);
+  });
 
-  if (filterCity)     profileQuery = profileQuery.ilike("home_city", `%${filterCity}%`);
-  if (filterCountry)  profileQuery = profileQuery.ilike("home_country", `%${filterCountry}%`);
-  if (filterInterest) profileQuery = profileQuery.contains("interests", [filterInterest]);
-  if (filterLanguage) profileQuery = profileQuery.contains("spoken_languages", [filterLanguage]);
-
-  const { data: profiles, error: profErr } = await profileQuery;
-
+  if (profErr?.unavailableSchema === "peopleNames") {
+    sendDiscoveryRefusal(res, { users: [] }, discoveryRefusal("transient_db", "people_search_schema_unavailable", "/users/search"));
+    return;
+  }
   if (profErr) {
     req.log.error({ err: profErr }, "user search failed");
-    sendError(res, "db_error", profErr.message);
+    sendError(res, "db_error", "The people search is temporarily unavailable.");
     return;
   }
 
-  const rows = profiles ?? [];
+  const inv = await readDiscoveryInvisiblePeople(sc, (profiles ?? []).map((p: any) => p.id), user.id);
+  if (!inv.ok) { sendError(res, "db_error", "search visibility could not be read"); return; }
+  const rows = (profiles ?? []).filter(p => !inv.hidden.has(p.id));
   if (rows.length === 0) { res.status(200).json({ users: [] }); return; }
 
   const ids = rows.map((p: any) => p.id as string);
@@ -894,7 +887,7 @@ router.get("/users/search", async (req, res) => {
 
   // Universal display-name rule: batch-resolve which subjects opted in.
   const allowedNames = await readNameVisibilitySet(sc, rows.map((p: any) => p.id)); if (!allowedNames) { sendError(res, "db_error", "name visibility could not be read"); return; } // tm-people: an unread name rule used to drop every name-matched row and answer "nobody"
-  const qLower = q.toLowerCase();
+  const qLower = foldPeopleName(q);
   const users = rows
     .filter((p: any) => !blockedSet.has(p.id as string))
     // Hidden names must not be searchable: if the query only matched the
@@ -904,7 +897,7 @@ router.get("/users/search", async (req, res) => {
       if (allowedNames.has(p.id as string)) return true;
       const h = ((p.handle as string | null) ?? "").toLowerCase();
       const un = ((p.username as string | null) ?? "").toLowerCase();
-      return h.includes(qLower) || un.includes(qLower);
+      return foldPeopleName(h).includes(qLower) || foldPeopleName(un).includes(qLower);
     })
     .map((p: any) => {
       // Private accounts leak nothing beyond the follow handle: no avatar,
@@ -914,7 +907,7 @@ router.get("/users/search", async (req, res) => {
       const isPrivate = (p.is_private as boolean) ?? false;
       return {
         id: p.id,
-        displayName: allowedNames.has(p.id as string) ? ((p.name as string | null) ?? null) : null,
+        displayName: presentedName(p, allowedNames.has(p.id as string)),
         username: (p.handle as string | null) ?? null,
         avatarUrl: isPrivate ? null : ((p.avatar_url as string | null) ?? null),
         followerCount: isPrivate ? null : (followerCounts[p.id as string] ?? 0),
@@ -951,10 +944,20 @@ router.delete("/users/suggestions/seen", async (req, res) => {
  * Fallback: when the caller has no followers (new user), returns a sample of
  * recently-joined or popular profiles so the list is never empty.
  */
-router.get("/users/suggestions", async (req, res) => {
+router.get("/users/suggestions", privateNoStore, serveTravelerSuggestions);
+router.post("/users/suggestions/recheck", privateNoStore, serveTravelerSuggestions);
+
+async function serveTravelerSuggestions(req: Request, res: Response) {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
+  const checking = req.method === "POST";
+  const ids: unknown = req.body?.ids;
+  if (checking && (!Array.isArray(ids) || ids.length > 10 || ids.some(id => typeof id !== "string" || !isUuid(id)))) {
+    sendError(res, "invalid_payload", "Provide up to ten suggestion IDs.");
+    return;
+  }
+  const requested = checking ? new Set<string>(ids as string[]) : null;
 
   const { getServiceClient } = await import("../lib/supabase");
   const sc = getServiceClient();
@@ -1054,8 +1057,8 @@ router.get("/users/suggestions", async (req, res) => {
   // Fresh candidates come first; if all have been seen, the cache is cleared and
   // the full set is used so the list never goes empty.
   const primarySeenIds = await getSeenIds(user.id);
-  let freshCandidates = unshuffled.filter((id) => !primarySeenIds.has(id));
-  if (freshCandidates.length === 0 && unshuffled.length > 0) {
+  let freshCandidates = checking ? unshuffled : unshuffled.filter((id) => !primarySeenIds.has(id));
+  if (!checking && freshCandidates.length === 0 && unshuffled.length > 0) {
     clearSeen(user.id);
     freshCandidates = unshuffled;
   }
@@ -1091,8 +1094,8 @@ router.get("/users/suggestions", async (req, res) => {
     // Exclude recently-seen IDs so each refresh surfaces genuinely fresh faces.
     // If excluding seen IDs would empty the pool, clear the cache and use the
     // full pool instead — the user has exhausted all available suggestions.
-    let freshPool = pool.filter((id) => !seenIds.has(id));
-    if (freshPool.length === 0 && pool.length > 0) {
+    let freshPool = checking ? pool : pool.filter((id) => !seenIds.has(id));
+    if (!checking && freshPool.length === 0 && pool.length > 0) {
       clearSeen(user.id);
       freshPool = pool;
     }
@@ -1108,6 +1111,9 @@ router.get("/users/suggestions", async (req, res) => {
     safeIds = freshPool;
   }
 
+  // A background check can only repeat this viewer's previously served cards.
+  // Current eligibility and projection are reapplied without advancing their seen list.
+  if (requested) safeIds = safeIds.filter(id => primarySeenIds.has(id) && requested.has(id));
   if (safeIds.length === 0) { res.status(200).json({ users: [] }); return; }
 
   // 6. Fetch pool profiles (display fields + interest fields) for scoring and rendering.
@@ -1138,6 +1144,7 @@ router.get("/users/suggestions", async (req, res) => {
       .select("user_id")
       .in("user_id", fetchedIds)
       .eq("allow_profile_discovery", false);
+    if (!privErr && !Array.isArray(privRows)) { sendError(res, "db_error", "Suggestion privacy could not be verified."); return; }
     if (privErr) {
       req.log.error({ err: privErr }, "suggestions: privacy settings query failed; returning empty results (fail-closed)");
       res.status(200).json({ users: [] });
@@ -1147,8 +1154,10 @@ router.get("/users/suggestions", async (req, res) => {
       discoveryOptedOutSet.add((row as any).user_id as string);
     }
   }
+  const visibility = await readDiscoveryInvisiblePeople(sc, fetchedIds, user.id);
+  if (!visibility.ok) { sendError(res, "db_error", "Suggestion visibility could not be verified."); return; }
   const visiblePoolProfiles = (poolProfiles ?? []).filter(
-    (p: any) => !discoveryOptedOutSet.has(p.id as string)
+    (p: any) => !discoveryOptedOutSet.has(p.id as string) && !visibility.hidden.has(p.id as string)
   );
   // Rebuild safeIds to match the filtered pool (preserves original shuffle order).
   const visibleIdSet = new Set(visiblePoolProfiles.map((p: any) => p.id as string));
@@ -1528,10 +1537,10 @@ router.get("/users/suggestions", async (req, res) => {
 
   // Record served IDs so the next fallback request excludes them.
   const servedIds = users.map((u: any) => u.id as string);
-  if (servedIds.length > 0) markAsSeen(user.id, servedIds);
+  if (!checking && servedIds.length > 0) markAsSeen(user.id, servedIds);
   const badges = await readVerifiedBadges(sc, servedIds);
   res.status(200).json({ users: users.map((traveler) => ({ ...traveler, ...identityBadgeField(badges, traveler.id) })) });
-});
+}
 
 /* ===========================================================================
  * getSharedDestinationReason  — shared helper

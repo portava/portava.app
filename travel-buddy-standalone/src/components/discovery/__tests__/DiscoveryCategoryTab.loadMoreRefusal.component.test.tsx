@@ -67,8 +67,8 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
  * Page 1 of a 10-place category: 5 rows now, 5 more on page 2. Small pages so
  * FlatList's first render window (10 rows) shows every row the list holds.
  */
-const PAGE_1 = { ok: true, data: { places: range(1, 5), total: 10, destination: 'Paris', cached: false } };
-const PAGE_2 = { ok: true, data: { places: range(6, 10), total: 10, destination: 'Paris', cached: false } };
+const PAGE_1 = { ok: true, data: { cursor: 'ranked-next-page', places: range(1, 5), total: 10, destination: 'Paris', cached: false } };
+const PAGE_2 = { ok: true, data: { cursor: null, places: range(6, 10), total: 10, destination: 'Paris', cached: false } };
 /** What GET /discovery answers when it could not read page 2 at all. */
 const PAGE_2_REFUSED = {
   ok: true,
@@ -90,6 +90,7 @@ async function renderWithPage1() {
 async function scrollToEnd() {
   await act(async () => { await fireEvent(screen.getByTestId('main-scroll'), 'onEndReached'); });
   await act(async () => {});
+  expect(mockGetDiscoveryPlaces.mock.calls.at(-1)?.at(-1)).toBe('ranked-next-page');
 }
 
 const pageArg = (call: unknown[]) => call[3];
@@ -139,6 +140,18 @@ describe('DiscoveryCategoryTab — a refused page 2 is not the last page', () =>
     await scrollToEnd();
     await scrollToEnd();
     expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears page one when current moderation could not verify the entire list', async () => {
+    await renderWithPage1();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: true, data: { ...PAGE_2_REFUSED.data,
+      refusal: { ...PAGE_2_REFUSED.data.refusal, failedSources: ['canonical_place_governance'] } } });
+    await scrollToEnd();
+    await waitFor(() => expect(screen.queryByText('Place 1')).toBeNull());
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_1);
+    await act(async () => { await fireEvent.press(screen.getByText('Try again')); });
+    expect(await screen.findByText('Place 1')).toBeTruthy();
+    expect(pageArg(mockGetDiscoveryPlaces.mock.calls[2]!)).toBe(1);
   });
 
   it('CONTROL: a genuine page 2 is appended and the end-of-list count is the real one', async () => {

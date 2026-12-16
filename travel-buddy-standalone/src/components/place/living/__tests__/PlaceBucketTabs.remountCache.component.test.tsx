@@ -235,3 +235,56 @@ it('aborts and ignores a week result after unmount', async () => {
   await view.unmount(); expect(context.signal?.aborted).toBe(true);
   await act(async () => resolve(makeTimelineResponse(id, [makeTimelinePost('late', 'Retired response')])));
 });
+
+it('updates current crowd conditions when the traveler changes the timeline period', async () => {
+  const id = 'changing-crowd';
+  const place = makePlace(id, 'Pavilion');
+  const living = makeLiving(id);
+  living.crowdLevel = living.timeline.crowdLevel = 'busy';
+  const view = await render(<LivingDestinationPage place={place} living={living} />);
+  expect(view.getByText('Busy crowd')).toBeTruthy();
+  const warningUntil = new Date(Date.now() + 60_000).toISOString();
+  mockGetTimeline.mockResolvedValueOnce({
+    ...makeTimelineResponse(id, []), crowdWarningUntil: warningUntil, liveConditionsUnavailable: false,
+  });
+  await fireEvent.press(view.getByText('This Week'));
+  expect(await view.findByRole('alert')).toHaveTextContent('Unsafe crowding reported at this place.');
+  expect(view.queryByText('Busy crowd')).toBeNull();
+  await fireEvent.press(view.getByText('Today'));
+  expect(view.queryByText('Busy crowd now')).toBeNull();
+  expect(view.getByRole('alert')).toBeTruthy();
+
+  mockGetTimeline.mockResolvedValueOnce({
+    ...makeTimelineResponse(id, []), slice: 'month', crowdWarningUntil: null, liveConditionsUnavailable: true,
+  });
+  await fireEvent.press(view.getByText('This Month'));
+  expect(await view.findByText('Current crowd conditions could not be checked.')).toBeTruthy();
+  expect(view.queryByRole('alert')).toBeNull();
+  mockGetTimeline.mockResolvedValueOnce({
+    ...makeTimelineResponse(id, []), crowdLevel: 'quiet', crowdWarningUntil: null, liveConditionsUnavailable: false,
+  });
+  await fireEvent.press(view.getByText('Top This Week'));
+  expect(await view.findByText('Quiet crowd')).toBeTruthy();
+  expect(view.queryByText('Current crowd conditions could not be checked.')).toBeNull();
+  await fireEvent.press(view.getByText('Today'));
+  expect(view.getByText('Quiet crowd now')).toBeTruthy();
+  await view.rerender(<LivingDestinationPage place={place} living={{ ...living }} />);
+  expect(view.getByText('Busy crowd')).toBeTruthy();
+});
+
+it('keeps a newer crowd report when independently opened timelines complete in reverse order', async () => {
+  const id = 'parallel-periods';
+  const view = await render(<LivingDestinationPage place={makePlace(id, 'Pavilion')} living={makeLiving(id)} />);
+  let finishWeek!: (value: NonNullable<Awaited<ReturnType<typeof getPlaceTimeline>>>) => void;
+  mockGetTimeline.mockImplementationOnce(() => new Promise(resolve => { finishWeek = resolve; }));
+  await fireEvent.press(view.getByText('Top This Week'));
+  mockGetTimeline.mockResolvedValueOnce({
+    ...makeTimelineResponse(id, []), slice: 'month',
+    crowdWarningUntil: new Date(Date.now() + 60_000).toISOString(), liveConditionsUnavailable: false,
+  });
+  await fireEvent.press(view.getByText('This Month'));
+  expect(await view.findByRole('alert')).toBeTruthy();
+  await act(async () => finishWeek({ ...makeTimelineResponse(id, []), crowdLevel: 'quiet', crowdWarningUntil: null, liveConditionsUnavailable: false }));
+  expect(view.getByRole('alert')).toBeTruthy();
+  expect(view.queryByText('Quiet crowd')).toBeNull();
+});

@@ -65,6 +65,7 @@ import {
   type LiveClaimEnvelope,
   type SourceCountBucket,
 } from "../lib/liveClaimRead.js";
+import { liveConstraintEligible, crowdLevelOf, UNSAFE_CROWD_LEVEL } from "../lib/liveEnvelopeTruth.js";
 import { getPolicy } from "../lib/freshnessPolicy.js";
 import { logger } from "../lib/logger.js";
 import type { CompassItem, CompassProfile } from "./types.js";
@@ -127,7 +128,7 @@ export type LiveConstraintReasonCode =
  * previously folded into PACKED_CROWD_LEVELS and therefore only DEMOTED, and
  * only for a viewer who had asked for somewhere quiet.
  */
-export const UNSAFE_CROWD_LEVEL = "unsafe_density";
+export { UNSAFE_CROWD_LEVEL };
 
 export type LiveConstraintKind = "exclude" | "demote";
 
@@ -247,11 +248,7 @@ export function queueWaitMinutes(value: unknown): { min: number; max: number | n
 }
 
 /** crowd.level → level string. Capture writes `{ level }`. */
-export function crowdLevelOf(value: unknown): string | null {
-  if (typeof value === "string") return value;
-  if (isObj(value) && typeof value.level === "string") return value.level;
-  return null;
-}
+export { crowdLevelOf };
 
 // ── Eligibility (the truth boundary, applied to ranking) ─────────────────────
 
@@ -266,11 +263,7 @@ function unexpiredAt(env: LiveClaimEnvelope, nowMs: number): boolean {
  * future-producer envelope must not be trusted on its `state` alone.
  */
 export function isLiveConstraintEligible(env: LiveClaimEnvelope, nowMs: number): boolean {
-  if (!env || typeof env !== "object") return false;
-  if (env.state !== "live") return false;
-  if (!(env.band === "live" || env.band === "strong")) return false;
-  if (!mayRenderAsLive(env.sourceClass)) return false;
-  return unexpiredAt(env, nowMs);
+  return liveConstraintEligible(env, nowMs);
 }
 
 /**

@@ -581,8 +581,8 @@ describe("G. §24 — withDiscoveryCandidates runs the protected-zone pass", () 
         seen.push(t);
         if (t === "protected_zones") {
           return {
-            select: () => ({
-              eq: async () => (opts.error ? { data: null, error: { message: "boom" } } : { data: zoneRows ?? [], error: null }),
+            select: (_cols: string, options?: { count?: string }) => ({
+              eq: async () => (opts.error ? { data: null, error: { message: "boom" } } : { data: zoneRows ?? [], error: null, count: options?.count === "exact" ? zoneRows?.length ?? 0 : null }),
             }),
           };
         }

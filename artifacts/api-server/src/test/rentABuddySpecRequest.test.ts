@@ -62,6 +62,7 @@ function req(
 interface SpecState {
   buddyProfiles: any[];
   availabilityExceptions: any[];
+  availability: any[];
   insertedBookings: any[];
   /** feature_flags rows read by checkRentBuddyAccess / the kill switches. */
   featureFlags: Record<string, boolean>;
@@ -82,7 +83,7 @@ const OPEN_FLAGS = (): Record<string, boolean> => ({
 });
 
 let state: SpecState = {
-  buddyProfiles: [], availabilityExceptions: [], insertedBookings: [],
+  buddyProfiles: [], availabilityExceptions: [], availability: [], insertedBookings: [],
   featureFlags: OPEN_FLAGS(), cityRollouts: [], userLimits: [],
 };
 
@@ -105,7 +106,14 @@ function makeClient() {
       // every case in this file. Treated as eq — these fixtures use exact city
       // names, so case-insensitivity is not what is under test here.
       ilike(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
-      or() { return this; },
+      or(expr: string) {
+        if (this._table === "buddy_availability_exceptions") {
+          const day = /end_date\.gte\.(\d{4}-\d{2}-\d{2})$/.exec(expr)?.[1];
+          if (!day) throw new Error("Unrecognized exception date filter");
+          this._filters.push(["overlap", "end_date", day]);
+        }
+        return this;
+      },
       order() { return this; },
       // PostgREST `.is("category", null)` — reached since this route began
       // enforcing rent_buddy_city_restrictions through the shared
@@ -182,9 +190,18 @@ function makeClient() {
           return { data: rows, count: rows.length, error: null };
         }
 
+        if (t === "rent_buddy_availability") {
+          let rows = state.availability;
+          for (const [op, col, val] of this._filters) {
+            if (op === "eq") rows = rows.filter(row => row[col] === val);
+          }
+          return { data: rows[0] ?? null, error: null };
+        }
+
         if (t === "buddy_availability_exceptions") {
           let rows = [...state.availabilityExceptions];
           for (const [op, col, val] of this._filters) {
+            if (op === "overlap") rows = rows.filter((r: any) => (r.end_date ?? r.exception_date) >= val);
             if (op === "eq")  rows = rows.filter((r: any) => r[col] === val);
             if (op === "lte") rows = rows.filter((r: any) => r[col] <= val);
             if (op === "gte") rows = rows.filter((r: any) => r[col] >= val);
@@ -243,6 +260,7 @@ beforeEach(() => {
       },
     ],
     availabilityExceptions: [],
+    availability: [],
     insertedBookings: [],
     // Gate stack open by default so the availability cases below keep testing
     // availability rather than the gates. Each gate case closes exactly one.
@@ -271,6 +289,20 @@ function requestBody(overrides: Record<string, unknown> = {}) {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("Spec router booking request — blocked-date enforcement", () => {
+  it("declines a day the host explicitly closed and accepts it after the host reopens it", async () => {
+    const day = { id: "day-1", buddy_id: BUDDY_PROF, date: FUTURE_DATE, is_available: false };
+    state.availability = [day];
+    const url = `/api/rent-a-buddy/buddies/${BUDDY_PROF}/request`;
+    const closed = await req("POST", url, requestBody());
+    assert.equal(closed.status, 409);
+    assert.equal(closed.body.error, "buddy_unavailable");
+    assert.equal(state.insertedBookings.length, 0);
+    day.is_available = true;
+    const reopened = await req("POST", url, requestBody());
+    assert.equal(reopened.status, 201);
+    assert.equal(state.insertedBookings.length, 1);
+  });
+
   it("rejects a request on a single blocked date with 409 buddy_unavailable", async () => {
     state.availabilityExceptions = [
       { id: "ex-1", buddy_id: BUDDY_PROF, exception_date: FUTURE_DATE, end_date: null, exception_type: "blocked" },

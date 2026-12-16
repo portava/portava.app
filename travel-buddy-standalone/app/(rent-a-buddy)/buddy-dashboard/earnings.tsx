@@ -15,6 +15,9 @@ import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
 
+import { SandboxPayoutSetup } from '../../../src/components/rentabuddy/SandboxPayoutSetup.tsx';
+import { useSession } from '../../../src/context/SessionContext.tsx';
+
 function EarningBanner() {
   return (
     <View style={banner.wrap}>
@@ -68,6 +71,7 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
 const FILTER_OPTIONS = ['All time', 'This month', 'Last 3 months', 'This year'];
 
 export default function BuddyEarnings() {
+  const { userId } = useSession();
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +146,8 @@ export default function BuddyEarnings() {
       {/* Payout warning banner */}
       <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
         <EarningBanner />
+        {process.env.EXPO_PUBLIC_DEPLOYMENT_ENV === 'beta' && userId &&
+          <SandboxPayoutSetup key={userId} userId={userId} />}
       </View>
 
       {/* Summary grid */}

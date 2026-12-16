@@ -83,6 +83,7 @@ function realClient(respond: Responder): any {
   });
 }
 
+const travelerConfirmation = (c: Call) => c.path === "/rest/v1/rpc/confirm_traveler_booking_service" && c.method === "POST";
 const bookingPatches = () => calls.filter((c) => c.path === "/rest/v1/rent_buddy_bookings" && c.method === "PATCH");
 const disputeDeletes = () => calls.filter((c) => c.path === "/rest/v1/rent_buddy_disputes" && c.method === "DELETE");
 const settle = () => new Promise((r) => setTimeout(r, 120));
@@ -150,6 +151,7 @@ beforeEach(() => { calls = []; });
  */
 function responder(bookingStatus: string, patchRows: unknown[], actor: string): Responder {
   return (c) => {
+    if (travelerConfirmation(c)) return patchRows;
     if (c.path === "/auth/v1/user") {
       return { id: actor, aud: "authenticated", role: "authenticated", email: "x@t.test",
                app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
@@ -217,6 +219,15 @@ describe("A: every transition rides its source status in the write", () => {
       await settle();
 
       assert.equal(res.status, 200, `expected 200, got ${res.status}: ${JSON.stringify(res.body)}`);
+      if (t.path === "traveler-confirm") {
+        const confirmations = calls.filter(travelerConfirmation);
+        assert.deepEqual(confirmations.map(c => c.body), [{
+          p_booking: BOOKING_ID, p_traveler: TRAVELER_ID, p_from_status: t.from,
+        }]);
+        assert.equal(bookingPatches().length, 0);
+        assert.equal(calls.filter(c => c.path === "/rest/v1/buddy_booking_events" && c.method === "POST").length, 0);
+        return;
+      }
       const patches = bookingPatches();
       assert.ok(patches.length >= 1, `${t.name} must issue a booking UPDATE`);
       const q = patches[0]!.query;
@@ -254,7 +265,7 @@ describe("C: a failed transition is reported, not answered 200", () => {
       // database refused.
       const inner = responder(t.from, [], t.actor);
       const client = realClient((c) => {
-        if (c.path === "/rest/v1/rent_buddy_bookings" && c.method === "PATCH") {
+        if ((c.path === "/rest/v1/rent_buddy_bookings" && c.method === "PATCH") || travelerConfirmation(c)) {
           return new Response(JSON.stringify({ message: "deadlock detected" }), {
             status: 500, headers: { "content-type": "application/json" },
           });

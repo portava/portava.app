@@ -22,10 +22,11 @@ import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator
-// context this unit does not mount; the route only calls back() and push().
+// context this fixture does not mount. The search screen is focused from mount through cleanup.
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn() },
   useLocalSearchParams: () => ({}),
+  useFocusEffect: (callback: () => void | (() => void)) => require('react').useEffect(callback, [callback]),
 }));
 
 jest.mock('react-native-safe-area-context', () => ({

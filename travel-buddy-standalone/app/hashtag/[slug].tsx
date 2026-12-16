@@ -6,7 +6,7 @@
  *
  * Scope filter: Global | Current City | Nearby
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, FlatList, StyleSheet, ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
@@ -237,18 +237,23 @@ export default function HashtagFeedScreen() {
     });
   }, [slug]);
 
+  const feedGeneration = useRef(0);
+  useEffect(() => () => { feedGeneration.current++; }, [slug]);
   const loadFeed = useCallback(
     async (tab: FeedTab, sc: FeedScope, before?: string | null) => {
       if (!slug) return;
+      const generation = before ? feedGeneration.current : ++feedGeneration.current;
       if (before) {
         setLoadingMore(true);
       } else {
+        setLoadingMore(false);
         setFeedLoading(true);
         setFeedError(null);
       }
       // Pass city for scoped requests — locationState.place.city comes from GPS or manual selection.
       const city = (sc === 'city' || sc === 'nearby') ? (locationState.place.city ?? null) : null;
       const res = await getHashtagFeed(slug, tab, sc, city, before ?? null);
+      if (feedGeneration.current !== generation) return;
       if (before) {
         setLoadingMore(false);
       } else {
@@ -272,6 +277,7 @@ export default function HashtagFeedScreen() {
     [slug, locationState.place.city],
   );
 
+  useTagContentRefresh(items.map(item => item.type === 'post' ? (item as FeedPostItem).tags : undefined), () => { void loadFeed(activeTab, scope); });
   useEffect(() => {
     if (!meta) return;
     setItems([]);
@@ -573,3 +579,5 @@ const s = StyleSheet.create({
 
   footerLoader: { paddingVertical: space.xl, alignItems: 'center' },
 });
+
+import { useTagContentRefresh } from '../../src/hooks/useTagContentRefresh';

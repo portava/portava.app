@@ -74,6 +74,8 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { publicTagRecipientIds } from "../services/tagging/tagDisplayEligibility.js";
+import { readDisplayableMemoryTags } from "../services/memoryProjections/derivativeRegistry.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger as rootLogger } from "../lib/logger.js";
@@ -354,6 +356,7 @@ async function ownHistoryIds(
     log.error({ err: error, viewerId }, "memory tools: memory_tags read failed — refusing rather than answering from a partial history");
     return { ok: false, reason: "The user's tagged Memories could not be read, so this answer would be incomplete in a way the user could not see." };
   }
+  if (data?.length && !(await publicTagRecipientIds(sc, [viewerId])).has(viewerId)) return { ok: true, taggedIds: [] };
   const ids = (data ?? [])
     .filter((r: any) => r.status !== "removed")
     .map((r: any) => String(r.memory_id));
@@ -534,7 +537,8 @@ async function toolMemoryGetShared(sc: SupabaseClient, viewerId: string, args: R
   // confirmed it, and it is reported separately, under a key that says so.
   const approved = new Set<string>();
   const unconfirmed = new Set<string>();
-  for (const t of ((tags.data as any[]) ?? [])) {
+  const tagVisible = (await publicTagRecipientIds(sc, [personId])).has(personId);
+  for (const t of (tagVisible ? (tags.data ?? []) : [])) {
     if (t.status === "approved") approved.add(String(t.memory_id));
     else if (t.status === "pending") unconfirmed.add(String(t.memory_id));
   }
@@ -701,7 +705,7 @@ async function toolMemoryGetEvidence(sc: SupabaseClient, viewerId: string, args:
     .eq("memory_id", memoryId)
     .order("position", { ascending: true })
     .limit(MAX_RESULTS);
-  const tags = await sc.from("memory_tags").select("tagged_user_id, status").eq("memory_id", memoryId).limit(50);
+  const tags = await readDisplayableMemoryTags(sc, [memoryId]);
 
   // §28.11 — "Never swallow projection/schema failures into plausible-looking
   // empty history without structured error state."

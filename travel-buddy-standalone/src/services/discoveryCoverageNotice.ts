@@ -1,3 +1,4 @@
+import type { DiscoveryResult, DiscoveryRefusal } from './discovery.ts';
 /**
  * discoveryCoverageNotice — what a person is told when a Discovery answer is
  * PARTIAL. census-discovery §80 (lane W10-S1), DV-83, register D-W10-S1-2.
@@ -66,4 +67,11 @@ export function isPartial(refusal: CoverageLike | null | undefined): boolean {
 /** True when the answer is partial AND carries no rows: never "nothing found". */
 export function isPartialEmpty(refusal: CoverageLike | null | undefined, rows: readonly unknown[] | null | undefined): boolean {
   return isPartial(refusal) && (rows?.length ?? 0) === 0;
+}
+
+
+/** The list endpoint checked the full candidate set before pagination. */
+export function placeModerationWithheldList(data: DiscoveryResult): data is DiscoveryResult & { refusal: DiscoveryRefusal } {
+  return data.total === 0 && data.places.length === 0 &&
+    data.refusal?.failedSources?.includes('canonical_place_governance') === true;
 }

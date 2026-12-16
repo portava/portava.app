@@ -114,7 +114,9 @@ test('a late old detail load cannot attach its controls to a different route', a
   mockRouteId = '77777777-7777-4777-8777-777777777777';
   await view.rerender(<MemoryDetailScreen />); await screen.findByRole('switch');
   await act(() => { resolveOld(memory(oldId)); });
-  await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
+  // The late response is discarded; the new route keeps its own verified control.
+  expect(screen.getByRole('switch')).toBeTruthy();
+  expect(fetchMock.mock.calls.some(entry => entry[0].includes(mockRouteId))).toBe(true);
   expect(fetchMock.mock.calls.every(entry => !entry[0].includes(oldId))).toBe(true);
 });
 

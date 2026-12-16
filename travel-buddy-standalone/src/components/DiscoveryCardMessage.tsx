@@ -218,14 +218,26 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-save" onPress={async () => {
-              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload); if (viaTelegraph.kind === 'saved') { Alert.alert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { Alert.alert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
+              const placeId = projection && normalizeLegacySourceId(payload.sourceId)?.toLowerCase() !== projection.objectId.toLowerCase()
+                ? projection.objectId : payload.sourceId;
+              const viaTelegraph = await saveDiscoveryCardViaTelegraph({
+                sourceId: placeId, title: shownTitle, city: shownPlace, category: payload.category, sourceType: payload.sourceType,
+              });
+              if (viaTelegraph.kind === 'saved') {
+                Alert.alert('Saved', viaTelegraph.message);
+                return;
+              }
+              if (viaTelegraph.kind !== 'fallback') {
+                Alert.alert('Could not save', viaTelegraph.message);
+                return;
+              }
               try {
                 const res = await toggleSave({
-                  id: payload.sourceId,
+                  id: placeId,
                   name: shownTitle,
                   category: payload.category,
                   type: payload.sourceType ?? null,
-                  address: payload.city ?? null,
+                  address: shownPlace ?? null,
                   savedAt: Date.now(),
                 });
                 Alert.alert(
@@ -308,13 +320,14 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-view"
-            onPress={() => router.push(
-              projection
-                ? (projection.deepLink as Href)
+            onPress={() => {
+              const destination = projection
+                ? projection.deepLink
                 : payload.sourceId
-                  ? (`/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}` as Href)
-                  : ('/(tabs)/discovery' as Href)
-            )}
+                  ? `/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}`
+                  : '/(tabs)/discovery';
+              router.push(destination as Href);
+            }}
           >
             <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
             <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>

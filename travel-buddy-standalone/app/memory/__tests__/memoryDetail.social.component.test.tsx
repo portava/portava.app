@@ -12,6 +12,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { setTagDisplayGrant, readOwnTagChoice } from '../../../src/services/tagDisplayPrivacy.ts';
 import { Alert } from 'react-native';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 
@@ -19,15 +21,21 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockParams: Record<string, string> = { id: '33333333-3333-4333-8333-000000000001' };
 let mockUserId = 'me';
+let mockFocused = true;
+const grant = 'a'.repeat(64);
+jest.mock('../../../src/services/tagDisplayWatch.ts', () => ({
+  ...jest.requireActual('../../../src/services/tagDisplayWatch.ts'),
+  retainTagDisplayWatch: () => () => {},
+}));
 
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator
 // context this unit does not mount. The screen uses push/back/params/focus.
 jest.mock('expo-router', () => ({
   router: { back: (...a: unknown[]) => mockBack(...a), push: (...a: unknown[]) => mockPush(...a) },
   useLocalSearchParams: () => mockParams,
-  useFocusEffect: (cb: () => void) => {
+  useFocusEffect: (cb: () => void | (() => void)) => {
     const R = jest.requireActual('react') as typeof import('react');
-    R.useEffect(() => { cb(); }, [cb]);
+    R.useEffect(() => mockFocused ? cb() : undefined, [cb, mockFocused]);
   },
 }));
 
@@ -105,7 +113,7 @@ function memoryOf(over: Record<string, unknown> = {}) {
     createdAt: '2026-09-01T00:00:00.000Z', owner: { id: 'owner', name: 'Olive', handle: 'olive', avatarUrl: null },
     items: [], likeCount: 3, likedByMe: false, saveCount: 0, savedByMe: false,
     locationCity: 'Hoi An', locationCountry: 'Vietnam', canonicalLocationId: PLACE, placeId: null,
-    tags: [], anonymousParticipants: 0,
+    tags: [], anonymousParticipants: 0, tagDisplayGrant: grant,
     ...over,
   };
 }
@@ -115,6 +123,10 @@ beforeEach(() => {
   mockPush.mockReset(); mockBack.mockReset(); mockLike.mockClear(); mockStampEntity.mockReset();
   mockDelete.mockClear(); mockSave.mockClear(); mockRespond.mockClear(); mockGetTags.mockReset();
   mockUserId = 'me';
+  mockFocused = true;
+  setDiscoveryViewerFromSession(mockUserId);
+  readOwnTagChoice()('anyone');
+  setTagDisplayGrant(mockUserId, grant);
   mockParams = { id: MID };
   mockMemory = memoryOf();
   mockGetMemory = jest.fn(async () => ({ ok: true, memory: mockMemory }));
@@ -134,6 +146,9 @@ describe('HM-F09 like', () => {
 
   it('a refused delete is reported and the screen stays', async () => {
     mockUserId = 'owner';
+    setDiscoveryViewerFromSession(mockUserId);
+    readOwnTagChoice()('anyone');
+    setTagDisplayGrant(mockUserId, grant);
     mockDelete.mockResolvedValueOnce({ ok: false, kind: 'db_error', operationId: 'x' } as never);
     await render(<MemoryDetailScreen />);
     await screen.findByText('likes:3');
@@ -159,6 +174,9 @@ describe('HM-F13 save and share', () => {
 
   it('the owner is not offered "save" on their own Memory, but can share', async () => {
     mockUserId = 'owner';
+    setDiscoveryViewerFromSession(mockUserId);
+    readOwnTagChoice()('anyone');
+    setTagDisplayGrant(mockUserId, grant);
     await render(<MemoryDetailScreen />);
     expect(await screen.findByTestId('memory-share-open')).toBeTruthy();
     expect(screen.queryByTestId('memory-save-toggle')).toBeNull();
@@ -177,19 +195,22 @@ describe('HM-F12 participants', () => {
 
   it('the owner may remove a participant and is never offered an approve', async () => {
     mockUserId = 'owner';
+    setDiscoveryViewerFromSession(mockUserId);
+    readOwnTagChoice()('anyone');
+    setTagDisplayGrant(mockUserId, grant);
     mockMemory = memoryOf({ tags: [{ userId: 'bea', status: 'pending', rung: 'NAMED', name: 'Bea', handle: 'bea' }] });
     await render(<MemoryDetailScreen />);
     expect(await screen.findByTestId('memory-participant-bea')).toBeTruthy();
     expect(screen.queryByTestId('memory-tag-approve')).toBeNull();
     await act(async () => { fireEvent.press(screen.getByTestId('memory-participant-remove-bea')); });
-    const confirm = alertSpy.mock.calls.find((c) => String(c[0]).startsWith('Remove Bea'))?.[2] as Array<{ text: string; onPress?: () => void }>;
+    const confirm = alertSpy.mock.calls.find((c) => String(c[0]).startsWith('Remove this participant'))?.[2] as Array<{ text: string; onPress?: () => void }>;
     await act(async () => { confirm.find((o) => o.text === 'Remove')!.onPress!(); });
     await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'bea', 'remove'));
   });
 
   it('a tagged person who cannot read the Memory can still answer their tag', async () => {
     mockGetMemory = jest.fn(async () => ({ ok: false, message: 'Memory not found' }));
-    mockGetTags.mockResolvedValue({ ok: true, tags: [{ userId: 'me', status: 'pending', rung: 'NAMED', name: 'Me', handle: 'me' }], anonymousParticipants: 0 });
+    mockGetTags.mockResolvedValue({ ok: true, tagDisplayGrant: grant, tags: [{ userId: 'me', status: 'pending', rung: 'NAMED', name: 'Me', handle: 'me' }], anonymousParticipants: 0 });
     await render(<MemoryDetailScreen />);
     expect(await screen.findByText('Memory not found')).toBeTruthy();
     await act(async () => { fireEvent.press(await screen.findByTestId('memory-tag-approve')); });
@@ -210,6 +231,9 @@ describe('HM-F12 participants', () => {
 describe('HM-F11 browse', () => {
   it('the owner reaches their timeline and their history at this place', async () => {
     mockUserId = 'owner';
+    setDiscoveryViewerFromSession(mockUserId);
+    readOwnTagChoice()('anyone');
+    setTagDisplayGrant(mockUserId, grant);
     await render(<MemoryDetailScreen />);
     const timeline = await screen.findByTestId('memory-open-timeline');
     await act(async () => { fireEvent.press(timeline); });
@@ -241,4 +265,47 @@ describe('census H40 / H71 (B58 MEM-CANON): the Memory shows its type and its pl
     expect((await screen.findByTestId('memory-detail-place-line')).props.children).toBe('Hoi An, Vietnam');
     expect(screen.queryByTestId('memory-detail-type')).toBeNull();
   });
+});
+
+it('drops withdrawn names, anonymous counts and history links while preserving independently authored text', async () => {
+  mockUserId = 'owner';
+  setDiscoveryViewerFromSession(mockUserId); setTagDisplayGrant(mockUserId, grant);
+  mockMemory = memoryOf({ title: 'My own @typed text', tags: [{ userId: 'bea', status: 'approved', handle: 'bea' }], anonymousParticipants: 2 });
+  await render(<MemoryDetailScreen />);
+  expect(await screen.findByText('@bea')).toBeTruthy();
+  expect(screen.getByText('2 more people')).toBeTruthy();
+  const link = screen.getByLabelText('Your memories with @bea');
+  await fireEvent.press(link);
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/memory/people-history', params: { personId: 'bea' } });
+  await act(() => { setTagDisplayGrant(mockUserId, 'b'.repeat(64)); });
+  expect(screen.queryByText('@bea')).toBeNull();
+  expect(screen.queryByText('2 more people')).toBeNull();
+  expect(screen.queryByLabelText('Your memories with @bea')).toBeNull();
+  expect(screen.getAllByText('My own @typed text').length).toBeGreaterThan(0);
+});
+
+it('discards a late former account and route response after blur and focus', async () => {
+  let finish!: (value: unknown) => void;
+  mockGetMemory = jest.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ ok: true, memory: memoryOf({ id: 'next', title: 'New view', tags: [] }) });
+  const view = await render(<MemoryDetailScreen />);
+  mockFocused = false;
+  await view.rerender(<MemoryDetailScreen />);
+  mockFocused = true; mockUserId = 'next-person'; mockParams = { id: 'next' };
+  await act(() => { setDiscoveryViewerFromSession(mockUserId); setTagDisplayGrant(mockUserId, grant); });
+  await view.rerender(<MemoryDetailScreen />);
+  expect((await screen.findAllByText('New view')).length).toBeGreaterThan(0);
+  await act(() => finish({ ok: true, memory: memoryOf({ title: 'Prior view', tags: [{ userId: 'bea', status: 'approved', handle: 'old' }] }) }));
+  expect(screen.queryByText('Prior view')).toBeNull();
+  expect(screen.queryByText('@old')).toBeNull();
+  expect(screen.getAllByText('New view').length).toBeGreaterThan(0);
+});
+
+it('hides a fallback tag when consent is withdrawn or no live grant is available', async () => {
+  mockGetMemory = jest.fn(async () => ({ ok: false, message: 'Memory not found' }));
+  mockGetTags.mockResolvedValue({ ok: true, tagDisplayGrant: grant, tags: [{ userId: 'me', status: 'pending' }] });
+  await render(<MemoryDetailScreen />);
+  expect(await screen.findByTestId('memory-tag-consent')).toBeTruthy();
+  await act(() => { setTagDisplayGrant(mockUserId, null); });
+  expect(screen.queryByTestId('memory-tag-consent')).toBeNull();
 });

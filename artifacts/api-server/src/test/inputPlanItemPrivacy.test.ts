@@ -83,12 +83,12 @@ describe("OD-TRIP-3 — plan-item suggestions, legacy table read (flag off, prod
 
   it("the read still asks for the two columns the rule decides on", async () => {
     const reads: string[] = [];
-    const fake = makeLayoverDb(world(false)) as unknown as { from(t: string): { select(c: string): unknown } };
+    const fake = makeLayoverDb(world(false)) as unknown as { from(t: string): { select(c: string, options?: { count?: string }): unknown } };
     const from = fake.from.bind(fake);
     fake.from = (t: string) => {
-      const q = from(t) as { select(c: string): unknown };
+      const q = from(t) as { select(c: string, options?: { count?: string }): unknown };
       const sel = q.select.bind(q);
-      q.select = (c: string) => { if (t === "trip_plan_items") reads.push(c); return sel(c); };
+      q.select = (c, options) => { if (t === "trip_plan_items") reads.push(c); return sel(c, options); };
       return q;
     };
     await dispatchSearch(fake as unknown as SupabaseClient, "ryokan", VIEWER, new Set(), new Set(), "plans", 0, 20);
@@ -144,12 +144,12 @@ describe("census-trips §90 (TR116) — a plan scoped to its creator is not a su
   }
   it("the read asks for privacy_scope", async () => {
     const reads: string[] = [];
-    const fake = makeLayoverDb(world(false)) as unknown as { from(t: string): { select(c: string): unknown } };
+    const fake = makeLayoverDb(world(false)) as unknown as { from(t: string): { select(c: string, options?: { count?: string }): unknown } };
     const from = fake.from.bind(fake);
     fake.from = (t: string) => {
-      const q = from(t) as { select(c: string): unknown };
+      const q = from(t) as { select(c: string, options?: { count?: string }): unknown };
       const sel = q.select.bind(q);
-      q.select = (c: string) => { if (t === "trip_plan_items") reads.push(c); return sel(c); };
+      q.select = (c, options) => { if (t === "trip_plan_items") reads.push(c); return sel(c, options); };
       return q;
     };
     await dispatchSearch(fake as unknown as SupabaseClient, "ryokan", VIEWER, new Set(), new Set(), "plans", 0, 20);

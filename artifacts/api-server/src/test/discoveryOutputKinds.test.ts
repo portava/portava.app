@@ -215,3 +215,28 @@ describe("2026-10-17 — emerging discoveries serve a trend state only under the
     assert.deepEqual(g.ids, [`db/${P.EMERGING}`]);
   });
 });
+
+it("returns the requested Trail catalog window through short database pages and refuses a failed continuation", async () => {
+  const { listTrails } = await import("../services/trails/TrailService.js");
+  const seeds = Array.from({ length: 6 }, (_, i) => ({ ...trailRow("trail-" + i, 100), id: "trail-" + i }));
+  const hidden = { ...seeds[0], id: "hidden", review_state: "pending" };
+  let stopAfterFirst = false;
+  const db = makeFakeCandidateDb({ trails: [hidden, ...seeds.reverse()] });
+  const client = {
+    from(table: string) {
+      const query = db.from(table);
+      const originalRange = query.range.bind(query);
+      query.range = (from: number, to: number) => stopAfterFirst && from > 0
+        ? Promise.resolve({ data: null, error: { code: "57014", message: "unavailable" } })
+        : originalRange(from, Math.min(to, from + 1));
+      return query;
+    },
+  };
+  const window = await listTrails(client, { limit: 5 });
+  assert.equal(window.refusal, null);
+  assert.deepEqual(window.trails.map(row => row.id), ["trail-0", "trail-1", "trail-2", "trail-3", "trail-4"]);
+  stopAfterFirst = true;
+  const failed = await listTrails(client, { limit: 5 });
+  assert.ok(failed.refusal);
+  assert.deepEqual(failed.trails, []);
+});

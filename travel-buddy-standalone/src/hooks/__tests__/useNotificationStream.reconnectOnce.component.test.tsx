@@ -72,3 +72,80 @@ it('a 401 does not reconnect at all while the app stays in the foreground', asyn
   await act(async () => { jest.advanceTimersByTime(600_000); });
   expect(opened).toHaveLength(1);
 });
+
+it('sends only invalidation to the bus for a raw Memory event; a matching fresh row can prompt only neutral Activity Center navigation', async () => {
+  const { setDiscoveryViewerFromSession } = require('../../services/discoveryViewerScope.ts');
+  const { freshToken } = require('../../services/apiToken.ts');
+  const { subscribeNotificationEvents } = require('../../services/notificationEvents.ts');
+  const watch = jest.fn();
+  const off = subscribeNotificationEvents(watch);
+  const show = require('../../components/NotificationToast.tsx').showNotificationToast as jest.Mock;
+  const api = jest.spyOn(require('../../services/notifications.ts'), 'listNotifications');
+  const viewer = 'signed-viewer';
+  const raw = { id: 'private-id', userId: viewer, eventType: 'trip.memory_tagged', title: 'My private identity', body: 'private text', actionUrl: '/memory/private' };
+  const send = (xhr: FakeXhr) => {
+    xhr.responseText += 'event: notification.created\ndata: ' + JSON.stringify(raw) + '\n\n';
+    (xhr as any).onprogress();
+  };
+  try {
+    show.mockClear();
+    setDiscoveryViewerFromSession(viewer);
+    require('../../services/tagDisplayPrivacy.ts').readOwnTagChoice()('anyone');
+    freshToken.mockResolvedValue('x.' + btoa(JSON.stringify({ sub: viewer })) + '.x');
+    api.mockResolvedValueOnce({ ok: true, data: { notifications: [], total: 0 } });
+    await render(<Harness />);
+    await act(async () => {});
+    await act(async () => { send(opened[0]!); });
+    expect(watch).toHaveBeenLastCalledWith({ eventType: 'trip.memory_tagged' });
+    expect(show).not.toHaveBeenCalled();
+    expect(api).toHaveBeenLastCalledWith({ id: 'private-id', limit: 1 });
+    api.mockResolvedValueOnce({ ok: true, data: { notifications: [{ ...raw, tagDisplayGrant: 'a'.repeat(64) }], total: 1 } });
+    await act(async () => { send(opened[0]!); });
+    expect(show).toHaveBeenCalledTimes(1);
+    const notice = show.mock.calls[0][0];
+    expect(notice).toMatchObject({ userId: viewer, title: 'New activity', actionUrl: '/notifications', sourceId: null, actorId: null });
+    expect(JSON.stringify(notice)).not.toContain('private-id');
+    expect(JSON.stringify(notice)).not.toContain('private text');
+    let finish!: (r: unknown) => void;
+    api.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => { send(opened[0]!); });
+    setDiscoveryViewerFromSession('next');
+    await act(async () => { finish({ ok: true, data: { notifications: [{ ...raw, tagDisplayGrant: 'b'.repeat(64) }], total: 1 } }); });
+    expect(show).toHaveBeenCalledTimes(1);
+  } finally {
+    off(); api.mockRestore(); setDiscoveryViewerFromSession(null); freshToken.mockResolvedValue('tok');
+  }
+});
+
+it.each(['trip.memory_tagged','pulse.user_tagged','telegraph.mention'])('validates minimal %s SSE in camel and snake case without forwarding protected content', async eventType => {
+  const { setDiscoveryViewerFromSession } = require('../../services/discoveryViewerScope.ts');
+  const { readOwnTagChoice } = require('../../services/tagDisplayPrivacy.ts');
+  const { freshToken } = require('../../services/apiToken.ts');
+  const emit = jest.fn();
+  const off = require('../../services/notificationEvents.ts').subscribeNotificationEvents(emit);
+  const show = require('../../components/NotificationToast.tsx').showNotificationToast as jest.Mock;
+  const api = jest.spyOn(require('../../services/notifications.ts'), 'listNotifications');
+  const viewer = 'same-viewer';
+  try {
+    show.mockClear(); setDiscoveryViewerFromSession(viewer); readOwnTagChoice()('anyone');
+    freshToken.mockResolvedValue('x.' + btoa(JSON.stringify({ sub: viewer })) + '.x');
+    await render(<Harness />); await act(async () => {});
+    const xhr = opened[0]!;
+    const send = async (payload: object) => {
+      await act(async () => {
+        xhr.responseText += 'event: notification.created\ndata: ' + JSON.stringify(payload) + '\n\n';
+        (xhr as any).onprogress();
+      });
+    };
+    const id = 'confirmed';
+    api.mockResolvedValueOnce({ ok: true, data: { notifications: [{ id, userId: viewer, eventType: 'ordinary', tagDisplayGrant: 'a'.repeat(64) }], total: 1 } });
+    await send({ id, userId: viewer, eventType });
+    expect(emit).toHaveBeenLastCalledWith({ eventType });
+    expect(show).not.toHaveBeenCalled();
+    api.mockResolvedValueOnce({ ok: true, data: { notifications: [{ id, userId: viewer, eventType, tagDisplayGrant: 'a'.repeat(64) }], total: 1 } });
+    await send({ id, user_id: viewer, event_type: eventType });
+    expect(emit).toHaveBeenLastCalledWith({ eventType });
+    expect(api).toHaveBeenLastCalledWith({ id, limit: 1 });
+    expect(show.mock.calls[0][0]).toMatchObject({ title: 'New activity', actionUrl: '/notifications', sourceId: null, actorId: null });
+  } finally { off(); api.mockRestore(); setDiscoveryViewerFromSession(null); freshToken.mockResolvedValue('tok'); }
+});

@@ -16,6 +16,7 @@
  * Run: node --import tsx/esm --test src/test/rentBuddyReliabilityRoutes.test.ts
  */
 
+import { bookingConfirmationRpc } from "./helpers/bookingConfirmationRpc.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -165,6 +166,7 @@ function makeFakeClient(opts: FakeOpts) {
     client: {
       auth: { getUser: () => Promise.resolve({ data: { user: { id: opts.userId } }, error: null }) },
       from: (table: string) => makeBuilder(table),
+      rpc: bookingConfirmationRpc(id => id === booking.id && opts.bookingExists !== false ? booking : undefined, event => inserts.push({ table: "buddy_booking_events", payload: event })),
     },
   };
 }

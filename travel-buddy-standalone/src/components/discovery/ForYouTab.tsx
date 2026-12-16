@@ -92,15 +92,21 @@ function compassItemToPlace(item: import('../../services/compass.ts').CompassFee
 
 export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, bottomInset, mapBottomInset, onRefresh }: ForYouTabProps) {
   const { isAuthed }            = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
+  function readCachedPage() {
+    if (!destination) return null;
+    return getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, {
+      sortBy, contextMode, lat, lng, userLat: sortBy === 'nearest' ? userLat : null, userLng: sortBy === 'nearest' ? userLng : null,
+    });
+  }
   // SWR: seed from in-memory client cache so second opens paint instantly.
   const [items, setItems]       = useState<ForYouItem[]>(() => {
     if (!destination) return [];
-    const cached = getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode);
+    const cached = readCachedPage();
     return cached?.places.slice(0, 15).map((p) => ({ kind: 'osm' as const, place: p })) ?? [];
   });
   const [loading, setLoading]   = useState<boolean>(() => {
     if (!destination) return false;
-    return getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode) === null;
+    return readCachedPage() === null;
   });
   const [refreshing, setRefreshing] = useState(false);
   const [placesError, setPlacesError] = useState<string | null>(null);
@@ -112,7 +118,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // 'none' here is exactly the consumer-side collapse the sentence forbids —
   // the user is told "there is nothing in Lisbon" when the truth is "we never
   // managed to look".
-  const [source, setSource]     = useState<'compass' | 'osm' | 'none' | 'refused'>(() => ((destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode)?.places.length ?? 0 : 0) > 0 ? 'osm' : 'none')); const [osmPartial, setOsmPartial] = useState(() => (destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode)?.refusal?.coverage === 'partial' : false)); const [railRefreshKey, setRailRefreshKey] = useState(0); // §80 (DV-83): the OSM lane answered PARTIAL; §126: the first frame, seeded from the cache like `items` above, carries the cached page's source and coverage
+  const [source, setSource]     = useState<'compass' | 'osm' | 'none' | 'refused'>(() => ((destination ? readCachedPage()?.places.length ?? 0 : 0) > 0 ? 'osm' : 'none')); const [osmPartial, setOsmPartial] = useState(() => (destination ? readCachedPage()?.refusal?.coverage === 'partial' : false)); const [railRefreshKey, setRailRefreshKey] = useState(0); // §80 (DV-83): the OSM lane answered PARTIAL; §126: the first frame, seeded from the cache like `items` above, carries the cached page's source and coverage
   // The saved-places read is a separate surface with a separate failure: your
   // bookmarks are not the place list, and one can fail while the other works.
   const [savedIdsUnavailable, setSavedIdsUnavailable] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the GET /discovery page's "now" claims were withheld (meta.liveSafety)
@@ -307,7 +313,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     );
     if (!compassActive) {
       const cachedResult = destination
-        ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode)
+        ? readCachedPage()
         : null;
       if (cachedResult) {
         setItems(cachedResult.places.slice(0, 15).map((p) => ({ kind: 'osm' as const, place: p })));

@@ -15,14 +15,18 @@
  *
  * The row, its conflict key and its payload are byte-for-byte what the route
  * wrote. The popularity side effect for an OSM place (`trackOsmPlaceSave`,
- * non-blocking, after a successful write) stays the route's own hook and is
- * run for the Telegraph caller through the same exported function, so a save
- * counts the same whichever door it came through.
+ * non-blocking) runs in the wishlist route and after Telegraph confirms its
+ * final authorization check. Both paths use the same popularity recorder.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /** Overpass element ids Discovery serves as place ids (`node/123`, `way/9`, `relation/4`). */
 export const DISCOVERY_OSM_PLACE_ID = /^(node|way|relation)\/\d+$/;
+
+export function discoveryOsmPlaceId(placeId: string): string | null {
+  const id = placeId.replace(/^osm\//, "");
+  return DISCOVERY_OSM_PLACE_ID.test(id) ? id : null;
+}
 
 export interface DiscoveryPlaceSave {
   placeId: string;
@@ -30,46 +34,41 @@ export interface DiscoveryPlaceSave {
   listId: string;
 }
 
+export interface CreatedDiscoveryBookmark {
+  id: string;
+  savedAt: string;
+}
+
 export type DiscoveryPlaceSaveResult =
-  | { ok: true; created: boolean | null }
+  | { ok: true; createdBookmark?: CreatedDiscoveryBookmark }
   | { ok: false; message: string };
 
-/**
- * Upsert the save. `detectCreated` reads the row first so a caller that must
- * be able to UNDO exactly its own write (Telegraph's compensate) knows whether
- * the save already existed; the route does not ask, and makes no extra read.
- */
+/** A shared-card Save preserves a bookmark the traveler already owns. Direct wishlist edits still update it. */
 export async function saveDiscoveryPlace(
   client: SupabaseClient,
   userId: string,
   save: DiscoveryPlaceSave,
-  opts: { detectCreated?: boolean; trackOsm?: (userId: string, osmId: string, placeData: Record<string, unknown>) => Promise<void> } = {},
+  opts: { preserveExisting?: boolean } = {},
 ): Promise<DiscoveryPlaceSaveResult> {
-  let created: boolean | null = null;
-  if (opts.detectCreated) {
-    const prior = await client
-      .from("wishlist_places")
-      .select("place_id")
-      .eq("user_id", userId)
-      .eq("place_id", save.placeId)
-      .eq("list_id", save.listId)
-      .maybeSingle();
-    if (prior.error) return { ok: false, message: String(prior.error.message ?? "wishlist_places unreadable") };
-    created = !prior.data;
+  const write = client.from("wishlist_places").upsert({
+    user_id: userId,
+    place_id: save.placeId,
+    place_data: save.placeData,
+    list_id: save.listId,
+    saved_at: new Date().toISOString(),
+  }, { onConflict: "user_id,place_id,list_id", ignoreDuplicates: opts.preserveExisting === true });
+  const { data, error } = opts.preserveExisting ? await write.select("id,saved_at") : await write;
+  if (error) return { ok: false, message: error.message };
+  let createdBookmark: CreatedDiscoveryBookmark | undefined;
+  if (opts.preserveExisting) {
+    if (Array.isArray(data) && data.length === 0) return { ok: true };
+    const inserted = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    if (!inserted || typeof inserted.id !== "string" || typeof inserted.saved_at !== "string") {
+      return { ok: false, message: "Could not verify the inserted bookmark." };
+    }
+    createdBookmark = { id: inserted.id, savedAt: inserted.saved_at };
   }
-  const { error } = await client.from("wishlist_places").upsert(
-    {
-      user_id:    userId,
-      place_id:   save.placeId,
-      place_data: save.placeData,
-      list_id:    save.listId,
-      saved_at:   new Date().toISOString(),
-    },
-    { onConflict: "user_id,place_id,list_id" },
-  );
-  if (error) return { ok: false, message: String((error as { message?: string }).message ?? "wishlist_places write failed") };
-  if (opts.trackOsm && DISCOVERY_OSM_PLACE_ID.test(save.placeId)) void opts.trackOsm(userId, save.placeId, save.placeData);
-  return { ok: true, created };
+  return { ok: true, createdBookmark };
 }
 
 /** Remove one save from one list. The route's DELETE and Telegraph's compensate both mean this. */
@@ -78,13 +77,16 @@ export async function unsaveDiscoveryPlace(
   userId: string,
   placeId: string,
   listId: string,
+  expected?: CreatedDiscoveryBookmark,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const { error } = await client
+  let remove = client
     .from("wishlist_places")
     .delete()
     .eq("user_id", userId)
     .eq("place_id", placeId)
     .eq("list_id", listId);
+  if (expected) remove = remove.eq("id", expected.id).eq("saved_at", expected.savedAt);
+  const { error } = await remove;
   if (error) return { ok: false, message: String((error as { message?: string }).message ?? "wishlist_places delete failed") };
   return { ok: true };
 }

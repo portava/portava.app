@@ -170,3 +170,12 @@ describe('SearchResultCard — place card standard', () => {
     });
   });
 });
+
+it('displays the event start verdict from the trip and clears it after membership is lost', async () => {
+  const event = (verdict: string) => makePlaceResult({ type: 'events', metadata: { tripFit: { verdict } } });
+  const ui = await render(<SearchResultCard result={event('FITS')} />);
+  expect(ui.getByText('Start time fits a free window')).toBeTruthy();
+  await ui.rerender(<SearchResultCard result={event('NOT_CONSULTED')} />);
+  expect(ui.queryByText('Start time fits a free window')).toBeNull();
+  expect(ui.getByText('Trip timing unavailable')).toBeTruthy();
+});

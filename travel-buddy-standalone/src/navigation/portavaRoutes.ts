@@ -1361,6 +1361,15 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     deepLink: '/rent-a-buddy/buddy/[id]',
   },
   {
+    key: 'rab-host-trips',
+    path: '(rent-a-buddy)/host-trips',
+    title: 'Host trips',
+    parent: 'rab-home',
+    icon: null,
+    requiresAuth: true,
+    featureFlag: 'rent_buddy_enabled',
+  },
+  {
     key: 'rab-booking',
     path: '(rent-a-buddy)/booking/[id]',
     title: 'Booking',
@@ -2015,6 +2024,16 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   },
 
   // ── Settings ──────────────────────────────────────────────────────────────
+  {
+    key: 'settings-creator-payout',
+    path: 'settings/creator-payout',
+    title: 'Creator payout eligibility',
+    parent: 'settings-index',
+    icon: null,
+    requiresAuth: true,
+    ownerOnly: true,
+    featureFlag: 'creator_attribution_enabled',
+  },
   { key: 'settings-community-guidelines', path: 'settings/community-guidelines', title: 'Community guidelines', parent: 'settings-index', icon: null, requiresAuth: false },
   { key: 'admin-reported-content', path: 'admin/reported-content', title: 'Reported content', parent: 'admin-moderation-reports', icon: null, requiresAuth: true, adminOnly: true },
   { key: 'admin-trail-reviews', path: 'admin/trail-reviews', title: 'Trail review', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true },

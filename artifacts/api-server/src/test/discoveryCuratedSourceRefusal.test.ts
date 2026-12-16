@@ -64,9 +64,11 @@ import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import discoveryRouter, {
+  readOsmPopularity,
   _setTestDbPlacesOverride, _injectTestCacheEntry, _clearTestCacheEntry,
   _clearTestCompassCache, type DiscoveryPlace,
 } from "../routes/discovery.js";
+import { readDiscoveryPlaceWindow } from "../lib/discoveryPlaceWindow.js";
 import { DISCOVERY_REFUSAL_CLASSES } from "../lib/discoveryRefusal.js";
 import { invalidateServeLogFlagCache } from "../lib/discoveryServeLog.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
@@ -258,8 +260,8 @@ function assertServePath(body: any, expected: string): void {
   );
 }
 
-/** The residual assertion: a named, partial refusal that says WHICH source failed. */
-function assertCuratedPartial(body: any, what: string, governanceUnread = false): void {
+/** Check the named sources and whether the remaining rows could be verified. */
+function assertCuratedRefusal(body: any, what: string, governanceUnread = false): void {
   assert.ok(
     body && typeof body === "object" && body.refusal,
     `${what}: no \`refusal\` on the body — a half-failed read is still ` +
@@ -274,9 +276,8 @@ function assertCuratedPartial(body: any, what: string, governanceUnread = false)
   assert.equal(r.code, CURATED_REFUSAL.code, `${what}: wrong refusal code`);
   assert.equal(r.route, CURATED_REFUSAL.route, `${what}: wrong route on the refusal`);
   assert.equal(
-    r.coverage, CURATED_REFUSAL.coverage,
-    `${what}: coverage must be "partial" — the OSM and canonical reads answered, ` +
-    `so their emptiness is trustworthy and their rows really were served`,
+    r.coverage, governanceUnread && body.total === 0 ? "nothing" : CURATED_REFUSAL.coverage,
+    `${what}: coverage must distinguish an answering source from a moderation failure that withheld every result`,
   );
   assert.deepEqual(
     [...(r.failedSources ?? [])], ['discovery_places', ...(governanceUnread ? ['canonical_place_governance'] : [])],
@@ -330,7 +331,7 @@ function assertCursor(body: any, offset: number, what: string): void {
     `(total=${JSON.stringify(body?.total)}), or the cursor assertion below is vacuously null===null`,
   );
   assert.equal(
-    body.cursor, expectedCursor(offset, body.total),
+    cursorOffsetToken(body.cursor), expectedCursor(offset, body.total),
     `${what}: the cursor names the wrong window. A cursor that is emitted but ` +
     `off by even one page silently drops or repeats items on every walk — worse ` +
     `than emitting none at all`,
@@ -381,7 +382,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
     assert.equal(r.status, 200, "additive shape: the status stays 200");
     assertServePath(r.body, "cache_a");
     assert.equal(r.body.places.length, 0, 'An OSM key may alias a withheld community place; an unreadable mapping cannot authorize the cached result.');
-    assertCuratedPartial(r.body, "cache-A serve with an unreadable discovery_places", true);
+    assertCuratedRefusal(r.body, "cache-A serve with an unreadable discovery_places", true);
   });
 
   // ── Serve path 2 of 4 — the Compass cache-B hit ───────────────────────────
@@ -421,13 +422,13 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
       !duringIds.includes("db/p1") && !duringIds.includes("db/p2"),
       `the healthy page's curated rows were replayed over a read that failed: ${JSON.stringify(duringIds)}`,
     );
-    assertCuratedPartial(during.body, "the first request of a curated outage");
+    assertCuratedRefusal(during.body, "the first request of a curated outage");
 
     const r = await get(`/api/discovery?${MIAMI}&category=for_you`, true);
     assert.equal(r.status, 200);
     assertServePath(r.body, "compass_hit");
     assert.ok(r.body.places.length > 0, "precondition: the replayed page carries real rows");
-    assertCuratedPartial(r.body, "Compass cache-B hit with an unreadable discovery_places");
+    assertCuratedRefusal(r.body, "Compass cache-B hit with an unreadable discovery_places");
   });
 
   // ── Serve path 3 of 4 — the Compass fresh rank ────────────────────────────
@@ -439,7 +440,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
     const r = await get(`/api/discovery?${MIAMI}&category=for_you`, true);
     assert.equal(r.status, 200);
     assertServePath(r.body, "compass_fresh");
-    assertCuratedPartial(r.body, "Compass fresh rank with an unreadable discovery_places");
+    assertCuratedRefusal(r.body, "Compass fresh rank with an unreadable discovery_places");
   });
 
   // ── Serve path 4 of 4 — the cold fetch ────────────────────────────────────
@@ -448,7 +449,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
     const r = await get(`/api/discovery?${MIAMI}&category=food`);
     assert.equal(r.status, 200);
     assertServePath(r.body, "cold");
-    assertCuratedPartial(r.body, "cold fetch with an unreadable discovery_places");
+    assertCuratedRefusal(r.body, "cold fetch with an unreadable discovery_places");
   });
 
   // ── CONTROL 1 — empty is not refused ──────────────────────────────────────
@@ -540,20 +541,16 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
 
   // ── CONTROL 3 — the other half of the ruling ──────────────────────────────
   //
-  // "…or corrupt exposure accounting". A PARTIAL refusal must NOT suppress the
-  // serve log: those items really were served and really are exposure, and
-  // dropping them under-counts the denominator — the same corruption in the
-  // other direction. This is what pins the coverage at "partial" rather than
-  // "nothing", which would mark the response refused in the WeakSet while its
-  // items went out on the wire.
-  it("CONTROL: a partial refusal never counts cached items withheld by unreadable current visibility", async () => {
+  // Both per-item exposure and the recommendation serve log depend on verified rows.
+  it("CONTROL: unreadable current visibility withholds the cached items and their serve log", async () => {
     setClient({ errorTables: ["discovery_places"] });
     _injectTestCacheEntry(CACHE_A_FOOD, [osmPlace("node/4242")]);
     const r = await get(`/api/discovery?${MIAMI}&category=food`, true);
     assertServePath(r.body, "cache_a");
-    assertCuratedPartial(r.body, "cache-A partial and its exposure", true);
+    assertCuratedRefusal(r.body, "cache-A moderation outage and its exposure", true);
     assert.deepEqual(r.body.places, []);
     await new Promise((done) => setTimeout(done, 80));
+    assert.equal(inserts.filter(i => i.table === "recommendations").length, 0, "a refused list is not a zero-item serve");
     const rank = inserts.filter((i) => i.table === "rank_events");
     assert.equal(
       rank.length, 0,
@@ -600,10 +597,14 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
       if (cursor === null) break;
     }
 
+    const cutoffs = cursors.filter((cursor): cursor is string => cursor !== null)
+      .map((cursor) => Buffer.from(cursor, "base64url").toString("utf8").split(":")[1]);
+    assert.match(cutoffs[0] ?? "", /^\d{13}$/);
+    assert.equal(cutoffs[1], cutoffs[0]);
     assert.equal(windows, 3, "45 rows at PAGE_SIZE 20 is exactly three windows, the last short");
     assert.deepEqual(
-      cursors, [cursorFor(PAGE_SIZE), cursorFor(2 * PAGE_SIZE), null],
-      "the emitted tokens must be base64url(20), base64url(40), then null — a cursor " +
+      cursors.map(cursorOffsetToken), [cursorFor(PAGE_SIZE), cursorFor(2 * PAGE_SIZE), null],
+      "the emitted tokens must advance through offsets 20, 40 and then terminate — a cursor " +
       "off by one page is a walk that skips or repeats twenty items",
     );
     assert.deepEqual(
@@ -667,7 +668,7 @@ describe("GET /discovery — the curated half of the merge (D11's last residual)
 
     assert.equal(r.status, 200, "additive shape: the status stays 200");
     assertServePath(r.body, "cache_a");
-    assertCuratedPartial(r.body, "cache-A partial while paging", true);
+    assertCuratedRefusal(r.body, "cache-A partial while paging", true);
     assert.equal(r.body.total, 0);
     assert.equal(r.body.cursor, null);
     assert.deepEqual(
@@ -1000,5 +1001,148 @@ describe("GET /discovery — a dismissed place does not come back", () => {
       "a dismissal-only failure must not be reported as a failed curated retrieval — that is a false " +
       "statement about a healthy read",
     );
+  });
+});
+
+function cursorOffsetToken(token: string | null): string | null {
+  if (token === null) return null;
+  const bytes = Buffer.from(token, "base64url");
+  assert.equal(bytes.toString("base64url"), token);
+  const match = /^([1-9]\d*)(?::(\d{13}))?$/.exec(bytes.toString("utf8"));
+  assert.ok(match, "cursor must name a decimal offset and may carry a ranking-history cutoff");
+  if (match[2]) assert.ok(Number(match[2]) <= Date.now());
+  return cursorFor(Number(match[1]));
+}
+
+describe("place directory windows", () => {
+  function limitedDirectory(ids: string[], pageSize: number) {
+    const offsets: number[] = [];
+    const signals: AbortSignal[] = [];
+    const read = (start: number, end: number) => {
+      offsets.push(start);
+      const page = Promise.resolve({
+        data: ids.slice(start, Math.min(end + 1, start + pageSize)).map(id => ({ id })),
+        count: ids.length,
+        error: null,
+      });
+      return Object.assign(page, { abortSignal(signal: AbortSignal) { signals.push(signal); return page; } });
+    };
+    return { offsets, signals, limit: (size: number) => read(0, size - 1), range: read };
+  }
+
+  it("reads through a short gateway page and stops at the source's requested bound", async () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const directory = limitedDirectory(ids, 2);
+    const { data } = await readDiscoveryPlaceWindow(directory, 5);
+    assert.deepEqual(data?.map(row => row.id), ids.slice(0, 5));
+    assert.deepEqual(directory.offsets, [0, 2, 4]);
+    assert.equal(directory.signals.length, 3);
+    assert.ok(directory.signals[0] instanceof AbortSignal);
+    assert.equal(new Set(directory.signals).size, 1, "All pages must share the original timeout");
+  });
+
+  it("counts eligible rows across short pages and stops when the display window fills", async () => {
+    const directory = limitedDirectory(["a", "b", "c", "d", "e", "f", "g"], 2);
+    const { data } = await readDiscoveryPlaceWindow(directory, 2, undefined, async page =>
+      page.filter(row => ["c", "e", "g"].includes(row.id)));
+    assert.deepEqual(data?.map(row => row.id), ["c", "e"]);
+    assert.deepEqual(directory.offsets, [0, 2, 4]);
+    assert.equal(new Set(directory.signals).size, 1);
+  });
+
+  it("fails the entire filtered read on an unreadable page or a repeated excluded row", async () => {
+    const directory = limitedDirectory(["a", "b", "a", "d"], 2);
+    await assert.rejects(readDiscoveryPlaceWindow(directory, 2, undefined, async rows =>
+      rows.filter(row => row.id === "b")), /Unstable Discovery place order/);
+    const outage = { message: "later page unavailable" };
+    const result = await readDiscoveryPlaceWindow({
+      ...directory, range: async () => ({ data: null, error: outage, count: null }),
+    }, 2, undefined, async page => page.filter(row => row.id === "b"));
+    assert.deepEqual(result, { data: null, error: outage });
+  });
+
+  it("keeps legacy inferred categories and secondary categories on the food list", async () => {
+    const base = { city: "Miami", status: "active", lat: 25.77, lng: -80.19, source: null };
+    setClient({ rows: { discovery_places: [
+      { ...base, id: "legacy", name: "Coffee Shop", category: null, place_type: "cafe", primary_category: null },
+      { ...base, id: "secondary", name: "Beach Club", primary_category: "beaches", secondary_categories: ["food"] },
+      { ...base, id: "override", name: "Theater", category: "food", primary_category: "activities" },
+    ] } });
+    const result = await get(`/api/discovery?${MIAMI}&category=food`);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.refusal, undefined);
+    assert.deepEqual(result.body.places.map((p: DiscoveryPlace) => [p.id, p.category]).sort(), [
+      ["db/legacy", "food"], ["db/secondary", "beaches"],
+    ]);
+  });
+
+  it("uses one request when the first page contains all matches, including an empty city", async () => {
+    for (const ids of [[], ["a"], ["a", "b"]]) {
+      const directory = limitedDirectory(ids, 2);
+      const { data } = await readDiscoveryPlaceWindow(directory, 60);
+      assert.deepEqual(data?.map(row => row.id), ids);
+      assert.deepEqual(directory.offsets, [0]);
+    }
+  });
+
+  it("discards the partial source on a later read failure, changed count, gap or duplicate", async () => {
+    const directory = limitedDirectory(["a", "b", "c"], 2);
+    const outage = { message: "directory unavailable" };
+    const failed = await readDiscoveryPlaceWindow({
+      ...directory, range: async () => ({ data: null, error: outage, count: null }),
+    }, 60);
+    assert.deepEqual(failed, { data: null, error: outage });
+    for (const page of [
+      { data: [], count: 3 }, { data: [{ id: "b" }], count: 3 },
+      { data: [{ id: "c" }], count: 4 }, { data: [{ id: "c" }], count: null },
+    ]) {
+      await assert.rejects(readDiscoveryPlaceWindow({
+        ...directory, range: async () => ({ ...page, error: null }),
+      }, 60), /Discovery place/);
+    }
+  });
+});
+
+describe("cached map popularity", () => {
+  const cafe = { id: 'node/314', savedCount: 9 };
+  const other = { id: 'osm/way/42', savedCount: 4 };
+  const directory = { id: 'db/example', savedCount: 12 };
+  const inputs = [cafe, other, { id: 'relation/10', savedCount: 5 }, directory];
+  const rows = [
+    { id: 'a', osm_id: 'node/314', saved_count: 0 },
+    { id: 'b', osm_id: 'way/42', saved_count: 7 },
+  ];
+  function source(failContinuation: boolean) {
+    const query = {
+      select: () => query,
+      in: (column: string, ids: string[]) => {
+        assert.equal(column, 'osm_id');
+        assert.deepEqual(ids, ['node/314', 'way/42', 'relation/10']);
+        return query;
+      },
+      order: () => query,
+      limit: async () => ({ data: rows.slice(0, 1), count: 2, error: null }),
+      range: async (offset: number) => {
+        assert.equal(offset, 1);
+        return { data: rows.slice(1), count: 2, error: failContinuation ? Error('read failed') : null };
+      },
+    };
+    return { from: () => query } as unknown as NonNullable<Parameters<typeof readOsmPopularity>[0]>;
+  }
+  it("reads both pages, resolves aliases, and removes a historical count when its row has gone", async () => {
+    const current = await readOsmPopularity(source(false), inputs);
+    assert.equal(current.readable, true);
+    assert.deepEqual(current.places.map(p => p.savedCount), [0, 7, undefined, 12]);
+    assert.equal(current.places[3], directory);
+    assert.equal(cafe.savedCount, 9);
+  });
+  it("withholds stale and partial aggregates, and recovers on the next read", async () => {
+    for (const client of [null, source(true)]) {
+      const current = await readOsmPopularity(client, inputs);
+      assert.equal(current.readable, false);
+      assert.deepEqual(current.places.map(p => Object.hasOwn(p, 'savedCount')), [false, false, false, true]);
+    }
+    const next = await readOsmPopularity(source(false), inputs);
+    assert.equal(next.places[1]?.savedCount, 7);
   });
 });

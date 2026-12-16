@@ -1,4 +1,5 @@
-import { currentTripPage } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
+import { readWholeColumn } from "../feedReads.js";
+import { currentTripPage, readTripSearchWindow } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
 import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
 /**
  * Search candidate generation — the platform layer's per-type searchers.
@@ -27,9 +28,9 @@ import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
  * refusal paths) and the reads each one issues against a golden written at the
  * pre-move tree; src/test/searchPlatformBoundary.test.ts pins the direction.
  *
- * The privacy rules this code enforces are the route's, documented at the top
- * of routes/discoverySearch.ts, and they are unchanged.
+ * The route’s privacy rules are documented in routes/discoverySearch.ts.
  */
+import { foldPeopleName, peopleNameCandidatePages, peopleMatchEvidence } from "../peopleNameSearch.js";
 import { logger as rootLogger } from "../logger";
 import { resolveMediaForPosts } from "../postMediaResolve.js";
 import { isPostPublished } from "../postVisibility.js";
@@ -57,7 +58,7 @@ import { fetchBlockedSet, submitterIsVisible } from "../blocks.js";
 // list inside a product surface is how two lists disagree.
 import { searchCountryRegistry, toCountryCode } from "../countryCodes.js";
 import { resolvePlaceIdBridge } from "../placeIdBridge.js";
-import { isFlagEnabled } from "../featureFlags.js";
+import { readFlagState } from "../capability/schemaCapability.js";
 // Trips' projection contract (census-discovery A10 / D3, Trips spec §25) and
 // Discovery's consumer of it. Gated by the CAPABILITY
 // discovery_trip_projection_enabled && trips-schema-ready, not by the flag
@@ -84,7 +85,7 @@ import {
 // here they sit with the other imports.
 import { withStoredFoldCentroids } from "../discoverySearchCanonical.js";
 import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js";
-import { buddyAskFrom } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
+import { buddyAskFrom, readBuddyRollout, DISCOVERY_BUDDY_LAUNCH_GATE_FLAG } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
 import {
   PLAN_ITEM_PRIVACY_COLUMNS,
   ownerOnlyAccess,
@@ -431,86 +432,46 @@ export async function fetchAgeRestrictedSet(sc: any): Promise<Set<string> | null
 
 // ── Buddy launch-eligibility gate (inert until seeded ON) ─────────────────────
 //
-// Global Input Intelligence §29 (row G71 of census-input-intelligence): a Buddy
-// suggestion must pass "service category, availability, launch/safety/payment
-// eligibility". `type=buddies` applied exactly one predicate —
-// `buddy_verified_at IS NOT NULL` — and never asked whether the Rent-a-Buddy
-// marketplace is LAUNCHED. `rent_buddy_enabled` is false in production, so a
-// verified buddy was searchable on a surface whose marketplace does not exist.
-//
-// The launch leg is closed here. It sits behind its OWN capability flag,
-// `discovery_buddy_launch_gate_enabled` (migration 2360, seeded FALSE), because
-// Discovery is live and this repository's rule is that nothing changes what a
-// user sees until someone deliberately flips a flag. Both reads are
-// isFlagEnabled — fail-closed — and the two closures point in the SAFE
-// direction each time:
-//   gate absent / false / unreadable   → legacy behaviour, buddies unchanged
-//   gate ON, rent_buddy_enabled false  → buddies withheld
-//   gate ON, rent_buddy_enabled UNREADABLE → buddies withheld (an eligibility
-//                                        gate that cannot be established is
-//                                        not passed)
-// The category and availability legs of G71 remain open — see
-// docs/architecture/census-discovery.md B03.
-//
-// Applied inside searchTravelers(isBuddy) so the input-assistance gateway
-// (lib/inputAssistance/gateway.ts → dispatchSearch) inherits the same rule.
+// An absent or disabled rollout retains the pre-launch Buddy directory. Once
+// enabled, the same decision governs marketplace launch and payment eligibility
+// for this search. A failed read leaves the Buddy source unavailable.
+export { DISCOVERY_BUDDY_LAUNCH_GATE_FLAG };
 
-/** Literal name so check-flag-polarity resolves the read. */
-export const DISCOVERY_BUDDY_LAUNCH_GATE_FLAG = "discovery_buddy_launch_gate_enabled";
-/** The marketplace's master switch, read by routes/rentABuddy.ts. */
-const RENT_BUDDY_LAUNCH_FLAG = "rent_buddy_enabled";
+/** @deprecated Launch decisions are now request-scoped. Kept for existing callers. */
+export function invalidateBuddyLaunchGateCache(): void {}
 
-// The GATE read is cached 30 s (mirrors discoveryServeLog / compass/flags.ts):
-// type=all fans out through buddies on every search, and an uncached read
-// would add a round-trip per search for a flag that changes once. The
-// marketplace flag is read only when the gate is on, and is NOT cached, so a
-// launch or un-launch is visible on the next request.
-const BUDDY_GATE_TTL_MS = 30_000;
-let _buddyGateCache: { value: boolean; at: number } | null = null;
-
-/** Invalidate the gate cache. Exported for tests. */
-export function invalidateBuddyLaunchGateCache(): void {
-  _buddyGateCache = null;
+async function buddySearchMode(sc: any): Promise<"on" | "off" | "withheld" | "unreadable"> {
+  const rollout = await readBuddyRollout(sc);
+  if (rollout === "unreadable") return "unreadable";
+  if (rollout !== "on") return "off";
+  const market = await readFlagState(sc, "rent_buddy_enabled");
+  if (market === "unreadable") return "unreadable";
+  return market === "on" ? "on" : "withheld";
 }
 
-async function buddyLaunchGateActive(sc: any): Promise<boolean> {
-  if (_buddyGateCache && Date.now() - _buddyGateCache.at < BUDDY_GATE_TTL_MS) {
-    return _buddyGateCache.value;
-  }
-  const value = await isFlagEnabled(sc, DISCOVERY_BUDDY_LAUNCH_GATE_FLAG);
-  _buddyGateCache = { value, at: Date.now() };
-  return value;
-}
-
-/**
- * True when buddy results must be WITHHELD: the gate is on and the marketplace
- * is not (or cannot be shown to be) launched. Exported for its unit test — the
- * route-level fake cannot fail one flag read while answering another.
- */
 export async function buddiesWithheldByLaunchGate(sc: any): Promise<boolean> {
-  if (!(await buddyLaunchGateActive(sc))) return false;
-  return !(await isFlagEnabled(sc, RENT_BUDDY_LAUNCH_FLAG));
+  const mode = await buddySearchMode(sc);
+  return mode === "withheld" || mode === "unreadable";
 }
 
 // ── Owner account-status guard ─────────────────────────────────────────────────
-//
-// Fetches the set of IDs (from a candidate owner/host list) that have an
-// active account. Used to exclude content from suspended/banned/deleted owners.
-// Fails closed (returns empty set) on DB errors to prevent leaking owner-gated content.
+// Candidates are visible only if their owner's account is active. The profile
+// lookup can also be paged by PostgREST. Withhold affected results on a read failure.
 
 async function fetchActiveOwnerSet(sc: any, ownerIds: string[]): Promise<Set<string>> {
   if (ownerIds.length === 0) return new Set();
   try {
-    const { data, error } = await sc
-      .from("profiles")
-      .select("id")
-      .in("id", ownerIds)
-      .in("account_status", ["active"]);
-    // Fail-closed: unknown owner status → treat all as inactive (exclude content)
-    if (error) return new Set();
-    return new Set<string>((data ?? []).map((p: any) => p.id as string));
-  } catch {
-    return new Set();  // fail-closed: prefer exclusion over leaking suspended-owner content
+    const owners = await readWholeColumn(
+      sc,
+      "profiles",
+      "id",
+      query => query.in("id", ownerIds)
+        .in("account_status", ["active"]),
+    );
+    if (!owners.ok) throw owners.error;
+    return new Set(owners.value);
+  } catch (cause) {
+    throw new DiscoverySearchReadError("profiles", cause);
   }
 }
 
@@ -543,146 +504,145 @@ async function searchTravelers(
   if (blockedSet === null || ageRestrictedSet === null) return [];
   // Launch eligibility (G71) before any row is read: a buddy the marketplace
   // has not launched is not a candidate. Inert until the gate flag is on.
-  if (isBuddy && await buddiesWithheldByLaunchGate(sc)) return []; const scopeIds = relationshipPersonIds(ctx); if (scopeIds !== null && scopeIds.length === 0) return []; // G116/G98: a person scope is the VIEWER's own edges — none (or unreadable) is nobody, and nothing is read
+  const buddyMode = isBuddy ? await buddySearchMode(sc) : "off";
+  if (buddyMode === "unreadable") throw new DiscoverySearchReadError("feature_flags");
+  if (buddyMode === "withheld") return [];
+  const scopeIds = relationshipPersonIds(ctx);
+  if (scopeIds !== null && scopeIds.length === 0) return [];
   try {
-    const pat = sqlPattern(q);
-    let query = sc
-      .from("profiles")
-      .select("id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly")
-      .or(`name.ilike.${pat},handle.ilike.${pat},username.ilike.${pat}`)
-      .neq("id", userId)
-      .in("account_status", ["active"])
-      .order("name", { ascending: true })
-      .range(offset, offset + fetchLimit - 1);
-
-    if (isBuddy) query = query.not("buddy_verified_at", "is", null); if (scopeIds !== null) query = query.in("id", [...scopeIds]); // G116/G98: narrowed at the query, so every gate below still runs on what is left
-
-    const { data, error } = await query;
-    // supabase-js RESOLVES on a read failure, so `error` here is an outage and
-    // `return []` makes it byte-identical to a query that matched nothing —
-    // `11` §9's masquerade, through the back door of a destructure. `!data`
-    // without an error is a shape anomaly, not a failed read, and keeps the
-    // empty answer it always had.
+    const columns = "id, handle, username, name, display_name, avatar_url, is_private, home_city, home_country, account_status, verified, is_official, show_profile_picture_publicly";
+    // Both ordinary and folded names are ranked in the database before the page boundary.
+    const { data: pages, error } = await peopleNameCandidatePages(sc, q, userId, columns, offset, fetchLimit, ranked => {
+      let query = ranked.neq("id", userId).in("account_status", ["active"]);
+      if (isBuddy) query = query.not("buddy_verified_at", "is", null);
+      if (scopeIds !== null) query = query.in("id", [...scopeIds]);
+      return query;
+    });
+    // Each name page fits the gateway's row limit. Apply the same eligibility
+    // and privacy checks to each page before adding it to the ranking pool.
+    // A later page failure must withhold the incomplete result just as a
+    // failed first read would.
     if (error) throw new DiscoverySearchReadError("profiles", error);
-    if (!data) return [];
 
-    const rows = (data as any[]).filter(
-      (p: any) => !blockedSet.has(p.id as string) && !ageRestrictedSet.has(p.id as string),
-    );
-    if (rows.length === 0) return [];
+    const found: SearchResult[] = [];
+    for (const data of pages ?? []) {
+      const rows = (data as any[]).filter(
+        (p: any) => !blockedSet.has(p.id as string) && !ageRestrictedSet.has(p.id as string),
+      );
+      if (rows.length === 0) continue;
 
-    const ids = rows.map((p: any) => p.id as string);
+      const ids = rows.map((p: any) => p.id as string);
 
-    // Fail-closed: if discovery-opt-out query fails, return nothing
-    const { data: noDisc, error: noDiscErr } = await sc
-      .from("profile_privacy_settings")
-      .select("user_id")
-      .in("user_id", ids)
-      .eq("allow_profile_discovery", false);
-    if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
-    const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? buddyAskFrom(ctx) : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
-    const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
-    const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
-    if (visible.length === 0) return [];
+      // Fail-closed: if discovery-opt-out query fails, return nothing
+      const { data: noDisc, error: noDiscErr } = await sc
+        .from("profile_privacy_settings")
+        .select("user_id")
+        .in("user_id", ids)
+        .eq("allow_profile_discovery", false);
+      if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
+      const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? { ...buddyAskFrom(ctx), launchGate: buddyMode } : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
+      const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
+      const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
+      if (visible.length === 0) continue;
 
-    // Universal display-name rule: batch-resolve which subjects opted in to
-    // showing their real name. Hidden names must not be searchable/matchable —
-    // if the query matched only the (hidden) name, drop the row so searching
-    // someone's name cannot reveal it belongs to them.
-    const allowedNames = await nameVisibilitySet(sc, visible.map((p: any) => p.id as string));
-    const qLower = q.toLowerCase();
-    const nameSafe = visible.filter((p: any) => {
-      if (p.id === userId) return true;                 // viewer never redacted
-      if (allowedNames.has(p.id as string)) return true;
-      const h = ((p.handle as string | null) ?? "").toLowerCase();
-      const un = ((p.username as string | null) ?? "").toLowerCase();
-      return h.includes(qLower) || un.includes(qLower);
-    });
-    if (nameSafe.length === 0) return [];
+      // Universal display-name rule: batch-resolve which subjects opted in to
+      // showing their real name. Hidden names must not be searchable/matchable —
+      // if the query matched only the (hidden) name, drop the row so searching
+      // someone's name cannot reveal it belongs to them.
+      const allowedNames = await nameVisibilitySet(sc, visible.map((p: any) => p.id as string));
+      const qLower = foldPeopleName(q);
+      const nameSafe = visible.filter((p: any) => {
+        if (p.id === userId) return true;                 // viewer never redacted
+        if (allowedNames.has(p.id as string)) return true;
+        const h = ((p.handle as string | null) ?? "").toLowerCase();
+        const un = ((p.username as string | null) ?? "").toLowerCase();
+        return foldPeopleName(h).includes(qLower) || foldPeopleName(un).includes(qLower);
+      });
+      if (nameSafe.length === 0) continue;
 
-    const visibleIds = nameSafe.map((p: any) => p.id as string);
-    const [{ data: followEdges }, { data: pendingRequests }, { data: friendsAsA }, { data: friendsAsB }] = await Promise.all([
-      sc.from("user_follows")
-        .select("following_id")
-        .eq("follower_id", userId)
-        .in("following_id", visibleIds),
-      sc.from("friend_requests")
-        .select("recipient_id")
-        .eq("requester_id", userId)
-        .eq("status", "pending")
-        .in("recipient_id", visibleIds),
-      // user_friendships stores the normalized (min, max) pair (see
-      // normalizedFriendshipPair in lib/friendDecisions.ts) — which side of
-      // the row `userId` lands on depends on UUID comparison, not who sent
-      // the request, so both directions must be queried.
-      sc.from("user_friendships").select("user_b").eq("user_a", userId).in("user_b", visibleIds),
-      sc.from("user_friendships").select("user_a").eq("user_b", userId).in("user_a", visibleIds),
-    ]);
-    const followingSet = new Set<string>((followEdges ?? []).map((e: any) => e.following_id as string));
-    const pendingSet = new Set<string>((pendingRequests ?? []).map((e: any) => e.recipient_id as string));
-    const friendSet = new Set<string>([
-      ...(friendsAsA ?? []).map((e: any) => e.user_b as string),
-      ...(friendsAsB ?? []).map((e: any) => e.user_a as string),
-    ]);
+      const visibleIds = nameSafe.map((p: any) => p.id as string);
+      const [{ data: followEdges }, { data: pendingRequests }, { data: friendsAsA }, { data: friendsAsB }] = await Promise.all([
+        sc.from("user_follows")
+          .select("following_id")
+          .eq("follower_id", userId)
+          .in("following_id", visibleIds),
+        sc.from("friend_requests")
+          .select("recipient_id")
+          .eq("requester_id", userId)
+          .eq("status", "pending")
+          .in("recipient_id", visibleIds),
+        // user_friendships stores the normalized (min, max) pair (see
+        // normalizedFriendshipPair in lib/friendDecisions.ts) — which side of
+        // the row `userId` lands on depends on UUID comparison, not who sent
+        // the request, so both directions must be queried.
+        sc.from("user_friendships").select("user_b").eq("user_a", userId).in("user_b", visibleIds),
+        sc.from("user_friendships").select("user_a").eq("user_b", userId).in("user_a", visibleIds),
+      ]);
+      const followingSet = new Set<string>((followEdges ?? []).map((e: any) => e.following_id as string));
+      const pendingSet = new Set<string>((pendingRequests ?? []).map((e: any) => e.recipient_id as string));
+      const friendSet = new Set<string>([
+        ...(friendsAsA ?? []).map((e: any) => e.user_b as string),
+        ...(friendsAsB ?? []).map((e: any) => e.user_a as string),
+      ]);
 
-    // §35 / census-passport P169 — identity comes from the Passport batch
-    // projection, not from this file. The name rule, the private-preview rule,
-    // the picture opt-out and the badge are ONE implementation shared with the
-    // Compass traveler list; what stays here is the part that is genuinely
-    // Discovery's (the @handle fallback, the location preview, the follow /
-    // request action state). `nameVisibilitySet` is read inside the projection,
-    // so this costs no extra round trip — the same one read for the whole page.
-    const identity = await buildListIdentityProjections(sc, nameSafe as any[], {
-      viewerId: userId,
-      following: followingSet,
-      friends: friendSet,
-      // Already resolved above for C09's hidden-name match rule; handing it over
-      // keeps this search at ONE `profile_privacy_settings` read, not two.
-      allowedRealNames: allowedNames,
-    });
+      // §35 / census-passport P169 — identity comes from the Passport batch
+      // projection, not from this file. The name rule, the private-preview rule,
+      // the picture opt-out and the badge are ONE implementation shared with the
+      // Compass traveler list; what stays here is the part that is genuinely
+      // Discovery's (the @handle fallback, the location preview, the follow /
+      // request action state). `nameVisibilitySet` is read inside the projection,
+      // so this costs no extra round trip — the same one read for the whole page.
+      const identity = await buildListIdentityProjections(sc, nameSafe as any[], {
+        viewerId: userId,
+        following: followingSet,
+        friends: friendSet,
+        // Already resolved above for C09's hidden-name match rule; handing it over
+        // keeps this search at ONE `profile_privacy_settings` read, not two.
+        allowedRealNames: allowedNames,
+      });
 
-    const type: Exclude<SearchType, "all"> = isBuddy ? "buddies" : "travelers";
-    const mapped: SearchResult[] = nameSafe.map((p: any): SearchResult => {
-      const ident = identity.get(p.id as string);
-      // A row the projection does not know is a row whose profile vanished
-      // between the two reads. Fall back to the most restrictive answer rather
-      // than to the raw columns: no name, no avatar, locked.
-      const presented = ident?.presentedName ?? null;
-      const fallbackLabel = presented ?? (p.handle as string) ?? "?";
-      const isFollowing = followingSet.has(p.id as string);
-      const isPrivate = ident ? ident.lockedPreview : true;
-      return {
-        id: p.id,
-        type,
-        title: presented ?? (p.handle as string) ?? "",
-        subtitle: p.handle ? `@${p.handle as string}` : null,
-        avatarUrl: ident?.avatarUrl ?? null,
-        imageUrl: null,
-        fallbackInitials: initials(fallbackLabel),
-        locationPreview: isPrivate
-          ? null
-          : [(p.home_city as string | null), (p.home_country as string | null)].filter(Boolean).join(", ") || null,
-        matchedReason: null,
-        actionState: isPrivate
-          ? { isFollowing, isRequestSent: pendingSet.has(p.id as string) }
-          : { isFollowing },
-        privacyState: { isPrivate },
-        accessState: { canAccess: !isPrivate },
-        destinationRoute: p.handle
-          ? `/passport/${p.handle as string}`
-          : `/passport/${p.id as string}`,
-        metadata: null,
-        createdAt: null,
-        startsAt: null,
-        verified: ident?.verified ?? false,
-        isOfficial: (p.is_official as boolean) ?? false,
-      };
-    });
+      const type: Exclude<SearchType, "all"> = isBuddy ? "buddies" : "travelers";
+      const mapped: SearchResult[] = nameSafe.map((p: any): SearchResult => {
+        const ident = identity.get(p.id as string);
+        // A row the projection does not know is a row whose profile vanished
+        // between the two reads. Fall back to the most restrictive answer rather
+        // than to the raw columns: no name, no avatar, locked.
+        const presented = ident?.presentedName ?? null;
+        const fallbackLabel = presented ?? (p.handle as string) ?? "?";
+        const isFollowing = followingSet.has(p.id as string);
+        const isPrivate = ident ? ident.lockedPreview : true;
+        return {
+          id: p.id, ...peopleMatchEvidence(q, p.match_rank),
+          type,
+          title: presented ?? (p.handle as string) ?? "",
+          subtitle: p.handle ? `@${p.handle as string}` : null,
+          avatarUrl: ident?.avatarUrl ?? null,
+          imageUrl: null,
+          fallbackInitials: initials(fallbackLabel),
+          locationPreview: isPrivate
+            ? null
+            : [(p.home_city as string | null), (p.home_country as string | null)].filter(Boolean).join(", ") || null,
+          matchedReason: null,
+          actionState: isPrivate
+            ? { isFollowing, isRequestSent: pendingSet.has(p.id as string) }
+            : { isFollowing },
+          privacyState: { isPrivate },
+          accessState: { canAccess: !isPrivate },
+          destinationRoute: p.handle
+            ? `/passport/${p.handle as string}`
+            : `/passport/${p.id as string}`,
+          metadata: null,
+          createdAt: null,
+          startsAt: null,
+          verified: ident?.verified ?? false,
+          isOfficial: (p.is_official as boolean) ?? false,
+        };
+      });
 
-    return mapped;
+      found.push(...mapped);
+    }
+    return found;
   } catch (err) {
-    // Everything this function already swallowed, it keeps swallowing. Only
-    // the named read error re-enters the route's catch arm and refuses.
     if (err instanceof DiscoverySearchReadError) throw err;
     return [];
   }
@@ -720,7 +680,7 @@ async function searchEvents(
       // events the broken filter would have surfaced.
       .not("state", "in", '("draft","cancelled","archived")')
       .order("starts_at", { ascending: true });
-
+    if (ctx?.tripId) evQ = evQ.order("id", { ascending: true });
     if (ctx?.startsAfter || ctx?.startsBefore) {
       // Time-intent active — apply the explicit date window and include past events in range
       if (ctx.startsAfter)  evQ = evQ.gte("starts_at", ctx.startsAfter);
@@ -845,8 +805,8 @@ function leadWithTripFit(rows: SearchResult[]): SearchResult[] {
  *   Discovery no longer states the visibility rule; it consumes
  *   `discoverable`. A read that fails AFTER the probe passed
  *   (TRIP_PROJECTION_UNAVAILABLE — a transient error, a revoked grant, a
- *   schema-cache lag) is `[]`, never a crash and never a leak; the capability
- *   decides the branch, so there is no silent fallback that would hide it.
+ *   schema-cache lag) withholds the results and reports a read failure. The
+ *   capability decides the branch, so the failed read cannot fall back to legacy.
  *   The owner's non-member privacy toggles then apply to a searcher; see
  *   lib/discoveryTripProjectionConsumer.ts for why that is accepted.
  *
@@ -876,8 +836,8 @@ async function searchTrips(
         limit: fetchLimit,
       });
       if (!r.ok) {
-        logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; trips search returns nothing");
-        return [];
+        // Match the direct reader's refusal without exposing any trip or retrying a less restrictive source.
+        throw new DiscoverySearchReadError("trips", r);
       }
       const { accepted, rejected } = acceptTripDiscoveryProjections(r.projections);
       if (rejected > 0) logger.warn({ rejected }, "trip discovery projections of an unreadable schema version dropped");
@@ -886,7 +846,7 @@ async function searchTrips(
       const pat = sqlPattern(q);
       let trQ: any = sc
         .from("trips")
-        .select("id, title, destination_city, destination_country, owner_id, cover_url, start_date, end_date, timezone, status, visibility, created_at")
+        .select("id, title, destination_city, destination_country, owner_id, cover_url, start_date, end_date, timezone, status, visibility, created_at", { count: "exact" })
         .or(`title.ilike.${pat},destination_city.ilike.${pat},destination_country.ilike.${pat}`)
         .eq("visibility", "public")
         .eq("show_in_discovery", true)
@@ -974,25 +934,9 @@ async function searchPlans(
   ctx?: SearchQueryContext,
 ): Promise<SearchResult[]> {
   if (blockedSet === null || ageRestrictedSet === null) return [];
-  try {
-    const pat = sqlPattern(q); // census-discovery §81 (A10): the plan items come from Trips' projection when its flag is on
-    const { data, error } = (await discoveryTripViewerProjectionsOn(sc)) ? await planItemRowsFromProjection(sc, { pattern: pat, offset, limit: fetchLimit }) : await sc
-      .from("trip_plan_items")
-      .select("id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`) // a literal, so check:write-path-columns can resolve it (it follows no import); the satisfies fails typecheck if the privacy columns change
-      .ilike("title", pat)
-      .is("removed_at", null)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + fetchLimit - 1);
-
-    // supabase-js RESOLVES on a read failure, so `error` here is an outage and
-    // `return []` makes it byte-identical to a query that matched nothing —
-    // `11` §9's masquerade, through the back door of a destructure. `!data`
-    // without an error is a shape anomaly, not a failed read, and keeps the
-    // empty answer it always had.
-    if (error) throw new DiscoverySearchReadError("trip_plan_items", error);
-    if (!data) return [];
-
-    const items = (data as any[]).filter(
+  let parentGate: Awaited<ReturnType<typeof discoveryTripProjectionGate>> | undefined;
+  const visiblePage = async (data: Record<string, any>[]) => {
+    const items = data.filter(
       (p: any) => !blockedSet.has(p.creator_id as string) && !ageRestrictedSet.has(p.creator_id as string),
     );
     if (items.length === 0) return [];
@@ -1006,17 +950,20 @@ async function searchPlans(
     // that follow.
     let parents: DiscoveryPlanParentTrip[];
 
-    const gate = await discoveryTripProjectionGate(sc);
-    recordDiscoveryTripSource("plans", gate);
+    if (!parentGate) {
+      parentGate = await discoveryTripProjectionGate(sc);
+      recordDiscoveryTripSource("plans", parentGate);
+    }
+    const gate = parentGate;
 
     if (gate.source === "projection") {
       // Not filtered by discoverability in SQL: the by-id reader returns the
       // owner's own private trip too, and tripDiscoveryAdmits — Trips' rule,
-      // not restated here — decides per viewer. A failed read is `[]`.
+      // not restated here — decides per viewer. An unreadable parent withholds the plans and reports the outage.
       const r = await readTripDiscoveryProjections(sc, tripIds);
       if (!r.ok) {
-        logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; plans search returns nothing");
-        return [];
+        // An unreadable parent withholds every plan. A visible refusal distinguishes this from a healthy empty search.
+        throw new DiscoverySearchReadError("trips", r);
       }
       const { accepted, rejected } = acceptTripDiscoveryProjections(r.projections);
       if (rejected > 0) logger.warn({ rejected }, "trip discovery projections of an unreadable schema version dropped");
@@ -1032,16 +979,16 @@ async function searchPlans(
         admitted: tripDiscoveryAdmits(p, userId),
       }));
     } else {
-      const { data: trips, error: tripsErr } = await sc
-        .from("trips")
-        .select("id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone")
+      const parentQuery = sc.from("trips")
+        .select("id, visibility, show_in_discovery, owner_id, status, start_date, end_date, timezone", { count: "exact" })
         .in("id", tripIds)
         // Same dead literals as searchTrips above ("deleted" / "banned" are not
         // `trip_status` labels). The error USED to be dropped here, and this is
         // the branch production takes (§6 D3: 2420 unapplied, 2550 seeded FALSE),
         // so a `trips` outage emptied `parents`, dropped every plan as "no
         // allowed parent trip", and answered 200 {results: []} — D11's masquerade.
-        .not("status", "in", '("draft","completed","cancelled","archived")');
+        .not("status", "in", '("draft","completed","cancelled","archived")').order("id");
+      const { data: trips, error: tripsErr } = await readTripSearchWindow(parentQuery, 0, tripIds.length);
       if (tripsErr) throw new DiscoverySearchReadError("trips", tripsErr);
       parents = ((trips ?? []) as any[]).filter(t => !tripHasEnded(t)).map((t: any): DiscoveryPlanParentTrip => ({
         id: t.id as string,
@@ -1089,9 +1036,21 @@ async function searchPlans(
     for (const tripId of new Set<string>(onAdmittedTrip.map((p: any) => p.trip_id as string))) {
       accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId));
     }
-    const suggestible = onAdmittedTrip.filter(
+    return onAdmittedTrip.filter(
       (p: any) => ((shown) => shown !== undefined && shown.location_withheld !== true)(withholdPrivatePlanItems([p], accessByTrip.get(p.trip_id as string) ?? ownerOnlyAccess(userId, "unread"))[0]), // §96: a plan its scope keeps from the viewer is no row at all
     );
+  };
+
+  try {
+    const pat = sqlPattern(q);
+    const pages = await discoveryTripViewerProjectionsOn(sc) ? planItemRowsFromProjection(sc, pat) : sc
+      .from("trip_plan_items")
+      .select("id, title, trip_id, created_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`, { count: "exact" })
+      .ilike("title", pat)
+      .is("removed_at", null)
+      .order("created_at", { ascending: false }).order("id");
+    const { data: suggestible, error } = await readTripSearchWindow(pages, offset, fetchLimit, visiblePage);
+    if (error || !suggestible) throw new DiscoverySearchReadError("trip_plan_items", error);
 
     return suggestible
       .map((p: any): SearchResult => ({
@@ -1112,9 +1071,10 @@ async function searchPlans(
         createdAt: (p.created_at as string | null) ?? null,
         startsAt: null,
       }));
-  // Everything this arm swallowed before, it still swallows. The ONE thing it
-  // must not swallow is the read failure it was itself hiding, re-raised so the
-  } catch (err) { if (err instanceof DiscoverySearchReadError) throw err; return []; }
+  } catch (err) {
+    if (err instanceof DiscoverySearchReadError) throw err;
+    throw new DiscoverySearchReadError("trip_plan_items", err);
+  }
 }
 
 /**
@@ -2345,10 +2305,10 @@ async function dispatchOne(
   //   so that exact-handle/exact-title matches aren't excluded by DB ordering before
   //   ranking runs.  rankCombined then applies match-tier (primary) + city boost
   //   (tiebreak) in one pass, and we slice to the caller's requested page.
-  //
-  // For types without location context, rankByMatchTier is sufficient.
-  // searchPlaces manages its own ordering (haversine/match-tier) — skip re-sort.
-  const pool = Math.min(offset + fetchLimit * 3, 100);
+  // A plan title, trip fit or same-city match can move a later row to the front. Keep its pool stable across cursors.
+  const maxPool = 100;
+  const fixedPool = type === "plans" || (type === "events" && ctx?.tripId) || ((type === "travelers" || type === "buddies") && ctx?.userCity);
+  const pool = fixedPool ? maxPool : Math.min(offset + fetchLimit * 3, maxPool);
   switch (type) {
     case "travelers": {
       const raw = await searchTravelers(sc, q, userId, blockedSet, ageRestrictedSet, 0, pool, false, ctx);
@@ -2494,9 +2454,9 @@ async function searchAll(
       unreadableSources.push(source);
       return [];
     }
-    return rankCombined(r.value, q, ctx?.userCity, { upcomingFirst: true });
+    const ranked = rankCombined(r.value, q, ctx?.userCity, { upcomingFirst: true });
+    return FAN_SOURCES[i] === "events" && ctx?.tripId ? leadWithTripFit(ranked) : ranked;
   });
-
   // ── Intent-category promotion ─────────────────────────────────────────────
   // When the client signals an intentCategory (food, beach, adventure, etc.),
   // the places bucket (index 5) is a place-category query — move it to the front

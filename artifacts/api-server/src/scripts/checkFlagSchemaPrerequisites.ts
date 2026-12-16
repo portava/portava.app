@@ -321,8 +321,8 @@ export const KNOWN: Record<string, Known> = {
   },
   media_canonical_enabled: {
     classification: "guarded",
-    objects: ["post_media.deleted_at", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
-    note: "4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence.",
+    objects: ["post_media.deleted_at", "post_media.completion_attempt_id", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
+    note: "4092 (PR #827) adds post_media.completion_attempt_id; postcard completion reaches it only after the same lifecycle proof below. 4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence.",
   },
   passport_memories_enabled: {
     classification: "guarded",
@@ -331,8 +331,13 @@ export const KNOWN: Record<string, Known> = {
   },
   rent_buddy_enabled: {
     classification: "guarded",
-    objects: ["rent_buddy_earnings_ledger.platform_fee_basis_points"],
-    note: "The November 9 snapshot records the marketplace enabled before 3601. The per-booking estimate resolves the fee schedule and probes both basis-point columns before any earnings entries or summary are written. Remove this entry when production provides 3601.",
+    objects: [
+      "rent_buddy_earnings_ledger.platform_fee_basis_points",
+      "rent_buddy_trip_shares", "rent_buddy_trip_shares.trip_id", "rent_buddy_trip_shares.owner_id",
+      "rent_buddy_trip_shares.buddy_id", "rent_buddy_trip_shares.share_mode", "rent_buddy_trip_shares.package_id",
+      "trip_join_requests.rent_buddy_host_id", "set_rent_buddy_trip_sharing()", "request_rent_buddy_shared_trip()", "approve_rent_buddy_shared_trip()", "confirm_booking_with_tour_use()", "confirm_traveler_booking_service()", // 4088/4089 (PR #827): a traveler completing a booking goes through these; absent, the route answers 503 confirmation_unavailable and writes nothing, so 4088 must be applied before this code deploys
+    ],
+    note: "The November 9 snapshot records the marketplace enabled before 3601. The per-booking estimate resolves the fee schedule and probes both basis-point columns before any earnings entries or summary are written. Host trip listing, requests and host-origin approvals independently probe the 4046 share table and request origin before any RPC. Remove the corresponding objects as production receives 3601 and 4046.",
   },
   // ── STRUCK OFF 2026-09-20: COMPASS_ENABLED ─────────────────────────────────
   //
@@ -547,7 +552,7 @@ export const KNOWN: Record<string, Known> = {
   /* safe_return_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
 
 
-
+ discovery_ranking_modifiers_enabled: { classification: "unguarded", objects: ["trail_rank_event_window()"], note: "4094 (PR #827). Trails with more than 100 served items read momentum events through this RPC. Absent, the read returns undefined and is logged, and the Trail is served without momentum ordering; nothing is written. Strike when 4094 is applied to production." }, discovery_trail_exploration_enabled: { classification: "unguarded", objects: ["trail_rank_event_window()"], note: "4094 (PR #827). Trails with more than 100 served items read momentum events through this RPC. Absent, the read returns undefined and is logged, and the Trail is served without momentum ordering; nothing is written. Strike when 4094 is applied to production." }, discovery_trail_health_order_enabled: { classification: "unguarded", objects: ["trail_rank_event_window()"], note: "4094 (PR #827). Trails with more than 100 served items read momentum events through this RPC. Absent, the read returns undefined and is logged, and the Trail is served without momentum ordering; nothing is written. Strike when 4094 is applied to production." },
 };
 
 // ── Declared-by-a-migration ──────────────────────────────────────────────────
@@ -681,6 +686,12 @@ function main(): void {
   print(`GUARDED — same state, refused by lib/capability before the failing call (${guarded.length})`, guarded, true);
   print(`LATENT — schema absent, flag OFF or no row in production; one UPDATE away from UNGUARDED (${latent.length})`, latent, REPORT);
   if (REPORT) print(`UNDECLARED ONLY — objects no migration creates; check:schema-references territory (${undeclaredOnly.length})`, undeclaredOnly, true);
+
+  const guardedQueries = new Map(findings.flatMap(f => f.queryGuarded.map(ref => [ref.key, ref] as const)));
+  if (guardedQueries.size) {
+    console.log(`\nQUERY-GUARDED — absent objects refused at their own data access (${guardedQueries.size})`);
+    for (const ref of guardedQueries.values()) console.log(`  ${ref.key}  ${ref.queryGuard}  ${ref.file}:${ref.line}`);
+  }
 
   // ── Ratchet ───────────────────────────────────────────────────────────────
   const seenFlags = new Set<string>();

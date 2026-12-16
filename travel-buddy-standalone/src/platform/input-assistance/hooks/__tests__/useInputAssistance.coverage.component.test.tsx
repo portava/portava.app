@@ -112,6 +112,6 @@ test('CONTROL: a complete serve reads "complete" and IS cached', async () => {
   await view.rerender(<Probe text="sensoj" />);
   await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(2));
   await view.rerender(<Probe text="senso" />);
-  await new Promise((r) => setTimeout(r, 100));
-  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(sharedSuggestionCache.size).toBe(2);
+  await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(3));
 });

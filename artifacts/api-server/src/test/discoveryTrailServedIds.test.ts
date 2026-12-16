@@ -69,6 +69,7 @@ function makeDb(seed: Record<string, Row[]>) {
     discovery_places: [P_HOT, P_COLD].map(id => ({ id, status: 'active' })),
     ...seed,
   };
+  tables.profiles = (tables.profiles ?? []).map(row => ({ is_private: false, passport_visibility: "public", ...row }));
   function from(table: string) {
     const filters: Array<(r: Row) => boolean> = [];
     let limitN: number | null = null;

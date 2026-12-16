@@ -24,8 +24,7 @@
  *
  * ── THE HONESTY RULE, AND WHY IT IS A REFUSAL ──────────────────────────────
  * Four of the six types have no code that records their value event. For those,
- * an attribution is a SEAM: it names a real (or, for `itinerary_creator`, a
- * not-yet-real) subject, carries NO weight, NO gross and NO share, and is not
+ * an attribution is a SEAM: it identifies its subject, carries NO weight, NO gross and NO share, and is not
  * earnable. Asking for anything more is REFUSED rather than quietly zeroed —
  * `seam_cannot_carry_value` and `no_value_event_producer` — because a silent
  * zero is how a seam becomes indistinguishable from coverage. 2921's trigger

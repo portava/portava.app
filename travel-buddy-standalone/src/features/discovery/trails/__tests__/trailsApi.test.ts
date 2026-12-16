@@ -167,3 +167,46 @@ describe('E. contribution and pagination contracts', () => {
     assert.equal((await contributeToTrail('t', { sourceType: 'post', sourceId: id }, 'primary')).state, 'failed');
   });
 });
+
+it('accepts a Trail membership check only for the current viewer, Trail and requested member IDs', async () => {
+  const { setDiscoveryViewerFromSession } = await import('../../../../services/discoveryViewerScope.ts');
+  setDiscoveryViewerFromSession('viewer');
+  const member = { id: 'm1', sourceType: 'post', sourceId: 'p1' };
+  const receipt = { viewerId: 'viewer', trail: { ...T, review: { state: 'approved', reason: null } }, members: [member], relatedIds: [] };
+  try {
+    respond = () => json(receipt);
+    assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'ok');
+    const neighbor = { ...receipt.trail, id: 't2' };
+    const outgoing = { trail: neighbor, edgeType: 'related', direction: 'out' };
+    const membership = { ...receipt, relatedIds: ['t2'], related: [outgoing] };
+    respond = () => json(membership);
+    assert.deepEqual(await api.recheckTrailMembership('t1', ['m1'], true), { state: 'ok', data: membership });
+    for (const body of [
+      { ...membership, relatedIds: [] }, { ...membership, related: [] },
+      { ...membership, related: [{ ...outgoing, direction: 'elsewhere' }] },
+      { ...membership, related: [{ ...outgoing, trail: { ...neighbor, review: { state: 'pending', reason: null } } }] },
+    ]) {
+      respond = () => json(body);
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], true)).state, 'unavailable');
+    }
+    for (const placeName of [null, 'Willow Harbor']) {
+      respond = () => json({ ...receipt, members: [{ ...member, sourceType: 'place', placeName }] });
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'ok');
+    }
+    for (const row of [{ ...member, placeName: 'Wrong kind' }, { ...member, sourceType: 'place', placeName: 3 }]) {
+      respond = () => json({ ...receipt, members: [row] });
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'unavailable');
+    }
+
+    assert.equal(calls[0]?.init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), { ids: ['m1'], includeRelated: false });
+    for (const body of [{ ...receipt, viewerId: 'previous' }, { ...receipt, trail: T }, { ...receipt, members: [{ ...member, id: 'unrequested' }] }]) {
+      respond = () => json(body);
+      assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'unavailable');
+    }
+    respond = () => json({ error: 'not_found' }, 404);
+    assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'unavailable');
+    respond = () => { setDiscoveryViewerFromSession('next'); return json(receipt); };
+    assert.equal((await api.recheckTrailMembership('t1', ['m1'], false)).state, 'unavailable');
+  } finally { setDiscoveryViewerFromSession(null); }
+});

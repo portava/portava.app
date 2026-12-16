@@ -73,7 +73,7 @@ export function discoveryCardCommandBody(p: DiscoveryCardSaveInput): Record<stri
 }
 
 export async function saveDiscoveryCardViaTelegraph(p: DiscoveryCardSaveInput): Promise<DiscoveryCardSaveOutcome> {
-  if (!p.sourceId) return { kind: 'fallback' };
+  if (typeof p.sourceId !== 'string' || !p.sourceId.trim()) return { kind: 'failed', message: FAILED };
   const cmd = await post('/api/telegraph/commands/discovery-card', discoveryCardCommandBody(p));
   if (!cmd) return { kind: 'failed', message: FAILED };
   if (cmd.status === 404 && cmd.json?.error === 'feature_disabled') return { kind: 'fallback' };
@@ -89,6 +89,9 @@ export async function saveDiscoveryCardViaTelegraph(p: DiscoveryCardSaveInput): 
   if (!done) return { kind: 'failed', message: FAILED };
   if (done.status === 200 && done.json?.confirmed === true) {
     return { kind: 'saved', message: `"${p.title}" was added to your saved places.` };
+  }
+  if (done.status === 503 && done.json?.compensated === false) {
+    return { kind: 'failed', message: 'We could not confirm the save. Check your saved places before trying again.' };
   }
   if (done.status === 403 && typeof done.json?.message === 'string') return { kind: 'refused', message: done.json.message };
   return { kind: 'failed', message: typeof done.json?.message === 'string' && done.status === 409 ? done.json.message : FAILED };

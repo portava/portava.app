@@ -42,9 +42,9 @@ const NOT_MY_TRIP = "dd000000-0000-4000-a000-0000000000d2";
 const HERE = { lat: 16.0544, lng: 108.2461 };
 
 type Row = Record<string, unknown>;
-interface Result { data: unknown; error: unknown }
+interface Result { data: unknown; error: unknown; count?: number | null }
 interface Builder extends PromiseLike<Result> {
-  select(cols?: string): Builder;
+  select(cols?: string, options?: { count?: string }): Builder;
   eq(c: string, v: unknown): Builder;
   neq(c: string, v: unknown): Builder;
   in(c: string, vs: readonly unknown[]): Builder;
@@ -69,22 +69,22 @@ function makeClient(db: Record<string, Row[]>, failing: ReadonlySet<string> = ne
   function from(table: string): Builder {
     if (throwing.has(table)) throw new Error(`injected throw on ${table}`);
     const filters: Array<(r: Row) => boolean> = [];
+    let exactCount = false;
     let limitN: number | null = null;
-    // Postgres refuses a non-UUID compared with a uuid column (22P02) and the
-    // WHOLE read fails — so a provider id slipped into `.in('id', …)` costs
-    // every row, not just its own. Modelled for the uuid `id` columns read here.
+    // PostgreSQL rejects the whole UUID filter when any input is not a UUID (22P02).
     let badUuid = false;
     const run = async (one: boolean): Promise<Result> => {
       if (failing.has(table)) return { data: null, error: { message: `injected failure on ${table}` } };
       if (badUuid) return { data: null, error: { code: "22P02", message: "invalid input syntax for type uuid" } };
       let rows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
+      const count = exactCount ? rows.length : null;
       if (limitN !== null) rows = rows.slice(0, limitN);
-      return { data: one ? (rows[0] ?? null) : rows, error: null };
+      return { data: one ? (rows[0] ?? null) : rows, error: null, count };
     };
     const cmp = (v: unknown, x: number | string, op: (a: number | string, b: number | string) => boolean) =>
       (typeof v === "number" || typeof v === "string") && op(v, x);
     const b: Builder = {
-      select() { return b; },
+      select(_cols, options) { exactCount = options?.count === "exact"; return b; },
       eq(c, v) { filters.push((r) => r[c] === v); return b; },
       neq(c, v) { filters.push((r) => r[c] !== v); return b; },
       in(c, vs) {

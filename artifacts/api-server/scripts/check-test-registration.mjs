@@ -12,11 +12,12 @@
  * This guard closes that gap without requiring an immediate mass-backfill:
  * every *.test.ts file under src/ must be either
  *   (a) present in the package.json `test` script's file list, or
- *   (b) listed in ./UNREGISTERED_TESTS_ALLOWLIST.json, a dated, documented
+ *   (b) executed by a mandatory CI runner such as the real PostgreSQL job, or
+ *   (c) listed in ./UNREGISTERED_TESTS_ALLOWLIST.json, a dated, documented
  *       allowlist of pre-existing files not yet folded into the curated
  *       list (see docs/test-triage-2026-07.md for history).
  *
- * Any NEW test file that is in neither bucket fails this check immediately,
+ * Any NEW test file that is outside these paths fails this check immediately,
  * so it can never again go unnoticed. Allowlist entries that no longer
  * exist on disk also fail, keeping the allowlist itself honest over time.
  *
@@ -24,10 +25,10 @@
  *   pnpm --filter @workspace/api-server run check:test-registration
  */
 import { readFileSync, readdirSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { requiredCiTestFiles, requiredLocalDatabaseTestFiles } from "./required-ci-test-registration.mjs";
+import { requiredCiTestFiles, requiredLocalDatabaseTestFiles, requiredLocalDbTestFiles } from "./required-ci-test-registration.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, "..");
@@ -44,13 +45,17 @@ const registered = new Set(
   (testScript.match(/src\/[^\s'"]+\.test\.ts/g) ?? []).map((p) => p.trim()),
 );
 const lifecycleRegistered = new Set(registered);
-const requiredCiRegistered = requiredCiTestFiles(
-  pkg.scripts ?? {},
-  readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),
-);
+const workflow = readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8");
+const dbFiles = execFileSync("bash", ["scripts/local-db/run-tests.sh", "--list"], {
+  cwd: pkgRoot, encoding: "utf8",
+}).trimEnd().split("\n");
+const requiredCiRegistered = new Set([
+  ...requiredCiTestFiles(pkg.scripts ?? {}, workflow),
+  ...requiredLocalDbTestFiles(pkg.scripts ?? {}, workflow, dbFiles),
+]);
 const sqlFiles = readdirSync(path.join(pkgRoot, "src/test/db")).filter(name => name.endsWith(".db.test.ts")).map(name => `src/test/db/${name}`);
 for (const file of requiredLocalDatabaseTestFiles(
-  pkg.scripts ?? {}, readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),
+  pkg.scripts ?? {}, workflow,
   readFileSync(path.join(pkgRoot, "scripts/local-db/run-tests.sh"), "utf8"), sqlFiles,
 )) requiredCiRegistered.add(file);
 for (const file of requiredCiRegistered) registered.add(file);

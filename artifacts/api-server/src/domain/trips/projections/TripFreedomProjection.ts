@@ -25,6 +25,7 @@
  *
  * §21.1 `temporal_conflict_total` is incremented here, at detection, by kind.
  */
+import { afterKey, readWhole } from "../../../lib/feedReads.js";
 import { logger } from "../../../lib/logger.js";
 import { incrementTripMetric } from "../services/tripMetrics.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
@@ -173,16 +174,21 @@ async function buildFreedomInBudget(sc: any, tripId: string, opts: { now?: Date 
   // §14.2 (TR267): the assumption is stated in the trip's own zone; without one, UTC stands in and the assumption says so.
   const provider = withDepartureAssumptions(BOUND_PROVIDER, typeof t.timezone === "string" ? t.timezone : null);
 
-  const { data: rows, error: cErr } = await sc
-    .from("trip_commitments")
-    .select("id, type, starts_at, required_arrival_at, place_id, lateness_tolerance, prep_duration, flexibility")
-    .eq("trip_id", tripId)
-    .order("starts_at", { ascending: true, nullsFirst: false });
-  if (cErr) {
-    log.warn({ err: cErr.message, tripId }, "freedom: commitments unreadable — refusing");
+  const commitmentQuery = () => sc.from("trip_commitments")
+    .select("id, type, starts_at, required_arrival_at, place_id, lateness_tolerance, prep_duration, flexibility", { count: "exact" })
+    .eq("trip_id", tripId);
+  const read = await readWhole<CommitmentRow>(
+    (after, size) => afterKey(commitmentQuery().order("id").limit(size), "id", after),
+    row => row.id, { first: commitmentQuery },
+  );
+  if (!read.ok) {
+    log.warn({ err: read.error.message, tripId }, "freedom: commitments unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "This trip's commitments could not be read" };
   }
-  const commitments = ((rows ?? []) as CommitmentRow[]);
+  // Preserve start-time order across database pages, including a deterministic tie for simultaneous starts.
+  const commitments = read.value.sort((a, b) =>
+    (a.starts_at ? Date.parse(a.starts_at) : Infinity) - (b.starts_at ? Date.parse(b.starts_at) : Infinity)
+    || a.id.localeCompare(b.id));
 
   // §23 long-stay. The range is the TRIP's own, which is what a window is asked
   // about; a trip with no dates gets a fortnight from now rather than an

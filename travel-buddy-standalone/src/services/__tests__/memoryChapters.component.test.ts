@@ -81,3 +81,11 @@ it.each(['network', 'http', 'json'])('refuses %s failures', async (failure) => {
   else mockFetch.mockResolvedValue({ ok: failure !== 'http', json: async () => { throw new Error('bad json'); } });
   expect((await getLifeChapters()).ok).toBe(false);
 });
+
+it('passes through the signed graph grant and discards an invalid one', async () => {
+  for (const grant of ['a'.repeat(64), 'invalid']) {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ ...payload(), tagDisplayGrant: grant }) });
+    const outcome = await getLifeChapters();
+    expect(outcome.ok && outcome.tagDisplayGrant).toBe(grant.length === 64 ? grant : undefined);
+  }
+});

@@ -306,8 +306,8 @@ handler tests stayed green with the mount commented out (`:1-18`).
 | `POST /v1/intel/observations/:id/claims/approve` | `routes/intel.ts:321#router.post` | |
 | `POST /v1/intel/observations/:id/claims:action` | `routes/intel.ts:323#router.post` | |
 | `POST /v1/intel/claims/:id/confirm` | `routes/intel.ts:330#router.post` | |
-| `POST /v1/intel/claims/:id/correct` | `routes/intel.ts:340#router.post` | |
-| `GET /v1/internal/intel/trail/movement` | `routes/intel.ts:379#router.get` | publication gated by the unseeded `intel_movement_prediction` (`:349`) |
+| `POST /v1/intel/claims/:id/correct` | `routes/intel.ts:341#router.post` | |
+| `GET /v1/internal/intel/trail/movement` | `routes/intel.ts:380#router.get` | publication gated by the unseeded `intel_movement_prediction` (`:349`) |
 | `GET /v1/internal/intel/redistributable/:subjectId` | `routes/intelApi.ts:27` | admin; returns `[]` when the kill switch is engaged (`:36-39`) |
 | `POST /v1/internal/intel/coverage` | `routes/intelCoverage.ts:60` | |
 | `GET /v1/internal/intel/coverage` | `routes/intelCoverage.ts:71` | reads `intel_coverage_snapshots` (`:77`) |

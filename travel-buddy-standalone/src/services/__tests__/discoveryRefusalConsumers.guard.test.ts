@@ -117,12 +117,13 @@ const CONSUMERS: Record<string, Consumer> = {
   'src/components/discovery/DiscoveryCategoryTab.tsx': {
     uses: ['getCachedDiscoveryPlaces', 'getDiscoveryPlaces'],
     branches: [
-      "if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {",
+      "if (res.data.refusal?.coverage === 'nothing' && (nextPage === 1 || placeModerationWithheldList(res.data))) {",
       "if (res.data.refusal?.coverage === 'nothing') {\n      setMoreRefused(true);",
     ],
     proofs: [
       { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.refusal.component.test.tsx', mentions: 'does NOT tell the user to adjust their filters' },
       { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.loadMoreRefusal.component.test.tsx', mentions: 'a refused page 2 is not the last page' },
+      { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.loadMoreRefusal.component.test.tsx', mentions: 'clears page one when current moderation could not verify the entire list' },
     ],
     partial: 'rows kept under a "may be incomplete" line; no rows is the partial-empty state with a retry, never "No places found"',
     partialBranches: ['ListHeaderComponent={partial ?', ') : places.length === 0 && partial ? ('],
@@ -176,12 +177,12 @@ const CONSUMERS: Record<string, Consumer> = {
     partial: 'pins drawn under a "may be incomplete" banner; no places is the retryable error card, never the zero-results state',
     partialBranches: ['isPartialEmpty(res.data?.refusal, res.data?.places)', 'testID="map-places-partial"'],
   },
-  // Prefetch: the answers are DISCARDED (warmed into the service's own cache,
-  // which never holds a `coverage: "nothing"` body — discovery.refusal suite).
+  // Adjacent tabs warm the shared sources. The response is discarded and
+  // the layout never asks for results or renders badges.
   'app/(tabs)/_layout.tsx': {
-    uses: ['getDiscoveryCategoryCountsBatch', 'getDiscoveryPlaces'],
-    branches: ['getDiscoveryCategoryCountsBatch(prefetchCity, 10).catch(() => {});', ').catch(() => {});\n    }, 300);'],
-    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'DOES NOT CACHE a refused body' }],
+    uses: ['getDiscoveryCategoryCountsBatch'],
+    branches: ['getDiscoveryCategoryCountsBatch(prefetchCity, 10).catch(() => {});'],
+    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'reports a refused count set' }],
     partial: 'n/a — nothing rendered',
     partialBranches: [],
   },
@@ -193,6 +194,13 @@ const CONSUMERS: Record<string, Consumer> = {
     proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'OMITS a refused category rather than reporting it as a real zero' }],
     partial: 'n/a — a count badge, not a list: the service omits a failed category and the badge renders an absent key as no count',
     partialBranches: [],
+  },
+  'src/hooks/useSubmittedSearchWindow.ts': {
+    uses: ['searchUnified'],
+    branches: ["response.data.refusal?.coverage === 'nothing') return;"],
+    proofs: [{ file: 'app/__tests__/search.refusal.component.test.tsx', mentions: 'withholds people on a refused recheck and keeps the partial notice on recovery' }],
+    partial: 'passes the complete page envelope to SearchScreen, which displays eligible rows and their incomplete notice',
+    partialBranches: ['pages.push({ ...response.data, results });', 'callbacks.current.onPages(pages);'],
   },
 };
 
@@ -342,9 +350,9 @@ describe('DV-83 — every refusal-carrying Discovery read has an accounted consu
     }
   });
 
-  it('G6. the census count: census-discovery §60 records ELEVEN consumer files — if this moves, so must the census', () => {
-    assert.equal(consumers.size, 11, `measured ${consumers.size}: ${[...consumers.keys()].join(', ')}`);
-    assert.equal(Object.keys(CONSUMERS).length, 11);
+  it('G6. the census count: census-discovery §60 records TWELVE consumer files — if this moves, so must the census', () => {
+    assert.equal(consumers.size, 12, `measured ${consumers.size}: ${[...consumers.keys()].join(', ')}`);
+    assert.equal(Object.keys(CONSUMERS).length, 12);
   });
 
   it('G7. §80: every consumer that renders a list says "incomplete" — the branch is present; the rest say why not', () => {

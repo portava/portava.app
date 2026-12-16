@@ -26,8 +26,7 @@
  *      seam, creates a session (two calls to api.sumsub.com, row recorded as a
  *      `test`-mode attempt) and the poll calls the provider once; the mock, which
  *      is not keyed, still creates sessions under the test runner.
- *   4. Error text that reaches the logs carries no user id: Sumsub's websdkLink
- *      query (`externalUserId=<uuid>`) is stripped from the adapter's message.
+ *   4. Error text that reaches the logs omits query parameters and request bodies.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/verificationRequiresOperationalProvider.test.ts
@@ -103,7 +102,8 @@ function installFetchStub(): void {
     let status = 200;
     let json: unknown = {};
     if (url.includes("api.sumsub.com/resources/applicants?")) json = { id: "applicant_p5_1" };
-    else if (url.includes("/websdkLink")) {
+    else if (url === "https://api.sumsub.com/resources/sdkIntegrations/levels/-/websdkLink") {
+      assert.deepEqual(JSON.parse(String(init?.body)), { levelName: "id-only", userId: ALICE_ID, ttlInSecs: 3600 });
       if (failWebsdkLink) { status = 500; json = { code: 500, description: "echo of the request" }; }
       else json = { url: "https://in.sumsub.com/websdk/p/p5-link" };
     } else if (url.includes("api.sumsub.com/resources/applicants/")) json = { reviewStatus: "pending" };
@@ -405,7 +405,7 @@ describe("Sumsub error text that reaches the logs names no user", () => {
       (e: unknown) => e as Error,
     );
     assert.ok(err, "the failure must throw");
-    assert.match(err.message, /Sumsub API 500 \(500\) on POST \/resources\/sdkIntegrations\/levels\/id-only\/websdkLink$/);
+    assert.match(err.message, /Sumsub API 500 \(500\) on POST \/resources\/sdkIntegrations\/levels\/-\/websdkLink$/);
     assert.equal(err.message.includes(ALICE_ID), false, "the user id must not be in the message");
     assert.equal(err.message.includes("externalUserId"), false);
   });

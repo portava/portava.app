@@ -69,6 +69,7 @@ export default function EditTrip() {
   const [isOwner, setIsOwner] = useState(false);
   const [allowJoinRequests, setAllowJoinRequests] = useState(false);
   const [showInDiscovery, setShowInDiscovery] = useState(false);
+  const [showOnProfile, setShowOnProfile] = useState(false);
 
   // ── Multi-city ────────────────────────────────────────────────────────────
   const [multiCity, setMultiCity] = useState(false);
@@ -116,6 +117,7 @@ export default function EditTrip() {
       setIsOwner(tr.ownerId === userId);
       setAllowJoinRequests(tr.allowJoinRequests);
       setShowInDiscovery(tr.showInDiscovery);
+      setShowOnProfile(tr.showOnProfile);
       setLoading(false);
     }).catch(() => { setLoadError('Could not load trip.'); setLoading(false); });
   }, [id, live, userId]);
@@ -233,7 +235,7 @@ export default function EditTrip() {
         showHeaderPublicly: visibility === 'public' ? true : showHeaderPublicly,
         // Sent only by the owner — they are the owner's switches (a co-host
         // reaching this screen does not see them).
-        ...(isOwner ? { allowJoinRequests, showInDiscovery } : {}),
+        ...(isOwner ? { allowJoinRequests, showInDiscovery, showOnProfile } : {}),
         // The destination's point, canonical id and zone (lib/tripDestinationGeo.ts):
         // the new pick's when it was picked again, else a missing point filled in.
         ...tripDestinationGeoForEdit({ repicked: destBinding !== null || place.source !== 'legacy', storedHasPoint: storedHasPoint.current }, destBinding, dest),
@@ -246,7 +248,7 @@ export default function EditTrip() {
       setBusy(false);
       saveLock.current = false;
     }
-  }, [title, place, destBinding, live, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
+  }, [title, place, destBinding, live, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery, showOnProfile]);
 
   if (!live) {
     return (
@@ -492,6 +494,17 @@ export default function EditTrip() {
                 accessibilityLabel="Let people ask to join"
               />
             </View>
+            {visibility === 'public' && (
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.toggleLabel}>Show on my profile</Text>
+                  <Text style={styles.toggleSub}>Allow this public trip to appear on your traveler profile.</Text>
+                </View>
+                <Switch value={showOnProfile} onValueChange={setShowOnProfile}
+                  trackColor={{ true: color.signal, false: color.haze }} thumbColor={color.paperRaised}
+                  accessibilityLabel="Show on my profile" />
+              </View>
+            )}
             {/* Discovery lists public trips only (the server requires
                 visibility = public as well), so the switch is offered there. */}
             {visibility === 'public' && (

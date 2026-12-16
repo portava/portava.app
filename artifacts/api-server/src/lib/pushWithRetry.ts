@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
 import { sendPushNotification, type PushPayload, type PushResult } from "./push.js";
+import { neutralActivityPush, persistedTagPushDecision } from "../services/notifications/memoryTagNoticeVisibility.js";
 import { PushRetryQueue } from "./pushRetryQueue.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isFlagEnabled } from "./featureFlags.js";
@@ -46,10 +47,20 @@ function validTokens(tokens: (string | null | undefined)[]): string[] {
  *
  * Never throws — retry-queue enqueue failures are logged by the queue itself.
  */
-export async function sendPushWithRetry(
+export function sendPushWithRetry(
   db: SupabaseClient | null,
   recipients: PushRecipient | PushRecipient[],
   payload: PushPayload,
+): Promise<PushResult> {
+  return sendToRecipients(db, recipients, payload);
+}
+
+export function sendMemoryTagPush(db: SupabaseClient, recipient: PushRecipient, noticeId: string): Promise<PushResult> {
+  return sendToRecipients(db, recipient, neutralActivityPush(), noticeId);
+}
+
+async function sendToRecipients(
+  db: SupabaseClient | null, recipients: PushRecipient | PushRecipient[], payload: PushPayload, memoryTagNoticeId?: string,
 ): Promise<PushResult> {
   // Admin kill switch: push_notifications_enabled is a capability gate seeded
   // true (push on) and admin-writable via PUT /admin/notification-defaults.
@@ -66,7 +77,12 @@ export async function sendPushWithRetry(
     .filter((r) => r.tokens.length > 0);
 
   if (list.length === 0) return { sent: 0, errors: [] };
-
+  if (memoryTagNoticeId) {
+    const recipient = list[0]!;
+    if (!db || await persistedTagPushDecision(db, recipient.userId, memoryTagNoticeId, "trip.memory_tagged") !== "neutral") {
+      return { sent: 0, errors: [] };
+    }
+  }
   const allTokens = [...new Set(list.flatMap((r) => r.tokens))];
   const result = await sendPushNotification(allTokens, payload);
 
@@ -81,7 +97,8 @@ export async function sendPushWithRetry(
     const queue = new PushRetryQueue(db);
     for (const r of list) {
       await queue.enqueue({
-        notificationId: null,
+        notificationId: memoryTagNoticeId ?? null,
+        ...(memoryTagNoticeId ? { tagNoticeType: "trip.memory_tagged" } : {}),
         userId: r.userId,
         tokens: r.tokens,
         payload,

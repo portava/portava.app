@@ -3,8 +3,7 @@
  * Library" chooser before launching expo-image-picker.
  *
  * On native:  shows a native Alert with three options.
- * On web:     "Take Photo" opens a file-input with capture="environment";
- *             "Choose from Library" opens a regular file-input.
+ * On web:     opens the system file picker directly from the user gesture.
  *
  * Usage:
  *   const { pickMedia } = useMediaPicker();
@@ -13,11 +12,12 @@
  *
  * Every existing caller that previously called launchImageLibraryAsync
  * directly should switch to pickMedia() so users always get the
- * Take Photo / Library choice.
+ * platform-appropriate picker.
  */
 import { beginCaptureSession, bindCameraRecording } from '../features/capture-stamps/recordingStamp.ts';
 import { useCallback } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
+import { browserPickedFile } from '../lib/media/browserPickedFile';
 import * as ImagePicker from 'expo-image-picker';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts';
 import { COMPATIBLE_LIBRARY_OPTIONS, normalizeAllForUpload } from '../lib/media/normalizeUpload.ts';
@@ -62,14 +62,13 @@ export interface UseMediaPickerReturn {
 function pickViaFileInputWeb(
   accept: string,
   allowsMultipleSelection: boolean,
-  capture?: string,
+  limit?: number,
 ): Promise<ImagePicker.ImagePickerAsset[] | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
     if (allowsMultipleSelection) input.multiple = true;
-    if (capture) input.setAttribute('capture', capture);
 
     let settled = false;
     const settle = (v: ImagePicker.ImagePickerAsset[] | null) => {
@@ -78,30 +77,27 @@ function pickViaFileInputWeb(
       resolve(v);
     };
 
-    input.onchange = () => {
-      const files = Array.from(input.files ?? []);
+    let picking = false;
+    input.onchange = async () => {
+      picking = true;
+      const selected = Array.from(input.files ?? []);
+      const files = limit && limit > 0 ? selected.slice(0, limit) : selected;
       if (!files.length) { settle(null); return; }
-      const assets: ImagePicker.ImagePickerAsset[] = files.map((f) => ({
-        uri: URL.createObjectURL(f),
-        width: 0,
-        height: 0,
-        mimeType: f.type || 'image/jpeg',
-        fileName: f.name,
-        fileSize: f.size,
-        type: (f.type.startsWith('video/') ? 'video' : 'image') as 'image' | 'video',
-        assetId: null,
-        base64: null,
-        duration: null,
-        exif: null,
-        pairedVideoAsset: null,
-      }));
-      settle(assets);
+      const assets: ImagePicker.ImagePickerAsset[] = [];
+      try {
+        for (const file of files) assets.push(await browserPickedFile(file));
+        settle(assets);
+      } catch (error) {
+        for (const asset of assets) URL.revokeObjectURL(asset.uri);
+        window.alert(error instanceof Error ? error.message : 'Could not prepare this file. Choose another file.');
+        settle(null);
+      }
     };
     input.oncancel = () => settle(null);
     // Fallback: focus-based cancel detection for browsers that don't fire oncancel
     const onFocus = () => {
       window.removeEventListener('focus', onFocus);
-      setTimeout(() => { if (!settled) settle(null); }, 500);
+      setTimeout(() => { if (!settled && !picking) settle(null); }, 500);
     };
     window.addEventListener('focus', onFocus, { once: true });
 
@@ -190,21 +186,8 @@ export function useMediaPicker(): UseMediaPickerReturn {
 
       // ── Web path ────────────────────────────────────────────────────────────
       if (Platform.OS === 'web') {
-        return new Promise((resolve) => {
-          Alert.alert(title, undefined, [
-            {
-              text: 'Take Photo',
-              onPress: () =>
-                pickViaFileInputWeb(accept, false, 'environment').then(resolve),
-            },
-            {
-              text: 'Choose from Library',
-              onPress: () =>
-                pickViaFileInputWeb(accept, allowsMultipleSelection).then(resolve),
-            },
-            { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-          ]);
-        });
+        // Open the OS picker in the click handler. React Native Web's Alert has no button implementation.
+        return pickViaFileInputWeb(accept, allowsMultipleSelection, selectionLimit);
       }
 
       // ── Native path ─────────────────────────────────────────────────────────

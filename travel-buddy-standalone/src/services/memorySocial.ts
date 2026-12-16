@@ -15,6 +15,7 @@
  * Kept apart from `memories.ts` so that file's cited lines do not move; the one
  * helper it shares (`newMemoryOperationId`) is imported, not copied.
  */
+import { viewerKeyForToken } from './discoveryViewerScope.ts';
 import { freshToken } from './apiToken.ts';
 import { newMemoryOperationId, type Memory, type MemoryWriteErrorKind } from './memories.ts';
 
@@ -70,10 +71,11 @@ async function call<T extends object>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   pick: (body: any) => T | null,
-  opts?: { body?: unknown; headers?: Record<string, string> },
+  opts?: { body?: unknown; headers?: Record<string, string>; expectedViewerId?: string },
 ): Promise<MemorySocialResult<T>> {
   try {
     const token = await freshToken();
+    if (opts?.expectedViewerId && viewerKeyForToken(token) !== 'u:' + opts.expectedViewerId) return fail('unauthenticated');
     const headers: Record<string, string> = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -150,9 +152,9 @@ export interface MemoryParticipant {
   handle: string | null;
 }
 
-export function getMemoryTags(memoryId: string): Promise<MemorySocialResult<{ tags: MemoryParticipant[]; anonymousParticipants: number }>> {
+export function getMemoryTags(memoryId: string): Promise<MemorySocialResult<{ tags: MemoryParticipant[]; anonymousParticipants: number; tagDisplayGrant: string | null }>> {
   return call('GET', `/api/memories/${enc(memoryId)}/tags`, (b) => (Array.isArray(b.tags)
-    ? { tags: b.tags as MemoryParticipant[], anonymousParticipants: typeof b.anonymousParticipants === 'number' ? b.anonymousParticipants : 0 }
+    ? { tags: b.tags as MemoryParticipant[], anonymousParticipants: typeof b.anonymousParticipants === 'number' ? b.anonymousParticipants : 0, tagDisplayGrant: typeof b.tagDisplayGrant === 'string' ? b.tagDisplayGrant : null }
     : null));
 }
 
@@ -165,12 +167,12 @@ export function respondToMemoryTag(
   memoryId: string,
   userId: string,
   action: 'approve' | 'remove',
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; expectedViewerId?: string },
 ): Promise<MemorySocialResult<{ status: MemoryTagStatus }>> {
   const operationId = opts?.operationId || newMemoryOperationId('tag');
   return call('PATCH', `/api/memories/${enc(memoryId)}/tags/${enc(userId)}`,
     (b) => (typeof b.status === 'string' ? { status: b.status } : null),
-    { body: { action }, headers: { 'Idempotency-Key': operationId } });
+    { body: { action }, headers: { 'Idempotency-Key': operationId }, expectedViewerId: opts?.expectedViewerId });
 }
 
 // ── Owner-private browse projections (HM-F11) ─────────────────────────────────
@@ -229,27 +231,33 @@ function rowsOf<R>(container: any): { rows: R[]; truncated: boolean } | null {
   return { rows: container.rows as R[], truncated: container.truncated === true };
 }
 
-export function getMemoryTimeline(): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean }>> {
-  return call('GET', '/api/memories/timeline', (b) => rowsOf<MemoryTimelineRow>(b.timeline));
+export function getMemoryTimeline(): Promise<MemorySocialResult<{ rows: MemoryTimelineRow[]; truncated: boolean; tagDisplayGrant: string | null }>> {
+  return call('GET', '/api/memories/timeline', (b) => {
+    const timeline = rowsOf<MemoryTimelineRow>(b.timeline);
+    return timeline ? { ...timeline, tagDisplayGrant: typeof b.tagDisplayGrant === 'string' ? b.tagDisplayGrant : null } : null;
+  });
 }
 
 export function getMemoryPlaceHistory(placeId: string): Promise<MemorySocialResult<{ rows: MemoryPlaceHistoryRow[]; truncated: boolean }>> {
   return call('GET', `/api/memories/places/${enc(placeId)}`, (b) => rowsOf<MemoryPlaceHistoryRow>(b.history));
 }
 
-export function getMemoryPeopleHistory(personId: string): Promise<MemorySocialResult<{ rows: MemoryPeopleHistoryRow[]; truncated: boolean }>> {
-  return call('GET', `/api/memories/people/${enc(personId)}`, (b) => rowsOf<MemoryPeopleHistoryRow>(b.sharedHistory));
+export function getMemoryPeopleHistory(personId: string): Promise<MemorySocialResult<{ rows: MemoryPeopleHistoryRow[]; truncated: boolean; tagDisplayGrant: string | null }>> {
+  return call('GET', `/api/memories/people/${enc(personId)}`, (b) => {
+    const history = rowsOf<MemoryPeopleHistoryRow>(b.sharedHistory);
+    return history ? { ...history, tagDisplayGrant: typeof b.tagDisplayGrant === 'string' ? b.tagDisplayGrant : null } : null;
+  });
 }
 
 // ── Trip recap (HM-F15) ───────────────────────────────────────────────────────
 
-export function getTripMemoryRecap(tripId: string): Promise<MemorySocialResult<{ rows: TripRecapRow[] }>> {
+export function getTripMemoryRecap(tripId: string): Promise<MemorySocialResult<{ rows: TripRecapRow[]; tagDisplayGrant: string | null }>> {
   return call('GET', `/api/trips/${enc(tripId)}/memories/recap`,
-    (b) => (b?.recap && Array.isArray(b.recap.rows) ? { rows: b.recap.rows as TripRecapRow[] } : null));
+    (b) => (b?.recap && Array.isArray(b.recap.rows) ? { rows: b.recap.rows as TripRecapRow[], tagDisplayGrant: typeof b.tagDisplayGrant === 'string' ? b.tagDisplayGrant : null } : null));
 }
 
 /** `GET /memories/:id` also carries the participants disclosed to this viewer. */
-export type MemoryWithParticipants = Memory & { tags?: MemoryParticipant[]; anonymousParticipants?: number };
+export type MemoryWithParticipants = Memory & { tagDisplayGrant?: string | null; tags?: MemoryParticipant[]; anonymousParticipants?: number };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

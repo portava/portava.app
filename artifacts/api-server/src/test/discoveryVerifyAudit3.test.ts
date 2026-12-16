@@ -121,7 +121,7 @@ function recordingClient(answer: { data: unknown; error: unknown } = { data: [],
   const calls: Array<{ op: string; col: string; val: string }> = [];
   let sent = false;
   const chain: any = {
-    select: () => chain, neq: () => chain, order: () => chain, limit: () => chain,
+    select: () => chain, neq: () => chain, order: () => chain, range: () => chain,
     eq: (col: string, val: string) => { calls.push({ op: "eq", col, val }); return chain; },
     ilike: (col: string, val: string) => { calls.push({ op: "ilike", col, val }); return chain; },
     then: (res: (v: unknown) => unknown) => { sent = true; return Promise.resolve(answer).then(res); },

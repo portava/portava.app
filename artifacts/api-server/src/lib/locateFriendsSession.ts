@@ -97,7 +97,7 @@ import {
   type PrivacyClass,
 } from "./mapObjects.js";
 import { fetchBlockedSet } from "./blocks.js";
-
+import { readActiveProtectedZoneRows } from "./protectedZoneStore.js";
 // ── The flag ──────────────────────────────────────────────────────────────────
 
 /**
@@ -1295,19 +1295,19 @@ export async function loadMembership(
 /**
  * §24 policy rows.
  *
- * Mirrors routes/mapProjection.ts's loader deliberately rather than importing
- * it: that one is a module-private function behind a 30s cache owned by the
- * projection route, and reaching into another route's cache to make a privacy
- * decision would couple two surfaces' failure modes. The contract is the part
- * that matters and it is identical — a read ERROR returns null, and null means
- * "policy unknown", which the caller must answer with nothing.
+ * Read current active policy on each live-location request. Map and Discovery
+ * share the short-lived projection cache. Live sessions need to see a policy
+ * change immediately, so they use the same complete inventory query directly.
+ *
+ * A missing count, capped response or database failure means policy is unknown
+ * and the caller withholds location.
  */
 export async function loadProtectedZones(db: Db): Promise<ProtectedZone[] | null> {
-  const { data, error } = await db
-    .from("protected_zones")
-    .select("id, category, action, privacy_floor, shape, center_lat, center_lng, radius_meters, ring, jurisdiction, policy_ref")
-    .eq("active", true);
-  if (error || !Array.isArray(data)) return null;
+  // The count and rows come from the same database snapshot. An uncached
+  // session never substitutes a previous complete policy for a failed read,
+  // even if another Map surface has recently cached one.
+  const data = await readActiveProtectedZoneRows(db);
+  if (data === null) return null;
 
   const zones: ProtectedZone[] = [];
   for (const row of data as any[]) {

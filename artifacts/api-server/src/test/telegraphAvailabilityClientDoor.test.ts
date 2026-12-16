@@ -220,7 +220,7 @@ describe("3653 / 3762 — shaped for certify:migrations, postconditions self-con
 
 describe("the premise: no client tree reads the two tables or profiles.open_to_meet directly", () => {
   const CLIENT_ROOTS = ["travel-buddy-standalone/src", "travel-buddy-standalone/app", "src", "app", "packages", "posts-ui", "lib"];
-  const SKIP_DIR = /(^|\/)(node_modules|__tests__|\.expo|dist|build)(\/|$)/;
+  const SKIP_DIR = /^(node_modules|__tests__|\.expo|dist|build)$/;
   function* walk(dir: string): Generator<string> {
     let entries: string[];
     try {
@@ -230,7 +230,7 @@ describe("the premise: no client tree reads the two tables or profiles.open_to_m
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(e)) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e)) yield p;

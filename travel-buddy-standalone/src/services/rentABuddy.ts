@@ -90,6 +90,7 @@ export interface BuddyPackage {
   priceUsd: number;
   maxGroup: number;
   isActive: boolean;
+  adminReviewStatus?: 'pending' | 'approved' | 'disabled';
   /** Included stops shown to travelers. */
   stops?: string[];
   /** Meetup instructions/rules shown after booking. */
@@ -273,6 +274,13 @@ async function apiFetch<T>(
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'network_error' };
   }
+}
+
+export function startSandboxPayoutOnboarding(country: string, settlementCurrency: string, stripeContactEmail: string) {
+  return apiFetch<{ onboardingUrl: string }>('/api/rent-a-buddy/me/payouts/onboarding', {
+    method: 'POST',
+    body: JSON.stringify({ country, settlementCurrency, stripeContactEmail }),
+  });
 }
 
 // ── Search ────────────────────────────────────────────────────────────────────
@@ -635,8 +643,12 @@ export async function startBooking(bookingId: string, payload?: {
   });
 }
 
-export async function completeBooking(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/complete`, { method: 'POST' });
+function tourUseBody(option: TourUseOption) {
+  return JSON.stringify({ confirmedTourUse: { used: true, revision: option.revision, revisionKey: option.revisionKey } });
+}
+
+export async function completeBooking(bookingId: string, option?: TourUseOption): Promise<ApiResult<{ ok: boolean; itineraryCounted?: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/complete`, { method: 'POST', ...(option ? { body: tourUseBody(option) } : {}) });
 }
 
 export async function optInStayConnected(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -1706,11 +1718,11 @@ export async function reportNoShow(
 }
 
 export async function travelerConfirmComplete(
-  bookingId: string,
-): Promise<ApiResult<{ ok: boolean }>> {
+  bookingId: string, option?: TourUseOption,
+): Promise<ApiResult<{ ok: boolean; itineraryCounted?: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/traveler-confirm`, {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: option ? tourUseBody(option) : JSON.stringify({}),
   });
 }
 
@@ -1860,4 +1872,69 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
   out.sort((a, b) =>
     `${a.bookingDate} ${a.startTime ?? ''}`.localeCompare(`${b.bookingDate} ${b.startTime ?? ''}`));
   return { ok: true, data: out };
+}
+
+import { postLocalBinary } from "./media/postLocalBinary.ts";
+import { uploadMimeFor } from "../lib/media/normalizeUpload.core.ts";
+import type { PickedMedia } from "./media.ts";
+import type { TourItinerary, TourPreview, BookedTourStop, TourPhotoSource, TourUseOption } from '../features/rent-a-buddy/itinerary/types.ts';
+
+export function getHostTour(packageId: string) {
+  return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`);
+}
+export function saveHostTour(packageId: string, tour: TourItinerary) {
+  return apiFetch<TourItinerary>(`/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary`, {
+    method: 'PUT', body: JSON.stringify(tour),
+  });
+}
+export function getTourPreview(packageId: string) {
+  return apiFetch<TourPreview>(`/api/rent-a-buddy/packages/${encodeURIComponent(packageId)}/itinerary-preview`);
+}
+export function getBookedTour(bookingId: string) {
+  return apiFetch<{ revision: number; stops: BookedTourStop[]; useOption?: TourUseOption }>(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/itinerary`);
+}
+
+export async function uploadTourPhoto(packageId: string, file: PickedMedia, signal: AbortSignal): Promise<ApiResult<{ photoId: string }>> {
+  try {
+    const token = await freshToken();
+    if (!token || signal.aborted) return { ok: false, error: 'unauthenticated' };
+    const url = `${apiBase()}/api/rent-a-buddy/dashboard/packages/${encodeURIComponent(packageId)}/itinerary/photos`;
+    const res = await postLocalBinary(url, file.uri, { Authorization: `Bearer ${token}`, 'Content-Type': uploadMimeFor(file) }, { signal });
+    const body = await res.json();
+    return res.ok && typeof body.photoId === 'string' ? { ok: true, data: { photoId: body.photoId } } : { ok: false, error: body.error ?? 'upload_failed' };
+  } catch { return { ok: false, error: 'upload_failed' }; }
+}
+
+export function getTourPhoto(source: TourPhotoSource, signal: AbortSignal) {
+  const id = encodeURIComponent(source.id);
+  const route = source.surface === 'host' ? `dashboard/packages/${id}/itinerary/photos/${encodeURIComponent(source.photoId)}`
+    : `${source.surface === 'preview' ? `packages/${id}/itinerary-preview` : `bookings/${id}/itinerary`}/photos/${source.revision}/${source.index}`;
+  return apiFetch<{ dataUri: string }>(`/api/rent-a-buddy/${route}`, { signal, cache: 'no-store' });
+}
+
+/** Checkout can proceed if optional referral tracking is unavailable. */
+export async function recordBuddyBookingLinkTap(buddyId: string, linkId: string, packageId?: string): Promise<void> {
+  const controller = new AbortController();
+  const clickId = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      apiFetch(`/api/rent-a-buddy/buddies/${encodeURIComponent(buddyId)}/booking-link-taps`, {
+        method: 'POST',
+        body: JSON.stringify({ linkId, packageId, clickId }),
+        signal: controller.signal,
+      }),
+      new Promise<void>(resolve => { timeout = setTimeout(resolve, 1500); }),
+    ]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+    controller.abort();
+  }
+}
+
+export type BuddyReferralLink = { linkId: string; buddyId: string; label: string | null };
+export function issueBuddyReferralLinks(sourceType: 'buddy' | 'trail', sourceId: string, recommendationId: string) {
+  return apiFetch<{ links: BuddyReferralLink[] }>('/api/rent-a-buddy/referral-links', {
+    method: 'POST', body: JSON.stringify({ sourceType, sourceId, recommendationId }),
+  });
 }

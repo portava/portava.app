@@ -12,9 +12,15 @@
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { setTagDisplayGrant } from '../../../src/services/tagDisplayPrivacy.ts';
+jest.mock('../../../src/services/tagDisplayWatch.ts', () => ({
+  ...jest.requireActual('../../../src/services/tagDisplayWatch.ts'), retainTagDisplayWatch: () => () => {},
+}));
 const mockPush = jest.fn();
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator.
 jest.mock('expo-router', () => ({
+  useFocusEffect: (fn: () => void | (() => void)) => require('react').useEffect(fn, [fn]),
   router: { back: jest.fn(), push: (...a: unknown[]) => mockPush(...a) },
   useLocalSearchParams: () => ({ id: '22222222-2222-4222-8222-222222222222' }),
 }));
@@ -34,7 +40,8 @@ const TRIP = '22222222-2222-4222-8222-222222222222';
 beforeEach(() => { mockPush.mockReset(); mockRecap.mockReset(); });
 
 it('shows the recap rows in trip order and opens a memory', async () => {
-  mockRecap.mockResolvedValue({ ok: true, rows: [
+  setDiscoveryViewerFromSession('crew'); setTagDisplayGrant('crew', 'a'.repeat(64));
+  mockRecap.mockResolvedValue({ ok: true, tagDisplayGrant: 'a'.repeat(64), rows: [
     { memory_id: 'm1', occurred_at: '2026-08-01T10:00:00Z', title: 'Arrival', location_city: 'Porto', location_country: 'Portugal', media_count: 2, people: ['a', 'b'] },
     { memory_id: 'm2', occurred_at: '2026-08-02T10:00:00Z', title: 'Douro day', location_city: null, location_country: null, media_count: 0, people: [] },
   ] });
@@ -43,6 +50,9 @@ it('shows the recap rows in trip order and opens a memory', async () => {
   expect(screen.getByText('Douro day')).toBeTruthy();
   expect(mockRecap).toHaveBeenCalledWith(TRIP);
   expect(screen.getByText(/with 2 people/)).toBeTruthy();
+  await act(() => { setTagDisplayGrant('crew', null); });
+  expect(screen.queryByText(/with 2 people/)).toBeNull();
+  expect(screen.getByText('Arrival')).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByTestId('trip-recap-row-m1')); });
   expect(mockPush).toHaveBeenCalledWith('/memory/m1');
 });

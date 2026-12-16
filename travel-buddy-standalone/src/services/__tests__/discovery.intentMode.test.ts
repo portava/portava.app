@@ -162,3 +162,34 @@ describe('the device cache keeps a mode\'s page apart from the no-mode page', ()
     assert.ok(getCachedDiscoveryPlaces('Lisbon', 'food', 10, 1));
   });
 });
+
+describe('the device cache is scoped to the result query', () => {
+  it('matches filters and destination coordinates without reusing a differently filtered page', async () => {
+    const selection = { openNow: true, minRating: 4, sortBy: 'rating', contextMode: 'going_soon',
+      ageFilter: 'custom', customMinAge: 19, customMaxAge: 24, lat: 38.72, lng: -9.14 } as const;
+    await getDiscoveryPlaces('Lisbon', 'food', { ...BASE_FILTERS, ...selection }, 1, selection.contextMode,
+      'custom', 19, 24, selection.lat, selection.lng);
+    const read = (changes: Partial<NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>>) =>
+      getCachedDiscoveryPlaces('Lisbon', 'food', 10, 1, null, { ...selection, ...changes });
+    assert.equal(read({})?.total, 1);
+    for (const change of [{openNow:false}, {minRating:3}, {sortBy:'popular'}, {contextMode:'near_me'},
+      {ageFilter:'any'}, {customMinAge:20}, {customMaxAge:26}, {lat:38.5}, {lng:-8}] as const) {
+      assert.equal(read(change), null);
+    }
+    assert.equal(getCachedDiscoveryPlaces('Lisbon', 'food', 10), null);
+  });
+
+  it('keeps a nearest-to-user result out of reusable pages', async () => {
+    await fullCall(FULL_FILTERS);
+    assert.equal(getCachedDiscoveryPlaces('Lisbon','for_you',25,1,null,{...FULL_FILTERS,
+      contextMode:'near_me',lat:38.72,lng:-9.14,userLat:38.7,userLng:-9.1}), null);
+  });
+
+  it('does not let a count-only response replace a populated page', async () => {
+    await getDiscoveryPlaces('Lisbon', 'food', BASE_FILTERS);
+    body = {places: [], total: 12, destination: 'Lisbon', cached: true};
+    await getDiscoveryPlaces('Lisbon', 'food', BASE_FILTERS, 1, null, null, null, null, null, null, null, null, 'category_count');
+    assert.equal(new URL(urls[1]).searchParams.get('countOnly'), '1');
+    assert.equal(getCachedDiscoveryPlaces('Lisbon', 'food', 10)?.places.length, 1);
+  });
+});

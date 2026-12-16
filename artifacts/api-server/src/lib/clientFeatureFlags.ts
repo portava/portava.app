@@ -43,6 +43,12 @@ export const CLIENT_FEATURE_FLAGS: readonly string[] = [
   "telegraph_dm_group_formation_enabled",
   "telegraph_forwarding_enabled",
   "telegraph_group_controls_enabled",
+  // Read by #827's screens (merged onto this allowlist, 2026-12-16): Settings' creator
+  // attribution, the booking-referral share, and the trail-open and dwell privacy approvals.
+  "creator_attribution_enabled",
+  "discovery_booking_referral_pilot",
+  "discovery_place_dwell_privacy_approved",
+  "discovery_trail_open_privacy_approved",
   // Media
   "MEDIA_FOLLOWING_ENABLED",
   "MEDIA_HIDDEN_GEMS_CREATE_ENABLED",

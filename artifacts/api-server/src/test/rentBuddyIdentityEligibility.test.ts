@@ -181,7 +181,7 @@ describe("the buddy's payment-provider verification is part of the booking decis
 describe("readBuddyPaymentReadiness reads the stored recipient row", () => {
   const rec = (o: Record<string, unknown> = {}) => ({
     partyId: "p-1", provider: "fake", recipientRef: "fake_acct_1", country: "US", settlementCurrency: "USD",
-    onboarding: "verified", chargesEnabled: true, payoutsEnabled: true, requirementsDue: [], providerUpdatedAt: null, ...o,
+    onboarding: "verified", chargesEnabled: true, payoutsEnabled: true, transfersActive: true, cardPaymentsActive: true, requirementsDue: [], providerUpdatedAt: "2026-01-01T12:00:00Z", ...o,
   }) as any;
   const store = (party: any, recipient: any) => ({
     partyForProfile: async () => party,
@@ -190,7 +190,7 @@ describe("readBuddyPaymentReadiness reads the stored recipient row", () => {
   const ok = (v: unknown) => ({ ok: true as const, value: v as any });
   const fail = { ok: false as const, detail: "relation does not exist" };
 
-  it("verified + charges enabled -> ready", async () => {
+  it("verified direct-charge capabilities and a processor observation -> ready", async () => {
     assert.deepEqual(await readBuddyPaymentReadiness(store(ok("p-1"), ok(rec())), B), { state: "ready" });
   });
   it("no party / no recipient / onboarding not verified / charges disabled -> not_ready, each named", async () => {

@@ -20,9 +20,10 @@
  * access"): `GET /memories/:id/tags` still answers a tagged person, so they can
  * decide about their own tag without being shown the Memory itself.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { useTagDisplayRead } from '../../../hooks/useTagDisplayRead.ts';
 import { Users } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts';
@@ -75,7 +76,7 @@ function ConsentControls({ memoryId, me, onDone }: { memoryId: string; me: Memor
 }
 
 export function MemoryParticipantsSection({
-  memoryId, participants, anonymousCount, viewerId, isOwner, onChanged,
+  memoryId, participants, anonymousCount, viewerId, isOwner, onChanged, canDisplayNow,
 }: {
   memoryId: string;
   participants: MemoryParticipant[];
@@ -83,15 +84,16 @@ export function MemoryParticipantsSection({
   viewerId: string | null;
   isOwner: boolean;
   onChanged: () => void;
+  canDisplayNow: () => boolean;
 }) {
   const { busy, decide } = useTagDecision(memoryId, onChanged);
   const shown = participants.filter((p) => p.status !== 'removed');
   const me = viewerId ? shown.find((p) => p.userId === viewerId) ?? null : null;
   if (shown.length === 0 && anonymousCount === 0) return null;
 
-  const confirmOwnerRemove = (p: MemoryParticipant) => Alert.alert(`Remove ${displayName(p)}?`, 'They will no longer be tagged in this memory.', [
+  const confirmOwnerRemove = (p: MemoryParticipant) => canDisplayNow() && Alert.alert('Remove this participant?', 'They will no longer be tagged in this memory.', [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Remove', style: 'destructive', onPress: () => { void decide(p.userId, 'remove'); } },
+    { text: 'Remove', style: 'destructive', onPress: () => { if (canDisplayNow()) void decide(p.userId, 'remove'); } },
   ]);
 
   return (
@@ -106,7 +108,7 @@ export function MemoryParticipantsSection({
           <Pressable
             style={s.nameCol}
             disabled={!(isOwner && p.status === 'approved')}
-            onPress={() => router.push({ pathname: '/memory/people-history' as never, params: { personId: p.userId, name: displayName(p) } } as never)}
+            onPress={() => canDisplayNow() && router.push({ pathname: '/memory/people-history' as never, params: { personId: p.userId } } as never)}
             accessibilityRole={isOwner && p.status === 'approved' ? 'button' : undefined}
             accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined}
           >
@@ -128,29 +130,25 @@ export function MemoryParticipantsSection({
 }
 
 export function MemoryTagConsentFallback({ memoryId, viewerId }: { memoryId: string; viewerId: string | null }) {
-  const [me, setMe] = useState<MemoryParticipant | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-
+  const [done, setDone] = useState<object | null>(null);
   const load = useCallback(async () => {
-    if (!viewerId) return;
+    if (!viewerId) return { ok: false as const, message: 'Sign in to review tags.' };
     const res = await getMemoryTags(memoryId);
-    // Only a tagged person is answered at all; anyone else gets not_found, and
-    // then there is nothing to decide and nothing is shown.
-    if (!res.ok) { setMe(null); return; }
-    setMe(res.tags.find((p) => p.userId === viewerId && p.status !== 'removed') ?? null);
+    if (!res.ok) return res;
+    return { ok: true as const, data: res, grant: res.tagDisplayGrant };
   }, [memoryId, viewerId]);
-
-  useEffect(() => { void load(); }, [load]);
-
-  if (done) return <Text style={[s.caption, s.center]} testID="memory-tag-consent-done">{done}</Text>;
+  const read = useTagDisplayRead(`${viewerId ?? ''}/${memoryId}`, load);
+  if (!read.tagsVisible || read.viewerId !== viewerId || !read.ownTagsVisible || !read.data) return null;
+  const me = read.data.tags.find(p => p.userId === viewerId && p.status !== 'removed');
   if (!me) return null;
+  if (done === read.data) return <Text style={[s.caption, s.center]} testID="memory-tag-consent-done">Your answer was saved.</Text>;
   return (
     <View style={s.fallback}>
       <Text style={[s.caption, s.center]}>You cannot view this memory, but you were tagged in it.</Text>
       <ConsentControls
         memoryId={memoryId}
         me={me}
-        onDone={() => { setDone(me.status === 'pending' ? 'Your answer was saved.' : 'Your tag was removed.'); }}
+        onDone={() => { setDone(read.data); }}
       />
     </View>
   );

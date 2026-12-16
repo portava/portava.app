@@ -455,3 +455,15 @@ describe("GET /discovery/feed — an unresolved viewer's event-post read is a fa
 import { SERVE_REQUEST_RPC } from "../lib/discoveryServeLog.js";
 // census-discovery wave 5: the venue venuePost() names, as the discovery_places ROW Path B now reads by osm_id (appended so no line above moves).
 const THE_VENUE = { osm_id: "node/1", name: "The Venue", primary_category: "events", city: "Miami", lat: 25.77, lng: -80.19 };
+
+describe("event post visibility while block state is unavailable", () => {
+  it("withholds posts until the signed-in viewer's block list can be read", async () => {
+    setClient({ rows: { posts: [venuePost("synthetic-current-event")] } });
+    const healthy = await get(FEED_POSTS_ONLY);
+    assert.equal(healthy.body.posts.length, 1);
+    setClient({ errorTables: ["blocks"], rows: { posts: [venuePost("synthetic-current-event")] } });
+    const unavailable = await get(FEED_POSTS_ONLY);
+    assert.deepEqual(unavailable.body.posts, []);
+    assert.ok(unavailable.body.refusal.failedSources.includes("event_posts"));
+  });
+});

@@ -26,7 +26,7 @@
  * trips the viewer joined — the §57.10 Q3 decision, and the reason for the flag.
  */
 import { isFlagEnabled } from "./featureFlags.js";
-import { searchTripPlanItemProjections, readViewerNextTrip } from "../domain/trips/contracts/tripViewerProjections.js";
+import { tripPlanItemProjectionPages, readViewerNextTrip } from "../domain/trips/contracts/tripViewerProjections.js";
 
 export const DISCOVERY_TRIP_VIEWER_PROJECTIONS_FLAG = "discovery_trip_viewer_projections_enabled";
 
@@ -47,16 +47,17 @@ export interface LegacyPlanItemRow {
   privacy_scope: string | null;
 }
 
-export async function planItemRowsFromProjection(
-  sc: any,
-  // census-trips §81: named, `viewerId` drops other members' private items here; absent, each row carries location_is_private for the caller's rule.
-  q: { pattern: string; offset: number; limit: number; viewerId?: string | null },
-): Promise<{ data: LegacyPlanItemRow[] | null; error: { message: string } | null }> {
-  const r = await searchTripPlanItemProjections(sc, q);
-  if (!r.ok) return { data: null, error: { message: `${r.reason}: ${r.detail}` } };
+export function planItemRowsFromProjection(sc: any, pattern: string) {
+  const pages = tripPlanItemProjectionPages(sc, pattern);
   return {
-    data: r.items.map((p) => ({ id: p.planItemId, title: p.title, trip_id: p.tripId, creator_id: p.creatorId, created_at: p.createdAt, location_is_private: p.locationIsPrivate, privacy_scope: p.privacyScope })),
-    error: null,
+    async range(from: number, to: number) {
+      const { data, error, count } = await pages.range(from, to);
+      const rows: LegacyPlanItemRow[] | null = data?.map(p => ({
+        id: p.planItemId, title: p.title, trip_id: p.tripId, creator_id: p.creatorId,
+        created_at: p.createdAt, location_is_private: p.locationIsPrivate, privacy_scope: p.privacyScope,
+      })) ?? null;
+      return { data: rows, error, count };
+    },
   };
 }
 

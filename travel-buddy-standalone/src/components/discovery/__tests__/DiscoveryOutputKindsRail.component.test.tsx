@@ -17,8 +17,14 @@
 import React from 'react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Share } from 'react-native';
+import * as linking from 'expo-linking';
+import * as service from '../../../services/rentABuddy.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { DiscoveryOutputKindsRail } from '../DiscoveryOutputKindsRail.tsx';
+
+jest.mock('expo-linking', () => ({ ...jest.requireActual('expo-linking'), createURL: jest.fn() }));
 
 let mockFlags: Record<string, boolean> = {};
 // NOTE: intentionally exhaustive — the provider fetches /api/feature-flags;
@@ -33,7 +39,7 @@ jest.mock('../../../services/discoveryRecommendations', () => ({
   getOutputKindRecommendations: (...args: unknown[]) => mockGet(...(args as [])),
 }));
 
-beforeEach(() => { jest.clearAllMocks(); mockFlags = {}; });
+beforeEach(() => { jest.clearAllMocks(); mockFlags = {}; setDiscoveryViewerFromSession('viewer'); });
 
 const trails = [{ id: 't2', title: 'Rooftops of Miami', destination: 'miami' }, { id: 't1', title: 'Beach mornings', destination: 'miami' }];
 
@@ -120,4 +126,85 @@ describe('DiscoveryOutputKindsRail (§94)', () => {
     expect(await r.findByTestId('discovery-output-kind-trails-unavailable')).toBeTruthy();
     expect(mockGet.mock.calls.length).toBeGreaterThan(afterFirst);
   });
+});
+
+describe('pilot tour sharing', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('uses the selected signed Trail recommendation and shares only its opaque listing link', async () => {
+    const issue = jest.spyOn(service, 'issueBuddyReferralLinks').mockResolvedValue({ ok: true, data: { links: [
+      { linkId: 'first-link', buddyId: 'first-host', label: 'First tour' },
+      { linkId: 'chosen-link', buddyId: 'second-host', label: 'Second tour' },
+    ] } });
+    const url = jest.mocked(linking.createURL).mockReturnValue('travelbuddy://buddy/second-host?referralLink=chosen-link');
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    mockGet.mockResolvedValue({ ok: true, kind: 'trails', rankedBy: 'pde', items: [
+      { id: 'trail-one', title: 'Synthetic Trail', recommendationId: 'served-token' },
+    ] });
+    mockFlags = { discovery_output_kinds_enabled: true };
+    const screen = await render(<DiscoveryOutputKindsRail kind="trails" destination={null} enabled={true} />);
+    await screen.findByText('Synthetic Trail');
+    expect(screen.queryByText('Share a tour')).toBeNull();
+    expect(issue).not.toHaveBeenCalled();
+    mockFlags.discovery_booking_referral_pilot = true;
+    await screen.rerender(<DiscoveryOutputKindsRail kind="trails" destination={null} enabled={true} />);
+    await fireEvent.press(screen.getByText('Share a tour'));
+    await fireEvent.press(await screen.findByText('Second tour'));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(issue).toHaveBeenCalledWith('trail', 'trail-one', 'served-token');
+    expect(url).toHaveBeenCalledWith('buddy/second-host', { queryParams: { referralLink: 'chosen-link' } });
+    expect(share).toHaveBeenCalledWith({ message: 'travelbuddy://buddy/second-host?referralLink=chosen-link' });
+  });
+
+  it('hides an old listing picker and rechecks the selected tour before native sharing', async () => {
+    const first = { linkId: 'first', buddyId: 'first-host', label: 'First tour' };
+    const second = { linkId: 'second', buddyId: 'second-host', label: 'Second tour' };
+    const issue = jest.spyOn(service, 'issueBuddyReferralLinks').mockResolvedValue({ ok: true, data: { links: [first, second] } });
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    mockFlags = { discovery_output_kinds_enabled: true, discovery_booking_referral_pilot: true };
+    mockGet.mockResolvedValue({ ok: true, kind: 'trails', rankedBy: 'pde', items: [
+      { id: 'trail-one', title: 'Synthetic Trail', recommendationId: 'served-token' },
+    ] });
+    jest.useFakeTimers();
+    try {
+      const screen = await render(<DiscoveryOutputKindsRail kind="trails" destination={null} enabled />);
+      await fireEvent.press(await screen.findByText('Share a tour'));
+      await screen.findByText('Second tour');
+      await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+      expect(screen.queryByText('Second tour')).toBeNull();
+      await fireEvent.press(screen.getByText('Share a tour'));
+      issue.mockResolvedValueOnce({ ok: true, data: { links: [first] } });
+      await fireEvent.press(await screen.findByText('Second tour'));
+      expect(share).not.toHaveBeenCalled();
+      expect(screen.queryByText('Second tour')).toBeNull();
+      expect(await screen.findByText('That tour is no longer available to share.')).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
+});
+
+it('clears accepted Shared Moments on an account switch and discards responses from the previous account', async () => {
+  mockFlags = { discovery_output_kinds_enabled: true };
+  const page = (title: string) => ({ ok: true, kind: 'shared_moments', rankedBy: 'pde', items: [{ id: title, title, city: null }] });
+  let releaseRefresh!: (result: ReturnType<typeof page>) => void;
+  let releaseSecond!: (result: ReturnType<typeof page>) => void;
+  mockGet.mockResolvedValueOnce(page('First moment'))
+    .mockImplementationOnce(() => new Promise(resolve => { releaseRefresh = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { releaseSecond = resolve; }));
+  const rail = (refreshKey: number) => <DiscoveryOutputKindsRail kind="shared_moments" destination={null} enabled refreshKey={refreshKey} />;
+  const view = await render(rail(0));
+  await view.findByText('First moment');
+  await view.rerender(rail(1));
+  await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+  await act(async () => setDiscoveryViewerFromSession('second'));
+  expect(view.queryByText('First moment')).toBeNull();
+  await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+  await act(async () => releaseRefresh(page('Late first moment')));
+  expect(view.queryByText('Late first moment')).toBeNull();
+  await act(async () => releaseSecond(page('Second moment')));
+  await view.findByText('Second moment');
+  await act(async () => setDiscoveryViewerFromSession(null));
+  expect(view.queryByText('Second moment')).toBeNull();
+  expect(mockGet).toHaveBeenCalledTimes(3);
+  await view.unmount();
 });

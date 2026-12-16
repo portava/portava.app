@@ -18,6 +18,7 @@
  *   - Platform-specific siblings (*.web.tsx, *.native.tsx, *.ios.tsx, *.android.tsx)
  */
 
+import ts from 'typescript';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, basename, relative } from 'node:path';
 import process from 'node:process';
@@ -105,22 +106,33 @@ try {
   process.exit(1);
 }
 
-// Match:  path: 'some/path'  or  path: "some/path"
-const PATH_RE = /\bpath:\s*['"]([^'"]+)['"]/g;
+// Read each literal array separately. A screen accidentally placed in the
+// layout inventory is missing from the navigation registry.
+const source = ts.createSourceFile(ROUTES_FILE, routesSrc, ts.ScriptTarget.Latest, true);
 
-const registeredPaths = new Set();
-let m;
-while ((m = PATH_RE.exec(routesSrc)) !== null) {
-  registeredPaths.add(m[1]);
+function registeredPaths(name) {
+  const paths = new Set();
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (declaration.name.getText(source) !== name || !declaration.initializer ||
+          !ts.isArrayLiteralExpression(declaration.initializer)) continue;
+      for (const entry of declaration.initializer.elements) {
+        if (!ts.isObjectLiteralExpression(entry)) continue;
+        for (const field of entry.properties) {
+          if (ts.isPropertyAssignment(field) && field.name.getText(source) === 'path' &&
+              ts.isStringLiteral(field.initializer)) paths.add(field.initializer.text);
+        }
+      }
+    }
+  }
+  return paths;
 }
 
-// ── Compare screens ────────────────────────────────────────────────────────
-
-const missingScreens = routeFilePaths.filter((p) => !registeredPaths.has(p));
-
-// ── Compare layouts ────────────────────────────────────────────────────────
-
-const missingLayouts = layoutFilePaths.filter((p) => !registeredPaths.has(p));
+const screens = registeredPaths('PORTAVA_ROUTES');
+const layouts = registeredPaths('PORTAVA_LAYOUT_FILES');
+const missingScreens = routeFilePaths.filter(path => !screens.has(path));
+const missingLayouts = layoutFilePaths.filter(path => !layouts.has(path));
 
 // ── Report ─────────────────────────────────────────────────────────────────
 

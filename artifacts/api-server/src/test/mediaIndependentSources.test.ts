@@ -234,7 +234,8 @@ function makeSc(data: Dataset) {
       maybeSingle() { return Promise.resolve({ data: resolveRows(table, filters)[0] ?? null, error: null }); },
       single() { return Promise.resolve({ data: resolveRows(table, filters)[0] ?? null, error: null }); },
       then(onF: any, onR: any) {
-        return Promise.resolve({ data: resolveRows(table, filters), error: null }).then(onF, onR);
+        const rows = resolveRows(table, filters);
+        return Promise.resolve({ data: rows, count: rows.length, error: null }).then(onF, onR);
       },
     };
     return b;

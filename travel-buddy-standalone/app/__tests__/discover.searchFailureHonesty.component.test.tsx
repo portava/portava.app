@@ -120,7 +120,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
     const u = new URL(url);
-    if (u.pathname === '/api/users/suggestions') {
+    if (u.pathname === '/api/users/suggestions' || u.pathname === '/api/users/suggestions/recheck') {
       return toResponse(suggestionReplies.length > 1 ? suggestionReplies.shift()! : (suggestionReplies[0] ?? { status: 200, body: { users: [] } }));
     }
     if (u.pathname === '/api/users/search') {
@@ -290,4 +290,40 @@ describe('Find Travelers — suggestions say a failed read', () => {
     await waitFor(() => expect(ui.getByText(/couldn.t load suggestions/i)).toBeTruthy());
     expect(ui.queryByText("You've seen everyone for now")).toBeNull();
   });
+});
+
+it('removes a withdrawn submitted traveler on recheck while the same search stays open', async () => {
+  jest.useFakeTimers();
+  try {
+    searchReplies.set('ali', { status: 200, body: { users: [user('a','alice'),user('b','alina')] } });
+    ui = await render(<DiscoverScreen />);
+    await typeQuery('ali');
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
+    expect(ui.getByText('@alice')).toBeTruthy();
+    deferSearch = true;
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(ui.queryByText('@alice')).toBeNull();
+    await act(async () => { await jest.advanceTimersByTimeAsync(350); });
+    expect(deferred.length).toBe(1);
+    await act(async () => { deferred[0].resolve({status:200,body:{users:[user('b','alina')]}}); });
+    expect(ui.queryByText('@alice')).toBeNull();
+    expect(ui.getByText('@alina')).toBeTruthy();
+  } finally { jest.useRealTimers(); }
+});
+
+it('rechecks open suggestions without requesting a new batch or retaining the withdrawn card', async () => {
+  jest.useFakeTimers();
+  try {
+    suggestionReplies = [
+      {status:200,body:{users:[user('a','alice'),user('b','alina')]}},
+      {status:200,body:{users:[user('b','alina')]}},
+    ];
+    ui = await render(<DiscoverScreen />);
+    expect(ui.getByText('@alice')).toBeTruthy();
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(ui.queryByText('@alice')).toBeNull();
+    expect(ui.getByText('@alina')).toBeTruthy();
+    const check = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/users/suggestions/recheck'));
+    expect(check?.[1]).toMatchObject({ method:'POST', body:JSON.stringify({ ids:['a','b'] }) });
+  } finally { jest.useRealTimers(); }
 });

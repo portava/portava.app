@@ -122,7 +122,7 @@ function seed(bob: Record<string, unknown> = {}, flags: Array<{ flag: string; en
     blocks: [],
     profiles: [
       { id: ALICE, handle: "alice", name: "Alice", account_status: null, auto_translate_messages: true },
-      { id: BOB, handle: "bob", name: "Bob", account_status: null, auto_translate_messages: true },
+      { id: BOB, handle: "bob", name: "Bob", tag_permission: "anyone", account_status: null, auto_translate_messages: true },
       { id: CAROL, handle: "carol", name: "Carol", account_status: null, auto_translate_messages: true },
     ],
     user_message_settings: [], user_friendships: [], user_follows: [], circle_memberships: [],

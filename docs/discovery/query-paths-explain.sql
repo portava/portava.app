@@ -208,7 +208,7 @@ SELECT count(*) FROM public.rank_events
  WHERE surface = 'discovery' AND outcome = 'dismiss' AND outcome_at >= now() - interval '10 minutes' AND outcome_at < now();
 \echo '### QP-21 per-request serve record window (3376 recommendations_served_at)'
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
-SELECT serve_point, count(*) FROM public.recommendations WHERE served_at >= now() - interval '1 hour' GROUP BY serve_point;
+SELECT serve_point, count(*) FROM public.recommendations_visible WHERE served_at >= now() - interval '1 hour' GROUP BY serve_point;
 \echo '### QP-22 latest momentum for a place (2892)'
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT trend_state, recent_rate FROM public.place_momentum WHERE place_id = 'node/42' ORDER BY computed_at DESC LIMIT 1;
@@ -295,5 +295,31 @@ DROP INDEX IF EXISTS public.place_momentum_place_computed_idx;
 \echo '### QP-22-without-place_momentum_place_computed_idx (§62)'
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT trend_state, recent_rate FROM public.place_momentum WHERE place_id = 'node/42' ORDER BY computed_at DESC LIMIT 1;
+
+-- QP-31. A synthetic, isolated account population for the two history index predicates.
+INSERT INTO auth.users(id,email)
+SELECT ('30000000-0000-4000-8000-' || lpad(g::text,12,'0'))::uuid, 'qp31-'||g||'@local.test'
+FROM generate_series(1,50) g;
+INSERT INTO public.profiles(id,handle,name)
+SELECT ('30000000-0000-4000-8000-' || lpad(g::text,12,'0'))::uuid, 'qp31_'||g,'QP31 '||g
+FROM generate_series(1,50) g ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.trails(id,slug,title,review_state,lifecycle_status)
+VALUES ('30000000-0000-4000-9000-000000000001','qp31-trail','QP31','approved','active');
+INSERT INTO public.discovery_trail_open_preferences(viewer_id,enabled)
+SELECT ('30000000-0000-4000-8000-' || lpad(g::text,12,'0'))::uuid,true
+FROM generate_series(1,50) g;
+INSERT INTO public.discovery_trail_open_history(viewer_id,trail_id,event_digest,opened_at)
+SELECT ('30000000-0000-4000-8000-' || lpad((1+(g-1)%50)::text,12,'0'))::uuid,
+       '30000000-0000-4000-9000-000000000001'::uuid, sha256(convert_to('qp31-'||g,'UTF8')),
+       now()-CASE WHEN g<=50 THEN interval '31 days' ELSE make_interval(mins=>g) END
+FROM generate_series(1,5000) g;
+ANALYZE public.discovery_trail_open_history;
+
+EXPLAIN (ANALYZE,COSTS OFF,TIMING OFF,SUMMARY OFF)
+SELECT trail_id, opened_at FROM public.discovery_trail_open_history
+WHERE viewer_id='30000000-0000-4000-8000-000000000001' AND opened_at>now()-interval '720 hours'
+ORDER BY opened_at DESC;
+EXPLAIN (ANALYZE,COSTS OFF,TIMING OFF,SUMMARY OFF)
+DELETE FROM public.discovery_trail_open_history WHERE opened_at<=now()-interval '720 hours';
 
 ROLLBACK;

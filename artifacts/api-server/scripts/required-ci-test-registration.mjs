@@ -169,11 +169,14 @@ export function requiredCiTestFiles(scripts, workflow) {
  * Pin its reviewed command, job and runner rather than adding duplicate API
  * execution (which cannot provide independent PostgreSQL sessions). Changes to
  * execution semantics require reviewing these pins, never an allowlist entry.
+ * Reviewed 2026-12-16 (#827 merge): the runner gained `--list`, which prints
+ * the file inventory and exits before loading the database environment, and
+ * the job's comment was reworded. Execution, serialization and zero-skip are unchanged.
  */
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "c0bd371f7c662c8ce081268470a4d1728d6607ee521d9e91db28eaf34c5482d3") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "e8895a45856c754914cc184c76afc8887c2a173e175892fb6f336296099a7b7c") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
 }
@@ -181,6 +184,46 @@ import { createHash } from "node:crypto";
 
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "d21d26132c8b3cadf6226b8c112219cc770800e69fca8a43134fa84eb8c0904b") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "99ac15bd9c79dd71066a836c7f28f80c66ecfb16fcdd7ab083fd24f63aaafd21") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
+}
+
+
+// DB-only tests run in the separate PostgreSQL job. Its own runner lists the
+// same first suite and remaining files it will execute after the migration replay.
+export function requiredLocalDbTestFiles(scripts, workflow, files) {
+  const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m)
+    .filter(job => job.startsWith("  api-server-local-db:\n"));
+  if (jobs.length !== 1 || scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") {
+    throw new Error("Local database registration requires its mandatory replay and test job");
+  }
+  const lines = jobs[0].split("\n").filter(line => !/^\s*#/.test(line));
+  const jobProperties = lines.filter(line => /^    \S/.test(line));
+  if (jobProperties.join("\n") !== [
+    "    name: api-server · kernel SQL executed on a throwaway database",
+    "    runs-on: ubuntu-24.04 # Matches this PostgreSQL16 fixture; latest moved to26/PG18.",
+    "    timeout-minutes: 40",
+    "    needs: preflight",
+    "    services:",
+    "    steps:",
+  ].join("\n")) {
+    throw new Error("Local database tests require the unconditional CI job");
+  }
+  const requiredStep = [
+    "      - name: Restore baseline, replay the chain, run the database suites",
+    "        shell: bash",
+    "        env:",
+    "          LOCAL_DB_URL: postgresql://postgres:postgres@localhost:5432/portava_local",
+    "        run: |",
+    "          set -euo pipefail",
+    "          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test:db-local",
+  ].join("\n");
+  const steps = lines.join("\n").split(/(?=^      - )/m).map(step => step.trimEnd());
+  requireStep(steps, requiredStep);
+  const registered = new Set(files);
+  if (files.length === 0 || registered.size !== files.length
+    || files.some(file => !/^src\/test\/db\/[^/\s]+\.db\.test\.ts$/.test(file))) {
+    throw new Error("The local database runner must enumerate distinct database test files");
+  }
+  return registered;
 }
