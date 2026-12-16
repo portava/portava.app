@@ -1067,7 +1067,7 @@ describe("top_events — live-schema column check", () => {
       starts_at:   FUTURE,
       city:        "Lisbon",
       created_at:  new Date().toISOString(),
-      host_id:     HOST_USER,
+      host_id:     HOST_USER, visibility: "public",
       state:       "open",
     };
 
@@ -1113,12 +1113,12 @@ describe("top_events — live-schema column check", () => {
         {
           id: "evt-blocked", title: "Blocked Event", description: "hidden",
           starts_at: FUTURE, city: "Lisbon", created_at: new Date().toISOString(),
-          host_id: BLOCKED_HOST, state: "open",
+          host_id: BLOCKED_HOST, state: "open", visibility: "public",
         },
         {
           id: "evt-safe", title: "Safe Event", description: "visible",
           starts_at: FUTURE, city: "Lisbon", created_at: new Date().toISOString(),
-          host_id: SAFE_HOST, state: "open",
+          host_id: SAFE_HOST, state: "open", visibility: "public",
         },
       ],
     });

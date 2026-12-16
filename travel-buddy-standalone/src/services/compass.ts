@@ -7,7 +7,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { withSensingZone } from './sensing/sensingZoneHint.ts';
 
 type AsyncStorageStub = {
@@ -520,12 +520,17 @@ export interface CompassActiveReward {
   boostEnabled: boolean;
 }
 
-export async function fetchCompassActiveReward(): Promise<{ ok: boolean; data?: CompassActiveReward; error?: string }> {
+export async function fetchCompassActiveReward(session?: OwnedApiContext): Promise<{ ok: boolean; data?: CompassActiveReward; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/active-reward');
+    const r = await fetchOwnedApi('/api/compass/me/active-reward', session);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true, data: await r.json() };
+    const { tier, tierLabel, badges, visibilityMessage, boostEnabled } = await r.json();
+    if (typeof tier !== 'string' || typeof tierLabel !== 'string' || typeof visibilityMessage !== 'string'
+      || typeof boostEnabled !== 'boolean' || !Array.isArray(badges) || !badges.every(b => typeof b === 'string')) {
+      return { ok: false, error: 'invalid_reward' };
+    }
+    return { ok: true, data: { tier, tierLabel, badges, visibilityMessage, boostEnabled } };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -542,16 +547,20 @@ export interface CompassFrontloadData {
 export async function fetchCompassFrontload(params: {
   city?: string | null;
   interests?: string[];
-} = {}): Promise<{ ok: boolean; data?: CompassFrontloadData; error?: string }> {
+} = {}, session?: OwnedApiContext): Promise<{ ok: boolean; data?: CompassFrontloadData; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const qs = new URLSearchParams();
+    const qs = new URLSearchParams('maxTier=0&only=feature_flags');
     if (params.city) qs.set('city', params.city);
     if (params.interests?.length) qs.set('interests', params.interests.join(','));
-    const r = await authedFetch(`/api/compass/frontload?${qs.toString()}`);
+    const r = await fetchOwnedApi(`/api/compass/frontload?${qs.toString()}`, session);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: { ...body, preloadedAt: Date.now() } };
+    // Older servers may ignore maxTier. Retain only the flag this surface uses.
+    const flags = Array.isArray(body?.tier0) ? body.tier0.filter((entry: { tier?: number; type?: string }) =>
+      entry?.tier === 0 && entry.type === 'feature_flags') : [];
+    const compassEnabled = flags.length === 1 && flags[0].data?.COMPASS_ENABLED === true;
+    return { ok: true, data: { compassEnabled, tier0: { COMPASS_ENABLED: compassEnabled }, preloadedAt: Date.now() } };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -562,7 +571,7 @@ export async function postCompassFrontloadEvent(event: {
   screen?: string;
   city?: string;
   itemId?: string;
-}): Promise<void> {
+}, session?: OwnedApiContext): Promise<void> {
   if (!isSupabaseConfigured || !apiBase()) return;
   try {
     // Server schema uses snake_case: event_type, screen, city.
@@ -571,10 +580,7 @@ export async function postCompassFrontloadEvent(event: {
       screen:     event.screen,
       city:       event.city,
     };
-    await authedFetch('/api/compass/frontload/event', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    await fetchOwnedApi('/api/compass/frontload/event', { ...session, method: 'POST', body });
   } catch {
     // fire-and-forget
   }

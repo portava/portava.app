@@ -22,7 +22,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { refuseExplicitTripAdd } from "../compass/CompassTripActionGate.js";
 import { itineraryOutline, itineraryPromptForTurn, requestedItineraryCity } from "../compass/CompassItineraryOutline.js";
 import { CompassVenueStream, groundVenueTerms } from "../compass/CompassVenueTerms.js";
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { COMPASS_QUICK_ACTION_TYPES } from "../lib/compassDecisionActions.js";
 import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions, readBlockDirection } from "../lib/exclusionSet.js";
@@ -43,7 +43,7 @@ import {
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
-import { isCompassEnabled, isEnabled } from "../compass/flags.js";
+import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
@@ -63,7 +63,7 @@ import {
   COMPASS_RANKING_ALGORITHM_VERSION,
 } from "../compass/CompassAlgorithmVersion.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { getCompassProfile, invalidateCompassProfile } from "../compass/CompassProfileService.js";
+import { getCompassProfile, invalidateCompassProfile, readCompassAudience } from "../compass/CompassProfileService.js";
 import { logCompassImpression } from "../lib/rankLog.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import {
@@ -83,7 +83,7 @@ import {
 import { buildDestinationContextLines } from "../compass/CompassGraphEngine.js";
 import { buildFeed, buildSection, SECTION_NAMES, type SectionName, type FeedPage } from "../compass/CompassFeedBuilder.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
+import { hydrateCompassItems, currentCompassSources } from "../compass/CompassItemHydrator.js";
 import {
   buildFrontLoadPayload,
   buildPreloadManifest,
@@ -111,7 +111,7 @@ import type {
   CompassProfilePublic,
 } from "../compass/types.js";
 import {
-  buildFallbackFeed,
+  buildFallbackFeed, safetyOnlyFallback,
   isFallbackModeEnabled,
 } from "../compass/CompassFallbackFeedBuilder.js";
 import { logSearchNudge } from "../compass/CompassSearchDecayService.js";
@@ -235,7 +235,7 @@ export function feedCacheKey(
       : typeof resolvedLocalHour === "number" && Number.isFinite(resolvedLocalHour)
         ? `auto-${timeOfDayForHour(resolvedLocalHour)}`
         : "auto";
-  return `v2:${prefix}:tz${tzPart}:${privacyRevision}:${cursor ?? "first_page"}`;
+  return `v3:${prefix}:tz${tzPart}:${privacyRevision}:${cursor ?? "first_page"}`;
 }
 
 function tzOffsetForRequest(req: { query?: unknown; body?: unknown }): number | null {
@@ -407,7 +407,8 @@ export function enrichUiBlocksWithRecommendationTokens(
 }
 
 router.get("/compass/me/context", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -431,8 +432,18 @@ router.get("/compass/me/context", async (req, res) => {
   }
 
   try {
-    // Build profile (cached 2 min per user)
-    const profile = await getCompassProfile(sc, user.id);
+    const privacy = await feedPrivacy(sc, user.id);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    const base = await getCompassProfile(sc, user.id, false, privacy.audience);
+    const profile = {
+      ...base,
+      ...(!privacy.settings.use_location && !privacy.settings.use_chosen_city ? {currentCity:null, currentCountry:null} : {}),
+      ...(!privacy.settings.use_trip_data ? {hasActiveTrip:false, hasActiveBooking:false,
+        upcomingTripWithin48h:false, hasFutureTripScheduled:false} : {}),
+    };
 
     // Build signals from profile (traveler's local clock + profile booleans)
     const signals = defaultSignals(profile, await localHourForRequest(sc, user.id, req));
@@ -460,7 +471,7 @@ router.get("/compass/me/context", async (req, res) => {
       computedAt: context.computedAt,
     };
 
-    res.json(response);
+    if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(response);
   } catch (err) {
     req.log.error({ err }, "compass: context computation failed");
     // COMPASS_FALLBACK_MODE_ENABLED check is intentionally omitted here —
@@ -481,12 +492,14 @@ router.get("/compass/me/context", async (req, res) => {
 // lookup. Only a confirmed absent row may use first-access defaults.
 async function feedPrivacy(sc: SupabaseClient, userId: string) {
   try {
-    const [choices, prefs, context] = await Promise.all([
+    const [choices, audience, context] = await Promise.all([
       sc.from("compass_settings").select(SETTINGS_SELECT_COLS).eq("user_id", userId).maybeSingle(),
-      sc.from("compass_user_preferences").select("ignored_item_ids").eq("user_id", userId).maybeSingle(),
+      readCompassAudience(sc, userId),
       sc.from("compass_recent_context").select("signals,expires_at").eq("user_id", userId).maybeSingle(),
     ]);
-    if (choices.error || prefs.error || context.error) return null;
+    if (typeof audience === "string") return audience;
+    if (choices.error || !audience || context.error) return null;
+    const prefs = audience.preferences;
     const parsed = choices.data === null ? null : feedPrivacySchema.safeParse(choices.data);
     if (parsed && !parsed.success) return null;
     const settings = parsed?.data ?? DEFAULT_COMPASS_SETTINGS;
@@ -499,12 +512,32 @@ async function feedPrivacy(sc: SupabaseClient, userId: string) {
     const temporary = expiry > Date.now() ? suppressed.data : [];
     // A remote hide need not invalidate this worker's private cache. Use the
     // same inputs for both its key and the actual candidate filter.
-    const revision = !parsed && !ignored.data.length && !temporary.length ? "initial"
-      : createHash("sha256").update(JSON.stringify([settings, ignored.data, temporary])).digest("hex");
-    return { settings, revision, ignored: ignored.data, suppressed: new Set(temporary) };
+    const outgoing = [...audience.blocks.outgoing].sort();
+    const incoming = [...audience.blocks.incoming].sort();
+    const muted = [...audience.mutes.ids].sort();
+    const tags = ids.safeParse(prefs.data?.muted_hashtags ?? []);
+    if (!tags.success) return null;
+    const revision = !parsed && !audience.location.data && !ignored.data.length && !temporary.length &&
+      !outgoing.length && !incoming.length && !muted.length && !tags.data.length ? "initial"
+      : createHash("sha256").update(JSON.stringify([
+        settings, ignored.data, temporary, outgoing, incoming, muted, tags.data, audience.location.data,
+      ])).digest("hex");
+    return { settings, audience, revision, suppressed: new Set(temporary) };
   } catch {
     return null;
   }
+}
+
+// A second process may commit a withdrawal while this worker hydrates a page,
+// verifies its sources or writes a preload. Discard the late result and retire
+// any old preload rows before replying. No per-item permission reads.
+async function stillAuthorized(sc: SupabaseClient, userId: string, revision: string, res: Response) {
+  const latest = await feedPrivacy(sc, userId);
+  if (latest && typeof latest !== "string" && latest.revision === revision) return true;
+  invalidateCompassProfile(userId);
+  await invalidateCompassFeed(sc, userId, "audience_changed_during_read");
+  sendError(res, "degraded_unavailable", "Recommendations changed. Please try again.");
+  return false;
 }
 
 const feedQuerySchema = z.object({
@@ -579,6 +612,10 @@ router.get("/compass/feed", async (req, res) => {
     const [localHour, privacy] = await Promise.all([
       localHourForRequest(sc, user.id, req), feedPrivacy(sc, user.id),
     ]);
+    if (typeof privacy === "string") {
+      res.json(safetyOnlyFallback("build_error", privacy));
+      return;
+    }
     if (!privacy) {
       sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
       return;
@@ -588,9 +625,12 @@ router.get("/compass/feed", async (req, res) => {
 
     // Read-through: return cached payload if still fresh
     const cached = await getCachedFeed(sc, user.id, cacheKey, "feed");
-    if (cached) { res.json(cached); return; }
+    if (cached && await currentCompassSources(sc, user.id, cached)) {
+      if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(cached);
+      return;
+    }
 
-    const profile = { ...await getCompassProfile(sc, user.id), ignoredItemIds: privacy.ignored };
+    const profile = await getCompassProfile(sc, user.id, false, privacy.audience);
 
     // Apply compass_settings toggles to signals so disabled data sources are
     // not used in the ranking pipeline for this request.
@@ -647,6 +687,7 @@ router.get("/compass/feed", async (req, res) => {
       }
     }
 
+    if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
     // Write-through: cache the result (fire-and-forget — never blocks response)
     void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "feed", enrichedFeed);
     res.json(enrichedFeed);
@@ -709,6 +750,10 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     const [sectionLocalHour, privacy] = await Promise.all([
       localHourForRequest(sc, user.id, req), feedPrivacy(sc, user.id),
     ]);
+    if (typeof privacy === "string") {
+      res.json({ section: null, nextCursor: null, fallback: true, compassEnabled: false, safeItems: [] });
+      return;
+    }
     if (!privacy) {
       sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
       return;
@@ -718,9 +763,12 @@ router.get("/compass/feed/section/:section", async (req, res) => {
 
     // Read-through: return cached payload if still fresh
     const cached = await getCachedFeed(sc, user.id, cacheKey, "section");
-    if (cached) { res.json(cached); return; }
+    if (cached && await currentCompassSources(sc, user.id, cached)) {
+      if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(cached);
+      return;
+    }
 
-    const profile = { ...await getCompassProfile(sc, user.id), ignoredItemIds: privacy.ignored };
+    const profile = await getCompassProfile(sc, user.id, false, privacy.audience);
 
     const sectionRawSignals = defaultSignals(profile, sectionLocalHour);
     if (sectionSettings.use_trip_data === false) {
@@ -803,6 +851,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       compassEnabled: true,
     };
 
+    if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
     // Write-through: cache the result (fire-and-forget)
     void setCachedFeed(sc, user.id, cacheBuild, cacheKey, "section", response);
     res.json(response);
@@ -830,6 +879,8 @@ const networkHintValues = ["wifi", "cellular", "slow", "offline"] as const;
 const batteryHintValues = ["normal", "low"] as const;
 
 const frontloadQuerySchema = z.object({
+  maxTier: z.literal("0").optional(),
+  only: z.literal("feature_flags").optional(),
   network: z.enum(networkHintValues).optional(),
   battery: z.enum(batteryHintValues).optional(),
 });
@@ -848,7 +899,8 @@ const navigationEventSchema = z.object({
 // response so the client can pre-cache the data before the user taps any screen.
 
 router.get("/compass/frontload", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -864,6 +916,8 @@ router.get("/compass/frontload", async (req, res) => {
   const batteryFromHeader = req.headers['x-battery-hint'];
 
   const parsed = frontloadQuerySchema.safeParse({
+    maxTier: req.query.maxTier,
+    only: req.query.only,
     network: req.query.network ?? (typeof networkFromHeader === 'string' ? networkFromHeader : undefined),
     battery: req.query.battery ?? (typeof batteryFromHeader === 'string' ? batteryFromHeader : undefined),
   });
@@ -873,13 +927,33 @@ router.get("/compass/frontload", async (req, res) => {
   }
 
   try {
+    // The app root consumes only this capability. Avoid loading any of the
+    // viewer's profile, safety, bookings, messages or recommendations for it.
+    if (parsed.data.only === "feature_flags") {
+      const { flags } = await fetchCompassFlags(sc);
+      const builtAt = new Date().toISOString();
+      res.json({
+        tier0: [{type:"feature_flags", tier:0, cachedAt:builtAt, data:{COMPASS_ENABLED:flags.COMPASS_ENABLED === true}}],
+        tier1: [], tier2: [], tier3: [], maxTier: 0, builtAt,
+        networkHint: parsed.data.network ?? "wifi", batteryHint: parsed.data.battery ?? "normal",
+      });
+      return;
+    }
     const cacheBuild = captureCacheBuild(user.id);
-    const profile = await getCompassProfile(sc, user.id);
+    const privacy = await feedPrivacy(sc, user.id);
+    if (!privacy || typeof privacy === "string") {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
+      return;
+    }
+    // Tier zero carries current booking and safety state, even on a hot cache.
+    const profile = await getCompassProfile(sc, user.id, true, privacy.audience);
     const payload = await buildFrontLoadPayload(sc, user.id, cacheBuild, profile, {
+      tierZeroOnly: parsed.data.maxTier === "0",
+      privacy,
       networkHint: parsed.data.network as NetworkHint | undefined,
       batteryHint: parsed.data.battery as BatteryHint | undefined,
     });
-    res.json(payload);
+    if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(payload);
   } catch (err) {
     req.log.error({ err }, "compass/frontload: build failed");
     sendError(res, "server_not_configured", "Front-load build failed");
@@ -890,7 +964,8 @@ router.get("/compass/frontload", async (req, res) => {
 // Returns the prioritized list of Tier 2 URLs the client should prefetch.
 
 router.get("/compass/preload-manifest", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -918,7 +993,8 @@ router.get("/compass/preload-manifest", async (req, res) => {
 // Records a client navigation event to improve future preload ranking.
 
 router.post("/compass/frontload/event", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -3220,7 +3296,8 @@ function buildVisibilityMessage(tier: string, badges: string[]): string {
 }
 
 router.get("/compass/me/active-reward", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 

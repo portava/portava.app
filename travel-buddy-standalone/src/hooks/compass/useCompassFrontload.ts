@@ -1,11 +1,9 @@
 import { useEffect, useCallback } from 'react';
 import {
   fetchCompassFrontload,
-  fetchCompassActiveReward,
   postCompassFrontloadEvent,
   type CompassFrontloadData,
 } from '../../services/compass.ts';
-import { useSession } from '../../context/SessionContext.tsx';
 import { useCompassContext } from '../../context/CompassContext.tsx';
 
 interface UseCompassFrontloadResult {
@@ -24,32 +22,24 @@ export function useCompassFrontload(params: {
   city?: string | null;
   interests?: string[];
 } = {}): UseCompassFrontloadResult {
-  const { isAuthed } = useSession();
-  const { feedTier0, setFeedTier0, reward, setReward } = useCompassContext();
+  const { session, feedTier0, setFeedTier0, compassEnabled } = useCompassContext();
+  const city = params.city;
+  const interests = params.interests?.join(',');
 
   useEffect(() => {
-    if (!isAuthed) return;
-
-    // Load Tier-0 feed into context (warm-cache for ForYouTab)
-    fetchCompassFrontload({ city: params.city ?? undefined, interests: params.interests })
-      .then((r) => { if (r.ok && r.data) setFeedTier0(r.data); })
-      .catch(() => {});
-
-    // Also load active-reward tier so CompassStatusCard doesn't need its own fetch
-    if (!reward) {
-      fetchCompassActiveReward()
-        .then((r) => { if (r.ok && r.data) setReward(r.data); })
-        .catch(() => {});
-    }
-  }, [isAuthed]);
+    if (!session) return;
+    const controller = new AbortController();
+    setFeedTier0(null);
+    void fetchCompassFrontload({ city, interests: interests?.split(',') }, { ...session, signal: controller.signal })
+      .then(result => {
+        if (!controller.signal.aborted && result.ok && result.data) setFeedTier0(result.data);
+      });
+    return () => controller.abort();
+  }, [session, city, interests, setFeedTier0]);
 
   const postNavEvent = useCallback((screen: string, city?: string) => {
-    postCompassFrontloadEvent({ eventType: 'navigation', screen, city }).catch(() => {});
-  }, []);
+    if (session?.isCurrent?.()) void postCompassFrontloadEvent({ eventType: 'navigation', screen, city }, session);
+  }, [session]);
 
-  return {
-    frontload:      feedTier0,
-    compassEnabled: feedTier0?.compassEnabled !== false,
-    postNavEvent,
-  };
+  return { frontload: feedTier0, compassEnabled, postNavEvent };
 }

@@ -689,16 +689,7 @@ export async function buildFallbackFeed(
   try {
     [blockedIds, mutedIds] = await Promise.all([loadBlockedIds(db, userId), loadMutedIds(db, userId)]);
   } catch (hiddenErr) {
-    return {
-      sections: (() => {
-        const tools = buildSafetyTools();
-        return [{ name: "safety_tools", items: tools, total: tools.length }];
-      })(),
-      nextCursor: null,
-      fallback: true,
-      fallbackReason: `${reason}+${hiddenErr instanceof MuteListUnavailableError ? "mute_list_unavailable" : "block_list_unavailable"}`,  // census-compass §35: says WHICH list could not be read
-      safeItems: [],
-    };
+    return safetyOnlyFallback(reason, hiddenErr instanceof MuteListUnavailableError ? "mute_list_unavailable" : "block_list_unavailable");
   }
 
   const safeProf = buildSafeProfile(userId, blockedIds, city, mutedIds);
@@ -801,4 +792,17 @@ async function loadMutedIds(db: SupabaseClient, userId: string): Promise<Set<str
     throw new MuteListUnavailableError("CompassFallbackFeedBuilder: mute-list load failed — failing closed: " + read.reason);
   }
   return new Set(read.ids); // (`data ?? []` read a non-list answer as "nobody muted"; a thrown read was named block_list_unavailable)
+}
+
+
+/** Only static tools are safe when any exclusion read failed. Do not retry
+ * the same read through a different path and accidentally return content. */
+export function safetyOnlyFallback(
+  reason: string, failure: "block_list_unavailable" | "mute_list_unavailable",
+): FallbackFeedResult {
+  const tools = buildSafetyTools();
+  return {
+    sections: [{ name: "safety_tools", items: tools, total: tools.length }],
+    nextCursor: null, fallback: true, fallbackReason: `${reason}+${failure}`, safeItems: [],
+  };
 }

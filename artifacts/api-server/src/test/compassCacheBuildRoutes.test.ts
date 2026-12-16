@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { Request, RequestHandler, Response } from "express";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { invoke, type Surface, type Row } from "./helpers/compassCacheRoute.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import compassRouter, { feedCacheKey } from "../routes/compass.js";
+import { feedCacheKey } from "../routes/compass.js";
 import { _clearTestClient, _setTestClient, _setTestServiceClient } from "../lib/http.js";
 import { _setTestNowUtc, clearUserTimezoneCache } from "../lib/localTime.js";
 import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
@@ -16,10 +18,8 @@ import {
   type CacheEntryType,
 } from "../compass/CompassCacheEngine.js";
 
-type Row = Record<string, unknown>;
 type QueryResult = { data: Row | Row[] | null; error: null | { message: string }; count: number };
 type Query = { table: string; columns: string; filters: Record<string, unknown> };
-type Surface = "feed" | "section" | "frontload";
 
 function deferred<Value>() {
   let resolve!: (value: Value) => void;
@@ -144,51 +144,13 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
   return { db, tables, upserts, unexpectedMethods, reads, faults };
 }
 
-async function invoke(surface: Surface | 'settings' | 'context', expected = 200): Promise<Row> {
-  const method = surface === 'context' ? 'delete' : surface === 'settings' ? 'patch' : 'get';
-  const path = surface === "section" ? "/compass/feed/section/:section" : `/compass/${surface}`;
-  const stack = (compassRouter as unknown as {
-    stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: RequestHandler }> } }>;
-  }).stack;
-  const route = stack.find((layer) => layer.route?.path === path && layer.route.methods[method])?.route;
-  assert.ok(route, `real router handler exists for ${path}`);
-  assert.equal(route.stack.length, 1);
-  const errors: unknown[] = [];
-  const request = {
-    method: method.toUpperCase(),
-    body: surface === 'settings' ? { use_history: false } : undefined,
-    path,
-    headers: { authorization: "Bearer cache-build-route-token" },
-    params: { section: "for_you" },
-    query: { tzOffsetMinutes: "0", network: "wifi", battery: "normal" },
-    log: { info() {}, warn() {}, error: (...args: unknown[]) => errors.push(args) },
-  } as unknown as Request;
-  let statusCode = 200;
-  let body: Row | undefined;
-  const response = {
-    set() { return response; },
-    status(code: number) { statusCode = code; return response; },
-    json(payload: Row) { body = payload; return response; },
-  } as unknown as Response;
-  await route.stack[0]!.handle(request, response, (error?: unknown) => {
-    throw error ?? new Error("unexpected next() from terminal handler");
+function cacheEntries(surface: Surface, reads: Query[]): Array<{ key: string; type: CacheEntryType }> {
+  if (surface === "frontload") return [1, 2, 3].map((tier) => {
+    const prefix = `frontload:tier${tier}:wifi:v2:`;
+    const key = reads.map(q=>String(q.filters.cache_key)).find(key=>key.startsWith(prefix));
+    assert.ok(key && /^[0-9a-f]{64}$/.test(key.slice(prefix.length)), "scoped tier key");
+    return { key, type: "frontload" };
   });
-  assert.equal(statusCode, expected);
-  assert.deepEqual(errors, [], "the normal build must finish without entering a fallback catch");
-  assert.ok(body);
-  if (method !== "get" || expected !== 200) return body;
-  if (surface === "frontload") {
-    assert.equal(body.maxTier, 3);
-    for (const tier of ["tier0", "tier1", "tier2", "tier3"]) assert.ok(Array.isArray(body[tier]));
-  } else {
-    assert.equal(body.fallback, false);
-    assert.ok(Array.isArray(body.sections));
-  }
-  return body;
-}
-
-function cacheEntries(surface: Surface): Array<{ key: string; type: CacheEntryType }> {
-  if (surface === "frontload") return [1, 2, 3].map((tier) => ({ key: `frontload:tier${tier}:wifi`, type: "frontload" }));
   return [{ key: feedCacheKey(surface === "section" ? "section:for_you" : "feed", undefined, 0, 13), type: surface === "section" ? "section" : "feed" }];
 }
 
@@ -224,7 +186,7 @@ describe("Compass real route cache-build provenance", () => {
     cases.push({ surface, boundary: "candidate loading", matches: (query) => query.table === "posts" && query.columns.includes("canonical_place_id") });
   }
   cases.push({ surface: "frontload", boundary: "tier 2 data loading", matches: (query) => query.table === "buddy_profiles", earlierWrites: 1 });
-  cases.push({ surface: "frontload", boundary: "tier 3 cache lookup", matches: (query) => query.table === "compass_feed_cache" && query.filters.cache_key === "frontload:tier3:wifi", earlierWrites: 2 });
+  cases.push({ surface: "frontload", boundary: "tier 3 cache lookup", matches: (query) => query.table === "compass_feed_cache" && String(query.filters.cache_key).startsWith("frontload:tier3:wifi:v2:"), earlierWrites: 2 });
 
   for (const { surface, boundary, matches, earlierWrites = 0 } of cases) {
     it(`${surface}: invalidation during ${boundary} fences old writes but allows a fresh request`, { timeout: 5_000 }, async () => {
@@ -245,13 +207,13 @@ describe("Compass real route cache-build provenance", () => {
         await settleWrites();
         assert.equal(fake.upserts.length, earlierWrites, "old build must not start any post-invalidation L2 upsert");
         assert.equal(fake.tables.compass_feed_cache!.length, 0, "old build must not restore L2 rows");
-        for (const entry of cacheEntries(surface)) {
+        for (const entry of cacheEntries(surface, fake.reads)) {
           assert.equal(await getCachedFeed(null, userId, entry.key, entry.type), null, `${entry.key} must not repopulate L1`);
         }
 
         const fresh = await invoke(surface);
         await settleWrites();
-        const entries = cacheEntries(surface);
+        const entries = cacheEntries(surface, fake.reads);
         assert.equal(fake.upserts.length - earlierWrites, entries.length, "a post-invalidation request still reaches every product cache writer");
         assert.deepEqual(fake.tables.compass_feed_cache!.map((row) => row.cache_key).sort(), entries.map((entry) => entry.key).sort());
         for (const [index, entry] of entries.entries()) {
@@ -285,7 +247,7 @@ describe("Compass decisions retire cached recommendations", () => {
       const surfaces = ["feed", "section", "frontload"] as const;
       for (const surface of surfaces) await invoke(surface);
       await settleWrites();
-      const entries = surfaces.flatMap(cacheEntries);
+      const entries = surfaces.flatMap(surface=>cacheEntries(surface, fake.reads));
       assert.equal(fake.tables.compass_feed_cache!.length, entries.length);
       const previous = captureCacheBuild(userId);
       const result = await invoke(action);
@@ -384,3 +346,241 @@ for (const surface of ["feed","section"] as const) {
     for(const entry of fake.upserts) assert.doesNotMatch(String(entry.cache_key),/gem:hidden|event-a/);
   });
 }
+
+function seedPreviews() {
+  const userId = randomUUID();
+  const fake = fakeDatabase(userId, readBarrier(() => false));
+  _setTestClient(fake.db, true);
+  const city = "Lisbon";
+  const author = randomUUID();
+  fake.tables.user_location_state = [{user_id:userId,city}];
+  fake.tables.posts = [{id:"post-a",location_city:city,content:"public caption",status:"active",
+    post_status:"published",visibility:"public",author_id:author,created_at:new Date().toISOString()}];
+  fake.tables.events = ["public", "private", undefined].map((visibility, i) => ({
+    id:`event-${i}`, host_id:author, state:"open", title:`Meetup ${i}`, city, visibility,
+    starts_at:new Date(Date.now()+3600000).toISOString(),
+  }));
+  fake.tables.buddy_profiles = [{user_id:author,city,display_name:"Guide",verified:true,status:"active"}];
+  fake.tables.discovery_places = [{id:"cafe",name:"Cafe",submitted_by:userId,city}];
+  return {fake,userId,author};
+}
+function preview(body: Row, name: string, tier = 2): string[] {
+  const entry = (body[`tier${tier}`] as Row[]).find(row=>row.type === name);
+  assert.ok(entry && Array.isArray(entry.data), `missing preview ${name}`);
+  return entry.data.map(item => item.id ?? item.user_id);
+}
+it("supports a tier zero only request with no previews, cache entries or candidate reads", async () => {
+  const {fake} = seedPreviews();
+  const result = await invoke("frontload",200,"0");
+  assert.deepEqual([result.tier1,result.tier2,result.tier3],[[],[],[]]);
+  assert.equal(fake.reads.some(q=>["compass_feed_cache","events","buddy_profiles","posts","notifications"].includes(q.table)),false);
+  assert.equal(fake.upserts.length,0);
+  assert.equal((result.tier0 as Row[]).some(item=>item.type==="feature_flags"),true);
+  await invoke("frontload",400,"99");
+});
+for (const surface of ["frontload", "preload-manifest", "me/active-reward"] as const) {
+  it(`${surface} sends private no-store on a verified response`, async () => {
+    seedPreviews();
+    const headers: Row = {};
+    await invoke(surface,200,"0",headers);
+    assert.equal(headers["Cache-Control"],"private, no-store");
+  });
+}
+it("previews require public events and discard private or unpublished sources on hot and persisted hits",async()=>{
+  const {fake} = seedPreviews();
+  const result = await invoke("frontload");
+  assert.deepEqual(preview(result,"top_events"),["event-0"]);
+  assert.deepEqual(preview(result,"city_pulse_preview",1),["post-a"]);
+  fake.tables.events![0]!.visibility = "private";
+  fake.tables.posts![0]!.post_status = "scheduled";
+  for (const disk of [false,true]) {
+    if (disk) clearL1Cache();
+    const withdrawn = await invoke("frontload");
+    assert.deepEqual(preview(withdrawn,"top_events"),[]);
+    assert.deepEqual(preview(withdrawn,"city_pulse_preview",1),[]);
+    assert.doesNotMatch(JSON.stringify(withdrawn),/Meetup 0|public caption/);
+  }
+});
+it("preloads respect permanent hides, temporary dismissals, location and suggestion choices on hot hits",async()=>{
+  const {fake,userId,author} = seedPreviews();
+  const first = await invoke("frontload");
+  assert.deepEqual(preview(first,"top_buddies"),[author]);
+  assert.deepEqual(preview(first,"saved_places"),["cafe"]);
+  fake.tables.compass_user_preferences = [{user_id:userId,ignored_item_ids:["event-0","place:cafe"]}];
+  fake.tables.compass_recent_context = [{user_id:userId,signals:{session_suppressed_ids:["post-a"]},
+    expires_at:new Date(Date.now()+60000).toISOString()}];
+  const hidden = await invoke("frontload");
+  assert.deepEqual(preview(hidden,"city_pulse_preview",1),[]);
+  assert.deepEqual(preview(hidden,"top_events"),[]);
+  assert.deepEqual(preview(hidden,"saved_places"),[]);
+  assert.doesNotMatch(JSON.stringify(hidden),/Meetup 0|public caption/);
+  fake.tables.compass_user_preferences = [];
+  fake.tables.compass_recent_context = [];
+  fake.tables.compass_settings = [{user_id:userId,use_location:false,use_chosen_city:false,use_trip_data:false,
+    use_saved_items:false,use_history:false,show_buddy_recommendations:false,show_people_recommendations:false,
+    allow_smart_notifications:false,updated_at:"2026-12-16T01:00:00Z"}];
+  const restricted = await invoke("frontload");
+  assert.deepEqual(preview(restricted,"top_events"),[]);
+  assert.deepEqual(preview(restricted,"top_buddies"),[]);
+  assert.deepEqual(preview(restricted,"saved_places"),[]);
+  assert.deepEqual(preview(restricted,"city_pulse_preview",1),[]);
+  for (const entry of fake.upserts) assert.doesNotMatch(String(entry.cache_key),/event-0|post-a|Lisbon|cafe/);
+  fake.faults.add("compass_settings");
+  await invoke("frontload",503);
+});
+for (const surface of ["feed","section","frontload"] as const) {
+  it(`${surface} uses both block directions and mutes with a warm profile and after an L1 eviction`,async()=>{
+    const {fake,userId,author} = seedPreviews();
+    await invoke(surface);
+    await settleWrites();
+    const cold = fake.upserts.length;
+    assert.ok(cold > 0);
+    await invoke(surface);
+    await settleWrites();
+    assert.equal(fake.upserts.length,cold);
+    fake.tables.blocks = [{blocker_id:author,blocked_id:userId}];
+    const blocked = await invoke(surface);
+    await settleWrites();
+    assert.ok(fake.upserts.length > cold,"the old audience must miss");
+    if (surface === "frontload") {
+      assert.deepEqual(preview(blocked,"top_buddies"),[]);
+      assert.equal(((blocked.tier0 as Row[]).find(x=>x.type==="safety_state")!.data as Row).blockerCount,1);
+    }
+    assert.doesNotMatch(JSON.stringify(blocked),/Meetup 0|public caption/);
+    fake.tables.blocks = [];
+    fake.tables.user_mutes = [{muter_id:userId,muted_id:author}];
+    clearL1Cache();
+    const muted = await invoke(surface);
+    assert.doesNotMatch(JSON.stringify(muted),/Meetup 0|public caption/);
+    if (surface === "frontload") assert.deepEqual(preview(muted,"top_buddies"),[]);
+    for (const table of ["blocks","user_mutes"]) {
+      fake.faults.add(table);
+      if (surface === "frontload") await invoke(surface,503);
+      else {
+        const safe = await invoke(surface,"safety");
+        assert.equal(safe.fallback,true);
+        assert.deepEqual(safe.safeItems,[]);
+        assert.doesNotMatch(JSON.stringify(safe),/Meetup 0|public caption/);
+        if (surface === "feed") assert.deepEqual((safe.sections as Row[]).map(s=>s.name),["safety_tools"]);
+      }
+      fake.faults.clear();
+    }
+  });
+}
+
+it("a second process withdraws settings during a read with the reader's local caches still hot", {timeout:30000}, async()=>{
+  const {userId, fake, author} = seedPreviews();
+  const headers: Row = {};
+  const context = await invoke("me/context",200,undefined,headers);
+  assert.equal((context.profile as Row).currentCity,"Lisbon");
+  for (const surface of ["feed","section","frontload"] as const) await invoke(surface);
+  await settleWrites();
+  assert.deepEqual(preview(await invoke("frontload"),"top_buddies"),[author]);
+  const entries = fake.tables.compass_feed_cache!.map(row=>String(row.cache_key)).sort();
+  assert.equal(entries.length,5);
+  const reader = captureCacheBuild(userId);
+  // Pause a second frontload after reading settings, before it can respond.
+  const barrier = readBarrier(q=>q.table==="rent_buddy_bookings");
+  const delayed = fakeDatabase(userId,barrier);
+  Object.assign(delayed.tables, fake.tables);
+  _setTestClient(delayed.db,true);
+  const loading = invoke("frontload",503);
+  const child = fork(new URL("./helpers/compassCacheWorker.ts",import.meta.url),[],{
+    execArgv:["--import","tsx/esm"],env:{...process.env,NODE_TEST_CONTEXT:undefined},
+  });
+  const exit = once(child,"exit");
+  let committed = false;
+  const methods = new Set(["select","eq","is","in","maybeSingle","single","delete","insert","upsert","limit","order"]);
+  try {
+    await Promise.race([barrier.entered,loading.then(()=>{throw new Error("read never paused");})]);
+    child.on("message",async (msg:any)=>{
+      if (msg.done) {
+        assert.notEqual(msg.pid,process.pid);
+        assert.equal(msg.result.settings.use_location,false);
+        committed = true;
+        return;
+      }
+      assert.ok(["profiles","compass_settings","compass_feed_cache","compass_cache_invalidations"].includes(msg.table));
+      let query: any = delayed.db.from(msg.table);
+      for (const [method,...args] of msg.calls) {
+        assert.ok(methods.has(method),method);
+        query = query[method](...args);
+      }
+      child.send({id:msg.id,result:await query});
+    });
+    child.send(userId);
+    assert.deepEqual(await exit,[0,null]);
+    assert.ok(committed);
+    assert.deepEqual(delayed.tables.compass_cache_invalidations![0]!.affected_keys instanceof Array
+      ? [...delayed.tables.compass_cache_invalidations![0]!.affected_keys as string[]].sort() : [], entries);
+    assert.equal(delayed.tables.compass_feed_cache!.length,0);
+    assert.deepEqual(captureCacheBuild(userId),reader,"the other process cannot evict the reader's L1");
+  } finally {
+    if (child.exitCode === null) child.kill();
+    barrier.release();
+    await loading;
+  }
+  const fresh = await invoke("me/context");
+  assert.equal(headers["Cache-Control"],"private, no-store");
+  assert.equal((fresh.profile as Row).currentCity,null);
+  for (const disk of [false,true]) {
+    if (disk) clearL1Cache();
+    for (const surface of ["feed","section","frontload"] as const) {
+      const body = await invoke(surface);
+      if (surface==="frontload") {
+        assert.deepEqual(preview(body,"top_buddies"),[]);
+        assert.deepEqual(preview(body,"top_events"),[]);
+        assert.deepEqual(preview(body,"saved_places"),[]);
+      }
+    }
+    await settleWrites();
+    assert.ok(delayed.upserts.filter(row=>!entries.includes(String(row.cache_key))).length >= 5);
+  }
+});
+
+it("the startup projection reads only feature flags after authorization and refuses to enable on failure",async()=>{
+  const {fake} = seedPreviews();
+  const initial = await invoke("frontload");
+  const fullReads = fake.reads.length;
+  fake.reads.length=0;
+  const root = await invoke("frontload",200,"0",{},undefined,"feature_flags");
+  const flag = (body:Row) => (body.tier0 as Row[]).map(entry=>entry.data);
+  assert.deepEqual(flag(root),[{COMPASS_ENABLED:true}]);
+  assert.equal(fake.reads.some(q=>!["profiles","feature_flags"].includes(q.table)),false);
+  assert.equal(fake.reads.filter(q=>q.table==="feature_flags").length,1);
+  const bytes = (body:Row) => Buffer.byteLength(JSON.stringify(body));
+  assert.ok(bytes(root) < bytes(initial));
+  console.log("Compass fixture reads and JSON bytes", {fullReads,fullBytes:bytes(initial),rootReads:fake.reads.length,rootBytes:bytes(root)});
+  fake.faults.add("feature_flags");
+  assert.deepEqual(flag(await invoke("frontload",200,"0",{},undefined,"feature_flags")),[{COMPASS_ENABLED:false}]);
+});
+
+it("rechecks the current host even when the original public event retained its ID and title", async () => {
+  const {fake,userId} = seedPreviews();
+  const blocked = randomUUID();
+  fake.tables.blocks = [{blocker_id:blocked,blocked_id:userId}];
+  assert.deepEqual(preview(await invoke("frontload"),"top_events"),["event-0"]);
+  fake.tables.events![0]!.host_id = blocked;
+  assert.deepEqual(preview(await invoke("frontload"),"top_events"),[]);
+});
+it("withdraws a published post on both served pages without issuing per-card queries",async()=>{
+  for (const surface of ["feed","section"] as const) {
+    const {fake} = seedPreviews();
+    const post = fake.tables.posts![0]!;
+    fake.tables.posts = Array.from({length:6},(_,i)=>({...post,id:`post-${i}`,content:`Public post ${i}`}));
+    const first = await invoke(surface);
+    await settleWrites();
+    assert.match(JSON.stringify(first),/Public post/);
+    fake.reads.length=0;
+    await invoke(surface);
+    await settleWrites();
+    assert.equal(fake.upserts.length,1,"a valid page still uses the hot cache");
+    assert.equal(fake.reads.filter(q=>q.table==="posts").length,1,"one verification batch per source");
+    for (const row of fake.tables.posts) row.visibility="private";
+    const hidden = await invoke(surface);
+    assert.doesNotMatch(JSON.stringify(hidden),/Public post/);
+    await settleWrites();
+    clearL1Cache();
+    assert.doesNotMatch(JSON.stringify(await invoke(surface)),/Public post/);
+  }
+});
