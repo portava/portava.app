@@ -104,6 +104,12 @@ At `63a821c02` the [postcard queue](../../travel-buddy-standalone/src/services/m
 
 [Local evidence and commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/media-retry-ownership/README.md) cover 323 mobile checks, 85 transport and restart checks and 72 server checks. The in-memory restart recreates the queue over the previous bytes. The shipped upload switch remains off. Device termination, OS background transfer, the default single-upload path after lost completion, story publication and real storage are separate outstanding checks.
 
+## Postcard confirmation after a lost reply
+
+At `60528b5f0`, the regular composer reuses the original media slot for **Retry confirmation** while it stays open. Before the fix a timeout after publication caused the client to delete the post. The existing upload transport checks the session before and after network work. A canceled draft or replaced session cannot continue through the next stage. The optional queue protects a possibly published post across local queue reconstruction, including a later refusal, cancellation and exhausted retries.
+
+[Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/postcard-acknowledgments/README.md) covers 341 mobile, 86 queue and transport and 205 API checks. Replayed held and approved files preserved moderation, passport, counts and stored bytes. The two live Passport suites stopped at their project guard and remain open. The regular flow retains confirmation in memory only. Recovery after its process exits, a missing initial shell ID, concurrent server commits and physical devices need separate evidence.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
