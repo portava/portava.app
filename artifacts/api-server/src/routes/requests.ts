@@ -1,3 +1,4 @@
+import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
 /**
  * Unified Request Inbox
  *
@@ -101,7 +102,7 @@ router.get("/me/requests", async (req, res) => {
     { data: frOut },
     { data: ciIn },
     { data: ciOut },
-    { data: tripInvited },
+    { data: tripHistory },
     { data: ownedTrips },
   ] = await Promise.all([
     sc.from("friend_requests").select("id, status, created_at, requester_id")
@@ -113,7 +114,7 @@ router.get("/me/requests", async (req, res) => {
     sc.from("circle_invites").select("id, status, created_at, recipient_id")
       .eq("owner_id", user.id).order("created_at", { ascending: false }),
     // Incoming trip invites (user is invitee)
-    sc.from("trip_members").select("trip_id, created_at")
+    sc.from("trip_members").select("trip_id, created_at, role, status")
       .eq("user_id", user.id).eq("role", "invited").order("created_at", { ascending: false }),
     // Trips user owns (for outgoing trip invites)
     sc.from("trip_members").select("trip_id")
@@ -121,15 +122,16 @@ router.get("/me/requests", async (req, res) => {
   ]);
 
   // ── 2. Outgoing trip invites (people I invited to my trips) ────────────────
+  const tripInvited = (tripHistory ?? []).filter(isPendingTripInvite);
   const ownedTripIds = (ownedTrips ?? []).map((r: any) => r.trip_id as string);
   let tripInviteesOut: Array<{ trip_id: string; user_id: string; created_at: string }> = [];
   if (ownedTripIds.length > 0) {
     const { data: invitees } = await sc.from("trip_members")
-      .select("trip_id, user_id, created_at")
+      .select("trip_id, user_id, created_at, role, status")
       .in("trip_id", ownedTripIds)
       .eq("role", "invited")
       .order("created_at", { ascending: false });
-    tripInviteesOut = invitees ?? [];
+    tripInviteesOut = (invitees ?? []).filter(isPendingTripInvite);
   }
 
   // ── 3. Enrich trip invites with trip titles ────────────────────────────────
@@ -225,11 +227,11 @@ router.get("/me/requests/count", async (req, res) => {
   const [{ data: frRows }, { data: ciRows }, { data: tiRows }, { data: miRows }] = await Promise.all([
     sc.from("friend_requests").select("id").eq("recipient_id", user.id).eq("status", "pending"),
     sc.from("circle_invites").select("id").eq("recipient_id", user.id).eq("status", "pending"),
-    sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("role", "invited"),
+    sc.from("trip_members").select("trip_id, role, status").eq("user_id", user.id).eq("role", "invited"),
     sc.from("meetup_invites").select("id").eq("user_id", user.id).eq("status", "pending"),
   ]);
 
-  const count = (frRows ?? []).length + (ciRows ?? []).length + (tiRows ?? []).length + (miRows ?? []).length;
+  const count = (frRows ?? []).length + (ciRows ?? []).length + (tiRows ?? []).filter(isPendingTripInvite).length + (miRows ?? []).length;
   res.status(200).json({ count });
 });
 
@@ -627,9 +629,10 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
   const { tripId } = req.params;
   if (!isUuid(tripId)) { sendError(res, "invalid_payload", "Invalid trip id"); return; }
 
-  const { data: tm } = await sc.from("trip_members")
-    .select("trip_id, user_id, role").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
-  if (!tm) { sendError(res, "not_found", "Trip invite not found"); return; }
+  const { data: tm, error: tmErr } = await sc.from("trip_members")
+    .select("trip_id, user_id, role, status").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
+  if (tmErr) { sendError(res, "degraded_unavailable", "Could not verify this invitation"); return; }
+  if (!tm || (tm.role === "invited" && !isPendingTripInvite(tm))) { sendError(res, "not_found", "Trip invite not found"); return; }
   if (tm.role !== "invited") { sendError(res, "invalid_payload", `Trip membership is already '${tm.role}'`); return; }
 
   const tripWindow = await sc.from("trips").select("status, end_date, timezone").eq("id", tripId).maybeSingle();
@@ -680,9 +683,10 @@ router.post("/me/requests/trip_invite/:tripId/decline", async (req, res) => {
   const { tripId } = req.params;
   if (!isUuid(tripId)) { sendError(res, "invalid_payload", "Invalid trip id"); return; }
 
-  const { data: tm } = await sc.from("trip_members")
-    .select("trip_id, user_id, role").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
-  if (!tm) { sendError(res, "not_found", "Trip invite not found"); return; }
+  const { data: tm, error: tmErr } = await sc.from("trip_members")
+    .select("trip_id, user_id, role, status").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
+  if (tmErr) { sendError(res, "degraded_unavailable", "Could not verify this invitation"); return; }
+  if (!tm || (tm.role === "invited" && !isPendingTripInvite(tm))) { sendError(res, "not_found", "Trip invite not found"); return; }
   if (tm.role !== "invited") { sendError(res, "invalid_payload", `Trip membership is already '${tm.role}'`); return; }
 
   // Trip Kernel path (DECLINE_INVITE, contract v2). Deletes the row exactly as
@@ -753,9 +757,10 @@ router.post("/me/requests/trip_invite/:tripId/cancel", async (req, res) => {
     sendError(res, "forbidden", "Only the trip owner may cancel invites"); return;
   }
 
-  const { data: inviteRow } = await sc.from("trip_members")
-    .select("role").eq("trip_id", tripId).eq("user_id", inviteeId).maybeSingle();
-  if (!inviteRow) { sendError(res, "not_found", "Invite not found"); return; }
+  const { data: inviteRow, error: inviteErr } = await sc.from("trip_members")
+    .select("role, status").eq("trip_id", tripId).eq("user_id", inviteeId).maybeSingle();
+  if (inviteErr) { sendError(res, "degraded_unavailable", "Could not verify this invitation"); return; }
+  if (!inviteRow || (inviteRow.role === "invited" && !isPendingTripInvite(inviteRow))) { sendError(res, "not_found", "Invite not found"); return; }
   if (inviteRow.role !== "invited") { sendError(res, "invalid_payload", `Membership is already '${inviteRow.role}'`); return; }
 
   // Trip Kernel path (REMOVE_PARTICIPANT, contract v2). The owner check above

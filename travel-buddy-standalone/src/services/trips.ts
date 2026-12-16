@@ -175,7 +175,7 @@ export class TripsReadUnavailableError extends Error {
   }
 }
 
-export async function listMyTrips(): Promise<TripRow[]> {
+export async function listMyTrips(context?: import('./ownedApiRequest.ts').OwnedApiContext): Promise<TripRow[]> {
   if (!isSupabaseConfigured) return [];
   // Must go through GET /api/trips/me, which scopes by trip_members
   // (owner OR any non-"invited" role) — the same membership definition used
@@ -183,10 +183,11 @@ export async function listMyTrips(): Promise<TripRow[]> {
   // relying on RLS previously used a different visibility rule and could
   // return a different set/count of trips than the stat, e.g. the Trips tab
   // showing several trips while the passport stat said "1 Trips".
-  const token = await freshToken();
-  if (!token) return [];
+  const token = context ? null : await freshToken();
+  if (!context && !token) return [];
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = await fetch(`${apiBase}/api/trips/me`, {
+  const res = context ? await (await import('./ownedApiRequest.ts')).fetchOwnedApi('/api/trips/me', context)
+    : await fetch(`${apiBase}/api/trips/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new TripsReadUnavailableError('Your trips', res.status);

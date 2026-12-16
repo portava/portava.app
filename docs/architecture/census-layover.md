@@ -702,7 +702,7 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
-| L169 | `LayoverSessionService.detectFromTrip(userId, tripId)` | N | Nothing detects a connection. The trip screen shows a manual banner that opens the creation sheet (`app/trip/[id].tsx:646-652, 774`). |
+| L169 | `LayoverSessionService.detectFromTrip(userId, tripId)` | N | Nothing detects a connection. The trip screen shows a manual banner that opens the creation sheet (`app/trip/[id].tsx:650-656, 774`). |
 | L170 | `LayoverSessionService.createManual(input)` | C | `createSession` (`services/airport/LayoverSessionService.ts:154-191`) behind `POST /api/airport/sessions` (`routes/airport.ts:315-491`), with airport resolution, airport-local wall-time conversion, a refusal when the timezone is unknown (`:355-361`), ordering/duration/past-departure validation (`:382-406`) and a `session_created` event. |
 | L171 | `LayoverSessionService.getActive(userId)` | C | `getActiveSession` (`LayoverSessionService.ts:283-298`) behind `GET /api/airport/sessions/active` (`routes/airport.ts:2160#router.get("/airport/sessions/active", async (req, res) => {`), which expires stale sessions first (`routes/airport.ts:2175#const swept = await expireOldSessions(sc);`). |
 | L172 | `LayoverSessionService.updateConstraint(sessionId, patch)` | W | `updateSession` (`LayoverSessionService.ts:197-236`) patches session fields under an `.eq("status","active")` guard (`:226`) — but there is no constraint entity to patch (L22), so terminals, baggage mode, entry state, mobility profile and buffer profile are unreachable by construction. |
@@ -850,7 +850,7 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
-| L267 | **Trips** — detect connection; show Layover card/status; pass flight segments into session creation | W | The card and status are built: a banner on the trip screen (`app/trip/[id].tsx:646-652`), an active-session pill with shared context (`context/LayoverSessionContext.tsx:31-45`, `components/layover/ActiveLayoverPill.tsx`), and a `trip_plan_items` mirror row so the layover appears in the trip timeline, deduped on `(source_type, source_id)` and permission-checked (`routes/airport.ts` line 159-191 — a citation into code that lead ruling L-CL02d removed after `2deef829a`). Nothing detects a connection; no flight segment is passed because none exists. |
+| L267 | **Trips** — detect connection; show Layover card/status; pass flight segments into session creation | W | The card and status are built: a banner on the trip screen (`app/trip/[id].tsx:650-656`), an active-session pill with shared context (`context/LayoverSessionContext.tsx:31-45`, `components/layover/ActiveLayoverPill.tsx`), and a `trip_plan_items` mirror row so the layover appears in the trip timeline, deduped on `(source_type, source_id)` and permission-checked (`routes/airport.ts` line 159-191 — a citation into code that lead ruling L-CL02d removed after `2deef829a`). Nothing detects a connection; no flight segment is passed because none exists. |
 | L268 | **Compass** — tool access to certified context; proactive OpportunityEvents; explanation/clarification | W | Explanation only, and the endpoint is unreachable from the client (headline defect 4). No tools (L102–L113), no OpportunityEvents (L98), no clarification (L114). |
 | L269 | **Discovery** — only show experiences from the certified action universe in Layover mode | W | A real gated integration exists: `GET /hidden-gems/layover-safe` filters on `layover_safe` and `minimum_layover_minutes <= availableMinutes` behind two flags (`routes/hiddenGems.ts:606-636`). But it takes `availableMinutes` from the query string rather than the session's computed window, **the layover dashboard never calls it** (`services/hiddenGems.ts:289#export async function getLayoverGems(` has no caller under `app/layover/` or `components/layover/`), and the path the dashboard *does* use applies no feasibility filter at all (`LayoverRecommendationService.ts:174-183`). |
 | L270 | **Map** — safe envelope, plan route, return state, airport digital-twin layers | W | Pins only (L17, L121–L123). |
@@ -8474,7 +8474,7 @@ was written to any hosted database. Paths are repository-relative, as in §41.
    outcomes, and the sheet tickets its searches
    (`travel-buddy-standalone/src/components/layover/LayoverModeSheet.tsx:142#if (ticket !== searchTicket.current) return;`).
 4. **A layover started from a trip was not linked to it** (L267).
-   `travel-buddy-standalone/app/trip/[id].tsx:893#tripId={trip.id}`. Detection from the trip's segments
+   `travel-buddy-standalone/app/trip/[id].tsx:897#tripId={trip.id}`. Detection from the trip's segments
    (L169) is still unbuilt.
 5. **The crew card spun forever offline** (L294). `getLayoverCrew` had no `try`, so the rejection escaped
    a floated `refresh()`. The card now says "could not be loaded" with a retry, and only the newest of

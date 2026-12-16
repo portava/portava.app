@@ -26,7 +26,7 @@ import requestsRouter from "../routes/requests.js";
 
 interface FR { id: string; requester_id: string; recipient_id: string; status: string; created_at: string; responded_at?: string | null; updated_at?: string | null }
 interface CI { id: string; owner_id: string; recipient_id: string; status: string; created_at: string }
-interface TM { trip_id: string; user_id: string; role: string; created_at: string }
+interface TM { status?: string; trip_id: string; user_id: string; role: string; created_at: string }
 interface Trip { id: string; title: string }
 interface Profile { id: string; handle: string; name: string; avatar_url: string | null }
 interface UF { user_a: string; user_b: string; accepted_request_id: string; created_at: string }
@@ -736,3 +736,30 @@ describe("count transitions after actions", () => {
     } finally { await srv.close(); }
   });
 });
+
+for (const status of ["left", "removed", "declined"]) {
+  it(`keeps ${status} trip invitations out of the inbox, badge and actions`, async () => {
+    const state = baseState();
+    state.trips.push({id: TRIP_ID, title:"Retired"});
+    state.trip_members.push({trip_id:TRIP_ID,user_id:ALICE_ID,role:"invited",status,created_at:T1},
+      {trip_id:TRIP_ID,user_id:BOB_ID,role:"owner",created_at:T1});
+    const before = JSON.stringify(state.trip_members);
+    const srv = await startServer(state);
+    try {
+      for (const token of ["alice-tok","bob-tok"]) {
+        const inbox = await get(srv.port, "/api/me/requests", token);
+        assert.equal(inbox.status, 200);
+        assert.ok(inbox.body && typeof inbox.body === "object" && "items" in inbox.body);
+        assert.deepEqual(inbox.body.items, []);
+      }
+      const badge = await get(srv.port, "/api/me/requests/count", "alice-tok");
+      assert.equal(badge.status, 200);
+      assert.deepEqual(badge.body, { count: 0 });
+      for (const action of ["accept","decline"]) {
+        assert.equal((await post(srv.port,`/api/me/requests/trip_invite/${TRIP_ID}/${action}`,"alice-tok")).status,404);
+      }
+      assert.equal((await post(srv.port, `/api/me/requests/trip_invite/${TRIP_ID}/cancel`, "bob-tok", {inviteeId:ALICE_ID})).status,404);
+      assert.equal(JSON.stringify(state.trip_members),before);
+    } finally { await srv.close(); }
+  });
+}

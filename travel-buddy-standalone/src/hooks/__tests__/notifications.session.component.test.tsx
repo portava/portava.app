@@ -360,14 +360,14 @@ it.each(['switch','during-refresh','after-send'])('keeps the invitation and its 
   const complete = jest.fn();
   const late = deferred<unknown>();
   const token = deferred<string>();
-  reply = url => url.endsWith('/invite') ? late.promise : wire({ otherFollowers: [{id:'guest', name:'Guest'}] });
+  reply = url => url.endsWith('/invite') ? late.promise : wire({ members:[],invited:[],groupMembers:[],otherFollowers: [{id:'guest', name:'Guest'}] });
   await render(<NotificationToastProvider>
     <TripInviteSheet visible tripId="trip" onDismiss={() => {}} onInviteSent={complete}/>
   </NotificationToastProvider>);
   const invite = pressHandler('Invite');
   if (kind === 'during-refresh') mockToken = () => token.promise;
   if (kind !== 'switch') await act(async () => { invite(); });
-  reply = () => wire({otherFollowers: []});
+  reply = () => wire({members:[], invited:[],groupMembers:[],otherFollowers: []});
   await change(kind === 'switch' ? 'switch' : 'session');
   if (kind === 'switch') await act(async () => { invite(); });
   await act(async () => {
@@ -383,7 +383,7 @@ it.each(['switch','during-refresh','after-send'])('keeps the invitation and its 
 it.each(['invited','already_member','unconfirmed'])('uses the actual trip response for %s and sends once', async status => {
   const complete = jest.fn();
   const late = deferred<unknown>();
-  reply = url => url.endsWith('/invite') ? late.promise : wire({ otherFollowers: [{id:second, name:'Guest'}] });
+  reply = url => url.endsWith('/invite') ? late.promise : wire({ members:[],invited:[],groupMembers:[],otherFollowers: [{id:second, name:'Guest'}] });
   await render(<NotificationToastProvider>
     <TripInviteSheet visible tripId={first} onDismiss={() => {}} onInviteSent={complete}/>
   </NotificationToastProvider>);
@@ -394,8 +394,43 @@ it.each(['invited','already_member','unconfirmed'])('uses the actual trip respon
   expect(screen.queryByText(/Invite sent/)).toBeNull();
   await act(async () => { late.resolve(wire(status === 'already_member'
     ? {status, role:'member',idempotent:true} : status === 'invited' ? {status,tripId:first,userId:second} : {})); });
+  await act(async () => { invite(); });
+  expect(requests.filter(url => url.endsWith('/invite'))).toHaveLength(1);
   expect(complete).toHaveBeenCalledTimes(status === 'invited' ? 1 : 0);
   if (status === 'invited') expect(screen.getByText('Invite sent ✈️')).toBeTruthy();
   else expect(screen.queryByText(/Invite sent/)).toBeNull();
   if (status === 'unconfirmed') expect(screen.getByText('Invitation not confirmed')).toBeTruthy();
+});
+
+it.each(['incomplete','contradiction','member','pending','duplicates'])('checks the trip sheet roster for %s',async kind => {
+  const guest = {id:second,name:'Guest'};
+  reply = url => url.endsWith('/members')
+    ? wire({members:kind === 'member' || kind === 'contradiction' ? [guest] : [],
+      invited:kind === 'incomplete' ? undefined : ['pending','contradiction'].includes(kind) ? [guest] : []})
+    : wire({groupMembers:[], otherFollowers:[guest,guest]});
+  await render(<NotificationToastProvider>
+    <TripInviteSheet visible tripId={first} onDismiss={() => {}}/>
+  </NotificationToastProvider>);
+  expect(screen.queryAllByText('Invite')).toHaveLength(kind === 'duplicates' ? 1 : 0);
+  if (kind === 'incomplete' || kind === 'contradiction') expect(screen.getByText('Retry')).toBeTruthy();
+  if (kind === 'pending') expect(screen.getByText('Pending')).toBeTruthy();
+});
+
+it('reads the guest list again before retrying an uncertain send on trip detail',async () => {
+  const guest = {id:second,name:'Guest'};
+  let committed = false;
+  reply = url => {
+    if (url.endsWith('/invite')) { committed = true; return wire({},503); }
+    return url.endsWith('/members') ? wire({members:[],invited:committed ? [guest] : []})
+      : wire({groupMembers:[],otherFollowers:[guest]});
+  };
+  await render(<NotificationToastProvider>
+    <TripInviteSheet visible tripId={first} onDismiss={() => {}}/>
+  </NotificationToastProvider>);
+  const invite = pressHandler('Invite');
+  await act(async () => { invite(); });
+  await act(async () => { pressHandler('Check guest list')(); });
+  expect(screen.getByText('Pending')).toBeTruthy();
+  await act(async () => { invite(); });
+  expect(requests.filter(url => url.endsWith('/invite'))).toHaveLength(1);
 });

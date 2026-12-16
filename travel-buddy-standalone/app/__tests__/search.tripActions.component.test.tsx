@@ -8,7 +8,7 @@
  * Harness copied from search.openCompassDispatch.component.test.tsx.
  */
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 
@@ -239,7 +239,17 @@ const mockRouterPush = (jest.requireMock('expo-router') as any).router.push as j
 jest.mock('../../src/services/trips', () => ({
   listMyTrips: jest.fn(),
 }));
+// NOTE: intentionally exhaustive — boot the same observed session as Search.
+jest.mock('../../src/lib/supabase.ts', () => require('../../src/services/__tests__/observedAuthStub.ts'));
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('user-1');
+  seedObservedOwnerSession('user-1','search');
+});
+afterEach(() => { disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
 jest.mock('../../src/services/friends', () => ({
+  ...jest.requireActual('../../src/services/friends'),
   sendTripInvite: jest.fn(),
 }));
 import { listMyTrips } from '../../src/services/trips';
@@ -255,9 +265,9 @@ function tripRow(action: any, label: string, structuredValue: any = {}): InputSu
 }
 
 async function typeAndTap(r: any, text: string, id: string) {
-  fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), text);
+  await fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), text);
   const btn = await r.findByTestId(`action-${id}`, undefined, { timeout: 4000 });
-  fireEvent.press(btn);
+  await fireEvent.press(btn);
 }
 
 describe('SearchScreen — §21 Trip actions (G135)', () => {
@@ -266,7 +276,7 @@ describe('SearchScreen — §21 Trip actions (G135)', () => {
     sharedSuggestionCache.clear?.();
     mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null, timeLabel: null } });
     (listMyTrips as jest.Mock).mockResolvedValue(TRIPS);
-    (sendTripInvite as jest.Mock).mockResolvedValue({ ok: true, data: { status: 'invited' } });
+    (sendTripInvite as jest.Mock).mockResolvedValue({ ok: true, data: { status: 'invited', tripId: 'trip-mine', userId: 'user-maya' } });
   });
 
   it('TA1. invite Crew: the picker lists only the viewer\'s own Trips, and Invite calls the existing invite endpoint for THAT trip and person', async () => {
@@ -278,9 +288,9 @@ describe('SearchScreen — §21 Trip actions (G135)', () => {
     await r.findByTestId('trip-invite-row-trip-mine', undefined, { timeout: 4000 });
     expect(r.queryByTestId('trip-invite-row-trip-theirs')).toBeNull();
     expect(sendTripInvite).not.toHaveBeenCalled();
-    fireEvent.press(r.getByTestId('trip-invite-btn-trip-mine'));
+    await fireEvent.press(r.getByTestId('trip-invite-btn-trip-mine'));
     await r.findByText('Invited', undefined, { timeout: 4000 });
-    expect(sendTripInvite).toHaveBeenCalledWith('trip-mine', 'user-maya');
+    expect(sendTripInvite).toHaveBeenCalledWith('trip-mine', 'user-maya', expect.any(Function), expect.stringMatching(/^invite:/));
   });
 
   it('TA2. reorder plan: picking a Trip opens ITS edit screen; nothing is written', async () => {
@@ -289,7 +299,7 @@ describe('SearchScreen — §21 Trip actions (G135)', () => {
     ] });
     const r = await render(<SearchScreen />);
     await typeAndTap(r, 'reorder my trip', 'ta-reorder_plan');
-    fireEvent.press(await r.findByTestId('trip-reorder-row-trip-mine', undefined, { timeout: 4000 }));
+    await fireEvent.press(await r.findByTestId('trip-reorder-row-trip-mine', undefined, { timeout: 4000 }));
     expect(mockRouterPush).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/trip/edit', params: { id: 'trip-mine' } }));
     expect(sendTripInvite).not.toHaveBeenCalled();
   });
@@ -299,8 +309,8 @@ describe('SearchScreen — §21 Trip actions (G135)', () => {
       tripRow({ type: 'trip_action', action: 'invite_crew' }, 'Invite someone'),
     ] });
     const r = await render(<SearchScreen />);
-    fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'invite @x to my trip');
-    await new Promise((res) => setTimeout(res, 800));
+    await fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'invite @x to my trip');
+    await act(async () => { await new Promise((res) => setTimeout(res, 800)); });
     expect(mockRequest).toHaveBeenCalled(); // premise: the row WAS served
     expect(r.queryByTestId('action-ta-invite_crew')).toBeNull();
   });

@@ -43,6 +43,12 @@ export function isAcceptedStatus(row: any): boolean {
   return status == null || String(status) === "accepted";
 }
 
+/** An invited role uses either an explicit invited status or the older
+ * accepted/default status. A terminal row remains history, never a new invitation. */
+export function isPendingTripInvite(row: { role?: string; status?: string | null }): boolean {
+  return row.role === 'invited' && (isAcceptedStatus(row) || row.status === 'invited');
+}
+
 /**
  * A membership answer that keeps DENY and UNKNOWN apart.
  *

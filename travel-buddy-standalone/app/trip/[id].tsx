@@ -50,6 +50,7 @@ import { TripDestinationInfoCard } from '../../src/components/trip/TripDestinati
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
 import { ConciergeCommandBar, type ConciergeCommandBarHandle } from '../../src/components/ConciergeCommandBar';
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
+import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import { TripInviteSheet } from '../../src/components/TripInviteSheet';
 import { TripInviteLinksSheet } from '../../src/components/TripInviteLinksSheet';
 import type { TripDetail } from '../../src/types/models';
@@ -132,7 +133,10 @@ function TripDetailScreen() {
   // realTrip.destinationPlaceId is set.
   const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
   const [chatLoading, setChatLoading] = useState(false);
-  const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
+  const [inviteTarget, setInviteTarget] = useState<string | null>(null);
+  const inviteOwner = isAuthed && userId && realTrip && realTrip.id === id && realTrip.ownerId === userId
+    && !tripWindowEnded(realTrip) ? JSON.stringify([id, userId]) : null;
+  useEffect(() => { setInviteTarget(null); }, [inviteOwner]);
   const [linksSheetOpen, setLinksSheetOpen] = useState(false);
   const [crewRefreshKey, setCrewRefreshKey] = useState(0); const [decisionsKey, setDecisionsKey] = useState(0); const [stagesKey, setStagesKey] = useState(0); // a decision task, risk or goal just added: re-read the board; a stage, leg or commitment: re-read the spine
   const [meetupDate, setMeetupDate] = useState<string | null>(null);
@@ -465,10 +469,10 @@ function TripDetailScreen() {
               <Text style={[styles.topBtnText, { color: color.signal }]}>Chat</Text>
             </Pressable>
           )}
-          {isAuthed && realTrip?.ownerId === userId && (
+          {inviteOwner && (
             <Pressable
               style={styles.topBtn}
-              onPress={() => setInviteSheetOpen(true)}
+              onPress={() => setInviteTarget(inviteOwner)}
               hitSlop={6}
             >
               <Users size={15} color={color.signal} />
@@ -906,8 +910,8 @@ function TripDetailScreen() {
       {/* Invite sheet — opened from the Invite button in the top bar (owner only) */}
       <TripInviteSheet
         tripId={trip.id}
-        visible={inviteSheetOpen}
-        onDismiss={() => setInviteSheetOpen(false)}
+        visible={!!inviteOwner && inviteTarget === inviteOwner}
+        onDismiss={() => setInviteTarget(null)}
         onInviteSent={() => setCrewRefreshKey((k) => k + 1)}
       />
 

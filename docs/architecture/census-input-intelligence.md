@@ -7917,7 +7917,7 @@ guard, Trust restriction gate) (`travel-buddy-standalone/app/search.tsx:1009#<Tr
 on the chosen Trip's edit screen.
 
 Proof: `artifacts/api-server/src/test/inputAssistanceTripActions.test.ts:158#it("invite_crew: an EXACT handle` and
-`travel-buddy-standalone/app/__tests__/search.tripActions.component.test.tsx:272#it('TA1.`. Mutants killed: the
+`travel-buddy-standalone/app/__tests__/search.tripActions.component.test.tsx:282#it('TA1.`. Mutants killed: the
 gateway call, the flag gate, the exact-handle rule, both whole-text anchors, the unresolved-stop refusal, the
 malformed-chip refusal.
 

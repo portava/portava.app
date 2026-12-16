@@ -20,8 +20,9 @@ import {
 import { Avatar as SharedAvatar } from './ui/Avatar.tsx';
 import { UserPlus, X, Search, Check, Users } from 'lucide-react-native';
 import {
-  getTripInvitableUsers, getTripMembers, sendTripInvite, type FriendUser,
+  completeTripRoster, getTripInvitableUsers, getTripMembers, sendTripInvite, tripInviteOutcome, type FriendUser,
 } from '../services/friends.ts';
+import { intentKey } from '../features/trips/shared/tripApi.ts';
 import { useNotificationScope, useNotificationState } from '../hooks/useNotificationScope.ts';
 import { showNotificationToast } from './NotificationToast.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -50,6 +51,9 @@ const EMPTY_MEMBERS: CircleMember[] = [];
 export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Props) {
   const scope = useNotificationScope(JSON.stringify([tripId, visible]));
   const sending = React.useRef<typeof scope | null>(null);
+  const eligible = React.useRef(new Set<FriendUser>());
+  const attempts = React.useMemo(() => new Map<string,string>(), [scope]);
+  const reads = React.useRef(0);
   const [loading, setLoading] = useState(false);
   const [members, setMembers] = useNotificationState(scope, EMPTY_MEMBERS);
   const [loaded, setLoaded] = useState(false);
@@ -61,37 +65,43 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
 
   const load = useCallback(async () => {
     if (!scope.isCurrent()) return;
+    eligible.current.clear();
+    const sequence = ++reads.current;
+    const isCurrent = () => scope.isCurrent() && reads.current === sequence;
     setLoading(true);
     setLoadError(null);
     const [invitableRes, membersRes] = await Promise.all([
-      getTripInvitableUsers(tripId),
-      getTripMembers(tripId),
+      getTripInvitableUsers(tripId, {isCurrent}),
+      getTripMembers(tripId, {isCurrent}),
     ]);
-    if (!scope.isCurrent()) return;
+    if (!isCurrent()) return;
     setLoading(false);
     setLoaded(true);
 
-    if (!invitableRes.ok || !membersRes.ok) {
+    const people = invitableRes.data;
+    const roster = membersRes.data;
+    if (!invitableRes.ok || !membersRes.ok || !completeTripRoster(roster)
+        || !Array.isArray(people?.groupMembers) || !Array.isArray(people.otherFollowers)) {
       setLoadError('Could not load your circle. Tap retry to try again.');
       return;
     }
-
-    const invitedSet = new Set<string>(
-      (membersRes.ok && membersRes.data?.invited ? membersRes.data.invited : []).map(
-        (u) => u.id,
-      ),
-    );
-
-    const result: CircleMember[] = [
-      ...(invitableRes.data?.groupMembers ?? []).map((u) => ({
-        ...u,
-        status: 'on_trip' as InviteStatus,
-      })),
-      ...(invitableRes.data?.otherFollowers ?? []).map((u) => ({
-        ...u,
-        status: invitedSet.has(u.id) ? ('pending' as InviteStatus) : ('available' as InviteStatus),
-      })),
-    ];
+    // Only display profiles returned by the block-filtered picker. The second
+    // read can rule out inviting someone whose membership just changed.
+    const invited = new Set(roster.invited.map(person => person.id));
+    const accepted = new Set([...roster.members, ...people.groupMembers].map(person => person?.id));
+    const seen = new Set([scope.owner?.ownerId]);
+    const result: CircleMember[] = [];
+    for (const user of [...people.groupMembers, ...people.otherFollowers]) {
+      if (!user?.id || seen.has(user.id)) continue;
+      seen.add(user.id);
+      if (accepted.has(user.id) && invited.has(user.id)) {
+        setLoadError('The guest list changed. Check it again.');
+        return;
+      }
+      const status = accepted.has(user.id) ? 'on_trip' : invited.has(user.id) ? 'pending' : 'available';
+      result.push({...user, status});
+    }
+    eligible.current = new Set(result.filter(person => person.status === 'available'));
     setMembers(() => result);
   }, [tripId, scope, setMembers]);
 
@@ -108,20 +118,24 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
 
   async function handleInvite(user: FriendUser) {
     const owner = scope.owner;
-    if (!owner || !scope.isCurrent() || invitingId || sending.current === scope) return;
+    if (!owner || !scope.isCurrent() || invitingId || sending.current === scope || !eligible.current.delete(user)) return;
     sending.current = scope;
     setInvitingId(user.id);
-    const res = await sendTripInvite(tripId, user.id, () => scope.isCurrent());
+    const key = attempts.get(user.id) ?? intentKey('invite');
+    attempts.set(user.id, key);
+    const res = await sendTripInvite(tripId, user.id, () => scope.isCurrent(), key);
     if (sending.current === scope) sending.current = null;
     if (!scope.isCurrent()) return;
     setInvitingId(null);
 
-    if (res.ok && res.data?.status === 'already_member') {
-      const status = res.data.role === 'invited' ? 'pending' : 'on_trip';
+    const outcome = res.ok ? tripInviteOutcome(res.data, tripId, user.id) : 'unknown';
+    if (outcome !== 'unknown') attempts.delete(user.id);
+    if (outcome === 'member' || outcome === 'pending') {
+      const status = outcome === 'pending' ? 'pending' : 'on_trip';
       setMembers(prev => prev.map(m => m.id === user.id ? { ...m, status } : m));
       return;
     }
-    if (res.ok && res.data?.status === 'invited' && res.data.tripId === tripId && res.data.userId === user.id) {
+    if (outcome === 'created') {
       // Promote row from "available" to "pending" in local state
       setMembers((prev) =>
         prev.map((m) => (m.id === user.id ? { ...m, status: 'pending' } : m)),
@@ -148,6 +162,8 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
         createdAt: new Date().toISOString(),
       });
     } else {
+      eligible.current.clear();
+      setLoadError('Check the guest list before trying again.');
       showNotificationToast({
         id: `trip-invite-err-${user.id}-${Date.now()}`,
         userId: owner.ownerId,
@@ -242,7 +258,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                 setLoadKey((k) => k + 1);
               }}
             >
-              <Text style={s.retryBtnText}>Retry</Text>
+              <Text style={s.retryBtnText}>{attempts.size ? 'Check guest list' : 'Retry'}</Text>
             </Pressable>
           </View>
         ) : (

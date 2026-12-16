@@ -1221,3 +1221,28 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.equal(TRIP_KERNEL_CONTRACT_VERSION, 2);
   });
 });
+
+for (const enabled of [false, true]) {
+  it(`invite with kernel=${enabled} distinguishes active, pending and retired relationships`, async () => {
+    const state = baseState(enabled);
+    const srv = await startServer(state);
+    try {
+      const invite = (userId: string) => call(srv.port, "POST", `/api/trips/${TRIP_ID}/invite`, "alice-tok", {userId});
+      for (const [id, role] of [[BOB_ID,"member"],[DAVE_ID,"invited"]] as const) {
+        const reply = await invite(id);
+        assert.equal(reply.status, 200);
+        assert.deepEqual(reply.body, {status:"already_member",role,idempotent:true});
+      }
+      for (const status of ["left","removed","declined"]) {
+        state.trip_members[0].status = status;
+        const before = JSON.stringify(state.trip_members);
+        const reply = await invite(BOB_ID);
+        assert.equal(reply.status,409);
+        assert.notEqual(reply.body.status,"already_member");
+        assert.equal(JSON.stringify(state.trip_members),before);
+      }
+      assert.equal(state.rpcCalls.length,0);
+      assert.equal(state.trip_events.length,0);
+    } finally { await srv.close(); }
+  });
+}

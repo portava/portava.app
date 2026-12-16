@@ -5,7 +5,7 @@
  * All writes go through the API server (service-role + user JWT verification).
  * The client never writes directly to friend_requests or user_friendships.
  */
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
@@ -161,12 +161,31 @@ export async function removeFriend(friendId: string): Promise<FriendResult<{ sta
   return apiDelete(`/api/me/friends/${encodeURIComponent(friendId)}`);
 }
 
-export async function getTripMembers(tripId: string): Promise<FriendResult<{ members: FriendUser[]; invited?: FriendUser[] }>> {
-  return apiGet(`/api/trips/${encodeURIComponent(tripId)}/members`);
+async function readRoster<T>(path: string, context?: OwnedApiContext): Promise<FriendResult<T>> {
+  if (!context) return apiGet(path);
+  try {
+    const res = await fetchOwnedApi(path, context);
+    const data = await res.json();
+    return res.ok ? {ok: true, data} : mapApiError(res.status, data);
+  } catch {
+    return {ok: false, data: null, errorKind: 'network_unreachable'};
+  }
 }
 
-export async function getCircleMembers(circleOwnerId: string): Promise<FriendResult<{ members: FriendUser[] }>> {
-  return apiGet(`/api/circles/${encodeURIComponent(circleOwnerId)}/members`);
+/** Only a complete, unambiguous list can establish absence after a lost reply. */
+export function completeTripRoster(data: { members: FriendUser[]; invited?: FriendUser[] } | null):
+    data is { members: FriendUser[]; invited: FriendUser[] } {
+  if (!Array.isArray(data?.members) || !Array.isArray(data.invited)) return false;
+  const ids = [...data.members, ...data.invited].map(person => person?.id);
+  return ids.every(id => typeof id === 'string' && id.trim().length > 0) && new Set(ids).size === ids.length;
+}
+
+export async function getTripMembers(tripId: string, context?: OwnedApiContext): Promise<FriendResult<{ members: FriendUser[]; invited?: FriendUser[] }>> {
+  return readRoster(`/api/trips/${encodeURIComponent(tripId)}/members`, context);
+}
+
+export async function getCircleMembers(circleOwnerId: string, context?: OwnedApiContext): Promise<FriendResult<{ members: FriendUser[] }>> {
+  return readRoster(`/api/circles/${encodeURIComponent(circleOwnerId)}/members`, context);
 }
 
 export interface InvitableUsersResult {
@@ -174,8 +193,8 @@ export interface InvitableUsersResult {
   otherFollowers: FriendUser[];
 }
 
-export async function getTripInvitableUsers(tripId: string): Promise<FriendResult<InvitableUsersResult>> {
-  return apiGet(`/api/trips/${encodeURIComponent(tripId)}/invitable-users`);
+export async function getTripInvitableUsers(tripId: string, context?: OwnedApiContext): Promise<FriendResult<InvitableUsersResult>> {
+  return readRoster(`/api/trips/${encodeURIComponent(tripId)}/invitable-users`, context);
 }
 
 export async function getCircleInvitableUsers(circleOwnerId: string): Promise<FriendResult<InvitableUsersResult>> {
@@ -208,13 +227,24 @@ export async function declineCircleInvite(inviteId: string): Promise<FriendResul
 
 // ── Trip invites ─────────────────────────────────────────────────────────────
 
-export async function sendTripInvite(tripId: string, userId: string, isCurrent?: () => boolean): Promise<FriendResult<{
-  status: string; role?: string; tripId?: string; userId?: string;
-}>> {
+export type TripInviteReceipt = { status: string; role?: string; tripId?: string; userId?: string };
+
+/** The create receipt echoes both IDs. The older idempotent response only names
+ * the role. A role of invited means pending, not an accepted crew member. */
+export function tripInviteOutcome(data: TripInviteReceipt | null, tripId: string, userId: string) {
+  if (!data || (data.tripId !== undefined && data.tripId !== tripId)
+    || (data.userId !== undefined && data.userId !== userId)) return 'unknown';
+  if (data.status === 'invited' && data.tripId === tripId && data.userId === userId) return 'created';
+  if (data.status !== 'already_member') return 'unknown';
+  if (data.role === 'invited') return 'pending';
+  return data.role && ['owner','co_host','member','viewer'].includes(data.role) ? 'member' : 'unknown';
+}
+
+export async function sendTripInvite(tripId: string, userId: string, isCurrent?: () => boolean, idempotencyKey?: string): Promise<FriendResult<TripInviteReceipt>> {
   const path = `/api/trips/${encodeURIComponent(tripId)}/invite`;
-  if (!isCurrent) return apiPost(path, { userId });
   try {
-    const res = await fetchOwnedApi(path, { method: 'POST', body: { userId }, isCurrent });
+    const res = await fetchOwnedApi(path, { method: 'POST', body: { userId }, isCurrent,
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined });
     const data = await res.json();
     return res.ok ? { ok: true, data } : mapApiError(res.status, data);
   } catch {

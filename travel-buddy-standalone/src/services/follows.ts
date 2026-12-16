@@ -130,13 +130,13 @@ export async function getFollowStatus(userId: string): Promise<FollowResult<Foll
 
 /* ---------- My following list ---------- */
 
-export async function getMyFollowing(): Promise<FollowResult<FollowUser[]>> {
+export async function getMyFollowing(context?: OwnedApiContext): Promise<FollowResult<FollowUser[]>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = context ? null : await freshToken();
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/following`, {
+    const res = context ? await fetchOwnedApi('/api/me/following', context) : await fetch(`${apiBase()}/api/me/following`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
@@ -401,13 +401,13 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
 
 /* ---------- My followers list ---------- */
 
-export async function getMyFollowers(): Promise<FollowResult<FollowUser[]>> {
+export async function getMyFollowers(context?: OwnedApiContext): Promise<FollowResult<FollowUser[]>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = context ? null : await freshToken();
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/followers`, {
+    const res = context ? await fetchOwnedApi('/api/me/followers', context) : await fetch(`${apiBase()}/api/me/followers`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list

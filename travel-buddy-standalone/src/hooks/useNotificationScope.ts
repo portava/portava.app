@@ -10,13 +10,13 @@ export function useNotificationScope(filter = '') {
   const viewer = usePrivateSurfaceKey();
   const social = useSocialVersion();
   const access = useSyncExternalStore(subscribeNotificationAccess, notificationAccess);
-  const [visibility, setVisibility] = useState(() => ({ active: AppState.currentState !== 'background' && AppState.currentState !== 'inactive' }));
+  const [visibility, setVisibility] = useState(() => ({ revision: 0, active: AppState.currentState !== 'background' && AppState.currentState !== 'inactive' }));
   const current = useRef(visibility);
   useLayoutEffect(() => {
     const sub = AppState.addEventListener('change', state => {
       const active = state === 'active';
       if (current.current.active === active) return;
-      current.current = { active };
+      current.current = { active, revision: current.current.revision + 1 };
       setVisibility(current.current);
       if (active) resumeNotifications();
     });
@@ -26,6 +26,7 @@ export function useNotificationScope(filter = '') {
     const owner = captureMessagingOwnerRequest();
     const enabled = !!owner && visibility.active && !access.denied?.isCurrent();
     return {
+      key: JSON.stringify([viewer, social, visibility.revision, filter]),
       owner, enabled, mounted: true,
       isCurrent() {
         return this.mounted && enabled && visibility === current.current && !!owner?.isCurrent()
