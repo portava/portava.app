@@ -230,7 +230,7 @@ async function get(base: string, path: string, tok?: string) {
   } else {
     assert.ok(!("memories" in body) && !("nextCursor" in body));
   }
-  return { status: res.status, body: body as { memories: Row[]; nextCursor?: string | null } };
+  return { status: res.status, headers: res.headers, body: body as { memories: Row[]; nextCursor?: string | null } };
 }
 
 const firstOf = (b: any): any => (b?.memories ?? [])[0] ?? null;
@@ -322,6 +322,18 @@ describe("Memory profile paging and visibility", () => {
     { follower_id: OWNER, following_id: VIEWER },
     { follower_id: VIEWER, following_id: OWNER },
   ];
+
+  it("forbids storing an authenticated page or reusing it for another viewer", async () => {
+    const app = await startApp(baseState());
+    try {
+      for (const token of ["owner-tok", "viewer-tok", undefined]) {
+        const page = await get(app.baseUrl, path(5), token);
+        assert.equal(page.status, token ? 200 : 401);
+        assert.equal(page.headers.get("Cache-Control"), "private, no-store");
+        assert.match(page.headers.get("Vary") ?? "", /\bAuthorization\b/i);
+      }
+    } finally { await app.close(); }
+  });
 
   it("serves every authorized tied row once and never puts an excluded row in the cursor", async () => {
     const memories = Array.from({ length: 73 }, (_, i) => tied(i, i % 5 === 0

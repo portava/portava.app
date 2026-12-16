@@ -49,7 +49,7 @@ export function placeLine(city: string | null | undefined, country: string | nul
 
 type Props = {
   title: string;
-  intro?: string | null; /** Rendered above the list in every state (the §7 candidate inbox on the timeline). */ header?: React.ReactNode;
+  intro?: string | null; /** Rendered above the list in every state (the §7 candidate inbox on the timeline). */ header?: (access: MemoryDetailAccess) => React.ReactNode;
   load: MemoryRowsLoad;
   emptyTitle: string;
   emptyBody: string;
@@ -94,7 +94,7 @@ function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, acces
         <Text style={s.title} numberOfLines={1}>{state.kind === 'ready' ? title : 'Memories'}</Text>
         <View style={s.spacer} />
       </View>
-      {header ?? null}{state.kind === 'loading' ? (
+      {header?.(access) ?? null}{state.kind === 'loading' ? (
         <View style={s.center}><ActivityIndicator color={color.signal} /></View>
       ) : state.kind === 'error' ? (
         <View style={s.center} testID="memory-rows-error" accessibilityRole="alert">

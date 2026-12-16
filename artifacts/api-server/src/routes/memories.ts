@@ -3154,10 +3154,10 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
 // ── GET /users/:userId/memories ───────────────────────────────────────────────
 
 router.get("/users/:userId/memories", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-
   const { userId } = req.params;
   if (!isUuid(userId)) { sendError(res, "invalid_payload", "Invalid user id"); return; }
 

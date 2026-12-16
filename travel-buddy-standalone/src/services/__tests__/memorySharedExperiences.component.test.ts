@@ -8,8 +8,29 @@
  *
  * Run with: pnpm test:component
  */
-// NOTE: intentionally exhaustive — apiToken reaches the Supabase auth session.
-jest.mock('../apiToken.ts', () => ({ freshToken: async () => 'test-token' }));
+// NOTE: intentionally exhaustive — use the application's observer with a synthetic SDK session.
+jest.mock('../../lib/supabase.ts', () => require('../__tests__/observedAuthStub.ts'));
+// NOTE: intentionally exhaustive — token refresh is held at the test login.
+jest.mock('../apiToken.ts', () => ({ freshToken: async () => mockToken }));
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+const account = '11111111-1111-4111-8111-111111111111';
+let mockToken = '';
+const initialBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+const initialFetch = globalThis.fetch;
+beforeEach(() => {
+  setDiscoveryViewerFromSession(account);
+  mockToken = seedObservedOwnerSession(account, 'one').access_token;
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+afterAll(() => {
+  globalThis.fetch = initialFetch;
+  if (initialBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = initialBase;
+});
 
 import {
   acceptSharedInvitation, declineSharedInvitation, endSharedExperience, getSharedExperience, inviteToRememberTogether,
@@ -28,7 +49,7 @@ const fakeFetch = jest.fn((url: string, opts: RequestInit = {}) => {
 });
 
 beforeAll(() => {
-  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   (globalThis as { fetch: unknown }).fetch = fakeFetch;
 });
 beforeEach(() => { calls = []; responses = []; });
@@ -52,7 +73,7 @@ it('reaches each route with its method and the bearer token', async () => {
   expect(await listSharedInvitations()).toEqual({ ok: true, invitations: [] });
   expect(await acceptSharedInvitation('i1', MID)).toEqual({ ok: true, experienceId: 'e1' });
   expect(await declineSharedInvitation('i1')).toEqual({ ok: true, declined: true });
-  expect(calls.map((c) => `${c.method} ${c.url.replace('http://api.test', '')}`)).toEqual([
+  expect(calls.map((c) => `${c.method} ${c.url.replace('https://api.test', '')}`)).toEqual([
     `GET /api/memories/${MID}/shared-experience`,
     `POST /api/memories/${MID}/shared-experience/invitations`,
     `DELETE /api/memories/${MID}/shared-experience/invitations/u2`,
@@ -64,7 +85,7 @@ it('reaches each route with its method and the bearer token', async () => {
   ]);
   expect(calls[1]!.body).toEqual({ userId: 'u2' });
   expect(calls[6]!.body).toEqual({ memoryId: MID });
-  expect(calls.every((c) => c.auth === 'Bearer test-token')).toBe(true);
+  expect(calls.every((c) => c.auth === `Bearer ${mockToken}`)).toBe(true);
 });
 
 it('accepting without a Memory sends no memoryId', async () => {
@@ -96,7 +117,22 @@ it('the exits read (H53): GET /me/shared-experience-exits, ids only, and a malfo
   const exits = { memberships: [{ experienceId: 'e1', myMemoryId: null }], invitations: [{ invitationId: 'i1' }], hosting: [{ hostMemoryId: MID }] };
   responses.push({ status: 200, json: exits }, { status: 200, json: { memberships: [{}], invitations: [], hosting: [] } }, { status: 200, json: { invitations: [] } });
   expect(await listMySharedExits()).toEqual({ ok: true, exits });
-  expect(calls.at(-1)).toMatchObject({ method: 'GET', url: 'http://api.test/api/me/shared-experience-exits', auth: 'Bearer test-token' });
+  expect(calls.at(-1)).toMatchObject({ method: 'GET', url: 'https://api.test/api/me/shared-experience-exits', auth: `Bearer ${mockToken}` });
   expect(await listMySharedExits()).toMatchObject({ ok: false, kind: 'degraded_unavailable' });
   expect(await listMySharedExits()).toMatchObject({ ok: false, kind: 'degraded_unavailable' });
+});
+
+it.each([
+  ['accept', () => acceptSharedInvitation('i1', MID), { outcome: 'declined', experienceId: null }],
+  ['missing experience', () => acceptSharedInvitation('i1', MID), { outcome: 'accepted' }],
+  ['decline', () => declineSharedInvitation('i1'), { outcome: 'accepted', experienceId: 'e1' }],
+  ['invite', () => inviteToRememberTogether(MID, 'u2'), {}],
+  ['withdraw', () => withdrawInvitation(MID, 'u2'), { withdrawn: false }],
+  ['leave', () => leaveSharedExperience('e1'), { left: false }],
+  ['end', () => endSharedExperience(MID), { ended: false }],
+  ['bad list', listSharedInvitations, { invitations: [null] }],
+  ['missing projection', () => getSharedExperience(MID), { sharedExperience: {} }],
+] as const)('refuses a contradictory or incomplete %s response', async (_, action, json) => {
+  responses.push({ status: 200, json });
+  expect((await action()).ok).toBe(false);
 });

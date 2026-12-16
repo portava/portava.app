@@ -13,8 +13,10 @@
  * any shared experience → nothing is shown. A read that FAILED → "Could not
  * load" with Try again — never an empty panel that reads as "nobody".
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
+import { useSharedDecision } from './useSharedDecision.ts';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import {
   endSharedExperience, getSharedExperience, inviteToRememberTogether, leaveSharedExperience, personLabel, withdrawInvitation,
@@ -23,15 +25,13 @@ import {
 
 type State = { s: 'loading' } | { s: 'hidden' } | { s: 'error'; message: string } | { s: 'ok'; view: SharedExperienceView };
 
-export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string; viewerId: string }) {
+export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId: string; viewerId: string; access: MemoryDetailAccess }) {
   const [state, setState] = useState<State>({ s: 'loading' });
-  const [notice, setNotice] = useState<string | null>(null);
-  // A ref, not state: two taps in one frame would both see an idle state.
-  const inFlight = useRef(false);
-
   const load = useCallback(async () => {
+    if (!access.isCurrent() || viewerId !== access.viewerId) return;
     setState({ s: 'loading' });
-    const r = await getSharedExperience(memoryId);
+    const r = await getSharedExperience(memoryId, access);
+    if (!access.isCurrent()) return;
     if (!r.ok) {
       setState(r.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: r.message });
       return;
@@ -39,24 +39,13 @@ export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string
     const v = r.sharedExperience;
     const nothingToShow = !v || (v.viewerRole === 'host' && v.experienceId === null && v.pending.length === 0 && v.invitable.length === 0);
     setState(nothingToShow ? { s: 'hidden' } : { s: 'ok', view: v });
-  }, [memoryId]);
+  }, [memoryId, viewerId, access]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const run = useCallback(async (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setNotice(null);
-    try {
-      const r = await work();
-      setNotice(r.ok ? done : (r.message ?? 'That did not work. Please try again.'));
-      await load();
-    } finally {
-      inFlight.current = false;
-    }
-  }, [load]);
-
-  if (state.s === 'hidden') return null;
+  const { run, notice, pending } = useSharedDecision(access, load);
+  if (!access.isCurrent() || viewerId !== access.viewerId) return null;
+  if (state.s === 'hidden') return notice ? <Text style={s.notice} accessibilityLiveRegion="polite">{notice}</Text> : null;
   if (state.s === 'loading') {
     return <View style={s.box} testID="remember-together-loading"><ActivityIndicator color={color.deep} /></View>;
   }
@@ -79,6 +68,7 @@ export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string
   return (
     <View style={s.box} testID="remember-together">
       <Text style={s.title}>Remember this together</Text>
+      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="remember-together-pending" /> : null}
       {v.viewerRole === 'host' ? (
         <Text style={s.body}>Invite people tagged here. Each of you keeps your own Memory, and nothing is shared until someone accepts.</Text>
       ) : null}
@@ -88,8 +78,8 @@ export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string
       {v.pending.map((p) => (
         <View key={`pending-${p.userId}`} style={s.row} testID={`remember-together-pending-${p.userId}`}>
           <Text style={s.body}>{`${personLabel(p)} — invited`}</Text>
-          <Pressable testID={`remember-together-withdraw-${p.userId}`} style={s.linkButton} accessibilityRole="button"
-            onPress={() => void run(() => withdrawInvitation(memoryId, p.userId), `Invitation to ${personLabel(p)} withdrawn.`)}>
+          <Pressable disabled={pending} testID={`remember-together-withdraw-${p.userId}`} style={s.linkButton} accessibilityRole="button"
+            onPress={() => void run(() => withdrawInvitation(v.hostMemoryId, p.userId, access), `Invitation to ${personLabel(p)} withdrawn.`)}>
             <Text style={s.link}>Withdraw</Text>
           </Pressable>
         </View>
@@ -97,23 +87,23 @@ export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string
       {v.invitable.map((p) => (
         <View key={`invitable-${p.userId}`} style={s.row} testID={`remember-together-invitable-${p.userId}`}>
           <Text style={s.body}>{personLabel(p)}</Text>
-          <Pressable testID={`remember-together-invite-${p.userId}`} style={s.linkButton} accessibilityRole="button"
-            onPress={() => void run(() => inviteToRememberTogether(memoryId, p.userId), `${personLabel(p)} was invited. Nothing is shared unless they accept.`)}>
+          <Pressable disabled={pending} testID={`remember-together-invite-${p.userId}`} style={s.linkButton} accessibilityRole="button"
+            onPress={() => void run(() => inviteToRememberTogether(v.hostMemoryId, p.userId, access), `${personLabel(p)} was invited. Nothing is shared unless they accept.`)}>
             <Text style={s.link}>Invite</Text>
           </Pressable>
         </View>
       ))}
       {v.viewerRole === 'host' && (v.experienceId !== null || v.pending.length > 0) ? (
-        <Pressable testID="remember-together-end" style={s.button} accessibilityRole="button"
+        <Pressable disabled={pending} testID="remember-together-end" style={s.button} accessibilityRole="button"
           onPress={() => confirmThen('End for everyone?', 'Everyone keeps their own Memory. The shared link and every invitation are removed.', 'End',
-            () => void run(() => endSharedExperience(memoryId), 'Ended. Everyone keeps their own Memory.'))}>
+            () => void run(() => endSharedExperience(v.hostMemoryId, access), 'Ended. Everyone keeps their own Memory.'))}>
           <Text style={s.buttonText}>End for everyone</Text>
         </Pressable>
       ) : null}
       {v.viewerRole === 'participant' && v.experienceId ? (
-        <Pressable testID="remember-together-leave" style={s.button} accessibilityRole="button"
+        <Pressable disabled={pending} testID="remember-together-leave" style={s.button} accessibilityRole="button"
           onPress={() => confirmThen('Leave?', 'You keep your own Memory. You will no longer be shown as remembering this together.', 'Leave',
-            () => void run(() => leaveSharedExperience(v.experienceId as string), 'You left. Your own Memory is unchanged.'))}>
+            () => void run(() => leaveSharedExperience(v.experienceId as string, access), 'You left. Your own Memory is unchanged.'))}>
           <Text style={s.buttonText}>Leave</Text>
         </Pressable>
       ) : null}

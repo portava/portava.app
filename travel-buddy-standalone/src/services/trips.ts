@@ -177,7 +177,7 @@ export class TripsReadUnavailableError extends Error {
   }
 }
 
-export async function listMyTrips(context?: import('./ownedApiRequest.ts').OwnedApiContext): Promise<TripRow[]> {
+export async function listMyTrips(context?: OwnedApiContext): Promise<TripRow[]> {
   if (!isSupabaseConfigured) return [];
   // Must go through GET /api/trips/me, which scopes by trip_members
   // (owner OR any non-"invited" role) — the same membership definition used
@@ -188,7 +188,7 @@ export async function listMyTrips(context?: import('./ownedApiRequest.ts').Owned
   const token = context ? null : await freshToken();
   if (!context && !token) return [];
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = context ? await (await import('./ownedApiRequest.ts')).fetchOwnedApi('/api/trips/me', context)
+  const res = context ? await fetchOwnedApi('/api/trips/me', context)
     : await fetch(`${apiBase}/api/trips/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });

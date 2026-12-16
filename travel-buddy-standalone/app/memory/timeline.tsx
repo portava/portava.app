@@ -34,7 +34,7 @@ export default function MemoryTimelineRoute() {
       testID="memory-timeline-screen"
       title="Your timeline"
       intro="Only you can see this."
-      header={<><Pressable accessibilityRole="button" onPress={() => router.push('/memory/chapters' as never)} style={{ padding: space.lg }}><Text style={{ color: color.deep }}>Your Life Chapters</Text></Pressable><SharedExperienceInvitations /><CandidateInbox /></>}
+      header={access => <><Pressable accessibilityRole="button" onPress={() => access.isCurrent() && router.push('/memory/chapters' as never)} style={{ padding: space.lg }}><Text style={{ color: color.deep }}>Your Life Chapters</Text></Pressable><SharedExperienceInvitations access={access} /><CandidateInbox access={access} /></>}
       load={load}
       emptyTitle="No memories yet"
       emptyBody="Memories you make from your trips and places will line up here."
