@@ -248,16 +248,19 @@ export async function requestPasswordReset(email: string): Promise<{ error?: str
  * Change the authenticated user's password via Supabase Auth.
  * Requires an active session (the user must be signed in).
  */
-export async function changePassword(newPassword: string): Promise<{ error?: string }> {
+export async function changePassword(
+  newPassword: string,
+  auth: Pick<typeof supabase.auth, 'updateUser'> = supabase.auth,
+): Promise<{ error?: string; userId?: string }> {
   if (!isSupabaseConfigured) return { error: 'Backend not configured.' };
-  let error: any;
   try {
-    ({ error } = await supabase.auth.updateUser({ password: newPassword }));
+    const { data, error } = await auth.updateUser({ password: newPassword });
+    if (error) return { error: error.message };
+    if (!data?.user?.id) return { error: 'The password update was not confirmed.' };
+    return { userId: data.user.id };
   } catch (e) {
     return { error: networkMessage(e) };
   }
-  if (error) return { error: error.message };
-  return {};
 }
 
 /** Ask the API server to look up the @handle associated with an email address. */

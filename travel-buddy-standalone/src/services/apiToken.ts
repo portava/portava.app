@@ -9,7 +9,7 @@
  * should obtain tokens through this function so token handling only needs to
  * change in one place.
  */
-import { supabase as _realSupabase } from '../lib/supabase.ts';
+import { authedClient, supabase as _realSupabase } from '../lib/supabase.ts';
 
 /** How many seconds before expiry we proactively refresh. */
 const EXPIRY_MARGIN_SECONDS = 60;
@@ -80,4 +80,29 @@ export async function isCurrentSessionToken(ownerId: string, token: string): Pro
     const session = data?.session as { access_token?: string; user?: { id?: string } } | null | undefined;
     return session?.user?.id === ownerId && session.access_token === token;
   } catch { return false; }
+}
+
+// Read-only session check for finalizing a write without returning credentials.
+export async function matchesCurrentSession(
+  matches: (session: import('@supabase/supabase-js').Session) => boolean,
+): Promise<boolean> {
+  const { data: { session }, error } = await _realSupabase.auth.getSession();
+  return !error && !!session && matches(session);
+}
+
+/** Bind a sensitive SDK write to the verified session. updateUser otherwise
+ * reads mutable shared storage asynchronously and writes the session back
+ * after the response. The app's non-persisting client does neither. */
+export async function sessionBoundAuth(
+  matches: (session: import('@supabase/supabase-js').Session) => boolean,
+) {
+  const token = await freshToken();
+  if (!token) return null;
+  const { data: { session } } = await _realSupabase.auth.getSession();
+  if (!session || session.access_token !== token || !session.refresh_token || !matches(session)) return null;
+  const { auth } = authedClient(token);
+  const checked = await auth.setSession({ access_token: token, refresh_token: session.refresh_token });
+  if (checked.error || !checked.data.session || !matches(checked.data.session)) return null;
+  if (!await isCurrentSessionToken(session.user.id, token) || !matches(session)) return null;
+  return auth;
 }

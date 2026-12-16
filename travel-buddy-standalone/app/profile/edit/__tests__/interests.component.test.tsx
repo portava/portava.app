@@ -114,13 +114,13 @@ describe('InterestsScreen — dirty/save/guard', () => {
   it('save button is disabled before any chip is toggled', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
 
-    await act(async () => { render(<InterestsScreen />); });
+    await render(<InterestsScreen />);
 
     // Wait for chips to appear.
     await waitFor(() => expect(screen.getByText('Photography')).toBeTruthy());
 
     // Pressing save with no change must not reach updateMyProfile.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     expect(mockUpdateMyProfile).not.toHaveBeenCalled();
   });
@@ -132,15 +132,15 @@ describe('InterestsScreen — dirty/save/guard', () => {
       data: makeProfile({ interests: ['food', 'photography'] }),
     });
 
-    await act(async () => { render(<InterestsScreen />); });
+    await render(<InterestsScreen />);
 
     await waitFor(() => expect(screen.getByText('Photography')).toBeTruthy());
 
     // Toggle Photography — form is now dirty.
-    await act(async () => { fireEvent.press(screen.getByText('Photography')); });
+    await fireEvent.press(screen.getByText('Photography'));
 
     // Press save.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     await waitFor(() => expect(mockUpdateMyProfile).toHaveBeenCalledTimes(1));
     expect(mockUpdateMyProfile).toHaveBeenCalledWith(
@@ -156,18 +156,18 @@ describe('InterestsScreen — dirty/save/guard', () => {
 
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
-    await act(async () => { render(<InterestsScreen />); });
+    await render(<InterestsScreen />);
 
     await waitFor(() => expect(screen.getByText('Photography')).toBeTruthy());
 
     // Toggle Photography — form becomes dirty.
-    await act(async () => { fireEvent.press(screen.getByText('Photography')); });
+    await fireEvent.press(screen.getByText('Photography'));
 
     // The guard handler must have been registered.
     expect(capturedBeforeRemoveHandler).not.toBeNull();
 
     // Simulate a back-navigation attempt with unsaved changes.
-    act(() => {
+    await act(async () => {
       capturedBeforeRemoveHandler!({ preventDefault: jest.fn(), data: { action: {} } });
     });
 

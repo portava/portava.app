@@ -6,7 +6,7 @@
  * Until configured, isSupabaseConfigured is false and services no-op gracefully
  * so the app keeps running on mock data.
  */
-import { createClient } from '@supabase/supabase-js';
+import { createClient, processLock } from '@supabase/supabase-js';
 import type { Database } from '@db-types';
 import { SecureStoreAdapter } from './secureStore.ts';
 
@@ -25,6 +25,10 @@ export const supabase = createClient<Database>(url || 'https://placeholder.supab
     autoRefreshToken: isSupabaseConfigured,
     detectSessionInUrl: false,
     storage: SecureStoreAdapter,
+    // auth-js 2.108.2 otherwise clears a newer session when an earlier
+    // sign-out completes late. Keep passwordRecovery.sdk as an upgrade gate
+    // when replacing this v2 lock on a future SDK major.
+    lock: processLock,
   },
 });
 
