@@ -31,15 +31,15 @@ export function usePrivateSurfaceKey(): string {
 /** Navigation focus can outlive a background transition. Retire the read
  * while hidden and recheck authorization once on return. Ignore transient
  * inactive states, including a system permission dialog. */
-export function usePrivateFocusEffect(start: () => () => void) {
+export function usePrivateFocusEffect(start: () => (reason: 'background' | 'blur') => void) {
   useFocusEffect(useCallback(() => {
     let stop = AppState.currentState === 'background' ? undefined : start();
     const listener = AppState.addEventListener('change', state => {
       if (state === 'background') {
-        stop?.();
+        stop?.('background');
         stop = undefined;
       } else if (state === 'active' && !stop) stop = start();
     });
-    return () => { listener.remove(); stop?.(); };
+    return () => { listener.remove(); stop?.('blur'); };
   }, [start]));
 }

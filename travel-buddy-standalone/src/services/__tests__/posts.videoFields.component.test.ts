@@ -6,12 +6,26 @@
  * post served with `media: []` and a `.mov` in `media_urls` had nothing left that said "video".
  * Drives the real getPostById against a fetch stub with e4bbf335's production shape.
  */
-process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
+import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken, emitObservedAuthEvent, observedOwnerSession } from './observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession, invalidateDiscoveryCaches } from '../discoveryViewerScope.ts';
 
-// NOTE: intentionally exhaustive — the two exports posts.ts reads from supabase.
-jest.mock('../../lib/supabase.ts', () => ({ supabase: {}, isSupabaseConfigured: true }));
-// NOTE: intentionally exhaustive — the one export posts.ts reads.
-jest.mock('../apiToken.ts', () => ({ freshToken: async () => 'test-token' }));
+beforeEach(() => {
+  setDiscoveryViewerFromSession('a');
+  seedObservedOwnerSession('a','login');
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+  const session = { access_token:observedOwnerAccessToken('a','login'), expires_at:Math.floor(Date.now()/1000)+3600 };
+  _setTestSupabase({ auth:{getSession:async () => ({data:{session}})} } as any);
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  _resetTestSupabase();
+  if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
+});
 
 import { getPostById } from '../posts.ts';
 
@@ -39,4 +53,51 @@ test('has_video true and a recorded thumbnail are carried', async () => {
   expect(r.data?.hasVideo).toBe(true);
   expect(r.data?.mediaType).toBeNull();
   expect(r.data?.mediaThumbnailUrl).toBe(`${MOV}.poster.jpg`);
+});
+
+// The detail client must use the same observed login as comment writes.
+function waitForBody() {
+  let finish!: (value: unknown) => void;
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  const result = new Promise<unknown>(resolve => { finish = resolve; });
+  global.fetch = jest.fn(async () => ({ ok:true, status:200, json: () => { start(); return result; } })) as unknown as typeof fetch;
+  return { started, finish };
+}
+
+it.each(['another account', 'a new login', 'a scope withdrawal'])('discards post details decoded after %s', async change => {
+  const body = waitForBody();
+  const pending = getPostById('p2');
+  await body.started;
+  if (change === 'a scope withdrawal') invalidateDiscoveryCaches();
+  else emitObservedAuthEvent('SIGNED_IN', observedOwnerSession(change === 'a new login' ? 'a' : 'b', 'replacement'));
+  body.finish({id:'p2',author_id:'other',content:'private text',status:'active'});
+  const result = await pending;
+  expect(result.ok).toBe(false);
+  expect(result.data).toBeNull();
+  expect(JSON.stringify(result)).not.toContain('private text');
+});
+
+it('refuses a mismatched post or author and does not reuse the HTTP cache', async () => {
+  for (const data of [
+    {id:'p3', author_id:'other'},
+    {id:'p2', author_id:'other',author:{id:'a'}},
+    {id:'p2', author_id:'other',status:'deleted'},
+  ]) {
+    serve(data);
+    expect((await getPostById('p2')).data).toBeNull();
+    expect(fetch).toHaveBeenCalledWith('https://api.test/api/posts/p2',expect.objectContaining({cache:'no-store',redirect:'error'}));
+  }
+});
+
+it('does not dispatch when the login changes while getting a token', async () => {
+  let provide!: (value: unknown) => void;
+  const token = new Promise(resolve => { provide = resolve; });
+  _setTestSupabase({auth:{getSession: () => token}} as any);
+  serve({id:'p2', author_id:'other'});
+  const pending = getPostById('p2');
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('b','new-login'));
+  provide({data:{session:{access_token:observedOwnerAccessToken('b','new-login'),expires_at:Math.floor(Date.now()/1000)+3600}}});
+  expect((await pending).data).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
 });

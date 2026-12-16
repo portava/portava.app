@@ -1,4 +1,5 @@
-import { messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Posts service — typed client over the API SERVER (not supabase tables).
  *
@@ -402,18 +403,25 @@ export async function listTripPosts(tripId: string): Promise<PostResult<PostRow[
 /** Fetch a single post by ID. Returns not_found when the post does not exist or is hidden from the caller. */
 export async function getPostById(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
-
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
   try {
-    const res = await fetch(`${apiBase()}/api/posts/${encodeURIComponent(postId)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetchOwnedApi(`/api/posts/${encodeURIComponent(postId)}`, { owner });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
+      if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
       return mapApiError<PostRow>(res.status, body);
     }
-    return { ok: true, data: mapPost(await res.json()) };
+    const row = await res.json();
+    if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    // The detail route selects a single active row by id. Never attach another
+    // post's content, account controls or author to the requested route.
+    if (!row || typeof row.id !== 'string' || row.id.toLowerCase() !== postId.toLowerCase()
+      || !row.author_id || (row.author && row.author.id !== row.author_id)
+      || (row.status != null && row.status !== 'active') || row.deleted_at != null) {
+      return { ok: false, data: null, errorKind: 'not_found' };
+    }
+    return { ok: true, data: mapPost(row) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
