@@ -10,7 +10,7 @@ import { acceptTripInvite, declineTripInvite, getPendingTripInvites } from '../t
 import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
-import { deleteDraft, listEvents, saveEvent, unsaveEvent } from '../events.ts';
+import { deleteDraft, listEvents, readEventBookmarks, saveEvent, unsaveEvent } from '../events.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -264,4 +264,26 @@ it('nearby pagination cannot resend coordinates after a session change during de
   const result = await listEvents({ nearLat: 12, nearLng: 21 }, { owner });
   expect(result.ok).toBe(false);
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('keeps bookmark batches owner-bound and refuses unexpected, ambiguous or late status replies', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  const read = () => readEventBookmarks(['market', 'fair'], { owner });
+  const row = { id: 'market', saved: true };
+  for (const bookmarks of [[row, row], [{ ...row, id: 'elsewhere' }], [{ ...row, saved: 'false' }], null]) {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ bookmarks }) });
+    expect(await read()).toBeNull();
+  }
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ bookmarks: [row] }) });
+  expect(await read()).toEqual(new Map([['market', true]]));
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/events/saved/status', expect.objectContaining({
+    method: 'POST', cache: 'no-store', body: JSON.stringify({ ids: ['market', 'fair'] }),
+  }));
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','session-b'));
+    return { bookmarks: [row] };
+  } });
+  expect(await read()).toBeNull();
+  expect(await read()).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(6);
 });

@@ -622,8 +622,29 @@ export async function unsaveEvent(eventId: string, context?: OwnedApiContext): P
 export async function getSavedEvents(
   page = 1,
   context?: OwnedApiContext,
-): Promise<ApiResult<{ events: EventListItem[]; page: number }>> {
+): Promise<ApiResult<{ events: EventListItem[]; page: number; complete?: boolean }>> {
   return apiCall(`/api/events/saved?page=${page}`, {}, context);
+}
+
+// Omitted IDs have no current permission receipt. Never fill them in as false.
+export async function readEventBookmarks(
+  ids: string[], context: OwnedApiContext,
+): Promise<Map<string, boolean> | null> {
+  if (!context.owner || !ids.length || ids.length > 50 || new Set(ids).size !== ids.length) return null;
+  try {
+    const response = await fetchOwnedApi('/api/events/saved/status', { ...context, method: 'POST', body: { ids } });
+    if (!response.ok) return null;
+    const body = await response.json();
+    if (!Array.isArray(body?.bookmarks) || body.bookmarks.length > ids.length) return null;
+    const checked = new Map<string, boolean>();
+    for (const row of body.bookmarks) {
+      if (!ids.includes(row?.id) || typeof row.saved !== 'boolean' || checked.has(row.id)) return null;
+      checked.set(row.id, row.saved);
+    }
+    return checked;
+  } catch {
+    return null;
+  }
 }
 
 // ── Share / report ────────────────────────────────────────────────────────────

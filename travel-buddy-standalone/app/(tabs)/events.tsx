@@ -23,7 +23,7 @@ import {
   Bookmark, Users, FileEdit, Bell, Filter, X,
 } from 'lucide-react-native';
 import {
-  listEvents, listMyEvents, listFollowingEvents, listCircleEvents, getSavedEvents, getMyDrafts, getMyEventInvites,
+  listEvents, listMyEvents, listFollowingEvents, listCircleEvents, getSavedEvents, readEventBookmarks, getMyDrafts, getMyEventInvites,
   saveEvent, unsaveEvent, deleteDraft,
   type EventListItem, type EventDraft, type EventInvite,
 } from '../../src/services/events';
@@ -146,7 +146,10 @@ function EventsTabScreen() {
   // the main load() call.
   const myEventIdsRef = useRef<Set<string>>(new Set());
 
-  const [savedKnown, setSavedKnown] = useState(false);
+  const [savedKnown, setSavedKnown] = useState<'all' | Set<string>>(new Set());
+  const [withheld, setWithheld] = useState<Set<string>>(new Set());
+  const checkBookmarks = useRef<((items: EventListItem[], location?: AbortController) => void) | null>(null);
+  const knowsBookmark = (id: string) => savedKnown === 'all' || savedKnown.has(id);
   const [discarding, setDiscarding] = useState<string | null>(null);
   const discardLock = useRef(false);
   const focused = useRef<EventsOwner | null>(null);
@@ -157,7 +160,7 @@ function EventsTabScreen() {
   const clearCards = useCallback(() => {
     setTodayEvents([]); setTomorrowEvents([]); setWeekendEvents([]);
     setFollowingEvents([]); setCircleEvents([]); setCategoryRows({});
-    setSavedEvents([]); setSavedIds(new Set()); setSavedKnown(false);
+    setSavedEvents([]); setSavedIds(new Set()); setSavedKnown(new Set()); setWithheld(new Set()); checkBookmarks.current = null;
     setDrafts([]); setPendingInvites([]); setMyEvents([]);
     myEventIdsRef.current.clear();
     nearby.current?.abort();
@@ -173,6 +176,7 @@ function EventsTabScreen() {
     const active = focused.current;
     if (!active?.isCurrent()) return;
     page.current?.abort();
+    checkBookmarks.current = null;
     const request = new AbortController();
     page.current = request;
     const current = () => active.isCurrent() && !request.signal.aborted;
@@ -249,9 +253,47 @@ function EventsTabScreen() {
       setFollowingEvents(dedupedFollowing);
       setCircleEvents(dedupedCircle);
       const saved = savedRes.ok ? savedRes.data?.events : undefined;
-      setSavedKnown(Array.isArray(saved));
+      const known = new Set((saved ?? []).map(e => e.id));
+      const complete = Array.isArray(saved) && savedRes.data?.complete === true;
+      setWithheld(new Set());
+      setSavedKnown(complete ? 'all' : known);
       setSavedEvents(saved ?? []);
-      setSavedIds(new Set((saved ?? []).map(e => e.id)));
+      setSavedIds(known);
+      if (Array.isArray(saved) && !complete) {
+        // One lookup per distinct displayed ID per load, even if the same
+        // event appears in several time, social and category rows.
+        const requested = new Set(known);
+        checkBookmarks.current = (items, location) => {
+          const missing = [...new Set(items.map(item => item.id))].filter(id => !requested.has(id));
+          const valid = () => current() && !location?.signal.aborted;
+          for (let start = 0; start < missing.length; start += 50) {
+            const ids = missing.slice(start, start + 50);
+            ids.forEach(id => requested.add(id));
+            const release = () => ids.forEach(id => requested.delete(id));
+            location?.signal.addEventListener('abort', release, { once: true });
+            void readEventBookmarks(ids, {
+              owner: active.owner, signal: location?.signal ?? request.signal, isCurrent: valid,
+            }).then(checked => {
+              location?.signal.removeEventListener('abort', release);
+              if (!valid()) return;
+              if (checked && checked.size !== ids.length) {
+                // A successful receipt omits only cards no longer authorized.
+                setWithheld(previous => new Set([...previous, ...ids.filter(id => !checked.has(id))]));
+              }
+              if (!checked || checked.size !== ids.length)
+                setError(previous => previous ?? 'Some bookmarks could not be checked.');
+              if (!checked?.size) return;
+              setSavedIds(previous => {
+                const next = new Set(previous);
+                checked.forEach((saved, id) => { if (saved) next.add(id); });
+                return next;
+              });
+              setSavedKnown(previous => previous === 'all' ? previous : new Set([...previous, ...checked.keys()]));
+            });
+          }
+        };
+        checkBookmarks.current([...rawMy, ...dedupedToday, ...dedupedTomorrow, ...dedupedWeekend, ...dedupedFollowing, ...dedupedCircle]);
+      }
       setDrafts(draftsRes.ok ? draftsRes.data?.drafts ?? [] : []);
       setPendingInvites(invitesRes.ok ? (invitesRes.data?.invites ?? []).filter(i => i.status === 'pending') : []);
       setCategoryRows({});
@@ -272,6 +314,7 @@ function EventsTabScreen() {
           if (result?.ok) rows[c] = (result.data?.events ?? []).filter(e => !myIds.has(e.id));
         });
         setCategoryRows(rows);
+        checkBookmarks.current?.(Object.values(rows).flat());
         if (catResults.some(r => !r.ok)) setError(previous => previous ?? 'Some event sections could not be checked.');
       }
     } catch {
@@ -342,6 +385,7 @@ function EventsTabScreen() {
       if (!res.ok) { setNearMeOutcome('failed'); return; }
       const found = (res.data?.events ?? []).filter(e => !myEventIdsRef.current.has(e.id));
       setNearMeEvents(found);
+      checkBookmarks.current?.(found, request);
       setNearMeOutcome(found.length === 0 ? 'empty' : 'idle');
     } catch {
       if (current()) setNearMeOutcome('failed');
@@ -408,7 +452,7 @@ function EventsTabScreen() {
   // A lost reply can follow a successful write. Re-read instead of replaying it.
   async function handleSaveToggle(ev: EventListItem) {
     const active = focused.current;
-    if (!active?.isCurrent() || !savedKnown || savingLockRef.current.has(ev.id)) return;
+    if (!active?.isCurrent() || !knowsBookmark(ev.id) || savingLockRef.current.has(ev.id)) return;
     const original = page.current;
     savingLockRef.current.add(ev.id);
     const wasSaved = savedIds.has(ev.id);
@@ -461,10 +505,10 @@ function EventsTabScreen() {
     onSeeAll?: () => void,
     skipDedup?: boolean,
   ) {
-    const items = skipDedup ? itemsIn : itemsIn.filter((e) => !myEventIds.has(e.id));
+    const items = itemsIn.filter(e => !withheld.has(e.id) && (skipDedup || !myEventIds.has(e.id)));
     if (items.length === 0) return null;
     return (
-      <View style={styles.section}>
+      <View key={title} style={styles.section}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleRow}>
             {icon}
@@ -506,7 +550,7 @@ function EventsTabScreen() {
                 coverDisclaimerRequired={item.coverDisclaimerRequired}
                 coverDisclaimerText={item.coverDisclaimerText}
                 onPress={() => router.push(`/event/${item.id}` as any)}
-                onToggleSave={savedKnown ? () => handleSaveToggle(item) : undefined}
+                onToggleSave={knowsBookmark(item.id) ? () => handleSaveToggle(item) : undefined}
                 onRsvp={() => router.push(`/event/${item.id}` as any)}
               />
             </View>
