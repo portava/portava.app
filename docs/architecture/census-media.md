@@ -4287,7 +4287,7 @@ With it off, the composer takes the pre-existing signed-PUT path. The only
 changes on that path are the poster and the MD320 envelope check.
 
 **§39 — an offline media cache that is scoped, aged, account-isolated and revocable.**
-`travel-buddy-standalone/src/services/media/mediaCache.ts:228#export class MediaCache`
+`travel-buddy-standalone/src/services/media/mediaCache.ts:230#export class MediaCache`
 keeps one scope per §39 line that has a projection to cache, each with its own
 TTL and cap (`travel-buddy-standalone/src/services/media/mediaCache.ts:63#export const SCOPE_POLICY`).
 It evicts least-recently-read first and holds a global image byte budget.
@@ -4304,10 +4304,10 @@ the copy, and an auth failure is never covered.
 The lenses read through it:
 
 - Places: `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:175#placeViewOffline(placeId, { signal: opts.signal })`
-  over `travel-buddy-standalone/src/services/media/mediaOffline.ts:147#export function placeViewOffline(`.
+  over `travel-buddy-standalone/src/services/media/mediaOffline.ts:170#export function placeViewOffline(`.
 - People: `travel-buddy-standalone/src/features/media/screens/MediaPeopleScreen.tsx:33#peopleOffline({ signal: opts.signal })`,
   which stores only the Trip Crew groups
-  (`travel-buddy-standalone/src/services/media/mediaOffline.ts:216#export function crewSlice`).
+  (`travel-buddy-standalone/src/services/media/mediaOffline.ts:229#export function crewSlice`).
 - Experiences: `travel-buddy-standalone/src/features/media/screens/MediaExperiencesScreen.tsx:52#experiencesOffline(ids, { signal: opts.signal })`.
   A trip is filed as trip media and an event as event checkpoint visuals, and a
   mixed list is labelled by its OLDEST member.
@@ -4319,8 +4319,8 @@ Private images resolve to the cached local file only when the sign endpoint is
 UNREACHABLE. A DENIAL purges the copy
 (`travel-buddy-standalone/src/services/mediaUrl.ts:104#await applyOfflineCopies(unsigned, result)`).
 Saved places and current or upcoming trips are cached BEFORE they are needed
-(`travel-buddy-standalone/src/services/media/mediaOffline.ts:269#export async function prepareOfflineMedia`,
-`travel-buddy-standalone/src/services/media/mediaOfflineDevice.ts:72#export function installMediaOfflineWarmup(`).
+(`travel-buddy-standalone/src/services/media/mediaOffline.ts:282#export async function prepareOfflineMedia`,
+`travel-buddy-standalone/src/services/media/mediaOfflineDevice.ts:75#export function installMediaOfflineWarmup(`).
 That warm-up is mounted only while `MEDIA_WORLD_SHELL_ENABLED` is on
 (`travel-buddy-standalone/app/_layout.tsx:348#<MediaOfflineWarmupSetup />`).
 
@@ -4763,7 +4763,7 @@ lane D deliberately did not duplicate.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD297 | **W** | **C** | The Hidden Gems lens now reads through the offline cache (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:52#gemsOffline({ city, signal: opts.signal })`) and labels cached gems with their age (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:128#testID="gem-lens-cached"`). `gemsOffline` is re-typed to lane A's `HiddenGemLensProjection` (`travel-buddy-standalone/src/services/media/mediaOffline.ts:243#export function gemsOffline(`). "Where permitted" is kept against the real payload: lane D's filter keyed on a `locationPrecision` field no endpoint sends, so now no gem the server declined to NAME is copied onto a device (`travel-buddy-standalone/src/services/media/mediaOffline.ts:239#export function permittedGems(`). An unreadable list (`gemLensReadState`'s `list_unreadable`) is treated as an outage and answered from cache. It never clears the cache as "no gems here". Tests: `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:352#it('MD297 hidden gems where permitted`, `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:372#it('MD297 an UNREADABLE gem list is an outage`, `travel-buddy-standalone/src/services/media/__tests__/offlineLenses.component.test.tsx:91#it('Hidden Gems lens (MD297)`. **Mutations, each seen red:** i1, store unnamed gems; i2, an unreadable list read as a list; i3, the lens fetching past the cache (both component cases). Dark: the lens is in the World shell. |
+| MD297 | **W** | **C** | The Hidden Gems lens now reads through the offline cache (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:52#gemsOffline({ city, signal: opts.signal })`) and labels cached gems with their age (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:128#testID="gem-lens-cached"`). `gemsOffline` is re-typed to lane A's `HiddenGemLensProjection` (`travel-buddy-standalone/src/services/media/mediaOffline.ts:256#export function gemsOffline(`). "Where permitted" is kept against the real payload: lane D's filter keyed on a `locationPrecision` field no endpoint sends, so now no gem the server declined to NAME is copied onto a device (`travel-buddy-standalone/src/services/media/mediaOffline.ts:252#export function permittedGems(`). An unreadable list (`gemLensReadState`'s `list_unreadable`) is treated as an outage and answered from cache. It never clears the cache as "no gems here". Tests: `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:493#it('MD297 hidden gems where permitted`, `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:513#it('MD297 an UNREADABLE gem list is an outage`, `travel-buddy-standalone/src/services/media/__tests__/offlineLenses.component.test.tsx:91#it('Hidden Gems lens (MD297)`. **Mutations, each seen red:** i1, store unnamed gems; i2, an unreadable list read as a list; i3, the lens fetching past the cache (both component cases). Dark: the lens is in the World shell. |
 | MD322 | **N** | **C** | A client context service over the server-resolved §7 context exists, at a different path from the one the row names, in two parts. `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1405#export function fetchMediaContextRefs(` reads the refs `GET /media/:id/actions` emits for the viewer. `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:62#export function mapContextRefs(` and `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:99#export function buildContextGraph(` turn them into edges. The one consumer is `travel-buddy-standalone/src/features/media/components/MediaContextSheet.tsx:52#fetchMediaContextRefs(media.id`. Proven in §19: mC36, mC36b, mC36c and mC37–mC41 were seen red. **Same job, different path**, graded as MD325 was: the row's named file (`services/mediaContext.ts`) does not exist, and this census does not require one duplicated under that name. |
 | MD324 | **N** | **C** | A typed client of `GET /api/media/search` exists: `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1391#export function fetchMediaSearch(`. It maps through `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1310#export function mapMediaSearchResults(` into the seven §38 result lists, and a criteria-free query is answered locally with NO request. Its consumer is `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`, and its test is registered (`travel-buddy-standalone/src/features/media/__tests__/searchAndStores.test.ts:105#fetchMediaSearch(null) answers locally`). Proven in §19: mC26–mC35 were seen red. This row's own falsifier named `services/mediaSearch.ts`; §19.8 and §22 both put the name and location to the integrator. **Ruled: same job, different path**, as MD325. |
 
@@ -4912,7 +4912,7 @@ was touched.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD300 | **W** | **W** | The half §22.5 named is built. `/media/map` clusters now carry one cover each (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1784#return attachClusterCovers(sc, viewer, { generatedAt, clusters, totalPerspectives: media.length }, zoneMap);`), chosen after the directional override (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1987#const kept = await filterMediaProjectionVisibility(sc, viewer.viewerId, pool);`). The client maps the cover (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1459#export function mapMediaMapWithCovers(`), and the cache has the scope (`travel-buddy-standalone/src/services/media/mediaCache.ts:51#'map_thumbnails';`, `travel-buddy-standalone/src/services/media/mediaOffline.ts:335#export function mediaMapOffline(`). §22.5's own falsifier is met. **Still W:** nothing reaches the scope and nothing draws the cover. The one Media Map loads through the raw fetcher (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:65#fetchMediaMap({ city, signal: opts.signal }).then((r) =>`), and so do the Places and Experiences map modes. This is MD297's §22.5 state exactly. |
+| MD300 | **W** | **W** | The half §22.5 named is built. `/media/map` clusters now carry one cover each (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1784#return attachClusterCovers(sc, viewer, { generatedAt, clusters, totalPerspectives: media.length }, zoneMap);`), chosen after the directional override (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1987#const kept = await filterMediaProjectionVisibility(sc, viewer.viewerId, pool);`). The client maps the cover (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1459#export function mapMediaMapWithCovers(`), and the cache has the scope (`travel-buddy-standalone/src/services/media/mediaCache.ts:51#'map_thumbnails';`, `travel-buddy-standalone/src/services/media/mediaOffline.ts:349#export function mediaMapOffline(`). §22.5's own falsifier is met. **Still W:** nothing reaches the scope and nothing draws the cover. The one Media Map loads through the raw fetcher (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:65#fetchMediaMap({ city, signal: opts.signal }).then((r) =>`), and so do the Places and Experiences map modes. This is MD297's §22.5 state exactly. |
 | MD288 | **W** | **W** | The first half of §19.6's falsifier is built: `GET /media/search` accepts a center (a canonical place, or a point) and a radius of 100 m to 5 km (`artifacts/api-server/src/routes/mediaWorld.ts:334#const near = parseMediaSearchNear(req.query); if (!near.ok) { sendError(res, "invalid_payload", near.message); return; }`). The radius is resolved through the canonical Map's own place contract (§24.3), and the typed client sends it (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1498#export function mediaSearchNearParams(`). **Still W:** no screen sends it. The Search screen's "Near <city>" chip sets the CITY criterion (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:185#onPress={() => dispatch({ type: 'set_city', city: filters.city === nearCity ? null : nearCity })}`), and the screen calls the search with no `near` (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`). So "near Da Nang", asked on the screen, is still answered city-coarse. |
 
 These rows change no parsed count.
@@ -4963,13 +4963,13 @@ enforced there binds:
   the device.
 - **Revocation is honoured.** A server answer of "no clusters here" deletes the
   stored map
-  (`travel-buddy-standalone/src/services/media/mediaOffline.ts:344#{ isEmpty: (p) => p.clusters.length === 0, toStore: storedMap },`).
+  (`travel-buddy-standalone/src/services/media/mediaOffline.ts:358#{ isEmpty: (p) => p.clusters.length === 0, toStore: storedMap },`).
 - **An auth failure is never covered** by the cache.
 - **Freshness only decays.** Offline, the map is served with its "Cached ·
   updated" label and never reads live. One gap was closed here: a cluster's
   freshness has no age of its own, so `decayFreshness` could never demote it.
   Each stored cluster is therefore stamped with the least age it can have had
-  (`travel-buddy-standalone/src/services/media/mediaOffline.ts:320#ageMinutes: 0,`),
+  (`travel-buddy-standalone/src/services/media/mediaOffline.ts:334#ageMinutes: 0,`),
   and each cover with its real age. A "fresh" pin read back three hours later
   reads "recent".
 - **No coordinates.** The payload carries none, and the store's scrub still
@@ -4984,7 +4984,7 @@ CAP: cache-through only. A city's map is stored when it is viewed online; the
   there is no override) and, over HTTP,
   `artifacts/api-server/src/test/mediaWorldProjection.test.ts:2190#it("GET /media/map serves each cluster's cover, and not a hidden crew member's"`.
 - Client: `travel-buddy-standalone/src/features/media/__tests__/searchAndStores.test.ts:271#test('MD300 fetchMediaMap carries each cluster`
-  and `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:487#describe('MD300 — Map thumbnails:`
+  and `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:628#describe('MD300 — Map thumbnails:`
   (4 cases).
 
 **RED WHEN (narrowed from §22.5):** the Media Map's cluster source reads

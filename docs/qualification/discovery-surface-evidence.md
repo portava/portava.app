@@ -55,4 +55,14 @@ The [existing action service](../../travel-buddy-standalone/src/services/eventMe
 
 Local coverage includes a returned Trips screen, a delayed Pulse read, a lost reply and a viewer change. A separate loopback run exercised the mobile services and real application routes. It used synthetic accounts and simulated visibility observations. The 222 comparisons include 214 reused inputs and eight fresh HTTP snapshots. The count overlaps the earlier 276-case replay.
 
-Open work includes multi-device revocation, images and offline fallbacks, and an end-to-end graph or dispute correction on one retained candidate. Indoor guidance, sponsorship and new payout rules remain separate. No release gate changes follow from these local runs.
+## Offline images
+
+December 16 · `2d968139f` · [Local inputs, commands and results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/offline-image-revocation/README.md)
+
+The [existing media cache](../../travel-buddy-standalone/src/services/media/mediaCache.ts) keeps its account-specific keys, indexes, freshness limits and byte budget. While a transfer is pending, denial can remove an individual reference. A newer save, removal or account clear can retire a pending entry. Separate download paths keep an old completion from overwriting or deleting a freshly authorized image. Files are indexed only after the write is checked. The original observation time still determines age. Reads recheck the viewer after storage responds.
+
+Saved place warm-up uses the [same permission checks](../../travel-buddy-standalone/src/services/media/mediaOffline.ts) as a foreground read. An explicit refusal retires both the saved and recently viewed projections. An outage can use a permitted, dated copy. A delayed earlier read cannot restore the refused page. A missing local credential alone does not establish a new server denial.
+
+The local run exercised memory-backed storage and simulated transfers. It did not exercise the native file system, operating system image caches, a process killed during transfer, storage deletion failures or a withdrawal on a second phone. Devices cannot observe a new server decision while disconnected.
+
+Open work includes multi-device revocation, native image caching and an end-to-end graph or dispute correction on one retained candidate. Indoor guidance, sponsorship and new payout rules remain separate. No release gate changes follow from these local runs.
