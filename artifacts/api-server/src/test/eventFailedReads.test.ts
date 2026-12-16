@@ -1083,6 +1083,40 @@ describe("Saved events and direct trip adds use current access", () => {
     assert.equal(result.status, 201, result.raw);
     assert.equal(writesTo(d, "trip_plan_items").length, 1);
   });
+  const status = (ids: string[]) => call("POST", "/events/saved/status", "viewer", { ids });
+  it("distinguishes another viewer's bookmark from a withheld card and never returns the private event", async () => {
+    const s = world();
+    const other = EV.slice(0, -1) + "2", hidden = EV.slice(0, -1) + "3";
+    s.events!.push({ ...ev(s), id: other }, { ...ev(s), id: hidden, visibility: "invite_only" });
+    s.event_saves!.push({ event_id: other, user_id: HOST, saved_at: at(2) },
+      { event_id: hidden, user_id: VIEWER, saved_at: at(4) });
+    const d = install(s);
+    const result = await status([other, hidden, EV]);
+    assert.equal(result.status, 200, result.raw);
+    assert.deepEqual(result.body, { bookmarks: [{ id: other, saved: false }, { id: EV, saved: true }] });
+    assert.equal(d.strict.writes.length, 0);
+    assert.equal((await call("GET", "/events/saved", "viewer")).body.complete, false);
+  });
+  it("marks only the entire unfiltered first page complete", async () => {
+    install(world());
+    assert.equal((await call("GET", "/events/saved", "viewer")).body.complete, true);
+    assert.equal((await call("GET", "/events/saved?page=2", "viewer")).body.complete, false);
+  });
+  it("rejects empty, duplicate, malformed and oversized status requests before reading saves", async () => {
+    const d = install(world());
+    for (const ids of [[], [EV, EV], ["-".repeat(36)], Array.from({ length: 51 }, (_, i) => EV.slice(0,-2) + String(i).padStart(2,"0"))]) {
+      assert.equal((await status(ids)).status, 400);
+    }
+    assert.equal(d.statements.filter(st => st.table === "event_saves").length, 0);
+  });
+  for (const table of ["event_saves", "events", "event_roles", "event_rsvps", "blocks"]) {
+    it("withholds status on unread " + table, async () => {
+      install(world(), { faults: [{ table }] });
+      const result = await status([EV]);
+      assert.ok(result.status >= 500, result.raw);
+      assert.equal(result.body.bookmarks, undefined);
+    });
+  }
   it("batches a full saved page and retains only the current viewer's allowed cards in saved order", async () => {
     const s = world();
     const baseEvent = ev(s);
@@ -1107,8 +1141,20 @@ describe("Saved events and direct trip adds use current access", () => {
     assert.equal(page.status, 200, page.raw);
     assert.equal(page.cacheControl, "private, no-store");
     assert.deepEqual(page.body.events.map((e: Row) => e.id), expected.slice(0,-1));
+    assert.equal(page.body.complete, false);
     for (const table of ["event_roles","event_rsvps","circle_memberships","trip_members"]) {
       assert.equal(d.statements.filter(st => st.table === table).length, 1, table);
+    }
+    const last = expected.at(-1)!;
+    assert.deepEqual((await call("GET", "/events/saved?page=1", "viewer")).body.complete, false);
+    const start = d.statements.length;
+    const checked = await call("POST", "/events/saved/status", "viewer", { ids: expected });
+    assert.equal(checked.status, 200, checked.raw);
+    assert.equal(checked.cacheControl, "private, no-store");
+    assert.deepEqual(checked.body, { bookmarks: expected.map(id => ({ id, saved: true })) });
+    assert.equal(checked.body.bookmarks.at(-1)?.id, last);
+    for (const table of ["events", "event_saves", "event_roles", "event_rsvps", "circle_memberships", "trip_members"]) {
+      assert.equal(d.statements.slice(start).filter(st => st.table === table).length, 1, table);
     }
     const next = await call("GET", "/events/saved?limit=50&page=2", "viewer");
     assert.deepEqual(next.body.events.map((e: Row) => e.id), expected.slice(-1));

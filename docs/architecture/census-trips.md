@@ -10311,7 +10311,7 @@ refuses. The doors:
 `artifacts/api-server/src/routes/plan.ts:180#findVisibleSourcedPlanItem(client, tripId, user.id, "place", placeId)`,
 `artifacts/api-server/src/routes/trips.ts:1872#findVisibleSourcedPlanItem(client, tripId, user.id, b.sourceType, b.sourceId)`,
 `artifacts/api-server/src/routes/hiddenGems.ts:1309#findVisibleSourcedPlanItem(client, tripId, user.id, "hidden_gem"`
-and `artifacts/api-server/src/routes/events.ts:6466#findVisibleSourcedPlanItem(sc, tripId, user.id, "event", id)`.
+and `artifacts/api-server/src/routes/events.ts:6517#findVisibleSourcedPlanItem(sc, tripId, user.id, "event", id)`.
 Proven by `artifacts/api-server/src/test/planDuplicatePrivateItem.test.ts` (25: five doors × another's private item
 added and unnamed / another's public item a duplicate / the caller's own private item a duplicate / a shared item with
 sharing on a duplicate / with sharing off not), red before the fix at P1 and P5 of every door; mutants (count every row;

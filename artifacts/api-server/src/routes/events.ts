@@ -1829,17 +1829,73 @@ router.get("/events/saved", async (req, res) => {
     .order("saved_at", { ascending: false }).order("event_id", { ascending: true })
     .range(offset, offset + limit - 1); if (savesErr) { req.log.error({ err: savesErr }, "saved events"); sendError(res, "db_error", savesErr.message); return; } // wave 5 (event reads): was "nothing saved"
 
-  const ids = ((saves as any[]) ?? []).map((r: any) => r.event_id as string);
-  if (ids.length === 0) { res.json({ events: [], page, limit }); return; }
+  if (!Array.isArray(saves)) throw new EventAccessUnavailableError("event_saves", "missing saved page");
+  const ids = saves.map(row => row.event_id as string);
+  if (ids.length === 0) { res.json({ events: [], page, limit, complete: page === 1 }); return; }
 
-  const { data: events, error } = await sc.from("events").select("*").in("id", ids);
-  if (error) { req.log.error({ err: error }, "saved events"); sendError(res, "db_error", error.message); return; }
+  const cards = await readBookmarkCards(req, res, sc, user, ids, false);
+  if (!cards) return;
+  const { filtered, rsvps } = cards;
+  res.json({
+    events: filtered.map(e => formatEvent(e, user.id, { goingRsvp: ["going", "maybe"].includes(rsvps.get(e.id) ?? "") })),
+    page,
+    limit,
+    // A full page or even one withheld card cannot establish absence.
+    complete: page === 1 && ids.length < limit && filtered.length === ids.length,
+  });
+});
+
+// Check only visible IDs beyond the known saved page. Keep private candidate
+// IDs out of query strings. This read does not mutate saves or emit outcomes.
+const bookmarkBatch = z.object({
+  ids: z.array(z.string().uuid().toLowerCase()).min(1).max(50).refine(ids => new Set(ids).size === ids.length),
+}).strict();
+router.post("/events/saved/status", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const ctx = await requireUser(req, res);
+  if (!ctx) return;
+  const parsed = bookmarkBatch.safeParse(req.body);
+  if (!parsed.success) { sendError(res, "invalid_payload", "Expected 1 to 50 distinct event IDs."); return; }
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+  const { ids } = parsed.data;
+  const cards = await readBookmarkCards(req, res, sc, ctx.user, ids, true);
+  if (!cards) return;
+  const allowed = cards.filtered.map(event => event.id as string);
+  if (!allowed.length) { res.json({ bookmarks: [] }); return; }
+  const { data, error } = await sc.from("event_saves").select("event_id")
+    .eq("user_id", ctx.user.id).in("event_id", allowed);
+  if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("event_saves", error);
+  const saved = new Set(data.map(row => row.event_id));
+  if (saved.size !== data.length || data.some(row => !allowed.includes(row.event_id)))
+    throw new EventAccessUnavailableError("event_saves", "ambiguous saved events");
+  res.json({ bookmarks: allowed.map(id => ({ id, saved: saved.has(id) })) });
+});
+
+async function readBookmarkCards(
+  req: import("express").Request, res: import("express").Response,
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  ids: string[], statusOnly: boolean,
+) {
+  let events;
+  if (statusOnly) {
+    const { data, error } = await sc.from("events")
+      .select("id,host_id,state,visibility,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max").in("id", ids);
+    if (error) throw new EventAccessUnavailableError("events", error);
+    events = data;
+  } else {
+    const { data, error } = await sc.from("events").select("*").in("id", ids);
+    if (error) { req.log.error({ err: error }, "saved events"); sendError(res, "db_error", error.message); return; }
+    events = data;
+  }
+  if (!Array.isArray(events)) throw new EventAccessUnavailableError("events", "missing event page");
 
   // For saved events, determine per-event whether viewer is a participant (going/maybe or host)
   const { data: savedRsvps, error: savedRsvpsErr } = await sc.from("event_rsvps").select("event_id, status")
     .eq("user_id", user.id).in("event_id", ids); if (savedRsvpsErr) throw new EventAccessUnavailableError("event_rsvps", savedRsvpsErr);
   const rsvps = new Map<string, string>();
-  for (const row of savedRsvps ?? []) {
+  if (!Array.isArray(savedRsvps)) throw new EventAccessUnavailableError("event_rsvps", "missing RSVP page");
+  for (const row of savedRsvps) {
     if (!row.event_id || typeof row.status !== "string" || !row.status || rsvps.has(row.event_id))
       throw new EventAccessUnavailableError("event_rsvps", "ambiguous RSVP");
     rsvps.set(row.event_id, row.status);
@@ -1848,13 +1904,8 @@ router.get("/events/saved", async (req, res) => {
   // this page, never an extra unbounded scan or a shift into the next page.
   const byId = new Map((events ?? []).map(event => [event.id, event]));
   const filtered = await filterEventCards(req, res, sc, user, ids.map(id => byId.get(id)).filter(Boolean), rsvps);
-  if (!filtered) return;
-  res.json({
-    events: filtered.map(e => formatEvent(e, user.id, { goingRsvp: ["going", "maybe"].includes(rsvps.get(e.id) ?? "") })),
-    page,
-    limit,
-  });
-});
+  return filtered ? { filtered, rsvps } : undefined;
+}
 
 // ── GET /api/events/invites ───────────────────────────────────────────────────
 
