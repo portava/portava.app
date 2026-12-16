@@ -1,13 +1,16 @@
 /**
- * sign-in.tsx — Portava login / welcome screen (redesigned).
+ * sign-in.tsx — Rumazi sign-in / sign-up / reset screen.
  *
- * Visual redesign only. All auth logic (signIn, signUp, requestPasswordReset,
- * lookupUsernameByEmail) is preserved byte-for-byte from the previous version.
- * Only the JSX and styles changed; no service, context, or routing contract was
- * altered.
+ * Visual redesign only (Rumazi: off social media, into the real world). All
+ * auth logic (signIn, signUp, requestPasswordReset, lookupUsernameByEmail,
+ * Apple / Google SSO, post-auth routing, ?mode deep links) is unchanged from
+ * the previous version; only the JSX and styles changed. Accessibility labels
+ * and testIDs the tests and screen readers rely on are kept.
+ *
+ * The wordmark is a plain-text placeholder until the owner picks a Rumazi mark.
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,24 +18,14 @@ import {
   Pressable,
   ActivityIndicator,
   StyleSheet,
-  Animated,
   Platform,
   ScrollView,
   Alert,
-  Dimensions,
+  useColorScheme,
+  useWindowDimensions,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { LinearGradient } from 'expo-linear-gradient';
-import Svg, {
-  Path,
-  Rect,
-  Defs,
-  LinearGradient as SvgLinearGradient,
-  Stop,
-  G,
-  Text as SvgText,
-  Line as SvgLine,
-} from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,11 +33,8 @@ import {
   Lock,
   Eye,
   EyeOff,
-  Globe,
   Shield,
-  ArrowRight,
   ArrowLeft,
-  ChevronRight,
   User as UserIcon,
   Mail,
 } from 'lucide-react-native';
@@ -57,118 +47,110 @@ import { isSupabaseConfigured } from '../../src/lib/supabase';
 import { getAuthProviderAvailability, type AuthProviderAvailability } from '../../src/services/authProviders';
 import { visibleSignInProviders } from '../../src/lib/signInProviders';
 import { buildCanSignInWithApple, testBuildBrowserSignInClosedLine, testBuildDiagnosticsLine } from '../../src/lib/buildCapabilities';
-import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo';
 import { postAuthDestination } from '../../src/lib/postAuthRedirect.ts';
-import {
-  LOGIN_BACKGROUNDS,
-  BG_DISPLAY_DURATION_MS,
-  BG_FADE_DURATION_MS,
-} from '../../constants/loginBackgrounds';
+import { color as tokens } from '../../src/theme/tokens';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+// ─── Palette ──────────────────────────────────────────────────────────────────
+// Paper and ink from src/theme/tokens.ts, with one vermilion accent. Paper in
+// light mode, ink in dark (follows the system colour scheme). Text clears
+// 4.5:1 on its ground in both schemes.
 
-const TEAL   = '#26C6DA';
-const ORANGE = '#FF7A3D';
-const RED    = '#E63946';
-const GOLD   = '#D4AF37';
-const AMBER  = '#FFB347';
+type Palette = {
+  ground: string;
+  text: string;
+  mute: string;
+  field: string;
+  fieldBorder: string;
+  placeholder: string;
+  icon: string;
+  ctaBg: string;
+  ctaText: string;
+  accent: string;       // links + headline accent
+  error: string;
+  notice: string;
+  statusBar: 'light' | 'dark';
+};
 
-// Semi-transparent card background for dark-overlay cards
-const CARD_BG     = 'rgba(10, 10, 20, 0.65)';
-const CARD_BORDER = 'rgba(255,255,255,0.12)';
+const INK_RAISED = '#1C1B18';
+const INK_LINE   = '#34322D';
+
+function paletteFor(dark: boolean): Palette {
+  if (dark) {
+    return {
+      ground: tokens.ink,
+      text: tokens.onInk,
+      mute: tokens.onInkMute,
+      field: INK_RAISED,
+      fieldBorder: INK_LINE,
+      placeholder: 'rgba(250,249,246,0.55)',
+      icon: 'rgba(250,249,246,0.62)',
+      ctaBg: tokens.paper,
+      ctaText: tokens.ink,
+      accent: tokens.signal,
+      error: '#FF8A80',
+      notice: '#7FD1A8',
+      statusBar: 'light',
+    };
+  }
+  return {
+    ground: tokens.paper,
+    text: tokens.ink,
+    mute: tokens.mute,
+    field: tokens.paperRaised,
+    fieldBorder: tokens.haze,
+    placeholder: tokens.mute,
+    icon: tokens.mute,
+    ctaBg: tokens.ink,
+    ctaText: tokens.onInk,
+    accent: tokens.signalStrong,
+    error: '#B3261E',
+    notice: tokens.success,
+    statusBar: 'dark',
+  };
+}
 
 type Mode = 'signin' | 'signup' | 'forgot-password' | 'forgot-username';
 
-// ─── PassportCard ─────────────────────────────────────────────────────────────
+// ─── Wordmark (placeholder) ───────────────────────────────────────────────────
 
-/**
- * Small illustrated passport card (≈80×110 pt) rendered as SVG.
- * Brown/leather background, gold border, inner window with the Portava P mark,
- * "PASSPORT" at top and "PORTAVA" at bottom in gold small-caps.
- */
-function PassportCard() {
+/** Plain-text Rumazi wordmark — a placeholder until a mark is chosen. */
+function RumaziWordmark({ color }: { color: string }) {
   return (
-    <Svg width={80} height={110} viewBox="0 0 80 110" accessibilityLabel="Portava passport">
-      <Defs>
-        <SvgLinearGradient id="pcWarm" x1="0" y1="0" x2="0.6" y2="1">
-          <Stop offset="0" stopColor={ORANGE} />
-          <Stop offset="0.5" stopColor="#FF4D3D" />
-          <Stop offset="1" stopColor={RED} />
-        </SvgLinearGradient>
-        <SvgLinearGradient id="pcTeal" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor={TEAL} />
-          <Stop offset="1" stopColor="#00ACC1" />
-        </SvgLinearGradient>
-        <SvgLinearGradient id="pcLeather" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#8B5030" />
-          <Stop offset="1" stopColor="#5C3018" />
-        </SvgLinearGradient>
-      </Defs>
-
-      {/* Leather background */}
-      <Rect width="80" height="110" rx="8" fill="url(#pcLeather)" />
-
-      {/* Outer gold frame */}
-      <Rect
-        x="4" y="4" width="72" height="102" rx="6"
-        stroke={GOLD} strokeWidth="1.2" fill="none"
-      />
-
-      {/* "PASSPORT" — top label */}
-      <SvgText
-        x="40" y="22"
-        fill={GOLD}
-        fontSize="7"
-        fontWeight="700"
-        letterSpacing="2.5"
-        textAnchor="middle"
-      >
-        PASSPORT
-      </SvgText>
-
-      {/* Inner window with gold border */}
-      <Rect
-        x="18" y="29" width="44" height="50" rx="4"
-        stroke={GOLD} strokeWidth="1.2"
-        fill="rgba(0,0,0,0.35)"
-      />
-
-      {/* Portava P mark inside the window */}
-      {/* Original P viewBox: 70×100 → scale 0.38 → ~26×38 → center in window (40, 54) */}
-      <G transform="translate(26.6, 35) scale(0.38)">
-        <Path d="M 5 6 L 24 6 A 25 25 0 0 1 24 56 L 24 94 L 5 94 Z" fill="url(#pcWarm)" />
-        <Path d="M 28 16 Q 46 15 48 31 Q 46 47 28 46 Z" fill="url(#pcTeal)" />
-      </G>
-
-      {/* "PORTAVA" — bottom label */}
-      <SvgText
-        x="40" y="94"
-        fill={GOLD}
-        fontSize="7"
-        fontWeight="700"
-        letterSpacing="2.5"
-        textAnchor="middle"
-      >
-        PORTAVA
-      </SvgText>
-    </Svg>
+    <Text
+      style={[s.wordmark, { color }]}
+      accessibilityRole="header"
+      accessibilityLabel="Rumazi"
+      testID="rumazi-wordmark"
+    >
+      rumazi
+    </Text>
   );
 }
 
-// ─── Feature icons row ────────────────────────────────────────────────────────
+// ─── Copy ─────────────────────────────────────────────────────────────────────
 
-const FEATURES = [
-  { icon: 'people-outline',      label: 'MEET',     sub: 'new people',  color: TEAL   },
-  { icon: 'calendar-outline',    label: 'DISCOVER',  sub: 'events',      color: '#FF6B35' },
-  { icon: 'person-add-outline',  label: 'JOIN',      sub: 'get togethers', color: RED  },
-  { icon: 'wine-outline',        label: 'EXPLORE',   sub: 'nightlife',   color: '#9C6FDE' },
-  { icon: 'camera-outline',      label: 'SHARE',     sub: 'your journey', color: ORANGE },
-] as const;
+function headlineFor(mode: Mode): { lead: string; accent?: string } {
+  if (mode === 'signup') return { lead: 'Create your Passport' };
+  if (mode === 'forgot-password') return { lead: 'Reset your password' };
+  if (mode === 'forgot-username') return { lead: 'Find your username' };
+  return { lead: 'Less scrolling.\nMore ', accent: 'out there.' };
+}
+
+function subFor(mode: Mode): string {
+  if (mode === 'signup') return 'Find people to meet, not posts to like.';
+  if (mode === 'forgot-password') return "Enter your email and we'll send you a link to set a new password.";
+  if (mode === 'forgot-username') return "Enter the email you signed up with and we'll show you your username.";
+  return 'Sign in to find people and plans near you.';
+}
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function SignIn() {
   const insets   = useSafeAreaInsets();
+  const p        = paletteFor(useColorScheme() === 'dark');
+  const { height: winH } = useWindowDimensions();
+  // Small phones (iPhone SE class, ≤ 700 pt tall) get a tighter layout.
+  const compact  = winH <= 700;
   const { isAuthed } = useSession();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
@@ -192,16 +174,6 @@ export default function SignIn() {
   // Which social providers Supabase has switched on: null until answered, and
   // null hides nothing (src/services/authProviders.ts is fail-open).
   const [backendProviders, setBackendProviders] = useState<AuthProviderAvailability | null>(null);
-
-  // Background rotation
-  const bgCurrentRef  = useRef(0);
-  const bgNextRef     = useRef(1 % LOGIN_BACKGROUNDS.length);
-  const [bgState, setBgState] = useState({ current: 0, next: 1 % LOGIN_BACKGROUNDS.length });
-  const fadeAnim      = useRef(new Animated.Value(0)).current;
-  const isAnimating   = useRef(false);
-  const isPaused      = useRef(false);
-  const resumeTimer   = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const rotationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // ── Redirect once authenticated (suppressed during any in-flight SSO request
   //    so the handler can make onboarding/tabs routing decisions itself) ───────
@@ -233,48 +205,6 @@ export default function SignIn() {
     if (modeParam === 'forgot-password') switchMode('forgot-password');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modeParam]);
-
-  // ── Background rotation ─────────────────────────────────────────────────────
-  const scheduleNextRef = useRef<(() => void) | undefined>(undefined);
-  scheduleNextRef.current = useCallback(() => {
-    rotationTimer.current = setTimeout(() => {
-      if (isPaused.current || isAnimating.current) {
-        scheduleNextRef.current?.();
-        return;
-      }
-      isAnimating.current = true;
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: BG_FADE_DURATION_MS,
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (finished) {
-          bgCurrentRef.current = bgNextRef.current;
-          bgNextRef.current    = (bgNextRef.current + 1) % LOGIN_BACKGROUNDS.length;
-          setBgState({ current: bgCurrentRef.current, next: bgNextRef.current });
-          fadeAnim.setValue(0);
-          isAnimating.current = false;
-          scheduleNextRef.current?.();
-        }
-      });
-    }, BG_DISPLAY_DURATION_MS);
-  }, [fadeAnim]);
-
-  useEffect(() => {
-    scheduleNextRef.current?.();
-    return () => {
-      clearTimeout(rotationTimer.current);
-      clearTimeout(resumeTimer.current);
-      fadeAnim.stopAnimation();
-    };
-  }, []);
-
-  // Pause rotation while the user is typing; resume 5 s after activity stops
-  const handleInputActivity = useCallback(() => {
-    isPaused.current = true;
-    clearTimeout(resumeTimer.current);
-    resumeTimer.current = setTimeout(() => { isPaused.current = false; }, 5000);
-  }, []);
 
   // ── Existing auth functions (UNCHANGED logic) ───────────────────────────────
 
@@ -449,384 +379,266 @@ export default function SignIn() {
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
+  const ctaDisabled = busy || !!oauthBusy || (mode === 'signup' && !!signupGate);
+  const headline = headlineFor(mode);
+  const showSub = !(isForgot && notice);
+
+  const header = (
+    <View style={s.headBlock}>
+      {!isSignin && (
+        <Pressable
+          onPress={() => switchMode('signin')}
+          style={s.backBtn}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Back to sign in"
+        >
+          <ArrowLeft size={20} color={p.text} />
+        </Pressable>
+      )}
+      <Text style={[s.headline, compact && s.headlineCompact, !isSignin && s.headlineSmall, { color: p.text }]} accessibilityRole="header">
+        {headline.lead}
+        {headline.accent ? <Text style={{ color: p.accent }}>{headline.accent}</Text> : null}
+      </Text>
+      {showSub && <Text style={[s.sub, { color: p.mute }]}>{subFor(mode)}</Text>}
+    </View>
+  );
+
+  const form = (
+    <View style={s.form} accessibilityLabel="Sign in form">
+
+      {/* Invite-only beta / closed sign-ups — shown before the form is filled */}
+      {mode === 'signup' && signupGate && (
+        <Text style={[s.message, { color: p.text, borderColor: p.fieldBorder, backgroundColor: p.field }]} accessibilityRole="alert" testID="signup-gate-message">
+          {signupGate === 'invite_only'
+            ? 'Rumazi is in a private, invite-only beta. You need an invite to create an account. If you have been invited, go back and sign in with the email and password you were given.'
+            : 'New sign-ups are temporarily closed. Please check back soon.'}
+        </Text>
+      )}
+
+      {/* Name field (signup only) */}
+      {mode === 'signup' && (
+        <View style={[s.field, { backgroundColor: p.field, borderColor: p.fieldBorder }]}>
+          <UserIcon size={17} color={p.icon} />
+          <TextInput
+            style={[s.input, { color: p.text }]}
+            placeholder="Your name"
+            placeholderTextColor={p.placeholder}
+            value={name}
+            onChangeText={setName}
+            autoCapitalize="words"
+            accessibilityLabel="Name"
+          />
+        </View>
+      )}
+
+      {/* Email field */}
+      <View style={[s.field, { backgroundColor: p.field, borderColor: p.fieldBorder }]}>
+        <Mail size={17} color={p.icon} />
+        <TextInput
+          style={[s.input, { color: p.text }]}
+          placeholder={isForgot ? 'Your email address' : 'Email or username'}
+          placeholderTextColor={p.placeholder}
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+          accessibilityLabel="Email"
+        />
+      </View>
+
+      {/* Password field (signin / signup only) */}
+      {!isForgot && (
+        <View style={[s.field, { backgroundColor: p.field, borderColor: p.fieldBorder }]}>
+          <Lock size={17} color={p.icon} />
+          <TextInput
+            style={[s.input, { color: p.text }]}
+            placeholder="Password"
+            placeholderTextColor={p.placeholder}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            accessibilityLabel="Password"
+          />
+          <Pressable
+            onPress={() => setShowPassword(v => !v)}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+          >
+            {showPassword
+              ? <EyeOff size={17} color={p.icon} />
+              : <Eye    size={17} color={p.icon} />}
+          </Pressable>
+        </View>
+      )}
+
+      {/* Remember me + Forgot password row (signin only) */}
+      {isSignin && (
+        <View style={s.rememberRow}>
+          <Pressable
+            style={s.rememberLeft}
+            onPress={() => setRememberMe(v => !v)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: rememberMe }}
+            hitSlop={6}
+          >
+            <View style={[s.checkbox, { borderColor: p.icon }, rememberMe && { backgroundColor: p.text, borderColor: p.text }]}>
+              {rememberMe && <Ionicons name="checkmark" size={12} color={p.ground} />}
+            </View>
+            <Text style={[s.smallText, { color: p.mute }]}>Remember me</Text>
+          </Pressable>
+          <Pressable onPress={() => switchMode('forgot-password')} hitSlop={8}>
+            <Text style={[s.link, { color: p.accent }]}>Forgot password?</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Error / notice */}
+      {error  && <Text style={[s.status, { color: p.error }]}>{error}</Text>}
+      {error && mode === 'signin' ? (
+        <Pressable accessibilityRole="link" onPress={() => router.push('/(auth)/account-access')}>
+          <Text style={[s.link, { color: p.accent }]}>Account access & appeals</Text>
+        </Pressable>
+      ) : null}
+      {notice && <Text style={[s.status, { color: p.notice }]}>{notice}</Text>}
+
+      {/* Primary CTA */}
+      {isSignin ? (
+        <Pressable
+          onPress={submit}
+          disabled={busy || !!oauthBusy}
+          style={({ pressed }) => [s.cta, { backgroundColor: p.ctaBg }, pressed && s.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Sign In"
+        >
+          {busy
+            ? <ActivityIndicator color={p.ctaText} />
+            : <Text style={[s.ctaText, { color: p.ctaText }]}>Sign in</Text>}
+        </Pressable>
+      ) : (
+        <Pressable
+          style={({ pressed }) => [s.cta, { backgroundColor: p.ctaBg }, ctaDisabled && { opacity: 0.5 }, pressed && s.pressed]}
+          onPress={
+            mode === 'forgot-password' ? sendPasswordReset
+            : mode === 'forgot-username' ? lookupUsername
+            : submit
+          }
+          disabled={ctaDisabled}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: ctaDisabled }}
+        >
+          {busy
+            ? <ActivityIndicator color={p.ctaText} />
+            : <Text style={[s.ctaText, { color: p.ctaText }]}>
+                {mode === 'signup'          ? 'Create Account'
+                 : mode === 'forgot-password' ? 'Send reset email'
+                 : 'Find my username'}
+              </Text>}
+        </Pressable>
+      )}
+
+      {/* Social sign-in — signin only, and only providers the platform, build
+          and backend all allow (src/lib/signInProviders.ts). */}
+      {isSignin && (socialProviders.apple || socialProviders.google) && (
+        <>
+          <View style={s.orRow}>
+            <View style={[s.orLine, { backgroundColor: p.fieldBorder }]} />
+            <Text style={[s.orText, { color: p.mute }]}>or</Text>
+            <View style={[s.orLine, { backgroundColor: p.fieldBorder }]} />
+          </View>
+
+          {socialProviders.apple && (
+            <Pressable
+              style={({ pressed }) => [s.social, { borderColor: p.fieldBorder, backgroundColor: p.field }, (busy || !!oauthBusy) && s.socialDisabled, pressed && s.pressed]}
+              onPress={handleAppleSignIn}
+              disabled={busy || !!oauthBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Apple"
+              accessibilityState={{ busy: oauthBusy === 'apple' }}
+            >
+              {oauthBusy === 'apple'
+                ? <ActivityIndicator size="small" color={p.text} style={{ width: 20 }} />
+                : <Ionicons name="logo-apple" size={19} color={p.text} />}
+              <Text style={[s.socialText, { color: p.text }]}>Continue with Apple</Text>
+            </Pressable>
+          )}
+
+          {socialProviders.google && (
+            <Pressable
+              style={({ pressed }) => [s.social, { borderColor: p.fieldBorder, backgroundColor: p.field }, (busy || !!oauthBusy) && s.socialDisabled, pressed && s.pressed]}
+              onPress={handleGoogleSignIn}
+              disabled={busy || !!oauthBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Google"
+              accessibilityState={{ busy: oauthBusy === 'google' }}
+            >
+              {oauthBusy === 'google'
+                ? <ActivityIndicator size="small" color={p.text} style={{ width: 20, height: 20 }} />
+                : <Ionicons name="logo-google" size={17} color={p.text} />}
+              <Text style={[s.socialText, { color: p.text }]}>Continue with Google</Text>
+            </Pressable>
+          )}
+        </>
+      )}
+
+      {/* Privacy note (signin only) */}
+      {isSignin && (
+        <View style={s.privacyRow}>
+          <Shield size={12} color={p.mute} />
+          <Text style={[s.tinyText, { color: p.mute }]}>
+            Your data is private and secure
+          </Text>
+        </View>
+      )}
+      {buildDiagnostics && (
+        <Text style={[s.tinyText, s.center, { color: p.mute }]} accessibilityLabel="Test build diagnostics">{buildDiagnostics}</Text>
+      )}
+    </View>
+  );
+
+  const footer = (
+    <View style={s.footer}>
+      {isSignin && (
+        <View style={s.newRow}>
+          <Text style={[s.smallText, { color: p.mute }]}>New here?</Text>
+          <Pressable
+            onPress={() => switchMode('signup')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Create your Passport"
+          >
+            <Text style={[s.newLink, { color: p.text }]}>Create your Passport</Text>
+          </Pressable>
+        </View>
+      )}
+      <Text style={[s.legal, { color: p.mute }]}>
+        By continuing you agree to show up kindly and respect the people you meet.
+      </Text>
+    </View>
+  );
+
+  const scrollPad = { paddingTop: insets.top + (compact ? 16 : 28), paddingBottom: insets.bottom + 20 };
+
+  // Paper page: wordmark, headline, form, footer pinned to the bottom.
   return (
-    <View style={s.root}>
-
-      {/* ── Background image layer ── */}
-      <Animated.Image
-        source={LOGIN_BACKGROUNDS[bgState.current]}
-        style={s.bgImage}
-        resizeMode="cover"
-      />
-      <Animated.Image
-        source={LOGIN_BACKGROUNDS[bgState.next]}
-        style={[s.bgImage, { opacity: fadeAnim }]}
-        resizeMode="cover"
-      />
-
-      {/* ── Dark gradient overlay (darker at top+bottom, lighter mid) ── */}
-      <LinearGradient
-        colors={[
-          'rgba(4,8,18,0.82)',
-          'rgba(4,8,18,0.30)',
-          'rgba(4,8,18,0.30)',
-          'rgba(4,8,18,0.88)',
-        ]}
-        locations={[0, 0.25, 0.65, 1]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-
-      {/* ── Scrollable foreground content ── */}
+    <View style={[s.root, { backgroundColor: p.ground }]}>
+      <StatusBar style={p.statusBar} />
       <KeyboardSafeScrollView style={{ flex: 1 }}>
         <ScrollView
-          contentContainerStyle={[
-            s.scroll,
-            { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
-          ]}
+          contentContainerStyle={[s.scroll, scrollPad]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-
-          {/* 1 ── Logo block ────────────────────────────────────────── */}
-          <View style={s.logoBlock}>
-            <PortavaLogoMark size="xl" />
-            <View style={{ marginTop: 14 }}>
-              <PortavaWordmark size="lg" variant="light" />
-            </View>
-            {/* Tri-color gradient tagline */}
-            <View style={s.taglineRow}>
-              <Text style={[s.taglineWord, { color: TEAL }]}>EXPLORE</Text>
-              <Text style={s.taglineSep}>·</Text>
-              <Text style={[s.taglineWord, { color: '#FF5533' }]}>CONNECT</Text>
-              <Text style={s.taglineSep}>·</Text>
-              <Text style={[s.taglineWord, { color: AMBER }]}>BELONG</Text>
-            </View>
+          <RumaziWordmark color={p.text} />
+          <View style={[s.paperBody, { paddingTop: compact ? 16 : 44 }]}>
+            {header}
+            {form}
           </View>
-
-          {/* 2 ── Divider with globe icon (signin only) ─────────────── */}
-          {isSignin && (
-            <View style={s.globeRow}>
-              <View style={s.globeLine} />
-              <View style={s.globeIconWrap}>
-                <Globe size={14} color="rgba(255,255,255,0.45)" />
-              </View>
-              <View style={s.globeLine} />
-            </View>
-          )}
-
-          {/* 3+4 ── Welcome back / subtitle (signin only) ────────────── */}
-          {isSignin && (
-            <View style={s.welcomeBlock}>
-              <Text style={s.welcomeHead}>Welcome back</Text>
-              <Text style={s.welcomeSub}>
-                Good people. Great places. Real connections.
-              </Text>
-            </View>
-          )}
-
-          {/* 5 ── Auth card ──────────────────────────────────────────── */}
-          <View style={s.card} accessibilityLabel="Sign in form">
-
-            {/* Forgot flow header */}
-            {isForgot && (
-              <View style={s.forgotHeader}>
-                <Pressable onPress={() => switchMode('signin')} style={s.backBtn} hitSlop={8}>
-                  <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
-                </Pressable>
-                <Text style={s.forgotTitle}>
-                  {mode === 'forgot-password' ? 'Reset password' : 'Find your username'}
-                </Text>
-              </View>
-            )}
-
-            {/* Signup header */}
-            {mode === 'signup' && (
-              <View style={s.forgotHeader}>
-                <Pressable onPress={() => switchMode('signin')} style={s.backBtn} hitSlop={8}>
-                  <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
-                </Pressable>
-                <Text style={s.forgotTitle}>Create your Passport</Text>
-              </View>
-            )}
-
-            {/* Invite-only beta / closed sign-ups — shown before the form is filled */}
-            {mode === 'signup' && signupGate && (
-              <Text style={s.noticeText} accessibilityRole="alert" testID="signup-gate-message">
-                {signupGate === 'invite_only'
-                  ? 'Portava is in a private, invite-only beta. You need an invite to create an account. If you have been invited, go back and sign in with the email and password you were given.'
-                  : 'New sign-ups are temporarily closed. Please check back soon.'}
-              </Text>
-            )}
-
-            {/* Social buttons — signin only */}
-            {isSignin && (
-              <>
-                {/* Apple sign-in — iOS only, and only when this build carries the
-                    entitlement and Supabase has the provider on (socialProviders).
-                    Android: Apple web OAuth not implemented; button hidden. */}
-                {socialProviders.apple && (
-                  <Pressable
-                    style={[s.socialBtn, (busy || !!oauthBusy) && s.socialBtnDisabled]}
-                    onPress={handleAppleSignIn}
-                    disabled={busy || !!oauthBusy}
-                    accessibilityRole="button"
-                    accessibilityLabel="Continue with Apple"
-                    accessibilityState={{ busy: oauthBusy === 'apple' }}
-                  >
-                    {oauthBusy === 'apple'
-                      ? <ActivityIndicator size="small" color="#000" style={{ width: 20 }} />
-                      : <Ionicons name="logo-apple" size={20} color="#000" />
-                    }
-                    <Text style={s.socialBtnText}>Continue with Apple</Text>
-                  </Pressable>
-                )}
-
-                {/* Google sign-in — iOS and Android, while Supabase has the provider on */}
-                {socialProviders.google && (
-                  <Pressable
-                    style={[s.socialBtn, (busy || !!oauthBusy) && s.socialBtnDisabled]}
-                    onPress={handleGoogleSignIn}
-                    disabled={busy || !!oauthBusy}
-                    accessibilityRole="button"
-                    accessibilityLabel="Continue with Google"
-                    accessibilityState={{ busy: oauthBusy === 'google' }}
-                  >
-                    {oauthBusy === 'google'
-                      ? <ActivityIndicator size="small" color="#4285F4" style={{ width: 20, height: 20 }} />
-                      : <View style={s.googleG}><Text style={s.googleGText}>G</Text></View>
-                    }
-                    <Text style={s.socialBtnText}>Continue with Google</Text>
-                  </Pressable>
-                )}
-
-                {/* OR divider */}
-                <View style={s.orRow}>
-                  <View style={s.orLine} />
-                  <Text style={s.orText}>OR</Text>
-                  <View style={s.orLine} />
-                </View>
-              </>
-            )}
-
-            {/* Name field (signup only) */}
-            {mode === 'signup' && (
-              <View style={s.field}>
-                <UserIcon size={16} color="rgba(255,255,255,0.45)" />
-                <TextInput
-                  style={s.input}
-                  placeholder="Your name"
-                  placeholderTextColor="rgba(255,255,255,0.30)"
-                  value={name}
-                  onChangeText={v => { setName(v); handleInputActivity(); }}
-                  onFocus={handleInputActivity}
-                  autoCapitalize="words"
-                  accessibilityLabel="Name"
-                />
-              </View>
-            )}
-
-            {/* Email field */}
-            <View style={s.field}>
-              <Mail size={16} color="rgba(255,255,255,0.45)" />
-              <TextInput
-                style={s.input}
-                placeholder={isForgot ? 'Your email address' : 'Email or username'}
-                placeholderTextColor="rgba(255,255,255,0.30)"
-                value={email}
-                onChangeText={v => { setEmail(v); handleInputActivity(); }}
-                onFocus={handleInputActivity}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                autoComplete="email"
-                accessibilityLabel="Email"
-              />
-            </View>
-
-            {/* Password field (signin / signup only) */}
-            {!isForgot && (
-              <View style={s.field}>
-                <Lock size={16} color="rgba(255,255,255,0.45)" />
-                <TextInput
-                  style={s.input}
-                  placeholder="Password"
-                  placeholderTextColor="rgba(255,255,255,0.30)"
-                  value={password}
-                  onChangeText={v => { setPassword(v); handleInputActivity(); }}
-                  onFocus={handleInputActivity}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  accessibilityLabel="Password"
-                />
-                <Pressable
-                  onPress={() => setShowPassword(v => !v)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword
-                    ? <EyeOff size={16} color="rgba(255,255,255,0.45)" />
-                    : <Eye    size={16} color="rgba(255,255,255,0.45)" />}
-                </Pressable>
-              </View>
-            )}
-
-            {/* Remember me + Forgot password row (signin only) */}
-            {isSignin && (
-              <View style={s.rememberRow}>
-                <Pressable
-                  style={s.rememberLeft}
-                  onPress={() => setRememberMe(v => !v)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: rememberMe }}
-                >
-                  <View style={[s.checkbox, rememberMe && s.checkboxOn]}>
-                    {rememberMe && <Ionicons name="checkmark" size={11} color="#fff" />}
-                  </View>
-                  <Text style={s.rememberText}>Remember me</Text>
-                </Pressable>
-                <Pressable onPress={() => switchMode('forgot-password')} hitSlop={6}>
-                  <Text style={s.forgotLink}>Forgot password?</Text>
-                </Pressable>
-              </View>
-            )}
-
-            {/* Forgot flow hint */}
-            {isForgot && !notice && (
-              <Text style={s.forgotHint}>
-                {mode === 'forgot-password'
-                  ? "Enter your email and we'll send you a link to set a new password."
-                  : "Enter the email you signed up with and we'll show you your username."}
-              </Text>
-            )}
-
-            {/* Error / notice */}
-            {error  && <Text style={s.errorText}>{error}</Text>}
-            {error && mode === 'signin' ? (
-              <Pressable accessibilityRole="link" onPress={() => router.push('/(auth)/account-access')}>
-                <Text style={s.forgotLink}>Account access & appeals</Text>
-              </Pressable>
-            ) : null}
-            {notice && <Text style={s.noticeText}>{notice}</Text>}
-
-            {/* Primary CTA */}
-            {isSignin ? (
-              /* Gradient Sign In button */
-              <Pressable
-                onPress={submit}
-                disabled={busy || !!oauthBusy}
-                style={{ borderRadius: 14, overflow: 'hidden', marginTop: 4 }}
-                accessibilityRole="button"
-                accessibilityLabel="Sign In"
-              >
-                <LinearGradient
-                  colors={[TEAL, ORANGE, AMBER]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={s.signInBtn}
-                >
-                  {busy
-                    ? <ActivityIndicator color="#fff" />
-                    : <>
-                        <Text style={s.signInText}>Sign In</Text>
-                        <ArrowRight size={18} color="#fff" />
-                      </>}
-                </LinearGradient>
-              </Pressable>
-            ) : (
-              /* Plain dark CTA for signup / forgot flows */
-              <Pressable
-                style={[s.darkBtn, (busy || !!oauthBusy || (mode === 'signup' && !!signupGate)) && { opacity: 0.7 }]}
-                onPress={
-                  mode === 'forgot-password' ? sendPasswordReset
-                  : mode === 'forgot-username' ? lookupUsername
-                  : submit
-                }
-                disabled={busy || !!oauthBusy || (mode === 'signup' && !!signupGate)}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy || !!oauthBusy || (mode === 'signup' && !!signupGate) }}
-              >
-                {busy
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text style={s.darkBtnText}>
-                      {mode === 'signup'          ? 'Create Account'
-                       : mode === 'forgot-password' ? 'Send reset email'
-                       : 'Find my username'}
-                    </Text>}
-              </Pressable>
-            )}
-
-            {/* Privacy note (signin only) */}
-            {isSignin && (
-              <View style={s.privacyRow}>
-                <Shield size={12} color="rgba(255,255,255,0.35)" />
-                <Text style={s.privacyText}>Your data is private and secure</Text>
-              </View>
-            )}
-            {buildDiagnostics && (
-              <Text style={s.diagnosticsText} accessibilityLabel="Test build diagnostics">{buildDiagnostics}</Text>
-            )}
-          </View>
-
-          {/* 6 ── New to Portava card (signin only) ─────────────────── */}
-          {isSignin && (
-            <View style={s.card}>
-              <View style={s.passportRow}>
-                <PassportCard />
-                <View style={s.passportContent}>
-                  <Text style={s.passportHead}>New to Portava?</Text>
-                  <Pressable
-                    style={s.createPassportBtn}
-                    onPress={() => switchMode('signup')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Create your Passport"
-                  >
-                    <Text style={s.createPassportText}>Create your Passport</Text>
-                    <ChevronRight size={15} color={ORANGE} />
-                  </Pressable>
-                  <Text style={s.passportSub}>Join the community.</Text>
-                </View>
-              </View>
-            </View>
-          )}
-
-          {/* 7 ── Feature icons (signin only) ───────────────────────── */}
-          {isSignin && (
-            <View style={s.featureRow} accessibilityLabel="App features">
-              {FEATURES.map(f => (
-                <View
-                  key={f.label}
-                  style={s.featureItem}
-                  accessibilityRole="none"
-                  accessibilityLabel={`${f.label}: ${f.sub}`}
-                >
-                  <Ionicons
-                    name={f.icon as any}
-                    size={22}
-                    color={f.color}
-                  />
-                  <Text style={[s.featureLabel, { color: f.color }]}>{f.label}</Text>
-                  <Text style={s.featureSub}>{f.sub}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {/* 8 ── Script tagline (signin only) ──────────────────────── */}
-          {isSignin && (
-            <View style={s.scriptRow}>
-              <Text style={[s.scriptText, { color: TEAL }]}>Your world.</Text>
-              <Text style={[s.scriptText, { color: '#FF4444' }]}> Your people.</Text>
-              <Text style={[s.scriptText, { color: AMBER }]}> Your journey.</Text>
-              <Ionicons name="airplane-outline" size={13} color={ORANGE} style={{ marginLeft: 5 }} />
-            </View>
-          )}
-
-          <Text style={s.legal}>
-            By continuing you agree to travel kindly and respect fellow travelers.
-          </Text>
-
+          {footer}
         </ScrollView>
       </KeyboardSafeScrollView>
     </View>
@@ -836,345 +648,119 @@ export default function SignIn() {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#04080C',
-  },
-  bgImage: {
-    ...StyleSheet.absoluteFillObject,
-  },
+  root: { flex: 1 },
+  center: { textAlign: 'center' },
 
   scroll: {
     flexGrow: 1,
-    paddingHorizontal: 20,
-    gap: 18,
-    alignItems: 'center',
-  },
-
-  // ── Logo block
-  logoBlock: {
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-  taglineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  taglineWord: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-  },
-  taglineSep: {
-    color: 'rgba(255,255,255,0.30)',
-    fontSize: 10,
-  },
-
-  // ── Globe divider
-  globeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingHorizontal: 24,
+    gap: 20,
     width: '100%',
-    gap: 8,
-  },
-  globeLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-  },
-  globeIconWrap: {
-    padding: 2,
+    maxWidth: 480,
+    alignSelf: 'center',
   },
 
-  // ── Welcome back
-  welcomeBlock: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  welcomeHead: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#fff',
-    letterSpacing: -0.4,
-  },
-  welcomeSub: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.60)',
-    textAlign: 'center',
-    lineHeight: 20,
+  wordmark: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.6,
   },
 
-  // ── Card (auth card + passport card)
-  card: {
-    width: '100%',
-    backgroundColor: CARD_BG,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    padding: 18,
-    gap: 12,
+  // ── Headline block
+  headBlock: { gap: 8 },
+  backBtn: { alignSelf: 'flex-start', paddingVertical: 4, marginBottom: 4 },
+  headline: {
+    fontSize: 38,
+    lineHeight: 41,
+    fontWeight: '800',
+    letterSpacing: -1.2,
   },
+  headlineCompact: { fontSize: 32, lineHeight: 35, letterSpacing: -1 },
+  headlineSmall: { fontSize: 28, lineHeight: 32, letterSpacing: -0.8 },
+  sub: { fontSize: 15, lineHeight: 21 },
 
-  // ── Social buttons
-  socialBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingVertical: 13,
-  },
-  socialBtnDisabled: {
-    opacity: 0.55,
-  },
-  socialBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111',
-  },
-  googleG: {
-    width: 20,
-    height: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  googleGText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#4285F4',
-  },
+  paperBody: { flexGrow: 1, gap: 24 },
 
-  // ── OR divider
-  orRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  orLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  orText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.40)',
-    letterSpacing: 1,
-  },
-
-  // ── Input fields
+  // ── Form
+  form: { gap: 12 },
   field: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.07)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 12,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 2,
+    minHeight: 52,
   },
   input: {
     flex: 1,
-    fontSize: 15,
-    color: '#fff',
-    paddingVertical: 13,
+    fontSize: 16,
+    paddingVertical: 14,
   },
-
-  // ── Remember me row
   rememberRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: -4,
+    paddingVertical: 2,
   },
-  rememberLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
+  rememberLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   checkbox: {
     width: 18,
     height: 18,
     borderRadius: 5,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxOn: {
-    backgroundColor: TEAL,
-    borderColor: TEAL,
-  },
-  rememberText: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.55)',
-  },
-  forgotLink: {
-    fontSize: 13,
-    color: ORANGE,
-    fontWeight: '600',
-  },
-
-  // ── Forgot flow
-  forgotHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  backBtn: { padding: 2 },
-  forgotTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  forgotHint: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.50)',
-    lineHeight: 19,
-  },
-
-  // ── Error / notice
-  errorText: {
-    fontSize: 13,
-    color: '#FF6B6B',
-    fontWeight: '600',
-  },
-  noticeText: {
-    fontSize: 13,
-    color: '#4CAF50',
-    fontWeight: '600',
-  },
-
-  // ── Sign In gradient button
-  signInBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 15,
-    borderRadius: 14,
-  },
-  signInText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#fff',
-    letterSpacing: 0.3,
-  },
-
-  // ── Dark CTA (signup / forgot flows)
-  darkBtn: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
+  smallText: { fontSize: 14 },
+  tinyText: { fontSize: 12, lineHeight: 16 },
+  link: { fontSize: 14, fontWeight: '600' },
+  status: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
+  message: {
+    fontSize: 14,
+    lineHeight: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  darkBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#fff',
+    borderRadius: 14,
+    padding: 14,
   },
 
-  // ── Privacy note
+  cta: {
+    minHeight: 54,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  ctaText: { fontSize: 16, fontWeight: '700', letterSpacing: 0.1 },
+  pressed: { opacity: 0.85 },
+
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 2 },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth * 2 },
+  orText: { fontSize: 13 },
+
+  social: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    minHeight: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  socialDisabled: { opacity: 0.5 },
+  socialText: { fontSize: 15, fontWeight: '600' },
+
   privacyRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    marginTop: -4,
-  },
-  privacyText: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.35)',
-  },
-  // Test-build diagnostics line (never rendered in store builds)
-  diagnosticsText: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.35)',
-    textAlign: 'center',
-    marginTop: 6,
-  },
-
-  // ── New to Portava card
-  passportRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  passportContent: {
-    flex: 1,
     gap: 6,
-  },
-  passportHead: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  createPassportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  createPassportText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: ORANGE,
-  },
-  passportSub: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
+    marginTop: 2,
   },
 
-  // ── Feature icons
-  featureRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-    paddingHorizontal: 4,
-  },
-  featureItem: {
-    alignItems: 'center',
-    gap: 4,
-    minWidth: 52,
-  },
-  featureLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  featureSub: {
-    fontSize: 9,
-    color: 'rgba(255,255,255,0.40)',
-    textAlign: 'center',
-  },
-
-  // ── Script tagline
-  scriptRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-  },
-  scriptText: {
-    fontSize: 13,
-    fontStyle: 'italic',
-    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-  },
-
-  // ── Legal
-  legal: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.28)',
-    textAlign: 'center',
-    paddingHorizontal: 12,
-    marginTop: 4,
-  },
+  // ── Footer
+  footer: { gap: 14, alignItems: 'center', paddingTop: 4 },
+  newRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' },
+  newLink: { fontSize: 15, fontWeight: '700', textDecorationLine: 'underline' },
+  legal: { fontSize: 12, lineHeight: 17, textAlign: 'center', paddingHorizontal: 8 },
 });

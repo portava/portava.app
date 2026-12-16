@@ -1,9 +1,9 @@
 /**
  * sign-in.component.test.tsx
  *
- * Render test for the redesigned login / welcome screen.
- * Confirms that the new brand components, social buttons, form fields,
- * and primary CTA are all present in the tree.
+ * Render test for the Rumazi sign-in screen (paper-and-ink redesign).
+ * Confirms that the wordmark, headline, social buttons, form fields and
+ * primary CTA are all present in the tree.
  *
  * Deliberately keeps mocks minimal — we mock only things that would crash
  * the test environment (network, native modules, router).
@@ -144,16 +144,16 @@ import * as buildCapabilities from '../../../src/lib/buildCapabilities';
 import * as ssoAuth from '../../../src/services/ssoAuth';
 
 describe('SignIn screen — redesign smoke test', () => {
-  it('renders PortavaLogoMark', async () => {
+  it('renders the Rumazi wordmark (plain-text placeholder until a mark is chosen)', async () => {
     await render(<SignIn />);
-    // PortavaLogoMark renders as an SVG without a text label — verify sign-in screen mounts without crashing
-    expect(screen.getByText('PORTAV')).toBeTruthy();
+    expect(screen.getByTestId('rumazi-wordmark')).toBeTruthy();
+    expect(screen.getByLabelText('Rumazi')).toBeTruthy();
   });
 
-  it('renders PortavaWordmark ("PORTAV")', async () => {
+  it('renders the sign-in headline', async () => {
     await render(<SignIn />);
-    expect(screen.getByText('PORTAV')).toBeTruthy();
-    // The "A" is rendered as an SVG path (gradient glyph), not a text node — no text assertion needed.
+    expect(screen.getByText(/Less scrolling\./)).toBeTruthy();
+    expect(screen.getByText('out there.')).toBeTruthy();
   });
 
   it('renders "Continue with Apple" social button', async () => {
@@ -181,23 +181,20 @@ describe('SignIn screen — redesign smoke test', () => {
     expect(screen.getByLabelText('Sign In')).toBeTruthy();
   });
 
-  it('renders the New to Portava passport card', async () => {
-    await render(<SignIn />);
-    expect(screen.getByLabelText('Portava passport')).toBeTruthy();
-  });
-
   it('renders "Create your Passport" CTA', async () => {
     await render(<SignIn />);
     expect(screen.getByLabelText('Create your Passport')).toBeTruthy();
   });
 
-  it('renders all five feature icons', async () => {
+  it('sign-up and reset modes open from sign-in and lead back to it', async () => {
     await render(<SignIn />);
-    expect(screen.getByLabelText(/MEET/)).toBeTruthy();
-    expect(screen.getByLabelText(/DISCOVER/)).toBeTruthy();
-    expect(screen.getByLabelText(/JOIN/)).toBeTruthy();
-    expect(screen.getByLabelText(/EXPLORE/)).toBeTruthy();
-    expect(screen.getByLabelText(/SHARE/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Create your Passport'));
+    expect(await screen.findByText('Create Account')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Back to sign in'));
+    expect(await screen.findByLabelText('Sign In')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Forgot password?'));
+    expect(await screen.findByText('Send reset email')).toBeTruthy();
+    expect(screen.queryByLabelText('Password')).toBeNull();
   });
 });
 
