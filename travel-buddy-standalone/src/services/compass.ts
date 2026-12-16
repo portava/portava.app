@@ -6,6 +6,8 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { withSensingZone } from './sensing/sensingZoneHint.ts';
 
 type AsyncStorageStub = {
@@ -1448,18 +1450,22 @@ export async function putAutopilotSettings(
 export interface CompassSettingsResult {
   ok: boolean;
   data?: CompassSettings;
+  stored?: boolean;
   error?: string;
 }
 
-export async function fetchCompassSettings(): Promise<CompassSettingsResult> {
+export async function fetchCompassSettings(session?: MessagingOwnerRequest): Promise<CompassSettingsResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const owner = currentDiscoveryScope();
   try {
-    const r = await authedFetch('/api/compass/settings', {}, owner);
+    const r = session
+      ? await fetchOwnedApi('/api/compass/settings', { owner: session })
+      : await authedFetch('/api/compass/settings', { cache: 'no-store' }, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
     if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
-    return { ok: true, data: body.settings ?? {} };
+    if (!body?.settings || typeof body.settings !== 'object') return { ok: false, error: 'invalid_settings' };
+    return { ok: true, data: body.settings, stored: body.stored };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1467,30 +1473,36 @@ export async function fetchCompassSettings(): Promise<CompassSettingsResult> {
 
 export async function patchCompassSettings(
   patch: Partial<CompassSettings>,
+  session?: MessagingOwnerRequest,
 ): Promise<CompassSettingsResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const owner = currentDiscoveryScope();
   try {
-    const r = await authedFetch('/api/compass/settings', {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    }, owner);
+    const r = session
+      ? await fetchOwnedApi('/api/compass/settings', { owner: session, method: 'PATCH', body: patch })
+      : await authedFetch('/api/compass/settings', { method: 'PATCH', body: JSON.stringify(patch) }, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
     if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
-    if (patch.show_people_recommendations !== undefined) invalidateDiscoveryCaches();
-    return { ok: true, data: body.settings ?? {} };
+    // The settings screen invalidates once for the entire decision, including
+    // ambiguous outcomes. Other callers retain the existing success path.
+    if (!session && patch.show_people_recommendations !== undefined) invalidateDiscoveryCaches();
+    if (body?.refreshRequired || !body?.settings ||
+        !Object.entries(patch).every(([key, value]) => body.settings[key] === value)) {
+      return { ok: false, error: 'refresh_required' };
+    }
+    return { ok: true, data: body.settings };
   } catch {
     return { ok: false, error: 'network_error' };
   }
 }
 
-export async function deleteCompassContext(): Promise<{ ok: boolean; error?: string }> {
+export async function deleteCompassContext(session?: MessagingOwnerRequest): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/context', { method: 'DELETE' });
+    const r = await fetchOwnedApi('/api/compass/context', { owner: session, method: 'DELETE' });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true };
+    return { ok: (await r.json())?.ok === true };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1525,9 +1537,14 @@ export interface CompassAnalyticsEvent {
  */
 export async function postCompassAnalyticsEvent(
   event: CompassAnalyticsEvent,
+  session?: MessagingOwnerRequest,
 ): Promise<void> {
   if (!isSupabaseConfigured || !apiBase()) return;
   try {
+    if (session) {
+      await fetchOwnedApi('/api/compass/analytics', { owner: session, method: 'POST', body: event });
+      return;
+    }
     await authedFetch('/api/compass/analytics', {
       method: 'POST',
       body: JSON.stringify(event),

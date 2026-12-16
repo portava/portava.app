@@ -1,7 +1,6 @@
-import { invalidateDiscoveryCaches } from '../../services/discoveryViewerScope.ts';
+import type { RunCompassDecision } from '../../hooks/compass/useCompassSettings.ts';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text } from 'react-native';
-import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { Alert, View, Text } from 'react-native';
 import {
   captureMessagingOwnerRequest,
   type MessagingOwnerRequest,
@@ -9,16 +8,16 @@ import {
 import { readConsent, saveConsent, type Consent, type Surface } from './api.ts';
 import { Button, ui } from './controls.tsx';
 
-export function SurfaceConsent({ historyEnabled, disabled }: { historyEnabled: boolean; disabled: boolean }) {
-  const epoch = useInputAccountEpoch();
+type ConsentControls = { historyEnabled: boolean; disabled: boolean; runDecision: RunCompassDecision };
+
+export function SurfaceConsent(controls: ConsentControls) {
   return (
     <>
       {(['pulse', 'trip_planning'] as const).map((surface) => (
         <ConsentRow
-          key={epoch + surface}
+          key={surface}
           surface={surface}
-          historyEnabled={historyEnabled}
-          disabled={disabled}
+          {...controls}
         />
       ))}
     </>
@@ -28,20 +27,15 @@ function ConsentRow({
   surface,
   historyEnabled,
   disabled,
-}: {
-  surface: Surface;
-  historyEnabled: boolean;
-  disabled: boolean;
-}) {
+  runDecision,
+}: ConsentControls & { surface: Surface }) {
   const title = surface === 'pulse' ? 'Pulse' : 'Trips/Plan';
   const [data, setData] = useState<Consent | null>(null),
     [days, setDays] = useState<number | null>(null);
   const [message, setMessage] = useState(''),
-    [saving, setSaving] = useState(false),
     [revision, refresh] = useState(0);
   const owner = useRef<MessagingOwnerRequest | null>(null),
-    generation = useRef(0),
-    busy = useRef(false);
+    generation = useRef(0);
   useEffect(() => {
     const ticket = ++generation.current,
       identity = captureMessagingOwnerRequest();
@@ -61,9 +55,10 @@ function ConsentRow({
         if (ticket === generation.current) setMessage('Consent status unavailable.');
       });
     return () => {
+      owner.current = null;
       generation.current++;
     };
-  }, [surface, historyEnabled, disabled, revision]);
+  }, [surface, revision]);
   const active = !!(
     data?.historyEnabled &&
     data.grant &&
@@ -78,55 +73,33 @@ function ConsentRow({
     );
     return () => clearTimeout(timer);
   }, [active, data]);
+  const ticket = generation.current;
   async function decide(grant: boolean) {
-    const identity = owner.current,
-      ticket = generation.current;
+    const identity = owner.current;
     if (
-      !identity?.isCurrent() ||
-      !data ||
-      busy.current ||
-      disabled ||
-      (grant && (!days || !historyEnabled || !data.historyEnabled))
-    )
-      return;
-    busy.current = true;
-    setSaving(true);
-    setMessage('');
-    try {
-      let failure = '';
-      try {
-        await saveConsent(
-          surface,
-          data.nextCommand,
-          grant
-            ? {
-                action: 'grant',
-                until_s: Math.floor(Date.now() / 1000) + days! * 86400,
-                disclosure: data.disclosure.version,
-                replaces: data.grant?.receipt ?? null,
-              }
-            : { action: 'withdraw' },
-          identity,
-        );
-      } catch (e) {
-        failure = e instanceof Error ? e.message : 'Could not confirm consent.';
-      }
-      if (ticket === generation.current && identity.isCurrent()) invalidateDiscoveryCaches();
-      const current = await readConsent(surface, identity);
-      if (ticket !== generation.current || !identity.isCurrent()) return;
-      setData(current);
-      setDays(null);
-      if (current.grant?.receipt !== data.nextCommand)
-        setMessage(failure || 'The consent decision changed. Review its current status.');
-    } catch {
-      if (ticket === generation.current) {
-        setData(null);
-        setMessage('Consent status unavailable. Reload to confirm.');
-      }
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
+      !identity?.isCurrent() || ticket !== generation.current ||
+      !data || disabled ||
+      (grant && (!days || !historyEnabled || !data.historyEnabled)) ||
+      (!grant && (!active || !data.grant || data.grant.until_s * 1000 <= Date.now()))
+    ) return;
+    const confirmed = await runDecision(async current => {
+      await saveConsent(
+        surface,
+        data.nextCommand,
+        grant
+          ? {
+              action: 'grant',
+              until_s: Math.floor(Date.now() / 1000) + days! * 86400,
+              disclosure: data.disclosure.version,
+              replaces: data.grant?.receipt ?? null,
+            }
+          : { action: 'withdraw' },
+        current,
+      );
+      return true;
+    });
+    if (confirmed === false)
+      Alert.alert('Check ' + title + ' consent', 'We could not confirm the change. Review the refreshed status.');
   }
   return (
     <View testID={'event-consent-' + surface} style={ui.card}>
@@ -142,7 +115,7 @@ function ConsentRow({
           {active ? (
             <Button
               label={'Withdraw ' + title + ' consent'}
-              disabled={saving || disabled}
+              disabled={disabled}
               onPress={() => decide(false)}
             />
           ) : historyEnabled && data.historyEnabled ? (
@@ -155,14 +128,14 @@ function ConsentRow({
                     selected={days === n}
                     label={n === 1 ? '1 day' : n + ' days'}
                     onPress={() => setDays(n)}
-                    disabled={saving || disabled}
+                    disabled={disabled}
                   />
                 ))}
               </View>
               <Button
                 label={'Allow ' + title + ' history'}
                 onPress={() => decide(true)}
-                disabled={saving || disabled || !days}
+                disabled={disabled || !days}
               />
             </>
           ) : (

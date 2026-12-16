@@ -7,24 +7,25 @@
  * Accessible from: ForYouTab → Compass Picks header gear icon.
  *                  Settings → Compass Preferences → Compass Settings
  *
- * Each toggle optimistically updates and rolls back on error.
+ * Show a pending change until the current session confirms it.
  */
 import React, { useCallback } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Switch,
-  ActivityIndicator, Alert, SafeAreaView,
+  ActivityIndicator, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, MapPin, Compass, BriefcaseBusiness, Bookmark, Clock,
+  ArrowLeft, MapPin, Compass, Bookmark, Clock,
   Users, Bell, RotateCcw, Building2,
 } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useCompassSettings } from '../src/hooks/compass/useCompassSettings';
 import { SurfaceConsent } from '../src/features/eventMenu/SurfaceConsent';
-import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch';
-import { postCompassAnalyticsEvent, type CompassSettings } from '../src/services/compass';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
+import { useMediaSurfaceActivity } from '../src/hooks/useMediaSurfaceActivity';
+import type { CompassSettings } from '../src/services/compass';
 
 // ── Setting row definition ────────────────────────────────────────────────────
 
@@ -89,21 +90,21 @@ const SETTINGS: SettingDef[] = [
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function CompassSettingsScreen() {
-  const epoch=useInputAccountEpoch();
-  return <CompassSettingsContent key={epoch}/>;
+  const session = usePrivateSurfaceKey();
+  const activity = useMediaSurfaceActivity(() => {});
+  return activity.active
+    ? <CompassSettingsContent key={session + '/' + activity.epoch} isVisible={activity.isCurrent} />
+    : null;
 }
-function CompassSettingsContent() {
+function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
   const insets = useSafeAreaInsets();
-  const { settings, loading, saving, error, updateSetting, resetPersonalisation } =
-    useCompassSettings();
+  const { settings, stored, loading, saving, retry, updateSetting, resetPersonalisation, runDecision } =
+    useCompassSettings(isVisible);
 
   const handleToggle = useCallback(
     async (key: keyof CompassSettings, value: boolean) => {
-      await updateSetting(key, value);
-      postCompassAnalyticsEvent({
-        event_name: 'compass_settings_changed',
-        metadata:   { setting: key, value },
-      });
+      if (await updateSetting(key, value) === false)
+        Alert.alert('Check your settings', 'We could not confirm the change. Review the refreshed settings before trying again.');
     },
     [updateSetting],
   );
@@ -111,7 +112,7 @@ function CompassSettingsContent() {
   async function handleReset() {
     Alert.alert(
       'Reset personalisation',
-      'This clears your Compass feedback history and resets category weights. Preferences like location and trip data settings are kept. Continue?',
+      'Clear recent context, learned category weights and ignored items? Your interests, data settings and feedback history will stay as they are.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -119,10 +120,11 @@ function CompassSettingsContent() {
           style: 'destructive',
           onPress: async () => {
             const r = await resetPersonalisation();
-            if (r.ok) {
+            if (r === undefined) return;
+            if (r) {
               Alert.alert('Done', 'Compass personalisation has been reset.');
             } else {
-              Alert.alert('Error', 'Could not reset. Try again later.');
+              Alert.alert('Reset incomplete', 'Some data may already be cleared. Try resetting again.');
             }
           },
         },
@@ -131,7 +133,7 @@ function CompassSettingsContent() {
   }
 
   return (
-    <SafeAreaView style={[s.safe, { paddingTop: insets.top }]}>
+    <View style={[s.safe, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
       {/* Header */}
       <View style={s.header}>
         <Pressable
@@ -143,7 +145,7 @@ function CompassSettingsContent() {
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Compass Settings</Text>
-        {saving && <ActivityIndicator size="small" color={color.signal} style={s.spinner} />}
+        {saving && <ActivityIndicator accessibilityLabel="Saving changes" size="small" color={color.signal} style={s.spinner} />}
       </View>
 
       <ScrollView
@@ -162,6 +164,13 @@ function CompassSettingsContent() {
               <ActivityIndicator size="small" color={color.signal} />
               <Text style={s.loadingText}>Loading settings…</Text>
             </View>
+          ) : !settings ? (
+            <View style={s.loadingRow}>
+              <Text accessibilityLiveRegion="polite" style={s.loadingText}>Settings unavailable.</Text>
+              <Pressable accessibilityRole="button" onPress={retry} disabled={saving} style={s.resetRow}>
+                <Text style={s.rowLabel}>Retry settings</Text>
+              </Pressable>
+            </View>
           ) : (
             SETTINGS.map(({ key, label, description, Icon }, i) => (
               <View
@@ -176,7 +185,9 @@ function CompassSettingsContent() {
                   <Text style={s.rowDesc}>{description}</Text>
                 </View>
                 <Switch
-                  value={(settings?.[key] as boolean | undefined) ?? true}
+                  accessibilityLabel={label}
+                  accessibilityRole="switch"
+                  value={settings[key] === true}
                   onValueChange={(v) => handleToggle(key, v)}
                   trackColor={{ false: color.haze, true: color.signal + 'AA' }}
                   thumbColor={color.paper}
@@ -187,25 +198,35 @@ function CompassSettingsContent() {
           )}
         </View>
 
-        <SurfaceConsent historyEnabled={!loading && !error && settings?.use_history===true} disabled={loading||saving}/>
+        {stored === false && settings?.use_history && (
+          <Pressable accessibilityRole="button" disabled={saving} style={s.resetRow}
+            onPress={() => handleToggle('use_history', true)}>
+            <View style={s.rowText}>
+              <Text style={s.rowLabel}>Confirm history setting</Text>
+              <Text style={s.rowDesc}>Save this default before choosing whether to share history with Pulse or Trips.</Text>
+            </View>
+          </Pressable>
+        )}
+        {!loading && <SurfaceConsent historyEnabled={settings?.use_history === true && stored !== false}
+          disabled={saving} runDecision={runDecision} />}
         <Text style={s.sectionLabel}>Personalisation data</Text>
 
         <View style={s.card}>
-          <Pressable style={s.resetRow} onPress={handleReset}>
+          <Pressable accessibilityRole="button" disabled={saving || loading || !settings} style={s.resetRow} onPress={handleReset}>
             <View style={s.rowIcon}>
               <RotateCcw size={16} color={color.warn} />
             </View>
             <View style={s.rowText}>
               <Text style={[s.rowLabel, { color: color.warn }]}>Reset personalisation</Text>
               <Text style={s.rowDesc}>
-                Clears your Compass feedback history and category weights.
-                Does not affect location or data-use settings above.
+                Clears recent context, learned category weights and ignored items.
+                Keeps your interests, data settings and feedback history.
               </Text>
             </View>
           </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

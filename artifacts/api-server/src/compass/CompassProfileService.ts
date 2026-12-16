@@ -33,14 +33,19 @@ interface CacheEntry {
 }
 
 const _cache = new Map<string, CacheEntry>();
+// Only the newest outstanding build may refill the cache. A reset or privacy
+// change retires its ticket even when the old database read finishes later.
+const builds = new Map<string, symbol>();
 
 /** Evict a user's cached profile (call after block/report/safety changes). */
 export function invalidateCompassProfile(userId: string): void {
+  builds.delete(userId);
   _cache.delete(userId);
 }
 
 /** Evict all cached profiles (useful in tests). */
 export function clearCompassProfileCache(): void {
+  builds.clear();
   _cache.clear();
 }
 
@@ -300,11 +305,15 @@ export async function getCompassProfile(
       return cached.profile;
     }
   }
-  const profile = await buildProfile(db, userId);
-  // A PROFILE BUILT OVER AN UNREAD TRIP STATE IS NOT CACHEABLE. The window is
-  // two minutes, so one transient `trip_members` failure used to freeze
-  // "no trips" for the whole of it and serve that to every Compass surface
-  // that asks — long after the database recovered.
-  if (!profile.tripStateUnread) _cache.set(userId, { profile, cachedAt: Date.now() });
-  return profile;
+  const ticket = Symbol();
+  builds.set(userId, ticket);
+  try {
+    const profile = await buildProfile(db, userId);
+    // A transient trip read failure must never cache a false "no trips".
+    if (!profile.tripStateUnread && builds.get(userId) === ticket)
+      _cache.set(userId, { profile, cachedAt: Date.now() });
+    return profile;
+  } finally {
+    if (builds.get(userId) === ticket) builds.delete(userId);
+  }
 }

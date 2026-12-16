@@ -24,7 +24,7 @@ import compassRouter from "../routes/compass.js";
 
 type Row = Record<string, unknown>;
 
-function makeFakeClient(store: Record<string, Row[]> = {}) {
+function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset') {
   const s = store;
   function tbl(name: string): Row[] {
     if (!s[name]) s[name] = [];
@@ -46,7 +46,9 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
 
     b.maybeSingle = () => ({
       then: (resolve: Function) =>
-        resolve({ data: applyFilters(_rows)[0] ?? null, error: null }),
+        resolve(tableName === 'compass_settings' && (fault === 'readback' || fault === 'missing')
+          ? { data: null, error: fault === 'missing' ? null : {message:'private read error'} }
+          : { data: applyFilters(_rows)[0] ?? null, error: null }),
     });
 
     b.single = () => {
@@ -75,13 +77,24 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
     };
 
     b.update = (patch: Row) => {
-      for (const r of applyFilters(tbl(tableName))) Object.assign(r, patch);
+      if (tableName === 'compass_user_preferences' && fault === 'reset') {
+        b.then = (resolve: Function) => resolve({ data: null, error: { message:'private update error' } });
+        return b;
+      }
+      b.then = (resolve: Function) => {
+        for (const r of applyFilters(tbl(tableName))) Object.assign(r, patch);
+        resolve({ data: null, error: null });
+      };
       return b;
     };
 
     b.delete = () => {
-      s[tableName] = tbl(tableName).filter((r) => !applyFilters([r]).length);
-      return { then: (res: Function) => res({ data: null, error: null }) };
+      // Await the filtered builder, just as the route does after .delete().eq().
+      b.then = (resolve: Function) => {
+        s[tableName] = tbl(tableName).filter((r) => !applyFilters([r]).length);
+        resolve({ data: null, error: null });
+      };
+      return b;
     };
 
     b.then = (resolve: Function) =>
@@ -146,7 +159,7 @@ async function r(
   const text = await resp.text();
   let json: unknown;
   try { json = JSON.parse(text); } catch { json = text; }
-  return { status: resp.status, json };
+  return { status: resp.status, json, cache: resp.headers.get("cache-control") };
 }
 
 function prefsRow(overrides: Partial<Row> = {}): Row {
@@ -367,5 +380,56 @@ describe("POST /api/compass/analytics", () => {
       event_name: "compass_card_viewed",
     }, "bad-token");
     assert.equal(status, 401);
+  });
+});
+
+describe("Compass privacy settings and reset acknowledgement", () => {
+  for (const fault of ['readback','missing'] as const) {
+    it(`a committed write with ${fault} retains other opt-outs and never fabricates a full settings echo`, async () => {
+      const {fakeClient,store} = makeFakeClient({ compass_settings: [prefsRow({use_history:false,use_location:true})] }, fault);
+      _setTestClient(fakeClient,true);
+      const reply = await r('PATCH','/api/compass/settings',{use_location:false});
+      assert.equal(reply.status,200);
+      assert.equal(store.compass_settings![0]!.use_location,false);
+      assert.equal(store.compass_settings![0]!.use_history,false);
+      assert.deepEqual(reply.json,{settings:{use_location:false},refreshRequired:true});
+      assert.match(reply.cache ?? '',/no-store/);
+    });
+  }
+  it('keeps first access defaults distinguishable from persisted settings and an unavailable read', async () => {
+    for (const stored of [false,true]) {
+      const {fakeClient}=makeFakeClient({compass_settings:stored?[prefsRow({use_history:false})]:[]});
+      _setTestClient(fakeClient,true);
+      const reply=await r('GET','/api/compass/settings');
+      assert.equal(reply.status,200);
+      assert.match(reply.cache ?? '',/private.*no-store/);
+      assert.equal((reply.json as Row).stored,stored);
+      assert.equal(((reply.json as Row).settings as Row).use_history,!stored);
+    }
+    _setTestClient(makeFakeClient({},'readback').fakeClient,true);
+    const failed=await r('GET','/api/compass/settings');
+    assert.ok(failed.status>=500);
+    assert.equal((failed.json as Row).settings,undefined);
+  });
+  it('refuses to report a partial reset as done and retries without clearing other accounts or authored preferences', async () => {
+    const other = '00000000-0000-0000-0000-000000000002';
+    const own = prefsRow({category_weights:{walk:9},ignored_item_ids:['stay'],interests:['food']});
+    const untouched = {...own,user_id:other};
+    const store={compass_recent_context:[{user_id:USER_ID},{user_id:other}],
+      compass_user_preferences:[{...own},{...untouched}],compass_settings:[prefsRow({use_history:false})]};
+    _setTestClient(makeFakeClient(store,'reset').fakeClient,true);
+    const partial=await r('DELETE','/api/compass/context');
+    assert.deepEqual(store.compass_recent_context,[{user_id:other}]);
+    assert.deepEqual(store.compass_user_preferences,[own,untouched]);
+    assert.ok(partial.status>=500);
+    assert.doesNotMatch(JSON.stringify(partial.json),/private update error/);
+    _setTestClient(makeFakeClient(store).fakeClient,true);
+    for (let i=0;i<2;i++) {
+      const result=await r('DELETE','/api/compass/context');
+      assert.deepEqual(result.json,{ok:true});
+      assert.deepEqual(store.compass_user_preferences,[{...own,category_weights:{},ignored_item_ids:[]},untouched]);
+      assert.deepEqual(store.compass_settings,[prefsRow({use_history:false})]);
+      assert.deepEqual(store.compass_recent_context,[{user_id:other}]);
+    }
   });
 });

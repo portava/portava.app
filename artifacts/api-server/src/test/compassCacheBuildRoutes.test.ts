@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import compassRouter, { feedCacheKey } from "../routes/compass.js";
 import { _clearTestClient, _setTestClient, _setTestServiceClient } from "../lib/http.js";
 import { _setTestNowUtc, clearUserTimezoneCache } from "../lib/localTime.js";
-import { clearCompassProfileCache } from "../compass/CompassProfileService.js";
+import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 import {
   captureCacheBuild,
@@ -17,7 +17,7 @@ import {
 } from "../compass/CompassCacheEngine.js";
 
 type Row = Record<string, unknown>;
-type QueryResult = { data: Row | Row[] | null; error: null; count: number };
+type QueryResult = { data: Row | Row[] | null; error: null | { message: string }; count: number };
 type Query = { table: string; columns: string; filters: Record<string, unknown> };
 type Surface = "feed" | "section" | "frontload";
 
@@ -57,6 +57,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
   const upserts: Row[] = [];
   const unexpectedMethods: string[] = [];
   const reads: Query[] = [];
+  const faults = new Set<string>();
 
   function from(table: string) {
     const query: Query = { table, columns: "*", filters: {} };
@@ -73,6 +74,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
           const read = { ...query, filters: { ...query.filters } };
           reads.push(read);
           await barrier.pause(read);
+          if (faults.has(table)) return { data: null, error: { message: "private failure" }, count: 0 };
           return { data: single ? snapshot[0] ?? null : snapshot, error: null, count: snapshot.length };
         }
         if (operation === "delete") {
@@ -139,20 +141,22 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
       },
     },
   } as unknown as SupabaseClient;
-  return { db, tables, upserts, unexpectedMethods, reads };
+  return { db, tables, upserts, unexpectedMethods, reads, faults };
 }
 
-async function invoke(surface: Surface): Promise<Row> {
+async function invoke(surface: Surface | 'settings' | 'context', expected = 200): Promise<Row> {
+  const method = surface === 'context' ? 'delete' : surface === 'settings' ? 'patch' : 'get';
   const path = surface === "section" ? "/compass/feed/section/:section" : `/compass/${surface}`;
   const stack = (compassRouter as unknown as {
-    stack: Array<{ route?: { path: string; methods: { get?: boolean }; stack: Array<{ handle: RequestHandler }> } }>;
+    stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: RequestHandler }> } }>;
   }).stack;
-  const route = stack.find((layer) => layer.route?.path === path && layer.route.methods.get)?.route;
+  const route = stack.find((layer) => layer.route?.path === path && layer.route.methods[method])?.route;
   assert.ok(route, `real router handler exists for ${path}`);
   assert.equal(route.stack.length, 1);
   const errors: unknown[] = [];
   const request = {
-    method: "GET",
+    method: method.toUpperCase(),
+    body: surface === 'settings' ? { use_history: false } : undefined,
     path,
     headers: { authorization: "Bearer cache-build-route-token" },
     params: { section: "for_you" },
@@ -162,15 +166,17 @@ async function invoke(surface: Surface): Promise<Row> {
   let statusCode = 200;
   let body: Row | undefined;
   const response = {
+    set() { return response; },
     status(code: number) { statusCode = code; return response; },
     json(payload: Row) { body = payload; return response; },
   } as unknown as Response;
   await route.stack[0]!.handle(request, response, (error?: unknown) => {
     throw error ?? new Error("unexpected next() from terminal handler");
   });
-  assert.equal(statusCode, 200);
+  assert.equal(statusCode, expected);
   assert.deepEqual(errors, [], "the normal build must finish without entering a fallback catch");
   assert.ok(body);
+  if (method !== "get" || expected !== 200) return body;
   if (surface === "frontload") {
     assert.equal(body.maxTier, 3);
     for (const tier of ["tier0", "tier1", "tier2", "tier3"]) assert.ok(Array.isArray(body[tier]));
@@ -269,3 +275,79 @@ describe("Compass real route cache-build provenance", () => {
     });
   }
 });
+
+describe("Compass decisions retire cached recommendations", () => {
+  for (const action of ["settings", "context"] as const) {
+    it(`${action} retires the viewer's feed, section and preloads before acknowledgement`, async () => {
+      const userId = randomUUID();
+      const fake = fakeDatabase(userId, readBarrier(() => false));
+      _setTestClient(fake.db, true);
+      const surfaces = ["feed", "section", "frontload"] as const;
+      for (const surface of surfaces) await invoke(surface);
+      await settleWrites();
+      const entries = surfaces.flatMap(cacheEntries);
+      assert.equal(fake.tables.compass_feed_cache!.length, entries.length);
+      const previous = captureCacheBuild(userId);
+      const result = await invoke(action);
+      if (action === "context") assert.equal(result.ok, true);
+      else assert.equal((result.settings as Row).use_history, false);
+      assert.notDeepEqual(captureCacheBuild(userId), previous);
+      assert.equal(fake.tables.compass_feed_cache!.length, 0);
+      for (const entry of entries) assert.equal(await getCachedFeed(null, userId, entry.key, entry.type), null);
+      assert.equal(fake.tables.compass_cache_invalidations!.length, 1);
+    });
+  }
+  it("a late profile read cannot restore ignored items after reset", {timeout:5000}, async () => {
+    const userId = randomUUID();
+    const barrier = readBarrier(query => query.table === "compass_user_preferences");
+    const fake = fakeDatabase(userId, barrier);
+    fake.tables.compass_user_preferences = [{user_id:userId, ignored_item_ids:["prior"]}];
+    _setTestClient(fake.db, true);
+    const pending = getCompassProfile(fake.db, userId);
+    try {
+      await barrier.entered;
+      assert.equal((await invoke("context")).ok, true);
+    } finally {
+      barrier.release();
+    }
+    assert.deepEqual((await pending).ignoredItemIds, ["prior"]);
+    assert.deepEqual((await getCompassProfile(fake.db,userId)).ignoredItemIds, []);
+  });
+});
+
+for (const surface of ["feed", "section"] as const) {
+  it(`${surface} checks settings on hot and persisted hits, including a different writer`, async () => {
+    const userId = randomUUID();
+    const fake = fakeDatabase(userId, readBarrier(() => false));
+    _setTestClient(fake.db, true);
+    const stored = {user_id:userId, use_location:true, use_chosen_city:true, use_trip_data:true, use_saved_items:true,
+      use_history:true, show_buddy_recommendations:true, show_people_recommendations:true, allow_smart_notifications:true,
+      updated_at:"2026-12-15T00:00:00Z"};
+    fake.tables.compass_settings = [stored];
+    await invoke(surface);
+    await settleWrites();
+    await invoke(surface);
+    await settleWrites();
+    assert.equal(fake.upserts.length, 1, "same settings reuse a hot entry");
+    stored.show_people_recommendations = false;
+    await invoke(surface);
+    await settleWrites();
+    assert.equal(fake.upserts.length, 2, "another worker can update a setting without touching local memory");
+    assert.notEqual(fake.upserts[0]!.cache_key, fake.upserts[1]!.cache_key);
+    fake.faults.add("compass_settings");
+    for (const disk of [false,true]) {
+      if (disk) clearL1Cache();
+      const blocked = await invoke(surface,503);
+      assert.equal(blocked.sections, undefined);
+      assert.doesNotMatch(JSON.stringify(blocked), /private failure/);
+    }
+    fake.faults.clear();
+    fake.tables.compass_settings = [{...stored, use_history:null}];
+    await invoke(surface,503);
+    assert.equal(fake.upserts.length, 2);
+    fake.tables.compass_settings = [stored];
+    await invoke(surface);
+    await settleWrites();
+    assert.equal(fake.upserts.length, 2, "unchanged permission version can use the durable entry");
+  });
+}

@@ -27,10 +27,9 @@ jest.mock('../../../services/apiToken.ts', () => ({
   freshToken: async () => process.env.EVENT_MENU_CLIENT_TOKEN,
 }));
 // NOTE: simulate configured native auth without initializing a remote client.
-jest.mock('../../../lib/supabase.ts', () => ({ isSupabaseConfigured: true }));
-// NOTE: the global settings fixture is on. Per-surface settings use the real routes.
-jest.mock('../../../hooks/compass/useCompassSettings', () => ({
-  useCompassSettings: () => ({ settings: { use_history: true }, loading: false, saving: false, error: null }),
+jest.mock('../../../lib/supabase.ts', () => ({
+  isSupabaseConfigured: true,
+  supabase: { auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } },
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -66,6 +65,14 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
       const url = new URL(String(input));
       if (url.origin !== origin || !url.pathname.startsWith('/api/'))
         throw new Error('Unexpected fixture target ' + url.pathname);
+      // Only the global settings read is synthetic. The editor and consent
+      // requests for both surfaces always use the mounted HTTP owners.
+      if (url.pathname === '/api/compass/settings' && options.method === 'GET')
+        return new Response(JSON.stringify({stored: true, settings: {
+          use_location: false, use_chosen_city: true, use_trip_data: true, use_saved_items: true,
+          use_history: true, show_buddy_recommendations: false, show_people_recommendations: false,
+          allow_smart_notifications: false,
+        }}));
       const receipt = (options.headers as Record<string,string> | undefined)?.['x-event-menu-response'];
       if (receipt && options.method === undefined) detailReceipts.set(url.pathname, receipt);
       if (
