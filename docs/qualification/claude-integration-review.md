@@ -34,6 +34,12 @@ At `9e9405c67`, the [current report](/Users/areyouok/build/rumazi-local-qualific
 
 The [24 focused checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safety-menu-accessibility/safety-menu-busyAfter.log) exercise separate crew identity and menu controls, cancellation, delayed dismissal, identity changes, private report details, pending confirmations and failure recovery. The broader run passed 393 component tests and 9,087 Node checks. Device focus, speech and physical reach remain open. The independent checker still has all seven false-clearance cases listed above.
 
+### Switches and admin history
+
+At `5621aa715`, the [crosswalk](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/switches-admin-accessibility/crosswalk.csv) tracks all 398 original locations. The [scanner](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/switches-admin-accessibility/verified/REPORT.md) marks 39 switch locations, six enclosing controls and one close action fixed. It still exits 1 with 301 open, 93 marked fixed and four stale. Its separate control count is 337 confirmed. Keep the seven premature clearances from the independent review open.
+
+[Tests, commands and logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/switches-admin-accessibility/README.md) cover 70 switch sites, five focused screen suites and two admin suites. Two empty HTTP refusals exposed private rows after access ended. The admin transport now retains the refusal. The flag screen waits for authority, rejects crossed history replies, separates its history and switch controls and checks the requested value before presenting a saved change. The Map test now supplies its location to both readers. All 173 mounted suites passed, with 1,416 tests, plus 9,089 mobile Node passes. Device speech and action order remain open.
+
 ## Diagnostic privacy review
 
 The [local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/diagnostic-privacy/README.md) covers the [independent report](/Users/areyouok/build/rumazi-diagnostic-privacy-lab/work/REPORT.md) on `ee37d5f1a`, app baseline `eccec575e` and integrated fixes `f3cf154bb` and `0b1396770`. The lab passed 105 checks. The first app replay had 50 failures. One was a stale stub for the current viewer. Loading the actual viewer and owner readers in a separate copy preserved the assertions. The nine proposals needed additional repairs in the app.
