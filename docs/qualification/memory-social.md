@@ -34,6 +34,18 @@ At `5ca9019fd`, the existing search route uses the same session and revalidation
 
 The final selections passed 33 client checks and 53 server checks. The [wider mobile run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-decisions/memory-decisions-client-wide-final.log) passed 975 tests. After the decoder’s types were isolated, the [wider server rerun](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/memory-decisions/memory-decisions-api-wide.log) passed all 3,248 tests with zero skips, including the Telegraph checks above. Both type checks returned to their existing allowances. Selections overlap.
 
+## Trip Memory and Life Chapters
+
+At `5ece08c53`, the trip card, recap and Life Chapters reuse private session, focus and request handling. Delayed replies and old actions retire on session changes. Masked or restricted records cannot authorize creation. The server gives the current owner a specific empty result. Deploy that server change first so an owner on an older API can create from the updated card. Duplicate taps submit once. Creation omits inactive and blocked crew, and unreadable block checks withhold the write.
+
+The [same 90-Memory fixture](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/crew-memory/README.md) went from 160 table calls to 20. The separate 36-participant fixture went from 37 block reads to three. The recap still checks per-row hides and checks membership and blocking again after assembly. These measurements use local table doubles. The strict Layover double now exercises the canonical text-array alias filter. Passed 3,265 API tests, 158 projection and domain checks and 1,104 mobile tests. Counts overlap. The older historical reachability ledger remains pinned.
+
+## Private Compass and personal recaps
+
+At `f543471ba`, Passport reuses the same private session checks for Remembers, Recaps and On This Day. The mobile reader checks the viewer, private audience, publication flag and the UTC interval or anniversary. Leaving retires dialogs and drafts. An action waits for the matching acknowledgement. The unique feedback key in 2183 excludes the corrected value and memory type. A conflict now rechecks the stored correction for this owner and target. An exact retry succeeds, a mismatched value returns 409 without revealing the previous value. The original row survives.
+
+The [paired local run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/private-compass/README.md) decoded 25 successful responses from mounted server tests through the mobile service. All 357 broader server checks passed. At `d728193eb`, Passport uses the installed safe-area component for the stamp sheet and exposes the close button. The avatar and menu tests wait for actual updates. The four affected suites went from 21 warnings or errors to zero with 20 tests passing. All 1,597 tests across 157 mobile suites passed. The subsets overlap. No live features were enabled.
+
 ## Still open
 
-Life Chapters, Trip Memory, recap and media readers, withdrawal while a screen stays visible, native sharing, app termination and cross-device timing require separate checks. A local acknowledgement cannot establish delivery to another device. Ranking remains in shadow. Live rescue stays off. RAB release gates remain open.
+Other media readers, withdrawal while a screen stays visible, native sharing, app termination and cross-device timing require separate checks. A local acknowledgement cannot establish delivery to another device. Ranking remains in shadow. Live rescue stays off. RAB release gates remain open.
