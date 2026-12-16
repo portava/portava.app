@@ -1,0 +1,22 @@
+# Trust decisions and session changes
+
+December 16, 2026 · Local revision `d599e653f` · [Reproduction commands and results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trust-admin/README.md)
+
+## Scope
+
+The [Trust inventory](../architecture/census-trust.md) assigns profiles, restrictions, review status and score settings to the Trust services. The [admin router](../../artifacts/api-server/src/routes/trust-admin.ts) still checks the role on each call. The four screens reuse the [moderation queue and admin check](../../travel-buddy-standalone/src/screens/admin/reportQueue.tsx), the sign-in observer, the owned request client and the existing reason prompt. No new Trust store, endpoint or database change.
+
+| Observed failure | Repair and local verification |
+| --- | --- |
+| A moderator could lift a different person's restriction. An already lifted or absent restriction could yield a success audit. | The [restriction write](../../artifacts/api-server/src/services/trust/TrustRestrictionService.ts) checks the subject, identifier and open state together. Only one matching returned row permits a success audit and invalidation for that subject. |
+| A flag decision could dismiss an appeal or close an already reviewed flag. Two moderators could both succeed. | The [Trust service](../../artifacts/api-server/src/services/trust/TrustAdminService.ts) checks the subject, type and active status in the gaming update. One decision wins. The other gets a conflict. The general review workflow remains separate. |
+| Equal timestamps repeated rows. After the 30th dismissal the client reported an empty queue despite one remaining flag. | Both queues use stable ID ordering within a timestamp. The client verifies pages, totals, status and duplicates. It rereads the first page if the last loaded row disappears while more remain. Stale or inconsistent results require a reload. |
+| A settings update could report a rounded value or a missing row as saved. | Match the existing numeric precision and require the stored value. The [client](../../travel-buddy-standalone/src/services/trustAdmin.ts) checks the complete settings record, returned key and value. Incomplete reads stay unavailable with a retry. |
+| A late read, a second sign-in or a cancelled form could carry private information or a decision into a new context. | A focus change retires outstanding callbacks. A new subject or return from background requires a fresh reason. The current reason stays attached to reloads for the same record. Only the current prompt can submit. Missing acknowledgements prompt a read before retry. |
+
+## Verification and rollout
+
+- The [server cases](../../artifacts/api-server/src/test/trust-integration.test.ts) went from ten failures to 185 passing tests in the focused selection. The [broader local rerun](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trust-admin/trust-admin-api-final.log) passed 1,361 with zero skips.
+- The [mounted checks](../../travel-buddy-standalone/app/admin/__tests__/TrustAdmin.session.component.test.tsx) use synthetic accounts and HTTP replies. [94 Trust and report tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trust-admin/trust-admin-mobile-final.log) passed without console warnings. [269 broader admin tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trust-admin/trust-admin-mobile-full.log) passed including two RAB rollout tests. Their timing warnings also appeared [in isolation](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trust-admin/trust-admin-rollout-only.log). Claude owns the separate QA refresh.
+- Application type checks, test diagnostic budgets, admin checks, Trust table and event checks, migration checks and the three citation checks passed. The selections overlap. The [first broad server run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trust-admin/trust-admin-api-affected.log) also included one live-only Hidden Gem test. The environment guard refused that run. It remains unverified.
+- Deploy the compatible API before the client. An older API may perform a decision without returning the new acknowledgement. Check the authoritative record before repeating any write. Score refresh and existing best-effort audit delivery require their own evidence. Offset paging can still miss a concurrent change that keeps the same total and returns disjoint IDs. Native timing, shared CI, actual grants and target deployment remain open.
