@@ -458,9 +458,9 @@ export async function retryMediaProcessing(
   actorUserId: string,
 ): Promise<RetryProcessingResult> {
   const { data: asset, error: readError } = await sc.from("media_assets")
-    .select("id, owner_user_id, processing_status, processing_terminal, purge_status")
+    .select("id, owner_user_id, processing_status, processing_terminal, purge_status, deleted_at")
     .eq("id", assetId).maybeSingle();
-  if (readError) return { ok: false, alreadyQueued: false, dbError: readError.message }; if (!asset || asset.owner_user_id !== actorUserId || asset.purge_status === "completed") {
+  if (readError) return { ok: false, alreadyQueued: false, dbError: readError.message }; if (!asset || asset.owner_user_id !== actorUserId || asset.deleted_at !== null || asset.purge_status !== "not_requested") {
     return { ok: false, alreadyQueued: false };
   }
   if (asset.processing_status === "queued" || asset.processing_status === "processing") {
@@ -474,7 +474,7 @@ export async function retryMediaProcessing(
     processing_lease_token: null,
     processing_error: null,
     updated_at: new Date().toISOString(),
-  }).eq("id", assetId).eq("owner_user_id", actorUserId).eq("processing_status", "failed").select("id, processing_status").maybeSingle();
+  }).eq("id", assetId).eq("owner_user_id", actorUserId).eq("processing_status", "failed").eq("purge_status", "not_requested").is("deleted_at", null).select("id, processing_status").maybeSingle();
   return error ? { ok: false, alreadyQueued: false, dbError: error.message } : requeued?.id === assetId && requeued?.processing_status === "queued" ? { ok: true, alreadyQueued: false } : { ok: false, alreadyQueued: false, notRetryable: true };
 }
 

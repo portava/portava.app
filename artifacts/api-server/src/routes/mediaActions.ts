@@ -192,6 +192,7 @@ export async function ownsAttachmentEntity(
 router.post(
   "/media/:id/retry",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     const auth = await requireUser(req, res);
     if (!auth) return;
     const sc = getServiceClient();
@@ -627,6 +628,7 @@ function sendRetryRefusal(res: any, result: RetryProcessingResult): boolean {
 router.get(
   "/media/me/failed-uploads",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     const auth = await requireUser(req, res);
     if (!auth) return;
     const sc = getServiceClient();
@@ -639,15 +641,15 @@ router.get(
       .select("id, media_type, thumbnail_url, created_at, processing_terminal, purge_status")
       .eq("owner_user_id", auth.user.id)
       .eq("processing_status", "failed")
+      .eq("purge_status", "not_requested").is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(50);
-    if (error) {
-      req.log.error({ err: error, userId: auth.user.id }, "failed-uploads: media_assets read failed");
+    if (error || !Array.isArray(data)) {
+      req.log.error("failed-uploads: media_assets read failed");
       sendError(res, "db_error", "Could not load your failed uploads");
       return;
     }
-    const items = ((data ?? []) as Array<Record<string, unknown>>)
-      .filter((r) => r.purge_status !== "completed")
+    const items = (data as Array<Record<string, unknown>>)
       .map((r) => ({
         id: String(r.id),
         mediaType: r.media_type === "video" ? "video" : "image",
