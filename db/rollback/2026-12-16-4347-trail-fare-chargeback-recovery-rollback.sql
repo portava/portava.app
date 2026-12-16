@@ -3,8 +3,10 @@ BEGIN;
 -- 1. Run the recovery until it reports nothing owed (src/scripts/recoverTrailChargebacks.ts).
 --    It stops working once this script has run.
 -- 2. Run this script. It restores 4320's recorder, word for word, and drops
---    the posting and the two read functions. Recorded disputes, processed events and posted
---    chargebacks all stay.
+--    the posting and the two read functions. It also removes 4347's own migration
+--    receipt, so the readiness check refuses the new worker (one already running
+--    within 30 seconds) and the migration planner offers 4347 again. Recorded
+--    disputes, processed events and posted chargebacks all stay.
 -- 3. The worker that posts losses then answers 503 to every lost trail dispute:
 --    4320's recorder does not name the fare to charge back. A previous worker
 --    acknowledges a loss without posting it again, which is the defect 4347 fixed.
@@ -45,4 +47,5 @@ GRANT EXECUTE ON FUNCTION public.trail_record_fare_dispute(text,jsonb) TO servic
 DROP FUNCTION IF EXISTS public.trail_post_fare_chargeback(jsonb);
 DROP FUNCTION IF EXISTS public.trail_unposted_fare_losses(text,integer);
 DROP FUNCTION IF EXISTS public.trail_fare_losses(uuid);
+DELETE FROM public.schema_migration_ledger WHERE filename='4347_trail_fare_chargeback_recovery.sql';
 COMMIT;
