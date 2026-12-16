@@ -128,6 +128,12 @@ describe('Gem detail share to a chat', () => {
     expect(screen.queryByText('Archived')).toBeNull();
     expect(screen.queryByText(/Thread ID/i)).toBeNull();
 
+    for (const name of ['Share to Split crew','Share to Ana','Cancel']) {
+      const button=screen.getByRole('button',{name});
+      for (let parent=button.parent; parent; parent=parent.parent) {
+        expect(parent.props.accessible).not.toBe(true);
+      }
+    }
     await fireEvent.press(screen.getByLabelText('Share to Split crew'));
     await waitFor(() => expect(mockShare).toHaveBeenCalledWith('gem-1', 'thread-42'));
   });

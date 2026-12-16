@@ -51,8 +51,8 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={s.backdrop} onPress={onCancel} accessibilityLabel="Close">
-        <Pressable style={s.sheet} onPress={() => {}}>
+      <Pressable accessible={false} style={s.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={s.sheet} onPress={() => {}}>
           <View style={s.head}>
             <Text style={s.title}>{title}</Text>
             <Pressable onPress={onCancel} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel">

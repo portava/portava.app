@@ -58,19 +58,19 @@ export function TelegraphFeedbackMenu({
 
   return (
     <View>
-      <Pressable style={s.trigger} onPress={() => setOpen(true)} hitSlop={8} testID={`feedback-menu-${recommendationId}`} accessibilityLabel="Feedback options">
+      <Pressable style={s.trigger} onPress={() => setOpen(true)} hitSlop={8} testID={`feedback-menu-${recommendationId}`} accessibilityRole="button" accessibilityLabel="Feedback options">
         <MoreHorizontal size={16} color={sent ? color.signal : color.mute} />
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={s.overlay} onPress={() => setOpen(false)}>
+        <Pressable accessible={false} style={s.overlay} onPress={() => setOpen(false)}>
           <View style={s.sheet}>
             <Text style={s.sheetTitle}>Feedback</Text>
             {OPTIONS.map((opt) => {
               const Icon = opt.icon;
               return (
                 <Pressable
-                  key={opt.signal}
+                  key={opt.signal} accessibilityRole="button"
                   style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}
                   onPress={() => handleSelect(opt)}
                 >
@@ -79,7 +79,7 @@ export function TelegraphFeedbackMenu({
                 </Pressable>
               );
             })}
-            <Pressable style={s.cancelBtn} onPress={() => setOpen(false)}>
+            <Pressable accessibilityRole="button" style={s.cancelBtn} onPress={() => setOpen(false)}>
               <Text style={s.cancelText}>Cancel</Text>
             </Pressable>
           </View>

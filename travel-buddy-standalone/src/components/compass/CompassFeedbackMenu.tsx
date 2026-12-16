@@ -228,7 +228,7 @@ export function CompassFeedbackMenu({
         onPress={() => { if (available()) setOpen(true); }}
         hitSlop={MORE_HIT_PAD}
         style={styles.trigger}
-        accessibilityLabel="More options"
+        accessibilityRole="button" accessibilityLabel="More options"
       >
         <MoreHorizontal size={MORE_ICON_SIZE} color={color.faint} />
       </Pressable>
@@ -239,13 +239,13 @@ export function CompassFeedbackMenu({
         animationType={Platform.OS === 'android' ? 'fade' : 'slide'}
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+        <Pressable accessible={false} style={styles.backdrop} onPress={() => setOpen(false)}>
           <View style={styles.sheet}>
             <View style={styles.handle} />
             <Text style={styles.sheetTitle}>Feedback</Text>
             {visibleActions.map((a, i) => (
               <Pressable
-                key={a.key}
+                key={a.key} accessibilityRole="button"
                 style={[styles.row, i === visibleActions.length - 1 && styles.rowLast]}
                 onPress={() => { void handleAction(a.key); }}
               >
@@ -257,7 +257,7 @@ export function CompassFeedbackMenu({
                 </Text>
               </Pressable>
             ))}
-            <Pressable style={styles.cancel} onPress={() => setOpen(false)}>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={() => setOpen(false)}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </View>

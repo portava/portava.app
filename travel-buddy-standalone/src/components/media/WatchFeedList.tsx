@@ -245,24 +245,29 @@ const CellWrapper = React.memo(function CellWrapper({
     .runOnJS(true)
     .onEnd((e) => { handleDoubleTapStamp(e.absoluteX, e.absoluteY); });
 
+  function toggleVideo() {
+    if (!isActive) return;
+    setPlaybackState(current => ({ ...current, userPaused: !current.userPaused, pausedBeforeHold: null }));
+  }
+
+  function openVideoActions() {
+    if (!isActive || showRadialMenu) return;
+    setPlaybackState(current => ({ ...current, pausedBeforeHold: current.userPaused, userPaused: true }));
+    setShowRadialMenu(true);
+  }
+
   const singleTap = Gesture.Tap()
     .numberOfTaps(1)
     .maxDuration(250)
     .requireExternalGestureToFail(doubleTap)
     .runOnJS(true)
-    .onEnd(() => {
-      if (!isActive) return;
-      setPlaybackState((current) => ({ ...current, userPaused: !current.userPaused, pausedBeforeHold: null }));
-    });
+    .onEnd(toggleVideo);
 
   // Long-press: pause video AND open radial quick-menu.
   const longPress = Gesture.LongPress()
     .minDuration(400)
     .runOnJS(true)
-    .onStart(() => {
-      setPlaybackState((current) => ({ ...current, pausedBeforeHold: current.userPaused, userPaused: true }));
-      setShowRadialMenu(true);
-    })
+    .onStart(openVideoActions)
     .onEnd(restoreAfterHold)
     .onFinalize(restoreAfterHold);
 
@@ -375,7 +380,17 @@ const CellWrapper = React.memo(function CellWrapper({
 
       {/* Full-screen gesture layer (tap / double-tap / long press / swipe right) */}
       <GestureDetector gesture={composed}>
-        <View style={StyleSheet.absoluteFill} />
+        <View style={StyleSheet.absoluteFill}
+          accessible={isActive && !showRadialMenu}
+          accessibilityRole="button"
+          accessibilityLabel={userPaused ? 'Play video' : 'Pause video'}
+          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}]}
+          onAccessibilityAction={({nativeEvent}) => {
+            if (!isActive || showRadialMenu) return;
+            if (nativeEvent.actionName === 'activate') toggleVideo();
+            if (nativeEvent.actionName === 'showMenu') openVideoActions();
+          }}
+        />
       </GestureDetector>
 
       {/* Overlay (creator info, captions, actions) */}
