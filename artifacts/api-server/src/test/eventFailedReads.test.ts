@@ -1411,6 +1411,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       const publisher=/^426[1457]_/.test(file);
       await db.exec(publisher ? sql.replaceAll('statement_timestamp()', 'to_timestamp('+clock+')') : sql);
     }
+    await db.exec(migration('4319_trip_opportunity_access'));
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
@@ -1429,9 +1430,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     }
     await db.exec(`INSERT INTO trip_plan_items VALUES ('${key(200)}','${TRIP}','${VIEWER}','place','${place}',NULL);
       UPDATE route_stops SET source_type='plan_item',source_id='${key(200)}' WHERE id='${key(31)}'`);
-    await db.exec('GRANT UPDATE ON events,route_plans,route_stops,compass_settings TO service_role; SET ROLE service_role');
+    await db.exec('GRANT UPDATE ON events,route_plans,route_stops,compass_settings TO service_role; GRANT UPDATE(status) ON trip_members TO service_role; SET ROLE service_role');
     type PublishedSnapshot = {context: {surface:string; budget_minor:number; routes:Record<string,unknown>; history_interests:Record<string,number>; personalization_consent:boolean}; candidates:unknown[]};
     const rights=await db.query<{allowed:boolean}>(`SELECT bool_or(has_function_privilege(r,'publish_event_menu(text,uuid,uuid,uuid,jsonb)','EXECUTE')
+      OR has_function_privilege(r,'publish_trip_access_session(text,uuid,uuid,uuid,jsonb)','EXECUTE')
+      OR has_table_privilege(r,'trip_opportunity_access','SELECT')
+      OR has_table_privilege(r,'trip_opportunity_place_access','SELECT')
       OR has_function_privilege(r,'event_menu_session_editor(uuid,uuid,text,uuid,text,text)','EXECUTE')
       OR has_function_privilege(r,'event_menu_consent_editor(uuid,text)','EXECUTE')
       OR has_function_privilege(r,'request_route_plan_quote(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
@@ -1495,6 +1499,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       };
       if (wholeRpcs[fn]) {
         const keys=wholeRpcs[fn];
+        if (fn==='trail_fare_instruction' || fn==='trail_fare_context') {
+          // The database gateway resolves these overloads by the exact named arguments.
+          assert.deepEqual(Object.keys(args).sort(),[...keys].sort(),fn);
+        }
         const values=keys.map(k=>['p','handle','observed'].includes(k)?JSON.stringify(args[k]):args[k]);
         const result=await db.query<{value:unknown}>(`SELECT ${fn}(${keys.map((_,j)=>'$'+(j+1)).join(',')}) value`,values);
         if (fn==='ready_whole_trail' && args.version_id && result.rows[0]) {
@@ -1610,9 +1618,9 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           [args.p_plan,args.p_command,JSON.stringify(args.p)]);
         return {data:result.rows[0]!.v,error:null};
       }
-      if(fn==='publish_event_menu') {
+      if(fn==='publish_event_menu' || fn==='publish_trip_access_session') {
         const {p_kind,p_actor,p_device,p_command,p}=args;
-        const answer=await db.query<{v:string}>('SELECT publish_event_menu($1,$2,$3,$4,$5) v',[p_kind,p_actor,p_device,p_command,JSON.stringify(p)]);
+        const answer=await db.query<{v:string}>(fn==='publish_event_menu' ? 'SELECT publish_event_menu($1,$2,$3,$4,$5) v' : 'SELECT publish_trip_access_session($1,$2,$3,$4,$5) v',[p_kind,p_actor,p_device,p_command,JSON.stringify(p)]);
         return {data:answer.rows[0]!.v,error:null};
       }
       if(fn==='read_event_menu_shadow') {
@@ -1695,6 +1703,35 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       const editor=await call('GET',editorPath,scopedViewer);
       assert.equal(editor.status,200);
       assert.equal(editor.body.current.id,terms.command);
+      assert.equal(editor.body.current.share_access,false);
+      const shared={...terms,command:key(9591),replaces:terms.command,requirements:['step_free'],share_access:true};
+      if(!i) await post(sessionPath,scopedViewer,shared,400);
+      else {
+        await db.exec('BEGIN');
+        try {
+          const grants=async()=> (await db.query('SELECT requirements FROM trip_opportunity_access WHERE trip=$1',[TRIP])).rows;
+          assert.deepEqual(await grants(),[]);
+          await post(sessionPath,scopedViewer,shared);
+          assert.equal((await call('GET',editorPath,scopedViewer)).body.current.share_access,true);
+          assert.deepEqual(await grants(),[{requirements:['step_free']}]);
+          assert.equal((await db.query('SELECT verified FROM trip_opportunity_place_access WHERE place_id=$1',[place])).rows.length,1);
+          for (const patch of [{capacity:1},{capacity:null},{availability:'UNKNOWN'},{availability:'FAIL'}]) {
+            await db.exec('SAVEPOINT invalid_access; RESET ROLE');
+            await db.query("UPDATE discovery_menu_visits SET terms=terms || $1::jsonb WHERE kind='place' AND place_id=$2",[JSON.stringify(patch),place]);
+            await db.exec('SET ROLE service_role');
+            assert.equal((await db.query('SELECT verified FROM trip_opportunity_place_access WHERE place_id=$1',[place])).rows.length,0);
+            await db.exec('ROLLBACK TO SAVEPOINT invalid_access; RELEASE SAVEPOINT invalid_access');
+          }
+          await db.exec('SAVEPOINT revoke_grant');
+          await post(sessionPath,scopedViewer,{...terms,command:key(9592),replaces:shared.command});
+          assert.deepEqual(await grants(),[]);
+          await db.exec('ROLLBACK TO SAVEPOINT revoke_grant; RESET ROLE');
+          await db.exec("UPDATE trip_members SET status='left'; UPDATE trip_members SET status='accepted'; SET ROLE service_role");
+          assert.equal((await post(sessionPath,scopedViewer,shared)).status,'replayed');
+          assert.deepEqual(await grants(),[],'rejoin and replay must not restore group access');
+          t.diagnostic('Group access grant, withdrawal and membership replay verified');
+        } finally { await db.exec('ROLLBACK'); }
+      }
       assert.deepEqual(editor.body.origins,[{id:origin,name:'Station plaza'}]);
       assert.equal((await call('GET',editorPath,'viewer')).status,401);
       await db.exec("RESET ROLE");

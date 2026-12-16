@@ -81,6 +81,35 @@ describe("§13 buildTripOpportunityProjection — the eight inputs from the trip
     assert.deepEqual(p.sources, { savedIdeas: 0, intelSnapshots: "none", goals: 0, participants: 2, origin: "window" });
     const d = readTripDecision(p.decisionId); assert.ok(d && d.type === "opportunity_projection");
   });
+  it("uses the current party’s authorized access evidence without disclosing a personal requirement", async () => {
+    const tables=base();
+    tables.trip_saved_places=[saved("park",{place_id:VENUE_ID})];
+    const record={place_id:VENUE_ID,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000};
+    const grant={trip:TRIP_ID,viewer:tables.trip_members[1].user_id,starts_s:0,ends_s:2_000_000_000,requirements:["step_free"]};
+    tables.trip_opportunity_access=[grant];
+    tables.trip_opportunity_place_access=[record];
+    async function check(expected:"executable"|"notExecutable"|"uncertain") {
+      const result=await buildTripOpportunityProjection(makeClient(withStages(tables)) as any,TRIP_ID,OWNER_ID,{now:NOW});
+      assert.ok(result.ok);
+      assert.doesNotMatch(JSON.stringify(result.projection),/step_free|stairs_only/);
+      assert.deepEqual(result.projection.windows[0][expected].map(row=>row.candidateId),["park"]);
+    }
+    await check("executable");
+    record.verified=["stairs_only"];
+    await check("notExecutable");
+    record.verified.push("step_free");
+    await check("notExecutable");
+    // Consent for later in the same free window does not apply to this visit.
+    grant.starts_s=Date.parse(T("15:50"))/1000;
+    await check("executable");
+    grant.starts_s=0;
+    tables.trip_opportunity_place_access=[];
+    await check("uncertain");
+    tables.trip_opportunity_access=[{...grant,viewer:OTHER_ID}];
+    await check("executable");
+    tables.trip_opportunity_access=[];
+    await check("executable");
+  });
   it("a saved park near the origin is EXECUTABLE in the window with a walk each way; a saved museum with unknown hours is UNCERTAIN; a live closure makes a venue NOT_EXECUTABLE", async () => {
     const tables = base();
     tables.trip_saved_places = [saved("park"), saved("museum", { place_type: "museum" }), saved("bar", { place_type: "bar", place_id: VENUE_ID })];

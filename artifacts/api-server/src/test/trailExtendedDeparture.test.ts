@@ -103,3 +103,75 @@ it('keeps unrelated native fares, party holds and protected reserves in the paye
   assert.deepEqual(released.additional_fare_budgets,[{currency:'JPY',remaining_minor:'2350'}]);
   assert.deepEqual(before.fare_budget,released.fare_budget);
 });
+
+for (const registered of [false,true]) {
+  it('credits only the matching reviewed alternative with '+(registered?'a payer instruction':'an unregistered share'),async t=>{
+    const now=1800080100;
+    t.mock.method(Date,'now',()=>now*1000);
+    const scope={actor:randomUUID(),target:randomUUID(),request_id:randomUUID()};
+    const review={version:randomUUID(),quote:randomUUID(),generation:3,currency:'USD',my_amount:60,
+      my_facts:{budget_minor:100,reserve_minor:20}};
+    const locator={trip:scope.target,request:scope.request_id,quote:review.quote,line:0,receipt:'source-v3'};
+    const allocation={trip_id:scope.target,payer:scope.actor,quote_digest:'a'.repeat(64),revision_digest:'b'.repeat(64),
+      currency:'USD',amount_minor:60};
+    const terms={service:{kind:'activity',issuer:'fixture',occurrence:'slot'},stop:randomUUID(),place:randomUUID(),
+      start:now+50,end:now+100,currency:'USD',price:60,passengers:[scope.actor],source_revision:3,source_receipt:locator.receipt};
+    const shares={[scope.actor]:60};
+    const context={request:scope.request_id,version:review.version,quote:review.quote,generation:3,revision:2,
+      valid_until:now+100,can_authorize:true,lines:[{provider:'fixture',line:0,locator,terms,allocation,shares}]};
+    const settlement={processor:'fake',chargeModel:'platform',recipientRef:null,recipientCountry:null};
+    const savedLocator={...locator};
+    const original={booking:'paid-A',native_receipt:'paid-A-receipt',settlement,locator:savedLocator};
+    const native={...original,version:review.version,currency:'USD',amount:60,canceled:false,provider:'fixture',
+      quote_digest:allocation.quote_digest,revision_digest:allocation.revision_digest};
+    const instruction={id:randomUUID(),request:scope.request_id,version:review.version,quote:review.quote,line:0,provider:'fixture',
+      amount:60,currency:'USD',until:now+100,created_at:new Date(now*1000).toISOString(),native_canceled:false,
+      last_verified:null,void_requested:false,withdrawn:false,claimed:false,intent:null,
+      binding:{...allocation,...original,native_amount_minor:60,issuer:'fixture'}};
+    const calls:string[]=[];
+    const client=createClient('http://127.0.0.1:1','fixture',{auth:{persistSession:false,autoRefreshToken:false},
+      global:{fetch:async(url,init)=>{
+        const args=JSON.parse(String(init?.body)), fn=String(url).split('/').pop()!;
+        calls.push(fn);
+        if(fn==='trail_fare_instruction') {
+          assert.deepEqual(args,{actor:scope.actor,target:scope.target,request_id:null,op:'budget',p:{}});
+          return Response.json(registered ? {native:[],instructions:[instruction]} : {native:[native],instructions:[]});
+        }
+        if(fn==='trail_fare_context') {assert.deepEqual(args,scope);return Response.json(context);}
+        assert.ok(['trail_other_reservations','trail_service_evidence'].includes(fn));
+        return Response.json(fn==='trail_other_reservations'?'0':{known:'0',selected:'0'});
+      }}});
+    _setTestServiceClient(client);
+    t.after(()=>_setTestServiceClient(null));
+    const lookup=async()=>({locator,terms,issuer:'fixture',booking:original.booking,receipt:original.native_receipt,
+      settlement,billing:{currency:'USD',amount_minor:60,shares},valid_until:now+100,state:'confirmed'});
+    const owners={carriers:new Map([['fixture',{lookup}]])};
+    const preview=async(which=review)=>{
+      const result=await personalFareExposure(scope,which,owners);
+      const b=result.fare_budget!;
+      return [b.known_exposure_minor,b.selected_credit_minor,b.remaining_minor];
+    };
+    // The master host fixture retains a 60-unit obligation and a 20-unit reserve.
+    // Omitting that booking does not release the money for a 40-unit alternative.
+    assert.deepEqual(await preview(),['60','60','20']);
+    assert.deepEqual(await preview({...review,version:randomUUID(),quote:randomUUID(),my_amount:40}),['60','0','-20']);
+    for(const replacement of [{receipt:'earlier-source'},{request:randomUUID()},{trip:randomUUID()},{line:1}]) {
+      Object.assign(savedLocator,locator,replacement);
+      assert.deepEqual(await preview(),['60','0','-40'],Object.keys(replacement)[0]);
+    }
+    Object.assign(savedLocator,locator);
+    context.generation++;
+    assert.deepEqual(await preview(),['60','0','-40'],'the same quote with a superseded approval');
+    context.generation--;
+    const actorBefore=allocation.payer;
+    allocation.payer=randomUUID();
+    assert.deepEqual(await preview(),['60','0','-40'],'different payer');
+    allocation.payer=actorBefore;
+    // The caller carries additional device state used only by the review reader.
+    const readScope={...scope,device:randomUUID()};
+    const refreshed=await personalFareExposure(readScope,review,owners);
+    assert.equal(refreshed.fare_budget?.remaining_minor,'20');
+    assert.ok(calls.includes('trail_fare_context'));
+    assert.equal(calls.filter(fn=>fn==='trail_fare_instruction').length,9,'one budget snapshot per choice');
+  });
+}

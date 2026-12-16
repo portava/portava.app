@@ -141,6 +141,8 @@ export interface ExperienceCandidate {
   primitive?: ActivityPrimitive;
   /** Partial: what the candidate knows better than PRIMITIVE_DEFAULTS. */
   properties?: Partial<CandidateProperties>;
+  /** Current reviewed place facts. Never reflected into an explanation or portfolio. */
+  reviewedAccess?: { verified: string[]; party: number; starts_s: number; ends_s: number } | null;
   /** null = hours unknown (UNCERTAIN unless the primitive is always-open); [] = never open. */
   openingWindows?: OpeningWindow[] | null;
   liveConditions?: LiveConditions | null;
@@ -151,6 +153,7 @@ export interface ExperienceCandidate {
 export interface CompileParticipant {
   userId: string;
   accessibilityNeeds?: string[];
+  reviewedRequirements?: Array<{ starts_s: number; ends_s: number; requirements: string[] }>;
 }
 
 export interface CompileGoal { id: string; type: string; scope: string; status: string; priority?: string | null; weight?: number | null }
@@ -417,6 +420,21 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     const needs = new Set(inputs.participants.flatMap((p) => p.accessibilityNeeds ?? []));
     const unmet = props.accessibilityConstraints.filter((k) => needs.has(k) || [...needs].some((n) => k.includes(n) || n.includes(k)));
     if (unmet.length > 0) fail("EXPERIENCE_ACCESSIBILITY_UNMET", `constraint ${unmet.join(", ")} conflicts with a participant's need`);
+
+    const through = arriveMs + (queueP90 + (stayMinutes ?? props.minimumMinutes)) * 60_000;
+    const required = new Set(inputs.participants.flatMap(p => (p.reviewedRequirements ?? [])
+      .filter(g => g.starts_s * 1000 < through && arriveMs < g.ends_s * 1000).flatMap(g => g.requirements)));
+    if (required.size) {
+      const access = c.reviewedAccess;
+      if (!access || access.party !== inputs.participants.length || !(access.starts_s * 1000 <= arriveMs && access.ends_s * 1000 >= through)) {
+        unsure("EXPERIENCE_ACCESSIBILITY_UNMET", "Access is unverified for this group and visit time");
+      } else if ((access.verified.includes("stairs_only") && (required.has("step_free") || required.has("wheelchair"))) ||
+                 (access.verified.includes("no_wheelchair") && required.has("wheelchair"))) {
+        fail("EXPERIENCE_ACCESSIBILITY_UNMET", "The reviewed entrance does not meet the group’s requirements");
+      } else if ([...required].some(key => !access.verified.includes(key))) {
+        unsure("EXPERIENCE_ACCESSIBILITY_UNMET", "The venue has not verified every group requirement");
+      }
+    }
 
     // live conditions from the pulse
     if (invalidatedIds.has(c.id) || (rainToday && OPEN_AIR_PRIMITIVES.includes(primitive) && primitive !== "TRANSIT" && primitive !== "MEET")) {

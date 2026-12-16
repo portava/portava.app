@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  readDateText, readClockText, usableZone, instantInZone, offsetWords, dateWords,
+  readDateText, readClockText, usableZone, tripInstantLabel, instantInZone, offsetWords, dateWords,
   readTypedTime, typedTimeOf, typedTimeProblem, EMPTY_TYPED_TIME,
 } from '../tripLocalTime.ts';
 import * as itineraryTimes from '../../../../platform/input-assistance/paste/itineraryTimes.ts';
@@ -102,4 +102,13 @@ describe('a field being typed', () => {
     assert.equal(dateWords('2026-10-23'), 'Fri 23 Oct 2026');
     assert.equal(dateWords('2026-02-30'), '2026-02-30');
   });
+});
+
+it('shows the trip day, repeated hour and explicit fallback without borrowing the handset zone', () => {
+  const show = (iso: string) => tripInstantLabel(iso, 'America/New_York');
+  assert.equal(show('2026-03-08T04:30:00Z'), '2026-03-07 23:30 America/New_York (GMT-5)');
+  assert.equal(show('2026-11-01T05:30:10Z'), '2026-11-01 01:30 America/New_York (GMT-4)');
+  assert.equal(show('2026-11-01T06:30:10Z'), '2026-11-01 01:30 America/New_York (GMT-5)');
+  assert.match(tripInstantLabel('2026-03-08T04:30:00Z', 'Unknown/Zone'), /UTC/);
+  assert.equal(show('2026-03-08T04:30:00'), 'Time unavailable');
 });

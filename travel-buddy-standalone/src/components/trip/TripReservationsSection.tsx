@@ -476,7 +476,7 @@ export function ImportSheet({
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
-export function TripReservationsSection({ tripId }: { tripId: string }) {
+export function TripReservationsSection({ tripId, zone }: { tripId: string; zone?: string | null }) {
   const [reservations, setReservations] = useState<TripReservation[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -520,7 +520,7 @@ export function TripReservationsSection({ tripId }: { tripId: string }) {
         </Pressable>
       </View>
 
-      <ReservationLinks trip={tripId}/>
+      <ReservationLinks trip={tripId} zone={zone}/>
       {loading && !hasAny ? (
         <View style={s.loadingRow}>
           <ActivityIndicator size="small" color={color.signal} />

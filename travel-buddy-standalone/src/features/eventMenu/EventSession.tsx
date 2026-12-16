@@ -46,6 +46,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
     [party, setParty] = useState('1');
   const [menuSize, setMenuSize] = useState('4'),
     [requirements, setRequirements] = useState('');
+  const [shareAccess,setShareAccess] = useState(false);
   const [start, setStart] = useState(EMPTY_TYPED_TIME),
     [end, setEnd] = useState(EMPTY_TYPED_TIME);
   const [interests, setInterests] = useState(''),
@@ -90,6 +91,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         setBudget(c ? displayAmount(c.budget_minor, c.currency) : '');
         setParty(String(c?.party ?? 1));
         setMenuSize(String(c?.menu_size ?? 4));
+        setShareAccess(c?.share_access===true);
         setRequirements((c?.requirements ?? []).join('\n'));
         setInterests(Object.keys(c?.interests ?? {}).join(', '));
       })
@@ -140,6 +142,8 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       ];
       if (required.some((value) => value.length > 128) || required.length > 2048)
         throw new Error('Shorten the list of requirements.');
+      if (tripId && shareAccess && (!required.length || required.length>32))
+        throw new Error('Enter 1–32 requirements or turn off group use.');
       const selected = interests
         .split(',')
         .map((s) => s.trim().toLowerCase())
@@ -161,6 +165,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         menu_size: Number(menuSize),
         interests: weights,
         requirements: required,
+        ...(tripId && shareAccess ? {share_access:true} : {}),
         hidden_ids: c?.hidden_ids ?? [],
       };
     } catch (e) {
@@ -179,7 +184,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       }
       const confirmed = await readEditor(scope, '', identity);
       if (!mounted.current || !identity.isCurrent()) return;
-      if (confirmed.current?.id !== editor.nextCommand) {
+      if (confirmed.current?.id !== editor.nextCommand || (tripId && !!confirmed.current.share_access!==shareAccess)) {
         setEditor(null);
         setNotice(failure || 'The session changed. Reload before editing.');
         return;
@@ -240,6 +245,11 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
             change={setRequirements}
             multiline
           />
+          {tripId && <>
+            <Button label="Use my requirements for group suggestions" selected={shareAccess}
+              disabled={saving} onPress={()=>setShareAccess(value=>!value)}/>
+            <Text style={ui.note}>{shareAccess?'On':'Off'} for this session. Only the fit is shown to the group. Save to apply or withdraw.</Text>
+          </>}
           <Field label="Interests (optional)" value={interests} change={setInterests} />
           <Text style={ui.note}>{categories.join(', ')}</Text>
           <Button label="Save event preferences" onPress={submit} disabled={saving} />

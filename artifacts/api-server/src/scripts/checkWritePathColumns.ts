@@ -498,15 +498,6 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   // (e.g. `+ await stampOverlayCol(sc)` or `+ await artCol(sc)` inside an
   // embedded resource — embedded columns are skipped by parseSelectList so
   // artCol drift is harmless to the checker regardless).
-  ["src/routes/mediaFeed.ts|select|payload partially resolvable", 3],
-  // Master v2 (PR #832). mediaFeed's continuation recheck re-reads `posts` with
-  // the SAME select list the first page used, handed in as a parameter so the two
-  // cannot diverge; the list itself is one of the partially-resolvable feed lists
-  // above. DiscoveryRankingService writes rank_events through one local insert()
-  // that halves a refused batch and retries each half, so the payload is a name
-  // (`row(items)` or a slice of it) and `row` is the single literal builder.
-  ["src/routes/mediaFeed.ts|select|select list not statically resolvable", 1],
-  ["src/services/ranking/DiscoveryRankingService.ts|insert|payload not statically resolvable", 1],
   ["src/routes/passport.ts|select|payload partially resolvable", 2],
   // 5 sites: POST_MEDIA_FEED_COLUMNS + await stampOverlayCol (×4) and
   // "id, media_type, …" + await stampOverlayCol (×1).  The stamp_overlay

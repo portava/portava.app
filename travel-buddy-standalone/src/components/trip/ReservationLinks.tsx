@@ -1,3 +1,4 @@
+import {tripInstantLabel} from '../../features/trips/shared/tripLocalTime.ts';
 import React,{useEffect,useRef,useState} from 'react';
 import {Button,Text,TextInput,View} from 'react-native';
 import {z} from 'zod';
@@ -7,12 +8,12 @@ import {fetchOwnedApi} from '../../services/ownedApiRequest.ts';
 
 const choice=z.object({id:z.string().uuid(),title:z.string(),linked:z.boolean(),note:z.string().nullable()});
 const linked=z.object({id:z.string().uuid(),title:z.string(),status:z.string(),start:z.string().nullable(),end:z.string().nullable(),note:z.string()});
-type Props={trip:string;reservation?:{id:string;version:number}};
+type Props={trip:string;zone?:string|null;reservation?:{id:string;version:number}};
 export function ReservationLinks(props:Props) {
   const viewer=usePrivateSurfaceKey();
   return <Links key={[viewer,props.trip,props.reservation?.id,props.reservation?.version].join('/')} {...props}/>;
 }
-function Links({trip,reservation}:Props) {
+function Links({trip,reservation,zone}:Props) {
   const [choices,setChoices]=useState<z.infer<typeof choice>[]>([]);
   const [links,setLinks]=useState<z.infer<typeof linked>[]>([]);
   const [notes,setNotes]=useState<Record<string,string>>({});
@@ -47,7 +48,7 @@ function Links({trip,reservation}:Props) {
       <Button title={t.linked?'Save trip note':'Share schedule with '+t.title} disabled={busy} onPress={()=>void load({action:'link',trip:t.id,version:reservation?.version,note:notes[t.id]??''})}/>
       {t.linked && <Button title={'Remove link from '+t.title} disabled={busy} onPress={()=>void load({action:'unlink',trip:t.id})}/>}</View>)}
     {links.map(r=><View key={r.id}><Text>{r.title} · {r.status}</Text>
-      {r.start && <Text>{new Date(r.start).toLocaleString()}{r.end?' – '+new Date(r.end).toLocaleString():''}</Text>}
+      {r.start && <Text>{tripInstantLabel(r.start,zone)}{r.end?' – '+tripInstantLabel(r.end,zone):''}</Text>}
       {!!r.note && <Text>{r.note}</Text>}</View>)}
   </View>;
 }

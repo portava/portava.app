@@ -361,6 +361,27 @@ export async function buildTripOpportunityProjection(
   // read per request, and this file names no presence flag of its own.
   const viewerPoint: GeoPoint | null = pulse.context.locationBand?.from === "viewer_presence" ? pulse.context.locationBand.centre : null;
 
+  // The service-only view limits consent to the active membership and the original
+  // trip session. Read once per projection, never per candidate. Do not store names
+  // or requirements in the shared portfolio, decision ledger or diagnostics.
+  type Grant = { viewer:string; starts_s:number; ends_s:number; requirements:string[] };
+  type Evidence = { place_id:string; verified:string[]; party:number; starts_s:number; ends_s:number };
+  let grants:Grant[]=[];
+  const access=new Map<string,Evidence>();
+  if (candidates.length && freedom.windows.length) {
+    const result=await sc.from("trip_opportunity_access").select("viewer, starts_s, ends_s, requirements").eq("trip",tripId).limit(257);
+    if (result.error || !Array.isArray(result.data) || result.data.length>256)
+      return {ok:false,reason:"TRIP_PROJECTION_UNAVAILABLE",message:"Trip access preferences could not be verified"};
+    grants=result.data;
+    if (grants.length && subjectIds.length) {
+      // Omitted or truncated evidence is unknown, never a positive match.
+      const facts=await sc.from("trip_opportunity_place_access").select("place_id, verified, party, starts_s, ends_s").in("place_id",subjectIds.slice(0,128)).limit(128);
+      if (!facts.error) for(const row of (facts.data ?? []) as Evidence[]) {
+        if (Array.isArray(row.verified)) access.set(row.place_id,row);
+      }
+    }
+  }
+
   // 4. compile per open window, current-or-next first
   const open = freedom.windows.filter((w) => Date.parse(w.endsAt) > nowMs).sort((a, b) => a.beginsAt.localeCompare(b.beginsAt));
   const views: WindowPortfolioView[] = [];
@@ -369,8 +390,16 @@ export async function buildTripOpportunityProjection(
     const origin = w.origin?.point ?? viewerPoint;
     if (origin) originKind = w.origin?.point ? "window" : "viewer_presence";
     const dest = w.requiredDestination;
+    const party = [...new Set(w.participants.length ? w.participants : participantIds)];
+    const participants = party.map(userId => ({
+      userId,
+      reviewedRequirements: grants.filter(g=>g.viewer===userId && g.starts_s*1000<Date.parse(w.endsAt) &&
+        g.ends_s*1000>Math.max(nowMs,Date.parse(w.beginsAt))),
+    }));
     const r = compileExperiences({
-      now: nowMs, window: w, origin, participants: participantIds.map((userId) => ({ userId })), candidates, liveSignals: pulse.signals, travel: travelEstimator,
+      now: nowMs, window: w, origin, participants,
+      candidates:grants.length ? candidates.map(c=>({...c,reviewedAccess:access.get(c.placeId??"")??null})) : candidates,
+      liveSignals: pulse.signals, travel: travelEstimator,
       goals, preferences: {}, nextCommitment: dest ? { id: dest.commitmentId, arriveBy: dest.arriveBy, point: dest.point, placeId: dest.placeId ?? null } : null, prepMinutes: w.reservedMinutes ?? 0,
     });
     views.push({

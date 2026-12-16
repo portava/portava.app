@@ -67,7 +67,7 @@
  * Gating this module's own analytics calls is NOT sufficient, and the tests
  * caught that. `rankItems` in DiscoveryRankingService writes its own
  * `rank_events` rows, via `writeRankAnalyticAsync` at
- * `services/ranking/DiscoveryRankingService.ts:1104,1131,1261,1272,1281#writeRankAnalyticAsync`
+ * `services/ranking/DiscoveryRankingService.ts:1107,1134,1264,1275,1284#writeRankAnalyticAsync`
  * — an ITEM_ELIGIBLE and an ITEM_SCORED row per candidate, plus boost and
  * fatigue rows. Those fire whenever it is handed a non-null client, and nothing
  * at this layer can ask it not to. A 20-place shadow run would have written 40+

@@ -123,3 +123,48 @@ export function requiredCiTestFiles(scripts, workflow) {
   }
   return new Set([mediaTranslationFile, accountMediaFile, encodingFile]);
 }
+
+// Single-test files can't run in the ordinary job without a database. Only
+// credit their mandatory, serial PostgreSQL runners, which reject any skips.
+export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunner) {
+  const database = [
+    "src/test/db/rabAppointmentBridge.db.test.ts",
+    "src/test/db/discoveryVisibleServe.db.test.ts",
+    "src/test/db/tripContinuity.db.test.ts",
+    "src/test/db/tripContinuity.http.db.test.ts",
+    "src/test/db/tripReusableOuting.db.test.ts",
+  ];
+  const races = [
+    "src/test/trailPartyFundingRace.test.ts",
+    "src/test/rabUnsubmittedRace.test.ts",
+    "src/test/trailFareReleaseRace.test.ts",
+  ];
+  if (!dbRunner.split("\n").includes('REQUIRED_DB_SUITES="' + database.join(" ") + '"')) {
+    throw new Error("Database runner must retain every required file");
+  }
+  const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m)
+    .filter(job => job.startsWith("  api-server-local-db:\n"));
+  if (jobs.length !== 1 || /^    (?:["']?(?:if|continue-on-error)["']?):/m.test(jobs[0])) {
+    throw new Error("The disposable database job must be mandatory");
+  }
+  const steps = jobs[0].replace(/^ *#.*$/gm, "").split(/(?=^      - )/m);
+  for (const [script, command, runner, invocation] of [
+    ["test:db-local", "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh", dbRunner,
+      'FILES=$(ls src/test/db/*.db.test.ts | grep -vxF "$FIRST" | tr \'\\n\' \' \')'],
+    ["test:race-db", "bash scripts/local-db/run-race-tests.sh", raceRunner,
+      'FILES="' + races.join(" ") + '"'],
+  ]) {
+    const call = "          bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server " + script;
+    const matches = steps.filter(step => step.trimEnd().endsWith("\n" + call));
+    if (scripts[script] !== command || matches.length !== 1 ||
+        /^(?:        |      - )["']?(?:if|continue-on-error)["']?:/m.test(matches[0]) ||
+        !matches[0].includes("\n          set -euo pipefail\n") ||
+        !runner.split("\n").includes(invocation) ||
+        !runner.split("\n").includes('SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test --test-concurrency=1 --test-reporter=tap $FILES | tee "$OUT"') ||
+        !/^\[ "\${skip:-[x1]}" = "0" \] \|\| .*exit 1; \}$/m.test(runner) ||
+        !runner.includes('\n[ "$rc" = "0" ] || exit "$rc"\n')) {
+      throw new Error("Required PostgreSQL test execution changed for " + script);
+    }
+  }
+  return new Set([...database, ...races]);
+}

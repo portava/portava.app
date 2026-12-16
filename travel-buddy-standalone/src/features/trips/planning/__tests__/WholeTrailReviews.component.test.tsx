@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-
 import { captureMessagingOwnerRequest } from '../../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../../services/ownedApiRequest.ts';
 import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
+import { ReservationLinks } from '../../../../components/trip/ReservationLinks.tsx';
 import { WholeTrailReviews } from '../WholeTrailReviews.tsx';
 
 jest.mock('../../../../services/messagingOwnerRequest', () => ({
@@ -334,4 +335,35 @@ it('compares two current trip requests and opens the selected one for a fresh de
   fireEvent.press(screen.getAllByRole('button',{name:'Open this review for approval'})[1]!);
   expect(await screen.findByText('Your proposed total USD 0.60')).toBeTruthy();
   expect(write()).toHaveLength(0);
+});
+
+it('compares only the viewer’s selected connections and personal returns with unchanged group terms',async()=>{
+  const alternate=uid(79);
+  const route={key:'one',from_name:'Dock',to_name:'Garden',seconds:420,until:head.deadline,mode:'bus',fare:45,currency:'USD'};
+  const available=[route,{...route,key:'two',from_name:'Hill'},{...route,key:'hidden',from_name:'Unselected address'}];
+  const option=(key:string,deadline:number)=>({...head,private_walk_options:available,
+    my_facts:{private_walks:[key],private_origin_walk:key,deadline}});
+  call.mockResolvedValueOnce(ok({requests:[{request,title:'A',current:true},{request:alternate,title:'B',current:true}]}))
+    .mockResolvedValueOnce(ok(option('one',head.deadline-100)))
+    .mockResolvedValueOnce(ok({...option('two',head.deadline-300),request:alternate,version:uid(80)}));
+  await render(<WholeTrailReviews tripId={trip} zone="Asia/Tokyo"/>);
+  await tap('Compare A');await tap('Compare with B');
+  expect(await screen.findByText('Your private connection changes')).toBeTruthy();
+  expect(screen.getByText('Your firm return changes')).toBeTruthy();
+  expect(screen.getAllByText(/Your firm return .*Asia\/Tokyo/)).toHaveLength(2);
+  expect(screen.getByText(/Dock → Garden .*USD 0.45/)).toBeTruthy();
+  expect(screen.getByText(/Hill → Garden/)).toBeTruthy();
+  expect(screen.queryByText(/Unselected address|Schedule changes for|Cost changes for/)).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+
+it('keeps both occurrences of 01:30 distinguishable on a linked booking in the destination trip', async () => {
+  call.mockResolvedValueOnce(ok({links:[{
+    id:uid(42), title:'Night train', status:'confirmed', note:'Gate B',
+    start:'2026-11-01T05:30:00Z', end:'2026-11-01T06:30:00Z',
+  }]}));
+  await render(<ReservationLinks trip={trip} zone="America/New_York"/>);
+  await fireEvent.press(await screen.findByText('Show bookings linked from other trips'));
+  expect(await screen.findByText('2026-11-01 01:30 America/New_York (GMT-4) – 2026-11-01 01:30 America/New_York (GMT-5)')).toBeTruthy();
+  expect(screen.getByText('Gate B')).toBeTruthy();
 });
