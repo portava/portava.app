@@ -138,6 +138,8 @@ describe('remaining admin error banners are announced to screen readers', () => 
   });
 
   it('trust detail: load-failure banner has alert role + assertive live region', async () => {
+    setDiscoveryViewerFromSession('admin-test');
+    seedObservedOwnerSession('admin-test', 'session-one');
     mockFetchTrustDetail.mockRejectedValue(new Error('trust down'));
     render(<TrustDetailScreen />);
 
@@ -153,7 +155,8 @@ describe('remaining admin error banners are announced to screen readers', () => 
 
     await waitFor(() => expect(screen.getByTestId('trust-detail-error')).toBeTruthy(), { timeout: 5000 });
     expectAlertBanner('trust-detail-error');
-    expect(screen.getByText('trust down')).toBeTruthy();
+    expect(screen.getByText('Unable to verify the complete trust record. Check access and try again.')).toBeTruthy();
+    expect(screen.queryByText('trust down')).toBeNull();
   });
 
   it('schema drift: load-failure banner has alert role + assertive live region', async () => {

@@ -317,6 +317,8 @@ export async function adminApplyRestriction(
 }
 
 /** Lift a restriction and log it */
+export class TrustDecisionConflict extends Error {}
+
 export async function adminLiftRestriction(
   db: SupabaseClient,
   adminId: string,
@@ -324,7 +326,9 @@ export async function adminLiftRestriction(
   restrictionId: string,
   reason: string,
 ): Promise<{ ok: boolean }> {
-  await liftRestriction(db, restrictionId, adminId);
+  if (!await liftRestriction(db, restrictionId, adminId, targetUserId)) {
+    throw new TrustDecisionConflict("This restriction is no longer active on the reviewed account.");
+  }
   await logAdminAction(db, adminId, targetUserId, "lift_restriction", reason, {}, restrictionId);
   return { ok: true };
 }
@@ -641,6 +645,7 @@ export async function adminResolveReview(
   reviewId: string,
   resolution: "resolved" | "dismissed",
   notes?: string,
+  requiredType?: "gaming_suspected",
 ): Promise<{ ok: boolean }> {
   // supabase-js RESOLVES on a database error, so an unbound `error` here made an
   // unreadable `trust_reviews` indistinguishable from a review that does not
@@ -665,17 +670,25 @@ export async function adminResolveReview(
   // an action that never took place — a false entry in the one log whose whole
   // purpose is to be trustworthy. Same rule confirmEvent and dismissEvent
   // already apply to their status transitions.
-  const { data: resolved, error: updateErr } = await db.from("trust_reviews").update({
+  let change = db.from("trust_reviews").update({
     status:      resolution,
     resolved_by: adminId,
     resolved_at: new Date().toISOString(),
     notes:       notes ?? null,
-  }).eq("id", reviewId).select("id");
+  }).eq("id", reviewId);
+  if (requiredType) {
+    // Match in the write. The queue may have changed since the moderator opened it.
+    change = change.eq("user_id", r.user_id).eq("review_type", requiredType).in("status", ["open", "in_progress"]);
+  }
+  const { data: resolved, error: updateErr } = await change.select("id");
   if (updateErr) throw new Error(`adminResolveReview: status update failed — ${updateErr.message ?? updateErr.code ?? "db_error"}`);
   // A bodyless UPDATE cannot report affected rows (PostgREST answers 204 with
   // no content-range), so `.select()` is what makes the transition observable
   // at all. Zero rows means the review vanished between the read and the write;
   // auditing a resolution of a row that is not there is the false success.
+  if (requiredType && (!Array.isArray(resolved) || resolved.length !== 1 || resolved[0].id !== reviewId)) {
+    throw new TrustDecisionConflict("This flag is no longer in the review queue.");
+  }
   if (affectedRows(resolved) === 0) {
     logger.warn({ reviewId, adminId, resolution }, "adminResolveReview: update matched no row — no audit written");
     throw new Error("Review not found");

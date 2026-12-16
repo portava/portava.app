@@ -105,9 +105,9 @@ as *no-regression* obligations: Verification runs the named check and it must st
 | **IDF-34** | `TV-U5` | The plan's retention values apply to the **stated verification records**, not automatically to all Trust evidence; do not rewrite unrelated retention rules (`docs/specs/upgrades-v2/03-TRUST-v2.md:38#retention/reversal`) | **C** | NOTHING | `grep -rn 'VERIFICATION_RETENTION_DAYS' artifacts/api-server/src --include=*.ts \| grep -v test` must return only `retention.ts` and its scheduler call — a reference from any trust-evidence purge is the violation. |
 | **IDF-44** | `TV-6c` | **Monitor attempts per verified user** — ">2.0 average means UX friction worth fixing" (`docs/trust/verified-foundation-plan.md:108#friction`) | **C** | NOTHING | `node --import tsx/esm --test src/test/verificationAttemptMetrics.test.ts`. Computation `artifacts/api-server/src/services/identityVerification/attemptMetrics.ts:145#computeAttemptsPerVerifiedUser`, threshold exported not retyped (`artifacts/api-server/src/services/identityVerification/attemptMetrics.ts:57#ATTEMPT_FRICTION_THRESHOLD`), reachable at `artifacts/api-server/src/routes/admin.ts:3600#admin/verification/attempt-metrics` behind `requireAdmin`. |
 | **IDF-50** | `C22` | An admin score override is a **CEILING** that must actually persist, and the persist must be **observed, not asserted** (`docs/specs/upgrades-v2/03-TRUST-v2.md:36#ceiling,`; owner ruling **CAP now, PIN later behind a flag**) | **W** | NOTHING — the decision is made; see §4 | `node --import tsx/esm --test src/test/trust-integration.test.ts` — the `D-OVERRIDE: the ceiling the owner ruled for must PERSIST` describe block, 3 cases. The four characterization mutations in census-trust §15.4 (P1–P4) must each turn it red. |
-| **IDF-51** | `C22`, **NEW** | **The apply path is guarded and the removal path is not.** `adminRemoveOverride` swallows the lift failure and the recalculation, then audits and returns success regardless — see §4. | **W** (part of `C22`) | NOTHING | New cases in `src/test/trust-integration.test.ts`: with `liftCap` failing, `adminRemoveOverride` must reject, write **zero** `score_override` audit rows, and leave the cap active; with the recalculation failing, likewise. Today both resolve `{ ok: true }` — `artifacts/api-server/src/services/trust/TrustAdminService.ts:554#liftCap`, `artifacts/api-server/src/services/trust/TrustAdminService.ts:566#recalculateTrustScore`, `artifacts/api-server/src/services/trust/TrustAdminService.ts:570#logAdminAction`. |
-| **IDF-52** | `C22`, **NEW** | **The one override-adjacent route bypasses the service.** `POST /admin/trust/users/:userId/cap/override` lifts **any** cap by id — a moderation ceiling included — with a fire-and-forget recalculation, and never calls `adminRemoveOverride`. | **W** (part of `C22`) | NOTHING | `grep -n 'adminRemoveOverride' artifacts/api-server/src/routes/*.ts` returns nothing today. A route test must assert: the handler refuses a cap whose `reason_code` is not `admin_override` (or the owner ratifies that an admin may lift a moderation ceiling — an authority question, flagged in §6), and responds only after the recalculation is **observed**, not at `artifacts/api-server/src/services/trust/TrustAdminService.ts:566#recalculateTrustScore`. Route under test: `artifacts/api-server/src/routes/trust-admin.ts:468#admin/trust/users/:userId/cap/override`, lift at `artifacts/api-server/src/routes/trust-admin.ts:507#adminRemoveOverride`. |
-| **IDF-53** | `C22`, **NEW** | **The `score_override` audit vocabulary is polluted.** The trust-**settings** route files its audit row under `action_type: "score_override"`, so a query for "who overrode a user's score" returns settings edits. | **W** (part of `C22`) | NOTHING | `grep -n 'action_type' artifacts/api-server/src/routes/trust-admin.ts` — the settings write at `artifacts/api-server/src/routes/trust-admin.ts:631#action_type:` must use its own action type (e.g. `update_setting`), and `trust_admin_actions` rows of type `score_override` must then be exactly the rows written by `artifacts/api-server/src/services/trust/TrustAdminService.ts:477#logAdminAction`. Pin with an assertion in `src/test/trustAdminAuditInsertSchemaDrift.test.ts`. |
+| **IDF-51** | `C22`, **NEW** | **The apply path is guarded and the removal path is not.** `adminRemoveOverride` swallows the lift failure and the recalculation, then audits and returns success regardless — see §4. | **W** (part of `C22`) | NOTHING | New cases in `src/test/trust-integration.test.ts`: with `liftCap` failing, `adminRemoveOverride` must reject, write **zero** `score_override` audit rows, and leave the cap active; with the recalculation failing, likewise. Today both resolve `{ ok: true }` — `artifacts/api-server/src/services/trust/TrustAdminService.ts:558#liftCap`, `artifacts/api-server/src/services/trust/TrustAdminService.ts:570#recalculateTrustScore`, `artifacts/api-server/src/services/trust/TrustAdminService.ts:574#logAdminAction`. |
+| **IDF-52** | `C22`, **NEW** | **The one override-adjacent route bypasses the service.** `POST /admin/trust/users/:userId/cap/override` lifts **any** cap by id — a moderation ceiling included — with a fire-and-forget recalculation, and never calls `adminRemoveOverride`. | **W** (part of `C22`) | NOTHING | `grep -n 'adminRemoveOverride' artifacts/api-server/src/routes/*.ts` returns nothing today. A route test must assert: the handler refuses a cap whose `reason_code` is not `admin_override` (or the owner ratifies that an admin may lift a moderation ceiling — an authority question, flagged in §6), and responds only after the recalculation is **observed**, not at `artifacts/api-server/src/services/trust/TrustAdminService.ts:570#recalculateTrustScore`. Route under test: `artifacts/api-server/src/routes/trust-admin.ts:476#admin/trust/users/:userId/cap/override`, lift at `artifacts/api-server/src/routes/trust-admin.ts:515#adminRemoveOverride`. |
+| **IDF-53** | `C22`, **NEW** | **The `score_override` audit vocabulary is polluted.** The trust-**settings** route files its audit row under `action_type: "score_override"`, so a query for "who overrode a user's score" returns settings edits. | **W** (part of `C22`) | NOTHING | `grep -n 'action_type' artifacts/api-server/src/routes/trust-admin.ts` — the settings write at `artifacts/api-server/src/routes/trust-admin.ts:648#action_type:` must use its own action type (e.g. `update_setting`), and `trust_admin_actions` rows of type `score_override` must then be exactly the rows written by `artifacts/api-server/src/services/trust/TrustAdminService.ts:481#logAdminAction`. Pin with an assertion in `src/test/trustAdminAuditInsertSchemaDrift.test.ts`. |
 | **IDF-47** | `TV-U7` | Isolated fixtures spanning the named classes — **invalid signatures** and **revoked verification** are the two that bind this checklist (`docs/specs/upgrades-v2/03-TRUST-v2.md:44#signatures,`) | **C** | NOTHING for these two classes; the other six are scoring-side and out of scope (§0) | `node --import tsx/esm --test src/test/verificationWebhookSignature.test.ts src/test/adminUnverifyRevokesIdLevel.test.ts`. |
 | **IDF-48** | `TV-U11` | Do not enable providers, run backfills, alter scoring policy or activate production flags **merely to close a requirement** (`docs/specs/upgrades-v2/03-TRUST-v2.md:46#badges,`) | **C** | NOTHING — a standing guard rail on every row above | `IMPLEMENTED_PROVIDERS` gaining a non-mock member **without** IDF-45's sandbox transcript turns this row and `TV-U9` red in the same commit. Check by diffing `artifacts/api-server/src/services/identityVerification/readiness.ts:67#IMPLEMENTED_PROVIDERS` against the transcript's existence. |
 | **IDF-49** | `TV-U10` | Preserve report/block journeys, **badges, age gates**, Safety Center and existing authorized consumers (`docs/specs/upgrades-v2/03-TRUST-v2.md:46#badges,`) | **C** | NOTHING — a no-regression obligation over IDF-23…IDF-27 and IDF-35…IDF-36 | `node --import tsx/esm --test src/test/ageGate.test.ts src/test/meetupAgeRsvp.test.ts src/test/circleInviteAge.test.ts` must stay green through the IDF-25 work. An age gate that *stops* refusing is the regression this row exists to catch. |
@@ -156,7 +156,7 @@ at this tree, not by quoting.
 
 **Confirmed true.** `grep -rn 'adminOverrideScore' artifacts/api-server/src --include=*.ts`
 returns the definition, its own error strings, and test files — **no route**. The only
-admin-initiated ceiling writer is `artifacts/api-server/src/services/trust/TrustAdminService.ts:418#createCap`
+admin-initiated ceiling writer is `artifacts/api-server/src/services/trust/TrustAdminService.ts:422#createCap`
 inside that unreachable function. So **at the time this was written** no admin could set a
 ceiling at all, and the owner's ruling governed a capability nobody had.
 
@@ -167,43 +167,43 @@ ceiling at all, and the owner's ruling governed a capability nobody had.
 
 **Confirmed fixed, and worth stating so nobody re-fixes it.** The *apply* path now persists
 correctly and says so: the raw `trust_profiles` write is gone, the recalculation's failure is no
-longer swallowed (`artifacts/api-server/src/services/trust/TrustAdminService.ts:427#recalculateTrustScore`),
+longer swallowed (`artifacts/api-server/src/services/trust/TrustAdminService.ts:431#recalculateTrustScore`),
 the persisted value is **read back** rather than computed
-(`artifacts/api-server/src/services/trust/TrustAdminService.ts:430#getTrustProfileResult`), a
+(`artifacts/api-server/src/services/trust/TrustAdminService.ts:434#getTrustProfileResult`), a
 value above the ceiling throws
-(`artifacts/api-server/src/services/trust/TrustAdminService.ts:464#persistedScore`), and the
+(`artifacts/api-server/src/services/trust/TrustAdminService.ts:468#persistedScore`), and the
 failure text the owner quoted —
-`artifacts/api-server/src/services/trust/TrustAdminService.ts:433#confirmed` — is the guard,
+`artifacts/api-server/src/services/trust/TrustAdminService.ts:437#confirmed` — is the guard,
 not a bug report.
 
 **Three things the claim misses. All three are persistence, all three are buildable now.**
 
 1. **The removal path has the exact defect that was fixed on the apply path** (IDF-51).
-   `artifacts/api-server/src/services/trust/TrustAdminService.ts:519#adminRemoveOverride`
-   swallows the lift with `artifacts/api-server/src/services/trust/TrustAdminService.ts:554#liftCap`
+   `artifacts/api-server/src/services/trust/TrustAdminService.ts:523#adminRemoveOverride`
+   swallows the lift with `artifacts/api-server/src/services/trust/TrustAdminService.ts:558#liftCap`
    `.catch(() => {})`, swallows the recalculation at
-   `artifacts/api-server/src/services/trust/TrustAdminService.ts:566#recalculateTrustScore`,
+   `artifacts/api-server/src/services/trust/TrustAdminService.ts:570#recalculateTrustScore`,
    then unconditionally writes the audit row at
-   `artifacts/api-server/src/services/trust/TrustAdminService.ts:570#logAdminAction` and returns
+   `artifacts/api-server/src/services/trust/TrustAdminService.ts:574#logAdminAction` and returns
    `{ ok: true }`. There is no read-back. So a removal that lifted nothing — or that lifted the
    cap and never got the score back up — is reported and audited as done. `liftCap` itself
    throws on a database error, so the swallow is the whole of the loss. **Ceiling persistence is
    confirmed on apply and unconfirmed on remove**, which is half a guarantee.
 
 2. **There *is* an override-adjacent route, and it bypasses the service** (IDF-52).
-   `artifacts/api-server/src/routes/trust-admin.ts:468#admin/trust/users/:userId/cap/override`
+   `artifacts/api-server/src/routes/trust-admin.ts:476#admin/trust/users/:userId/cap/override`
    exists behind `requireAdmin`. Despite the name it **lifts** a cap: it calls
-   `artifacts/api-server/src/routes/trust-admin.ts:507#adminRemoveOverride` directly by cap id — any cap,
+   `artifacts/api-server/src/routes/trust-admin.ts:515#adminRemoveOverride` directly by cap id — any cap,
    including a `behavior_confirmed` moderation ceiling — never calls `adminRemoveOverride`, and
    fires the recalculation as fire-and-forget at
-   `artifacts/api-server/src/services/trust/TrustAdminService.ts:566#recalculateTrustScore` before answering
+   `artifacts/api-server/src/services/trust/TrustAdminService.ts:570#recalculateTrustScore` before answering
    `{ ok: true }`. Two consequences: the service's selection and audit logic is dead code, and
    the route's own persistence is unconfirmed in exactly the way the apply path no longer is.
    It also silently grants the **relief from a moderation ceiling** that census-trust §15.5
    lists as deliberately not built.
 
 3. **The `score_override` audit vocabulary is polluted** (IDF-53). The trust-**settings** route
-   files its audit row as `artifacts/api-server/src/routes/trust-admin.ts:631#action_type:`.
+   files its audit row as `artifacts/api-server/src/routes/trust-admin.ts:648#action_type:`.
    An auditor asking "which admin overrode a user's score" gets settings edits back. Since
    IDF-50's whole point is that the audit row must say what happened, this is part of the same
    obligation.
@@ -396,7 +396,7 @@ refusals personally before accepting them, and owns every verdict below.
 
 ### 10.2 The finding that justifies the three-role split
 
-`trust-integration.test.ts:654#DEFECT` claims in its own comment that restoring the
+`trust-integration.test.ts:677#DEFECT` claims in its own comment that restoring the
 fire-and-forget call turns it red. **It does not** — it passes for an unrelated reason. A builder
 who writes both the fix and its pin cannot discover that the pin passes for the wrong reason;
 only a reader who runs the mutation can. Queued for repair.
@@ -416,7 +416,7 @@ would have caught the rename alone went red first.
 | piece | file |
 |---|---|
 | the CHECK widened, nine literals kept, `update_setting` added | `artifacts/api-server/src/migrations/2940_trust_admin_actions_update_setting.sql` |
-| the settings handler files `update_setting` and BINDS its insert's error | `artifacts/api-server/src/routes/trust-admin.ts:631#action_type:` |
+| the settings handler files `update_setting` and BINDS its insert's error | `artifacts/api-server/src/routes/trust-admin.ts:648#action_type:` |
 | the vocabulary allowlist, and a second set for what `logAdminAction` may write | `artifacts/api-server/src/test/trustAdminActionVocabulary.test.ts` |
 | the row-specific pins (which writer uses which action type, and the error binding) | `artifacts/api-server/src/test/trustAdminAuditInsertSchemaDrift.test.ts` |
 

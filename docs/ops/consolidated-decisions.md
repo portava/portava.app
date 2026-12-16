@@ -138,7 +138,7 @@ are already fixed on main by a DIFFERENT implementation than the PR's. The
 function has the caller it lacked
 (`artifacts/api-server/src/lib/trustMaintenanceScheduler.ts:679#const sweep = await expireOldRestrictions(db);`)
 and it does now bind its error
-(`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:391#export async function expireOldRestrictions(`).
+(`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:396#export async function expireOldRestrictions(`).
 But it returns `0` on that error into a bare `Promise<number>`, and the
 scheduler assigns that to `restrictionsExpired`. **A failed sweep still reports
 as a clean sweep that found nothing.** Main's version is also unbounded — no

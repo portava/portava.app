@@ -29,6 +29,7 @@ import {
   dismissEvent,
   adminApplyRestriction,
   adminLiftRestriction,
+  TrustDecisionConflict,
   adminResolveReview,
   adminOverrideScore,
   adminRemoveOverride,
@@ -107,6 +108,11 @@ export function trustSettingRejection(key: string, value: unknown): string | nul
   if (b.integer && !Number.isInteger(value)) return `${key} must be an integer`;
   if (b.exclusiveMin ? value <= b.min : value < b.min) return `${key} must be ${b.exclusiveMin ? "greater than" : "at least"} ${b.min}`;
   if (value > b.max) return `${key} must be at most ${b.max}`;
+  // Match trust_settings numeric(4,3) and numeric(5,2). Never acknowledge
+  // or audit the requested value when the stored value would be rounded.
+  const decimals = b === WEIGHT || key === "gaming_mutual_rate_threshold" ? 3 : 2;
+  if (!b.integer && Number(value.toFixed(decimals)) !== value)
+    return `${key} allows up to ${decimals} decimal places`;
   return null;
 }
 
@@ -130,6 +136,7 @@ router.get("/admin/trust/reviews", async (req, res) => {
       { count: "exact" },
     )
     .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
     .range((page - 1) * limit, page * limit - 1);
 
   if (type)       query = query.eq("review_type", type);
@@ -280,7 +287,7 @@ router.post("/admin/trust/events/:eventId/confirm", async (req, res) => {
 
   try {
     const result = await confirmEvent(sc, userId, eventId, parsed.data.reason);
-    res.json(result);
+    res.json({ ...result, eventId, status: "confirmed" });
   } catch (err: any) {
     sendError(res, "invalid_payload", err?.message ?? "Could not confirm event");
   }
@@ -301,7 +308,7 @@ router.post("/admin/trust/events/:eventId/dismiss", async (req, res) => {
 
   try {
     const result = await dismissEvent(sc, userId, eventId, parsed.data.reason);
-    res.json(result);
+    res.json({ ...result, eventId, status: "dismissed" });
   } catch (err: any) {
     sendError(res, "invalid_payload", err?.message ?? "Could not dismiss event");
   }
@@ -335,7 +342,7 @@ router.post("/admin/trust/users/:userId/restrict", async (req, res) => {
     );
     // Await so the restricted user's cache is stale before we respond
     await invalidateCompassCache(sc, userId, "admin_restrict");
-    res.status(201).json(result);
+    res.status(201).json({ ...result, userId, restrictionType: parsed.data.restrictionType });
   } catch (err: any) {
     sendError(res, "db_error", err?.message ?? "Could not apply restriction");
   }
@@ -363,8 +370,9 @@ router.post("/admin/trust/restrictions/:id/remove", async (req, res) => {
     const result = await adminLiftRestriction(sc, adminId, parsed.data.targetUser, id, parsed.data.reason);
     // Await so the affected user's compass cache is cleared before we respond
     await invalidateCompassCache(sc, parsed.data.targetUser, "trust_restriction_lifted");
-    res.json(result);
+    res.json({ ...result, restrictionId: id, userId: parsed.data.targetUser });
   } catch (err: any) {
+    if (err instanceof TrustDecisionConflict) { sendError(res, "conflict", err.message); return; }
     sendError(res, "db_error", err?.message ?? "Could not lift restriction");
   }
 });
@@ -524,7 +532,7 @@ router.get("/admin/trust/gaming-flags", async (req, res) => {
   if (!admin) return;
   const { sc } = admin;
 
-  const limit = Math.min(100, Number(req.query.limit) || 50);
+  const { page, limit } = parseListPage(req.query, 50, 100);
 
   const { data, error, count } = await sc
     .from("trust_reviews")
@@ -532,11 +540,12 @@ router.get("/admin/trust/gaming-flags", async (req, res) => {
     .eq("review_type", "gaming_suspected")
     .in("status", ["open", "in_progress"])
     .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data);
+    .order("id", { ascending: true })
+    .range((page - 1) * limit, page * limit - 1);
+  if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, (page - 1) * limit);
   if (total === null) { sendError(res, "db_error", listTotalRefusal("gaming-flag"), { exposeDetail: true }); return; }
   void logAdminAccess(sc, admin.userId, "profile", "list", "view", accessReason(req));
-  res.json({ flags: data, total });
+  res.json({ flags: data, total, page });
 });
 
 // ── POST /admin/trust/gaming-flags/:id/mark-reviewed ────────────────────────
@@ -553,9 +562,10 @@ router.post("/admin/trust/gaming-flags/:id/mark-reviewed", async (req, res) => {
   if (!parsed.success) { sendError(res, "invalid_payload", "Invalid body"); return; }
 
   try {
-    const result = await adminResolveReview(sc, adminId, id, "dismissed", parsed.data?.notes);
-    res.json(result);
+    const result = await adminResolveReview(sc, adminId, id, "dismissed", parsed.data?.notes, "gaming_suspected");
+    res.json({ ...result, reviewId: id, status: "dismissed" });
   } catch (err: any) {
+    if (err instanceof TrustDecisionConflict) { sendError(res, "conflict", err.message); return; }
     sendError(res, "invalid_payload", err?.message ?? "Could not resolve review");
   }
 });
@@ -574,7 +584,8 @@ router.get("/admin/trust/settings", async (req, res) => {
     .maybeSingle();
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ settings: data ?? {} });
+  if (!data || data.id !== 1) { sendError(res, "degraded_unavailable"); return; }
+  res.json({ settings: data });
 });
 
 // ── PUT /admin/trust/settings/:key ───────────────────────────────────────────
@@ -603,6 +614,12 @@ router.put("/admin/trust/settings/:key", async (req, res) => {
     .maybeSingle();
 
   if (error) { sendError(res, "db_error", error.message); return; }
+
+  if (!data || data.id !== 1 || (typeof data[key] !== "number" && typeof data[key] !== "string")
+    || String(data[key]).trim() === "" || Number(data[key]) !== parsed.data.value) {
+    sendError(res, "degraded_unavailable");
+    return;
+  }
 
   // AUDIT — `update_setting`, not `score_override`. IDF-53.
   //
@@ -662,7 +679,7 @@ router.put("/admin/trust/settings/:key", async (req, res) => {
       .catch(() => {});
   });
 
-  res.json({ settings: data ?? {}, updated: { key, value: parsed.data.value } });
+  res.json({ settings: data, updated: { key, value: Number(data[key]) } });
 });
 
 // ── GET /admin/trust/maintenance/health ──────────────────────────────────────

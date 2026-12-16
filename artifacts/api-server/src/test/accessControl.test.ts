@@ -60,6 +60,7 @@ interface FakeState {
 function makeClient(state: FakeState = {}) {
   const db: Record<string, any[]> = {
     profiles:                  state.profiles ?? [],
+    trust_settings:            [{ id: 1, decay_half_life_days: 90 }],
     blocks:                    state.blocks ?? [],
     trip_members:              state.tripMembers ?? [],
     message_thread_members:    state.threadMembers ?? (state.messageThreadMembers ?? []),

@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -14,7 +13,8 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { ReportQueueGate, FocusedAdminRecord, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
 import {
   fetchUserTrustDetail,
   confirmTrustEvent,
@@ -59,7 +59,10 @@ const CAT_SHORT: Record<string, string> = {
 
 // ── Score bar ─────────────────────────────────────────────────────────────────
 
-function ScoreBar({ label, score }: { label: string; score: number }) {
+function ScoreBar({ label, score }: { label: string; score: number | null }) {
+  if (score===null) return <View style={s.scoreRow}>
+    <Text style={s.scoreLabel}>{label}</Text><Text>Not measured</Text>
+  </View>;
   const pct = Math.max(0, Math.min(100, score));
   const color = pct >= 65 ? '#10B981' : pct >= 40 ? '#F59E0B' : '#EF4444';
   return (
@@ -118,38 +121,15 @@ function EventRow({
 
 // ── Restrict modal ────────────────────────────────────────────────────────────
 
-function RestrictModal({
-  visible,
-  userId,
-  onClose,
-  onApplied,
-}: {
-  visible: boolean;
-  userId: string;
-  onClose: () => void;
-  onApplied: () => void;
+function RestrictModal({onClose,onApply}:{
+  onClose:()=>void;
+  onApply:(type:string,reason:string)=>void;
 }) {
-  const [type, setType]     = useState('hosting');
-  const [reason, setReason] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const onConfirm = async () => {
-    if (!reason.trim()) { Alert.alert('Required', 'Please enter a reason'); return; }
-    setSaving(true);
-    try {
-      await applyTrustRestriction(userId, type, reason.trim());
-      onApplied();
-      onClose();
-      setReason('');
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not apply restriction');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const [type,setType]=useState('hosting');
+  const [reason,setReason]=useState('');
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={s.modalContainer}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Apply Restriction</Text>
@@ -180,11 +160,12 @@ function RestrictModal({
           />
 
           <TouchableOpacity
-            style={[s.applyBtn, (!reason.trim() || saving) && s.applyBtnDisabled]}
-            onPress={onConfirm}
-            disabled={!reason.trim() || saving}
+            testID="trust-apply-restriction"
+            style={[s.applyBtn, !reason.trim() && s.applyBtnDisabled]}
+            onPress={()=>onApply(type,reason.trim())}
+            disabled={!reason.trim()}
           >
-            <Text style={s.applyBtnText}>{saving ? 'Applying…' : 'Apply Restriction'}</Text>
+            <Text style={s.applyBtnText}>Apply Restriction</Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
@@ -195,116 +176,114 @@ function RestrictModal({
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 export default function TrustDetailScreen() {
+  return <ReportQueueGate queue={DetailPage}/>;
+}
+function DetailPage({operator}:ReportQueueProps) {
+  const { userId } = useLocalSearchParams<{userId:string}>();
+  if (!userId || typeof userId!=='string') return <Text accessibilityRole="alert">Select a review to open its record.</Text>;
+  return <FocusedAdminRecord key={userId} operator={operator}>
+    {context=><TrustRecord userId={userId} context={context}/>}
+  </FocusedAdminRecord>;
+}
+
+type ReviewAction = {
+  title:string;
+  message:string;
+  perform:(reason:string)=>Promise<unknown>;
+};
+
+function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiContext>}) {
   const insets = useSafeAreaInsets();
-  useRequireAdmin();
-  const { userId } = useLocalSearchParams<{ userId: string }>();
-  const [detail, setDetail]           = useState<TrustUserDetail | null>(null);
-  // Starts false — loading is deferred until accessReason is provided.
-  const [loading, setLoading]         = useState(false);
-  const [error, setError]             = useState<string | null>(null);
-  const [restrictModal, setRestrictModal] = useState(false);
-  const [actioning, setActioning]     = useState<string | null>(null);
-  /**
-   * Access reason provided by the admin before loading private trust data.
-   * Null until the admin submits the access gate prompt; the data load is
-   * deferred until this is set and sent as X-Admin-Access-Reason header.
-   */
-  const [accessReason, setAccessReason] = useState<string | null>(null);
-
-  const load = useCallback(async (reason?: string) => {
-    if (!userId) return;
-    try {
-      setError(null);
-      const d = await fetchUserTrustDetail(userId, reason);
-      setDetail(d);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load trust detail');
-    }
-  }, [userId]);
-
-  // Data load is gated behind the access reason prompt. Only fires once the
-  // admin has entered a reason; subsequent calls (reload after actions) reuse
-  // the stored reason so the prompt is not shown again in the same session.
-  useEffect(() => {
-    if (!accessReason) return;
+  const [detail,setDetail] = useState<TrustUserDetail|null>(null);
+  const [error,setError] = useState<string|null>(null);
+  const [loading,setLoading] = useState(true);
+  const [accessReason,setAccessReason] = useState<string|null>(null);
+  const [reasonPrompt,setReasonPrompt] = useState<ReviewAction|null>(null);
+  const [restrictModal, setRestrictModal] = useState<symbol | null>(null);
+  const openRestriction = useRef<symbol | null>(null);
+  const pending = useRef<ReviewAction|null>(null);
+  const current = useRef<TrustUserDetail|null>(null);
+  const busy = useRef(false);
+  const load = useCallback(async()=>{
+    if (!accessReason || busy.current || !context.isCurrent()) return;
+    busy.current=true;
     setLoading(true);
-    load(accessReason).finally(() => setLoading(false));
-  }, [load, accessReason]);
-
-  // Cross-platform reason prompt (Alert.prompt is iOS-only — a silent no-op
-  // on Android/web), backed by a modal with a TextInput.
-  const [reasonPrompt, setReasonPrompt] = useState<{
-    title: string;
-    message: string;
-    resolve: (value: string | null) => void;
-  } | null>(null);
-
-  const promptReason = (title: string, message: string): Promise<string | null> =>
-    new Promise((resolve) => {
-      setReasonPrompt({ title, message, resolve });
-    });
-
-  const onConfirmEvent = async (event: TrustEvent) => {
-    if (actioning) return; // in-flight guard: don't reopen the prompt mid-request
-    const reason = await promptReason('Confirm Event', 'Enter reason for confirming this event:');
-    if (!reason) return;
-    setActioning(event.id);
+    setError(null);
     try {
-      await confirmTrustEvent(event.id, reason);
-      await load();
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not confirm event');
+      const record=await fetchUserTrustDetail(userId,accessReason,context);
+      if (!context.isCurrent()) return;
+      current.current=record;
+      setDetail(record);
+    } catch {
+      if (context.isCurrent()) setError('Unable to verify the complete trust record. Check access and try again.');
     } finally {
-      setActioning(null);
+      busy.current=false;
+      if (context.isCurrent()) setLoading(false);
     }
-  };
+  },[context,userId,accessReason]);
+  useEffect(()=>{void load();},[load]);
 
-  const onDismissEvent = async (event: TrustEvent) => {
-    if (actioning) return; // in-flight guard: don't reopen the prompt mid-request
-    const reason = await promptReason('Dismiss Event', 'Enter reason for dismissing this event:');
-    if (!reason) return;
-    setActioning(event.id);
-    try {
-      await dismissTrustEvent(event.id, reason);
-      await load();
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not dismiss event');
-    } finally {
-      setActioning(null);
-    }
+  function canAct() {
+    return context.isCurrent() && !!detail && current.current===detail && !busy.current;
+  }
+  function startRestriction() {
+    if (!canAct() || pending.current || openRestriction.current) return;
+    openRestriction.current = Symbol();
+    setRestrictModal(openRestriction.current);
+  }
+  function closeRestriction() {
+    if (openRestriction.current !== restrictModal) return;
+    openRestriction.current = null;
+    setRestrictModal(null);
+  }
+  function ask(action:ReviewAction) {
+    if (!canAct() || pending.current || openRestriction.current) return;
+    pending.current=action;
+    setReasonPrompt(action);
+  }
+  const closePrompt=()=>{
+    if (reasonPrompt!==pending.current) return;
+    pending.current=null;
+    setReasonPrompt(null);
   };
-
-  const onLiftCap = async (cap: TrustCap) => {
-    if (actioning) return; // in-flight guard: don't reopen the prompt mid-request
-    const reason = await promptReason('Lift Cap', `Remove the ${cap.category} cap (ceiling: ${cap.ceilingScore})?`);
-    if (!reason) return;
-    if (!userId) return;
-    setActioning(cap.id);
+  async function decide(write:()=>Promise<unknown>) {
+    if (!canAct()) return;
+    busy.current=true;
+    current.current=null;
+    closePrompt();
+    closeRestriction();
+    setDetail(null);
+    setLoading(true);
     try {
-      await liftTrustCap(userId, cap.id, reason);
-      await load();
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not lift cap');
-    } finally {
-      setActioning(null);
+      await write();
+    } catch {
+      if (context.isCurrent()) {
+        busy.current=false;
+        setLoading(false);
+        setError('Unable to confirm the decision. Reload the record to check its current status.');
+      }
+      return;
     }
-  };
-
-  const onLiftRestriction = async (restriction: TrustRestriction) => {
-    if (actioning) return; // in-flight guard: don't reopen the prompt mid-request
-    const reason = await promptReason('Lift Restriction', `Lift ${restriction.restriction_type} restriction?`);
-    if (!reason) return;
-    if (!userId) return;
-    setActioning(restriction.id);
-    try {
-      await liftTrustRestriction(restriction.id, userId, reason);
-      await load();
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not lift restriction');
-    } finally {
-      setActioning(null);
-    }
-  };
+    busy.current=false;
+    if (context.isCurrent()) await load();
+  }
+  function onConfirmEvent(event:TrustEvent) {
+    ask({title:'Confirm Event',message:'Enter reason for confirming this event:',
+      perform:reason=>confirmTrustEvent(event.id,reason,context)});
+  }
+  function onDismissEvent(event:TrustEvent) {
+    ask({title:'Dismiss Event',message:'Enter reason for dismissing this event:',
+      perform:reason=>dismissTrustEvent(event.id,reason,context)});
+  }
+  function onLiftCap(cap:TrustCap) {
+    if (cap.reasonCode!=='admin_override') return;
+    ask({title:'Lift Cap',message:`Remove the ${cap.category} cap (ceiling: ${cap.ceilingScore})?`,
+      perform:reason=>liftTrustCap(userId,cap.id,reason,context)});
+  }
+  function onLiftRestriction(restriction:TrustRestriction) {
+    ask({title:'Lift Restriction',message:`Lift ${restriction.restriction_type} restriction?`,
+      perform:reason=>liftTrustRestriction(restriction.id,userId,reason,context)});
+  }
 
   // Access gate — shown before any private trust data is loaded.
   // The early return here guarantees `accessReason` is non-null for all code below.
@@ -318,7 +297,7 @@ export default function TrustDetailScreen() {
           placeholder="Reason for access…"
           confirmLabel="Access record"
           onCancel={() => router.back()}
-          onSubmit={(reason) => setAccessReason(reason)}
+          onSubmit={(reason) => { if (context.isCurrent() && reason.trim()) setAccessReason(reason.trim()); }}
         />
       </View>
     );
@@ -337,7 +316,7 @@ export default function TrustDetailScreen() {
         accessibilityLiveRegion="assertive"
       >
         <Text style={s.errorText}>{error ?? 'Not found'}</Text>
-        <TouchableOpacity style={s.retryBtn} onPress={() => { setLoading(true); load(accessReason).finally(() => setLoading(false)); }}>
+        <TouchableOpacity style={s.retryBtn} onPress={() => void load()}>
           <Text style={s.retryText}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -371,7 +350,7 @@ export default function TrustDetailScreen() {
 
         {/* ── Quick actions ── */}
         <View style={s.quickActions}>
-          <TouchableOpacity style={s.actionBtn} onPress={() => setRestrictModal(true)}>
+          <TouchableOpacity style={s.actionBtn} onPress={startRestriction}>
             <Text style={s.actionBtnText}>+ Restriction</Text>
           </TouchableOpacity>
         </View>
@@ -381,7 +360,7 @@ export default function TrustDetailScreen() {
           <View style={s.section}>
             <Text style={s.sectionTitle}>Category Scores</Text>
             {Object.entries(profile.categories ?? {}).map(([cat, score]) => (
-              <ScoreBar key={cat} label={CAT_SHORT[cat] ?? cat} score={score as number} />
+              <ScoreBar key={cat} label={CAT_SHORT[cat] ?? cat} score={score} />
             ))}
           </View>
         )}
@@ -399,13 +378,11 @@ export default function TrustDetailScreen() {
                     <Text style={s.capExpiry}>expires {new Date(cap.expiresAt).toLocaleDateString()}</Text>
                   )}
                 </View>
-                <TouchableOpacity
-                  style={[s.liftBtn, actioning === cap.id && s.liftBtnDisabled]}
-                  onPress={() => onLiftCap(cap)}
-                  disabled={actioning === cap.id}
-                >
-                  <Text style={s.liftBtnText}>{actioning === cap.id ? '…' : 'Lift'}</Text>
-                </TouchableOpacity>
+                {cap.reasonCode==='admin_override' && (
+                  <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftCap(cap)}>
+                    <Text style={s.liftBtnText}>Lift</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             ))}
           </View>
@@ -426,12 +403,8 @@ export default function TrustDetailScreen() {
                     <Text style={s.restrictExpiry}>expires {new Date(r.expires_at).toLocaleDateString()}</Text>
                   )}
                 </View>
-                <TouchableOpacity
-                  style={[s.liftBtn, actioning === r.id && s.liftBtnDisabled]}
-                  onPress={() => onLiftRestriction(r)}
-                  disabled={actioning === r.id}
-                >
-                  <Text style={s.liftBtnText}>{actioning === r.id ? '…' : 'Lift'}</Text>
+                <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
+                  <Text style={s.liftBtnText}>Lift</Text>
                 </TouchableOpacity>
               </View>
             ))
@@ -474,20 +447,25 @@ export default function TrustDetailScreen() {
 
       </ScrollView>
 
-      <RestrictModal
-        visible={restrictModal}
-        userId={userId ?? ''}
-        onClose={() => setRestrictModal(false)}
-        onApplied={load}
-      />
+      {restrictModal && <RestrictModal
+        onClose={closeRestriction}
+        onApply={(type, reason) => {
+          if (reason && openRestriction.current === restrictModal) {
+            void decide(() => applyTrustRestriction(userId, type, reason, null, context));
+          }
+        }}
+      />}
 
       {/* Action-level reason prompts (confirm/dismiss events, lift caps/restrictions) */}
       <ReasonPromptModal
         visible={reasonPrompt != null}
         title={reasonPrompt?.title ?? ''}
         message={reasonPrompt?.message ?? ''}
-        onCancel={() => { reasonPrompt?.resolve(null); setReasonPrompt(null); }}
-        onSubmit={(value) => { reasonPrompt?.resolve(value); setReasonPrompt(null); }}
+        onCancel={closePrompt}
+        onSubmit={(value) => {
+          if (reasonPrompt && reasonPrompt===pending.current && value.trim())
+            void decide(()=>reasonPrompt.perform(value.trim()));
+        }}
       />
 
     </>

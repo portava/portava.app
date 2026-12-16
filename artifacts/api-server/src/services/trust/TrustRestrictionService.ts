@@ -135,13 +135,18 @@ export async function liftRestriction(
   db: SupabaseClient,
   restrictionId: string,
   liftedBy: string,
-): Promise<void> {
-  const { error } = await db
+  expectedUser?: string,
+): Promise<boolean> {
+  let change = db
     .from("trust_restrictions")
     .update({ lifted_at: new Date().toISOString(), lifted_by: liftedBy })
     .eq("id", restrictionId)
     .is("lifted_at", null);
+  if (expectedUser !== undefined) change = change.eq("user_id", expectedUser);
+  const { data, error } = await change.select("id,user_id");
   if (error) throw new Error(`liftRestriction DB error: ${error.message}`);
+  return Array.isArray(data) && data.length === 1 && data[0].id === restrictionId
+    && (expectedUser === undefined || data[0].user_id === expectedUser);
 }
 
 /** Lift all active restrictions of a specific type for a user */

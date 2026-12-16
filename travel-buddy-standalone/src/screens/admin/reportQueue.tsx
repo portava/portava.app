@@ -25,6 +25,34 @@ export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<R
   return <Queue key={scope} operator={operator} />;
 }
 
+/** A private record or settings editor has no queue, but keeps the same
+ * operator boundary. Discard drafts and pending callbacks on blur or return. */
+export function FocusedAdminRecord({operator,children}: ReportQueueProps & {
+  children: (context: Required<OwnedApiContext>) => React.ReactNode;
+}) {
+  const [context, setContext] = useState<{ id: number; request: Required<OwnedApiContext> } | null>(null);
+  const focus = useRef(0);
+  const active = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => { active.current?.abort(); }, []);
+  usePrivateFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    setContext({ id: ++focus.current, request: {
+      owner: operator,
+      signal: controller.signal,
+      isCurrent: () => operator.isCurrent() && !controller.signal.aborted,
+    } });
+    return () => {
+      controller.abort();
+      setContext(null);
+    };
+  }, [operator]));
+  // A background/active pair can be batched into a single render.
+  return context?.request.isCurrent()
+    ? <React.Fragment key={context.id}>{children(context.request)}</React.Fragment>
+    : null;
+}
+
 const PAGE = 30;
 type QueuePage<R> = {
   reports: R[];
@@ -34,9 +62,9 @@ type QueuePage<R> = {
 };
 
 type QueueRead<R, F> = (opts: {page: number; limit: number; status: F}, context: OwnedApiContext) => Promise<QueuePage<R>>;
-type Decision = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown}>;
+type Decision = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown} | {removed: true}>;
 
-/** The two queues share session, paging and prompt lifetimes. Each keeps its own
+/** The admin queues share session, paging and prompt lifetimes. Each keeps its own
  * status vocabulary, review contract and server-side permission checks. */
 export function useReportQueue<R extends {id: string; status: string}, F extends string, D extends string>(
   operator: MessagingOwnerRequest, read: QueueRead<R, F>, initial: F, closeDetail?: () => void,
@@ -81,6 +109,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     const active = new AbortController();
     pending.current = active;
     return {
+      owner: operator,
       signal: active.signal,
       isCurrent: () => live.current && operator.isCurrent() && pending.current === active && !active.signal.aborted,
     };
@@ -141,7 +170,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     if (!rows.current.length || rows.current !== reports || currentPrompt.current || reports.length >= total) return;
     // A decision may have removed a row from the filtered result. Never skip
     // the next unseen row by reusing the offset from before that decision.
-    if (filter.current !== 'all' && reports.some(row => row.status !== filter.current)) void load();
+    if (reports.length % PAGE || (filter.current !== 'all' && reports.some(row => row.status !== filter.current))) void load();
     else void load(1 + reports.length / PAGE, false, total);
   };
   const isQueueCurrent = () => live.current && operator.isCurrent() && !loading && !error
@@ -163,6 +192,18 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     try {
       const receipt = await write(context);
       if (!context.isCurrent()) return;
+      if ('removed' in receipt) {
+        rows.current = rows.current.filter(r => r !== report);
+        showRows(rows.current);
+        setTotal(value => Math.max(0, value - 1));
+        // With no mounted list, onEndReached cannot fetch the unseen rows.
+        // The removal changed offsets, so start again from page one.
+        if (rows.current.length === 0 && total > 1) {
+          writing.current = false;
+          void load();
+        }
+        return;
+      }
       rows.current = rows.current.map(r => r === report ? { ...r, status: receipt.report.status } : r);
       showRows(rows.current);
       if (receipt.audit === 'skipped_no_owner' || receipt.audit === 'skipped_owner_lookup_failed') {
