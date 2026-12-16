@@ -296,7 +296,7 @@ describe("reciprocal surfaces record their counterpart", () => {
     const window = src.slice(idx, idx + 700);
     assert.match(
       window,
-      /counterpartyUserId:\s*revieweeId/,
+      /counterpartyUserId:\s*claim\.revieweeId\b/,
       "the reviewer's earning must name the reviewee, or the ring scan sees nothing",
     );
   });
