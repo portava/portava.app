@@ -59,7 +59,9 @@ it("keeps attached photos, expires removed photos, and refuses another host's or
       { id: 'post-media', public: true, file_size_limit: null, allowed_mime_types: null },
       { id: photoBucket, public: false, file_size_limit: photoByteLimit, allowed_mime_types: ['image/jpeg'] },
     ]);
-    await assert.rejects(db.query("UPDATE storage.buckets SET public=true WHERE id=$1", [photoBucket]), /rent_buddy_landmark_bucket_private/);
+    // The migration role cannot alter Supabase's storage.buckets, so 4045 adds no
+    // constraint there; the app's bucket check (tested below) refuses a public bucket.
+    assert.equal((await db.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='storage.buckets'::regclass AND contype='c'")).rows[0]?.n, 0);
     await db.query("INSERT INTO rent_buddy_profiles VALUES($1,$2)", [profile, owner]);
     await db.query("INSERT INTO rent_buddy_packages VALUES($1,$2)", [pkg, profile]);
     await db.query("INSERT INTO rent_buddy_package_itineraries(package_id, stops) VALUES($1,'[]')", [pkg]);

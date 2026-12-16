@@ -2,12 +2,11 @@ BEGIN;
 
 -- The snapshot imports bucket rows before running this chain. A missing bucket
 -- is created through Storage on the first host upload. Lock down imported rows
--- now and require the same settings for every later create or update.
+-- now. storage.buckets belongs to supabase_storage_admin, so the migration role
+-- (postgres) cannot add a constraint to it; ensurePrivatePhotoBucket refuses
+-- the bucket unless it is private, JPEG-only and 256 KB-capped before every use.
 UPDATE storage.buckets SET public = false, file_size_limit = 262144, allowed_mime_types = ARRAY['image/jpeg']
   WHERE id = 'rent-buddy-landmarks';
-ALTER TABLE storage.buckets ADD CONSTRAINT rent_buddy_landmark_bucket_private
-  CHECK (id <> 'rent-buddy-landmarks' OR (public IS FALSE AND file_size_limit IS NOT DISTINCT FROM 262144
-    AND allowed_mime_types IS NOT DISTINCT FROM ARRAY['image/jpeg']::text[]));
 
 -- Even an unrelated permissive Storage policy must never publish these images.
 CREATE POLICY rent_buddy_landmark_photos_private ON storage.objects
