@@ -96,6 +96,14 @@ The local call path at `036a89543` builds on the existing session observer, perm
 
 Still open are physical microphone and camera behavior, OS interruptions, real media publication and revocation, cross-device signaling, moderation during a network split and shared deployment qualification. The message screen has source wiring and permission tests. These do not exercise the full screen on a phone.
 
+## Upload retry ownership and local recovery
+
+At `ecb0a624a` the [existing media service](../../artifacts/api-server/src/services/media/MediaLifecycleService.ts) checks current ownership, failed status, deletion and purge eligibility again in the retry write. [My World](../../travel-buddy-standalone/src/features/media/components/FailedUploadsSection.tsx) uses the existing private focus and session checks. The [client](../../travel-buddy-standalone/src/services/mediaUploadRetry.ts) keeps the row until HTTP 202 confirms a queued or already queued asset. A failed read remains distinguishable from an empty list. The tests cover missing acknowledgments, account change during token acquisition, a sign-in replacement before the response, a worker refusal and deletion during the retry. Existing asset and attempt history stay in place.
+
+At `63a821c02` the [postcard queue](../../travel-buddy-standalone/src/services/media/postcardUploadQueue.ts) distinguishes missing storage from unreadable storage. An unreadable or unsupported queue is left in place. Resolve the storage problem and reopen the app under the original account to resume. No new storage key or migration is involved. The [composer](../../travel-buddy-standalone/src/components/PostcardComposer.tsx) retains the selected draft on failed persistence within the same session and reports a pause after a durable write. A new sign-in cannot submit an earlier selection through the queue.
+
+[Local evidence and commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/media-retry-ownership/README.md) cover 323 mobile checks, 85 transport and restart checks and 72 server checks. The in-memory restart recreates the queue over the previous bytes. The shipped upload switch remains off. Device termination, OS background transfer, the default single-upload path after lost completion, story publication and real storage are separate outstanding checks.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)

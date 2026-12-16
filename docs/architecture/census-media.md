@@ -1901,7 +1901,7 @@ wrong sentence:
 - **MD106.** The row says the intent signal is *"written only through the
   service-role endpoint at `routes/mediaActions.ts` line 161, read at
   `MediaActionResolver.ts` line 612."* The two are **the wrong way round**:
-  `artifacts/api-server/src/routes/mediaActions.ts:443#.from("media_intent_signals")`
+  `artifacts/api-server/src/routes/mediaActions.ts:444#.from("media_intent_signals")`
   is the DELETE, and
   `artifacts/api-server/src/services/media/MediaActionResolver.ts:965#.from("media_intent_signals")`
   is the upsert — the writer. Enumerated exhaustively, `media_intent_signals`
@@ -3567,7 +3567,7 @@ a lane's to take.
 Each was checked against the object, not the sentence.
 
 - **MD43 "nothing reads it" is false at this head.** The byte path consults the override: `artifacts/api-server/src/lib/mediaAccess.ts:558#if (!(await authorizeMediaAttachment(` asks lib/mediaVisibility before any post-media object is signed, and `artifacts/api-server/src/test/mediaAccess.test.ts:823#it("a private attachment override denies a non-owner a public post's media"` proves it (mutation §20.MB1 below turns it red). It arrived with the Replit port (#508). What was still true: two of the seven values were resolved WRONG (§20.2, the MD43 row), and the projection a viewer is shown did not consult it at all.
-- **MD369 "No attachment endpoint" is false.** `artifacts/api-server/src/routes/mediaActions.ts:224#"/media/:id/attachments",` has existed since #508. What was missing was any test that drives it: the suite only asserted the route is registered. §20.2 adds the HTTP-level proof.
+- **MD369 "No attachment endpoint" is false.** `artifacts/api-server/src/routes/mediaActions.ts:225#"/media/:id/attachments",` has existed since #508. What was missing was any test that drives it: the suite only asserted the route is registered. §20.2 adds the HTTP-level proof.
 - **MD41 "shared_moment … [has] none" is false.** `artifacts/api-server/src/routes/sharedMoments.ts:262#entityType: "shared_moment",` writes it.
 - **MD255 "The real enum is three values" is stale.** Production's `post_visibility` carries a fourth, `followers_only` (`artifacts/api-server/baseline/20260819_baseline_structure.sql:365#'followers_only'`), and `artifacts/api-server/src/lib/postVisibility.ts:44#export const READABLE_VISIBILITIES` reads it. Four of §33's six audiences exist at post level; `following` and `shared_moment` do not. The row stays **W** on that narrower ground (§20.6).
 - **MD370's §11.6 blocker is stale.** `hidden_gem_contributions` is in production (`artifacts/api-server/baseline/20260922_production_tables.txt:250#hidden_gem_contributions`). The row still does not move — gem contributions carry no media, so that table was never what a media contribution would write (§20.6).
@@ -3842,7 +3842,7 @@ Passport wall would show this viewer; Share through Telegraph now targets
 Telegraph's own §5 share contract `artifacts/api-server/src/services/media/MediaActionResolver.ts:461#endpoint: "/api/threads/:threadId/share"` instead of the media share recorder;
 Do This Experience is marked compilable `artifacts/api-server/src/services/media/MediaActionResolver.ts:621#compile: true, source: "experience"` (and from a published Trail
 `artifacts/api-server/src/services/media/MediaActionResolver.ts:1200#compile: true, source: "trail"`) and the plan route serves the timed, executable plan
-`artifacts/api-server/src/routes/mediaActions.ts:492#compileExperiencePlan(sc, viewer`; Find somewhere quieter / cheaper `artifacts/api-server/src/services/media/MediaActionResolver.ts:1049#id: "find_quieter",` → Compass with the
+`artifacts/api-server/src/routes/mediaActions.ts:493#compileExperiencePlan(sc, viewer`; Find somewhere quieter / cheaper `artifacts/api-server/src/services/media/MediaActionResolver.ts:1049#id: "find_quieter",` → Compass with the
 comparator axis Compass grounds; Update this gem `artifacts/api-server/src/services/media/MediaActionResolver.ts:1069#id: "contribute_gem",` → the gem's own
 contribution endpoint with the media id. Server test:
 `src/test/mediaActionsSection21.test.ts` (20 cases, including an HTTP route test of
@@ -3906,7 +3906,7 @@ and NO writer anywhere (`check:writerless-reads` carried it as a dead lane). The
 author of an active post can now link it to a PUBLIC, open event they host,
 co-host or are going to, near the post's own time — one predicate
 `artifacts/api-server/src/lib/mediaEventLinks.ts:72#export async function listLinkableEvents(` both OFFERS the action `artifacts/api-server/src/services/media/MediaActionResolver.ts:1122#id: "link_event",` and ACCEPTS the write
-`artifacts/api-server/src/routes/mediaActions.ts:562#"/media/:id/event-link",`, `artifacts/api-server/src/lib/mediaEventLinks.ts:140#.upsert({ post_id: postId, event_id: eventId }`. Dark behind `MEDIA_WORLD_SHELL_ENABLED`, like the rail
+`artifacts/api-server/src/routes/mediaActions.ts:563#"/media/:id/event-link",`, `artifacts/api-server/src/lib/mediaEventLinks.ts:140#.upsert({ post_id: postId, event_id: eventId }`. Dark behind `MEDIA_WORLD_SHELL_ENABLED`, like the rail
 that offers it. The ratchet entry is struck (the entry that followed it is now at
 `artifacts/api-server/src/scripts/checkWriterlessReads.ts:141#compass_user_profiles: {`). Client: `travel-buddy-standalone/src/features/media/services/mediaActions.ts:883#export async function linkMediaToEvent(`, `travel-buddy-standalone/src/features/media/components/MediaActionPanels.tsx:453#const r = await linkMediaToEvent(mediaId, eventId, { signal: request.context.signal });`. Test:
 `src/test/mediaEventLink.test.ts` (12 cases, route-level included).
@@ -4255,7 +4255,7 @@ poster in the background, with no image fallback, because they never had one:
 stories at `travel-buddy-standalone/src/services/stories.ts:117#attachPosterInBackground(json?.path, localUri, token)`
 and memories at `travel-buddy-standalone/src/services/memories.ts:325#attachPosterInBackground(json?.path, localUri, token)`. The postcard composer uploads a poster before
 `/complete`
-(`travel-buddy-standalone/src/components/PostcardComposer.tsx:359#await uploadVideoPoster(postId, mediaId, upload.uri)`).
+(`travel-buddy-standalone/src/components/PostcardComposer.tsx:385#await uploadVideoPoster(postId, mediaId, upload.uri)`).
 
 **§37 — resumable, retried, queued transport (ships OFF).** On the server, the
 slot is the resume token. `artifacts/api-server/src/routes/postcardMediaTransport.ts:212#"/postcards/:id/media/:mediaId/upload-session"`
@@ -4274,12 +4274,12 @@ applies full-jitter backoff, honours `Retry-After`, retries no-answer, 408, 425,
 resumes from what landed. `travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts:146#export async function runPostcardUpload`
 persists every stage, so a new process resumes a job without re-creating the
 post.
-`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:64#export class PostcardUploadQueue`
+`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:70#export class PostcardUploadQueue`
 is account-scoped and stops if the account changes mid-drain. Each part is an
 OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:163#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:153#export function installPostcardUploadResume`,
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:154#export function installPostcardUploadResume`,
 mounted at `travel-buddy-standalone/app/_layout.tsx:347#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
@@ -4337,7 +4337,7 @@ divergence is recorded, not hidden.
   server reads for `captured_at` before it strips the metadata. So a 12 MB photo
   inside the envelope still travels whole, and that is the correct trade. The
   postcard composer consumes it
-  (`travel-buddy-standalone/src/components/PostcardComposer.tsx:288#const upload = await withinServerEnvelope(asset);`).
+  (`travel-buddy-standalone/src/components/PostcardComposer.tsx:319#const upload = await withinServerEnvelope(asset);`).
   A drift guard pins the client envelope to the server constants it mirrors.
 - **mediaPrivacy.** `travel-buddy-standalone/src/services/media/mediaPrivacy.ts:91#export const DISCLOSURE`
   is one table of what each location choice discloses to a non-author. The
@@ -5840,7 +5840,7 @@ deliverable as the audit, and states no ordering between phases.
 3. **An owner's retry parks an asset in `queued`, and nothing claims queued
    work.**
    - The retry writes `artifacts/api-server/src/services/media/MediaLifecycleService.ts:470#processing_status: "queued",`.
-   - Its only non-test caller is `artifacts/api-server/src/routes/mediaActions.ts:213#const result = await retryMediaProcessing(sc, id, auth.user.id);`.
+   - Its only non-test caller is `artifacts/api-server/src/routes/mediaActions.ts:214#const result = await retryMediaProcessing(sc, id, auth.user.id);`.
    - `claimMediaProcessing`, `completeMediaProcessing`, `failMediaProcessing`,
      `recoverStaleMediaProcessing` and `softDeleteMediaAsset` have no non-test
      caller.
@@ -6563,7 +6563,7 @@ line moved; `check:doc-citations` is clean.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD338 | **W** | **C** | §28.9's RED WHEN is false on this branch, on both halves. **(1) A production caller claims queued work and completes or fails each item.** `lib/media/mediaProcessingWorker` is started at boot (`artifacts/api-server/src/index.ts:315#startMediaProcessingWorker();`, imported at `artifacts/api-server/src/index.ts:45#import { startMediaProcessingWorker } from "./lib/media/mediaProcessingWorker.js";`). Each pass first recovers lapsed leases (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:235#out.recovered = await recoverStaleMediaProcessing(db, { now, limit });`), then reads `queued` and non-terminal `failed` work (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:240#.in("processing_status", ["queued", "failed"])`) and claims each item (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:261#const claim = await claimMediaProcessing(db, row.id, { now });`). It re-runs the upload pipeline over the stored object (§30.4), then completes the item with its lease token (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:280#done = await completeMediaProcessing(db, claim, {`) or fails it (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:301#const failure = await failMediaProcessing(`). **(2) A retry cannot take a `ready` asset off a read path.** Only `failed` is re-queued (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:522#if (processingStatus !== "failed") return { ok: false, alreadyQueued: false, notRetryable: true };`, called from `artifacts/api-server/src/services/media/MediaLifecycleService.ts:468#const refusal = await retryRefusal(sc, asset.processing_status); if (refusal) return refusal;`). The re-queue itself is conditional on `failed` and reads its row back, so a lost race cannot re-queue an asset that has since become ready (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:477#.eq("processing_status", "failed").select("id, processing_status").maybeSingle();`). While the worker is off, the retry refuses and writes nothing, so it cannot park work that nothing will claim (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:523#if (!(await isMediaProcessingWorkerEnabled(sc))) return { ok: false, alreadyQueued: false, workerDisabled: true };`). Tests: `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:225#describe("census-media §30 (MD338) — retryMediaProcessing re-queues only a FAILED run"`, `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:303#describe("census-media §30 (MD338) — POST /api/media/:id/retry"`, `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:379#describe("census-media §30 (MD338) — runMediaProcessingPass"` and `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:600#describe("census-media §30 (MD338) — the worker is started at boot"`: 26 cases, and every behaviour was seen red (§30.8). **Owner deletion is not graded here.** §28.9 lists `softDeleteMediaAsset`'s missing caller as evidence, but its RED WHEN does not name deletion. It is still not wired; §30.7 gives the reason and cites the spec. **RED WHEN** the boot call or the worker's claim, complete, fail or recover step is removed; or a retry writes to an asset whose `processing_status` is not `failed`; or a retry re-queues while `media_processing_worker_enabled` is off. |
+| MD338 | **W** | **C** | §28.9's RED WHEN is false on this branch, on both halves. **(1) A production caller claims queued work and completes or fails each item.** `lib/media/mediaProcessingWorker` is started at boot (`artifacts/api-server/src/index.ts:315#startMediaProcessingWorker();`, imported at `artifacts/api-server/src/index.ts:45#import { startMediaProcessingWorker } from "./lib/media/mediaProcessingWorker.js";`). Each pass first recovers lapsed leases (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:235#out.recovered = await recoverStaleMediaProcessing(db, { now, limit });`), then reads `queued` and non-terminal `failed` work (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:240#.in("processing_status", ["queued", "failed"])`) and claims each item (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:261#const claim = await claimMediaProcessing(db, row.id, { now });`). It re-runs the upload pipeline over the stored object (§30.4), then completes the item with its lease token (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:280#done = await completeMediaProcessing(db, claim, {`) or fails it (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:301#const failure = await failMediaProcessing(`). **(2) A retry cannot take a `ready` asset off a read path.** Only `failed` is re-queued (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:522#if (processingStatus !== "failed") return { ok: false, alreadyQueued: false, notRetryable: true };`, called from `artifacts/api-server/src/services/media/MediaLifecycleService.ts:468#const refusal = await retryRefusal(sc, asset.processing_status); if (refusal) return refusal;`). The re-queue itself is conditional on `failed` and reads its row back, so a lost race cannot re-queue an asset that has since become ready (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:477#.eq("processing_status", "failed").eq("purge_status", "not_requested").is("deleted_at", null).select("id, processing_status").maybeSingle();`). While the worker is off, the retry refuses and writes nothing, so it cannot park work that nothing will claim (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:523#if (!(await isMediaProcessingWorkerEnabled(sc))) return { ok: false, alreadyQueued: false, workerDisabled: true };`). Tests: `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:226#describe("census-media §30 (MD338) — retryMediaProcessing re-queues only a FAILED run"`, `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:315#describe("census-media §30 (MD338) — POST /api/media/:id/retry"`, `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:391#describe("census-media §30 (MD338) — runMediaProcessingPass"` and `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:612#describe("census-media §30 (MD338) — the worker is started at boot"`: 26 cases, and every behaviour was seen red (§30.8). **Owner deletion is not graded here.** §28.9 lists `softDeleteMediaAsset`'s missing caller as evidence, but its RED WHEN does not name deletion. It is still not wired; §30.7 gives the reason and cites the spec. **RED WHEN** the boot call or the worker's claim, complete, fail or recover step is removed; or a retry writes to an asset whose `processing_status` is not `failed`; or a retry re-queues while `media_processing_worker_enabled` is off. |
 
 ### 30.2 The retry refuses what is not retryable
 
@@ -6588,18 +6588,18 @@ The other states are refused:
 given only to the asset's owner.
 - **409 `invalid_state_transition`**: the asset is the owner's, but its
   processing did not fail
-  (`artifacts/api-server/src/routes/mediaActions.ts:607#sendError(res, "invalid_state_transition", "Only media whose processing failed can be retried");`).
+  (`artifacts/api-server/src/routes/mediaActions.ts:608#sendError(res, "invalid_state_transition", "Only media whose processing failed can be retried");`).
 - **404 `feature_disabled`**: the processing failed, but the worker is off
-  (`artifacts/api-server/src/routes/mediaActions.ts:611#sendError(res, "feature_disabled", "Media processing is not available");`).
+  (`artifacts/api-server/src/routes/mediaActions.ts:612#sendError(res, "feature_disabled", "Media processing is not available");`).
   This is the same code `/media/:id/event-link` gives when its flag is off.
 
 The route checks both refusals on the existing call line
-(`artifacts/api-server/src/routes/mediaActions.ts:213#if (sendRetryRefusal(res, result)) return;`).
+(`artifacts/api-server/src/routes/mediaActions.ts:214#if (sendRetryRefusal(res, result)) return;`).
 
 **Id probing is still blocked.** A missing asset and one owned by somebody
 else still return the service's plain `{ ok: false }`. They still share the
 route's one `not_found`
-(`artifacts/api-server/src/routes/mediaActions.ts:215#sendError(res, "not_found", "Media item not found");`).
+(`artifacts/api-server/src/routes/mediaActions.ts:216#sendError(res, "not_found", "Media item not found");`).
 So a stranger gets `not_found` for another owner's ready asset, never 409. The
 test "no probing: a stranger's retry of a READY asset and a missing id both get
 not_found" pins this.
@@ -6910,7 +6910,7 @@ All were run from `artifacts/api-server` on the final tree.
    `mediaAssetsRecord.test.ts` "uses only CHECK-legal status values when it
    does transition" retries through a fake that answers every table with the
    asset row
-   (`artifacts/api-server/src/test/mediaAssetsRecord.test.ts:625#await retryMediaProcessing(retryClient, ASSET, OWNER);`).
+   (`artifacts/api-server/src/test/mediaAssetsRecord.test.ts:626#await retryMediaProcessing(retryClient, ASSET, OWNER);`).
    Its flag read therefore reads `enabled` as undefined, which is off. The retry
    now refuses and writes nothing, so that half checks an empty list and passes.
    The test is not this lane's file. The re-queue's values are asserted here,
@@ -6960,7 +6960,7 @@ before merging:
 **§30.11 item 4 is fixed here, not left vacuous.** The shared fake in
 `mediaAssetsRecord.test.ts` now answers a `feature_flags` read with the flag
 ON. The case also asserts that the retry wrote something
-(`artifacts/api-server/src/test/mediaAssetsRecord.test.ts:625#await retryMediaProcessing(retryClient, ASSET, OWNER); assert.ok(retryClient.writes.some(`).
+(`artifacts/api-server/src/test/mediaAssetsRecord.test.ts:626#await retryMediaProcessing(retryClient, ASSET, OWNER); assert.ok(retryClient.writes.some(`).
 With the flag read as off again, that case goes red. Both edits are on
 existing lines.
 
@@ -8400,7 +8400,7 @@ census-passport for each path above and for the writer.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD338 | **C** | **C** | **The C was wrong for one class of row, and the sweep fixes it.** §30 graded MD338 on §28.9's RED WHEN, and on that wording it held. But §20.4 grades the row by responsibility, lifecycle included, and the module's own writer `recordEntityMedia` staged rows in `processing` that nothing ever finished. That is §28.9's defect, rows parked for good off every canonical read, in another state; §30.6 recorded it and kept the C. Now the pass reads those rows after its claimable work (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:251#const rows = [...claimable, ...(await readEntityMediaSweep(db, out, claimable, { now, limit }))];`), claims each through the same `claimMediaProcessing` (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:261#const claim = await claimMediaProcessing(db, row.id, { now });`), re-runs the same pipeline, writes the measured size under the lease (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:276#if (outcome.ok && asset) outcome = await withMeasuredSize(db, claim, asset, outcome);`), then completes the row (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:280#done = await completeMediaProcessing(db, claim, {`) or fails it (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:301#const failure = await failMediaProcessing(`). Tests: `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:799#describe("census-media §32 — the dimension sweep finishes recordEntityMedia's staged rows"` and `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:1093#describe("census-media §32 — PRIVACY: a swept entity asset reaches nobody its entity would not be shown to"`: 11 cases, each behaviour seen red (§32.7). **RED WHEN** §30's RED WHEN holds, or the sweep is removed from the pass, or it claims a row whose size is recorded, or it completes a row `ready` with a size of 0, or it writes any column other than the lifecycle, dimension and size columns. |
+| MD338 | **C** | **C** | **The C was wrong for one class of row, and the sweep fixes it.** §30 graded MD338 on §28.9's RED WHEN, and on that wording it held. But §20.4 grades the row by responsibility, lifecycle included, and the module's own writer `recordEntityMedia` staged rows in `processing` that nothing ever finished. That is §28.9's defect, rows parked for good off every canonical read, in another state; §30.6 recorded it and kept the C. Now the pass reads those rows after its claimable work (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:251#const rows = [...claimable, ...(await readEntityMediaSweep(db, out, claimable, { now, limit }))];`), claims each through the same `claimMediaProcessing` (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:261#const claim = await claimMediaProcessing(db, row.id, { now });`), re-runs the same pipeline, writes the measured size under the lease (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:276#if (outcome.ok && asset) outcome = await withMeasuredSize(db, claim, asset, outcome);`), then completes the row (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:280#done = await completeMediaProcessing(db, claim, {`) or fails it (`artifacts/api-server/src/lib/media/mediaProcessingWorker.ts:301#const failure = await failMediaProcessing(`). Tests: `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:811#describe("census-media §32 — the dimension sweep finishes recordEntityMedia's staged rows"` and `artifacts/api-server/src/test/mediaProcessingWorker.test.ts:1105#describe("census-media §32 — PRIVACY: a swept entity asset reaches nobody its entity would not be shown to"`: 11 cases, each behaviour seen red (§32.7). **RED WHEN** §30's RED WHEN holds, or the sweep is removed from the pass, or it claims a row whose size is recorded, or it completes a row `ready` with a size of 0, or it writes any column other than the lifecycle, dimension and size columns. |
 
 The headline is not restated here: MD338 stays **C**, so no count moves.
 
@@ -8517,8 +8517,8 @@ of someone that object would not be shown to? It cannot, for three reasons.
 One route puts an entity's file into a post: the owner attaching their own
 asset to their own post through `POST /media/:id/attachments`, which requires
 the caller to own both halves
-(`artifacts/api-server/src/routes/mediaActions.ts:266#asset.owner_user_id !== auth.user.id ||`,
-`artifacts/api-server/src/routes/mediaActions.ts:267#!(await ownsAttachmentEntity(sc, auth.user.id, body.entity_type, body.entity_id))`).
+(`artifacts/api-server/src/routes/mediaActions.ts:267#asset.owner_user_id !== auth.user.id ||`,
+`artifacts/api-server/src/routes/mediaActions.ts:268#!(await ownsAttachmentEntity(sc, auth.user.id, body.entity_type, body.entity_id))`).
 That is the owner publishing the file, and the link's §6.1 override can
 narrow it. It is not the sweep's doing, and a staged row could already be
 linked that way before.
@@ -9848,7 +9848,7 @@ seeded FALSE and no database was touched.**
 | MD269 | W | **W** | IMPLEMENTATION, mostly done. The §36 stage now has a decider, `artifacts/api-server/src/lib/media/vendors/mediaModerationClassifier.ts:165#export async function decidePreDistribution(`. With the stage on, every answer that is not a valid classifier verdict HOLDS the file: no classifier, an unsupported kind, a refusal, a throw, a timeout, or a malformed answer. The decider is wired at three points. **Postcard `/complete`:** `artifacts/api-server/src/routes/postcards.ts:978#await preDistributionPostMediaStatus(` — with the stage off it writes `approved` exactly as before, and a hold is `flagged`, never `pending`, because a READY `pending` row passes the post_media readers. **The canonical row of a `/media/upload`:** through MediaModerationService, from `artifacts/api-server/src/routes/posts.ts:300#await runMediaVendorIngest(sc,` into `artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:124#export async function runMediaVendorIngest(`. There the row is HELD before the classifier is asked (`artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:147#HOLD FIRST, then decide.`), so it is not distributable while a classifier decides. One residual window is left: lib/mediaAssets writes the row as `processing`, and the hold lands one round trip later. Closing it means the canonical writer choosing the initial state, a change for activation. **A general video's poster:** see MD283. With 3356 ON and no classifier, this IS the staffed hold the row offers as its operator alternative. New postcard files complete `flagged` and new canonical rows go `limited`, and the existing `POST /admin/media/:id/moderate` approve releases them. It stays W because two paths still distribute undecided. (a) A general (Pulse) post's legacy read path gates on `posts.post_status`, which an upload-time stage cannot reach. A hold there has to be composed with the delayed-publish states (`pending_location_exit`, `pending_delay`), and that needs an owner rule, not a guess. (b) `artifacts/api-server/src/routes/postcards.ts:196#.filter((r: any) => r.processing_status === 'ready')` counts a held file in `media_count` and can make it the passport cover URL (§37.6 item 1). ACTIVATION: 3356, the owner's decision that every new upload waits for a person until a classifier exists. EXTERNAL: a classifier vendor, or staffed review capacity. BLOCKER: (a) and (b), plus no classifier and no decision to staff a hold. |
 | MD277 | N | **N** | IMPLEMENTATION, done up to the vendor. The transcoder seam's refusing default is `artifacts/api-server/src/lib/media/vendors/mediaTranscoder.ts:84#export const REFUSING_TRANSCODER`. Each new video is submitted at ingestion (`artifacts/api-server/src/lib/media/vendors/mediaTranscoder.ts:142#export async function submitForTranscode(`). What "a ladder" must be before anything is served as adaptive is stated as code, `artifacts/api-server/src/lib/media/vendors/mediaTranscoder.ts:111#export function validateRenditionLadder(`: an https `.m3u8` or `.mpd` matching the claimed protocol, and at least two distinct rungs. NOT built, on purpose: the playback API and the player's source switch. How a private clip's manifest and segments are authorised is the vendor's model (signed per-viewer URLs, signed cookies, or segments proxied through mediaAccess), and a consumer built before its producer is the writerless-read pattern this repo's own ratchets forbid. The player half needs no ABR code: AVPlayer and ExoPlayer choose rungs from a master playlist. ACTIVATION: 3357. EXTERNAL: a transcoder (a hosted service, or an ffmpeg worker tier) whose playback authorisation keeps private video private; then a device run showing a rung switch under a throttled network. BLOCKER: no transcoder chosen or funded. |
 | MD280 | N | **N** | IMPLEMENTATION, done up to the source. The ASR seam's refusing default is `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:168#export const REFUSING_CAPTION_SOURCE`. Its validated call is `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:189#export async function captionTrackFor(`. Every track must pass `artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:92#export function parseWebVtt(` WHOLE, whether an ASR vendor produced it or a person typed it, and it is refused if it runs past the measured duration. A kept track is stored at a path derived from the video (`artifacts/api-server/src/lib/media/vendors/mediaCaptionSource.ts:149#export function captionTrackPathFor(`), with `upsert: false`. NOT built, on purpose: serving (lib/mediaAccess deciding `<path>.captions.vtt` as its video, the way posters are decided) and the player's cue renderer. Both are consumers of a track that no configuration can produce yet. §15.9 stands. ACTIVATION: 3358. EXTERNAL: an ASR vendor with a data-processing agreement covering users' speech, OR an owner decision for an authored-WebVTT flow. BLOCKER: the caption source is undecided. |
-| MD282 | N | **N** | IMPLEMENTATION, done up to the native module. The JS seam is `travel-buddy-standalone/src/services/media/videoCompression.ts:122#export async function compressVideoForUpload`. It looks for ONE module by name through `requireOptionalNativeModule` (`travel-buddy-standalone/src/services/media/videoCompression.ts:88#requireOptionalNativeModule(name)`), which returns null, not an error, when the binary lacks it. Absent, or switched off, the video passes through as the SAME object. It uses a copy only if the module returns a smaller file with its size and display dimensions. It is wired at all four client upload paths: the postcard composer (`travel-buddy-standalone/src/components/PostcardComposer.tsx:401#compressVideoForUpload(picked)`), `uploadMedia` (`travel-buddy-standalone/src/services/media.ts:200#const uploadUri = recording ? media.uri : await videoUriForUpload(`), stories (`travel-buddy-standalone/src/services/stories.ts:104#videoUriForUpload(localUri`) and memories (`travel-buddy-standalone/src/services/memories.ts:308#videoUriForUpload(localUri`). The native contract the module must implement is written in the file's header. It stays N because no build that exists re-encodes a byte. ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/videoCompression.ts:51#const DEFAULT_ENABLED = false;`), flipped in the same build that adds the module, after a device run. EXTERNAL: a native encoder module implementing that contract (§37.4), a native build (§37.3), and a device run showing a smaller clip that uploads, keeps its orientation and duration, and plays. BLOCKER: no native module in the client package.json (an infra or owner decision), and no build access. |
+| MD282 | N | **N** | IMPLEMENTATION, done up to the native module. The JS seam is `travel-buddy-standalone/src/services/media/videoCompression.ts:122#export async function compressVideoForUpload`. It looks for ONE module by name through `requireOptionalNativeModule` (`travel-buddy-standalone/src/services/media/videoCompression.ts:88#requireOptionalNativeModule(name)`), which returns null, not an error, when the binary lacks it. Absent, or switched off, the video passes through as the SAME object. It uses a copy only if the module returns a smaller file with its size and display dimensions. It is wired at all four client upload paths: the postcard composer (`travel-buddy-standalone/src/components/PostcardComposer.tsx:427#compressVideoForUpload(picked)`), `uploadMedia` (`travel-buddy-standalone/src/services/media.ts:200#const uploadUri = recording ? media.uri : await videoUriForUpload(`), stories (`travel-buddy-standalone/src/services/stories.ts:104#videoUriForUpload(localUri`) and memories (`travel-buddy-standalone/src/services/memories.ts:308#videoUriForUpload(localUri`). The native contract the module must implement is written in the file's header. It stays N because no build that exists re-encodes a byte. ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/videoCompression.ts:51#const DEFAULT_ENABLED = false;`), flipped in the same build that adds the module, after a device run. EXTERNAL: a native encoder module implementing that contract (§37.4), a native build (§37.3), and a device run showing a smaller clip that uploads, keeps its orientation and duration, and plays. BLOCKER: no native module in the client package.json (an infra or owner decision), and no build access. |
 | MD283 | W | **W** | IMPLEMENTATION, done up to the vendor. Video has its own rules in the same decider. A video-capable classifier reads the whole clip and may approve it. A frame-only classifier may REJECT or HOLD a clip, never approve it: one poster is one instant of a clip that can be minutes long (`artifacts/api-server/src/lib/media/vendors/mediaModerationClassifier.ts:112#export const FRAME_ALLOW_CLEARS_VIDEO = false;`). A general video's frame arrives after its upload, so the poster route gives the classifier its look there, and that look can only tighten (`artifacts/api-server/src/routes/mediaVideoPoster.ts:115#void moderateVideoOnFrame(sc,`, `artifacts/api-server/src/lib/media/vendors/mediaVendorStages.ts:319#export async function moderateVideoOnFrame(`). Postcard `/complete` hands over the slot's own poster path. ACTIVATION: 3356. EXTERNAL: a classifier with async VIDEO moderation. With only an image classifier, every video waits for a person. BLOCKER: no classifier chosen; MD269's (a) and (b). |
 | MD284 | W | **W** | IMPLEMENTATION, JS half done. EVERY missing part is now handed to the OS at once. Every part's byte range is staged into its own cache file one at a time, to bound JS memory, and then every upload task is created and STARTED before any is awaited (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:205#export async function putPartsInBackground(`). The background transport offers the batch (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:97#putParts: (parts, contentType, onSent)`), and the resumable uploader uses it whenever it can (`travel-buddy-standalone/src/services/media/resumableUpload.ts:170#if (transport.putParts && pending.length > 1) {`). A part the batch did not deliver is never counted as sent: no answer, 408/425/429 or 5xx fall back to the one-at-a-time retries after one wait, and 400/401/403 get a fresh session. Still NOT shown: that iOS finishes the handed-over tasks while the app is suspended, and relaunches it to report them. expo-file-system registers the app-delegate hook for that, but only a device can show it happens. Android is unchanged: expo-file-system's legacy module uploads through OkHttp inside the app process and never reads the session type, so a backgrounded or killed Android process loses its parts until a foreground service keeps it alive, and that service needs a native module (§37.4). ACTIVATION: `DEFAULT_ENABLED` (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`), unchanged. EXTERNAL: an iOS device build and run (background → a multi-part upload completes → assemble); an Android foreground-service module plus `FOREGROUND_SERVICE_DATA_SYNC` in the manifest (absent from the prebuilt manifest, §37.3); a device matrix run (§37.3). BLOCKER: no macOS or EAS access for iOS; no Android SDK; no device; no foreground-service module. |
 | MD289 | W | **W** | IMPLEMENTATION, done up to the vendor and the owner's threshold. `looksSocial=true` is a real criterion (`artifacts/api-server/src/services/media/MediaSearchService.ts:966#export async function searchMediaVisual(`, reached from `artifacts/api-server/src/routes/mediaWorld.ts:353#searchMediaVisual(`). It is APPLIED through MD63's candidates or REFUSED BY NAME with an empty answer (`artifacts/api-server/src/services/media/MediaSearchService.ts:986#if (!stageOn) return refuse("stage_off", null);`). It is never dropped: before this, "Nightlife that looks social tonight" could only be asked as "nightlife tonight". An event found by name is not served beside it (`artifacts/api-server/src/routes/mediaWorld.ts:362#results.visual ? null : str(req.query.q)`). What counts as "looks social" is a stated owner value: `busy` or `social` at a confidence of at least 0.6 (`artifacts/api-server/src/lib/media/vendors/mediaVisionProvider.ts:75#export const LOOKS_SOCIAL_LEVELS`). ACTIVATION: 3355. EXTERNAL: a vision provider (MD63). OWNER: ratify or replace the threshold. BLOCKER: no vision provider; the threshold is unratified. |
@@ -10174,10 +10174,10 @@ which the uploader passes for its own slot.
 
 **The sweep** is `travel-buddy-standalone/src/services/media/backgroundTransfer.ts:352#export async function sweepStagedParts(`.
 It runs at launch and on every foreground, before the queue resumes
-(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:159#await sweepOrphanedStagedParts();`).
+(`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:160#await sweepOrphanedStagedParts();`).
 Its rules:
 - A copy whose slot belongs to a job that can still RESUME, under ANY account on
-  the device (`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:227#export async function liveUploadOwners(`),
+  the device (`travel-buddy-standalone/src/services/media/postcardUploadQueue.ts:259#export async function liveUploadOwners(`),
   is **never** deleted, however old.
 - A copy whose slot belongs to no resumable job is deleted.
 - A copy that names no owner (made by the code before this) is deleted only
@@ -10638,7 +10638,7 @@ created: `recordEntityMedia(…, entityType: 'postcard', isCover: true)`
 to their own postcard, with `is_cover` and a position, through
 `POST /media/:id/attachments`
 (`artifacts/api-server/src/routes/mediaActions.ts:142#case "postcard":`,
-`artifacts/api-server/src/routes/mediaActions.ts:277#isCover: body.is_cover,`).
+`artifacts/api-server/src/routes/mediaActions.ts:278#isCover: body.is_cover,`).
 So a postcard's canonical attachments are not a mirror of `media_url`, and the
 system cannot tell its own cover row from one the owner chose.
 
@@ -15700,7 +15700,7 @@ change left with F2.
 Processing bucket is built from posts. And the retry answered 404 `not_found` when its asset read
 or its re-queue write FAILED — an outage told the owner their upload did not exist.
 
-- `GET /media/me/failed-uploads` (`artifacts/api-server/src/routes/mediaActions.ts:627#router.get(`)
+- `GET /media/me/failed-uploads` (`artifacts/api-server/src/routes/mediaActions.ts:628#router.get(`)
   lists the caller's own failed, un-purged assets, owner-scoped in the query, with
   `retryAvailable` — the processing-worker flag the retry itself obeys (§30) — so the client never
   offers a Retry that can only be refused. A failed read is db_error, never an empty list.
@@ -15708,11 +15708,11 @@ or its re-queue write FAILED — an outage told the owner their upload did not e
   (`artifacts/api-server/src/services/media/MediaLifecycleService.ts:463#if (readError) return`,
   `artifacts/api-server/src/services/media/MediaLifecycleService.ts:478#return error ? { ok: false, alreadyQueued: false, dbError`)
   and the route answers db_error
-  (`artifacts/api-server/src/routes/mediaActions.ts:614#if (result.dbError)`). Line-neutral: the
+  (`artifacts/api-server/src/routes/mediaActions.ts:615#if (result.dbError)`). Line-neutral: the
   lines §30 cites (378, 380, 382, 389, 593, 597) are where they were.
 - My World shows the section
   (`travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:150#{memory ? <MyWorldMemorySection memory={memory} /> : null}<FailedUploadsSection />`,
-  `travel-buddy-standalone/src/features/media/components/FailedUploadsSection.tsx:31#export function FailedUploadsSection`):
+  `travel-buddy-standalone/src/features/media/components/FailedUploadsSection.tsx:34#export function FailedUploadsSection`):
   nothing while loading or when nothing failed; "Couldn't check for failed uploads" with Try again
   on a failed read; each failed upload with **Retry** when `retryAvailable`, else "kept, not lost";
   a row leaves only after the server queued it (202); a refusal keeps the row and says why.
@@ -15732,9 +15732,9 @@ pattern the fixed `recordAdminVerification` follows. Line-neutral in both files.
 
 ### 46.4 Tests (seen RED first) and mutations
 
-- `artifacts/api-server/src/test/tmMediaUploadRetry.test.ts:95#describe(` and `:118#describe(` —
+- `artifacts/api-server/src/test/tmMediaUploadRetry.test.ts:96#describe(` and `:142#describe(` —
   five of six red before the fix (the control passed).
-- `travel-buddy-standalone/src/features/media/__tests__/failedUploadsSection.component.test.tsx:50#describe(`
+- `travel-buddy-standalone/src/features/media/__tests__/failedUploadsSection.component.test.tsx:74#describe(`
   — five component cases.
 - `travel-buddy-standalone/src/services/__tests__/mediaReactionsRetired.component.test.ts:44#describe(`
   — red while the three functions existed; its control pins the viewer's Stamp and Comment.
