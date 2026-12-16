@@ -40,7 +40,7 @@ function req(
   body?: unknown,
   token: string = CALLER_TOKEN,
   rawHeaders?: Record<string, string>,
-): Promise<{ status: number; body: any }> {
+): Promise<{ status: number; body: any; cacheControl?: string }> {
   return new Promise((resolve, reject) => {
     const url = new URL(path, base);
     const payload = body !== undefined ? JSON.stringify(body) : undefined;
@@ -57,7 +57,7 @@ function req(
         res.on("end", () => {
           let parsed: any;
           try { parsed = JSON.parse(raw); } catch { parsed = raw; }
-          resolve({ status: res.statusCode ?? 0, body: parsed });
+          resolve({ status: res.statusCode ?? 0, body: parsed, cacheControl: res.headers["cache-control"] });
         });
       },
     );
@@ -1349,6 +1349,7 @@ describe("event voice rooms", () => {
       const r = await req("GET", `/api/calls/group/event/${EVENT_ID}`, undefined, CALLEE_TOKEN);
       assert.equal(r.status, 200);
       assert.equal(r.body.session.id, id);
+      assert.equal(r.cacheControl, "private, no-store");
       assert.equal(r.body.participantCount, 2);
       assert.equal(r.body.canStart, false);
       const host = await req("GET", `/api/calls/group/event/${EVENT_ID}`);
@@ -1361,8 +1362,20 @@ describe("event voice rooms", () => {
       const r = await req("GET", `/api/calls/group/event/${EVENT_ID}`, undefined, CALLEE_TOKEN);
       assert.equal(r.status, 403);
       assert.equal(r.body.reason, "not_event_eligible");
+      assert.equal(r.cacheControl, "private, no-store");
     });
 
+    for (const source of ["findOpenGroupSession", "getParticipants"] as const) {
+      it(`refuses an unavailable ${source} instead of announcing an empty room`, async () => {
+        await startEventRoom();
+        store[source] = async () => { throw Object.assign(new Error("Call status unavailable"), { code: "degraded_unavailable", status: 503 }); };
+        const reply = await req("GET", `/api/calls/group/event/${EVENT_ID}`);
+        assert.equal(reply.status, 503, JSON.stringify(reply.body));
+        assert.equal(reply.cacheControl, "private, no-store");
+        assert.equal(reply.body.participantCount, undefined);
+        assert.equal(reply.body.canStart, undefined);
+      });
+    }
     it("no open room → session null, count 0, canStart still present (host true)", async () => {
       const r = await req("GET", `/api/calls/group/event/${EVENT_ID}`);
       assert.equal(r.status, 200);

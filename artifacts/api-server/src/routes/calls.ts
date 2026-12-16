@@ -642,6 +642,7 @@ router.get("/calls/group/trip_crew/:contextId", async (req, res) => {
 // ── Event room presence (event page: no room / Live · N listening) ──────────
 
 router.get("/calls/group/event/:contextId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const d = deps();

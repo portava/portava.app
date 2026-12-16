@@ -34,6 +34,7 @@ import { createServer } from "node:http";
 import type { Server } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
+import { makeCallGateway } from "../lib/calls/callGatewayAdapter.js";
 import { eventCheckInRefusal } from "../routes/events.js";
 
 interface Row { [k: string]: any; }
@@ -218,6 +219,33 @@ describe("eventCheckInRefusal — the check-in window", () => {
     }
     assert.notEqual(eventCheckInRefusal(ev({ starts_at: null }), start), null);
     assert.equal(eventCheckInRefusal(ev({ state: "started" }), start + HOUR), null);
+  });
+});
+
+describe("Event voice eligibility at the real call gateway", () => {
+  const eligible = (event: Row, extra: Record<string, FakeTable> = {}) => {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent(event)] },
+      event_rsvps: { rows: [{ event_id: ID.ev1, user_id: ID.going, status: "going" }] },
+      ...extra,
+    });
+    return makeCallGateway(client as unknown as Parameters<typeof makeCallGateway>[0])
+      .eventRoomIneligibility(ID.ev1, ID.going);
+  };
+  it("uses current trip and circle access even with a Going RSVP", async () => {
+    const trip = { visibility: "trip", trip_id: ID.meetup };
+    assert.equal(await eligible(trip, { trip_members: { rows: [
+      { trip_id: ID.meetup, user_id: ID.going, status: "accepted", role: "member" },
+    ] } }), null);
+    assert.equal(await eligible(trip), "not_event_eligible");
+    assert.equal(await eligible({ visibility: "circle", circle_id: ID.other }), "not_event_eligible");
+    assert.equal(await eligible({ state: "cancelled" }), "not_event_eligible");
+  });
+  it("a block still overrides staff and a failed block check denies", async () => {
+    const role = { rows: [{ event_id: ID.ev1, user_id: ID.going, role: "co_host" }] };
+    assert.equal(await eligible({}, { event_roles: role }), null);
+    assert.equal(await eligible({}, { event_roles: role, blocks: { rows: [{ blocker_id: ID.host, blocked_id: ID.going }] } }), "not_event_eligible");
+    assert.equal(await eligible({}, { event_roles: role, blocks: { rows: [], readError: "missing" } }), "not_event_eligible");
   });
 });
 

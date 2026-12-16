@@ -284,11 +284,12 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async getParticipants(callId) {
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_participants")
         .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at")
         .eq("call_id", callId);
-      return (((data as any[]) ?? [])).map(mapParticipantRow);
+      if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+      return data.map(mapParticipantRow);
     },
 
     async upsertParticipant(callId, userId, role, status) {
@@ -397,7 +398,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async findOpenGroupSession(contextType, contextId) {
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_sessions")
         .select(SESSION_COLS)
         .eq("context_type", contextType)
@@ -405,10 +406,18 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .in("status", ["ringing", "active"])
         .order("started_at", { ascending: false })
         .limit(1);
-      const row = ((data as any[]) ?? [])[0];
-      return row ? mapSessionRow(row) : null;
+      if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+      return data.length ? mapSessionRow(data[0]) : null;
     },
   };
 }
 
 export type { CallStatus };
+
+// A missing roster or room read must never authorize a second start or
+// turn a failed participant read into a reported count of zero.
+class RoomReadUnavailable extends Error {
+  readonly code = "degraded_unavailable";
+  readonly status = 503;
+  constructor() { super("Call status is temporarily unavailable."); }
+}

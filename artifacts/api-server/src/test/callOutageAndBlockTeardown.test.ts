@@ -108,6 +108,17 @@ function makeSc(rows: Rows, failTables: string[] = []) {
   return { sc: { from } as any, reads: () => selectCount };
 }
 
+describe("Group room reads", () => {
+  it("distinguishes absence from an unread room or roster", async () => {
+    const store = makeCallStore(makeSc({}).sc);
+    assert.equal(await store.findOpenGroupSession("event", "one"), null);
+    assert.deepEqual(await store.getParticipants("one"), []);
+    const fault = makeCallStore(makeSc({}, ["call_sessions","call_participants"]).sc);
+    await assert.rejects(fault.findOpenGroupSession("event", "one"));
+    await assert.rejects(fault.getParticipants("one"));
+  });
+});
+
 /** One open direct call between A and B, ringing long enough to be overdue. */
 function fixture(overdue = false): Rows {
   const startedAt = new Date(overdue ? NOW - CALL_CONFIG.RING_TIMEOUT_MS - 5_000 : NOW).toISOString();
