@@ -246,6 +246,24 @@ describe("the real tree, so the ledger's claims stay true", () => {
 
   it("the rank_events batch insert is checked, not ledgered as unreadable", () => {
     const { sites, skipped } = extractSchemaReferences(API_ROOT, SCAN_DIRS);
+    const media = sites.filter(s=>s.file === "src/routes/mediaFeed.ts" && s.table === "posts" &&
+      s.method === "select" && s.columns.includes("published_at"));
+    assert.ok(media.length >= 4, "check initial and continuation reads on both media surfaces");
+    for (const site of media) {
+      assert.ok(!site.unresolved);
+      for (const column of ["author_id","age_min","geo_restriction","location_privacy_mode","visibility"]) {
+        assert.ok(site.columns.includes(column), "missing visibility column " + column);
+      }
+    }
+    const analytics = sites.filter(s => s.table === "rank_events" &&
+      s.file === "src/services/ranking/DiscoveryRankingService.ts" && s.method === "insert");
+    assert.ok(analytics.length > 0);
+    for (const site of analytics) {
+      assert.ok(!site.unresolved, "every ranking analytics branch must resolve completely");
+      assert.deepEqual([...site.columns].sort(), [
+        "content_type", "event_type", "item_id", "outcome", "served_at", "session_id", "surface", "user_id",
+      ]);
+    }
     const batch = sites.filter(
       (s) =>
         s.file === "src/routes/rankEvents.ts" &&

@@ -127,11 +127,7 @@ function pruneViewDedup(): void {
  * they are never forwarded to the client (hydrateMediaGridItem omits them).
  */
 const GRID_POST_COLUMNS =
-  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, " +
-  "location_name, location_city, location_country, location_verified, " +
-  "canonical_place_id, location_lat, location_lng, " +
-  "created_at, category, " +
-  "status, post_status, visibility, location_privacy_mode, published_at"; // the OWNER's §34 choice — the grid label honours it (census-media §36); published_at: the MD79 place window (read, never served)
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, location_name, location_city, location_country, location_verified, canonical_place_id, location_lat, location_lng, created_at, category, status, post_status, visibility, location_privacy_mode, published_at"; // the OWNER's §34 choice — the grid label honours it (census-media §36); published_at: the MD79 place window (read, never served)
 
 /**
  * Grid-mode post_media columns — includes relay fields so posterUrl and
@@ -152,13 +148,9 @@ const GRID_MEDIA_COLUMNS =
  * existed live and made every /media/feed request 500). Do not add it back
  * without first confirming the column exists via the live schema.
  */
+// Include location_privacy_mode for §36 and published_at for the MD79 window.
 const FEED_POST_COLUMNS =
-  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, content, visibility, status, post_status, " +
-  "created_at, category, " +
-  "location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, " + // location_privacy_mode: census-media §36; published_at: the MD79 place window (read, never served)
-  "location_lat, location_lng, " +
-  "save_count, like_count, comment_count, " +
-  "canonical_place_id, post_buckets";
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, content, visibility, status, post_status, created_at, category, location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, location_lat, location_lng, save_count, like_count, comment_count, canonical_place_id, post_buckets";
 
 const POST_MEDIA_COLUMNS =
   "id, media_type, public_url, thumbnail_url, thumbnail_storage_path, duration_seconds, " +

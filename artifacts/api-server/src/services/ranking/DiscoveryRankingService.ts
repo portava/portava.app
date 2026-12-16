@@ -795,7 +795,10 @@ function writeRankAnalyticAsync(
   const table = db;
   async function insert(payload: RankingInput | RankingInput[]): Promise<void> {
     try {
-      const { error } = await table.from("rank_events").insert(Array.isArray(payload) ? payload.map(item => analyticsRow(item, eventType, label, viewerId, sessionId, servedAt)) : analyticsRow(payload, eventType, label, viewerId, sessionId, servedAt));
+      // Keep each insert visible to the schema checker, with one shared row shape.
+      const { error } = Array.isArray(payload)
+        ? await table.from("rank_events").insert(payload.map(item => analyticsRow(item, eventType, label, viewerId, sessionId, servedAt)))
+        : await table.from("rank_events").insert(analyticsRow(payload, eventType, label, viewerId, sessionId, servedAt));
       if (!error) return;
       // A database data/constraint rejection rolled back the entire statement.
       // Isolate the refused row without replaying an uncertain network outcome.
