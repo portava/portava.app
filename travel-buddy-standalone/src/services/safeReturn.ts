@@ -3,6 +3,8 @@
  * All network calls go through EXPO_PUBLIC_API_BASE_URL (the API server proxy).
  * Auth token comes from the shared refresh-first helper — same pattern as trips.ts.
  */
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -83,7 +85,7 @@ export interface SafeReturnSession {
   createdAt: string;
   updatedAt: string;
   /** Per-session event counts, included in history responses. */
-  events?: SafeReturnSessionEvents;
+  events?: SafeReturnSessionEvents | null;
 }
 
 export interface SafeReturnContactInput {
@@ -199,9 +201,49 @@ export async function stopLiveShare(sessionId: string, shareId: string): Promise
   });
 }
 
-export async function getHistory(limit = 20): Promise<{ sessions: SafeReturnSession[]; featureEnabled?: boolean; unavailable?: true }> { // unavailable: the history could not be read — NOT "you have never used Safe Return"
-  const data = await apiRead<{ sessions?: SafeReturnSession[]; featureEnabled?: boolean }>(`/api/me/safe-return/history?limit=${limit}`);
-  return data ? { sessions: data.sessions ?? [], featureEnabled: data.featureEnabled } : { sessions: [], unavailable: true };
+type HistoryRead = {
+  sessions: SafeReturnSession[];
+  featureEnabled?: boolean;
+  unavailable?: true;
+  /** Retire prior rows on loss of authority or an invalid response. */
+  discard?: true;
+};
+
+function validHistorySession(value: unknown): value is SafeReturnSession {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<SafeReturnSession>;
+  if (typeof row.id !== 'string' || !row.id.trim() || typeof row.createdAt !== 'string'
+      || !Number.isFinite(Date.parse(row.createdAt))
+      || !['safe', 'pending', 'missed', 'active', 'cancelled'].includes(row.status ?? '')
+      || !Number.isSafeInteger(row.escalationLevel)
+      || (row.triggerReason != null && typeof row.triggerReason !== 'string')
+      || (row.emergencyNote != null && typeof row.emergencyNote !== 'string')) return false;
+  const events = row.events;
+  return events == null || [events.alertsSent, events.missedCount, events.liveShareStarted, events.liveShareStopped]
+    .every(count => Number.isSafeInteger(count) && count >= 0);
+}
+
+export async function getHistory(limit = 20, viewerId?: string, signal?: AbortSignal): Promise<HistoryRead> {
+  const refused: HistoryRead = { sessions: [], unavailable: true, discard: true };
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || (viewerId != null && owner.ownerId !== viewerId)) return refused;
+  const count = Number.isSafeInteger(limit) ? Math.max(1, Math.min(50, limit)) : 20;
+  try {
+    const response = await fetchOwnedApi(`/api/me/safe-return/history?limit=${count}`, { owner, signal });
+    if (!response.ok) return response.status >= 500 ? { sessions: [], unavailable: true } : refused;
+    const data = await response.json();
+    const rows: unknown = data?.sessions;
+    if (!owner.isCurrent() || !Array.isArray(rows) || rows.length > count
+        || !rows.every(validHistorySession) || new Set(rows.map(row => row.id)).size !== rows.length
+        || (data.featureEnabled !== undefined && typeof data.featureEnabled !== 'boolean')
+        || (data.featureEnabled === false && rows.length > 0)) return refused;
+    return {
+      sessions: data.eventsUnavailable === true ? rows.map(row => ({ ...row, events: null })) : rows,
+      featureEnabled: data.featureEnabled,
+    };
+  } catch {
+    return refused;
+  }
 }
 
 /**

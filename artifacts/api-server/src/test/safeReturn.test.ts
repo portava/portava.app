@@ -722,14 +722,20 @@ describe("Safety history", () => {
 
     setClients(makeFakeClient({
       featureFlags: { safe_return_enabled: true },
-      sessions: [mySession, otherSession],
+      sessions: [otherSession, mySession],
+      events: [
+        { session_id: SESSION_ID, event_type: "host_notified" },
+        { session_id: otherSession.id, event_type: "check_in_missed" },
+      ],
     }));
     const r = await req("GET", "/api/me/safe-return/history");
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body.sessions));
-    // All returned sessions must belong to the caller
+    // The public projection omits the user ID. Check both inclusion and exclusion.
+    assert.deepEqual(r.body.sessions.map((s: { id: string }) => s.id), [SESSION_ID]);
+    assert.equal(r.body.sessions[0].events.alertsSent, 1);
+    assert.equal(r.body.sessions[0].events.missedCount, 0);
     for (const s of r.body.sessions) {
-      // userId is stripped from public shape — just verify no OTHER_USER_ID fields
       assert.ok(!("userId" in s), "userId should be stripped from public shape");
     }
   });
