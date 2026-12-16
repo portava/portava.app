@@ -211,9 +211,10 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
-  it("isolates postcard retries, group presence and rejoined share history by their own migration receipts",async()=>{
+  it("isolates Compass withdrawal, postcard retries, group presence and rejoined share history by their own migration receipts",async()=>{
     const checks=[
       {prefix:"4329_",requests:[["GET","message_thread_members?select=user_id,joined_at,left_at,trip_return_from_at,visible_from_sequence,visible_until_sequence"]]},
+      {prefix:"4345_",requests:[["POST","rpc/compass_note_visible"]]},
       {prefix:"4338_",requests:[["POST","rpc/create_postcard_once"]]},
       {prefix:"4339_",requests:[["POST","rpc/admit_group_call"],["POST","rpc/end_empty_group_call"],
         ["GET","call_participants?select=join_id_required"],["GET","call_participants?select=status,join_id"],

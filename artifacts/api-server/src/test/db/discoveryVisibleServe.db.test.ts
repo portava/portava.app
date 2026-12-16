@@ -32,12 +32,50 @@ it('retains the first visible signed Compass pick under its own viewer and item'
     assert.equal(mark(other,item),'f');assert.equal(mark(viewer,'other'),'f');assert.equal(mark(viewer,item),'t');
     const seen=()=>scalar(`SELECT first_visible_at FROM compass_served_recommendations WHERE recommendation_id='${token}'`);
     const first=seen();assert.ok(first);assert.equal(mark(viewer,item),'t');assert.equal(seen(),first);
+    exec(`UPDATE compass_served_recommendations SET revoked_at=now(),revocation_reason='operator' WHERE recommendation_id='${token}'`);
+    assert.equal(mark(viewer,item),'f');assert.equal(seen(),first);
   } finally {deleteUser(viewer);deleteUser(other);}
 });
 
 import { Client } from 'pg';
 import { currentDatabaseUrl } from './localDb.ts';
 import { pressedPostgresServer } from './pressedPostgres.ts';
+
+it('rejects a delayed Compass view when withdrawal wins the row lock', {skip:!HAVE_DB},async()=>{
+  const connectionString=pressedPostgresServer(currentDatabaseUrl()).toString();
+  const holder=new Client({connectionString}), observer=new Client({connectionString});
+  const viewer=seedUser('compass_withdraw'), item=randomUUID(), token=randomUUID();
+  try {
+    await holder.connect();
+    await observer.connect();
+    await holder.query(`INSERT INTO compass_served_recommendations(user_id,item_id,recommendation_id,explanation_key,item_type)
+      VALUES($1,$2,$3,'fixture','place')`,[viewer,item,token]);
+    const pid=(await observer.query('SELECT pg_backend_pid() id')).rows[0].id;
+    await observer.query("SET statement_timeout='8s'");
+    await observer.query('SET ROLE service_role');
+    await holder.query('BEGIN');
+    await holder.query("UPDATE compass_served_recommendations SET revoked_at=now(),revocation_reason='user_withdrawn' WHERE recommendation_id=$1",[token]);
+    const pending=observer.query('SELECT public.compass_note_visible($1,$2,$3) accepted',[viewer,item,token])
+      .then(r=>r.rows[0].accepted,(e:unknown)=>String(e));
+    const until=Date.now()+5000;
+    let blocked=false;
+    while (!blocked && Date.now()<until) {
+      blocked=(await holder.query('SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) waiting',[pid])).rows[0].waiting;
+      if (!blocked) await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.ok(blocked,'the delayed view waited on the withdrawal');
+    await holder.query('COMMIT');
+    assert.equal(await pending,false);
+    assert.equal(scalar(`SELECT first_visible_at IS NULL FROM compass_served_recommendations WHERE recommendation_id='${token}'`),'t');
+    for (const role of ['anon','authenticated','service_role']) {
+      assert.equal(scalar(`SELECT has_function_privilege('${role}','public.compass_note_visible(uuid,text,text)','execute')`),role==='service_role'?'t':'f');
+    }
+  } finally {
+    await holder.end();
+    await observer.end();
+    deleteUser(viewer);
+  }
+});
 
 it('a retained event save rechecks a committed block after waiting on its response', {skip:!HAVE_DB},async t=>{
   const connectionString=pressedPostgresServer(currentDatabaseUrl()).toString();
