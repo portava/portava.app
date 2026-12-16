@@ -5,8 +5,7 @@
  * Action functions (accept/decline/cancel) replace the fragmented per-domain calls
  * so that notifications.tsx has a single, consistent entry point for all request types.
  */
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 
 export type RequestType = 'friend_request' | 'circle_invite' | 'trip_invite';
 export type RequestDirection = 'incoming' | 'outgoing';
@@ -48,12 +47,6 @@ export interface RequestResult<T = null> {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
-
-async function freshToken(): Promise<string | null> {
-  return freshApiToken();
-}
-
 function mapApiError<T>(status: number, body: any): RequestResult<T> {
   const code = (body?.error as RequestErrorKind) ?? 'db_error';
   const known: RequestErrorKind[] = ['unauthenticated', 'forbidden', 'not_found', 'invalid_payload', 'db_error'];
@@ -72,46 +65,29 @@ function isNetworkError(e: unknown): boolean {
   return e.message.includes('Network request failed') || e.message.includes('fetch');
 }
 
-async function apiGet<T>(path: string): Promise<RequestResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+async function request<T>(path: string, method: 'GET' | 'POST', body?: Record<string, unknown>): Promise<RequestResult<T>> {
   try {
-    const res = await fetch(`${apiBase()}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetchOwnedApi(path, { method, body });
     if (!res.ok) return mapApiError<T>(res.status, await res.json().catch(() => ({})));
     return { ok: true, data: await res.json() };
   } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error',
+      message: 'Unable to confirm this request. Refresh and try again.' };
   }
 }
 
-async function apiPost<T>(path: string, body?: Record<string, unknown>): Promise<RequestResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!res.ok) return mapApiError<T>(res.status, await res.json().catch(() => ({})));
-    return { ok: true, data: await res.json() };
-  } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
-  }
+function apiPost<T>(path: string, body?: Record<string, unknown>) {
+  return request<T>(path, 'POST', body);
 }
 
 // ── Read ──────────────────────────────────────────────────────────────────────
 
 export async function getMyRequests(): Promise<RequestResult<{ items: InboxItem[] }>> {
-  return apiGet('/api/me/requests');
+  return request('/api/me/requests', 'GET');
 }
 
 export async function getRequestCount(): Promise<RequestResult<{ count: number }>> {
-  return apiGet('/api/me/requests/count');
+  return request('/api/me/requests/count', 'GET');
 }
 
 // ── Unified actions ───────────────────────────────────────────────────────────

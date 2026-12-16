@@ -42,6 +42,12 @@ describe('normalizeNotificationRoute', () => {
     }
   });
 
+  it('does not open an external destination or ambiguous path from a notice', () => {
+    for (const url of ['https://example.invalid', '//example.invalid', '/\\example.invalid', 'file:///test', '/%2fexample.invalid', '/a/../b', '/b\nc']) {
+      assert.equal(normalizeNotificationRoute(url), null);
+    }
+  });
+
   it('answers null for no URL', () => {
     assert.equal(normalizeNotificationRoute(undefined), null);
     assert.equal(normalizeNotificationRoute(null), null);

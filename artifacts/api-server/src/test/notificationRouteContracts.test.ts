@@ -238,3 +238,40 @@ describe("realtime activity events emitted by the routes", () => {
     } finally { cap.stop(); }
   });
 });
+
+describe("POST /me/notifications/read-all", () => {
+  it("does not report a successful zero or publish an update when the write fails", async () => {
+    installClient({ failWritesOn: table => table === "notifications" ? DB_DOWN : null });
+    const cap = captureBus();
+    try {
+      const r = await request("POST", "/api/me/notifications/read-all", {}, AUTH);
+      assert.equal(r.status, 500);
+      assert.equal(r.body.error, "db_error");
+      assert.equal(r.body.marked, undefined);
+      assert.deepEqual(cap.seen, []);
+    } finally { cap.stop(); }
+  });
+
+  it("counts only the viewer's unread, undismissed rows in the requested category", async () => {
+    const row = { id: NOTIF_ID, user_id: USER_ID, read_at: null, dismissed_at: null, category: "trips" };
+    installClient({ notifications: [row, { ...row, id: "other", user_id: "someone-else" },
+      { ...row, id: "plans", category: "plans" }, { ...row, id: "opened", read_at: "yesterday" },
+      { ...row, id: "dismissed", dismissed_at: "yesterday" }] });
+    const r = await request("POST", "/api/me/notifications/read-all", { category: "trips" }, AUTH);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { marked: 1 });
+    installClient();
+    assert.deepEqual((await request("POST", "/api/me/notifications/read-all", {}, AUTH)).body, { marked: 0 });
+  });
+});
+
+for (const table of ["notification_preferences", "notification_category_preferences"]) {
+  it(`does not present editable defaults when ${table} is unreadable`, async () => {
+    installClient({failOn: ctx => ctx.table === table ? DB_DOWN : null});
+    const r = await request("GET", "/api/me/notification-preferences", undefined, AUTH);
+    assert.equal(r.status, 500);
+    assert.equal(r.body.error, "db_error");
+    assert.equal(r.body.preferences, undefined);
+    assert.equal(r.body.categoryPreferences, undefined);
+  });
+}

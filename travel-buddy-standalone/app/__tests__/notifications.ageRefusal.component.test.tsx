@@ -98,7 +98,7 @@ beforeEach(() => {
     notifications: [], loading: false, loadingMore: false, unreadCount: 0,
     reload: jest.fn(), loadMore: jest.fn(), markRead: jest.fn(), markAllRead: jest.fn(), dismiss: jest.fn(),
   });
-  mockUseRequests.mockReturnValue({ incoming: [CIRCLE_INVITE], loading: false, reload: jest.fn() });
+  mockUseRequests.mockReturnValue({ incoming: [CIRCLE_INVITE], isCurrent: () => true, loading: false, reload: jest.fn() });
 });
 
 afterEach(async () => {

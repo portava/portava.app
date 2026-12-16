@@ -130,6 +130,7 @@ router.post('/me/notifications/read-all', async (req, res) => {
 
   const category = req.body?.category as string | undefined;
   const count = await svc.markAllRead(user.id, category);
+  if (count == null) { sendError(res, 'db_error', 'Could not mark notifications read'); return; }
   void realtimeSvc.emitUnreadUpdate(user.id);
   res.json({ marked: count });
 });
@@ -179,10 +180,14 @@ router.get('/me/notification-preferences', async (req, res) => {
   const prefSvc = new NotificationPreferenceService(sc);
 
   const [prefs, catPrefs] = await Promise.all([
-    prefSvc.getPreferences(user.id),
-    prefSvc.getCategoryPreferences(user.id),
+    prefSvc.getPreferencesResult(user.id),
+    prefSvc.getCategoryPreferencesResult(user.id),
   ]);
-  res.json({ preferences: prefs, categoryPreferences: catPrefs });
+  if (prefs.readFailed || catPrefs.readFailed) {
+    sendError(res, 'db_error', 'Could not read notification settings');
+    return;
+  }
+  res.json({ preferences: prefs.prefs, categoryPreferences: catPrefs.categoryPrefs });
 });
 
 const UpdatePrefsSchema = z.object({

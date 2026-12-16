@@ -8,7 +8,9 @@
  *   - Notification preferences (read + update)
  *   - Device registration (push token)
  */
-import { supabase } from '../lib/supabase.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { denyNotifications, notificationAccess } from './notificationEvents.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
@@ -108,6 +110,24 @@ export interface ListNotificationsParams {
   since?: string;
 }
 
+export function visibleNotification(item: AppNotification, viewer: string): boolean {
+  return item?.userId === viewer && typeof item.id === 'string' && /^[a-zA-Z0-9_-]+$/.test(item.id)
+    && typeof item.title === 'string' && typeof item.body === 'string' && !item.dismissedAt
+    && (item.expiresAt == null || Date.parse(item.expiresAt) > Date.now());
+}
+
+// Registration runs during auth bootstrap. Inbox reads and actions always need the observed viewer.
+async function inboxRequest<T>(path: string, options: { method?: string; body?: object; isCurrent?: () => boolean } = {}) {
+  const owner = captureMessagingOwnerRequest();
+  const access = notificationAccess();
+  if (!owner || access.denied?.isCurrent()) return null;
+  try {
+    const res = await fetchOwnedApi(path, { ...options, owner, isCurrent: () => access === notificationAccess() && options.isCurrent?.() !== false });
+    if (res.status === 401 || res.status === 403) denyNotifications(owner);
+    return res.ok ? await res.json() as T : null;
+  } catch { return null; }
+}
+
 export async function listNotifications(
   params: ListNotificationsParams = {},
 ): Promise<{ ok: boolean; data: { notifications: AppNotification[]; total: number } | null; message?: string }> {
@@ -119,30 +139,39 @@ export async function listNotifications(
   if (params.offset)   qs.set('offset', String(params.offset));
   if (params.since)    qs.set('since', params.since);
   const q = qs.toString();
-  return apiFetch(`/api/me/notifications${q ? `?${q}` : ''}`);
+  const owner = captureMessagingOwnerRequest();
+  const data = await inboxRequest<{notifications: AppNotification[]; total: number}>(`/api/me/notifications${q ? `?${q}` : ''}`);
+  if (!owner?.isCurrent() || !Array.isArray(data?.notifications) || !Number.isSafeInteger(data.total) || data.total < 0
+      || data.notifications.some(item => item?.userId !== owner.ownerId)) {
+    return { ok: false, data: null, message: 'Could not load notifications. Try again.' };
+  }
+  return { ok: true, data: { ...data, notifications: data.notifications.filter(item => visibleNotification(item, owner.ownerId)) } };
 }
 
-export async function getUnreadNotificationCount(): Promise<number> {
-  const res = await apiFetch<{ unreadCount: number }>('/api/me/notifications/unread-count');
-  return res.ok ? (res.data?.unreadCount ?? 0) : 0;
+export async function getUnreadNotificationCount(): Promise<number | null> {
+  const data = await inboxRequest<{ unreadCount: number }>('/api/me/notifications/unread-count');
+  return data && Number.isSafeInteger(data.unreadCount) && data.unreadCount >= 0 ? data.unreadCount : null;
 }
 
-export async function markNotificationRead(notificationId: string): Promise<boolean> {
-  const res = await apiFetch(`/api/me/notifications/${notificationId}/read`, { method: 'POST' });
-  return res.ok;
+async function updateNotification(id: string, action: 'read' | 'dismiss', isCurrent?: () => boolean) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) return false;
+  const data = await inboxRequest<{ok: boolean}>(`/api/me/notifications/${id}/${action}`, { method: 'POST', isCurrent });
+  return data?.ok === true;
 }
 
-export async function markAllNotificationsRead(category?: NotificationCategory): Promise<boolean> {
-  const res = await apiFetch<{ marked: number }>('/api/me/notifications/read-all', {
-    method: 'POST',
-    body: category ? JSON.stringify({ category }) : JSON.stringify({}),
+export function markNotificationRead(notificationId: string, isCurrent?: () => boolean) {
+  return updateNotification(notificationId, 'read', isCurrent);
+}
+
+export async function markAllNotificationsRead(category?: NotificationCategory, isCurrent?: () => boolean): Promise<boolean> {
+  const data = await inboxRequest<{marked: number}>('/api/me/notifications/read-all', {
+    method: 'POST', isCurrent, body: category ? { category } : {},
   });
-  return res.ok;
+  return !!data && Number.isSafeInteger(data.marked) && data.marked >= 0;
 }
 
-export async function dismissNotification(notificationId: string): Promise<boolean> {
-  const res = await apiFetch(`/api/me/notifications/${notificationId}/dismiss`, { method: 'POST' });
-  return res.ok;
+export function dismissNotification(notificationId: string, isCurrent?: () => boolean) {
+  return updateNotification(notificationId, 'dismiss', isCurrent);
 }
 
 export async function getNotificationPreferences(): Promise<{
@@ -150,7 +179,8 @@ export async function getNotificationPreferences(): Promise<{
   data: { preferences: NotificationPreferences; categoryPreferences: CategoryPreference[] } | null;
   message?: string;
 }> {
-  return apiFetch('/api/me/notification-preferences');
+  const data = await inboxRequest<{preferences: NotificationPreferences; categoryPreferences: CategoryPreference[]}>('/api/me/notification-preferences');
+  return { ok: !!data, data };
 }
 
 export async function updateNotificationPreferences(
@@ -163,11 +193,12 @@ export async function updateNotificationPreferences(
       digestEnabled?: boolean;
     }>;
   },
-): Promise<{ ok: boolean; data: any; message?: string }> {
-  return apiFetch('/api/me/notification-preferences', {
-    method: 'PUT',
-    body: JSON.stringify(prefs),
+  isCurrent?: () => boolean,
+): Promise<{ ok: boolean; data: {ok: boolean; preferences: NotificationPreferences} | null; message?: string }> {
+  const data = await inboxRequest<{ok: boolean; preferences: NotificationPreferences}>('/api/me/notification-preferences', {
+    method: 'PUT', body: prefs, isCurrent,
   });
+  return { ok: data?.ok === true, data };
 }
 
 export async function registerDevice(pushToken: string, platform: 'expo' | 'apns' | 'fcm' = 'expo'): Promise<boolean> {

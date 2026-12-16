@@ -27,7 +27,9 @@ const ROUTE_PLAN = /^\/route-plan\/([^/?#]+)\/?$/;
 export function normalizeNotificationRoute(actionUrl: string | null | undefined): string | null {
   if (typeof actionUrl !== 'string') return null;
   const url = actionUrl.trim();
-  if (url.length === 0) return null;
+  const path = url.split(/[?#]/, 1)[0]!;
+  if (!url.startsWith('/') || /^\/(?:\/|%2f)/i.test(path) || /[\\\x00-\x1f\x7f]/.test(url)
+      || /(?:^|\/)\.{1,2}(?:\/|$)|%5c/i.test(decodeSafe(path)) || decodeSafe(path).includes('\\')) return null;
 
   if (url === '/feed' || url === '/feed/') return '/(tabs)';
 

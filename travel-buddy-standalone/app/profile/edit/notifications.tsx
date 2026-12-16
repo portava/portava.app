@@ -196,7 +196,7 @@ function CategoryRow({
 // ── Main screen ─────────────────────────────────────────────────────────────
 
 export default function NotificationsScreen() {
-  const { preferences, categoryPreferences, loading, saving, save } = useNotificationPreferences();
+  const { preferences, categoryPreferences, loading, saving, save, error, reload } = useNotificationPreferences();
   const [expandedCategory, setExpandedCategory] = useState<NotificationCategory | null>(null);
   const [editingTime, setEditingTime] = useState<'start' | 'end' | null>(null);
 
@@ -240,13 +240,20 @@ export default function NotificationsScreen() {
   }
 
   const prefs = preferences;
-  if (!prefs) return <SettingsScreen title="Notifications"><View /></SettingsScreen>;
+  const feedback = error ? (
+    <View style={st.center}>
+      <Text accessibilityRole="alert">{error}</Text>
+      <Pressable accessibilityRole="button" onPress={reload} hitSlop={8}><Text>Retry</Text></Pressable>
+    </View>
+  ) : null;
+  if (!prefs) return <SettingsScreen title="Notifications">{feedback}</SettingsScreen>;
 
   return (
     <SettingsScreen
       title="Notifications"
       right={saving ? <ActivityIndicator size="small" color={PP.inkLight} /> : undefined}
     >
+      {feedback}
       {/* Delivery */}
       <SettingsSection title="Delivery" subtitle="Where notifications reach you.">
         <ToggleRow

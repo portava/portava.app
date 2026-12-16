@@ -58,6 +58,7 @@ export class RealtimeActivityService {
         body:      notification.body,
         actionUrl: notification.actionUrl,
         createdAt: notification.createdAt,
+        expiresAt: notification.expiresAt,
       },
     });
   }

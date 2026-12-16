@@ -1,3 +1,4 @@
+import { useNotificationScope, useNotificationState } from './useNotificationScope.ts';
 import { offlineHistory, offlineInbox } from '../features/telegraph/sharing/historyVisibility.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
@@ -677,60 +678,44 @@ export function broadcastUnreadCounts(patch: UnreadCountsPatch | null): void {
   unreadCountsListeners.forEach((listener) => listener(patch));
 }
 
+const EMPTY_COUNTS = { messages: 0, notifications: 0, meetups: 0, newHighlights: 0 };
+
 export function useUnreadCounts() {
-  const [messages, setMessages] = useState(0);
-  const [notifications, setNotifications] = useState(0);
-  const [meetups, setMeetups] = useState(0);
-  const [newHighlights, setNewHighlights] = useState(0);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-
+  const scope = useNotificationScope();
+  const [counts, update] = useNotificationState(scope, EMPTY_COUNTS);
+  const seq = useRef(0);
   const refresh = useCallback(async () => {
-    const res = await getUnreadCounts(); // `degraded` names a bucket the server could NOT count: keep what was last measured for it, never a false zero (TELEGRAPH lane 2026-10-03)
-    if (res.ok && res.data) { const unknown = new Set(res.data.degraded ?? []);
-      if (!unknown.has('messages')) setMessages(res.data.messages ?? 0);
-      if (!unknown.has('notifications')) setNotifications(res.data.notifications ?? 0);
-      if (!unknown.has('meetups')) setMeetups(res.data.meetups ?? 0);
-      if (!unknown.has('newHighlights')) setNewHighlights(res.data.newHighlights ?? 0);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  // Cross-instance sync: apply optimistic patches / refetch requests sent via
-  // broadcastUnreadCounts (e.g. the Activity Center zeroing the notifications
-  // badge the moment it gains focus).
-  useEffect(() => {
-    const listener = (patch: UnreadCountsPatch | null) => {
-      if (patch === null) {
-        void refresh();
-        return;
+    if (!scope.isCurrent()) return;
+    const ticket = ++seq.current;
+    const res = await getUnreadCounts(scope.owner!).catch(() => null);
+    const data = res?.ok && res.data;
+    if (!data || ticket !== seq.current) return;
+    // Degraded buckets keep the last measurement for this viewer only.
+    const unknown = new Set(data.degraded ?? []);
+    update(prev => {
+      const next = { ...prev };
+      for (const key of Object.keys(prev) as (keyof typeof prev)[]) {
+        if (!unknown.has(key) && Number.isSafeInteger(data[key]) && data[key] >= 0) next[key] = data[key];
       }
-      if (patch.messages !== undefined) setMessages(patch.messages);
-      if (patch.notifications !== undefined) setNotifications(patch.notifications);
-      if (patch.meetups !== undefined) setMeetups(patch.meetups);
-      if (patch.newHighlights !== undefined) setNewHighlights(patch.newHighlights);
+      return next;
+    });
+  }, [scope, update]);
+
+  useEffect(() => {
+    if (!scope.enabled) return;
+    void refresh();
+    const listener = (patch: UnreadCountsPatch | null) => {
+      if (!scope.isCurrent()) return;
+      if (patch === null) { void refresh(); return; }
+      seq.current++;
+      update(prev => ({ ...prev, ...patch }));
     };
     unreadCountsListeners.add(listener);
-    return () => { unreadCountsListeners.delete(listener); };
-  }, [refresh]);
+    const timer = setInterval(refresh, UNREAD_POLL_MS);
+    return () => { unreadCountsListeners.delete(listener); clearInterval(timer); };
+  }, [refresh, scope, update]);
 
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
-      appStateRef.current = next;
-      if (next === 'active') refresh();
-    });
-    const timer = setInterval(() => {
-      if (appStateRef.current === 'active') refresh();
-    }, UNREAD_POLL_MS);
-    return () => {
-      sub.remove();
-      clearInterval(timer);
-    };
-  }, [refresh]);
-
-  return { messages, notifications, meetups, newHighlights, refresh };
+  return { ...counts, refresh };
 }
 
 export { markThreadRead, markHighlightsViewed };

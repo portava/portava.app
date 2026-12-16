@@ -5,6 +5,7 @@
  * All writes go through the API server (service-role + user JWT verification).
  * The client never writes directly to friend_requests or user_friendships.
  */
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
@@ -207,8 +208,18 @@ export async function declineCircleInvite(inviteId: string): Promise<FriendResul
 
 // ── Trip invites ─────────────────────────────────────────────────────────────
 
-export async function sendTripInvite(tripId: string, userId: string): Promise<FriendResult<{ status: string }>> {
-  return apiPost(`/api/trips/${tripId}/invite`, { userId });
+export async function sendTripInvite(tripId: string, userId: string, isCurrent?: () => boolean): Promise<FriendResult<{
+  status: string; role?: string; tripId?: string; userId?: string;
+}>> {
+  const path = `/api/trips/${encodeURIComponent(tripId)}/invite`;
+  if (!isCurrent) return apiPost(path, { userId });
+  try {
+    const res = await fetchOwnedApi(path, { method: 'POST', body: { userId }, isCurrent });
+    const data = await res.json();
+    return res.ok ? { ok: true, data } : mapApiError(res.status, data);
+  } catch {
+    return { ok: false, data: null, errorKind: 'network_unreachable', message: 'Check the guest list before retrying.' };
+  }
 }
 
 export async function acceptTripInvite(tripId: string): Promise<FriendResult<{ status: string }>> {

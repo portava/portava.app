@@ -27,7 +27,7 @@ import { useNotifications } from '../src/hooks/useNotifications';
 import { broadcastUnreadCounts } from '../src/hooks/useMessaging';
 import { markNotificationsRead } from '../src/services/messaging';
 import type { AppNotification, NotificationCategory } from '../src/services/notifications';
-import { freshToken } from '../src/services/apiToken';
+import { fetchOwnedApi } from '../src/services/ownedApiRequest.ts';
 import { useRequests } from '../src/hooks/useRequests';
 import { acceptRequest, declineRequest } from '../src/services/requests'; import { ageRefusalPresentation } from '../src/lib/ageRefusal'; // one line: this file is cited by line
 import type { InboxItem } from '../src/services/requests';
@@ -93,35 +93,23 @@ function getPostIdFromActionUrl(actionUrl?: string | null): string | null {
 async function respondToFeaturedPermission(
   postId: string,
   action: 'accept' | 'decline',
+  isCurrent: () => boolean,
   disambiguator?: { featuredId?: string; category?: string },
 ): Promise<{ ok: boolean; message?: string }> {
   try {
-    const token = await freshToken();
-    const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+    if (!/^[a-zA-Z0-9_-]+$/.test(postId)) return { ok: false };
     // Pass featuredId (preferred) or category in the body so the server can
     // disambiguate when the same post has multiple pending_permission rows.
     const body: Record<string, string> = {};
     if (disambiguator?.featuredId) body.featuredId = disambiguator.featuredId;
     else if (disambiguator?.category) body.category = disambiguator.category;
-    const res = await fetch(
-      `${apiBase}/api/admin/featured/${action === 'accept' ? 'accept-permission' : 'decline-permission'}/${postId}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(body),
-      },
+    const res = await fetchOwnedApi(
+      `/api/admin/featured/${action === 'accept' ? 'accept-permission' : 'decline-permission'}/${postId}`,
+      { method: 'POST', body, isCurrent },
     );
-    if (!res.ok) {
-      const resBody = await res.json().catch(() => ({}));
-      return { ok: false, message: (resBody as any)?.message ?? `API ${res.status}` };
-    }
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
-  }
+    if (res.ok && (await res.json())?.ok === true) return { ok: true };
+  } catch { /* lost or invalid response */ }
+  return { ok: false, message: 'Change not confirmed. Refresh and check the request.' };
 }
 
 const PRIORITY_BADGE: Record<string, { bg: string; text: string; label: string } | null> = {
@@ -148,9 +136,11 @@ function relativeTime(iso: string): string {
 function ActivityCard({
   notification,
   onMarkRead,
+  isCurrent,
   onDismiss,
 }: {
   notification: AppNotification;
+  isCurrent: (notification: AppNotification) => boolean;
   onMarkRead: (id: string) => void;
   onDismiss: (id: string) => void;
 }) {
@@ -159,6 +149,7 @@ function ActivityCard({
   const [permDone, setPermDone] = useState<'accepted' | 'declined' | null>(null);
 
   const handlePress = useCallback(() => {
+    if (!isCurrent(notification)) return;
     if (!notification.readAt) onMarkRead(notification.id);
     const target = normalizeNotificationRoute(notification.actionUrl);
     if (target && !isFeaturedReq) {
@@ -168,9 +159,10 @@ function ActivityCard({
         Alert.alert('Content unavailable', 'This content is no longer available.', [{ text: 'OK' }]);
       }
     }
-  }, [notification, onMarkRead, isFeaturedReq]);
+  }, [notification, onMarkRead, isFeaturedReq, isCurrent]);
 
   const handleFeaturedPermission = useCallback(async (action: 'accept' | 'decline') => {
+    if (!isCurrent(notification)) return;
     const postId = getPostIdFromActionUrl(notification.actionUrl);
     if (!postId) { Alert.alert('Error', 'Could not find post ID for this request.'); return; }
     const meta = (notification as any).metadata as Record<string, unknown> | undefined;
@@ -179,8 +171,9 @@ function ActivityCard({
       category:   (meta?.category   as string | undefined) || undefined,
     };
     setPermBusy(action);
-    const result = await respondToFeaturedPermission(postId, action, disambiguator);
+    const result = await respondToFeaturedPermission(postId, action, () => isCurrent(notification), disambiguator);
     setPermBusy(null);
+    if (!isCurrent(notification)) return;
     if (result.ok) {
       setPermDone(action === 'accept' ? 'accepted' : 'declined');
       onMarkRead(notification.id);
@@ -190,7 +183,7 @@ function ActivityCard({
         result.message ?? 'Please try again.',
       );
     }
-  }, [notification.actionUrl, notification.id, onMarkRead]);
+  }, [notification, onMarkRead, isCurrent]);
 
   // Featured permission requests get inline Accept/Decline buttons below the card
   const actionLabel = isFeaturedReq ? undefined : (notification.actionUrl ? 'View' : undefined);
@@ -233,7 +226,7 @@ function ActivityCard({
       {/* Dismiss button */}
       <Pressable
         style={styles.dismissOverlay}
-        onPress={() => onDismiss(notification.id)}
+        onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }}
         hitSlop={8}
       >
         <X size={14} color={color.faint} />
@@ -252,38 +245,37 @@ export default function ActivityCenter() {
   const lastMarkedReadAt = useRef<Record<string, number>>({});
 
   const activeTabDef = TABS.find((t) => t.key === activeTab) ?? TABS[0];
-  const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss } =
+  const { notifications, loading, loadingMore, unreadCount, reload, loadMore, markRead, markAllRead, dismiss, pending, error, isCurrent } =
     useNotifications(activeTabDef.category ? { category: activeTabDef.category } : {});
-  const { incoming: incomingRequests, loading: reqLoading, reload: reloadRequests } = useRequests();
+  const { incoming: incomingRequests, loading: reqLoading, reload: reloadRequests, error: reqError, isCurrent: requestsCurrent, scope } = useRequests();
 
   // Stamp the notifications inbox as viewed once per focus. The tab badge is
   // driven by profiles.notifications_inbox_viewed_at (via useUnreadCounts),
   // which only this endpoint advances — without it the badge never clears.
-  // Fire-and-forget: optimistically zero the badge in every mounted
-  // useUnreadCounts instance immediately, then refetch after the server ack
-  // so the other counts stay honest. Empty dep list = one call per focus.
+  // Refresh on both outcomes. An unacknowledged stamp must not erase a measured badge.
+  const badgeOwner = useRef(scope);
   useFocusEffect(useCallback(() => {
-    broadcastUnreadCounts({ notifications: 0 });
-    markNotificationsRead()
-      .then(() => broadcastUnreadCounts(null))
-      .catch(() => {});
-  }, []));
+    if (!scope?.isCurrent()) return;
+    const owner = scope.owner!;
+    if (!badgeOwner.current?.isCurrent()) lastMarkedReadAt.current = {};
+    badgeOwner.current = scope;
+    void markNotificationsRead(owner).catch(() => null).then(() => {
+      if (owner.isCurrent()) broadcastUnreadCounts(null);
+    });
+  }, [scope]));
 
-  // Mark all read on focus when Activity Center is opened, gated by a per-tab
-  // TTL so navigating back from a detail view doesn't fire an unnecessary API call.
   useFocusEffect(useCallback(() => {
-    const now = Date.now();
-    if (now - (lastMarkedReadAt.current[activeTab] ?? 0) < FEED_FOCUS_TTL_MS) return;
-    // Slight delay so the user sees the unread state briefly
+    if (activeTab === 'requests' || !unreadCount || loading || error || pending) return;
+    if (Date.now() - (lastMarkedReadAt.current[activeTab] ?? 0) < FEED_FOCUS_TTL_MS) return;
     const timer = setTimeout(() => {
-      if (unreadCount > 0) {
-        markAllRead(activeTabDef.category);
-        lastMarkedReadAt.current[activeTab] = Date.now();
-      }
+      if (!isCurrent()) return;
+      lastMarkedReadAt.current[activeTab] = Date.now();
+      void markAllRead(activeTabDef.category);
     }, 800);
     return () => clearTimeout(timer);
-  }, [activeTab]));
+  }, [activeTab, unreadCount, loading, error, pending, markAllRead, isCurrent, activeTabDef.category]));
 
+  const problem = activeTab === 'requests' ? reqError : error;
   const handleTabPress = useCallback((tabKey: string) => {
     setActiveTab(tabKey);
   }, []);
@@ -293,8 +285,10 @@ export default function ActivityCenter() {
       <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
         <Text style={styles.headerTitle}>Activity Center</Text>
         <View style={{ flex: 1 }} />
-        {unreadCount > 0 && (
+        {!!pending && <ActivityIndicator accessibilityLabel="Updating notifications" />}
+        {activeTab !== 'requests' && unreadCount > 0 && (
           <Pressable
+            disabled={!!pending}
             style={styles.markAllBtn}
             onPress={() => markAllRead(activeTabDef.category)}
             hitSlop={8}
@@ -329,6 +323,14 @@ export default function ActivityCenter() {
           );
         })}
       </ScrollView>
+      {!!problem && (
+        <View style={styles.header}>
+          <Text accessibilityRole="alert" style={{flex: 1}}>{problem}</Text>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={activeTab === 'requests' ? reloadRequests : reload}>
+            <Text style={styles.markAllBtnText}>Retry</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 
@@ -340,6 +342,8 @@ export default function ActivityCenter() {
           items={incomingRequests}
           loading={reqLoading}
           onReload={reloadRequests}
+          isCurrent={requestsCurrent}
+          failed={!!reqError}
           headerComponent={sharedHeader}
         />
       ) : loading && notifications.length === 0 ? (
@@ -358,6 +362,7 @@ export default function ActivityCenter() {
             <ActivityCard
               notification={item}
               onMarkRead={markRead}
+              isCurrent={isCurrent}
               onDismiss={dismiss}
             />
           )}
@@ -387,7 +392,7 @@ export default function ActivityCenter() {
               <NavBarFiller />
             </>
           }
-          ListEmptyComponent={
+          ListEmptyComponent={error ? null :
             <EmptyState
               icon={Bell}
               title="All caught up"
@@ -416,20 +421,25 @@ function SocialRequestsPane({
   items,
   loading,
   onReload,
+  isCurrent, failed,
   headerComponent,
 }: {
   items: InboxItem[];
   loading: boolean;
   onReload: () => void;
+  isCurrent: () => boolean;
+  failed: boolean;
   headerComponent?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const navBarScrollHandler = useNavBarScrollHandler();
 
   async function handleAccept(item: InboxItem) {
+    if (!isCurrent()) return;
     setBusy(item.id);
     const res = await acceptRequest(item.type, item.id);
     setBusy(null);
+    if (!isCurrent()) return;
     if (res.ok) {
       onReload();
       return;
@@ -448,7 +458,7 @@ function SocialRequestsPane({
         action
           ? [
               { text: 'Not now', style: 'cancel' },
-              { text: action.label, onPress: () => router.push(action.route as any) },
+              { text: action.label, onPress: () => { if (isCurrent()) router.push(action.route as any); } },
             ]
           : undefined,
       );
@@ -458,9 +468,11 @@ function SocialRequestsPane({
   }
 
   async function handleDecline(item: InboxItem) {
+    if (!isCurrent()) return;
     setBusy(item.id);
     await declineRequest(item.type, item.id);
     setBusy(null);
+    if (!isCurrent()) return;
     onReload();
   }
 
@@ -475,6 +487,7 @@ function SocialRequestsPane({
     );
   }
 
+  if (failed) return <View>{headerComponent}</View>;
   if (items.length === 0) {
     return (
       <View style={{ flex: 1 }}>

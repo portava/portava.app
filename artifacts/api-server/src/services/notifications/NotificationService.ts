@@ -310,17 +310,17 @@ export class NotificationService {
     return data !== null;
   }
 
-  async markAllRead(userId: string, category?: string): Promise<number> {
+  async markAllRead(userId: string, category?: string): Promise<number | null> {
     let query = this.db
       .from('notifications')
-      .update({ read_at: new Date().toISOString() })
+      .update({ read_at: new Date().toISOString() }, { count: 'exact' })
       .eq('user_id', userId)
       .is('read_at', null)
       .is('dismissed_at', null);
     if (category) query = (query as any).eq('category', category);
-    const { count, error } = await (query as any).select('id', { count: 'exact' });
-    if (error) return 0;
-    return count ?? 0;
+    const { data, count, error } = await query.select('id');
+    if (error) return null;
+    return count ?? data?.length ?? null;
   }
 
   async dismiss(userId: string, notificationId: string): Promise<boolean> {

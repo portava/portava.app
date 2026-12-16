@@ -476,12 +476,12 @@ export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgRe
   return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
 }
 
-export async function getUnreadCounts(): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
-  return apiGet('/api/me/unread-counts');
+export async function getUnreadCounts(owner?: MessagingOwnerRequest): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
+  return apiGet('/api/me/unread-counts', owner);
 }
 
-export async function markNotificationsRead(): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
-  return apiPost('/api/me/messaging/inbox-viewed');
+export async function markNotificationsRead(owner?: MessagingOwnerRequest): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
+  return apiPost('/api/me/messaging/inbox-viewed', undefined, owner);
 }
 
 export async function markHighlightsViewed(): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
