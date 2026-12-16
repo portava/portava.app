@@ -1600,3 +1600,29 @@ describe("T366 release source-reference and recap controls", () => {
     assert.equal((recap.match(/saveMessageAsMemoryDraft\(/g) ?? []).length, 1);
   });
 });
+
+describe("T366 reviewed channels used by direct and group conversations", () => {
+  const source = (file: string) => stripComments(readFileSync(join(CLIENT, file), "utf8"));
+
+  it("only the current receipt page supplies reader faces and only the thread ID selects preferences", () => {
+    for (const [file, id] of [["app/messages/[id].tsx", "id"], ["src/components/GroupChatScreen.tsx", "thread?.id"]] as const) {
+      const screen = source(file);
+      assert.deepEqual(callArguments(screen, "useReaderAvatars"), [["readState.readerFaces"]], file);
+      assert.deepEqual(callArguments(screen, "useThreadPreferences"), [[id]], file);
+    }
+    const preferences = source("src/features/telegraph/translation/useThreadPreferences.ts");
+    assert.match(preferences, /thread_preferences:v2:\$\{JSON\.stringify\(\[userId, threadId\]\)\}/);
+    assert.doesNotMatch(preferences, /thread_ai_hidden:|thread_translation:/);
+    const avatars = source("src/features/telegraph/lifecycle/useReaderAvatars.ts");
+    assert.doesNotMatch(avatars, /useSyncExternalStore|publishReaderFaces/);
+  });
+
+  it("a private hide can refresh menus without passing any payload to the subscriber", () => {
+    const event = source("src/services/eventMenuEvidence.ts");
+    const revision = source("src/services/eventMenuRevision.ts");
+    assert.match(event, /kind === 'hide' && owner\.isCurrent\(\)\) invalidateEventMenus\(\)/);
+    assert.match(revision, /let revision = 0;/);
+    assert.match(revision, /const snapshot = \(\) => revision;/);
+    assert.match(revision, /function invalidateEventMenus\(\)\s*\{\s*revision\+\+;\s*for \(const listener of listeners\) listener\(\);\s*\}/);
+  });
+});
