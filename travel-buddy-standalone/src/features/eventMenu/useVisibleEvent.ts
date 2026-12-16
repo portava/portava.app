@@ -1,19 +1,27 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { AppState, type View } from 'react-native';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { EventViewportContext } from './EventMenuScrollView.tsx';
 import { observeEventCard } from './observeEventCard.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { recordCardEvidence } from '../../services/eventMenuEvidence.ts';
 
 // Observe the native host element so nested scroll clips are included. Neither
 // mounting a row nor tapping it is a substitute for a viewport observation.
-const publishEvent=(id:string,response:string)=>recordCardEvidence(id,response,'visible_impression');
-export function useVisibleEvent(id: string, response?: string, publishEvidence:(id:string,response:string)=>Promise<unknown>=publishEvent) {
+export function useVisibleEvent(id: string, response?: string, publishEvidence?: (id: string, response: string) => Promise<unknown>) {
+  // Bind the menu response before any delayed observation. Focus changes and
+  // retries must not acquire another login. Feed cards supply their own binding.
+  const publish = useMemo(() => {
+    if (publishEvidence) return publishEvidence;
+    if (!response) return;
+    const owner = captureMessagingOwnerRequest();
+    if (owner) return () => recordCardEvidence(id, response, 'visible_impression', owner);
+  }, [id, response, publishEvidence]);
   const scrollHosts = useContext(EventViewportContext);
   const ref = useRef<View>(null);
   const { active, isCurrent } = useMediaSurfaceActivity(() => {}, { requireActive: true });
   useEffect(() => {
-    if (!scrollHosts || !active || !isCurrent() || !response || !ref.current) return;
+    if (!publish || !scrollHosts || !active || !isCurrent() || !response || !ref.current) return;
     const element = ref.current;
     let current = true;
     let attempts = 0;
@@ -28,7 +36,7 @@ export function useVisibleEvent(id: string, response?: string, publishEvidence:(
             (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
         submitted = true;
         attempts++;
-        void publishEvidence(id, response).then(() => {
+        void publish(id, response).then(() => {
           current = false;
           stop();
         }, () => {
@@ -45,6 +53,6 @@ export function useVisibleEvent(id: string, response?: string, publishEvidence:(
       clearTimeout(retry);
       stop();
     };
-  }, [id, response, active, isCurrent, scrollHosts, publishEvidence]);
+  }, [id, response, active, isCurrent, scrollHosts, publish]);
   return ref;
 }

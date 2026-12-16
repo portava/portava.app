@@ -1,13 +1,18 @@
-import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { invalidateEventMenus } from './eventMenuRevision.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 
-const pendingViews = new Map<string, Promise<boolean>>();
-const itemKey = (id: string, response: string) => response + '/' + id;
+type PendingView = { owner: MessagingOwnerRequest; request: Promise<boolean> };
+const pendingViews = new Map<string, PendingView>();
+const itemKey = (id: string, response: string) => JSON.stringify([response, id]);
 
-async function submit(id: string, response: string, kind: 'visible_impression' | 'hide') {
-  const owner = captureMessagingOwnerRequest();
-  if (!owner) return false;
+function pendingFor(key: string, owner: MessagingOwnerRequest) {
+  const entry = pendingViews.get(key);
+  return entry && entry.owner.ownerId === owner.ownerId && entry.owner.sessionId === owner.sessionId
+    && entry.owner.isCurrent() ? entry.request : undefined;
+}
+
+async function submit(id: string, response: string, kind: 'visible_impression' | 'hide', owner: MessagingOwnerRequest) {
   try {
     const result = await fetchOwnedApi('/api/events/' + encodeURIComponent(id) + '/menu-evidence', {
       method: 'POST',
@@ -27,13 +32,19 @@ async function submit(id: string, response: string, kind: 'visible_impression' |
   }
 }
 
-export function recordCardEvidence(id: string, response: string, kind: 'visible_impression' | 'hide') {
-  if (kind === 'hide') return submit(id, response, kind);
+export function recordCardEvidence(id: string, response: string, kind: 'visible_impression' | 'hide',
+  owner = captureMessagingOwnerRequest(),
+) {
+  if (!owner?.isCurrent()) return Promise.resolve(false);
+  if (kind === 'hide') return submit(id, response, kind, owner);
   const key = itemKey(id, response);
-  const existing = pendingViews.get(key);
+  const existing = pendingFor(key, owner);
   if (existing) return existing;
-  const request = submit(id, response, kind).finally(() => pendingViews.delete(key));
-  pendingViews.set(key, request);
+  const request = submit(id, response, kind, owner).finally(() => {
+    // The previous session can settle after a fresh view reused this item key.
+    if (pendingViews.get(key)?.request === request) pendingViews.delete(key);
+  });
+  pendingViews.set(key, { owner, request });
   return request;
 }
 
@@ -42,6 +53,7 @@ export function recordCardEvidence(id: string, response: string, kind: 'visible_
 export async function postAttributedEvent(id: string, response: string, path: string, body: object) {
   const owner = captureMessagingOwnerRequest();
   if (!owner) throw new Error('Sign in to update this event');
-  await pendingViews.get(itemKey(id, response))?.catch(() => false);
+  await pendingFor(itemKey(id, response), owner)?.catch(() => false);
+  if (!owner.isCurrent()) throw new Error('The event session changed');
   return fetchOwnedApi(path, { method: 'POST', owner, headers: { 'x-event-menu-response': response }, body });
 }
