@@ -1581,7 +1581,7 @@ What is NOT claimed:
   retains that fallback; its explicit object-reference branch is noted below.
   Legacy cards are revocable because the client MAPS
   `sourceType` into the §5 vocabulary
-  (`travel-buddy-standalone/src/features/telegraph/sharing/shareApi.ts:168#legacySourceTypeToObjectType`),
+  (`travel-buddy-standalone/src/features/telegraph/sharing/shareApi.ts:179#legacySourceTypeToObjectType`),
   and a `sourceType` outside that map — `for_you`, `compass_card` — stays in
   the `unknown` state and renders as before. T35 stays W for exactly this.
 - **Nothing sends a PORTAVA_OBJECT yet from the UI.** Historical baseline only:
@@ -14117,7 +14117,7 @@ Written 2026-10-14 after merging main `461135225`. APPEND-ONLY; 89.1–89.6 stan
   For-You one (the door suite now models 22P02; eight cases were red before the fix). A source id is now resolved only in
   canonical form: `db/` stripped, and an id that is still not a uuid is `withheld`/`no_source`, never a query
   (`artifacts/api-server/src/services/telegraph/sharedCardTruth.ts:561#export function normalizeSourceId(`; client mirror
-  `travel-buddy-standalone/src/features/telegraph/sharing/shareApi.ts:257#export function normalizeLegacySourceId(`;
+  `travel-buddy-standalone/src/features/telegraph/sharing/shareApi.ts:268#export function normalizeLegacySourceId(`;
   `artifacts/api-server/src/test/telegraphCardTruthDoors.test.ts:403#describe("fix round 1 (F1)`).
 - **F2 — the ledger's blind spot.** The body-read ledger matched only a literal `.from("messages")`;
   `lib/liveReferenceMessages.ts` read `messages.body` through its exported `MESSAGES_TABLE` const, and any door could have

@@ -127,7 +127,7 @@ describe('HM-F09 like', () => {
     await render(<MemoryDetailScreen />);
     expect(await screen.findByText('likes:3')).toBeTruthy();
     await act(async () => { fireEvent.press(screen.getByTestId('stamp-like')); });
-    await waitFor(() => expect(mockLike).toHaveBeenCalledWith(MID));
+    await waitFor(() => expect(mockLike).toHaveBeenCalledWith(MID, expect.objectContaining({ isCurrent: expect.any(Function), signal: expect.anything() })));
     expect(mockStampEntity).not.toHaveBeenCalled();
     expect(await screen.findByText('likes:4')).toBeTruthy();
   });
@@ -153,7 +153,7 @@ describe('HM-F13 save and share', () => {
   it('a non-owner can save; the save calls POST /save through the service', async () => {
     await render(<MemoryDetailScreen />);
     await act(async () => { fireEvent.press(await screen.findByTestId('memory-save-toggle')); });
-    await waitFor(() => expect(mockSave).toHaveBeenCalledWith(MID));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledWith(MID, expect.objectContaining({ isCurrent: expect.any(Function), signal: expect.anything() })));
     expect(await screen.findByText('Saved')).toBeTruthy();
   });
 

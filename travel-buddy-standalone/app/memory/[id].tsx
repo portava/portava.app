@@ -460,7 +460,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
           {/* Like / save / share (HM-F09, HM-F13), people (HM-F12), own history (HM-F11) */}
           {userId && isOwner ? <MemoryResurfacingControl ownerId={userId} memoryId={memory.id} /> : null}
           {userId ? <RememberTogetherPanel memoryId={memory.id} viewerId={userId} /> : null}
-          <MemorySocialBar memory={memory} isOwner={isOwner} />
+          <MemorySocialBar key={memory.id} memory={memory} isOwner={isOwner} access={access} />
           {/* §14 Executable Memories: Do this again / Add to trip / Take me back, compiled against the world now */}
           <MemoryActionBar memoryId={memory.id} access={access} claimAction={claimAction} autoAction={isAutoAction(requestedAction) ? requestedAction : null} />
           <MemoryParticipantsSection

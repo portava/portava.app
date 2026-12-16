@@ -112,12 +112,12 @@ const enc = encodeURIComponent;
 
 // ── Save (HM-F13) ─────────────────────────────────────────────────────────────
 
-export function saveMemory(memoryId: string): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
-  return call('POST', `/api/memories/${enc(memoryId)}/save`, (b) => (typeof b.savedByMe === 'boolean' ? { savedByMe: b.savedByMe } : null));
+export function saveMemory(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
+  return call('POST', `/api/memories/${enc(memoryId)}/save`, (b) => (b.savedByMe === true ? { savedByMe: b.savedByMe } : null), { access });
 }
 
-export function unsaveMemory(memoryId: string): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
-  return call('DELETE', `/api/memories/${enc(memoryId)}/save`, (b) => (typeof b.savedByMe === 'boolean' ? { savedByMe: b.savedByMe } : null));
+export function unsaveMemory(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ savedByMe: boolean }>> {
+  return call('DELETE', `/api/memories/${enc(memoryId)}/save`, (b) => (b.savedByMe === false ? { savedByMe: b.savedByMe } : null), { access });
 }
 
 /** The caller's saved shelf. Every row was re-judged readable by the server. */
@@ -140,12 +140,13 @@ export interface MemoryShareReference {
  * Telegraph §5 object reference to share. The share itself goes into a thread
  * as a REFERENCE (resolved per reader at read time), never as a snapshot.
  */
-export function prepareMemoryShare(memoryId: string): Promise<MemorySocialResult<{ share: MemoryShareReference }>> {
+export function prepareMemoryShare(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ share: MemoryShareReference }>> {
   return call('POST', `/api/memories/${enc(memoryId)}/share`, (b) => {
     const s = b?.share;
-    if (!s || s.objectType !== 'MEMORY' || typeof s.objectId !== 'string' || typeof s.deepLink !== 'string') return null;
-    return { share: { objectType: 'MEMORY', objectId: s.objectId, deepLink: s.deepLink, public: s.public === true } };
-  });
+    if (b.ok !== true || s?.objectType !== 'MEMORY' || s.objectId !== memoryId
+      || s.deepLink !== '/memory/' + enc(memoryId) || typeof s.public !== 'boolean') return null;
+    return { share: { objectType: 'MEMORY', objectId: s.objectId, deepLink: s.deepLink, public: s.public } };
+  }, { access });
 }
 
 // ── Participants (HM-F12) ─────────────────────────────────────────────────────

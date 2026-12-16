@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, Share } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { getMemory } from '../../../src/services/memories.ts';
 import MemoryDetailScreen from '../[id].tsx';
@@ -32,8 +32,22 @@ jest.mock('../../../src/services/memories.ts', () => ({
 }));
 // NOTE: intentionally exhaustive — actions have separate suites.
 jest.mock('../../../src/features/memories/actions/MemoryActionBar.tsx', () => ({ MemoryActionBar: () => null, isAutoAction: () => false }));
-// NOTE: intentionally exhaustive — avoid the native share service.
-jest.mock('../../../src/features/memories/social/MemorySocialBar.tsx', () => ({ MemorySocialBar: () => null }));
+// NOTE: intentionally exhaustive — exercise the social controls without native animation.
+jest.mock('../../../src/components/stamps/StampButton.tsx', () => ({
+  StampButton: ({ controlledStamp }: any) => {
+    const { Pressable, Text } = require('react-native');
+    return <Pressable testID="social-like" onPress={() => controlledStamp.toggle()}>
+      <Text>{'likes:' + controlledStamp.count}</Text>
+    </Pressable>;
+  },
+}));
+// NOTE: intentionally exhaustive — supply a dismiss button without the native sheet transition.
+jest.mock('../../../src/components/ui/PortavaSheet.tsx', () => ({
+  PortavaSheet: ({ visible, onClose, children }: any) => {
+    const { View, Pressable } = require('react-native');
+    return visible ? <View><Pressable testID="dismiss-sheet" onPress={onClose} />{children}</View> : null;
+  },
+}));
 // NOTE: intentionally exhaustive — no shared experience lookup in this test.
 jest.mock('../../../src/features/memories/RememberTogetherPanel.tsx', () => ({ RememberTogetherPanel: () => null }));
 // NOTE: intentionally exhaustive — the owner controls have their own test.
@@ -256,4 +270,163 @@ it('retains the direct authorized getMemory(id) contract without accepting a rep
   mockToken = observedOwnerAccessToken(me, 'two');
   expect((await getMemory(first)).ok).toBe(false);
   expect(requests).toHaveLength(1);
+});
+
+describe('Memory social actions in the detail session', () => {
+  const chat = '55555555-5555-4555-8555-555555555555';
+  const gatePath = '/api/memories/' + first + '/share';
+  const sendPath = '/api/threads/' + chat + '/share';
+  const reply = (payload: unknown, status = 200) => ({ ok: true, status, json: async () => payload });
+  const allowed = (isPublic = true) => reply({ ok: true, share: {
+    objectType: 'MEMORY', objectId: first, deepLink: '/memory/' + first, public: isPublic,
+  } });
+  const receipt = () => ({
+    id: second, threadId: chat, senderId: me, msgType: 'portava_object', subtype: 'memory',
+    share: { kind: 'PORTAVA_OBJECT', objectType: 'MEMORY', objectId: first, shareProjectionVersion: '1', caption: 'hello' },
+  });
+  const inbox = () => reply({ threads: [{ id: chat, title: 'Current crew', otherMembers: [], status: 'active' }] });
+  const sent = () => requests.filter(url => url.endsWith(sendPath));
+  let gate: () => unknown;
+  let send: () => unknown;
+  beforeEach(() => {
+    jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+    gate = () => allowed();
+    send = () => reply(receipt(), 201);
+    read = url => {
+      if (url.endsWith(gatePath)) return gate();
+      if (url.endsWith('/api/me/threads')) return inbox();
+      if (url.endsWith(sendPath)) return send();
+      if (url.endsWith('/save')) return reply({ savedByMe: true });
+      if (url.endsWith('/like')) return reply({ likedByMe: true, likeCount: 5 });
+      return ok(record());
+    };
+  });
+  async function open() {
+    await render(<MemoryDetailScreen />);
+    await fireEvent.press(await screen.findByTestId('memory-share-open'));
+  }
+  async function sendNote() {
+    await fireEvent.changeText(await screen.findByPlaceholderText('Add a note (optional)'), ' hello ');
+    await fireEvent.press(screen.getByTestId('memory-share-thread-' + chat));
+  }
+
+  it.each(['object', 'path', 'negative', 'no audience'])('refuses a contradictory %s before reading chats', async mode => {
+    gate = () => reply({ ok: mode !== 'negative', share: {
+      objectType: 'MEMORY', objectId: mode === 'object' ? second : first,
+      deepLink: '/memory/' + (mode === 'path' ? second : first), public: mode === 'no audience' ? undefined : true,
+    } });
+    await open();
+    expect(requests.filter(u => u.endsWith('/api/me/threads'))).toHaveLength(0);
+    expect(screen.getByTestId('memory-share-refused')).toBeTruthy();
+  });
+  it.each(['private', 'revoked', 'token', 'unchanged'])('rechecks a public link on tap (%s)', async mode => {
+    await open();
+    const link = await screen.findByTestId('memory-share-link');
+    if (mode === 'token') mockToken = observedOwnerAccessToken(me, 'two');
+    gate = () => mode === 'revoked' ? denied : allowed(mode !== 'private');
+    await fireEvent.press(link);
+    expect(Share.share).toHaveBeenCalledTimes(mode === 'unchanged' ? 1 : 0);
+    if (mode === 'unchanged') {
+      expect(Share.share).toHaveBeenCalledWith(expect.objectContaining({url: expect.stringContaining('/memory/' + first)}));
+      expect(requests.filter(url => url.endsWith(gatePath))).toHaveLength(2);
+    } else {
+      expect(screen.queryByTestId('memory-share-link')).toBeNull();
+      expect(screen.queryByText('Private server detail')).toBeNull();
+    }
+  });
+  it('cannot revive a cancelled sheet after a new refusal', async () => {
+    let finish!: (value: unknown) => void;
+    gate = () => new Promise(resolve => { finish = resolve; });
+    await open();
+    await waitFor(() => expect(finish).toBeDefined());
+    await fireEvent.press(screen.getByTestId('dismiss-sheet'));
+    gate = () => denied;
+    await fireEvent.press(screen.getByTestId('memory-share-open'));
+    await screen.findByTestId('memory-share-refused');
+    await act(async () => finish(allowed()));
+    expect(requests.filter(u => u.endsWith('/api/me/threads'))).toHaveLength(0);
+    expect(screen.queryByTestId('memory-share-link')).toBeNull();
+    expect(screen.queryByText('Private server detail')).toBeNull();
+  });
+  it('rechecks the current reference before sending the caption', async () => {
+    await open();
+    await screen.findByText('Current crew');
+    gate = () => denied;
+    await sendNote();
+    expect(sent()).toHaveLength(0);
+    expect(screen.queryByText('Current crew')).toBeNull();
+  });
+  it.each(['correct', 'sender', 'thread', 'source', 'caption', 'empty'])('only acknowledges a matching message receipt (%s)', async mode => {
+    const result = receipt();
+    if (mode === 'sender') result.senderId = them;
+    if (mode === 'thread') result.threadId = second;
+    if (mode === 'source') result.share.objectId = second;
+    if (mode === 'caption') result.share.caption = 'different';
+    send = () => reply(mode === 'empty' ? {} : result, 201);
+    await open();
+    await sendNote();
+    expect(sent()).toHaveLength(1);
+    const call = jest.mocked(global.fetch).mock.calls.find(([url]) => String(url).endsWith(sendPath));
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ objectType: 'MEMORY', objectId: first, caption: 'hello' });
+    if (mode === 'correct') expect(Alert.alert).toHaveBeenCalledWith('Shared', expect.anything());
+    else {
+      expect(Alert.alert).not.toHaveBeenCalledWith('Shared', expect.anything());
+      expect(Alert.alert).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/check the chat/i));
+    }
+  });
+  it('ignores an acknowledgement arriving after the share sheet closes', async () => {
+    let finish!: (value: unknown) => void;
+    send = () => new Promise(resolve => { finish = resolve; });
+    await open();
+    await fireEvent.changeText(await screen.findByPlaceholderText('Add a note (optional)'), 'hello');
+    await fireEvent.press(screen.getByTestId('memory-share-thread-' + chat));
+    expect(sent()).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId('dismiss-sheet'));
+    await act(async () => finish(reply(receipt(), 201)));
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+  it('does not create a duplicate during a slow permission check or send after dismissal', async () => {
+    await open();
+    const button = await screen.findByTestId('memory-share-thread-' + chat);
+    let finish!: (value: unknown) => void;
+    gate = () => new Promise(resolve => { finish = resolve; });
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+    expect(requests.filter(url => url.endsWith(gatePath))).toHaveLength(2);
+    await fireEvent.press(screen.getByTestId('dismiss-sheet'));
+    await act(async () => finish(allowed()));
+    expect(sent()).toHaveLength(0);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+  it('shares a permitted private reference without exposing a native link', async () => {
+    gate = () => allowed(false);
+    await open();
+    expect(screen.queryByTestId('memory-share-link')).toBeNull();
+    await sendNote();
+    expect(sent()).toHaveLength(1);
+    expect(Alert.alert).toHaveBeenCalledWith('Shared', expect.anything());
+    expect(Share.share).not.toHaveBeenCalled();
+  });
+  it.each(['save', 'like'])('rolls back a contradictory %s reply', async kind => {
+    await render(<MemoryDetailScreen />);
+    const action = await screen.findByTestId(kind === 'save' ? 'memory-save-toggle' : 'social-like');
+    read = () => reply({ likedByMe: false, likeCount: 99, savedByMe: false });
+    await fireEvent.press(action);
+    expect(screen.getByText(kind === 'save' ? 'Save' : 'likes:0')).toBeTruthy();
+    expect(requests.filter(url => url.endsWith('/' + kind))).toHaveLength(1);
+  });
+  it.each(['save', 'like'])('does not use a second sign-in token for a %s', async kind => {
+    await render(<MemoryDetailScreen />);
+    const action = await screen.findByTestId(kind === 'save' ? 'memory-save-toggle' : 'social-like');
+    mockToken = observedOwnerAccessToken(me, 'new-session');
+    await fireEvent.press(action);
+    expect(requests.filter(url => url.endsWith('/' + kind))).toHaveLength(0);
+  });
+  it.each(['save', 'like'])('reconciles a %s using the same viewer and Memory', async kind => {
+    await render(<MemoryDetailScreen />);
+    const action = await screen.findByTestId(kind === 'save' ? 'memory-save-toggle' : 'social-like');
+    await fireEvent.press(action);
+    expect(requests.filter(url => url.endsWith('/' + kind))).toHaveLength(1);
+    expect(screen.getByText(kind === 'save' ? 'Saved' : 'likes:5')).toBeTruthy();
+  });
 });

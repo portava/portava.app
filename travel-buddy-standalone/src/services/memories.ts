@@ -750,28 +750,28 @@ export async function deleteMemory(
 
 // ── Like / unlike ─────────────────────────────────────────────────────────────
 
-export async function likeMemory(id: string): Promise<{ ok: boolean; likeCount?: number }> {
+async function changeMemoryLike(id: string, liked: boolean, access?: MemoryDetailAccess) {
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json' };
-    const res = await fetch(`${apiBase()}/api/memories/${id}/like`, { method: 'POST', headers });
-    if (!res.ok) return { ok: false };
-    const json = await res.json();
-    return { ok: true, likeCount: json.likeCount };
+    const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+    if (!owner || !memoryUuid.test(id)) return { ok: false };
+    const response = await fetchOwnedApi(`/api/memories/${id}/like`, {
+      method: liked ? 'POST' : 'DELETE', owner, signal: access?.signal, isCurrent: access?.isCurrent,
+    });
+    if (!response.ok) return { ok: false };
+    const result = await response.json();
+    if (result?.likedByMe !== liked || (result.likeCount !== null &&
+      (!Number.isSafeInteger(result.likeCount) || result.likeCount < 0))) return { ok: false };
+    return { ok: true, likeCount: result.likeCount ?? undefined };
   } catch {
     return { ok: false };
   }
 }
 
-export async function unlikeMemory(id: string): Promise<{ ok: boolean; likeCount?: number }> {
-  try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/memories/${id}/like`, { method: 'DELETE', headers });
-    if (!res.ok) return { ok: false };
-    const json = await res.json();
-    return { ok: true, likeCount: json.likeCount };
-  } catch {
-    return { ok: false };
-  }
+export function likeMemory(id: string, access?: MemoryDetailAccess): Promise<{ ok: boolean; likeCount?: number }> {
+  return changeMemoryLike(id, true, access);
+}
+export function unlikeMemory(id: string, access?: MemoryDetailAccess): Promise<{ ok: boolean; likeCount?: number }> {
+  return changeMemoryLike(id, false, access);
 }
 
 // §37 (census-media §22): a memory video gets its poster, attached in the

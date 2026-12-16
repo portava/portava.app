@@ -623,3 +623,28 @@ describe("POST /threads/:id/share-projections", () => {
     assert.equal((await post(`/threads/${THREAD}/share-projections`, ALICE, { refs: many })).status, 400);
   });
 });
+
+describe("Memory sharing from the detail screen", () => {
+  it("acknowledges the exact sender, destination, source and caption, then honours withdrawal", async () => {
+    const client = useState({});
+    const request = { objectType: "MEMORY", objectId: MEMORY_PUBLIC, caption: "hello" };
+    const result = await post(`/threads/${THREAD}/share`, ALICE, request);
+    assert.equal(result.status, 201);
+    assert.ok(result.body.id);
+    assert.equal(result.body.threadId, THREAD);
+    assert.equal(result.body.senderId, ALICE);
+    assert.equal(result.body.msgType, "portava_object");
+    assert.equal(result.body.subtype, "memory");
+    assert.deepEqual(result.body.share, { ...request, kind: "PORTAVA_OBJECT", shareProjectionVersion: "1" });
+    const messages = () => client._inserted.filter(entry => entry.table === "messages");
+    assert.equal(messages().length, 1);
+    assert.deepEqual(JSON.parse(messages()[0]!.row.body), result.body.share);
+
+    const row = client._db.memories.find(memory => memory.id === MEMORY_PUBLIC)!;
+    row.visibility = "only_me";
+    assert.equal((await resolveOne(client, "MEMORY", MEMORY_PUBLIC, ALICE)).available, false);
+    const refused = await post(`/threads/${THREAD}/share`, ALICE, request);
+    assert.ok([403, 404].includes(refused.status));
+    assert.equal(messages().length, 1);
+  });
+});
