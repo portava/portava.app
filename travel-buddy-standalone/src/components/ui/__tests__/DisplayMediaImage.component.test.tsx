@@ -150,6 +150,12 @@ function create(el: React.ReactElement) {
   return tr;
 }
 
+async function createHydrated(el: React.ReactElement) {
+  let tr!: TestRenderer.ReactTestRenderer;
+  await act(async () => { tr = mountRenderer(el); });
+  return tr;
+}
+
 function textContent(root: TestRenderer.ReactTestInstance): string[] {
   return root.findAllByType(Text as any).map((n) => n.props.children as string);
 }
@@ -195,7 +201,9 @@ describe('DisplayMediaImage', () => {
     expect(textContent(tr.root)).toContain('Custom node');
   });
 
-  it('mounts expo-image (not fallback) while loading a valid url', () => {
+  it('mounts expo-image (not fallback) while loading a valid url', async () => {
+    const pending = Promise.withResolvers<Record<string, string | null>>();
+    mockHydrateMediaUrls.mockReturnValueOnce(pending.promise);
     const tr = create(
       <DisplayMediaImage
         uri="https://example.com/ok.jpg"
@@ -206,12 +214,15 @@ describe('DisplayMediaImage', () => {
     );
     // Fallback label not shown while loading
     expect(textContent(tr.root)).not.toContain('Should not appear');
-    // expo-image is mounted
+    // Check both the pending image and the eventual hydrated source.
     expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
+    const url = 'https://example.com/ok.jpg';
+    await act(async () => { pending.resolve({ [url]: url }); });
+    expect(JSON.parse(findExpoImages(tr.root)[0].props['data-source']).uri).toBe(url);
   });
 
-  it('switches to fallback after onError fires', () => {
-    const tr = create(
+  it('switches to fallback after onError fires', async () => {
+    const tr = await createHydrated(
       <DisplayMediaImage
         uri="https://example.com/broken.jpg"
         width={100}
@@ -230,8 +241,8 @@ describe('DisplayMediaImage', () => {
     expect(findExpoImages(tr.root).length).toBe(0);
   });
 
-  it('passes alt as accessibilityLabel to expo-image', () => {
-    const tr = create(
+  it('passes alt as accessibilityLabel to expo-image', async () => {
+    const tr = await createHydrated(
       <DisplayMediaImage
         uri="https://example.com/ok.jpg"
         width={100}
@@ -244,8 +255,8 @@ describe('DisplayMediaImage', () => {
     expect(imgs[0].props.accessibilityLabel).toBe('A mountain view');
   });
 
-  it('hides expo-image after onLoad (loaded phase) but shows no fallback', () => {
-    const tr = create(
+  it('hides expo-image after onLoad (loaded phase) but shows no fallback', async () => {
+    const tr = await createHydrated(
       <DisplayMediaImage
         uri="https://example.com/ok.jpg"
         width={100}
@@ -305,8 +316,8 @@ describe('AvatarImage', () => {
     expect(textContent(tr.root)).not.toContain('MS');
   });
 
-  it('falls back to initials after onError fires for a broken URL', () => {
-    const tr = create(
+  it('falls back to initials after onError fires for a broken URL', async () => {
+    const tr = await createHydrated(
       <AvatarImage
         uri="avatars/broken.jpg" // PRIV-FIX-3: a non-private storage reference, so onError falls straight back
         user={{ displayName: 'Jordan Lee' }}

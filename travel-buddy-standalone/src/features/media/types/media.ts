@@ -119,6 +119,8 @@ export interface ProjectionErr {
   ok: false;
   data: null;
   errorKind: ProjectionErrorKind;
+  /** The endpoint explicitly refused access. A missing local token is inconclusive. */
+  accessDenied?: true;
   message: string;
 }
 export type ProjectionResult<T> = ProjectionOk<T> | ProjectionErr;

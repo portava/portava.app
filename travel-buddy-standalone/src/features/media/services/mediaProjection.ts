@@ -1050,7 +1050,7 @@ async function getJson<T>(
       signal: opts?.signal,
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', accessDenied: true, message: 'Unauthorized' };
     }
     if (res.status === 404) {
       // Route not present (parallel backend PR not deployed) → treat as empty.
