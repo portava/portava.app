@@ -18,6 +18,7 @@ interface UseCompassFeedOptions {
 }
 
 interface UseCompassFeedResult {
+  owner: CompassFeedScope['owner'] | null;
   data:         CompassFeedResponse | null;
   loading:      boolean;
   refreshing:   boolean;
@@ -129,6 +130,7 @@ export function useCompassFeed({
   }, [load]);
 
   return {
+    owner: scope?.owner ?? null,
     data: visibleData,
     loading,
     refreshing,

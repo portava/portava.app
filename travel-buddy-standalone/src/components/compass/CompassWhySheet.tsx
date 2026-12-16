@@ -13,15 +13,16 @@ import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts';
 
 interface Props {
+  session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
   visible:          boolean;
   recommendationId: string | null;
   onClose:          () => void;
 }
 
-export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
+export function CompassWhySheet({ visible, recommendationId, onClose, session }: Props) {
   const {
     explanation, factors, compassMatch, communityScore, loading, fetch, clear,
-  } = useCompassWhyExplanation();
+  } = useCompassWhyExplanation(session);
 
   useEffect(() => {
     if (visible && recommendationId) {
@@ -29,7 +30,8 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
     } else if (!visible) {
       clear();
     }
-  }, [visible, recommendationId]);
+    return clear;
+  }, [visible, recommendationId, fetch, clear]);
 
   return (
     <Modal

@@ -351,3 +351,36 @@ for (const surface of ["feed", "section"] as const) {
     assert.equal(fake.upserts.length, 2, "unchanged permission version can use the durable entry");
   });
 }
+
+for (const surface of ["feed","section"] as const) {
+  it(`${surface} rechecks private hides and temporary dismissals on warm and persisted pages`,async()=>{
+    const userId = randomUUID();
+    const fake = fakeDatabase(userId, readBarrier(()=>false));
+    _setTestClient(fake.db, true);
+    const read = async () => { await invoke(surface); await settleWrites(); };
+    await read();
+    await read();
+    assert.equal(fake.upserts.length,1);
+    fake.tables.compass_user_preferences=[{user_id:userId,ignored_item_ids:["gem:hidden"]}];
+    await read();
+    assert.equal(fake.upserts.length,2,"another worker hid a pick");
+    const context={user_id:userId,signals:{session_suppressed_ids:["event-a"]},expires_at:new Date(Date.now()+60000).toISOString()};
+    fake.tables.compass_recent_context=[context];
+    clearL1Cache();
+    await read();
+    assert.equal(fake.upserts.length,3,"another worker temporarily dismissed a pick");
+    for(const field of ['compass_user_preferences','compass_recent_context']) {
+      fake.faults.add(field);
+      for(const disk of [false,true]) {
+        if (disk) clearL1Cache();
+        const withheld=await invoke(surface,503);
+        assert.equal(withheld.sections,undefined);
+      }
+      fake.faults.clear();
+    }
+    context.expires_at=new Date(Date.now()-1000).toISOString();
+    await read();
+    assert.equal(fake.upserts.length,3,"expired dismissals can reuse the matching permanent-hide scope");
+    for(const entry of fake.upserts) assert.doesNotMatch(String(entry.cache_key),/gem:hidden|event-a/);
+  });
+}

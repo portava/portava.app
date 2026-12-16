@@ -21,7 +21,7 @@ interface UseCompassFeedbackResult {
  * All submissions are fire-and-forget from the caller's perspective — errors
  * are swallowed so the optimistic UI update is not blocked.
  */
-export function useCompassFeedback(): UseCompassFeedbackResult {
+export function useCompassFeedback(session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest): UseCompassFeedbackResult {
   const sendFeedback = useCallback(async (
     action: CompassFeedbackAction,
     opts: FeedbackOptions,
@@ -33,9 +33,9 @@ export function useCompassFeedback(): UseCompassFeedbackResult {
       category:         opts.category,
       topic:            opts.topic,
       targetUserId:     opts.targetUserId,
-    });
+    }, session);
     return r.ok;
-  }, []);
+  }, [session]);
 
   return { sendFeedback };
 }

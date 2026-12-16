@@ -29,6 +29,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
+import { useCompassCards, compassDestinationId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
 import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
@@ -124,14 +125,14 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // Keeping the place baseline separate lets a withdrawal remove Compass
   // immediately, even when an earlier places request finished second.
   const compass = useCompassFeed({ section: 'for_you', city: destination, enabled: isAuthed && !forYouPde });
-  const personalized = useMemo(() => {
-    if (!isAuthed || forYouPde || !compass.compassEnabled || !compass.data) return [];
-    const rows = (compass.data.sections ?? []).flatMap(section => section.items ?? []);
-    return (rows.length ? rows : compass.data.safeItems ?? []).map(item => ({
-      kind: 'compass' as const, item, place: compassItemToPlace(item),
-    }));
-  }, [compass.data, compass.compassEnabled, isAuthed, forYouPde]);
-  const items = personalized.length ? personalized : baseline;
+  const page = useCompassCards(compass, isAuthed && !forYouPde);
+  const personalized = useMemo(() => page.items.map(item => ({
+    kind: 'compass' as const, item, place: compassItemToPlace(item),
+  })), [page.items]);
+  const rows = personalized.length ? personalized : baseline;
+  const [dismissed, setDismissed] = useState<Set<ForYouItem>>(new Set());
+  const [more, setMore] = useState<Set<ForYouItem>>(new Set());
+  const items = useMemo(() => rows.filter(row => !dismissed.has(row)), [rows, dismissed]);
   const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
@@ -156,10 +157,17 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const [citySwitcherOpen, setCitySwitcherOpen]     = useState(false);
   const [citySwitcherInput, setCitySwitcherInput]   = useState('');
 
-  // Dismissed item ids (optimistic hide for "not interested")
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  // "Show more" tagged items
-  const [showMoreIds, setShowMoreIds] = useState<Set<string>>(new Set());
+  // A corrected recommendation can share its predecessor's entity ID.
+  const mark = (item: ForYouItem, action: 'dismiss' | 'restore' | 'more') => {
+    if (item.kind === 'compass' && !page.current()) return;
+    const write = action === 'more' ? setMore : setDismissed;
+    write(previous => {
+      const next = new Set<ForYouItem>(rows.filter(row => previous.has(row)));
+      if (action === 'restore') next.delete(item);
+      else next.add(item);
+      return next;
+    });
+  };
 
   const handleCompassCityConfirm = useCallback(() => {
     const city = citySwitcherInput.trim();
@@ -310,6 +318,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {
+            if (source === 'compass' && !page.current()) return;
             // Strip "comm/" prefix so PlaceDetailSheet uses the bare UUID
             // for save/bookmark calls — the prefix only exists for map rendering.
             const id = p.id.startsWith('comm/') ? p.id.slice(5) : p.id;
@@ -379,10 +388,12 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           </View>
         )}
         {liveUnchecked && items.length > 0 && !items.some((i) => i.kind === 'compass') ? <View style={styles.notice} testID="for-you-live-unchecked"><Text style={styles.noticeText}>{LIVE_UNCHECKED_NOTICE}</Text></View> : null}{/* §91 (A07): only over the GET /discovery page it describes, never over the Compass feed */}
-        {items.filter((item) => !dismissed.has(item.place.id)).map((item) => {
-          const isShowMore = showMoreIds.has(item.place.id);
+        {items.map((item) => {
+          const isShowMore = more.has(item);
+          const canAct = () => item.kind !== 'compass' || page.current();
           return (
-            <VisibleRecommendation key={item.kind+':'+item.place.id} item={item.place.id}
+            <VisibleRecommendation key={item.kind+':'+(item.kind === 'compass' ? item.item.recommendationToken ?? item.place.id : item.place.id)}
+              page={item.kind === 'compass' ? page : undefined} item={item.place.id}
               token={item.kind==='osm'?item.place.recommendationId:item.item.recommendationToken??undefined}
               surface={item.kind==='osm'?'discovery':'compass'} style={isShowMore ? styles.showMoreHighlight : undefined}>
               {/* Reason banner — Compass items only */}
@@ -396,11 +407,14 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   </Text>
                   <CompassFeedbackMenu
                     recommendationId={item.item.recommendationToken ?? item.item.id}
+                    session={page.session}
+                    itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
                     category={item.item.category}
                     onWhyPress={() => setExplaining(item)}
-                    onDismiss={() => setDismissed((prev) => { const s = new Set(prev); s.add(item.place.id); return s; })}
-                    onTagShowMore={() => setShowMoreIds((prev) => { const s = new Set(prev); s.add(item.place.id); return s; })}
+                    onDismiss={() => mark(item, 'dismiss')}
+                    onRestore={() => mark(item, 'restore')}
+                    onTagShowMore={() => mark(item, 'more')}
                   />
                 </View>
               ) : null}
@@ -408,14 +422,14 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               <PlaceCard
                 place={item.place}
                 rankSurface={rankSurfaceFor(item)}
-                onPress={() => setDetail(item)}
-                onAddToPlan={() => onAddToPlan({
+                onPress={() => { if (canAct()) setDetail(item); }}
+                onAddToPlan={() => canAct() && onAddToPlan({
                   id:       item.place.id,
                   name:     item.place.name,
                   category: item.place.category,
                   address:  item.place.address,
                 })}
-                onAddToRoute={onAddToRoute ? () => onAddToRoute({
+                onAddToRoute={onAddToRoute ? () => canAct() && onAddToRoute({
                   id:         `place-${item.place.id}`,
                   title:      item.place.name,
                   lat:        item.place.lat ?? null,
@@ -430,7 +444,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               <View style={styles.shareRow}>
                 <Pressable
                   style={styles.shareBtn}
-                  onPress={() => setShareItem(item)}
+                  onPress={() => { if (canAct()) setShareItem(item); }}
                 >
                   <TelegraphSendIcon size={12} color={color.mute} />
                   <Text style={styles.shareLabel}>Send to Telegraph</Text>
@@ -440,8 +454,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     recommendationId={item.place.id}
                     itemType="place"
                     category={item.place.category ?? undefined}
-                    onDismiss={() => setDismissed((prev) => { const s = new Set(prev); s.add(item.place.id); return s; })}
-                    onTagShowMore={() => setShowMoreIds((prev) => { const s = new Set(prev); s.add(item.place.id); return s; })}
+                    onDismiss={() => mark(item, 'dismiss')}
+                    onRestore={() => mark(item, 'restore')}
+                    onTagShowMore={() => mark(item, 'more')}
                   />
                 )}
               </View>
@@ -556,6 +571,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
       {/* "Why am I seeing this?" sheet — Compass explanations */}
       <CompassWhySheet
+        key={whyId}
+        session={page.session}
         visible={whyId !== null}
         recommendationId={whyId}
         onClose={() => setExplaining(null)}

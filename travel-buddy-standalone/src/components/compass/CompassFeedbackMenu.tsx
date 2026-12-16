@@ -8,7 +8,7 @@
  *
  * Optimistic UX: dismissing actions call onDismiss() IMMEDIATELY (before API)
  * so the card vanishes at once. If the API fails, onRestore?() is called to
- * put the card back. Toast appears after menu closes regardless of API result.
+ * put the card back. Only confirmed actions get success feedback.
  *
  * "Report" routes to the existing moderation endpoint (reportContent) AND
  * logs the action to the Compass feedback endpoint.
@@ -24,6 +24,7 @@ import {
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
+import { reportGem } from '../../services/hiddenGems.ts';
 import { reportContent } from '../../services/reports.ts';
 import type { CompassFeedbackAction } from '../../services/compass.ts';
 
@@ -33,6 +34,8 @@ const MORE_ICON_SIZE = 20;
 const MORE_HIT_PAD = 12;
 
 interface Props {
+  session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
+  canAct?: () => boolean;
   recommendationId: string;
   /** Underlying entity ID (place/event/user) for moderation reports.
    *  Distinct from the recommendation token; decoded from the token at
@@ -130,6 +133,8 @@ const toast = StyleSheet.create({
 // ── Menu component ────────────────────────────────────────────────────────────
 
 export function CompassFeedbackMenu({
+  session,
+  canAct,
   recommendationId,
   itemId,
   itemType,
@@ -145,13 +150,16 @@ export function CompassFeedbackMenu({
 }: Props) {
   const [open,     setOpen]     = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const { sendFeedback } = useCompassFeedback();
+  const { sendFeedback } = useCompassFeedback(session);
+  const pending = useRef(false);
+  const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
   const visibleActions = ACTIONS.filter(
     (a) => a.key !== 'why' || onWhyPress !== undefined,
   );
 
   const handleAction = async (key: CompassFeedbackAction | 'why') => {
+    if (!available()) return;
     setOpen(false);
 
     if (key === 'why') {
@@ -160,36 +168,44 @@ export function CompassFeedbackMenu({
     }
 
     const actionDef = visibleActions.find((a) => a.key === key);
-    const toastLabel = TOAST_LABELS[key];
-    if (toastLabel) setToastMsg(toastLabel);
-
-    // ── Optimistic dismiss BEFORE the API call ────────────────────────────────
-    if (actionDef?.dismisses) {
-      onDismiss?.();
-    } else if (actionDef?.tags) {
-      onTagShowMore?.();
-    }
-
-    // ── Background API call ───────────────────────────────────────────────────
-    const ok = await sendFeedback(key, {
-      recommendationId, itemType, category, topic, targetUserId,
-    });
-
-    // ── Rollback if the API failed for a dismiss action ───────────────────────
-    if (!ok && actionDef?.dismisses) {
-      onRestore?.();
-    }
-
-    // ── Report action also routes to the moderation endpoint ──────────────────
-    // Use the actual entity ID (itemId), not the recommendation token, so the
-    // moderation system can look up the underlying content correctly.
-    if (key === 'report') {
-      reportContent({
-        target_type:  itemType,
-        target_id:    itemId ?? recommendationId,
-        reason_code:  'inappropriate_content',
-        reason_detail: `Compass card report — section: ${sectionName ?? 'unknown'}`,
-      }).catch(() => {});
+    pending.current = true;
+    if (actionDef?.dismisses) onDismiss?.();
+    // Dismissal can unmount this menu. The parent owns the response and
+    // decides whether that specific card can still be restored.
+    try {
+      const ok = await sendFeedback(key, {
+        recommendationId, itemType, category, topic, targetUserId,
+      });
+      if (session?.isCurrent() === false) return;
+      if (key === 'report') {
+        const target = itemId ?? recommendationId;
+        const detail = `Compass card report — section ${sectionName ?? 'unknown'}`;
+        const confirmed = itemType === 'hidden_gem'
+          ? (await reportGem(target, 'other', detail, session)).ok
+          : await reportContent({
+              target_type: itemType === 'buddy' || itemType === 'traveler' ? 'user' : itemType,
+              target_id: target,
+              reason_code: 'other',
+              reason_detail: detail,
+            }, session).then(result => result.ok && Boolean(result.data?.reportId));
+        if (session?.isCurrent() === false) return;
+        if (!confirmed) {
+          onRestore?.();
+          return;
+        }
+      } else if (!ok) {
+        if (actionDef?.dismisses) onRestore?.();
+        else setToastMsg('Could not update your picks. Try again.');
+        return;
+      }
+      if (actionDef?.tags) onTagShowMore?.();
+      setToastMsg(TOAST_LABELS[key] ?? null);
+      if (!ok) return;
+    } catch {
+      if (actionDef?.dismisses && session?.isCurrent() !== false) onRestore?.();
+      return;
+    } finally {
+      pending.current = false;
     }
 
     // ── Analytics event ───────────────────────────────────────────────────────
@@ -200,13 +216,13 @@ export function CompassFeedbackMenu({
       section_name:           sectionName,
       city,
       metadata:               { action: key, category },
-    });
+    }, session);
   };
 
   return (
     <>
       <Pressable
-        onPress={() => setOpen(true)}
+        onPress={() => { if (available()) setOpen(true); }}
         hitSlop={MORE_HIT_PAD}
         style={styles.trigger}
         accessibilityLabel="More options"
@@ -228,7 +244,7 @@ export function CompassFeedbackMenu({
               <Pressable
                 key={a.key}
                 style={[styles.row, i === visibleActions.length - 1 && styles.rowLast]}
-                onPress={() => handleAction(a.key)}
+                onPress={() => { void handleAction(a.key); }}
               >
                 <a.Icon size={18} color={a.iconColor ?? color.deep} />
                 <Text style={[styles.rowLabel, a.iconColor ? { color: a.iconColor } : undefined]}>

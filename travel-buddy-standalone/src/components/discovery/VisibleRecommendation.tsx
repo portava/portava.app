@@ -8,10 +8,14 @@ type Props = ViewProps & {
   item: string;
   token?: string;
   session?: string | null;
+  page?: object;
+  onConfirmed?: () => void;
   surface?: 'discovery' | 'compass';
 };
 
-export function VisibleRecommendation({ item, token, session = null, surface = 'discovery', ...props }: Props) {
+export function VisibleRecommendation({ item, token, session = null, surface = 'discovery', page, onConfirmed, ...props }: Props) {
+  const confirmation = useRef(onConfirmed);
+  confirmation.current = onConfirmed;
   const binding = useRef<{ item: string; token: string; session: string | null; surface: string;
     owner: NonNullable<ReturnType<typeof captureMessagingOwnerRequest>> } | null>(null);
   const tokenShape = surface === 'compass' ? /^[A-Za-z0-9_-]{23,4096}$/ : /^[A-Za-z0-9_-]{22}$/;
@@ -24,7 +28,7 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
       owner?.invalidate();
       binding.current = null;
     };
-  }, [item, served, session, surface]);
+  }, [item, served, session, surface, page]);
 
   const publish = useCallback(async (id: string, recommendation: string) => {
     const current = binding.current;
@@ -35,7 +39,8 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
       body: { item_id: id, recommendation_id: recommendation, session_id: session, surface },
     });
     if (!result.ok) throw new Error('Visible recommendation could not be matched');
-  }, [session, surface]);
+    if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
+  }, [session, surface, page]);
 
   const ref = useVisibleEvent(item, served, publish);
   return <View {...props} collapsable={false} ref={ref} />;

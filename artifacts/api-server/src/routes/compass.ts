@@ -481,15 +481,27 @@ router.get("/compass/me/context", async (req, res) => {
 // lookup. Only a confirmed absent row may use first-access defaults.
 async function feedPrivacy(sc: SupabaseClient, userId: string) {
   try {
-    const { data, error } = await sc.from("compass_settings")
-      .select(SETTINGS_SELECT_COLS).eq("user_id", userId).maybeSingle();
-    if (error) return null;
-    if (data === null) return { settings: DEFAULT_COMPASS_SETTINGS, revision: "initial" };
-    const parsed = feedPrivacySchema.safeParse(data);
-    if (!parsed.success) return null;
-    const settings = parsed.data;
-    const revision = createHash("sha256").update(JSON.stringify(settings)).digest("hex");
-    return { settings, revision };
+    const [choices, prefs, context] = await Promise.all([
+      sc.from("compass_settings").select(SETTINGS_SELECT_COLS).eq("user_id", userId).maybeSingle(),
+      sc.from("compass_user_preferences").select("ignored_item_ids").eq("user_id", userId).maybeSingle(),
+      sc.from("compass_recent_context").select("signals,expires_at").eq("user_id", userId).maybeSingle(),
+    ]);
+    if (choices.error || prefs.error || context.error) return null;
+    const parsed = choices.data === null ? null : feedPrivacySchema.safeParse(choices.data);
+    if (parsed && !parsed.success) return null;
+    const settings = parsed?.data ?? DEFAULT_COMPASS_SETTINGS;
+    const ids = z.array(z.string().min(1));
+    const ignored = ids.safeParse(prefs.data?.ignored_item_ids ?? []);
+    const suppressed = ids.safeParse(context.data?.signals?.session_suppressed_ids ?? []);
+    if (!ignored.success || !suppressed.success) return null;
+    const expiry = Date.parse(context.data?.expires_at ?? "");
+    if (suppressed.data.length && !Number.isFinite(expiry)) return null;
+    const temporary = expiry > Date.now() ? suppressed.data : [];
+    // A remote hide need not invalidate this worker's private cache. Use the
+    // same inputs for both its key and the actual candidate filter.
+    const revision = !parsed && !ignored.data.length && !temporary.length ? "initial"
+      : createHash("sha256").update(JSON.stringify([settings, ignored.data, temporary])).digest("hex");
+    return { settings, revision, ignored: ignored.data, suppressed: new Set(temporary) };
   } catch {
     return null;
   }
@@ -578,10 +590,7 @@ router.get("/compass/feed", async (req, res) => {
     const cached = await getCachedFeed(sc, user.id, cacheKey, "feed");
     if (cached) { res.json(cached); return; }
 
-    const [profile, recentCtxRow] = await Promise.all([
-      getCompassProfile(sc, user.id),
-      sc.from("compass_recent_context").select("signals").eq("user_id", user.id).maybeSingle(),
-    ]);
+    const profile = { ...await getCompassProfile(sc, user.id), ignoredItemIds: privacy.ignored };
 
     // Apply compass_settings toggles to signals so disabled data sources are
     // not used in the ranking pipeline for this request.
@@ -613,12 +622,9 @@ router.get("/compass/feed", async (req, res) => {
 
     // Filter out session-suppressed items (not_now actions written to
     // compass_recent_context.signals.session_suppressed_ids as raw item IDs).
-    const sessionSuppressedIds = new Set<string>(
-      ((recentCtxRow.data?.signals as any)?.session_suppressed_ids as string[]) ?? [],
-    );
     const candidateItems = items.filter(
       (item) =>
-        !sessionSuppressedIds.has(item.id) &&
+        !privacy.suppressed.has(item.id) &&
         (excludeTypes.size === 0 || !excludeTypes.has(item.type ?? "")),
     );
 
@@ -714,10 +720,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     const cached = await getCachedFeed(sc, user.id, cacheKey, "section");
     if (cached) { res.json(cached); return; }
 
-    const [profile, sectionCtxRow] = await Promise.all([
-      getCompassProfile(sc, user.id),
-      sc.from("compass_recent_context").select("signals").eq("user_id", user.id).maybeSingle(),
-    ]);
+    const profile = { ...await getCompassProfile(sc, user.id), ignoredItemIds: privacy.ignored };
 
     const sectionRawSignals = defaultSignals(profile, sectionLocalHour);
     if (sectionSettings.use_trip_data === false) {
@@ -739,12 +742,9 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     const sectionExcludeTypes = new Set<string>();
     if (sectionSettings.show_buddy_recommendations === false)  sectionExcludeTypes.add("buddy");
     if (sectionSettings.show_people_recommendations === false) sectionExcludeTypes.add("user");
-    const sectionSuppressedIds = new Set<string>(
-      ((sectionCtxRow.data?.signals as any)?.session_suppressed_ids as string[]) ?? [],
-    );
     const candidateItems = items.filter(
       (item) =>
-        !sectionSuppressedIds.has(item.id) &&
+        !privacy.suppressed.has(item.id) &&
         (sectionExcludeTypes.size === 0 || !sectionExcludeTypes.has(item.type ?? "")),
     );
 
@@ -780,14 +780,16 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       return { ...item, recommendationId: token };
     });
 
-    // Pre-register tokens (fire-and-forget — /why route does authoritative lookup)
+    // As on the full feed, a visible or dismissed card can arrive immediately.
     const dedupedRows = dedupeByRecommendationId(registrationRows);
     if (dedupedRows.length > 0) {
-      void sc.from("compass_served_recommendations")
-        .upsert(dedupedRows, { onConflict: "recommendation_id" })
-        .then(({ error }) => {
-          if (error) req.log.error({ err: error }, "compass/feed/section: served-recommendation registration failed");
-        });
+      const { error } = await sc.from("compass_served_recommendations")
+        .upsert(dedupedRows, { onConflict: "recommendation_id" });
+      if (error) {
+        req.log.warn({ code: error.code }, "compass/feed/section: recommendation receipt unavailable");
+        sendError(res, "degraded_unavailable", "Could not verify recommendation receipts.");
+        return;
+      }
     }
 
     const sectionPayload = result.section
@@ -996,7 +998,8 @@ router.put("/compass/me/boost-visibility", async (req, res) => {
 // assignment or category-weight adjustments.
 
 router.get("/compass/why/:recommendationId", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -1034,7 +1037,7 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
     // flood of users asking about recommendations they were never served.
     const { data: row, error: rowErr } = await sc
       .from("compass_served_recommendations")
-      .select("explanation_key, ranking_factors")
+      .select("explanation_key, ranking_factors, item_id, item_type, revoked_at")
       .eq("recommendation_id", recommendationId)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -1045,7 +1048,8 @@ router.get("/compass/why/:recommendationId", async (req, res) => {
       return;
     }
 
-    if (!row) {
+    if (!row || row.revoked_at != null || (row.item_id != null && row.item_id !== token.itemId)
+        || (row.item_type != null && row.item_type !== token.itemType)) {
       res.json({ explanation: "Recommendation not found or not available for your account." });
       return;
     }
@@ -2499,7 +2503,7 @@ router.post("/compass/proposals/:proposalId/decline", async (req, res) => {
 // Accepts user feedback on a Compass recommendation and updates preferences.
 
 const feedbackBodySchema = z.object({
-  recommendationId: z.string().min(1),
+  recommendationId: z.string().min(1).max(4096),
   action:           z.enum([...FEEDBACK_ACTIONS] as [FeedbackAction, ...FeedbackAction[]]),
   itemType:         z.string().min(1).max(60),
   category:         z.string().max(80).optional(),
@@ -2510,7 +2514,8 @@ const feedbackBodySchema = z.object({
 });
 
 router.post("/compass/feedback", async (req, res) => {
-  const auth = await requireUser(req, res);
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res, "current");
   if (!auth) return;
   const { user } = auth;
 
@@ -2527,8 +2532,31 @@ router.post("/compass/feedback", async (req, res) => {
   }
 
   try {
+    const { action, recommendationId, itemType, targetUserId } = parsed.data;
+    const signed = decodeRecommendationToken(recommendationId);
+    // Legacy place menus send their plain entity ID. Never downgrade a
+    // malformed signed JSON envelope to that path or decode unsigned data.
+    if (!signed && (recommendationId.startsWith("eyJ") || recommendationId.length > 256)) {
+      res.json({ updated: false });
+      return;
+    }
+    if (signed) {
+      if (signed.userId !== user.id || signed.itemType !== itemType) {
+        res.json({ updated: false });
+        return;
+      }
+      const { data: served, error } = await sc.from("compass_served_recommendations")
+        .select("item_id, item_type, revoked_at")
+        .eq("recommendation_id", recommendationId).eq("user_id", user.id).maybeSingle();
+      if (error || !served || served.revoked_at !== null || served.item_id !== signed.itemId || served.item_type !== itemType) {
+        res.json({ updated: false });
+        return;
+      }
+    }
     const result = await processFeedback(sc, user.id, parsed.data);
-    res.json({ updated: result.updated });
+    if (!result.updated) { res.json({ updated: false }); return; }
+    invalidateCompassProfile(user.id);
+    res.json({ updated: true });
 
     // ── Dual-write canonical actions to compass_feedback ───────────────────
     // compass_feedback stores the discrete UI-level actions users take on
@@ -2536,6 +2564,7 @@ router.post("/compass/feedback", async (req, res) => {
     // subset of the broader FEEDBACK_ACTIONS preference-weight events.
     // Write is fire-and-forget — never blocks the response.
     const COMPASS_FEEDBACK_ACTION_MAP: Partial<Record<FeedbackAction, string>> = {
+      show_more:       "more_like_this",
       not_interested:  "not_interested",
       report:          "report",
       too_expensive:   "too_expensive",
@@ -2547,13 +2576,12 @@ router.post("/compass/feedback", async (req, res) => {
       not_safe:        "not_safe",
       not_now:         "not_now",
     };
-    const { action, recommendationId, itemType, targetUserId } = parsed.data;
     const mappedAction = COMPASS_FEEDBACK_ACTION_MAP[action];
     if (mappedAction) {
       sc.from("compass_feedback")
         .insert({
           user_id:           user.id,
-          item_id:           recommendationId,
+          item_id:           signed?.itemId ?? recommendationId,
           item_type:         itemType,
           action:            mappedAction,
           recommendation_id: recommendationId,

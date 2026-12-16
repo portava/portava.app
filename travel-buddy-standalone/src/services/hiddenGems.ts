@@ -4,6 +4,8 @@
  * Typed fetch helpers for all Hidden Gems endpoints.
  * Pattern: same as tripCrewLocation.ts / passportStamps.ts.
  */
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
@@ -330,8 +332,16 @@ export async function reportGem(
   gemId: string,
   reason: string,
   notes?: string,
+  session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; alreadyReported: boolean }> {
-  return apiFetch(`/api/hidden-gems/${gemId}/report`, {
+  const path = `/api/hidden-gems/${encodeURIComponent(gemId)}/report`;
+  if (session) {
+    const response = await fetchOwnedApi(path, { owner: session, method: 'POST', body: { reason, notes } });
+    if (!response.ok) throw new Error('The gem report could not be confirmed.');
+    const receipt = await response.json();
+    return { ok: receipt?.ok === true && typeof receipt.alreadyReported === 'boolean', alreadyReported: receipt?.alreadyReported === true };
+  }
+  return apiFetch(path, {
     method: 'POST',
     body: JSON.stringify({ reason, notes }),
   });

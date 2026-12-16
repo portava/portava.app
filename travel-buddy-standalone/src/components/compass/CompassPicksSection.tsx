@@ -14,10 +14,14 @@
  *   • "Why this?" button → CompassWhySheet
  *   • Overflow menu → CompassFeedbackMenu (not now / hide / report …)
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
+import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx';
+import { compassDestinationId, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Sparkles, CheckCircle, Navigation, Settings2, MapPin, Calendar, User, Map, Users } from 'lucide-react-native';
 import { router } from 'expo-router';
@@ -96,6 +100,7 @@ function resolveCompassFallbackCategory(item: CompassFeedItem): string {
 // ── Individual compass pick card ──────────────────────────────────────────────
 
 interface CardProps {
+  page:        ReturnType<typeof useCompassCards>;
   item:        CompassFeedItem;
   sectionName: string;
   onWhyPress:  () => void;
@@ -103,7 +108,14 @@ interface CardProps {
   onRestore:   () => void;
 }
 
-function CompassPickCard({ item, sectionName, onWhyPress, onDismiss, onRestore }: CardProps) {
+function CompassPickCard({ page, item, sectionName, onWhyPress, onDismiss, onRestore }: CardProps) {
+  const { isCurrent } = useMediaSurfaceActivity(() => {});
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const canAct = () => mounted.current && page.current() && isCurrent();
   const source     = (item.data?.source as string) ?? null;
   const trustLabel = (item.data?.trustLabel as string) ?? null;
   const title      = resolveCompassTitle(item);
@@ -123,27 +135,31 @@ function CompassPickCard({ item, sectionName, onWhyPress, onDismiss, onRestore }
   const [imageError, setImageError] = useState(false);
 
   function navigateToItem() {
+    if (!canAct()) return;
     // Fire-and-forget "viewed" outcome — the user actually opened the card.
-    reportCompassViewed(item.recommendationToken, item.id);
+    if (item.recommendationToken && page.session) {
+      reportCompassViewed(item.recommendationToken, item.id, page.session);
+    }
     const type = item.type ?? '';
     if (type === 'event') {
-      router.push(`/event/${item.id}` as any);
+      router.push(`/event/${encodeURIComponent(item.id)}` as any);
     } else if (type === 'hidden_gem') {
-      const rawId = (item.data?.id as string | undefined) ?? item.id.replace(/^gem:/, '');
-      router.push(`/gems/${rawId}` as any);
+      const rawId = compassDestinationId(item);
+      router.push(`/gems/${encodeURIComponent(rawId)}` as any);
     } else if (type === 'place') {
       router.push('/(tabs)/discovery' as any);
     } else if (type === 'traveler' || type === 'user') {
       const handle = (item.data?.username as string | undefined) ?? (item.data?.handle as string | undefined);
       router.push((handle ? `/u/${encodeURIComponent(handle)}` : '/(tabs)/discovery') as any);
     } else if (type === 'post') {
-      router.push(`/post/${item.id}` as any);
+      router.push(`/post/${encodeURIComponent(item.id)}` as any);
     } else {
       router.push('/(tabs)/ai' as any);
     }
   }
 
   function handleActionTap() {
+    if (!canAct()) return;
     postCompassAnalyticsEvent({
       event_name:             'compass_card_tapped',
       compass_engine_version: COMPASS_ENGINE_VERSION,
@@ -151,7 +167,7 @@ function CompassPickCard({ item, sectionName, onWhyPress, onDismiss, onRestore }
       item_type:              item.type ?? 'place',
       section_name:           sectionName,
       city:                   city ?? undefined,
-    });
+    }, page.session);
     navigateToItem();
   }
 
@@ -164,14 +180,14 @@ function CompassPickCard({ item, sectionName, onWhyPress, onDismiss, onRestore }
           style={s.heroImage}
           resizeMode="cover"
           accessibilityLabel={title}
-          testID={`compass-pick-image-${item.id}`}
+          testID={`compass-pick-image-${encodeURIComponent(item.id)}`}
           onError={() => setImageError(true)}
         />
       ) : isPlace ? (
         // Place items always fall back to the emoji/colour header.
         <View
           style={[s.emojiHeader, { backgroundColor: categoryFallback.color + '22' }]}
-          testID={`compass-pick-emoji-${item.id}`}
+          testID={`compass-pick-emoji-${encodeURIComponent(item.id)}`}
         >
           <Text style={s.emojiText}>{categoryFallback.emoji}</Text>
         </View>
@@ -189,12 +205,14 @@ function CompassPickCard({ item, sectionName, onWhyPress, onDismiss, onRestore }
         <View style={{ flex: 1 }} />
         <CompassFeedbackMenu
           recommendationId={item.recommendationToken ?? item.id}
-          itemId={item.id}
+          itemId={compassDestinationId(item)}
+          session={page.session}
+          canAct={canAct}
           itemType={item.type ?? 'place'}
           category={item.category ?? undefined}
           city={city ?? undefined}
           sectionName={sectionName}
-          onWhyPress={onWhyPress}
+          onWhyPress={() => { if (canAct()) onWhyPress(); }}
           onDismiss={onDismiss}
           onRestore={onRestore}
         />
@@ -220,7 +238,7 @@ function CompassPickCard({ item, sectionName, onWhyPress, onDismiss, onRestore }
       ) : null}
 
       {/* Reason / context */}
-      <Pressable style={s.reasonPill} onPress={onWhyPress} hitSlop={4}>
+      <Pressable style={s.reasonPill} onPress={() => { if (canAct()) onWhyPress(); }} hitSlop={4}>
         <Sparkles size={9} color={color.signal} />
         <Text style={s.reasonText} numberOfLines={2}>{formatCompassContext(item)}</Text>
       </Pressable>
@@ -299,32 +317,35 @@ export function CompassPicksSection({
     enabled,
   });
 
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  const [whyId, setWhyId]         = useState<string | null>(null);
-  const [whyOpen, setWhyOpen]     = useState(false);
+  const page = useCompassCards(compass, enabled);
+  const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
+  const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
+  const displayItems = page.items.filter(item => !hidden.has(item)).slice(0, 8);
+  const why = explaining && displayItems.includes(explaining) ? explaining.recommendationToken : undefined;
 
-  // Compute display items before the analytics effect so the effect can read them
-  const sectionItems: CompassFeedItem[] = (compass.data?.sections ?? [])
-    .flatMap((sec) => sec.items ?? []);
-  const safeItems: CompassFeedItem[] = compass.data?.safeItems ?? [];
-  const raw = sectionItems.length > 0 ? sectionItems : safeItems;
-  const displayItems = raw.filter((item) => !dismissed.has(item.id));
-
-  // Fire compass_card_viewed once per batch when items first appear
-  const viewedBatchRef = useRef<string>('');
-  useEffect(() => {
-    if (displayItems.length === 0) return;
-    const batchKey = displayItems.slice(0, 8).map((i) => i.id).join(',');
-    if (batchKey === viewedBatchRef.current) return;
-    viewedBatchRef.current = batchKey;
-    postCompassAnalyticsEvent({
-      event_name:             'compass_card_viewed',
-      compass_engine_version: COMPASS_ENGINE_VERSION,
-      section_name:           'compass_picks',
-      city:                   effectiveCity ?? undefined,
-      metadata:               { count: Math.min(displayItems.length, 8) },
+  function dismiss(item: CompassFeedItem, remove: boolean) {
+    if (!page.current()) return;
+    setHidden(previous => {
+      const next = new Set(page.items.filter(row => previous.has(row)));
+      if (remove) next.add(item);
+      else next.delete(item);
+      return next;
     });
-  }, [displayItems, effectiveCity]);
+  }
+
+  function confirmed(item: CompassFeedItem) {
+    if (!page.session || !page.current() || page.seen.has(item.id)) return;
+    page.seen.add(item.id);
+    void postCompassAnalyticsEvent({
+      event_name: 'compass_card_viewed',
+      compass_engine_version: COMPASS_ENGINE_VERSION,
+      item_id: item.id,
+      item_type: item.type,
+      section_name: 'compass_picks',
+      city: effectiveCity ?? undefined,
+      metadata: { count: 1 },
+    }, page.session);
+  }
 
   // Never render if Compass is disabled
   if (!enabled) return null;
@@ -355,44 +376,29 @@ export function CompassPicksSection({
     <>
       <View style={s.container}>
         <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} />
-        <ScrollView
+        <EventMenuScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.row}
         >
-          {displayItems.slice(0, 8).map((item) => (
-            <CompassPickCard
-              key={item.id}
-              item={item}
-              sectionName="compass_picks"
-              onWhyPress={() => {
-                setWhyId(item.recommendationToken ?? item.id);
-                setWhyOpen(true);
-              }}
-              onDismiss={() =>
-                setDismissed((prev) => {
-                  const next = new Set(prev);
-                  next.add(item.id);
-                  return next;
-                })
-              }
-              onRestore={() =>
-                setDismissed((prev) => {
-                  const next = new Set(prev);
-                  next.delete(item.id);
-                  return next;
-                })
-              }
-            />
+          {displayItems.map(item => (
+            <VisibleRecommendation key={item.recommendationToken ?? item.id} surface="compass"
+              item={item.id} token={item.recommendationToken} page={page}
+              onConfirmed={() => confirmed(item)}>
+              <CompassPickCard
+                page={page}
+                item={item}
+                sectionName="compass_picks"
+                onWhyPress={() => setExplaining(item)}
+                onDismiss={() => dismiss(item, true)}
+                onRestore={() => dismiss(item, false)}
+              />
+            </VisibleRecommendation>
           ))}
-        </ScrollView>
+        </EventMenuScrollView>
       </View>
-
-      <CompassWhySheet
-        visible={whyOpen}
-        recommendationId={whyId}
-        onClose={() => { setWhyOpen(false); setWhyId(null); }}
-      />
+      {why && <CompassWhySheet key={why} visible session={page.session}
+        recommendationId={why} onClose={() => setExplaining(null)} />}
     </>
   );
 }

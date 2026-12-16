@@ -18,13 +18,14 @@ import type { Server } from "node:http";
 import express from "express";
 import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
+import { encodeRecommendationToken } from "../compass/CompassExplanationEngine.js";
 import compassRouter from "../routes/compass.js";
 
 // ── Fake Supabase client ───────────────────────────────────────────────────────
 
 type Row = Record<string, unknown>;
 
-function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset') {
+function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset' | 'prefs-read' | 'context-read' | 'context-write') {
   const s = store;
   function tbl(name: string): Row[] {
     if (!s[name]) s[name] = [];
@@ -46,7 +47,9 @@ function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 
 
     b.maybeSingle = () => ({
       then: (resolve: Function) =>
-        resolve(tableName === 'compass_settings' && (fault === 'readback' || fault === 'missing')
+        resolve((tableName === 'compass_settings' && (fault === 'readback' || fault === 'missing'))
+          || (fault === 'prefs-read' && tableName === 'compass_user_preferences')
+          || (fault === 'context-read' && tableName === 'compass_recent_context')
           ? { data: null, error: fault === 'missing' ? null : {message:'private read error'} }
           : { data: applyFilters(_rows)[0] ?? null, error: null }),
     });
@@ -69,6 +72,9 @@ function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 
     };
 
     b.upsert = (row: Row, _opts?: unknown) => {
+      if (fault === 'context-write' && tableName === 'compass_recent_context') {
+        return Promise.resolve({ data:null, error:{message:'private write error'} });
+      }
       const existing = tbl(tableName);
       const idx = existing.findIndex((r) => r["user_id"] === row["user_id"]);
       if (idx >= 0) existing[idx] = { ...existing[idx]!, ...row };
@@ -431,5 +437,74 @@ describe("Compass privacy settings and reset acknowledgement", () => {
       assert.deepEqual(store.compass_settings,[prefsRow({use_history:false})]);
       assert.deepEqual(store.compass_recent_context,[{user_id:other}]);
     }
+  });
+});
+
+describe('Retained Compass picks',()=>{
+  const item='gem:local';
+  const token=(userId=USER_ID)=>encodeRecommendationToken({userId,itemId:item,itemType:'hidden_gem',
+    sectionName:'compass_picks',explanationKey:'compass_picks:category'});
+  const feedback=(recommendationId=token())=>({recommendationId,action:'hide_this',itemType:'hidden_gem'});
+  function fixture() {
+    return {
+      compass_user_preferences:[prefsRow({ignored_item_ids:['old']})],
+      compass_recent_context:[{user_id:USER_ID,signals:{intent:'food',session_suppressed_ids:['previous']}}],
+      compass_served_recommendations:[{user_id:USER_ID,item_type:'hidden_gem',item_id:item,recommendation_id:token(),
+        revoked_at:null as string|null,explanation_key:'compass_picks:category',
+        ranking_factors:{compassMatch:89,communityScore:10,factors:[{key:'city_match',label:'City',weight:1}]}}],
+      compass_feedback:[] as Row[],compass_feedback_events:[] as Row[],
+    };
+  }
+
+  for(const fault of ['prefs-read','context-read','context-write'] as const) {
+    it('returns a negative acknowledgement without erasing previous preferences after '+fault,async()=>{
+      const store=fixture();
+      _setTestClient(makeFakeClient(store,fault).fakeClient,true);
+      const result=await r('POST','/api/compass/feedback',{...feedback(),action:fault==='prefs-read'?'hide_this':'not_now'});
+      assert.deepEqual(result.json,{updated:false});
+      assert.deepEqual(store.compass_user_preferences[0]!.ignored_item_ids,['old']);
+      assert.deepEqual(store.compass_recent_context[0]!.signals,{intent:'food',session_suppressed_ids:['previous']});
+      assert.deepEqual(store.compass_feedback,[]);
+    });
+  }
+
+  for(const scenario of ['withdrawn','unserved','other account','other type','tampered','other source'] as const) {
+    it('does not change private preferences or publish a signal for '+scenario,async()=>{
+      const store=fixture();
+      const request=feedback();
+      if (scenario==='withdrawn') store.compass_served_recommendations[0]!.revoked_at=new Date().toISOString();
+      if (scenario==='unserved') store.compass_served_recommendations=[];
+      if (scenario==='other account') request.recommendationId=token('someone-else');
+      if (scenario==='other type') request.itemType='event';
+      if (scenario==='other source') store.compass_served_recommendations[0]!.item_id='other';
+      if (scenario==='tampered') request.recommendationId=Buffer.from(JSON.stringify({
+        ...JSON.parse(Buffer.from(token(),'base64url').toString()),itemId:'other',
+      })).toString('base64url');
+      _setTestClient(makeFakeClient(store).fakeClient,true);
+      const result=await r('POST','/api/compass/feedback',request);
+      assert.deepEqual(result.json,{updated:false});
+      assert.deepEqual(store.compass_user_preferences[0]!.ignored_item_ids,['old']);
+      assert.deepEqual(store.compass_feedback_events,[]);
+      assert.deepEqual(store.compass_feedback,[]);
+    });
+  }
+
+  it('attributes an accepted hide to the served entity and keeps its signed receipt separate',async()=>{
+    const store=fixture();
+    _setTestClient(makeFakeClient(store).fakeClient,true);
+    assert.deepEqual((await r('POST','/api/compass/feedback',feedback())).json,{updated:true});
+    assert.deepEqual(store.compass_user_preferences[0]!.ignored_item_ids,['old',item]);
+    for (const rows of [store.compass_feedback_events,store.compass_feedback]) {
+      assert.equal(rows[0]?.item_id,item);
+      assert.equal(rows[0]?.recommendation_id,token());
+    }
+  });
+
+  it('withholds a withdrawn explanation and scores',async()=>{
+    const store=fixture();
+    store.compass_served_recommendations[0]!.revoked_at=new Date().toISOString();
+    _setTestClient(makeFakeClient(store).fakeClient,true);
+    const reply=await r('GET','/api/compass/why/'+token());
+    assert.deepEqual(reply.json,{explanation:'Recommendation not found or not available for your account.'});
   });
 });

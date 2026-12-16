@@ -239,6 +239,7 @@ export interface CompassWhyFactor {
 
 export async function fetchCompassWhy(
   recommendationId: string,
+  session?: MessagingOwnerRequest,
 ): Promise<{
   ok: boolean;
   explanation?: string;
@@ -249,7 +250,8 @@ export async function fetchCompassWhy(
 }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch(`/api/compass/why/${encodeURIComponent(recommendationId)}`);
+    const path = `/api/compass/why/${encodeURIComponent(recommendationId)}`;
+    const r = session ? await fetchOwnedApi(path, { owner: session }) : await authedFetch(path);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
     return {
@@ -293,14 +295,15 @@ export async function postCompassFeedback(body: {
   hashtag?: string;
   topic?: string;
   targetUserId?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}, session?: MessagingOwnerRequest): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/feedback', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    const path = '/api/compass/feedback';
+    const r = session ? await fetchOwnedApi(path, { owner: session, method: 'POST', body })
+      : await authedFetch(path, { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
+    if ((await r.json())?.updated !== true) return { ok: false, error: 'not_updated' };
+    if (session?.isCurrent()) await clearCachedFeed(session.ownerId);
     return { ok: true };
   } catch {
     return { ok: false, error: 'network_error' };
@@ -311,6 +314,7 @@ export async function postCompassFeedback(body: {
 
 /** One-shot dedupe: recommendationIds already reported as viewed this session. */
 const reportedViewedIds = new Set<string>();
+onDiscoveryScopeChange(() => reportedViewedIds.clear());
 
 /** For tests only — clear the one-shot viewed dedupe set. */
 export function _resetReportedOutcomes(): void { reportedViewedIds.clear(); }
@@ -324,12 +328,19 @@ export function _resetReportedOutcomes(): void { reportedViewedIds.clear(); }
 export function reportCompassViewed(
   recommendationId: string | null | undefined,
   itemId?: string | null,
+  session?: MessagingOwnerRequest,
 ): void {
-  const key = recommendationId ?? (itemId ? `item:${itemId}` : null);
-  if (!key) return;
+  const receipt = recommendationId ?? (itemId ? `item:${itemId}` : null);
+  if (!receipt || (session && (!session.isCurrent() || !recommendationId))) return;
+  const key = session ? JSON.stringify([session.ownerId, session.sessionId, receipt]) : receipt;
   if (!isSupabaseConfigured || !apiBase()) return;
   if (reportedViewedIds.has(key)) return;
   reportedViewedIds.add(key);
+  if (session) {
+    void fetchOwnedApi('/api/compass/outcomes', { owner: session, method: 'POST', body: { recommendationId, stage: 'viewed' } })
+      .then(result => { if (!result.ok) reportedViewedIds.delete(key); }, () => reportedViewedIds.delete(key));
+    return;
+  }
   void authedFetch('/api/compass/outcomes', {
     method: 'POST',
     body: JSON.stringify(

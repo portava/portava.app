@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react';
+import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { useState, useCallback, useRef } from 'react';
 import { fetchCompassWhy, type CompassWhyFactor } from '../../services/compass.ts';
 
 interface UseCompassWhyExplanationResult {
@@ -11,7 +12,8 @@ interface UseCompassWhyExplanationResult {
   clear:          () => void;
 }
 
-export function useCompassWhyExplanation(): UseCompassWhyExplanationResult {
+export function useCompassWhyExplanation(session?: MessagingOwnerRequest): UseCompassWhyExplanationResult {
+  const generation = useRef(0);
   const [explanation, setExplanation]       = useState<string | null>(null);
   const [factors, setFactors]               = useState<CompassWhyFactor[]>([]);
   const [compassMatch, setCompassMatch]     = useState<number | null>(null);
@@ -19,8 +21,10 @@ export function useCompassWhyExplanation(): UseCompassWhyExplanationResult {
   const [loading, setLoading]               = useState(false);
 
   const fetch = useCallback(async (recommendationId: string): Promise<string | null> => {
+    const current = ++generation.current;
     setLoading(true);
-    const r = await fetchCompassWhy(recommendationId);
+    const r = await fetchCompassWhy(recommendationId, session);
+    if (current !== generation.current || session?.isCurrent() === false) return null;
     setLoading(false);
     const text = r.ok ? (r.explanation ?? null) : null;
     setExplanation(text);
@@ -28,9 +32,11 @@ export function useCompassWhyExplanation(): UseCompassWhyExplanationResult {
     setCompassMatch(r.ok ? (r.compassMatch ?? null) : null);
     setCommunityScore(r.ok ? (r.communityScore ?? null) : null);
     return text;
-  }, []);
+  }, [session]);
 
   const clear = useCallback(() => {
+    generation.current++;
+    setLoading(false);
     setExplanation(null);
     setFactors([]);
     setCompassMatch(null);

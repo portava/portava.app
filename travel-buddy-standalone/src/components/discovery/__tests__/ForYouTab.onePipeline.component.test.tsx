@@ -75,13 +75,17 @@ jest.mock('../../../hooks/useCommunityDiscovery', () => ({
 // ── Heavy child component stubs ───────────────────────────────────────────────
 
 const Null = () => null;
+const mockPlanAction = jest.fn();
 
 // NOTE: intentional stub — renders the place name so the test can read which
 // list is on screen; the real card pulls react-native-maps.
 jest.mock('../PlaceCard', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return { __esModule: true, default: ({ place, onPress }: { place: { name: string }; onPress: () => void }) => React.createElement(Text, {onPress}, `card:${place.name}`) };
+  return { __esModule: true, default: ({ place, onPress, onAddToPlan }: { place: { name: string }; onPress: () => void; onAddToPlan: () => void }) => {
+    mockPlanAction(onAddToPlan);
+    return React.createElement(Text, {onPress}, `card:${place.name}`);
+  } };
 });
 // NOTE: expose the host's detail selection without a native modal.
 jest.mock('../PlaceDetailSheet', () => ({
@@ -94,7 +98,10 @@ jest.mock('../../DiscoveryShareSheet', () => ({
     ? require('react').createElement(require('react-native').Text,null,'share:'+item.title) : null,
 }));
 // NOTE: intentional stub — not under test; pulls Supabase.
-jest.mock('../../compass/CompassFeedbackMenu', () => ({ CompassFeedbackMenu: Null }));
+const mockFeedback = jest.fn();
+jest.mock('../../compass/CompassFeedbackMenu', () => ({
+  CompassFeedbackMenu: (props: unknown) => { mockFeedback(props); return null; },
+}));
 // NOTE: intentional stub — not under test; pulls Supabase.
 jest.mock('../../compass/CompassWhySheet', () => ({ CompassWhySheet: Null }));
 // NOTE: intentional stub — not under test; pulls Supabase + native modules.
@@ -215,4 +222,29 @@ it.each(['detail','share'])('closes the Compass %s when the same ID is returned 
   await view.rerender(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
   expect(screen.queryByText(sheet+':Compass Cafe')).toBeNull();
   expect(screen.getByText('card:Corrected Cafe')).toBeTruthy();
+});
+
+it('only restores the exact dismissed response and retires its add action on correction', async()=>{
+  const add=jest.fn();
+  const view=await render(<ForYouTab destination="Lisbon" onAddToPlan={add} />);
+  await screen.findByText('card:Compass Cafe');
+  const retained=mockPlanAction.mock.calls.at(-1)![0];
+  const feedback=mockFeedback.mock.calls.at(-1)![0];
+  expect(feedback.itemId).toBe(COMPASS_ITEM.id);
+  await act(async()=>feedback.onDismiss());
+  expect(screen.queryByText('card:Compass Cafe')).toBeNull();
+  await act(async()=>feedback.onRestore());
+  expect(screen.getByText('card:Compass Cafe')).toBeTruthy();
+  const previous=mockFeedback.mock.calls.at(-1)![0];
+  await act(async()=>previous.onDismiss());
+  const replacement={...COMPASS_ITEM,title:'Corrected Cafe'};
+  mockUseCompassFeed.mockReturnValue({
+    data:{sections:[{name:'for_you',items:[replacement]}]},compassEnabled:true,refresh:jest.fn(),
+  });
+  await view.rerender(<ForYouTab destination="Lisbon" onAddToPlan={add} />);
+  expect(screen.getByText('card:Corrected Cafe')).toBeTruthy();
+  await act(async()=>{previous.onRestore();previous.onDismiss();retained();});
+  expect(add).not.toHaveBeenCalled();
+  expect(screen.getByText('card:Corrected Cafe')).toBeTruthy();
+  expect(screen.queryByText('card:Compass Cafe')).toBeNull();
 });

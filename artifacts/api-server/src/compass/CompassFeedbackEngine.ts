@@ -27,6 +27,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { decodeRecommendationToken } from "./CompassExplanationEngine.js";
 import { invalidate } from "./CompassCacheEngine.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -108,14 +109,14 @@ const ACTION_WEIGHT_DELTA: Partial<Record<FeedbackAction, number>> = {
 
 async function loadPrefs(db: SupabaseClient, userId: string): Promise<any> {
   try {
-    const { data } = await db
+    const { data, error } = await db
       .from("compass_user_preferences")
       .select("*")
       .eq("user_id", userId)
       .maybeSingle();
-    return (data as any) ?? {};
+    return error ? null : (data ?? {});
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -142,20 +143,10 @@ async function logFeedbackEvent(
   db:               SupabaseClient,
   userId:           string,
   req:              FeedbackRequest,
+  itemId:           string,
   prefsChanged:     Partial<PrefsUpdate>,
 ): Promise<void> {
   try {
-    const itemId = (() => {
-      try {
-        const decoded = JSON.parse(
-          Buffer.from(req.recommendationId, "base64url").toString("utf8"),
-        );
-        return (decoded.itemId as string) ?? req.recommendationId;
-      } catch {
-        return req.recommendationId;
-      }
-    })();
-
     await db.from("compass_feedback_events").insert({
       user_id:           userId,
       recommendation_id: req.recommendationId,
@@ -182,7 +173,13 @@ export async function processFeedback(
 ): Promise<FeedbackResult> {
   if (!db) return { updated: false };
 
-  const currentPrefs = await loadPrefs(db, userId);
+  const signed = decodeRecommendationToken(req.recommendationId);
+  if (signed && (signed.userId !== userId || signed.itemType !== req.itemType)) return { updated: false };
+  const itemId = signed?.itemId ?? req.recommendationId;
+  const prefs = await loadPrefs(db, userId);
+  if (!prefs) return { updated: false };
+  // Do not mutate array/JSON references retained by a read before its write succeeds.
+  const currentPrefs = structuredClone(prefs);
   const update: PrefsUpdate = {};
 
   switch (req.action) {
@@ -225,15 +222,6 @@ export async function processFeedback(
 
     // ── not_interested — item suppression + type/category penalty ────────────
     case "not_interested": {
-      const itemId = (() => {
-        try {
-          const d = JSON.parse(Buffer.from(req.recommendationId, "base64url").toString("utf8"));
-          return (d.itemId as string) ?? req.recommendationId;
-        } catch {
-          return req.recommendationId;
-        }
-      })();
-      // Suppress this specific item permanently
       const ignored: string[] = (currentPrefs.ignored_item_ids as string[]) ?? [];
       if (!ignored.includes(itemId)) ignored.push(itemId);
       update.ignored_item_ids = ignored.slice(-500);
@@ -317,17 +305,6 @@ export async function processFeedback(
     // affecting the user's long-term preferences.
     case "not_now": {
       try {
-        // Decode the recommendation token to get the raw item ID — the feed
-        // route filters session_suppressed_ids against item.id, so we must
-        // store the entity ID (not the signed token) for the check to match.
-        const notNowItemId = (() => {
-          try {
-            const d = JSON.parse(Buffer.from(req.recommendationId, "base64url").toString("utf8"));
-            return (d.itemId as string) ?? req.recommendationId;
-          } catch {
-            return req.recommendationId;
-          }
-        })();
         // Read-modify-write of the whole `signals` JSON column: the upsert
         // below writes `sigs` back in full. An unchecked failed read arrives as
         // `{ data: null }`, collapses to `{}`, and the upsert then replaces the
@@ -341,12 +318,12 @@ export async function processFeedback(
           .select("signals")
           .eq("user_id", userId)
           .maybeSingle();
-        if (ctxErr) break;
-        const sigs = ((ctxRow?.signals ?? {}) as Record<string, unknown>);
+        if (ctxErr) return { updated: false };
+        const sigs = structuredClone((ctxRow?.signals ?? {}) as Record<string, unknown>);
         const suppressed: string[] = (sigs.session_suppressed_ids as string[]) ?? [];
-        if (!suppressed.includes(notNowItemId)) suppressed.push(notNowItemId);
+        if (!suppressed.includes(itemId)) suppressed.push(itemId);
         sigs.session_suppressed_ids = suppressed.slice(-100);
-        await db
+        const { error } = await db
           .from("compass_recent_context")
           .upsert(
             {
@@ -356,20 +333,13 @@ export async function processFeedback(
             },
             { onConflict: "user_id" },
           );
-      } catch { /* best-effort — non-blocking */ }
+        if (error) return { updated: false };
+      } catch { return { updated: false }; }
       break;
     }
 
     // ── hide_this — permanently suppress this specific item ───────────────────
     case "hide_this": {
-      const itemId = (() => {
-        try {
-          const d = JSON.parse(Buffer.from(req.recommendationId, "base64url").toString("utf8"));
-          return (d.itemId as string) ?? req.recommendationId;
-        } catch {
-          return req.recommendationId;
-        }
-      })();
       const ignored: string[] = (currentPrefs.ignored_item_ids as string[]) ?? [];
       if (!ignored.includes(itemId)) ignored.push(itemId);
       update.ignored_item_ids = ignored.slice(-500);
@@ -388,14 +358,6 @@ export async function processFeedback(
 
     // ── already_went — treat as stronger not_interested for this item ─────────
     case "already_went": {
-      const itemId = (() => {
-        try {
-          const d = JSON.parse(Buffer.from(req.recommendationId, "base64url").toString("utf8"));
-          return (d.itemId as string) ?? req.recommendationId;
-        } catch {
-          return req.recommendationId;
-        }
-      })();
       const ignored: string[] = (currentPrefs.ignored_item_ids as string[]) ?? [];
       if (!ignored.includes(itemId)) ignored.push(itemId);
       update.ignored_item_ids = ignored.slice(-500);
@@ -415,7 +377,7 @@ export async function processFeedback(
   // Ordered per spec: event write → prefs update → cache invalidation.
   // compass_feedback_events is the authoritative append-only audit log; it is
   // written first so the record exists even if the subsequent prefs update fails.
-  await logFeedbackEvent(db, userId, req, update);
+  await logFeedbackEvent(db, userId, req, itemId, update);
 
   try {
     // applyPrefsUpdate throws on DB error — we must treat this as a hard failure.
