@@ -460,6 +460,39 @@ describe("B. drafts and the share-link preview", () => {
     assert.equal(writesTo(d, "event_drafts").length, 0);
   });
 
+  it("draft identity comes from the row even when saved data includes a stale ID", async () => {
+    const s = world();
+    s.event_drafts![0]!.data = { id: EV, title: "Edited walk", updatedAt: at(10) };
+    install(s);
+    const result = await call("GET", "/events/drafts", "host");
+    assert.equal(result.status, 200, result.raw);
+    assert.equal(result.body.drafts[0].id, DRAFT);
+    assert.equal(result.body.drafts[0].updatedAt, at(9));
+    assert.equal(result.body.drafts[0].title, "Edited walk");
+    assert.equal(result.cacheControl, "private, no-store");
+  });
+
+  for (const mode of ["failed", "no match", "stale", "malformed", "racing edit", "owner change", "acknowledged"] as const) {
+    it(`draft discard checks the displayed version and write receipt — ${mode}`, async () => {
+      const s = world();
+      const d = install(s, { overrides: { event_drafts: calls => {
+        if (!has(calls, "delete")) return null;
+        if (mode === "failed") return { data: null, error: FAIL };
+        if (mode === "no match") return { data: [], error: null };
+        if (mode === "racing edit") s.event_drafts![0]!.last_saved_at = at(10);
+        if (mode === "owner change") s.event_drafts![0]!.host_id = OTHER;
+        return null;
+      } } });
+      const revision = mode === "malformed" ? "not-a-time" : mode === "stale" ? at(8) : at(9);
+      const result = await call("DELETE", `/events/drafts/${DRAFT}`, "host", undefined, { "x-event-draft-revision": revision });
+      const expected = mode === "acknowledged" ? 200 : mode === "failed" ? 500 : mode === "malformed" ? 400 : 409;
+      assert.equal(result.status, expected, result.raw);
+      assert.equal(d.seed.event_drafts!.length, expected === 200 ? 0 : 1);
+      if (expected === 200) assert.deepEqual(result.body, { ok: true });
+      else assert.notEqual(result.body.ok, true);
+    });
+  }
+
   it("RED before: DELETE /events/drafts/:id — an unread draft is 503, not 404; the draft is still there", async () => {
     const d = install(world(), { faults: [{ table: "event_drafts" }] });
     assertRefused(await call("DELETE", `/events/drafts/${DRAFT}`, "host"), /event_drafts/);

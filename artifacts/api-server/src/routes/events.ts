@@ -1962,8 +1962,8 @@ router.get("/events/requests", async (req, res) => {
 function toClientDraft(row: Record<string, any>): Record<string, any> {
   const { data, last_saved_at, host_id, ...rest } = row;
   return {
-    ...rest,
     ...(data && typeof data === "object" ? data : {}),
+    ...rest,
     updatedAt: last_saved_at,
   };
 }
@@ -1971,6 +1971,7 @@ function toClientDraft(row: Record<string, any>): Record<string, any> {
 // ── GET /api/events/drafts ────────────────────────────────────────────────────
 
 router.get("/events/drafts", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -2018,6 +2019,7 @@ router.post("/events/drafts", async (req, res) => {
 // ── GET /api/events/drafts/:draftId ──────────────────────────────────────────
 
 router.get("/events/drafts/:draftId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -2082,11 +2084,22 @@ router.delete("/events/drafts/:draftId", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: existing, error: draftErr } = await sc.from("event_drafts").select("host_id").eq("id", draftId).maybeSingle(); if (draftErr) throw new EventAccessUnavailableError("event_drafts", draftErr); // wave 5 (event reads): was 404
+  const { data: existing, error: draftErr } = await sc.from("event_drafts").select("host_id, last_saved_at").eq("id", draftId).maybeSingle(); if (draftErr) throw new EventAccessUnavailableError("event_drafts", draftErr); // wave 5 (event reads): was 404
   if (!existing) { sendError(res, "not_found", "Draft not found"); return; }
   if ((existing as any).host_id !== user.id) { sendError(res, "forbidden", "Not your draft"); return; }
 
-  await sc.from("event_drafts").delete().eq("id", draftId);
+  // Bind the destructive write to the reviewed draft. Older clients still
+  // protect the version read above against edits during this request.
+  const revision = req.get("x-event-draft-revision") ?? existing.last_saved_at;
+  if (!z.string().datetime({ offset: true }).safeParse(revision).success) {
+    sendError(res, "invalid_payload", "Invalid draft revision"); return;
+  }
+  const { data: removed, error } = await sc.from("event_drafts").delete()
+    .eq("id", draftId).eq("host_id", user.id).eq("last_saved_at", revision).select("id");
+  if (error) { sendError(res, "db_error", "Could not confirm draft removal"); return; }
+  if (removed?.length !== 1 || removed[0]?.id !== draftId) {
+    sendError(res, "conflict", "The draft changed. Refresh before discarding it."); return;
+  }
   res.json({ ok: true });
 });
 

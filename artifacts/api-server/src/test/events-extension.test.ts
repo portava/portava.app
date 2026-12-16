@@ -85,11 +85,12 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
   function chain(tableName: string, filtered: Row[]) {
     let limitCount: number | null = null;
     let singleMode = false;
+    let returningDelete = false;
     let pendingOp: null | { type: "delete" } | { type: "update"; data: Row } = null;
     let isNullCols: string[] = [];
 
     const obj: any = {
-      select()  { return obj; },
+      select()  { returningDelete = pendingOp?.type === "delete"; return obj; },
       insert(data: Row | Row[]) {
         const table = db[tableName] ?? (db[tableName] = { rows: [] });
         if (table.nextInsertError) {
@@ -182,7 +183,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           if (pendingOp.type === "delete") {
             const toDelete = new Set(filtered.map((r) => r.id ?? JSON.stringify(r)));
             table.rows = table.rows.filter((r) => !toDelete.has(r.id ?? JSON.stringify(r)));
-            filtered = [];
+            if (!returningDelete) filtered = [];
           } else if (pendingOp.type === "update") {
             const updateData = (pendingOp as { type: "update"; data: Row }).data;
             filtered = filtered.map((row) => {
@@ -209,7 +210,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           if (pendingOp.type === "delete") {
             const toDelete = new Set(filtered.map((r) => r.id ?? JSON.stringify(r)));
             table.rows = table.rows.filter((r) => !toDelete.has(r.id ?? JSON.stringify(r)));
-            filtered = [];
+            if (!returningDelete) filtered = [];
           } else if (pendingOp.type === "update") {
             const updateData = (pendingOp as { type: "update"; data: Row }).data;
             filtered = filtered.reduce<Row[]>((acc, row) => {
