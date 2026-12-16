@@ -33,10 +33,14 @@ const credit = z.object({locator, issuer:name, booking:name, native_receipt:name
 const receipt=z.object({locator,terms:z.unknown(),issuer:name,booking:name,receipt:name,settlement,billing:z.object({currency,amount_minor:amount,shares:z.record(id,n)}),valid_until:n,state:z.literal('confirmed')});
 const handle=z.object({processor:name,intentRef:name,chargeModel:z.enum(['direct','platform','destination']),recipientRef:name.nullable()});
 const observation=z.object({at:z.string().datetime({offset:true}),captured:n,refunded:n,capturable:n,state:z.enum(PAYMENT_INTENT_STATES as [string,...string[]])});
+// The current state of each processor dispute on the charge (4320). The service
+// client sends trail_fare_instruction only once 4320's receipt is present.
+const fareDispute=z.object({state:z.enum(['needs_response','under_review','won','lost']),amount_minor:amount,currency,
+  at:z.string().datetime({offset:true})});
 const instruction=z.object({id,created_at:z.string().datetime({offset:true}),request:id,version:id,quote:id,line:n,provider:name,amount,currency,until:n,
   refund_pending_minor:n.optional(),refund_rejected_count:n.optional(),refund_credited_minor:n.optional(),last_verified:observation.nullable(),native_canceled:z.boolean(),
   binding:allocation.extend({locator,native_amount_minor:amount,issuer:name,booking:name,native_receipt:name,settlement}),void_requested:z.boolean(),
-  withdrawn:z.boolean(),claimed:z.boolean(),intent:handle.nullable()});
+  withdrawn:z.boolean(),claimed:z.boolean(),intent:handle.nullable(),disputes:z.array(fareDispute).optional()});
 export const fareDecision=z.discriminatedUnion('action',[
   z.object({action:z.literal('authorize'),line:n,token:digest}).strict(),
   z.object({action:z.literal('withdraw'),instruction:id}).strict(),
@@ -65,15 +69,20 @@ export interface TrailFareOwners {
 }
 
 export interface FareScope {actor:string;target:string;request_id:string}
-async function rpc(name:string,args:Record<string,unknown>) {
+// A funding snapshot pass passes `trace` to record each store reply it reads.
+async function rpc(name:string,args:Record<string,unknown>,trace?:Trace) {
   const client=getServiceClient();
   if (!client) throw new Error('Trips storage unavailable');
   const result=await client.rpc(name,args);
-  if(result.error) throw new Error('Trips storage unavailable');
+  if(result.error) {
+    if(trace) traceOf(trace,'store.'+name,args,{thrown:true});
+    throw new Error('Trips storage unavailable');
+  }
+  if(trace) traceOf(trace,'store.'+name,args,result.data);
   return result.data;
 }
-async function current(scope:FareScope,read:typeof rpc=rpc) {
-  const value=await read('trail_fare_context',{actor:scope.actor,target:scope.target,request_id:scope.request_id});
+async function current(scope:FareScope,trace?:Trace) {
+  const value=await rpc('trail_fare_context',{actor:scope.actor,target:scope.target,request_id:scope.request_id},trace);
   if(value?.error) return null;
   return context.parse(value);
 }
@@ -97,6 +106,12 @@ async function verified(ctx:Context,l:Line,owners?:TrailFareOwners) {
       allocation:l.allocation,issuer:l.provider,booking:v.data.booking,receipt:v.data.receipt,settlement:v.data.settlement,until};
     return {p,token:rankingDigest(p)};
   } catch {return null;}
+}
+// An open or lost dispute contests the charge: the payer's bank may already have
+// returned the money, so it can be neither refunded nor credited again. A won
+// dispute leaves the charge standing. Exposure keeps the full charge either way.
+function contested(row:{disputes?:z.infer<typeof fareDispute>[]}) {
+  return (row.disputes??[]).some(d=>d.state!=='won');
 }
 async function history(actor:string,target:string,request_id:string|null) {
   const result=await rpc('trail_fare_instruction',{actor,target,request_id,op:'history',p:{}});
@@ -163,7 +178,7 @@ async function summarizeFares(rows:History[],owners?:TrailFareOwners) {
     const canVoid=!['canceled','captured','partially_captured','refunded','partially_refunded'].includes(status.state) &&
       owners?.payments?.id==='fake' && fakePaymentProviderPermitted() && Boolean(await cancellationFor(row.binding,owners));
     const local = owners?.payments?.id==='fake' && fakePaymentProviderPermitted();
-    const refund = local && 'captured' in status && status.captured ? await fareCredit(row,owners) : null;
+    const refund = local && 'captured' in status && status.captured && !contested(row) ? await fareCredit(row,owners) : null;
     const previous=refund && await rpc('trail_fare_credit',{actor:row.binding.payer,target:row.binding.trip_id,request_id:row.request,
       p:{...refund,instruction:row.id,command_key:creditKey(row.id,refund.credit),mode:'read'}});
     return {...summary,...status,can_void:canVoid,
@@ -194,13 +209,13 @@ interface CountedLine {
 // persists processor observations and carrier releases. A read-only caller keeps
 // an unrecorded release at its full value and reports it as unrecorded.
 async function countObligations(scope:FareScope,reviewed:Reviewed,rows:History[],nativeOnly:NativeShare[],owners:TrailFareOwners|undefined,persist:boolean,
-  read:typeof rpc=rpc) {
+  trace?:Trace) {
   const totals=new Map<string,bigint>();
   const obligations=new Map<string,bigint>();
   const lines=new Map<History|NativeShare,CountedLine>();
   const provider=owners?.payments??getPaymentProvider();
   const candidates=rows.filter(row=>row.request===scope.request_id && row.version===reviewed.version && row.quote===reviewed.quote);
-  const active=candidates.length || nativeOnly.some(row=>row.version===reviewed.version) ? await current(scope,read) : null;
+  const active=candidates.length || nativeOnly.some(row=>row.version===reviewed.version) ? await current(scope,trace) : null;
   const ctx=active && active.request===scope.request_id && active.version===reviewed.version &&
     active.quote===reviewed.quote && active.generation===reviewed.generation ? active : null;
   const released=async(binding:Parameters<typeof cancellationFor>[0])=>persist
@@ -332,7 +347,7 @@ export interface FundingVisit {id:string;source_key:string;source_revision:numbe
 /** One paid receipt line that funds exactly one visit's cost for its own payer. */
 export interface CreditableReceiptLine {id:string;source_key:string;source_revision:number;source_receipt:string;quote:string;
   start:number;payer:string;currency:string;amount:number;receipt:string;line:number}
-export type WithheldReason='duplicate'|'partial'|'refunded'|'expired'|'payer_changed'|'currency'|'released'|'unverified';
+export type WithheldReason='duplicate'|'partial'|'refunded'|'expired'|'payer_changed'|'currency'|'released'|'unverified'|'disputed';
 /** A receipt line bound to a visit that cannot be credited. Its obligation stays in `commitments`. */
 export interface WithheldReceiptLine {visit:string;payer:string;currency:string;amount:number;receipt:string;line:number;reason:WithheldReason}
 export interface TrailFundingSnapshot {
@@ -366,6 +381,9 @@ function withheldFor(row:BudgetRow,counted:CountedLine,payer:string,visit:Fundin
   if('binding' in row) {
     if(row.binding.payer!==payer) return 'payer_changed';
     if(row.withdrawn || row.void_requested || row.native_canceled) return 'released';
+    if(contested(row)) return 'disputed';
+    // Without dispute evidence a charge cannot fund anything.
+    if(row.intent && row.disputes===undefined) return 'unverified';
   } else if(row.canceled) return 'released';
   if(counted.released || counted.releaseUnrecorded) return 'released';
   // The reviewed plan already prices this line. Crediting it again would count it twice.
@@ -466,8 +484,7 @@ export async function readTrailFundingSnapshot(request:TrailFundingScope&{actor:
   let plan:unknown, previous:unknown;
   for(let pass=0;pass<FUNDING_SNAPSHOT_PASSES;pass++) {
     const trace:Trace=new Map();
-    const read=(fn:string,args:Record<string,unknown>)=>traced(trace,'store.'+fn,args,()=>rpc(fn,args));
-    const result=await fundingPass(request,visits,tracedOwners(owners,trace),clock,read);
+    const result=await fundingPass(request,visits,tracedOwners(owners,trace),clock,trace);
     if(!result) return null;
     // The reviewed plan itself must not change. That is a different review.
     if(pass===0) plan=result.plan;
@@ -481,12 +498,12 @@ export async function readTrailFundingSnapshot(request:TrailFundingScope&{actor:
   return null;
 }
 async function fundingPass(request:TrailFundingScope&{actor:string},visits:readonly FundingVisit[],
-  owners:TrailFareOwners,clock:()=>number,read:typeof rpc):Promise<{plan:unknown;snapshot:TrailFundingSnapshot}|null> {
+  owners:TrailFareOwners,clock:()=>number,trace:Trace):Promise<{plan:unknown;snapshot:TrailFundingSnapshot}|null> {
   const observed=clock();
   const scope:TrailFundingScope={trip:request.trip,version:request.version,generation:request.generation,
     request:request.request,quote:request.quote,surface:request.surface};
   const planArgs={actor:request.actor,target:scope.trip,request_id:scope.request,version_id:scope.version};
-  const raw=await read('trail_fare_plan',planArgs);
+  const raw=await rpc('trail_fare_plan',planArgs,trace);
   const parsed=fundingPlan.safeParse(raw);
   if(!parsed.success) return null;
   const plan=parsed.data;
@@ -505,14 +522,14 @@ async function fundingPass(request:TrailFundingScope&{actor:string},visits:reado
     if(commitments[payer]) continue;
     // One budget snapshot per participant. Mixed currencies stay separate.
     const personal={actor:payer,target:scope.trip,request_id:scope.request};
-    const budget=await read('trail_fare_instruction',{...personal,request_id:null,op:'budget',p:{}});
+    const budget=await rpc('trail_fare_instruction',{...personal,request_id:null,op:'budget',p:{}},trace);
     const rows=z.array(instruction).parse(budget.instructions);
     const nativeOnly=z.array(nativeShare).parse(budget.native);
-    const counted=await countObligations(personal,reviewed,rows,nativeOnly,owners,false,read);
+    const counted=await countObligations(personal,reviewed,rows,nativeOnly,owners,false,trace);
     commitments[payer]={}; reserves[payer]={};
     for(const unit of [...new Set([session,...Object.keys(person.facts.currency_limits??{})])].sort()) {
       const args={actor:payer,target:scope.trip,version_id:scope.version,generation_id:scope.generation,c:unit};
-      const [held,service]=await Promise.all([read('trail_other_reservations',args),read('trail_service_evidence',args)]);
+      const [held,service]=await Promise.all([rpc('trail_other_reservations',args,trace),rpc('trail_service_evidence',args,trace)]);
       const booked=z.object({known:minor,selected:minor}).parse(service);
       reserves[payer]![unit]=BigInt(minor.parse(held));
       const owed=(counted.obligations.get(unit)??0n)-(unit===session?counted.selected:0n)+BigInt(booked.known)-BigInt(booked.selected);
@@ -683,6 +700,8 @@ async function settleFare(scope:FareScope,command:Extract<z.infer<typeof fareDec
   if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return null;
   const row=(await history(scope.actor,scope.target,scope.request_id)).find(r=>r.id===command.instruction);
   if(!row?.intent || row.intent.processor!==provider.id) return null;
+  // A refund after a lost dispute would return the money twice.
+  if(command.action==='request_refund' && contested(row)) return null;
   const status=await paymentStatus(row,provider);
   if(command.action==='capture') {
     if('captured' in status && status.captured) return {state:status.state};
@@ -899,6 +918,20 @@ export async function openTrailFareIntent(scope:FareScope,index:number,token:str
   } catch {return 'reconciling';}
 }
 
+/**
+ * Records a processor dispute on a trail fare charge, under the trip's funding
+ * lock. 'unknown': no trail fare holds this intent. 'mismatch': an unclaimed
+ * fare, another currency, more than the fare, or a dispute already bound to
+ * another fare. Throws when storage is unavailable, so the webhook is retried.
+ */
+export async function recordFareDispute(provider:PaymentProvider,snap:import('./PaymentProvider.js').DisputeSnapshot):
+  Promise<'recorded'|'unknown'|'mismatch'|'invalid'> {
+  const result=await rpc('trail_record_fare_dispute',{provider:provider.id,p:{disputeRef:snap.disputeRef,intentRef:snap.intentRef,
+    recipientRef:snap.recipientRef,state:snap.state,amount:snap.amount,updatedAt:snap.updatedAt}});
+  if(result===null) return 'unknown';
+  if(result?.error==='mismatch') return 'mismatch';
+  return fareDispute.safeParse(result).success ? 'recorded' : 'invalid';
+}
 export async function reconcileFareCredit(provider:PaymentProvider,parent:PaymentIntentSnapshot,
   snap:import('./PaymentProvider.js').RefundSnapshot,eventId:string) {
   if(provider.id!=='fake' || snap.livemode || parent.reference.kind!=='trail_fare') return true;

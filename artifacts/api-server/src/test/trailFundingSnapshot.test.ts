@@ -14,15 +14,20 @@
  */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
-import {it,type TestContext} from 'node:test';
+import {describe,it,type TestContext} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {createClient} from '@supabase/supabase-js';
 import {_setTestServiceClient} from '../lib/supabase.js';
 import {shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
-import {FUNDING_SNAPSHOT_PASSES,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
+import {FUNDING_SNAPSHOT_PASSES,decideFare,fareHistory,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
   type TrailFundingSnapshot} from '../services/payments/trailFareAuthority.js';
-import type {PaymentProvider} from '../services/payments/PaymentProvider.js';
+import {intentHandle,type PaymentProvider} from '../services/payments/PaymentProvider.js';
+import {createFakePaymentProvider} from '../services/payments/FakePaymentProvider.js';
+import {processPaymentWebhook} from '../services/payments/bookingPayments/webhookProcessor.js';
+import type {PaymentSliceDeps} from '../services/payments/bookingPayments/deps.js';
+import {createMemoryLedger,createMemoryStore} from './helpers/memoryBookingPayments.js';
+import {LOCAL_ENV,buildCharge,okValue} from './helpers/paymentFixtures.js';
 
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/trailThreeStopDeparture.json',import.meta.url),'utf8'));
 const now:number=fixture.now;
@@ -51,6 +56,10 @@ interface World {
   /** Processor and carrier calls, by method. */
   external:string[];
   onPlanRead?:(n:number,plan:any)=>void;
+  /** The store's answer to trail_record_fare_dispute. */
+  recordDispute?:(args:Record<string,unknown>)=>unknown;
+  /** The carrier's refund authorization for a booking line, if any. */
+  refundCredit?:(ref:Locator,payer:string)=>unknown;
   /** Runs before every store read is answered. */
   onRead?:(fn:string,args:Record<string,unknown>)=>void;
   /** A one-shot barrier: the nth matching store, processor or carrier read waits for onPause before it is answered. */
@@ -103,7 +112,7 @@ function paid(w:World,o:{payer:string;visit:FundingVisit;amount:number;receipt:s
   const row:Row={id,created_at:new Date(now*1000).toISOString(),request:locator.request,version:o.version??OTHER_VERSION,
     quote:locator.quote,line,provider:'museum',amount:o.amount,currency,until:o.until??now+600,
     refund_pending_minor:o.pending??0,refund_credited_minor:o.credited??refunded,last_verified:null,native_canceled:false,
-    void_requested:false,withdrawn:false,claimed,
+    void_requested:false,withdrawn:false,claimed,disputes:[],
     intent:claimed?{processor:'fake',intentRef:'pi-'+id,chargeModel:'platform',recipientRef:null}:null,
     binding:{trip_id:w.job.trip,revision_digest:'a'.repeat(64),quote_digest:'b'.repeat(64),payer:o.payer,currency,amount_minor:o.amount,
       locator,native_amount_minor:o.amount,issuer:'museum',booking:'booking-'+o.receipt,native_receipt:o.receipt,settlement}};
@@ -136,6 +145,9 @@ function install(t:TestContext,w:World) {
           const {at,captured,refunded,capturable,state}=args.observed;
           return Response.json({at,captured,refunded,capturable,state});
         }
+        // A refund offer is read; a refund request reserves its credit.
+        if(fn==='trail_fare_credit') return Response.json(args.p.mode==='read' ? {state:'available'} : {reserved:true});
+        if(fn==='trail_record_fare_dispute') return Response.json(w.recordDispute?.(args) ?? null);
         return Response.json(null);
       }
       if(fn==='trail_fare_plan') {
@@ -146,8 +158,11 @@ function install(t:TestContext,w:World) {
         return Response.json(plan);
       }
       if(fn==='trail_fare_instruction') {
-        assert.deepEqual([args.request_id,args.op,args.p],[null,'budget',{}]);
-        return Response.json({instructions:w.rows[args.actor]??[],native:w.native[args.actor]??[]});
+        // The budget spans the trip; private history may name one request.
+        assert.ok(args.op==='budget' ? args.request_id===null : args.op==='history',JSON.stringify(args));
+        assert.deepEqual(args.p,{});
+        const rows=(w.rows[args.actor]??[]).filter(r=>args.request_id===null || r.request===args.request_id);
+        return Response.json({instructions:rows,native:args.op==='budget' ? w.native[args.actor]??[] : null});
       }
       if(fn==='trail_fare_context') return Response.json(w.contexts[args.actor]??{error:'forbidden'});
       assert.deepEqual([args.target,args.version_id,args.generation_id],[w.job.trip,w.job.version,w.job.generation]);
@@ -171,6 +186,10 @@ function owners(w:World):TrailFareOwners {
       const r=w.receipts.get(key(ref));
       return w.canceled.has(key(ref)) && r ? {locator:ref,issuer:'museum',booking:r.booking,native_receipt:r.receipt,
         void_receipt:'void-'+r.receipt,state:'canceled',billing:'void_uncaptured',retained_minor:0} : null;
+    },
+    readRefundCredit:async(ref:Locator,payer:string)=>{
+      w.external.push('carrier.readRefundCredit');
+      return w.refundCredit?.(ref,payer) ?? null;
     }};
   const read=async(h:{intentRef:string})=>{
     w.external.push('processor.getPaymentIntent');
@@ -447,6 +466,7 @@ const insideA:Barrier=()=>(fn,args)=>fn==='trail_other_reservations' && args.act
 const betweenCharges:Barrier=w=>(fn,args)=>fn==='processor.getPaymentIntent' && args.intentRef===rowOf(w,A,'paid-B').intent.intentRef;
 // A's obligations are counted; the issuer is asked for the receipt that would fund visit A.
 const atReceiptProof:Barrier=()=>(fn,args)=>fn==='carrier.lookup' && args.receipt==='visit-A';
+const contest=(state:string,amount=60)=>({state,amount_minor:amount,currency:'USD',at:new Date(now*1000).toISOString()});
 const scenarios:{name:string;at:Barrier;change:(w:World)=>void}[]=[
   {name:'unchanged control',at:afterA,change:()=>{}},
   {name:'another review reserves A·USD 25 and C·JPY 400',at:afterA,
@@ -462,6 +482,7 @@ const scenarios:{name:string;at:Barrier;change:(w:World)=>void}[]=[
   {name:'the carrier releases the credited booking',at:afterA,
     change:w=>{w.canceled.add(key(rowOf(w,A,'paid-A').binding.locator));}},
   {name:'the processor stops answering between A’s two charges',at:betweenCharges,change:w=>w.intents.clear()},
+  {name:'a dispute opens on the credited line',at:afterA,change:w=>{rowOf(w,A,'paid-A').disputes=[contest('needs_response')];}},
   {name:'the carrier releases the credited booking before its receipt is proved',at:atReceiptProof,
     change:w=>{w.canceled.add(key(rowOf(w,A,'paid-A').binding.locator));}},
 ];
@@ -615,4 +636,127 @@ it('never mixes a plan line withdrawn while the review context is read',async t=
     const s=await across(w,visits,()=>(fn,args)=>fn==='trail_fare_context' && args.actor===A,change,pass);
     assert.deepEqual(s,fresh,`a change in pass ${pass}`);
   }
+});
+
+// ── Disputes (4320) ──────────────────────────────────────────────────────────
+
+it('withholds a disputed line from credit and keeps its full charge, until the dispute is won',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  const compare=(read:unknown)=>shadowReplanReviewedTrip(w.job,now,{read:async()=>read,refresh:async()=>w.job,clock:()=>now});
+  for(const state of ['needs_response','under_review','lost']) {
+    rowOf(w,A,'paid-A').disputes=[contest(state)];
+    const s=(await snapshot(w,visits))!;
+    assert.deepEqual(credited(s),[],state);
+    assert.deepEqual(reasons(s),[['A','paid-A','disputed'],['B','paid-B','refunded']],state);
+    // The bank may have returned the money, but the payer is still charged until Payments learns otherwise.
+    assert.deepEqual([s.commitments[A]!.USD,s.exposure[A]!.USD,s.complete],[90,105,true],state);
+    const r=await compare({...s,visits});
+    assert.ok('optional' in r,JSON.stringify(r));
+    assert.deepEqual(r.optional,[],'without its credit visit A no longer fits: '+state);
+  }
+  // A won dispute leaves the charge standing, so the line funds visit A again.
+  rowOf(w,A,'paid-A').disputes=[contest('won')];
+  const won=(await snapshot(w,visits))!;
+  assert.deepEqual(credited(won),[['A',A,'USD',60,'paid-A',0]]);
+  // A second, still open dispute on the same charge contests it again.
+  rowOf(w,A,'paid-A').disputes=[contest('won'),contest('needs_response',20)];
+  assert.deepEqual(credited((await snapshot(w,visits))!),[]);
+  // A store without dispute evidence cannot fund anything with a charge.
+  delete rowOf(w,A,'paid-A').disputes;
+  const blind=(await snapshot(w,visits))!;
+  assert.deepEqual(credited(blind),[]);
+  assert.deepEqual(reasons(blind)[0],['A','paid-A','unverified']);
+});
+
+it('refuses a refund and withdraws the refund offer while a charge is disputed or lost',async t=>{
+  const {w}=world();
+  install(t,w);
+  const row=rowOf(w,A,'paid-A');
+  const b=row.binding;
+  w.refundCredit=(ref,payer)=>key(ref)===key(b.locator) && payer===A ? {locator:b.locator,issuer:'museum',booking:b.booking,
+    native_receipt:b.native_receipt,credit:'credit-A',payer:A,currency:'USD',amount_minor:60,state:'refund_authorized'} : null;
+  const scope={actor:A,target:w.job.trip,request_id:OTHER_REQUEST};
+  const offer=async()=>(await fareHistory(A,w.job.trip,OTHER_REQUEST,owners(w))).find(r=>r.id===row.id)!.refund_offer;
+  const token=(await offer())?.token;
+  assert.ok(token,'an undisputed captured charge is offered a refund');
+  for(const state of ['needs_response','under_review','lost']) {
+    row.disputes=[contest(state)];
+    assert.equal(await offer(),null,state);
+    w.writes.length=0; w.external.length=0;
+    assert.equal(await decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w)),null,state);
+    // Nothing is reserved and the processor is never asked: a refund after a lost dispute pays twice.
+    assert.deepEqual([w.writes,w.external],[[],[]],state);
+  }
+  // Control: once the dispute is won, the same command reserves the credit and asks the processor.
+  row.disputes=[contest('won')];
+  w.writes.length=0; w.external.length=0;
+  assert.deepEqual(await decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w)),{state:'refund_pending'});
+  assert.ok(w.writes.includes('trail_fare_credit'));
+  assert.ok(w.external.includes('processor.refundPayment'));
+});
+
+describe('a processor dispute on a trail fare charge, through the payment webhook',()=>{
+  // A captured platform charge on the fake processor, referenced to one trail fare instruction.
+  async function setup(t:TestContext) {
+    const fake=createFakePaymentProvider({env:LOCAL_ENV});
+    const instruction=randomUUID();
+    const created=okValue(await fake.createPaymentIntent({...await buildCharge({key:'fare-1',recipientRef:null,chargeModel:'platform',serviceMinor:60}),
+      reference:{kind:'trail_fare',id:instruction}}),'create');
+    let paid=okValue(await fake.confirmPaymentIntent({idempotencyKey:'fare-1-confirm',intent:intentHandle(created),paymentMethodRef:'pm_fake',returnUrl:null}),'confirm');
+    if(paid.state==='requires_capture') paid=okValue(await fake.capturePaymentIntent({intent:intentHandle(paid),idempotencyKey:'fare-1-capture',
+      amountMinor:'full',partial:null}),'capture');
+    assert.equal(paid.state,'succeeded');
+    fake.control.webhooks.deliver(); // the intent's own events are not under test
+    const store=createMemoryStore();
+    const deps={provider:fake,tax:undefined,store,ledger:createMemoryLedger(),
+      paymentsOperational:()=>({operational:true,reason:'ok'}),bookingParties:async()=>({allowed:true}),
+      personVerified:async()=>'verified',newId:()=>randomUUID(),now:()=>new Date()} as unknown as PaymentSliceDeps;
+    type Recorded={provider:string;p:{state:string;amount:{amountMinor:number;currency:string};updatedAt:string}};
+    const calls:Recorded[]=[];
+    let reply:(p:Recorded['p'])=>unknown=p=>({state:p.state,amount_minor:p.amount.amountMinor,currency:p.amount.currency,at:p.updatedAt});
+    let down=false;
+    const client=createClient('http://127.0.0.1:1','fixture',{auth:{persistSession:false,autoRefreshToken:false},
+      global:{fetch:async(url,init)=>{
+        const fn=String(url).split('/').pop()!, args=JSON.parse(String(init?.body)) as Recorded;
+        assert.equal(fn,'trail_record_fare_dispute','the dispute path calls nothing else');
+        calls.push(args);
+        return down ? new Response('{"message":"unavailable"}',{status:503}) : Response.json(reply(args.p));
+      }}});
+    _setTestServiceClient(client);
+    t.after(()=>_setTestServiceClient(null));
+    const deliver=async()=>Promise.all(fake.control.webhooks.deliver().map(d=>processPaymentWebhook(deps,d)));
+    return {fake,paid,store,calls,deliver,answer:(r:typeof reply)=>{reply=r;},fail:()=>{down=true;}};
+  }
+
+  it('records the dispute against the fare it names, and each later state',async t=>{
+    const {fake,paid,calls,deliver,store}=await setup(t);
+    const opened=fake.control.openDispute(paid.intentRef);
+    const [first]=await deliver();
+    assert.deepEqual([first!.httpStatus,first!.body],[200,{received:true,outcome:'applied'}]);
+    assert.deepEqual(calls[0],{provider:'fake',p:{disputeRef:opened.disputeRef,intentRef:paid.intentRef,recipientRef:null,
+      state:'needs_response',amount:{amountMinor:paid.amountCapturedMinor,currency:'USD'},updatedAt:opened.updatedAt}});
+    fake.control.resolveDispute(opened.disputeRef,'lost');
+    const [second]=await deliver();
+    assert.equal(second!.httpStatus,200);
+    assert.equal(calls[1]!.p.state,'lost');
+    // No Buddy payment exists for this intent, and none was invented.
+    assert.equal(store.payments.size,0);
+  });
+
+  it('ignores an intent no trail fare holds, and retries a mismatch or an unavailable store',async t=>{
+    const {fake,paid,deliver,answer,fail}=await setup(t);
+    answer(()=>null);
+    fake.control.openDispute(paid.intentRef);
+    const [unknown]=await deliver();
+    assert.deepEqual([unknown!.httpStatus,unknown!.body],[200,{received:true,outcome:'ignored'}]);
+    answer(()=>({error:'mismatch'}));
+    const disputed=fake.control.openDispute(paid.intentRef);
+    const [mismatch]=await deliver();
+    assert.notEqual(mismatch!.httpStatus,200,'a dispute that names another fare or amount is not acknowledged');
+    fail();
+    fake.control.resolveDispute(disputed.disputeRef,'won');
+    const [unavailable]=await deliver();
+    assert.notEqual(unavailable!.httpStatus,200,'the processor retries until the dispute is stored');
+  });
 });
