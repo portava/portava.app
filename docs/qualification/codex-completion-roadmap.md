@@ -2,7 +2,7 @@
 
 December 15, 2026 · PR #832 · Original app and v2 upgrades · Local baseline `a94ecb87d`
 
-**Active goal · Local work in progress.** Optional stop comparison runs in shadow with fixture funding. Roam restart and rollback passed on local copies. Trip copy, rejoining and overnight movement checks passed. Next, trace shared corrections and access changes through the original app while the funding and venue readers remain pending.
+**Active goal · Local work in progress.** Optional stop comparison runs in shadow with fixture funding. Roam restart and rollback passed on local copies. Trip copy, rejoining and overnight movement checks passed. The four-viewer place correction and Telegraph mobile withdrawal checks passed locally. Next, check sign-in recovery and destination restoration across accounts while the funding and venue readers remain pending.
 
 Use this list alongside the [master contract crosswalk](master-v2-coverage.md#contract-crosswalk) and [original app inventory](master-v2-coverage.md#retained-surface-families). A verification task starts with the existing implementation and evidence. Change code only for a demonstrated gap. Each checkbox needs a revision, test or replay command, result and remaining limitation.
 
@@ -12,7 +12,7 @@ Use this list alongside the [master contract crosswalk](master-v2-coverage.md#co
 | --- | --- |
 | Codex | Trips/Plan, Compass, Core coordination, Roam, Pulse/Discovery, non-payment app journeys, performance and integrated qualification. Consume authorized financial facts and service receipts. |
 | Claude | All RAB work and its eight gates. All Payments work across products, including payer approval, mixed-currency reservations, release, capture, settlement, refunds, recovery, processor and ledger. |
-| Integration boundary | Claude supplies a read-only example of current exposure, reserves and creditable receipt lines by payer and currency. Codex tests selection, consent and departure against that contract. Use fixtures while the interface is pending. Coordinate shared edits and migration numbers. Trips owns 4319 and Roam owns 4323. Leave 4320–4322 to Claude. Preserve both sets of migration requirements at integration. |
+| Integration boundary | Claude supplies a read-only example of current exposure, reserves and creditable receipt lines by payer and currency. Codex tests selection, consent and departure against that contract. Use fixtures while the interface is pending. Coordinate shared edits and migration numbers. Trips owns 4319, Roam owns 4323 and Telegraph owns 4324. Leave 4320–4322 to Claude. Preserve both sets of migration requirements at integration. |
 
 ## 1. Trips/Plan — optional choices and reliable venue hours
 
@@ -84,7 +84,8 @@ December 15 · `98c2aa655` and `70ee192ba` · [Screen and source inventory](disc
 December 15 · `98c2aa655` · [Correction evidence](discovery-surface-evidence.md#corrections-and-limits). The 744 local API checks include one canonical moderation change and restoration across Map, Saved, guide and Telegraph reads. A retained card checks each viewer and rechecks withdrawn Memory access. The full membership and device matrix remains open.
 
 - [x] Repair stale event host controls and private hide navigation after scope changes. Detail checks now read the viewer’s bookmark and reconcile uncertain writes. See [event evidence](discovery-surface-evidence.md#events-and-retained-screens) for `70ee192ba`. The focused mobile run passed 30 checks. The API passed 217 event checks and 12 detail checks.
-- [ ] Follow one authorized correction from Places or Intel through Map, guides, shared cards and saved views. Compare the author, an allowed viewer, a removed member and an outsider before and after refresh.
+- [x] Follow one audited Places correction and restoration through Map, guides, shared cards and Saved for the author, another member, a departing member and an outsider. The local service and database checks passed at `b452aae20`. Separate mobile tests passed at `722fc1d36`, including a denied reconnect, delayed inbox response and stale offline delete. [Commands, results and limits](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/place-card-access/README.md).
+- [ ] Verify 4324 on the authorized target and check a real mobile session through removal, offline restart, account switch and later rejoin. Include older pages, retained navigation and notification previews. The local database works on a partial template. The live column check stopped at its project identity guard.
 - [ ] Check sign-in recovery, original destination, admin correction authority, reminders and profile settings after account changes. Follow withdrawal into Passport, Memory, Trust, Safety and notifications without exposing private details in shared reads or logs.
 - [ ] Exercise Telegraph calls, translations and cards, Wall and story upload retries, Events admission and Layover disruption. Verify accessible labels, pending states, focus, retry, back navigation and restoration after interruption. Preserve the existing navigation and tab decisions.
 
