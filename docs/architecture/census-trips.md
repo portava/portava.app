@@ -5063,14 +5063,14 @@ re-derives and cites rather than argues.
   direct write paths around the kernel, the 150 `/trips` routes each
   classified by what its handler does (kernel / direct / both / neither),
   and the trip modules; renders it into
-  `docs/architecture/trips-phase0-inventory.md:52#trip-write-path-inventory:begin`
+  `docs/architecture/trips-phase0-inventory.md:56#trip-write-path-inventory:begin`
   between markers under a hand-written reading of what "do not big-bang
   rewrite" means; and `check:trip-write-path-inventory` (`check:all`) fails
   when the document's block is not the tree's, line by line
-  (`src/scripts/tripWritePathInventory.ts:203#blockDrift`). The freeze is on
+  (`src/scripts/tripWritePathInventory.ts:205#blockDrift`). The freeze is on
   *undocumented* drift: a new table, route or direct write path is red until
   it is in the document in the same commit
-  (`src/test/tripWritePathInventory.test.ts:60#drift`).
+  (`src/test/tripWritePathInventory.test.ts:64#drift`).
 - **§4.1 TR51, the last seven** — `/invite` and `/members`
   (`routes/trips.ts:1194#InviteMemberSchema`, `routes/trips.ts:1195#AddMemberSchema`),
   `/join-request`, `/invite-link` and the three checklist writes
