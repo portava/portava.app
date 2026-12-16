@@ -11,7 +11,7 @@ import { acceptTripInvite, declineTripInvite, getPendingTripInvites } from '../t
 import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
-import { deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
+import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -461,3 +461,29 @@ describe('Story publication receipts', () => {
     });
   }
 });
+
+for (const offer of [false,true]) {
+  const submit = () => offer ? acceptWaitlistOffer('market') : rsvpEvent('market','going');
+  it.each([
+    [200, { eventId:'market', status:'going' }, true],
+    [200, { eventId:'other', status:'going' }, false],
+    [200, { eventId:'market', status:'maybe' }, false],
+    [200, {}, false],
+    [202, { status:'waitlisted', message:'Queued' }, !offer],
+    [202, { eventId:'market', status:'going' }, false],
+    [409, { eventId:'market', status:'going' }, false],
+  ] as const)(`validates the event, response and seat state for offer=${offer} %#`, async (status,data,accepted) => {
+    fetchMock.mockResolvedValueOnce({ ok:status<300, status, json:async()=>data });
+    expect((await submit()).ok).toBe(accepted);
+    expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/events/market/'+(offer?'waitlist/accept':'rsvp'),
+      expect.objectContaining({ method:'POST',cache:'no-store',...(offer ? {} : {body:JSON.stringify({status:'going'})}) }));
+  });
+  it(`rejects a new login during admission (offer=${offer})`, async () => {
+    fetchMock.mockResolvedValueOnce({ ok:true, status:200, json:async()=>{
+      emitObservedAuthEvent('SIGNED_IN',observedOwnerSession('owner-a','session-b'));
+      return { status:'going', eventId:'market' };
+    } });
+    expect((await submit()).ok).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+}

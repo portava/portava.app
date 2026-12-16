@@ -57,7 +57,7 @@
  * supports the time-window heuristic attribution described in signal-audit
  * §3a option 3 — less precise, but not nothing.
  */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import {
   rsvpEvent, leaveEvent, joinWaitlist, leaveWaitlist,
@@ -96,30 +96,39 @@ export function useEventRsvp(
   const [busy, setBusy] = useState(false);
   const sessionId = options.sessionId ?? null;
 
+  const submitting = useRef(false);
+  const requestSeat = useCallback(async (id: string, status?: EventRsvpStatus) => {
+    if (submitting.current) return null;
+    submitting.current = true;
+    setBusy(true);
+    try {
+      return status ? await rsvpEvent(id, status) : await acceptWaitlistOffer(id);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }, []);
+
   const handleRsvp = useCallback(async (status: EventRsvpStatus) => {
     if (!event) return;
-    setBusy(true);
-    const res = await rsvpEvent(event.id, status);
-    setBusy(false);
+    const res = await requestSeat(event.id, status);
+    if (!res) return;
     if (!res.ok) {
       Alert.alert('RSVP failed', res.message ?? 'Could not update RSVP');
       return;
     }
 
-    // Only 'going' is a commitment. See the header for why the weaker
-    // statuses are deliberately silent rather than mapped onto 'rsvp'.
-    if (status === 'going') {
-      fireRankOutcome(event.id, 'events', 'rsvp', sessionId);
-    }
-
-    const data = res.data as any;
+    const data = res.data;
     if (data?.status === 'waitlisted') {
       Alert.alert('Added to waitlist', data.message ?? 'You are now on the waitlist.');
       await onRefresh();
       return;
     }
+    if (status === 'going' && event.myRsvp !== 'going') {
+      fireRankOutcome(event.id, 'events', 'rsvp', sessionId);
+    }
     if (onEventChange) {
-      onEventChange((e) => ({
+      onEventChange((e) => e.id !== event.id || e.myRsvp === status ? e : ({
         ...e,
         myRsvp: status,
         counts: {
@@ -131,7 +140,7 @@ export function useEventRsvp(
       }));
     }
     await onRefresh();
-  }, [event, onRefresh, onEventChange, sessionId]);
+  }, [event, onRefresh, onEventChange, sessionId, requestSeat]);
 
   const handleLeave = useCallback(async () => {
     if (!event) return;
@@ -182,9 +191,8 @@ export function useEventRsvp(
 
   const handleAcceptOffer = useCallback(async () => {
     if (!event) return;
-    setBusy(true);
-    const res = await acceptWaitlistOffer(event.id);
-    setBusy(false);
+    const res = await requestSeat(event.id);
+    if (!res) return;
     if (!res.ok) {
       Alert.alert('Error', res.message ?? 'Could not accept offer');
       return;
@@ -196,7 +204,7 @@ export function useEventRsvp(
 
     Alert.alert("You're in!", 'Your RSVP has been confirmed.');
     await onRefresh();
-  }, [event, onRefresh, sessionId]);
+  }, [event, onRefresh, sessionId, requestSeat]);
 
   const handleRequestJoin = useCallback(async (message?: string): Promise<boolean> => {
     if (!event) return false;

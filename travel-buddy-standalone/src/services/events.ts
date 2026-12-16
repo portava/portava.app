@@ -339,14 +339,39 @@ export async function cancelEvent(eventId: string): Promise<ApiResult<{ ok: bool
 
 // ── RSVP ─────────────────────────────────────────────────────────────────────
 
+type EventSeat = { status: EventRsvpStatus; eventId: string };
+type QueueReceipt = { status: 'waitlisted'; message: string };
+
+// A 202 is a place in the queue. Only a 200 naming this event and
+// the requested status proves a seat change. Never resend an uncertain POST.
+async function submitAdmission(
+  eventId: string, requested: EventRsvpStatus, offer: boolean,
+): Promise<ApiResult<EventSeat | QueueReceipt>> {
+  const uncertain = { ok: false, message: 'Could not confirm your RSVP. Refresh the event before trying again.' };
+  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return uncertain;
+  try {
+    const path = offer ? 'waitlist/accept' : 'rsvp';
+    const reply = await fetchOwnedApi(`/api/events/${eventId}/${path}`, {
+      method: 'POST', body: offer ? undefined : { status: requested },
+    });
+    const data = await reply.json();
+    if (!reply.ok) return typeof data?.message === 'string' ? { ok: false, message: data.message } : uncertain;
+    if (reply.status === 200 && data?.eventId === eventId && data.status === requested) {
+      return { ok: true, data: { status: requested, eventId } };
+    }
+    if (!offer && requested === 'going' && reply.status === 202 && data?.status === 'waitlisted'
+      && (data.eventId === undefined || data.eventId === eventId)) {
+      return { ok: true, data: { status: 'waitlisted', message: typeof data.message === 'string' ? data.message : 'You are on the waitlist.' } };
+    }
+  } catch { /* Lost response, expired deadline or changed session. */ }
+  return uncertain;
+}
+
 export async function rsvpEvent(
   eventId: string,
   status: EventRsvpStatus,
-): Promise<ApiResult<{ status: string; eventId: string } | { status: 'waitlisted'; message: string }>> {
-  return apiCall(`/api/events/${eventId}/rsvp`, {
-    method: 'POST',
-    body: JSON.stringify({ status }),
-  });
+): Promise<ApiResult<EventSeat | QueueReceipt>> {
+  return submitAdmission(eventId, status, false);
 }
 
 export async function leaveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -502,8 +527,10 @@ export async function postEventUpdate(
 
 export async function acceptWaitlistOffer(
   eventId: string,
-): Promise<ApiResult<{ status: string; eventId: string }>> {
-  return apiCall(`/api/events/${eventId}/waitlist/accept`, { method: 'POST' });
+): Promise<ApiResult<EventSeat>> {
+  const result = await submitAdmission(eventId, 'going', true);
+  if (result.data?.status === 'going') return { ok: true, data: result.data };
+  return { ok: false, message: result.message };
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────

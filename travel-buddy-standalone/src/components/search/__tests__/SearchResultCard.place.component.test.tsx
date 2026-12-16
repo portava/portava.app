@@ -10,7 +10,8 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { rsvpEvent } from '../../../services/events.ts';
 import { SearchResultCard } from '../SearchResultCard.tsx';
 import type { UnifiedSearchResult } from '../SearchResultCard.tsx';
 
@@ -169,4 +170,15 @@ describe('SearchResultCard — place card standard', () => {
       expect(queryByTestId('ai-representation-label')).toBeNull();
     });
   });
+});
+
+it.each(['going','waitlisted','refused'])('search shows the actual admission result for %s', async status => {
+  const result = makePlaceResult({type:'events',id:'market'});
+  const updated = jest.fn();
+  (rsvpEvent as jest.Mock).mockResolvedValue({ok:status!=='refused',data:{status,eventId:'market'}});
+  const screen = await render(<SearchResultCard result={result} onActionStateChange={updated} />);
+  await fireEvent.press(screen.getByText('Join'));
+  expect(screen.getByText(status==='going'?'Attending':status==='waitlisted'?'Waitlisted':'Join')).toBeTruthy();
+  if(status==='refused') expect(updated).not.toHaveBeenCalled();
+  else expect(updated).toHaveBeenCalledWith('market',status==='going'?{isAttending:true}:{isWaitlisted:true});
 });

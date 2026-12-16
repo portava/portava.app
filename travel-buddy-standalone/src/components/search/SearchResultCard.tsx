@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  View, Text, Pressable, ActivityIndicator, StyleSheet, Image,
+  View, Text, Pressable, ActivityIndicator, StyleSheet, Image, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -267,18 +267,19 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
   }
 
   // ── Event RSVP ──────────────────────────────────────────────────────────
+  const joining = useRef(false);
   async function handleEventJoin() {
-    if (rsvpToggling) return;
+    if (joining.current) return;
     if (isAttending || isWaitlisted) {
       navigate();
       return;
     }
+    joining.current = true;
     setRsvpToggling(true);
-    setIsAttending(true);
     try {
       const res = await rsvpEvent(result.id, 'going');
       if (!res.ok) {
-        setIsAttending(false);
+        Alert.alert('Could not RSVP', res.message ?? 'Refresh the event before trying again.');
         return;
       }
       if (res.data && (res.data as any).status === 'waitlisted') {
@@ -286,11 +287,13 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         setIsWaitlisted(true);
         onActionStateChange?.(result.id, { isWaitlisted: true });
       } else {
+        setIsAttending(true);
         onActionStateChange?.(result.id, { isAttending: true });
       }
     } catch {
-      setIsAttending(false);
+      Alert.alert('Could not RSVP', 'Refresh the event before trying again.');
     } finally {
+      joining.current = false;
       setRsvpToggling(false);
     }
   }
@@ -494,6 +497,9 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
             (isAttending || isWaitlisted) && styles.actionBtnActive,
           ]}
           onPress={handleEventJoin}
+          accessibilityRole="button"
+          accessibilityLabel={rsvpToggling ? 'Confirming RSVP' : isAttending ? 'Attending' : isWaitlisted ? 'Waitlisted' : 'Join'}
+          accessibilityState={{ busy: rsvpToggling, disabled: rsvpToggling }}
           disabled={rsvpToggling}
           hitSlop={8}
         >

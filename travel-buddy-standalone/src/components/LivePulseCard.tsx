@@ -5,13 +5,13 @@
  * reason labels, and up to two action buttons.
  * Dismissible cards show an "×" button.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
+  ActivityIndicator, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Users, X } from 'lucide-react-native';
@@ -166,7 +166,9 @@ async function handleAction(
       // Only 'going' is a commitment, and only a successful one converts —
       // same rule useEventRsvp applies on the event screen.
       const res = await rsvpEvent(item.item_id, 'going').catch(() => null);
-      if (res?.ok) onOutcome?.('rsvp');
+      if (!res?.ok) Alert.alert('Could not RSVP', res?.message ?? 'Refresh the event and try again.');
+      else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', res.data.message);
+      else if (res.data?.status === 'going' && res.data.eventId === item.item_id) onOutcome?.('rsvp');
       onDone?.();
       break;
     }
@@ -243,17 +245,20 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
     [item.item_type, item.item_id, reportSave, reportRsvp],
   );
 
-  async function onPrimary() {
-    if (!item.primary_action) return;
-    setPrimaryLoading(true);
-    await handleAction(item.primary_action.type, item, onActionDone, reportOutcome);
-    setPrimaryLoading(false);
+  const acting = useRef(false);
+  async function runAction(action: LivePulseItem['primary_action'], primary: boolean) {
+    if (!action || acting.current) return;
+    acting.current = true;
+    if (primary) setPrimaryLoading(true);
+    try {
+      await handleAction(action.type, item, onActionDone, reportOutcome);
+    } finally {
+      acting.current = false;
+      if (primary) setPrimaryLoading(false);
+    }
   }
-
-  async function onSecondary() {
-    if (!item.secondary_action) return;
-    await handleAction(item.secondary_action.type, item, onActionDone, reportOutcome);
-  }
+  const onPrimary = () => runAction(item.primary_action, true);
+  const onSecondary = () => runAction(item.secondary_action, false);
 
   return (
     <TouchableOpacity
