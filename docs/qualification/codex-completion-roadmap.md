@@ -2,7 +2,7 @@
 
 December 15, 2026 · PR #832 · Original app and v2 upgrades · Local baseline `a94ecb87d`
 
-**First deliverable — Trips will compare combinations of optional stops without spending the same money twice.** Next, verify the resulting plan against every traveler's schedule, permissions and current booking receipts. The later work covers recovery, discovery, the original app and release evidence.
+**Active goal · Local work in progress.** Optional stop comparison runs in shadow with fixture funding. The latest checks cover private recommendations, corrections to shared references and event access. Next, extend the coordinator restart and rollback rehearsal while the funding and venue readers remain pending.
 
 Use this list alongside the [master contract crosswalk](master-v2-coverage.md#contract-crosswalk) and [original app inventory](master-v2-coverage.md#retained-surface-families). A verification task starts with the existing implementation and evidence. Change code only for a demonstrated gap. Each checkbox needs a revision, test or replay command, result and remaining limitation.
 
@@ -64,10 +64,14 @@ December 15 · `447970f9d` and `7b1bf2efe` · [Local evidence](/Users/areyouok/b
 
 **Verify first · SRC-01/02, PDE-01–03, PRIV-01, DESIGN-02**
 
-- [ ] Inventory actual callers for Pulse, Trips/Plan, Map, places, nearby Gems, search, suggestions, categories, creator/Trail cards and Roam feeds. Record the source owner, issued item ID, viewer, session, cache, visibility event and downstream correction for each. Separate unused endpoints from mounted screens.
+December 15 · `98c2aa655` and `70ee192ba` · [Screen and source inventory](discovery-surface-evidence.md) · [Commands, logs and v2 replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/discovery-shared/README.md)
+
+- [x] Inventory actual callers for Pulse, Trips/Plan, Map, places, nearby Gems, search, suggestions, categories, creator/Trail cards and Roam feeds. Record the source owner, issued item ID, viewer, session, cache, visibility event and downstream correction for each. Separate unused endpoints from mounted screens.
 - [ ] Test cold and cached reads, paging, conflicting IDs, withdrawal, unfollow/block mid-read, consent changes and account switching. Verify only visible items generate impressions. Bind saves, trip adds and private hides to the issued item. Check that revoked content cannot return from images, offline fallback or delayed responses.
 - [ ] Recheck trend denominators, location/time windows, social graph changes and creator attribution through edits, refunds and disputes. Claude owns monetary adjustments. Verify the consumer sees the correct private result. Keep indoor guidance, sponsorship and new creator payout rules separate where owner decisions are missing.
-- [ ] Keep the eight-of-48 portfolio and 16 shared-input cases as regressions. Check ordering, source freshness and unchanged user-visible results with ranking off versus shadow in local tests.
+- [x] Verify stale account, consent and refresh handling on the identified Discovery, search, Gems and Compass readers. Local runs passed 680 mobile component tests, 167 service checks, 663 API checks and 93 Compass checks. The 64 database checks covered permissions, trend parity, graph observations and visibility. Six private creator route checks and two separate screen tests passed. Cross-device caches and connected financial corrections remain open.
+- [x] Check the mobile client against the local API and database fixture for private hides, impressions, saves, itinerary adds and consent. The connected comparison matched 276 ranking cases including the original 214, 30 response receipts and 30 separate action outcomes.
+- [x] Replay 214 ranking inputs and 16 portfolio cases. Two separate mounted tests checked the visible menu with ranking off versus shadow. See the screen inventory for the exact order.
 
 **Done when** each active surface has an evidence row or a named blocker, and no revoked or unseen item earns an impression or credit.
 
@@ -75,6 +79,9 @@ December 15 · `447970f9d` and `7b1bf2efe` · [Local evidence](/Users/areyouok/b
 
 **Verify first · PRIV-01, DESIGN-01/03**
 
+December 15 · `98c2aa655` · [Correction evidence](discovery-surface-evidence.md#corrections-and-limits). The 744 local API checks include one canonical moderation change and restoration across Map, Saved, guide and Telegraph reads. A retained card checks each viewer and rechecks withdrawn Memory access. The full membership and device matrix remains open.
+
+- [x] Repair stale event host controls and private hide navigation after scope changes. Detail checks now read the viewer’s bookmark and reconcile uncertain writes. See [event evidence](discovery-surface-evidence.md#events-and-retained-screens) for `70ee192ba`. The focused mobile run passed 30 checks. The API passed 217 event checks and 12 detail checks.
 - [ ] Follow one authorized correction from Places or Intel through Map, guides, shared cards and saved views. Compare the author, an allowed viewer, a removed member and an outsider before and after refresh.
 - [ ] Check sign-in recovery, original destination, admin correction authority, reminders and profile settings after account changes. Follow withdrawal into Passport, Memory, Trust, Safety and notifications without exposing private details in shared reads or logs.
 - [ ] Exercise Telegraph calls, translations and cards, Wall and story upload retries, Events admission and Layover disruption. Verify accessible labels, pending states, focus, retry, back navigation and restoration after interruption. Preserve the existing navigation and tab decisions.
