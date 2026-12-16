@@ -170,6 +170,67 @@ describe("v2 migration checks on the service client", () => {
     for (const res of await Promise.all(operations)) assert.equal(res.status, 503);
     assert.equal(probes, 1);
   });
+  for (const prefix of ["4309_", "4323_"]) {
+    it("keeps Roam effects closed without the " + prefix.slice(0, 4) + " receipt, including stale checksums", async () => {
+      for (const mismatch of [false, true]) {
+        const sent: string[] = [];
+        const guarded = withV2SchemaCapability(base, async input => {
+          const path = new URL(String(input)).pathname;
+          if (path.endsWith("/schema_migration_ledger")) {
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+              ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+          }
+          sent.push(path);
+          return Response.json({});
+        });
+        const rpc = (name:string, op?:string) => guarded(url+"rpc/"+name,{method:"POST",body:JSON.stringify({op})});
+        for (const op of ["delegate","reserve","execute"])
+          assert.equal((await rpc("roam_coordinate",op)).status,503,op);
+        for (const name of ["roam_core_enqueue","roam_core_claim","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit"])
+          assert.equal((await rpc(name)).status,503,name);
+        if (prefix==="4309_") assert.equal((await rpc("roam_core_finish_outcome")).status,503);
+        assert.deepEqual(sent,[]);
+        for (const op of ["undelegate","fence"])
+          assert.equal((await rpc("roam_coordinate",op)).status,200,op);
+        assert.equal((await rpc("trail_mixed_status")).status,200);
+      }
+    });
+  }
+  it("preserves a withdrawal request body and rejects ambiguous or overridden operations on an old schema", async () => {
+    const sent: string[] = [];
+    const guarded = withV2SchemaCapability(base, async input => {
+      if (!(input instanceof Request)) return Response.json(ledger.filter(row => !row.filename.startsWith("4323_")));
+      sent.push(await input.text());
+      return Response.json({});
+    });
+    const make = (body: string) => new Request(url + "rpc/roam_coordinate", { method: "POST", body });
+    const withdrawal = JSON.stringify({ op: "undelegate" });
+    assert.equal((await guarded(make(withdrawal), { body: JSON.stringify({ op: "execute" }) })).status, 503);
+    for (const payload of ["", "{", "null", "{}", '[{"op":"fence"}]', '{"op":"reserve"}']) {
+      assert.equal((await guarded(make(payload))).status, 503);
+    }
+    assert.equal((await guarded(make(withdrawal))).status, 200);
+    assert.deepEqual(sent, [withdrawal]);
+  });
+  it("reads the bounded ledger through the newest required migration and preserves the earlier owner checks", async () => {
+    let probes = 0;
+    const guarded = withV2SchemaCapability(base, async input => {
+      const request = new URL(String(input));
+      if (request.pathname.endsWith("/schema_migration_ledger")) {
+        probes++;
+        const range = /^\(filename\.gte\.(\d+),filename\.lt\.(\d+)\)$/.exec(request.searchParams.get("and") ?? "");
+        assert.ok(range);
+        const maximum = Number(request.searchParams.get("limit"));
+        assert.ok(maximum >= Number(range[2])-Number(range[1]) && maximum <= 1000);
+        return Response.json(ledger.filter(row=>row.filename >= range[1]! && row.filename < range[2]!).slice(0,maximum));
+      }
+      return Response.json({});
+    });
+    assert.equal((await guarded(url+"rpc/roam_coordinate",{method:"POST",body:'{"op":"execute"}'})).status,200);
+    assert.equal(probes,1);
+    const missing = withV2SchemaCapability(base, async () => Response.json(ledger.filter(row=>!row.filename.startsWith("4245_"))));
+    assert.equal((await missing(url+"rpc/roam_coordinate",{method:"POST",body:'{"op":"undelegate"}'})).status,503);
+  });
   it("requires the replacement migration before registration, dispatch or departure", async () => {
     const requests:string[]=[];
     const guarded=withV2SchemaCapability(base,async input=>{

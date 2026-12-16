@@ -16,12 +16,16 @@ import urllib.request
 import uuid
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--template", required=True, help="Local schema immediately preceding 4233")
+parser.add_argument("--template", required=True, help="Local empty schema before 4233 or an explicitly migrated template")
+parser.add_argument("--migrated-template", action="store_true",
+                    help="Clone an empty, integrated candidate and exercise its installed owners without replaying the Roam subset")
 parser.add_argument("--postgrest", required=True, type=Path)
 parser.add_argument("--reference", required=True, type=Path, help="Frozen Roam directory containing live.py")
 parser.add_argument("--output", required=True, type=Path, help="Directory for the concrete non-secret replay trace")
 parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
 args = parser.parse_args()
+if args.migrated_template and args.rehearse_rollout:
+    parser.error("Rollout requires the pre-Roam template")
 args.output.mkdir(parents=True, exist_ok=True)
 trace = (args.output/"native-seat-trace.json").resolve()
 if not os.getenv("PGHOST", "").startswith("/"):
@@ -48,6 +52,15 @@ subprocess.run(["createdb", "-T", args.template, db], check=True)
 try:
     print("Local fixture", db, query("select version()"), flush=True)
     migrations = sorted((api/"src/migrations").glob("4*_roam_*.sql"))
+    if args.migrated_template:
+        if query("""SELECT NOT EXISTS(SELECT FROM auth.users)
+            AND NOT EXISTS(SELECT FROM public.roam_core_jobs)
+            AND position('trail_mixed_recoveries' in pg_get_functiondef('public.roam_core_claim(uuid,uuid)'::regprocedure))>0
+            AND position('pg_advisory_xact_lock' in pg_get_functiondef('public.roam_core_finish(uuid,uuid,text,jsonb)'::regprocedure))>0
+            AND to_regprocedure('public.publish_trip_access_session(text,uuid,uuid,uuid,jsonb)') IS NOT NULL""") != "t":
+            raise RuntimeError("Expected an empty local candidate including mixed job claims, abandonment fences and trip access")
+        print("Using installed combined owners", args.template, flush=True)
+        migrations = []
     rollout = [p for p in migrations if int(p.name[:4]) >= 4252] if args.rehearse_rollout else []
     for migration in migrations:
         if migration not in rollout:
@@ -105,10 +118,10 @@ try:
           " ON CONFLICT(flag) DO UPDATE SET enabled=true")
     assert query("select bool_and(not has_table_privilege(r,t,'INSERT,UPDATE,DELETE,SELECT')) "
                  "from unnest(array['anon','authenticated','service_role']) r, "
-                 "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts','roam_reviewed_cards','roam_trip_links','roam_assistance_grants','roam_assistance_consent','roam_assisted_offers','roam_delivery_jobs','roam_entry_bulletins','roam_final_applications','roam_signal_publishers','roam_public_signals','roam_feed_facts','roam_watch_selections','roam_city_models','roam_first_displays','roam_trip_coordinators','roam_delegations','roam_coord_operations','roam_outing_media','roam_bulletin_owners','roam_bulletin_versions','roam_inbox_receipts']) t") == 't'
+                 "unnest(array['roam_occurrences','roam_parties','roam_admission_receipts','roam_reviewed_cards','roam_trip_links','roam_assistance_grants','roam_assistance_consent','roam_assisted_offers','roam_delivery_jobs','roam_entry_bulletins','roam_final_applications','roam_signal_publishers','roam_public_signals','roam_feed_facts','roam_watch_selections','roam_city_models','roam_first_displays','roam_trip_coordinators','roam_delegations','roam_coord_operations','roam_core_jobs','roam_outing_media','roam_bulletin_owners','roam_bulletin_versions','roam_inbox_receipts']) t") == 't'
     assert query("select not has_function_privilege('authenticated','roam_admission_command(uuid,uuid,uuid,jsonb)','EXECUTE')") == 't'
     assert query("select bool_and(not has_function_privilege(r,f,'EXECUTE')) from unnest(array['anon','authenticated']) r, "
-                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)','roam_ranked_city_panel(uuid,text,integer,uuid,boolean)','roam_receive_bulletin(uuid,uuid,jsonb)','roam_receive_signals(uuid,uuid,jsonb)','roam_coordinate(uuid,uuid,text,jsonb)','roam_inbox_delivery(text,uuid,uuid)','roam_watch_selection(uuid,text,text,text)','roam_media_parents(uuid,uuid[],text,integer)','roam_group_upload(uuid,uuid,text,jsonb)','roam_host_invites(uuid,uuid,jsonb)','roam_watch_slate(uuid,jsonb,uuid,uuid[])','roam_media_search(uuid,text,text,jsonb)','roam_gem_place_key(hidden_gems)','roam_core_enqueue(uuid,uuid,jsonb)','roam_core_claim(uuid,uuid)','roam_core_finish(uuid,uuid,text,jsonb)']) f") == 't'
+                 "unnest(array['roam_trip_action(uuid,uuid,text,jsonb)','roam_delivery_step(text,uuid,uuid,text)','roam_recovery_action(uuid,text,jsonb)','roam_city_panel(uuid,text,integer,uuid)','roam_ranked_city_panel(uuid,text,integer,uuid,boolean)','roam_receive_bulletin(uuid,uuid,jsonb)','roam_receive_signals(uuid,uuid,jsonb)','roam_coordinate(uuid,uuid,text,jsonb)','roam_inbox_delivery(text,uuid,uuid)','roam_watch_selection(uuid,text,text,text)','roam_media_parents(uuid,uuid[],text,integer)','roam_group_upload(uuid,uuid,text,jsonb)','roam_host_invites(uuid,uuid,jsonb)','roam_watch_slate(uuid,jsonb,uuid,uuid[])','roam_media_search(uuid,text,text,jsonb)','roam_gem_place_key(hidden_gems)','roam_core_enqueue(uuid,uuid,jsonb)','roam_core_claim(uuid,uuid)','roam_core_finish(uuid,uuid,text,jsonb)','roam_core_finish_outcome(uuid,uuid,text,jsonb)']) f") == 't'
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

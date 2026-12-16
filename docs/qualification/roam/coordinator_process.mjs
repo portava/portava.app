@@ -20,7 +20,7 @@ const owner = (await src("services/roam/TripsCoordination.ts")).roamTripsOwner(
 );
 const command = owner.command;
 owner.command = async (...args) => {
-  if (process.argv[2] === "pause_before_execute" && args[1] === "execute") {
+  if (process.argv[2] === "pause_before_" + args[1]) {
     await new Promise(resolve => {
       process.once("message",resolve);
       process.send({ready:true,pid:process.pid});
@@ -33,8 +33,14 @@ owner.command = async (...args) => {
   }
   return result;
 };
-const state = await (
-  await src("server/trips/roamCoordinator.ts")
-).runRoamCoordinator(store, f.users.manager, owner);
-process.send({ state, pid: process.pid });
+try {
+  const state = await (
+    await src("server/trips/roamCoordinator.ts")
+  ).runRoamCoordinator(store, f.users.manager, owner);
+  process.send({ state, pid: process.pid });
+} catch (error) {
+  if (!process.argv[2]?.startsWith("pause_before_") ||
+      error.message !== "Roam coordinator lease or outcome requires reconciliation") throw error;
+  process.send({ stale: true, pid: process.pid });
+}
 process.disconnect();

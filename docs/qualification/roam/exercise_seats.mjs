@@ -670,6 +670,58 @@ async function exerciseSeats() {
   sql(
     `insert into roam_trip_coordinators values ('${trip}','${f.users.manager}',now()+interval '1 hour')`,
   );
+  // Wait inside the real owner, after the grant was read. For execute, block
+  // the inner admission on a traveler's calendar lock, beyond the operation lock.
+  const originalExpiry = sql(`select expires_at from roam_trip_coordinators where trip='${trip}'`);
+  for (const phase of ["execute", "reserve"]) {
+    const key = randomUUID();
+    const lockKey = phase === "reserve"
+      ? `hashtextextended('${f.users.manager}${key}',4063)`
+      : `hashtextextended('${f.users.attendee}',4059)`;
+    const blocker = spawn("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1"], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const locked = once(blocker.stdout, "data"), done = once(blocker, "exit");
+    blocker.stdin.write(`begin; select pg_backend_pid(),pg_advisory_xact_lock(${lockKey});\n`);
+    try {
+      const pid = Number((await locked)[0].toString().split("|")[0]);
+      assert.ok(Number.isInteger(pid) && pid > 0);
+      sql(`update roam_trip_coordinators set expires_at=clock_timestamp()+interval '3 seconds' where trip='${trip}'`);
+      const proposal = await coordinate("booker", { action: "proposal" });
+      const { review } = await coordinate("booker", { action: "delegate", checkpoint: 1, scope: proposal.scope });
+      const terms = { operation: key, review };
+      if (phase === "execute") {
+        assert.equal((await coordinate("manager", { action: "reserve", ...terms })).state, "reserved");
+      }
+      const pending = coordinate("manager", { action: phase, ...terms }, 403).catch(err => err);
+      const deadline = Date.now() + 4000;
+      let waiting = false;
+      while (!waiting && Date.now() < deadline) {
+        waiting = sql(`select exists(select from pg_stat_activity a, roam_trip_coordinators c
+          where a.datname=current_database() and ${pid}=any(pg_blocking_pids(a.pid))
+          and c.trip='${trip}' and clock_timestamp()<c.expires_at)`) === "t";
+        if (!waiting) await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      assert.ok(waiting, "The tested worker must be blocked before grant expiry");
+      blocker.stdin.end(`select pg_sleep(greatest(0,extract(epoch from expires_at-clock_timestamp()))+0.05)
+        from roam_trip_coordinators where trip='${trip}'; commit;\n`);
+      assert.equal((await done)[0], 0);
+      const reply = await pending;
+      const receipts = Number(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`));
+      const native = sql(`select state from roam_coord_operations where operation='${key}'`);
+      log("Coordinator grant expired while waiting for a lock", {phase, receipts, native: native || "absent"});
+      if (reply instanceof Error) throw reply;
+      assert.equal(reply.error, "forbidden");
+      assert.equal(receipts, 0);
+      assert.equal(native, phase === "execute" ? "reserved" : "");
+      assert.equal(sql(`select count(*) from roam_parties where outing_id='${future}' and request_id='${link}'`), "0");
+      await coordinate("booker", { action: "undelegate" });
+    } finally {
+      if (!blocker.stdin.writableEnded) blocker.stdin.end("rollback;\n");
+      await done;
+    }
+  }
+  sql(`update roam_trip_coordinators set expires_at='${originalExpiry}' where trip='${trip}'`);
   const grantScope = await coordinate("booker", { action: "proposal" });
   assert.equal(grantScope.principal, f.users.manager);
   await coordinate(
@@ -720,6 +772,48 @@ async function exerciseSeats() {
     await coordinate("booker",{action:"delegate",checkpoint:1,scope:grantScope.scope});
   }
   log("Late grants and duplicate cancellation after Core closure issue zero admission receipts", {cases:2});
+  const receive = child=>Promise.race([
+    once(child,"message").then(([message])=>message),
+    once(child,"exit").then(()=>{throw Error("Worker exited before reporting its outcome");}),
+  ]);
+  // A late process may still have a live connection when its lease is reassigned.
+  // Restore consent only after the successor has closed the original operation.
+  for (const action of ["reserve", "execute"]) {
+    const attempt = await enqueue();
+    const suspended = startCoordinator("pause_before_" + action);
+    const stopped = once(suspended, "exit");
+    try {
+      assert.equal((await receive(suspended)).ready, true);
+      const job = `from roam_core_jobs where operation='${attempt.operation}'`;
+      const native = `from roam_coord_operations where operation='${attempt.operation}'`;
+      const priorLease = sql("select lease " + job);
+      assert.equal(sql("select state " + native), action === "reserve" ? "" : "reserved");
+      assert.equal((await receive(startCoordinator("recover"))).state, "idle");
+      await linkAct("attendee", "revoke");
+      sql(`update roam_core_jobs set due=clock_timestamp() where operation='${attempt.operation}'`);
+      const recovery = await receive(startCoordinator("recover"));
+      assert.notEqual(recovery.pid, suspended.pid);
+      const outcome = action === "reserve" ? "needs_review" : "fenced";
+      assert.equal(recovery.state, outcome);
+      assert.equal(sql("select state " + native), "fenced");
+      await linkAct("attendee", "consent");
+      const resumed = receive(suspended);
+      suspended.send({ continue:true });
+      assert.equal((await resumed).stale, true);
+      assert.equal((await stopped)[0], 0);
+      assert.equal(sql(`select roam_core_finish('${attempt.operation}','${priorLease}','fenced',null)`), "f");
+      assert.equal(sql("select state " + job), outcome);
+      assert.equal(sql("select state " + native), "fenced");
+      assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`), "0");
+      assert.equal(sql(`select count(*) from roam_parties where outing_id='${future}' and request_id='${link}'`), "0");
+      assert.equal((await receive(startCoordinator("recover"))).state, "idle");
+      log("Expired worker resumed after consent returned", {action, outcome, native:"fenced", receipts:0});
+    } finally {
+      if (suspended.exitCode === null && !suspended.signalCode) suspended.kill();
+      await stopped;
+    }
+    await coordinate("booker", { action: "undelegate" });
+  }
   const queued = await enqueue();
   assert.deepEqual(await enqueue(), queued);
   const op = {
@@ -754,15 +848,32 @@ async function exerciseSeats() {
   // Roll the owner flag back while the first worker holds a native reservation.
   // A second process takes the expired lease while rollout is still paused.
   const paused = startCoordinator("pause_before_execute");
-  const receive = child=>Promise.race([
-    once(child,"message").then(([message])=>message),
-    once(child,"exit").then(()=>{throw Error("Worker exited before reporting its outcome");}),
-  ]);
   const pausedAt = await receive(paused);
   assert.equal(pausedAt.ready,true);
   const sharedFlag="update feature_flags set enabled=";
+  // A live worker cannot be sent back to the original deadline behavior.
+  // Inspect metadata and job state around a real down/up migration on this clone.
+  const migrate = file => spawnSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-f", file],
+    { encoding: "utf8" });
+  const down = "../../db/rollback/2026-12-15-4323-roam-coordinator-expiry-rollback.sql";
+  const up = "src/migrations/4323_roam_coordinator_expiry.sql";
+  const pendingState = () => sql(`select jsonb_build_array(to_jsonb(j),to_jsonb(n),to_jsonb(l),
+    p.oid,p.proowner,p.proacl,p.prosecdef,p.proconfig)
+    from roam_core_jobs j join roam_coord_operations n using (principal,operation,link,review)
+    join roam_trip_links l on l.id=j.link
+    join pg_proc p on p.oid='roam_coordinate(uuid,uuid,text,jsonb)'::regprocedure
+    where j.operation='${op.operation}' and j.state='queued' and n.state='reserved'`);
+  const original = pendingState();
+  assert.ok(original);
+  const rejected = migrate(down);
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /Pause the Roam owner before rollback/);
+  assert.equal(pendingState(), original);
   try {
     sql(sharedFlag+"false where flag='shared_moments_enabled'");
+    const rollback = migrate(down);
+    assert.equal(rollback.status, 0, rollback.stderr);
+    assert.equal(pendingState(), original);
     const waiting=receive(paused);
     paused.send({continue:true});
     assert.equal((await waiting).state,"waiting");
@@ -773,7 +884,15 @@ async function exerciseSeats() {
     assert.equal(sql(`select state from roam_core_jobs where operation='${op.operation}'`),"queued");
     assert.equal(sql(`select state from roam_coord_operations where operation='${op.operation}'`),"reserved");
     assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`),"0");
-    log("Two workers preserved the pending reservation during flag rollback",{workers:2,newReceipts:0});
+    const reclaimed = pendingState();
+    assert.ok(reclaimed);
+    assert.notEqual(JSON.parse(reclaimed)[0].lease, JSON.parse(original)[0].lease);
+    const reapply = migrate(up);
+    assert.equal(reapply.status, 0, reapply.stderr);
+    assert.equal(pendingState(), reclaimed);
+    log("Two workers preserved the pending reservation during flag and schema rollback", {
+      workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,
+    });
   } finally {
     sql(sharedFlag+"true where flag='shared_moments_enabled'");
   }
@@ -809,6 +928,11 @@ async function exerciseSeats() {
   assert.equal(probe(`update roam_coord_operations set state='fenced',receipt=null where operation='${op.operation}'`, "needs_review", "null"), "fenced");
   log("Core refused missing, altered, stale and unrelated proofs and recovered the native outcome after loss of authority", {checks:8});
   sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
+  // Simulate loss of the coordinator grant after the native commit. The new
+  // process has no permission to send another command, even a read. Core can
+  // close this job only from the original stored receipt.
+  sql(`update roam_trip_coordinators set expires_at=clock_timestamp() where trip='${trip}'`);
+  await coordinate("manager", { action: "reconcile", ...op }, 403);
   const secondProcess = startCoordinator("recover"),
     restartExit = once(secondProcess, "exit");
   const [recovered] = await Promise.race([
@@ -820,6 +944,11 @@ async function exerciseSeats() {
   await restartExit;
   assert.equal(recovered.state, "submitted");
   assert.notEqual(firstReply.pid, recovered.pid);
+  assert.equal(sql(`select j.receipt=n.receipt and j.receipt->>'actionKey'='${firstReply.committed}'
+    from roam_core_jobs j join roam_coord_operations n using(principal,operation,link,review)
+    where j.operation='${op.operation}' and j.state='submitted' and n.state='submitted'`), "t");
+  assert.equal((await receive(startCoordinator("recover"))).state, "idle");
+  sql(`update roam_trip_coordinators set expires_at='${originalExpiry}' where trip='${trip}'`);
   const linked = await owner.command(link, "reconcile", op);
   assert.equal(firstReply.committed, linked.receipt.actionKey);
   assert.equal(
@@ -831,6 +960,7 @@ async function exerciseSeats() {
   log(
     "coordinator killed after native commit; restarted process reconciled one request",
     {
+      recoveryWithoutGrant: true,
       oldPid: firstReply.pid,
       newPid: recovered.pid,
       operation: op.operation,

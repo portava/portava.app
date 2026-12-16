@@ -19,13 +19,22 @@ for (const [file, hash, objects] of migrationContracts) {
   }
 }
 
-function required(url: URL, rest: URL, body?: RequestInit["body"]) {
+function required(url: URL, path: string, body?: RequestInit["body"]) {
   const files = new Set<string>();
-  if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return files;
-  const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
   const need = (key: string) => byObject.get(key)?.forEach(file => files.add(file));
   if (path.startsWith("rpc/")) {
     need(path.slice(4) + "()");
+    // The previous owner already supports withdrawing authority and fencing
+    // an operation. Never require a new dispatch migration to stop an effect.
+    if (path === "rpc/roam_coordinate" && typeof body === "string") {
+      try {
+        const action: unknown = JSON.parse(body)?.op;
+        if (action === "undelegate" || action === "fence") {
+          files.delete("4309_roam_abandoned_execution.sql");
+          files.delete("4323_roam_coordinator_expiry.sql");
+        }
+      } catch { /* Unrecognized payloads retain every prerequisite. */ }
+    }
     return files;
   }
   need(path);
@@ -54,7 +63,10 @@ function required(url: URL, rest: URL, body?: RequestInit["body"]) {
 // concurrent requests. No cached response bodies, users, grants or booking facts.
 export function withV2SchemaCapability(base: string, send: typeof fetch): typeof fetch {
   const rest = new URL("rest/v1/", base.replace(/\/?$/, "/"));
-  const ledger = new URL("schema_migration_ledger?select=filename,checksum&and=(filename.gte.4200,filename.lt.4320)&limit=120", rest);
+  const prefixes = migrationContracts.map(([name]) => Number(name.slice(0, 4)));
+  const first = Math.min(...prefixes);
+  const end = Math.max(...prefixes) + 1;
+  const ledger = new URL(`schema_migration_ledger?select=filename,checksum&and=(filename.gte.${first},filename.lt.${end})&limit=${end - first}`, rest);
   let expires = 0;
   let pending: Promise<Set<string>> | undefined;
   const read = async (source: Headers) => {
@@ -73,9 +85,11 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
   return async (input, init) => {
     const request = input instanceof Request ? input : undefined;
     const url = new URL(request?.url ?? String(input));
-    const body = init?.body ?? (request?.body && fields.has(url.pathname.slice(rest.pathname.length))
-      ? await request.clone().text() : undefined);
-    const files = required(url, rest, body);
+    if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
+    const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
+    const inspectBody = fields.has(path) || path === "rpc/roam_coordinate";
+    const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
+    const files = required(url, path, body);
     if (files.size) {
       try {
         if (!pending || Date.now() >= expires) {

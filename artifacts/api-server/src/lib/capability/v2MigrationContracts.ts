@@ -97,6 +97,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4305_trail_private_fares.sql", "6b19f2cf71344012848e942a2f677d70c34e6b991268e8447235375d314a7ce9", ["trail_claim_funded_fare()", "trail_departure_facts()", "trail_fare_context()", "trail_fare_plan()", "trail_review_detail()"]],
   ["4306_rab_prestart_cash_search.sql", "cf90031c719b9a5c36bef245ae45ccbd960970a012d82c18a4ba7a3ce2eb7bae", ["rab_cash_search_queue()", "rab_late_rescue_view()", "rab_prestart_wait()", "rab_publish_rescue_signals()", "rab_report_delay()", "rab_rescue_inbox()"]],
   ["4308_trail_service_destinations.sql", "518aabf094d4d91f043317b31ae4444ecb5d95371845de79ec385c3e19b711f8", ["pending_trail_fares()", "publish_trail_fares()"]],
+  ["4309_roam_abandoned_execution.sql", "2166297a77d12e5f743a418e111370d59f4dceebe3cf3f1e79a9a9cf4740369d", ["roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "roam_core_finish_outcome()"]],
   ["4310_rab_pilot_review_release.sql", "782bc9a604aa93e622c332a86d60a29585f592f810e34f98e058651064c67153", ["rab_hold_review()", "rab_release_due_reviews()"]],
   ["4312_rab_rescue_opening_clock.sql", "a150665518f6f33c1dea300436debce2225d4fbb6d7eb139e041cf139e601bc4", ["rab_late_rescue_view()"]],
   ["4313_rab_payout_responsibility.sql", "118bf68f8a487933f77d6d1f8e18f7fdcbeeb0f2ac9dc70704a0d5283a03be6a", ["rab_payment_case_evidence()", "rab_record_payout_responsibility()"]],
@@ -105,4 +106,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4317_rab_reviewed_settlement.sql", "2a57546ed9a91c9a65273e43b10e76854cfa9cc06bc9006e744fc5e29b268cf9", ["rab_payment_case_evidence()", "rab_plan_view()", "rab_review_segment_correction()", "rab_segment_correction_terms", "rent_buddy_bookings.rab_settlement_terms"]],
   ["4318_trail_replacement_identity.sql", "903dbf60fef544283227152237abc915fd21b863062be937fb048cee49b8fc75", ["trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_register()", "trail_mixed_effect_permit()", "trail_departure_facts()"]],
   ["4319_trip_opportunity_access.sql", "4c0b016946390f42785d674779948f773b9369995d3943ace87f9708635b910c", ["publish_trip_access_session()", "trip_opportunity_access", "trip_opportunity_place_access"]],
+  ["4323_roam_coordinator_expiry.sql", "bdb213c72161dff4d7bf141a2a566748833bb67d1ae06cb08b52e17f683d3863", ["roam_coordinate()", "roam_core_claim()", "roam_core_enqueue()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()"]],
 ];
