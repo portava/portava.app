@@ -432,3 +432,18 @@ describe("2783 — opportunities read the viewer's goals: shared, and their own 
 // follow-up hotfix 2026-10-24 — appended so no cited line above moves; ESM hoists the imports.
 import { recordOpportunityChange } from "../domain/trips/projections/TripOpportunityProjection.js";
 import { READ_PATH_NOT_ISSUED } from "../domain/trips/events/tripDerivedEvents.js";
+
+it("a current review of access and availability cannot prove general museum opening hours",async()=>{
+  const tables=base();
+  tables.trip_saved_places=[saved("museum",{place_type:"museum",place_id:VENUE_ID})];
+  tables.trip_opportunity_access=[{trip:TRIP_ID,viewer:tables.trip_members[1].user_id,
+    starts_s:0,ends_s:2_000_000_000,requirements:["step_free"]}];
+  tables.trip_opportunity_place_access=[{place_id:VENUE_ID,verified:["step_free"],party:2,starts_s:0,ends_s:2_000_000_000}];
+  const result=await buildTripOpportunityProjection(makeClient(withStages(tables)) as any,TRIP_ID,OWNER_ID,{now:NOW});
+  assert.ok(result.ok);
+  const entries=result.projection.windows[0];
+  assert.equal(entries.executable.length,0);
+  assert.deepEqual(entries.uncertain.map(x=>x.candidateId),["museum"]);
+  assert.ok(entries.uncertain[0].reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
+  assert.ok(!entries.uncertain[0].reasonCodes.includes("EXPERIENCE_ACCESSIBILITY_UNMET"));
+});

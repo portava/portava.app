@@ -343,3 +343,20 @@ describe("§13.1 + transport — a committed transport segment is consulted befo
     assert.equal(e.verdict, "UNCERTAIN");
   });
 });
+
+it("honors overnight venue hours across local midnight and the repeated fall hour", () => {
+  // A New York visit starts at 23:45 EDT. A queue plus a two-hour stay
+  // ends at the second 01:00, now EST. The first 01:00 is an hour too soon.
+  const beginsAt="2026-11-01T03:45:00.000Z", endsAt="2026-11-01T08:00:00.000Z";
+  const review=(closesAt:string)=>compileExperiences(inputs({
+    now:Date.parse(beginsAt),
+    window:window({beginsAt,endsAt,durationMinutes:255,requiredDestination:null}),
+    nextCommitment:null, travel:{minutes:()=>({minutes:0,mode:"walk"})},
+    candidates:[cand("late", {openingWindows:[{opensAt:"2026-10-31T23:00:00-04:00",closesAt}],
+      liveConditions:{queueWaitMinutes:15},properties:{minimumMinutes:120,idealMinutes:120}})],
+  })).experiences[0];
+  const admitted=review("2026-11-01T01:00:00-05:00");
+  assert.equal(admitted.verdict,"EXECUTABLE");
+  assert.equal(admitted.leaveBy,"2026-11-01T06:00:00.000Z");
+  assert.equal(review("2026-11-01T01:00:00-04:00").verdict,"NOT_EXECUTABLE");
+});
