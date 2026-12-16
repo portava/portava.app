@@ -6496,41 +6496,126 @@ router.patch("/rent-a-buddy/admin/buddies/:buddyId/categories", async (req, res)
   return res.json({ ok: true });
 });
 
-export async function applyReleasedBuddyReviews(serviceClient: NonNullable<ReturnType<typeof getServiceClient>>, bookingId: string) {
-  const nowMs = Date.now();
-  const { data, error } = await serviceClient.from("rent_buddy_reviews")
-    .select("id,role,reviewer_id,reviewee_id,rating,created_at")
-    .eq("booking_id", bookingId).eq("is_public", true)
-    .lte("blind_until", new Date(nowMs).toISOString()).in("moderation_status", ["approved","auto_approved"]).limit(2);
-  if (error || !data) throw new Error("Review disclosure unavailable");
-  for (const row of data) {
-    const revieweeId = row.reviewee_id;
-    await recordTrustEvent(serviceClient, {
-      userId: row.reviewer_id,
-      eventType: "rent_buddy_positive_review",
-      category: "community_value",
-      delta: Number(row.rating) >= 4 ? 4 : 2,
-      severity: "minor",
-      sourceType: "review",
-      sourceId: row.id,
-      // A later moderation replay can cover both halves of a pair. Deduplicate
-      // back through submission even when they were released days apart.
-      dedupWindowHours: Math.max(24, Math.ceil((nowMs-Date.parse(row.created_at))/3_600_000)+1),
-      counterpartyUserId: revieweeId ?? undefined,
-    });
-    if (row.role !== "traveler" || !revieweeId) continue;
-    const summary = await serviceClient.rpc("rab_passport_service_reviews", { p_subject: revieweeId });
-    if (summary.error || !summary.data) continue;
-    const avgRating = Number(summary.data.averageAsBuddy);
-    const reviewCount = Number(summary.data.asBuddy);
-    if (avgRating >= 4.8 && reviewCount >= 3) {
-      const { awardStamp } = await import("../services/passport/StampAwardEngine.js");
-      await awardStamp(serviceClient, {
-        userId: revieweeId, definitionSlug: "top_rated_buddy",
-        sourceType: "rent_buddy", sourceId: bookingId,
+// Released-review effects: the reviewer's trust event and the reviewee's
+// top_rated_buddy stamp. Disclosure is the database's decision, whichever path
+// made it (blind-period timer, cleared pair, resolved hold or appeal), so the
+// effects are delivered from the receipt rab_claim_review_effects hands out,
+// which re-reads eligibility at every claim. Each stage is acknowledged on its
+// own; anything else defers with backoff, so no authorized effect is lost and
+// none is applied twice (trust_events_rab_review_once, the stamp idempotency key).
+export interface ReleasedReviewClaim {
+  reviewId: string; bookingId: string; role: string; reviewerId: string; revieweeId: string | null;
+  rating: number; submittedAt: string; trustDone: boolean; passportDone: boolean;
+}
+// A stamp owner answer that settles the stage: awarded, a confirmed duplicate,
+// or the owner's own policy. Every other answer (feature_disabled also covers an
+// unreadable switch, definition_not_found an unreadable catalog,
+// eligibility_unavailable and *_failed a failed read or write) is retried.
+const STAMP_SETTLED = new Set(["already_awarded", "already_earned", "definition_inactive", "criteria_not_met", "max_awards_reached"]);
+const outcomeToken = (reason: unknown) => (/^[a-z_]{1,40}/.exec(String(reason ?? "")) ?? ["unavailable"])[0];
+type ServiceDb = NonNullable<ReturnType<typeof getServiceClient>>;
+
+/** Tell the buddy about a stamp this delivery newly awarded (never a duplicate). */
+export async function notifyTopRatedStamp(serviceClient: ServiceDb, userId: string, bookingId: string): Promise<void> {
+  const { NotificationService } = await import("../services/notifications/NotificationService.js");
+  const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+  const row = await new NotificationService(serviceClient).create({
+    userId, eventType: "passport.stamp_earned", sourceType: "rent_buddy", sourceId: bookingId,
+    params: { stamps: "top_rated_buddy", count: "1" },
+  });
+  if (row) await new NotificationRouter(serviceClient).route(row);
+}
+
+export async function deliverReleasedReviewEffect(
+  serviceClient: ServiceDb, claim: ReleasedReviewClaim, notify = notifyTopRatedStamp,
+): Promise<"settled" | "deferred"> {
+  const settle = async (stage: "trust" | "passport" | "retry", outcome: string) => {
+    const r = await serviceClient.rpc("rab_settle_review_effect", { p_review: claim.reviewId, p_stage: stage, p_outcome: outcome });
+    if (r.error) throw new Error("Review effect receipt unavailable");
+  };
+  try {
+    if (!claim.trustDone) {
+      // Publication is re-read at the last moment: a review hidden, rejected or
+      // held since its claim is not credited. It stays owed and is delivered
+      // only if it is disclosed again.
+      const due = await serviceClient.rpc("rab_review_effect_due", { p_review: claim.reviewId });
+      if (due.error || due.data !== true) {
+        await settle("retry", due.error ? "eligibility_unavailable" : "trust_withdrawn");
+        return "deferred";
+      }
+      const result = await recordTrustEvent(serviceClient, {
+        userId: claim.reviewerId,
+        eventType: "rent_buddy_positive_review",
+        category: "community_value",
+        delta: Number(claim.rating) >= 4 ? 4 : 2,
+        severity: "minor",
+        sourceType: "review",
+        sourceId: claim.reviewId,
+        // A replay can come days after submission. Deduplicate back through it.
+        dedupWindowHours: Math.max(24, Math.ceil((Date.now() - Date.parse(claim.submittedAt)) / 3_600_000) + 1),
+        counterpartyUserId: claim.revieweeId ?? undefined,
       });
+      // daily_cap and flag_off are also how the owner reports an unreadable
+      // ledger or switch; they delay this credit, they never cancel it.
+      if (!result.ok && result.skipReason !== "dedup") {
+        await settle("retry", `trust_${outcomeToken(result.skipReason)}`);
+        return "deferred";
+      }
+      await settle("trust", result.ok ? "trust_applied" : "trust_duplicate");
     }
+    if (!claim.passportDone) {
+      let outcome = "passport_not_applicable";
+      if (claim.role === "traveler" && claim.revieweeId) {
+        const summary = await serviceClient.rpc("rab_passport_service_reviews", { p_subject: claim.revieweeId });
+        if (summary.error || !summary.data) {
+          await settle("retry", "passport_summary_unavailable");
+          return "deferred";
+        }
+        if (Number(summary.data.averageAsBuddy) >= 4.8 && Number(summary.data.asBuddy) >= 3) {
+          const { awardStamp } = await import("../services/passport/StampAwardEngine.js");
+          const award = await awardStamp(serviceClient, {
+            userId: claim.revieweeId, definitionSlug: "top_rated_buddy",
+            sourceType: "rent_buddy", sourceId: claim.bookingId,
+          });
+          const token = award.awarded ? "awarded" : outcomeToken(award.reason);
+          if (!award.awarded && !STAMP_SETTLED.has(token)) {
+            await settle("retry", `passport_${token}`);
+            return "deferred";
+          }
+          outcome = `passport_${token}`;
+          // Only a NEW award notifies; a retry finds already_earned and stays
+          // silent. The stamp is already held, so a failed notice is logged and
+          // never re-awards.
+          if (award.awarded) {
+            await notify(serviceClient, claim.revieweeId, claim.bookingId)
+              .catch(() => logger.warn("RAB stamp-earned notice unavailable"));
+          }
+        } else outcome = "passport_below_threshold";
+      }
+      await settle("passport", outcome);
+    }
+    return "settled";
+  } catch {
+    // The lease (or this backoff, if it can be recorded) returns the review to
+    // the queue; the next claim re-reads eligibility and the completed stages.
+    await settle("retry", "effect_unavailable").catch(() => undefined);
+    return "deferred";
   }
+}
+
+/** Deliver due released-review effects, on one booking or (null) all of them. */
+export async function applyReleasedBuddyReviews(
+  serviceClient: ServiceDb, bookingId: string | null, limit = 50, notify = notifyTopRatedStamp,
+) {
+  let settled = 0, deferred = 0;
+  for (let i = 0; i < limit; i++) {
+    const claim = await serviceClient.rpc("rab_claim_review_effects", { p_booking: bookingId });
+    if (claim.error) throw new Error("Review disclosure unavailable");
+    if (!claim.data) break;
+    if (await deliverReleasedReviewEffect(serviceClient, claim.data as ReleasedReviewClaim, notify) === "settled") settled++;
+    else deferred++;
+  }
+  return { settled, deferred };
 }
 
 // ── Admin — review moderation ─────────────────────────────────────────────────
@@ -6559,9 +6644,10 @@ router.post("/rent-a-buddy/admin/reviews/:reviewId/approve", async (req, res) =>
   });
 
   // Approval may release both reviews, or neither. Only the database's
-  // post-trigger disclosure decision can authorize visible reputation.
+  // post-trigger disclosure decision can authorize visible reputation. What is
+  // not delivered here stays owed on its receipt and the sweeper delivers it.
   if (review.booking_id) await applyReleasedBuddyReviews(serviceClient, review.booking_id)
-    .catch(() => req.log.warn("Released Buddy review effects unavailable"));
+    .catch(() => req.log?.warn?.("Released Buddy review effects await retry"));
 
   return res.json({ ok: true });
 });

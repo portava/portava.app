@@ -119,6 +119,9 @@ export interface SweepStatus {
   lastOffersExpired: number;
   lastRequestsExpired: number;
   consecutiveFailures: number;
+  /** Released-review credits still owed, and the oldest one's age; null until read. */
+  reviewEffectsOwed: number | null;
+  oldestReviewEffectAgeSeconds: number | null;
 }
 
 const _status: SweepStatus = {
@@ -129,6 +132,8 @@ const _status: SweepStatus = {
   lastOffersExpired: 0,
   lastRequestsExpired: 0,
   consecutiveFailures: 0,
+  reviewEffectsOwed: null,
+  oldestReviewEffectAgeSeconds: null,
 };
 
 export function getSweepStatus(): Readonly<SweepStatus> { return { ..._status }; }
@@ -142,6 +147,8 @@ export function _resetStatus(): void {
   _status.lastOffersExpired = 0;
   _status.lastRequestsExpired = 0;
   _status.consecutiveFailures = 0;
+  _status.reviewEffectsOwed = null;
+  _status.oldestReviewEffectAgeSeconds = null;
 }
 
 // ── Core pass ─────────────────────────────────────────────────────────────────
@@ -566,8 +573,7 @@ async function tickOnce(): Promise<void> {
       try {
         const purge=await db.rpc("rab_purge_approach");
         if(purge.error) logger.warn({err:purge.error},"RAB approach cleanup awaits retry");
-        const releases = await db.rpc("rab_release_due_reviews");
-        if(releases.error) logger.warn({err:releases.error},"RAB review publication awaits retry");
+        await publishDueReviews(db).catch(()=>logger.warn("RAB review effects await retry"));
         const missedHandoffs = await db.rpc("rab_expire_service_plans");
         if (missedHandoffs.error) logger.warn({err:missedHandoffs.error},"RAB handoff expiry awaits retry");
         const expired = await db.rpc("rab_expire_late_rescues");
@@ -634,6 +640,44 @@ export function startBuddyRequestSweeper(): void {
 
 export function stopBuddyRequestSweeper(): void {
   _generation += 1; if (_timer !== null) { clearTimeout(_timer); _timer = null; }
+}
+
+/**
+ * Publish reviews whose blind period ended, then deliver the trust and Passport
+ * effects of every disclosed review still owed them (timer, pair, hold or appeal
+ * disclosure alike). Delivery is receipt-driven and resumes on the next tick.
+ */
+export async function publishDueReviews(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
+  const releases = await db.rpc("rab_release_due_reviews");
+  if (releases.error) logger.warn({ err: releases.error }, "RAB review publication awaits retry");
+  const { applyReleasedBuddyReviews } = await import("../routes/rentABuddy.js");
+  try {
+    await applyReleasedBuddyReviews(db, null);
+  } finally {
+    await recordReviewEffectsBacklog(db);
+  }
+}
+
+/** Owed credits keep retrying, so a long disablement must not become an invisible backlog. */
+export const REVIEW_EFFECTS_BACKLOG_ALERT_SECONDS =
+  parseEnvFloat(process.env["RAB_REVIEW_EFFECTS_BACKLOG_ALERT_SECONDS"], 6 * 3600);
+
+async function recordReviewEffectsBacklog(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
+  const backlog = await db.rpc("rab_review_effects_backlog");
+  if (backlog.error || !backlog.data) {
+    _status.reviewEffectsOwed = null;
+    _status.oldestReviewEffectAgeSeconds = null;
+    logger.warn("RAB review effects backlog unreadable");
+    return;
+  }
+  const owed = Number(backlog.data.owed ?? 0);
+  const oldest = backlog.data.oldestSeconds == null ? null : Number(backlog.data.oldestSeconds);
+  _status.reviewEffectsOwed = owed;
+  _status.oldestReviewEffectAgeSeconds = oldest;
+  // Counts and outcome classifications only: never review content or identifiers.
+  if (oldest !== null && oldest >= REVIEW_EFFECTS_BACKLOG_ALERT_SECONDS) {
+    logger.warn({ owed, oldestSeconds: oldest, outcomes: backlog.data.outcomes }, "RAB review credits are owed past the alert age");
+  }
 }
 
 export async function reconcileRescueFinance(
