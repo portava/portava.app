@@ -4,7 +4,7 @@
 
 ## Follow-up on the 4347 draft
 
-**Hold the Payments merge.** I tested the uncommitted draft on top of `3a6f4bc27`. The [paired run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-final.log) passed all 55 existing tests. All six additional checks failed. The [eleven file hashes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-final.sha256) matched before, between and after the two groups.
+**Hold the Payments merge.** I tested the uncommitted draft on top of `3a6f4bc27`. The [paired run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-final.log) passed all 55 existing tests. All six additional checks failed. The [eleven file hashes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-final.sha256) matched before, between and after the two groups. A [second paired run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-latest.log) after the recovery test file changed repeated the 55 passes and six failures. The implementation hashes were unchanged.
 
 The draft restored the original 4320 checksum. The [local upgrade and rollback](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-trail-4347/check4347-probe.log) recovered one old loss without another webhook, posted one balanced transaction, survived a repeat, and recovered a loss recorded after a committed rollback and reinstall. A conflict known when recovery first read the loss was held correctly. These observations update item 2 for this draft. The separate RAB 4320 filename collision remains open.
 
