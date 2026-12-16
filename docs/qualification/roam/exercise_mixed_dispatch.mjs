@@ -52,6 +52,17 @@ export async function exerciseMixedDispatch({
       insert into trail_party_funding(trip,request,version,generation,payer,currency,planned,uncovered,valid_until)
        values ('${trip}','${request}','${version}',1,'${booker}','USD',100,0,extract(epoch from now())::bigint+600);
       commit;`);
+    const unchanged = () => sql(`select jsonb_build_array(to_jsonb(l),to_jsonb(j),to_jsonb(m))
+      from roam_trip_links l join roam_core_jobs j on j.link=l.id join trail_mixed_recoveries m on m.roam=j.operation
+      where l.id='${target.id}'`);
+    const stateBefore = unchanged();
+    assert.ok(stateBefore);
+    const refusal = await call("booker","/roam/trip-links/"+randomUUID(),{
+      action:"replace_party",previous:target.id,stop,version:0,outing:target.outing,checkpoint:1,people:[booker],
+    },409);
+    assert.equal(refusal.error,"review_selection_again");
+    assert.equal(unchanged(),stateBefore);
+    log("Kept registered mixed-service travelers with the original recovery owner",{newDrafts:0});
     function claim() {
       const id=randomUUID();
       assert.equal(sql(`select trail_mixed_claim('${manager}','${id}')->>'id'`),pair);

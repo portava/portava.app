@@ -5,7 +5,7 @@ import { once } from "node:events";
 // Reuse the named party, real dispatch route, coordinator and admission owner.
 export async function exerciseRoster({
   sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
-  action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,
+  action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,
 }) {
   const member = `where trip_id='${trip}' and user_id='${attendee}'`;
   const change = patch => sql(`update trip_members set ${patch} ${member}`);
@@ -58,8 +58,10 @@ export async function exerciseRoster({
   assert.match(failed.stderr,/Pause the Roam owner/);
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
+    if (rosterInstalled) install(draftDown);
     install(rosterDown);
     install(rosterUp);
+    if (rosterInstalled) install(draftUp);
   } finally {
     sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
   }

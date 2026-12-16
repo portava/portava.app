@@ -451,6 +451,32 @@ describe("v2 migration checks on the service client", () => {
       assert.equal((await rpc("roam_core_finish_outcome")).status,200);
     }
   });
+  it("requires current draft, dispatch, consent and roster contracts to change travelers", async () => {
+    for (const prefix of ["4309_", "4323_", "4330_", "4333_", "4334_", "4343_", "4346_"]) {
+      for (const mismatch of [false, true]) {
+        const sent: string[] = [];
+        const guarded = withV2SchemaCapability(base, async input => {
+          if (String(input).includes("schema_migration_ledger"))
+            return Response.json(ledger.flatMap(row => row.filename.startsWith(prefix)
+              ? mismatch ? [{ ...row, checksum: "old" }] : [] : [row]));
+          sent.push(String(input));
+          return Response.json({});
+        });
+        const rpc = (name: string, op?: string) =>
+          guarded(url + "rpc/" + name, { method: "POST", body: JSON.stringify({ op }) });
+        assert.equal((await rpc("roam_replace_trip_draft", "revoke")).status, 503, prefix);
+        assert.deepEqual(sent, []);
+        if (prefix === "4346_") {
+          for (const op of ["read", "propose", "revoke"])
+            assert.equal((await rpc("roam_trip_action", op)).status, 200);
+          assert.equal((await rpc("roam_coordinate", "undelegate")).status, 200);
+        }
+      }
+    }
+    const ready = withV2SchemaCapability(base, async input =>
+      Response.json(String(input).includes("schema_migration_ledger") ? ledger : {}));
+    assert.equal((await ready(url + "rpc/roam_replace_trip_draft", { method: "POST" })).status, 200);
+  });
   for (const prefix of ["4333_", "4334_"]) {
     it("requires the " + prefix.slice(0, 4) + " mixed worker contract before new effects", async () => {
       for (const mismatch of [false,true]) {

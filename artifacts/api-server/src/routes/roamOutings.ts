@@ -550,17 +550,16 @@ router.post(
     );
   }),
 );
+const draftTerms = {
+  stop: uuid,
+  version: z.number().int().nonnegative().safe(),
+  outing: uuid,
+  checkpoint: positive,
+  people: z.array(uuid).min(1).max(256),
+};
 const tripAction = z.union([
-  z
-    .object({
-      action: z.literal("propose"),
-      stop: uuid,
-      version: z.number().int().nonnegative().safe(),
-      outing: uuid,
-      checkpoint: positive,
-      people: z.array(uuid).min(1).max(256),
-    })
-    .strict(),
+  z.object({ action: z.literal("propose"), ...draftTerms }).strict(),
+  z.object({ action: z.literal("replace_party"), previous: uuid, ...draftTerms }).strict(),
   z.object({ action: z.literal("consent"), checkpoint: positive }).strict(),
   z.object({ action: z.enum(["read", "revoke", "submit"]) }).strict(),
 ]);
@@ -575,6 +574,12 @@ router.post(
       return;
     }
     const { action, ...terms } = parsed.data;
+    if (action === "replace_party") {
+      respond(res, await ctx.client.rpc("roam_replace_trip_draft", {
+        actor: ctx.actor, link_key: ctx.id, terms,
+      }));
+      return;
+    }
     respond(
       res,
       await ctx.client.rpc("roam_trip_action", {

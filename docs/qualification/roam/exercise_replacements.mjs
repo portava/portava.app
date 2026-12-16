@@ -18,18 +18,18 @@ export async function exerciseReplacements({
     insert into trip_plan_items(id,trip_id,creator_id,title,place_id,starts_at,ends_at,location_is_private)
       values ('${stop}','${trip}','${booker}','Reviewed stop','${f.place}',now()-interval '5 minutes',now()+interval '5 hours',false);
     insert into roam_trip_coordinators values ('${trip}','${manager}',now()+interval '1 hour')`);
-  async function publish(meeting, start=30) {
+  async function publish(meeting, start=30, source={}) {
     const id = randomUUID();
     const result = await call("host", "/roam/publications", {
-      ...publication, id, meeting, startsAt: at(start), endsAt: at(start+55),
+      ...publication, ...source, id, meeting, startsAt: at(start), endsAt: at(start+55),
       requestUntil: at(start+15), decisionUntil: at(start+30), meetUntil: at(start+40),
     });
     assert.equal(result.outcome, "published");
     return id;
   }
-  const propose = async (outing) => {
+  const propose = async (outing, item=stop, version=0) => {
     const id = randomUUID();
-    const request = { action:"propose", stop, version:0, outing, checkpoint:1, people };
+    const request = { action:"propose", stop:item, version, outing, checkpoint:1, people };
     const link = (role, body, status) => call(role, "/roam/trip-links/"+id, body, status);
     const consent = role => link(role, { action:"consent", checkpoint:1 });
     const coordinate = (role, body, status) => call(role, "/roam/coordination/"+id, body, status);
@@ -156,6 +156,8 @@ export async function exerciseReplacements({
   const rosterDown = "../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql";
   const rosterUp = "src/migrations/4343_roam_trip_access.sql";
   const rosterInstalled = !f.upgradeReplacements;
+  const draftDown = "../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql";
+  const draftUp = "src/migrations/4346_roam_draft_party.sql";
   const snapshot = pendingState();
   assert.ok(snapshot);
   for (const file of integrated ? [ownerDown,claimDown,mixedDown,receiptDown,down] : [receiptDown,down]) {
@@ -165,7 +167,7 @@ export async function exerciseReplacements({
   }
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
-    if (rosterInstalled) install(rosterDown);
+    if (rosterInstalled) { install(draftDown); install(rosterDown); }
     if (integrated) {
       const wrongOrder=migrate(receiptDown);
       assert.notEqual(wrongOrder.status,0);
@@ -191,7 +193,7 @@ export async function exerciseReplacements({
         unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
           'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
     }
-    if (rosterInstalled) install(rosterUp);
+    if (rosterInstalled) { install(rosterUp); install(draftUp); }
     assert.equal(pendingState(),snapshot);
     log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
   } finally {
@@ -304,7 +306,31 @@ export async function exerciseReplacements({
   log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
   const {exerciseRoster}=await import("./exercise_roster.mjs");
   await exerciseRoster({sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
-    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown});
+    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown});
+  const {exerciseDraftParty}=await import("./exercise_draft_party.mjs");
+  if (f.upgradeReplacements) {
+    install(draftUp);
+    // An upgrade starts the gateway with the previous function catalogue.
+    // Probe a nonexistent link, retrying only a function missing from its cache.
+    sql("notify pgrst, 'reload schema'");
+    const probe = {actor:booker,link_key:randomUUID(),terms:{previous:randomUUID()}};
+    const deadline = Date.now()+10000;
+    let attempts = 0;
+    for (;;) {
+      attempts++;
+      const {data,error} = await client.rpc("roam_replace_trip_draft",probe);
+      if (!error) {
+        assert.equal(data.error,"not_found");
+        break;
+      }
+      assert.equal(error.code,"PGRST202",JSON.stringify(error));
+      assert.ok(Date.now()<deadline,"PostgREST did not expose 4346 after schema reload");
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    log("Gateway recognized the new draft command after upgrade",{attempts});
+  }
+  await exerciseDraftParty({f,sql,log,call,trip,stop,propose,publish,owner,action,cmd,work,receipts,
+    install,migrate,draftUp,draftDown,at});
   if (integrated) {
     const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
     await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,approve,compass,action,cmd});

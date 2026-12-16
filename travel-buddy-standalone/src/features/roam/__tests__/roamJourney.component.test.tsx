@@ -572,3 +572,76 @@ it("retires meeting details and rejects a different outing on return", async () 
   expect(openOutingDetail).toHaveBeenCalledTimes(2);
   expect(screen.getByText("Outing unavailable.")).toBeTruthy();
 });
+
+describe("Changing travelers on a Roam draft", () => {
+  const choice = {stop:"stop", title:"Market walk", version:3, outing:"market", activity:"Walk",
+    meeting:"North gate", checkpoint:4, starts_at:"2040-05-04T01:00:00Z", ends_at:"2040-05-04T03:00:00Z"};
+  const draft = {id:"before", stop:choice.stop, outing:choice.outing, title:choice.title, meeting:choice.meeting,
+    checkpoint:4, reviewedCheckpoint:4, memberCheckpoint:null, booker:"me", attendees:["me","earlier"],
+    consentCount:2, myConsent:true, currentState:null, wholePartyApproved:false,
+    meetUntil:"2040-05-04T03:00:00Z", receipt:null};
+  beforeEach(() => {
+    jest.mocked(getTripMembers).mockResolvedValue({ok:true,data:{members:[
+      {id:"earlier",name:"Alex",handle:"alex",avatarUrl:null},
+      {id:"incoming",name:"Sam",handle:"sam",avatarUrl:null},
+    ]}});
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[draft.id]});
+    jest.mocked(tripPartyAction).mockResolvedValue(draft);
+  });
+  async function open(){
+    await render(<TripRoamPanel trip="trip" viewer="me"/>);
+    await tap("Review Roam outings for this trip");
+    await tap("Include Sam");
+  }
+  it("names the new travelers, resets confirmation after edits and retries only the same change", async () => {
+    await open();
+    await tap("Change draft travelers");
+    expect(screen.getByText(/New group.*You, Sam/)).toBeTruthy();
+    expect(screen.getByText(/Everyone must confirm again/)).toBeTruthy();
+    await tap("Include Alex");
+    expect(screen.queryByText("Replace draft for 2")).toBeNull();
+    await tap("Remove Alex");
+    await tap("Change draft travelers");
+    jest.mocked(tripPartyAction).mockRejectedValueOnce(new Error("Reply lost"));
+    await tap("Replace draft for 2");
+    expect(screen.getByText("Reply lost")).toBeTruthy();
+    const [id,cmd]=jest.mocked(tripPartyAction).mock.calls.at(-1)!;
+    expect(id).not.toBe(draft.id);
+    expect(cmd).toEqual({action:"replace_party",previous:draft.id,stop:"stop",version:3,outing:"market",
+      checkpoint:4,people:["incoming","me"]});
+    await tap("Review Roam outings for this trip");
+    await tap("Include Sam");
+    await tap("Change draft travelers");
+    const fresh={...draft,id,attendees:["incoming","me"],myConsent:false,consentCount:0};
+    jest.mocked(tripPartyAction).mockResolvedValue(fresh);
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[id]});
+    await tap("Replace draft for 2");
+    expect(jest.mocked(tripPartyAction).mock.calls.at(-2)).toEqual([id,cmd]);
+    expect(screen.getByText(/0 of 2 confirmed/)).toBeTruthy();
+    expect(screen.getByText("Request places for this party")).toBeDisabled();
+    expect(screen.queryByText("Change draft travelers")).toBeNull();
+    expect(dispatchTripRoam).not.toHaveBeenCalled();
+  });
+  it("keeps the original draft when the booker cancels the change", async () => {
+    await open();
+    await tap("Change draft travelers");
+    await tap("Keep current draft");
+    expect(screen.queryByText("Replace draft for 2")).toBeNull();
+    expect(screen.getByText(/2 of 2 confirmed/)).toBeTruthy();
+    expect(tripPartyAction).toHaveBeenCalledTimes(1);
+    expect(dispatchTripRoam).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["an existing receipt", {receipt:{outcome:"pending"},currentState:"pending"}],
+    ["a completed dispatch", {coordinatorState:"submitted" as const}],
+    ["another booker", {booker:"earlier"}],
+    ["another stop", {stop:"elsewhere"}],
+    ["an earlier checkpoint", {reviewedCheckpoint:3}],
+  ] as const)("withholds the replacement button for %s", async (_reason, changes) => {
+    jest.mocked(tripPartyAction).mockResolvedValue({...draft,...changes});
+    await open();
+    expect(screen.queryByText("Change draft travelers")).toBeNull();
+    expect(screen.queryByText("Replace draft for 2")).toBeNull();
+    expect(tripPartyAction).toHaveBeenCalledTimes(1);
+  });
+});

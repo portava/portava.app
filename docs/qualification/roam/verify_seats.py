@@ -25,7 +25,7 @@ parser.add_argument("--output", required=True, type=Path, help="Directory for th
 parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
 parser.add_argument("--replacements-only", action="store_true", help="Run just the mounted Trips replacement case in a clean clone")
 parser.add_argument("--upgrade-replacements", action="store_true",
-                    help="Prepare pending work on 4323 and apply 4330–4334 and 4343 only inside the disposable copy")
+                    help="Prepare pending work on 4323 and apply 4330–4334, 4343 and 4346 only inside the disposable copy")
 args = parser.parse_args()
 if args.upgrade_replacements and not (args.replacements_only and args.migrated_template):
     parser.error("The pending upgrade requires --replacements-only and an integrated --migrated-template")
@@ -53,7 +53,7 @@ def token(fields):
     payload = encode(b'{"alg":"HS256","typ":"JWT"}') + b"." + encode(json.dumps(fields).encode())
     return (payload + b"." + encode(hmac.new(secret.encode(), payload, hashlib.sha256).digest())).decode()
 
-users = {name: str(uuid.uuid4()) for name in ("host", "cohost", "manager", "a", "b", "outsider","recover","first","prior","booker","attendee")}
+users = {name: str(uuid.uuid4()) for name in ("host", "cohost", "manager", "a", "b", "outsider","recover","first","prior","booker","attendee","incoming")}
 moment, place = str(uuid.uuid4()), str(uuid.uuid4())
 subprocess.run(["createdb", "-T", args.template, db], check=True)
 try:

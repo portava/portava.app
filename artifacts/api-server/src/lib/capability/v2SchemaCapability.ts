@@ -40,6 +40,11 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   if (path.startsWith("rpc/")) {
     if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
+    if (path === "rpc/roam_replace_trip_draft") {
+      // Replacing a draft revokes the old job and opens a fresh party review.
+      need("roam_coordinate()");
+      need("roam_trip_action()");
+    }
     // New event evidence is selected explicitly. Leave existing source
     // declarations, sessions, fare quotes and consent withdrawal available.
     if (menuPublishers.has(path) && typeof body === "string") {

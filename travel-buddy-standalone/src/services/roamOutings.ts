@@ -257,6 +257,7 @@ export interface TripOutingChoice {
   ends_at: string;
 }
 export interface TripPartyReview {
+  stop?: string;
   coordinatorState?: "queued" | "submitted" | "fenced" | "needs_review" | null;
   id: string;
   title: string;

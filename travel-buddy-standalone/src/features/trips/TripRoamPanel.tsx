@@ -44,9 +44,16 @@ export function TripRoamPanel({
   const [proposal, setProposal] = useState<
     (CoordinatorProposal & { link: string }) | null
   >(null);
+  const [draftChange, setDraftChange] = useState<string | null>(null);
+  const displayedChange = useRef<string | null>(null);
+  function reviewChange(key: string | null) {
+    displayedChange.current = key;
+    setDraftChange(key);
+  }
   const pending = useRef(false),
     intent = useRef({ key: "", id: "", observed: false });
   const { isCurrent } = useMediaSurfaceActivity(() => {
+    reviewChange(null);
     setChoices([]);
     setMembers([]);
     setLinks([]);
@@ -57,6 +64,7 @@ export function TripRoamPanel({
   async function refresh(task?: () => Promise<unknown>, reviewLink?: string) {
     if (pending.current || !isCurrent()) return;
     pending.current = true;
+    reviewChange(null);
     setBusy(true);
     setMessage("");
     setProposal(null);
@@ -123,9 +131,13 @@ export function TripRoamPanel({
       setBusy(false);
     }
   }
-  function propose(c: TripOutingChoice) {
+  function travelerName(id: string) {
+    return id === viewer ? "You" : members.find((m) => m.id === id)?.name ?? "Traveler";
+  }
+  function propose(c: TripOutingChoice, previous?: string) {
+    if (pending.current || !isCurrent()) return;
     const command = {
-      action: "propose",
+      ...(previous ? { action: "replace_party", previous } : { action: "propose" }),
       stop: c.stop,
       version: c.version,
       outing: c.outing,
@@ -162,30 +174,76 @@ export function TripRoamPanel({
                 key={m.id}
                 label={`${selected.includes(m.id) ? "Remove" : "Include"} ${m.name}`}
                 disabled={busy}
-                run={() =>
+                run={() => {
+                  reviewChange(null);
                   setSelected((ids) =>
                     ids.includes(m.id)
                       ? ids.filter((id) => id !== m.id)
                       : [...ids, m.id],
-                  )
-                }
+                  );
+                }}
               />
             ))}
         </>
       )}
-      {choices.map((c) => (
-        <View key={c.stop + c.outing}>
-          <Text>
-            {c.title} · {c.activity} · {c.meeting} ·{" "}
-            {new Date(c.starts_at).toLocaleString()}
-          </Text>
-          <Button
-            label={`Propose for ${selected.length}`}
-            disabled={busy}
-            run={() => propose(c)}
-          />
-        </View>
-      ))}
+      {choices.map((c) => {
+        const existing = links.find(
+          (l) => l.booker === viewer && l.stop === c.stop &&
+            l.outing === c.outing && l.reviewedCheckpoint === c.checkpoint,
+        );
+        const unchanged = existing && existing.attendees.length === selected.length &&
+          existing.attendees.every((id) => selected.includes(id));
+        const editable = existing && !unchanged && !existing.receipt &&
+          existing.currentState == null && existing.coordinatorState !== "submitted" &&
+          existing.checkpoint === c.checkpoint;
+        const key = JSON.stringify([
+          trip, viewer, c.stop, c.outing, c.version, c.checkpoint, existing?.id, selected,
+        ]);
+        return (
+          <View key={c.stop + c.outing}>
+            <Text>
+              {c.title} · {c.activity} · {c.meeting} ·{" "}
+              {new Date(c.starts_at).toLocaleString()}
+            </Text>
+            {!existing && (
+              <Button
+                label={`Propose for ${selected.length}`}
+                disabled={busy}
+                run={() => propose(c)}
+              />
+            )}
+            {editable && draftChange !== key && (
+              <Button
+                label="Change draft travelers"
+                disabled={busy}
+                run={() => reviewChange(key)}
+              />
+            )}
+            {editable && draftChange === key && (
+              <>
+                <Text>Previous group · {existing.attendees.map(travelerName).join(", ")}</Text>
+                <Text>New group · {selected.map(travelerName).join(", ")}</Text>
+                <Text>
+                  This replaces the draft and withdraws coordinator permission.
+                  Everyone must confirm again.
+                </Text>
+                <Button
+                  label={`Replace draft for ${selected.length}`}
+                  disabled={busy}
+                  run={() => {
+                    if (displayedChange.current === key) propose(c, existing.id);
+                  }}
+                />
+                <Button
+                  label="Keep current draft"
+                  disabled={busy}
+                  run={() => reviewChange(null)}
+                />
+              </>
+            )}
+          </View>
+        );
+      })}
       {links.map((l) => (
         <View key={l.id}>
           <Text>
