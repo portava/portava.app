@@ -30,12 +30,13 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
     [sources, setSources] = useState<PublicationSource[]>([]),
     [sharing, setSharing] = useState(false),
     [message, setMessage] = useState("");
-  const live = useRef(false),
+  const epoch = useRef(0),
     busy = useRef(false),
     intent = useRef({ signature: "", id: "" });
   useFocusEffect(
     useCallback(() => {
-      live.current = true;
+      epoch.current++;
+      setMessage("");
       let current = true;
       setView(null);
       setSources([]);
@@ -49,17 +50,20 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         });
       return () => {
         current = false;
-        live.current = false;
+        epoch.current++;
       };
     }, [id]),
   );
+  const review = epoch.current;
+  const current = () => review === epoch.current;
   async function run(fn: () => Promise<void>) {
-    if (busy.current) return;
+    if (busy.current || !current()) return;
     busy.current = true;
+    setMessage("");
     try {
       await fn();
     } catch {
-      if (live.current) {
+      if (current()) {
         setView(null);
         setSources([]);
         setMessage("Reopen this recap to check current access.");
@@ -82,10 +86,15 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
           onPress={() =>
             void run(async () => {
               const fresh = await readRoamRecap(id);
-              if (!live.current) return;
+              if (!current()) return;
               setView(fresh);
-              if (fresh.items.some((r) => r.id === x.id))
-                router.push(("/post/" + x.post) as any);
+              if (!fresh.canAttach || !fresh.publicAllowed) setSharing(false);
+              if (!fresh.canAttach) setSources([]);
+              const item = fresh.items.find(r => r.id === x.id);
+              if (item && item.post === x.post && item.asset === x.asset &&
+                  item.audience === x.audience && item.kind === x.kind)
+                router.push(("/post/" + item.post) as any);
+              else setMessage("This contribution changed. Review the updated recap.");
             })
           }
         />
@@ -96,7 +105,7 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
           onPress={() =>
             void run(async () => {
               const r = await ownedRoamSources();
-              if (live.current) setSources(r.sources);
+              if (current()) setSources(r.sources);
             })
           }
         />
@@ -125,8 +134,9 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
                     sharing ? "public" : "group",
                   );
                   const fresh = await readRoamRecap(id);
-                  if (live.current) {
+                  if (current()) {
                     setSources([]);
+                    setSharing(false);
                     setView(fresh);
                   }
                 })

@@ -1,6 +1,7 @@
-import React, { useCallback, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useMediaSurfaceActivity } from '../../../src/hooks/useMediaSurfaceActivity.ts';
 import { ScrollView, Text } from 'react-native';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
 import { openOutingDetail, type RoamOuting } from '../../../src/services/roamOutings.ts';
@@ -16,7 +17,12 @@ export default function OutingDetail() {
 function Detail({ id, viewer }: { id: string; viewer: string }) {
   const [row, setRow] = useState<RoamOuting | null>(null);
   const [status, setStatus] = useState('Loading outing…');
-  useFocusEffect(useCallback(() => {
+  const { active, isCurrent } = useMediaSurfaceActivity(() => {
+    setRow(null);
+    setStatus('Loading outing…');
+  });
+  useEffect(() => {
+    if (!active) return;
     const owner = captureMessagingOwnerRequest();
     setRow(null);
     if (owner?.ownerId !== viewer) {
@@ -25,12 +31,14 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
     }
     setStatus('Loading outing…');
     void openOutingDetail(id, owner).then(outing => {
-      if (owner.isCurrent() && outing.id === id) setRow(outing);
+      if (!isCurrent() || !owner.isCurrent()) return;
+      if (outing.id === id) setRow(outing);
+      else setStatus('Outing unavailable.');
     }).catch(() => {
-      if (owner.isCurrent()) setStatus('Outing unavailable.');
+      if (isCurrent() && owner.isCurrent()) setStatus('Outing unavailable.');
     });
     return () => owner.invalidate();
-  }, [id, viewer]));
+  }, [id, viewer, active, isCurrent]);
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />

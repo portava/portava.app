@@ -199,6 +199,7 @@ export interface LivePlanCard {
   place: string;
   meeting: string;
   meetUntil: string;
+  requestUntil: string;
   remaining: number;
 }
 export const openLivePlans = (

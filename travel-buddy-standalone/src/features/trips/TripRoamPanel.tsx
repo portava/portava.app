@@ -1,3 +1,4 @@
+import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -34,29 +35,65 @@ export function TripRoamPanel({
   >(null);
   const pending = useRef(false),
     intent = useRef({ key: "", id: "" });
-  async function refresh(task?: () => Promise<unknown>) {
-    if (pending.current) return;
+  const { isCurrent } = useMediaSurfaceActivity(() => {
+    setChoices([]);
+    setMembers([]);
+    setLinks([]);
+    setSelected([viewer]);
+    setMessage("");
+    setProposal(null);
+  });
+  async function refresh(task?: () => Promise<unknown>, reviewLink?: string) {
+    if (pending.current || !isCurrent()) return;
     pending.current = true;
     setBusy(true);
     setMessage("");
     setProposal(null);
     try {
       if (task) await task();
+      const terms = reviewLink ? await reviewTripCoordinator(reviewLink) : null;
+      if (!isCurrent()) return;
       const [panel, crew] = await Promise.all([
         tripOutingPanel(trip),
         getTripMembers(trip),
       ]);
+      if (!isCurrent()) return;
       if (!crew.ok || !crew.data)
         throw new Error("The trip roster could not be checked.");
       const reviews = await Promise.all(
         panel.links.map((link) => tripPartyAction(link, { action: "read" })),
       );
+      if (!isCurrent()) return;
+      const roster = new Set([viewer, ...crew.data.members.map(member => member.id)]);
+      setSelected(previous => previous.filter(member => roster.has(member)));
       setChoices(panel.choices);
       setMembers(crew.data.members);
       setLinks(reviews);
+      if (terms && reviewLink) {
+        const link = reviews.find(row => row.id === reviewLink);
+        const party = new Set(terms.attendees);
+        if (
+          link?.booker === viewer &&
+          link.meeting === terms.meeting &&
+          link.checkpoint === terms.checkpoint &&
+          link.reviewedCheckpoint === link.checkpoint &&
+          link.consentCount === link.attendees.length &&
+          party.size === terms.attendees.length &&
+          party.size === link.attendees.length &&
+          new Set(link.attendees).size === party.size &&
+          link.attendees.every(person => party.has(person))
+        ) {
+          setProposal({ ...terms, link: reviewLink });
+        } else {
+          setMessage("The meeting or party changed. Review the current details.");
+        }
+      }
       if (!panel.choices.length && !reviews.length)
         setMessage("No eligible outings for these dated stops.");
     } catch (err) {
+      if (!isCurrent()) return;
+      setSelected([viewer]);
+      setProposal(null);
       setChoices([]);
       setLinks([]);
       setMembers([]);
@@ -138,7 +175,7 @@ export function TripRoamPanel({
               .map(
                 (id) =>
                   members.find((m) => m.id === id)?.name ??
-                  (id === viewer ? "You" : id),
+                  (id === viewer ? "You" : "Traveler"),
               )
               .join(", ")}{" "}
             · {l.consentCount} of {l.attendees.length} confirmed.
@@ -251,9 +288,11 @@ export function TripRoamPanel({
                     revision {proposal.checkpoint}. Permission expires{" "}
                     {new Date(proposal.expiresAt).toLocaleString()}.
                   </Text>
-                  <Button
+                  <DeadlineButton
                     label="Authorize coordinator and request this party"
-                    disabled={
+                    closedLabel="Coordinator permission expired"
+                    until={Date.parse(proposal.expiresAt)}
+                    busy={
                       busy ||
                       proposal.checkpoint !== l.checkpoint ||
                       l.consentCount !== l.attendees.length
@@ -273,12 +312,7 @@ export function TripRoamPanel({
                 <Button
                   label="Review coordinator permission"
                   disabled={busy || l.consentCount !== l.attendees.length}
-                  run={() =>
-                    void refresh(async () => {
-                      const terms = await reviewTripCoordinator(l.id);
-                      setProposal({ ...terms, link: l.id });
-                    })
-                  }
+                  run={() => void refresh(undefined, l.id)}
                 />
               )}
               <Button

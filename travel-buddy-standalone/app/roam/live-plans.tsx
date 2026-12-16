@@ -1,3 +1,4 @@
+import { useMediaSurfaceActivity } from "../../src/hooks/useMediaSurfaceActivity.ts";
 import { InterruptedRoamActions } from "../../src/features/roam/InterruptedRoamActions.tsx";
 import {
   VenueChoice,
@@ -12,6 +13,7 @@ import { useSession } from "../../src/context/SessionContext";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import {
   Button,
+  DeadlineButton,
   Input,
   Outing,
   Schedule,
@@ -67,6 +69,14 @@ function Panel({ assisted }: { assisted: boolean }) {
   const pending = useRef(false),
     revision = useRef(0),
     intent = useRef({ fingerprint: "", key: "" });
+  // Retire reviewed seats and host grants when this screen is covered.
+  // Preserve the search and publication inputs. Never resubmit on resume.
+  const { isCurrent, epoch } = useMediaSurfaceActivity(() => {
+    revision.current++;
+    setCards(null);
+    setRows([]);
+    setMessage("");
+  });
   function key(facts: unknown) {
     const fingerprint = JSON.stringify(facts);
     if (intent.current.fingerprint !== fingerprint)
@@ -79,13 +89,14 @@ function Panel({ assisted }: { assisted: boolean }) {
     set(value);
   }
   async function run(work: () => Promise<void>) {
-    if (pending.current) return;
+    if (pending.current || !isCurrent()) return;
     pending.current = true;
     setBusy(true);
     setMessage("");
     try {
       await work();
     } catch (err) {
+      if (!isCurrent()) return;
       setRows([]);
       setCards(null);
       setMessage(
@@ -98,7 +109,10 @@ function Panel({ assisted }: { assisted: boolean }) {
   }
   const [inviteRevision, setInviteRevision] = useState(0);
   const refresh = async () => {
-    setRows((await myLivePlans()).outings);
+    if (!isCurrent()) return;
+    const current = await myLivePlans();
+    if (!isCurrent()) return;
+    setRows(current.outings);
     setInviteRevision((n) => n + 1);
   };
   function submit(
@@ -109,6 +123,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       const receipt = await actOnOuting(row, command);
       setCards(null);
       await refresh();
+      if (!isCurrent()) return;
       setMessage(
         receipt.party
           ? `Booking result: ${receipt.outcome} for ${receipt.party}.`
@@ -130,6 +145,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       );
       setPublishing(false);
       await refresh();
+      if (!isCurrent()) return;
       setMessage("Live Plan published.");
     });
   }
@@ -178,7 +194,7 @@ function Panel({ assisted }: { assisted: boolean }) {
               place.trim() || undefined,
               prefer,
             );
-            if (stamp === revision.current) setCards(panel.cards);
+            if (isCurrent() && stamp === revision.current) setCards(panel.cards);
           })
         }
       />
@@ -199,9 +215,11 @@ function Panel({ assisted }: { assisted: boolean }) {
             label="Open outing recap"
             run={() => router.push(("/roam/recap/" + c.id) as any)}
           />
-          <Button
+          <DeadlineButton
             label={`Request ${c.party} places`}
-            disabled={busy}
+            closedLabel="Requests closed"
+            until={Math.min(Date.parse(c.requestUntil), Date.parse(c.meetUntil))}
+            busy={busy}
             run={() =>
               submit(c, { action: "request", party: c.party, card: c.card })
             }
@@ -229,7 +247,7 @@ function Panel({ assisted }: { assisted: boolean }) {
           )}
         </View>
       ))}
-      {assisted && <AssistancePanel />}
+      {assisted && <AssistancePanel key={epoch} />}
       <Button
         label={publishing ? "Close publishing" : "Publish a Live Plan"}
         disabled={busy}
@@ -242,6 +260,7 @@ function Panel({ assisted }: { assisted: boolean }) {
             const data = await ownedRoamSources(
               typeof source === "string" ? source : undefined,
             );
+            if (!isCurrent()) return;
             setSources(data.sources);
             const pick = data.sources.length === 1 ? data.sources[0] : null;
             setPost(pick?.id ?? "");

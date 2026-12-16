@@ -5,6 +5,7 @@ import { AssistancePanel } from "../AssistedOffers.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import OutingDetail from "../../../../app/roam/outing/[id].tsx";
 import { captureMessagingOwnerRequest } from "../../../services/messagingOwnerRequest.ts";
+import Recap from "../../../../app/roam/recap/[id].tsx";
 import NamedOffer from "../../../../app/roam/offer/[token].tsx";
 import { VenueChoice, CohostInvitations } from "../PublicHosting.tsx";
 import { RoamMediaMatches } from "../RoamMediaMatches.tsx";
@@ -15,6 +16,9 @@ import {
   actOnOuting,
   openOutingDetail,
   assistance,
+  readRoamRecap,
+  groupRecap,
+  ownedRoamSources,
   findRoamVenues,
   updateCohost,
   cohostInvites,
@@ -23,6 +27,8 @@ import {
   myLivePlans,
   tripOutingPanel,
   tripPartyAction,
+  reviewTripCoordinator,
+  dispatchTripRoam,
 } from "../../../services/roamOutings.ts";
 jest.mock("../InterruptedRoamActions.tsx", () => ({
   ...jest.requireActual("../InterruptedRoamActions.tsx"),
@@ -56,6 +62,9 @@ jest.mock("../../../services/roamOutings.ts", () => ({
   actOnOuting: jest.fn(),
   openOutingDetail: jest.fn(),
   assistance: jest.fn(),
+  readRoamRecap: jest.fn(),
+  groupRecap: jest.fn(),
+  ownedRoamSources: jest.fn(),
   openLivePlans: jest.fn(),
   cohostInvites: jest.fn(),
   updateCohost: jest.fn(),
@@ -64,6 +73,8 @@ jest.mock("../../../services/roamOutings.ts", () => ({
   myLivePlans: jest.fn(),
   tripOutingPanel: jest.fn(),
   tripPartyAction: jest.fn(),
+  reviewTripCoordinator: jest.fn(),
+  dispatchTripRoam: jest.fn(),
 }));
 async function tap(text: string) {
   await act(async () => {
@@ -145,6 +156,7 @@ it("clears a public card on party edit and requires a second tap on a newly revi
     meeting: "Arch",
     checkpoint: 2,
     meetUntil: "2040-06-01T10:00:00Z",
+    requestUntil: "2040-06-01T09:59:00Z",
     remaining: 4,
   };
   jest
@@ -289,6 +301,67 @@ describe("exclusive offer deadlines", () => {
     jest.useRealTimers();
   });
 
+  for (const earlier of ["request", "meeting"]) {
+    it("closes a Live Plan at the earlier " + earlier + " deadline before a timer fires", async () => {
+      const later = new Date(cutoff + 60_000).toISOString();
+      jest.mocked(openLivePlans).mockResolvedValueOnce({ cards: [{
+        id:"public", card:"reviewed", party:1, activity:"Walk", place:"Square",
+        meeting:"Arch", checkpoint:2, remaining:4,
+        meetUntil:earlier==="meeting"?card.expires:later,
+        requestUntil:earlier==="request"?card.expires:later,
+      }] });
+      await render(<LivePlans />);
+      await edit("City","City");
+      await tap("Show outings happening now");
+      jest.setSystemTime(cutoff);
+      await tap("Request 1 places");
+      expect(actOnOuting).not.toHaveBeenCalled();
+      expect(screen.getByText("Requests closed")).toBeTruthy();
+    });
+  }
+  it("discards a named offer after backgrounding and refuses a mismatched inspection",async()=>{
+    jest.mocked(assistance).mockResolvedValueOnce(card).mockResolvedValueOnce({...card,token:"other"});
+    await render(<NamedOffer />);
+    await tap("Review my offer");
+    expect(screen.getByText("Apply for 2 places")).toBeTruthy();
+    await act(async()=>{
+      for (const [event, listener] of jest.mocked(AppState.addEventListener).mock.calls)
+        if(event==="change") (listener as (s:string)=>void)("background");
+    });
+    expect(screen.queryByText("Apply for 2 places")).toBeNull();
+    await act(async()=>{
+      for (const [event, listener] of jest.mocked(AppState.addEventListener).mock.calls)
+        if(event==="change") (listener as (s:string)=>void)("active");
+    });
+    await tap("Review my offer");
+    expect(screen.queryByText("Apply for 2 places")).toBeNull();
+    expect(assistance).toHaveBeenCalledTimes(2);
+  });
+  it("requires a fresh coordinator review for a changed party or expired permission",async()=>{
+    const link={id:"link",outing:"out",title:"Shared stop",meeting:"Arch",checkpoint:3,
+      reviewedCheckpoint:3,memberCheckpoint:3,booker:"me",attendees:["me","friend"],consentCount:2,
+      myConsent:true,currentState:null,wholePartyApproved:false,meetUntil:card.expires,receipt:null};
+    jest.mocked(tripOutingPanel).mockResolvedValue({choices:[],links:[link.id]});
+    jest.mocked(getTripMembers).mockResolvedValue({ok:true,data:{members:[]}});
+    jest.mocked(tripPartyAction).mockResolvedValue(link);
+    const proposal={scope:"current",principal:"coordinator",handle:null,meeting:"Arch",
+      checkpoint:3,attendees:link.attendees,expiresAt:card.expires};
+    jest.mocked(reviewTripCoordinator)
+      .mockResolvedValueOnce({...proposal,attendees:["me","previous"]})
+      .mockResolvedValue(proposal);
+    await render(<TripRoamPanel trip="trip" viewer="me"/>);
+    await tap("Review Roam outings for this trip");
+    await tap("Review coordinator permission");
+    expect(screen.getByText(/You, Traveler/)).toBeTruthy();
+    const button="Authorize coordinator and request this party";
+    expect(screen.queryByText(button)).toBeNull();
+    await tap("Review coordinator permission");
+    expect(screen.getByText(button)).toBeTruthy();
+    jest.setSystemTime(cutoff);
+    await tap(button);
+    expect(screen.getByText("Coordinator permission expired")).toBeTruthy();
+    expect(dispatchTripRoam).not.toHaveBeenCalled();
+  });
   it("refuses a stale tap exactly at expiry before the timer runs", async () => {
     jest.mocked(assistance).mockResolvedValueOnce(card);
     await render(<NamedOffer />);
@@ -374,4 +447,83 @@ it("opens the authorized outing detail and releases its owner on exit", async ()
   expect(actOnOuting).not.toHaveBeenCalled();
   await view.unmount();
   expect(owner.invalidate).toHaveBeenCalledTimes(1);
+});
+
+it("removes departed travelers from a refreshed outing proposal",async()=>{
+  jest.mocked(tripOutingPanel).mockResolvedValue({choices:[{
+    stop:"s",title:"Shared stop",version:3,outing:"o",activity:"Walk",meeting:"Arch",checkpoint:4,
+    starts_at:"2040-05-01T01:00:00Z",ends_at:"2040-05-01T03:00:00Z",
+  }],links:[]});
+  jest.mocked(getTripMembers)
+    .mockResolvedValueOnce({ok:true,data:{members:[{id:"friend",name:"Alex",handle:"alex",avatarUrl:null}]}})
+    .mockResolvedValue({ok:true,data:{members:[]}});
+  await render(<TripRoamPanel trip="trip" viewer="me"/>);
+  await tap("Review Roam outings for this trip");
+  await tap("Include Alex");
+  expect(screen.getByText("Propose for 2")).toBeTruthy();
+  await tap("Review Roam outings for this trip");
+  expect(screen.queryByText("Propose for 2")).toBeNull();
+  await tap("Propose for 1");
+  expect(tripPartyAction).toHaveBeenCalledWith(expect.any(String),expect.objectContaining({people:["me"]}));
+});
+
+it("does not open a superseded post or keep public sharing after a recap correction",async()=>{
+  const item={id:"row",post:"old",asset:"asset",kind:"image",audience:"group"};
+  jest.mocked(groupRecap).mockResolvedValue({items:[]});
+  jest.mocked(readRoamRecap)
+    .mockResolvedValueOnce({items:[item],canAttach:true,publicAllowed:true})
+    .mockResolvedValue({items:[{...item,post:"new"}],canAttach:true,publicAllowed:false});
+  jest.mocked(ownedRoamSources).mockResolvedValue({sources:[
+    {id:"p",place:"Park",venue:"v",title:"Album",assets:[{id:"x",kind:"image"}]},
+  ]});
+  await render(<Recap/>);
+  await tap("Audience: outing group");
+  await tap("Open image · group");
+  expect(router.push).not.toHaveBeenCalled();
+  await tap("Choose my media to contribute");
+  expect(screen.queryByText("Attach image from Album to public recap")).toBeNull();
+  expect(screen.getByText("Attach image from Album to group recap")).toBeTruthy();
+  await tap("Open image · group");
+  expect(router.push).toHaveBeenCalledWith("/post/new");
+});
+
+async function appState(value: "background" | "active") {
+  await act(async () => {
+    for (const [event, listener] of jest.mocked(AppState.addEventListener).mock.calls)
+      if (event === "change") (listener as (state: string) => void)(value);
+  });
+}
+
+it("ignores a Live Plans reply delivered after leaving and returning", async () => {
+  type Page = Awaited<ReturnType<typeof openLivePlans>>;
+  let finish!: (page: Page) => void;
+  jest.mocked(openLivePlans).mockReturnValueOnce(new Promise<Page>(resolve => { finish = resolve; }));
+  await render(<LivePlans />);
+  await edit("City", "City");
+  await tap("Show outings happening now");
+  await appState("background");
+  await appState("active");
+  await act(async () => finish({ cards: [{
+    id: "public", card: "old", party: 1, activity: "Walk", place: "Square",
+    meeting: "Arch", checkpoint: 2, remaining: 4,
+    meetUntil: "2040-06-01T11:00:00Z", requestUntil: "2040-06-01T10:00:00Z",
+  }] }));
+  expect(screen.queryByText("Walk · Square")).toBeNull();
+  expect(openLivePlans).toHaveBeenCalledTimes(1);
+  expect(actOnOuting).not.toHaveBeenCalled();
+});
+
+it("retires meeting details and rejects a different outing on return", async () => {
+  const owner = { ownerId: "me", sessionId: "device", isCurrent: () => true, invalidate: jest.fn() };
+  jest.mocked(captureMessagingOwnerRequest).mockReturnValue(owner);
+  const row = { id: "public", meeting: "Arch" } as Awaited<ReturnType<typeof openOutingDetail>>;
+  jest.mocked(openOutingDetail).mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, id: "other" });
+  await render(<OutingDetail />);
+  expect(await screen.findByText("Meeting place · Arch")).toBeTruthy();
+  await appState("background");
+  expect(screen.queryByText("Meeting place · Arch")).toBeNull();
+  expect(owner.invalidate).toHaveBeenCalledTimes(1);
+  await appState("active");
+  expect(openOutingDetail).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Outing unavailable.")).toBeTruthy();
 });
