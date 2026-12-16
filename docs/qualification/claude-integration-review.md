@@ -1,5 +1,13 @@
 # Claude review · December 16, 2026
 
+## December 16 · Shared review and interruption results
+
+[Reproduction, inputs, controls and raw results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/README.md). Application `216ba2797` with the Trips checks and 4349 from `297dd3b5b`, Buddy Payments `9e2adbe20`, and each indicated Trail Payments revision. These are disposable local combinations. The RAB branch and its 4320 conflict remain separate. No branch was merged or deployed.
+
+- **PASS for title changes.** With `a3335bcf4`, the [30 checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-party.log) passed with V5 required. The test-only C5 fixture corrections from the earlier comparison were still necessary. The two-payer test used the earlier paired setup. Verify the retained standalone test in the integrated candidate.
+- **FAIL for withdrawal during an active capture.** With `05209405a`, the [interruption run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-interrupt.log) used the unchanged payment fixture and required its pending I7 assertion. Sixteen passed. A withdrawal before claim stopped capture. After claim, withdrawal returned `{withdrawn:true}` but the resumed worker captured 1,200 USD cents. The assertion expected no confirmed withdrawal. Claude owns this payment boundary and the proposed repair.
+- **PASS locally for I8 at the service desk boundary.** The [independent recalculation](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-I8.log) checked the [exported evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-stop-choices-interrupt/I8.json). All four captures balanced and matched the synthetic processor. The two travelers kept the paid USD 10.00 kayak receipt. The USD 3.00 ride had no capture and the day stayed closed. Confirmed commitment alone could not authorize departure. The independent seated and calendar examples on the [mounted owner run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-native-final.log) used a different itinerary. Same-input seat and calendar reconciliation across owners remains open.
+
 ## Competing claims and receipt identity
 
 December 16 · The [disposable comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/README.md) combined app `5ca9019fd`, Buddy Payments `9e2adbe20` and Trail Payments `f7373ac33`. No shared branch was changed. The stricter receipt check in `38aa29e20` comes from Buddy Payments and was absent from the other two inputs. The separate RAB release and its 4320 conflict were excluded.

@@ -2,7 +2,13 @@
 
 December 16, 2026 · Original app and master v2 · PR #832
 
-**Own the financial outcome of every booking through recovery and the final statement each person sees.** Keep your RAB and Payments work. Finish the changed-terms checks already underway in your current checkout, then follow one payment across products, workers, statements and screens. Preserve working features and approved decisions. Use the [payment architecture](../architecture/09_Payment_Architecture.md) and [master crosswalk](master-v2-coverage.md#contract-crosswalk) alongside the actual code.
+**Own the financial outcome of every booking through recovery and the final statement each person sees.** Keep your RAB and Payments work. Keep the verified changed-terms and group funding cases. Start with the claimed-capture failure below, then follow one payment across products, workers, statements and screens. Preserve working features and approved decisions. Use the [payment architecture](../architecture/09_Payment_Architecture.md) and [master crosswalk](master-v2-coverage.md#contract-crosswalk) alongside the actual code.
+
+## Integrated replay on December 16
+
+At `05209405a`, [16 of 17 interruption checks passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-interrupt.log) when I7 was required in the disposable combination. **Keep the claimed-capture withdrawal race open.** One worker stalled inside capture after claiming the instruction. Another confirmed withdrawal. The first then captured USD 12.00. Preserve the earlier case where withdrawal wins before claim. Verify both orderings, a lost acknowledgement, restart and duplicate delivery. A withdrawal must not be confirmed when that same capture can still complete. Keep a proposed migration isolated until its owner and integration checks are satisfied. Preserve the original instruction and ledger history.
+
+Trips migration `4349_trail_title_history.sql` at `297dd3b5b` addresses V5. The existing V5 check passed as a required test in a local integration copy with `a3335bcf4`. Remove its pending designation when the approved integration includes 4349. Do not copy the Trips migration into a separate Payments implementation. [I8](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trail-title/trail-title-I8.log) retained the activity and withheld departure after the failed ride. Its service desk supplies synthetic receipts. Supply the corresponding real owner identifiers in the local case before claiming matching seats and calendar events.
 
 ## Next assignment
 
