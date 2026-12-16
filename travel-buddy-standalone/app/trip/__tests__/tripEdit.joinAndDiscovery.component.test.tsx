@@ -25,10 +25,11 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'trip-1' }),
 }));
 
+let mockRevision = 0;
 let mockUserId = 'owner-1';
 // NOTE: intentional stub — who is signed in is the case under test.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ isAuthed: true, configured: true, userId: mockUserId }),
+  useSession: () => ({ isAuthed: true, configured: true, userId: mockUserId, sessionRevision: mockRevision }),
 }));
 
 const mockGetTrip = jest.fn();
@@ -41,10 +42,18 @@ jest.mock('../../../src/services/trips', () => ({
   updateTrip: (...a: unknown[]) => mockUpdateTrip(...a),
 }));
 
-// The save resolves the stored destination canonically; here it is kept as is.
+const mockResolvePlace = jest.fn();
+const mockPickCover = jest.fn();
+const mockUpload = jest.fn();
+// NOTE: the picker and uploader are independent native and network boundaries.
+jest.mock('../../../src/hooks/useMediaPicker.ts', () => ({ useMediaPicker: () => ({ pickMedia: mockPickCover }) }));
+jest.mock('../../../src/services/media', () => ({
+  ...jest.requireActual('../../../src/services/media'),
+  uploadMedia: (...args:unknown[]) => mockUpload(...args),
+}));
 jest.mock('../../../src/lib/location/resolveCanonical', () => ({
   ...jest.requireActual('../../../src/lib/location/resolveCanonical'),
-  resolveCanonicalPlace: async (p: unknown) => p,
+  resolveCanonicalPlace: (p: unknown) => mockResolvePlace(p),
 }));
 
 // NOTE: intentionally exhaustive — the pickers are full modals, closed throughout.
@@ -52,6 +61,7 @@ jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({ Glo
 // NOTE: intentionally exhaustive — the pickers are full modals, closed throughout.
 jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({ GlobalPlacePicker: () => null }));
 
+import { router } from 'expo-router';
 import EditTrip from '../edit.tsx';
 
 const TRIP = {
@@ -68,9 +78,75 @@ async function renderLoaded() {
 
 describe('Edit trip — join requests and discovery', () => {
   beforeEach(() => {
+    mockRevision = 0;
+    jest.clearAllMocks();
+    mockResolvePlace.mockReset().mockImplementation(async (place:unknown) => place);
+    mockPickCover.mockReset();
     mockUserId = 'owner-1';
     mockGetTrip.mockReset(); mockGetTripMemberRole.mockReset(); mockUpdateTrip.mockReset();
     mockUpdateTrip.mockResolvedValue({ ...TRIP });
+  });
+
+  it('hides the old editor immediately while a different account reloads the trip', async () => {
+    mockGetTrip.mockResolvedValueOnce({ ...TRIP, tripNotes: 'Owner only' })
+      .mockReturnValueOnce(new Promise(() => {}));
+    await renderLoaded();
+    expect(screen.getByDisplayValue('Owner only')).toBeTruthy();
+    mockUserId = 'other';
+    await screen.rerender(<EditTrip />);
+    expect(screen.queryByDisplayValue('Owner only')).toBeNull();
+    expect(screen.queryByText('Save changes')).toBeNull();
+  });
+
+  it('does not restore a previous session draft or navigate on its late save', async () => {
+    let resolve!: (row: typeof TRIP) => void;
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockUpdateTrip.mockImplementationOnce(() => new Promise<typeof TRIP>(done => { resolve = done; }));
+    await renderLoaded();
+    await act(async () => { await fireEvent.changeText(screen.getByDisplayValue(TRIP.title), 'Old draft'); });
+    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip).toHaveBeenCalledTimes(1);
+    mockRevision++;
+    await screen.rerender(<EditTrip />);
+    await act(async () => { resolve(TRIP); });
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue('Old draft')).toBeNull();
+    expect(screen.getByDisplayValue(TRIP.title)).toBeTruthy();
+  });
+
+  it('retires a pending destination lookup before it can write in another session', async () => {
+    let resolve!: () => void;
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockResolvePlace.mockImplementationOnce((place:unknown) => new Promise(done => { resolve = () => done(place); }));
+    await renderLoaded();
+    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockResolvePlace).toHaveBeenCalledTimes(1);
+    mockRevision++;
+    await screen.rerender(<EditTrip />);
+    await act(async () => { resolve(); });
+    expect(mockUpdateTrip).not.toHaveBeenCalled();
+  });
+
+  it('never uploads a cover selected by the previous account', async () => {
+    let resolve!: () => void;
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockPickCover.mockImplementationOnce(() => new Promise(done => {
+      resolve = () => done([{ uri:'file:///photo.jpg', type:'image' }]);
+    }));
+    await renderLoaded();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Add cover photo or video')); });
+    expect(mockPickCover).toHaveBeenCalledTimes(1);
+    mockUserId = 'other';
+    await screen.rerender(<EditTrip />);
+    await act(async () => { resolve(); });
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late response that belongs to another trip', async () => {
+    mockGetTrip.mockResolvedValue({ ...TRIP, id:'elsewhere' });
+    await renderLoaded();
+    expect(screen.queryByText('Save changes')).toBeNull();
+    expect(screen.queryByDisplayValue(TRIP.title)).toBeNull();
   });
 
   it('a rename sends only the new title, preserving the reviewed trip and any newer settings', async () => {
@@ -80,7 +156,8 @@ describe('Edit trip — join requests and discovery', () => {
     await act(async () => { await fireEvent.changeText(screen.getByDisplayValue(TRIP.title), '  New title  '); });
     await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
     expect(mockUpdateTrip).toHaveBeenCalledTimes(1);
-    expect(mockUpdateTrip).toHaveBeenCalledWith(TRIP.id, { title:'New title' });
+    expect(mockUpdateTrip).toHaveBeenCalledWith(TRIP.id, { title:'New title' },
+      { viewerId:'owner-1', isCurrent:expect.any(Function) });
   });
 
   it('a rename with a privacy change still submits the owner setting', async () => {

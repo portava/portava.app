@@ -4,6 +4,7 @@
  * tables directly.
  */
 import { postTripInvitation } from './tripInvitationResponse.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured, authedClient } from '../lib/supabase.ts';
 import type { TripStatus, TripVisibility } from '../types/models.ts';
@@ -310,9 +311,12 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
 // allowJoinRequests / showInDiscovery: PATCH /trips/:tripId has always taken
 // them, but nothing sent them, so both stayed at their `false` defaults and a
 // "Request to join" on any trip was refused ("does not accept join requests").
-export async function updateTrip(id: string, patch: Partial<CreateTripInput & { progress: number; allowJoinRequests: boolean; showInDiscovery: boolean } & TripDestinationGeo>): Promise<TripRow | null> {
-  const token = await freshToken();
-  if (!token) return null;
+export async function updateTrip(id: string, patch: Partial<CreateTripInput & { progress: number; allowJoinRequests: boolean; showInDiscovery: boolean } & TripDestinationGeo>,
+  context?: OwnedApiContext & { viewerId: string }): Promise<TripRow | null> {
+  const owner = context && (context.owner ?? captureMessagingOwnerRequest());
+  if (context && (!owner || owner.ownerId !== context.viewerId || context.isCurrent?.() === false)) return null;
+  const token = context ? null : await freshToken();
+  if (!context && !token) return null;
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   const body: Record<string, any> = {};
   if (patch.title !== undefined) body.title = patch.title;
@@ -331,14 +335,16 @@ export async function updateTrip(id: string, patch: Partial<CreateTripInput & { 
   if (patch.showHeaderPublicly !== undefined) body.showHeaderPublicly = patch.showHeaderPublicly;
   if (patch.allowJoinRequests !== undefined) body.allowJoinRequests = patch.allowJoinRequests;
   if (patch.showInDiscovery !== undefined) body.showInDiscovery = patch.showInDiscovery; for (const k of TRIP_GEO_KEYS) if (patch[k] !== undefined) body[k] = patch[k]; // lib/tripDestinationGeo.ts
-  const res = await fetch(`${apiBase}/api/trips/${id}`, {
+  const res = context && owner
+    ? await fetchOwnedApi(`/api/trips/${encodeURIComponent(id)}`, { ...context, owner, method: 'PATCH', body })
+    : await fetch(`${apiBase}/api/trips/${id}`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
-  return data ? mapTrip(data) : null;
+  return data?.id === id ? mapTrip(data) : null;
 }
 
 export async function deleteTrip(id: string): Promise<boolean> {

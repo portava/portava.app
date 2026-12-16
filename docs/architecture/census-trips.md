@@ -9715,10 +9715,10 @@ The trip page mounts the queue for a co-host
 - `getTrip` and `getTripMemberRole` returned `null` for a failed read, and the trip screen renders
   `null` as "Trip not found — this trip may have been deleted"; its own "Couldn't load this trip /
   Try again" branch was unreachable. Both now throw on a failed read and keep `null` for a read that
-  found nothing (`travel-buddy-standalone/src/services/trips.ts:217#throw new TripsReadUnavailableError('This trip'`,
-  `travel-buddy-standalone/src/services/trips.ts:239#throw new TripsReadUnavailableError('Your role`).
+  found nothing (`travel-buddy-standalone/src/services/trips.ts:218#throw new TripsReadUnavailableError('This trip'`,
+  `travel-buddy-standalone/src/services/trips.ts:240#throw new TripsReadUnavailableError('Your role`).
   The edit screen no longer swallows the role read, so an outage is not "Only the trip owner can
-  edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:99#const role = await getTripMemberRole(id);`).
+  edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:112#const role = await getTripMemberRole(id);`).
 - The members sheet said "1 member · No members yet." and "No friends left to invite." out of failed
   requests, and spun forever on a thrown `getTrip`. It now says it could not load, with Try again
   (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:190#Couldn't load the members.`,
@@ -10855,7 +10855,7 @@ A column REVOKE cannot narrow the table-level grant (3520's finding). The form t
 from anon and authenticated and GRANT SELECT on every column except `home_timezone` (3362, 3363 and 3520 did this).
 That form makes PostgREST's `select=*` fail with "permission denied", and the mobile app read trips that way in
 `getTrip` (used by the trip, edit, circle and members screens) until §97, which now names the columns
-(`travel-buddy-standalone/src/services/trips.ts:216#supabase.from('trips').select(TRIP_ROW_COLUMNS)`). Every installed binary would lose those screens. So the database step needs, in order:
+(`travel-buddy-standalone/src/services/trips.ts:217#supabase.from('trips').select(TRIP_ROW_COLUMNS)`). Every installed binary would lose those screens. So the database step needs, in order:
 
 1. the app reads an explicit column list (or the API);
 2. that release reaches the installed base;
@@ -11165,7 +11165,7 @@ exactly the columns that file's `mapTrip()` reads, so nothing a screen uses is d
 
 | File | Reads | Before | After |
 | --- | --- | --- | --- |
-| `travel-buddy-standalone/src/services/trips.ts` (the mobile app) | `getTrip` (trip, edit, circle and members screens) | `*` | 32 columns (`travel-buddy-standalone/src/services/trips.ts:103#const TRIP_ROW_COLUMNS = 'id, owner_id, title,`), used at `travel-buddy-standalone/src/services/trips.ts:216#supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle()` |
+| `travel-buddy-standalone/src/services/trips.ts` (the mobile app) | `getTrip` (trip, edit, circle and members screens) | `*` | 32 columns (`travel-buddy-standalone/src/services/trips.ts:104#const TRIP_ROW_COLUMNS = 'id, owner_id, title,`), used at `travel-buddy-standalone/src/services/trips.ts:217#supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle()` |
 | `src/services/trips.ts` (the root workspace client) | `listMyTrips`, `getTrip`, `createTrip` (insert, then returning), `updateTrip` (update, then returning) | `*` ×4 | 14 columns (`src/services/trips.ts:99#const TRIP_ROW_COLUMNS = 'id, owner_id, title,`) |
 | `src/services/trips.js` (the committed compiled twin of the file above) | the same four | `*` ×4 | the same 14 (`src/services/trips.js:141#var TRIP_ROW_COLUMNS = 'id, owner_id, title,`) |
 

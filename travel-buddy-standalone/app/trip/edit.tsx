@@ -37,10 +37,21 @@ const VISIBILITY_OPTIONS: { value: TripVisibility; label: string }[] = [
 ];
 
 export default function EditTrip() {
-  const { pickMedia } = useMediaPicker();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { configured, isAuthed, userId } = useSession();
-  const live = configured && isAuthed;
+  const { configured, isAuthed, userId, sessionRevision } = useSession();
+  const viewer = configured && isAuthed ? userId : null;
+  return <TripEditor key={JSON.stringify([id, viewer, sessionRevision])} id={id} userId={viewer} />;
+}
+
+function TripEditor({ id, userId }: { id: string; userId: string | null }) {
+  const { pickMedia } = useMediaPicker();
+  const live = !!userId;
+  // Retire deferred work before the next account or trip can interact with this form.
+  const active = useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [notOwner, setNotOwner] = useState(false);
@@ -90,13 +101,16 @@ export default function EditTrip() {
   useEffect(() => { registerGeographicFields(); }, []);
 
   useEffect(() => {
-    if (!id || !live) { setLoading(false); return; }
+    if (!live) { setLoading(false); return; }
+    if (!id) { setLoadError('Trip not found.'); setLoading(false); return; }
     getTrip(id).then(async (tr) => {
-      if (!tr) { setLoadError('Trip not found.'); setLoading(false); return; }
+      if (!active.current) return;
+      if (!tr || tr.id !== id) { setLoadError('Trip not found.'); setLoading(false); return; }
       if (tr.ownerId !== userId) {
         // Co-hosts can manage trip settings too (same permission model as
         // trip/[id].tsx's isOwnerOrCohost checks) — only block true outsiders.
         const role = await getTripMemberRole(id); // an unreadable role is 'Could not load', not 'not the owner' (§79)
+        if (!active.current) return;
         if (role !== 'co_host') { setNotOwner(true); setLoading(false); return; }
       }
       setTitle(tr.title ?? '');
@@ -154,7 +168,7 @@ export default function EditTrip() {
       quality: 0.9,
       videoMaxDuration: VIDEO_MAX_DURATION_SECONDS.trip,
     });
-    if (!assets || assets.length === 0) return;
+    if (!active.current || !assets || assets.length === 0) return;
     const asset = assets[0];
     const isVideo = asset.type === 'video';
     const picked: PickedMedia = {
@@ -170,6 +184,7 @@ export default function EditTrip() {
     setUploading(true);
     try {
       const upload = await uploadMedia(picked, { surface: 'trip' });
+      if (!active.current) return;
       if (!upload.ok || !upload.url) {
         const uploadMsg =
           upload.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
@@ -182,7 +197,7 @@ export default function EditTrip() {
       setCoverMediaType(isVideo ? 'video' : 'image');
       setCoverImageDims({ width: upload.width ?? null, height: upload.height ?? null });
     } catch {
-      Alert.alert('Upload failed', 'Could not upload cover. Please try again.');
+      if (active.current) Alert.alert('Upload failed', 'Could not upload cover. Please try again.');
     } finally {
       setUploading(false);
     }
@@ -199,13 +214,13 @@ export default function EditTrip() {
     // setBusy(true) below is async (deferred until next render), so a rapid
     // double-tap could bypass the `disabled={busy}` check and re-enter this
     // handler before the button has re-rendered as disabled.
-    if (saveLock.current) return;
+    if (!active.current || saveLock.current) return;
     saveLock.current = true;
 
     setError(null);
     if (!title.trim()) { setError('Trip name is required.'); saveLock.current = false; return; }
     if (!place) { setError('Destination is required.'); saveLock.current = false; return; }
-    if (!live || !id) { setError('Sign in to edit trips.'); saveLock.current = false; return; }
+    if (!userId || !id) { setError('Sign in to edit trips.'); saveLock.current = false; return; }
     setBusy(true);
     try {
       // Canonical-resolution fix (audit bug): a destination that was hydrated
@@ -218,7 +233,8 @@ export default function EditTrip() {
       // and makes the Trip Kernel record a change to the reviewed itinerary.
       const original = opened.current;
       const trip = original?.trip;
-      const renameOnly = original && original.viewer === userId && trip?.id === id && title.trim() !== trip.title
+      if (!original || original.viewer !== userId || trip?.id !== id) { setError('Reopen this trip to edit it.'); return; }
+      const renameOnly = title.trim() !== trip.title
         && place === original.destination && !destBinding
         && startDate === trip.startDate && endDate === trip.endDate && visibility === trip.visibility
         && tripNotes === (trip.tripNotes ?? '') && coverUrl === trip.coverUrl
@@ -227,6 +243,7 @@ export default function EditTrip() {
         && allowJoinRequests === trip.allowJoinRequests && showInDiscovery === trip.showInDiscovery;
       const dest = !renameOnly && prepareTripDestinationForSave(place).needsResolution
         ? await resolveCanonicalPlace(place) : place;
+      if (!active.current) return;
       const updated = await updateTrip(id, renameOnly ? { title: title.trim() } : {
         title: title.trim(),
         // Prefer the canonical binding's spelling when the destination was
@@ -251,8 +268,9 @@ export default function EditTrip() {
         // The destination's point, canonical id and zone (lib/tripDestinationGeo.ts):
         // the new pick's when it was picked again, else a missing point filled in.
         ...tripDestinationGeoForEdit({ repicked: destBinding !== null || place.source !== 'legacy', storedHasPoint: storedHasPoint.current }, destBinding, dest),
-      });
-      if (!updated) { setError('Could not save changes. Try again.'); return; }
+      }, { viewerId: userId, isCurrent: () => active.current });
+      if (!active.current) return;
+      if (updated?.id !== id) { setError('Could not save changes. Try again.'); return; }
       router.replace(`/trip/${id}` as any);
     } catch (e: any) {
       setError(e?.message ?? 'Something went wrong.');
@@ -260,7 +278,7 @@ export default function EditTrip() {
       setBusy(false);
       saveLock.current = false;
     }
-  }, [title, place, destBinding, live, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
+  }, [title, place, destBinding, userId, id, startDate, endDate, visibility, tripNotes, coverUrl, coverMediaType, coverImageDims, showHeaderPublicly, isOwner, allowJoinRequests, showInDiscovery]);
 
   if (!live) {
     return (

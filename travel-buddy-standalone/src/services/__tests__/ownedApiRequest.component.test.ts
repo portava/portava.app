@@ -7,7 +7,7 @@ jest.mock('../../lib/supabase.ts', () => {
 import { addComment, editComment, deleteComment, likeComment } from '../postEngagement.ts';
 import { readLiveComments, readLiveReplies } from '../commentActivity.ts';
 import { acceptRequest, declineRequest, cancelRequest } from '../requests.ts';
-import { acceptTripInvite, declineTripInvite, getPendingTripInvites } from '../trips.ts';
+import { acceptTripInvite, declineTripInvite, getPendingTripInvites, updateTrip } from '../trips.ts';
 import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
@@ -43,6 +43,26 @@ for (const name of ['account', 'session'] as const) {
     expect(await result).toBeNull(); expect(fetchMock).not.toHaveBeenCalled();
   });
 }
+it('sends only the changed title and requires an acknowledgement for the edited trip', async () => {
+  const target = { viewerId:'owner-a', isCurrent: () => true };
+  const reply = (id:string) => ({ ok:true, status:200, json: async () => ({ id, title:'Lisboa', owner_id:'owner-a' }) });
+  fetchMock.mockResolvedValueOnce(reply('trip-a')).mockResolvedValueOnce(reply('trip-b'));
+  expect((await updateTrip('trip-a', { title:'Lisboa' }, target))?.id).toBe('trip-a');
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ title:'Lisboa' });
+  expect(await updateTrip('trip-a', { title:'Lisboa' }, target)).toBeNull();
+});
+it('refuses editor saves for a different viewer or retired form, including changes during refresh', async () => {
+  const patch = { title:'Owner draft' };
+  await expect(updateTrip('trip-a', patch, { viewerId:'owner-b' })).resolves.toBeNull();
+  await expect(updateTrip('trip-a', patch, { viewerId:'owner-a', isCurrent: () => false })).resolves.toBeNull();
+  const pending = deferred<unknown>();
+  sdk(() => pending.promise);
+  const saving = updateTrip('trip-a', patch, { viewerId:'owner-a' }).catch(() => null);
+  emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-b'));
+  pending.resolve(tokenReply());
+  expect(await saving).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
 it('rejects response decoding after session replacement', async () => {
   const pending = deferred<unknown>(); fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => pending.promise });
   const response = await fetchOwnedApi('/api/test'); const result = response.json().catch(() => null);
