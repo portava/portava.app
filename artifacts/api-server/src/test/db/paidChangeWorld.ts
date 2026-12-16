@@ -31,6 +31,8 @@ import { LOCAL_DB_URL, exec, useDatabase } from "./localDb.ts";
 
 export type Person = "ana" | "ben" | "cam";
 export type Shares = Partial<Record<Person, number>>;
+/** What a person may spend on the day, and the part of it they keep back. */
+export type Limit = number | { budget: number; reserve: number };
 export interface Scope { actor: string; target: string; request_id: string }
 type Json = Record<string, any>;
 
@@ -87,10 +89,15 @@ class Worker {
     });
     return w;
   }
-  call(command: string, ...args: unknown[]): Promise<any> {
+  call(command: string, ...args: unknown[]): Promise<any> { return this.send({ command, args }); }
+  /** Run a command to its end, then die before acknowledging it. */
+  async lose(command: string, ...args: unknown[]): Promise<void> {
+    await assert.rejects(this.send({ command, args, lose: true }), WorkerGone);
+  }
+  private send(m: Json): Promise<any> {
     return new Promise((resolve, reject) => {
       this.calls.set(++this.n, { resolve, reject });
-      this.child.send({ call: this.n, command, args });
+      this.child.send({ call: this.n, ...m });
     });
   }
   async stop(): Promise<void> { this.child.kill("SIGKILL"); await this.exited; }
@@ -241,17 +248,21 @@ export async function paidChangeWorld() {
         scope: (who: Person): Scope => ({ actor: id[who], target: trip, request_id: next }),
         read,
         /** Each person states their own limits. A payer with no stated limit may spend the day's budget. */
-        async share(limits: Shares = {}) {
+        async share(limits: Partial<Record<Person, Limit>> = {}) {
           for (const who of new Set([...members, ...(Object.keys(p.shares) as Person[])])) {
-            const mine = await read(who);
+            const mine = await read(who), said = limits[who] ?? opts.budget, limit = typeof said === "number" ? { budget: said, reserve: 0 } : said;
             await must("trail_review_action($1,NULL,$2,$3,'share',$4)", [id[who], trip, next, { version, expected: mine.revision, facts: {
               calendar_complete: true, recurrence_complete: true, commitments: [], origin_confirmed: true, ready_at: ready, deadline, endpoint_prep: 0, endpoint_access: {},
-              budget_minor: limits[who] ?? opts.budget, reserve_minor: 0, walk_limit: 7200, modes: ["walk"], requirements: [], goals: { food: { target: 1, weight: 1 } },
+              budget_minor: limit.budget, reserve_minor: limit.reserve, walk_limit: 7200, modes: ["walk"], requirements: [], goals: { food: { target: 1, weight: 1 } },
               use_group_route: true, stop_coverage: [{ food: 1 }, { food: 1 }] } }]);
           }
         },
         attend: async (who: Person) => { const mine = await read(who); return command("trail_review_action($1,NULL,$2,$3,'approve_attendance',$4)", [id[who], trip, next, { version, quote, generation: mine.generation, expected: mine.revision }]); },
         pay: async (who: Person, amount: number, currency = opts.currency) => { const mine = await read(who); return command("trail_review_action($1,NULL,$2,$3,'approve_payment',$4)", [id[who], trip, next, { version, quote, generation: mine.generation, expected: mine.revision, amount, currency }]); },
+        /** The payer takes the approval back. */
+        unpay: async (who: Person) => { const mine = await read(who); return must("trail_review_action($1,NULL,$2,$3,'withdraw_payment',$4)", [id[who], trip, next, { version, quote, generation: mine.generation, expected: mine.revision }]); },
+        /** The exact terms a reservation must name. */
+        terms: async (who: Person) => ({ version, quote, generation: (await read(who)).generation as number, currency: opts.currency }),
         /** Everyone attends and every payer names their exact share. */
         async agree() {
           for (const who of members) assert.ok(!(await booking.attend(who)).error);
@@ -282,15 +293,50 @@ export async function paidChangeWorld() {
   }
   type Booking = Awaited<ReturnType<Awaited<ReturnType<typeof day>>["offer"]>>;
 
-  /** Review, authorize, hold and capture one payer's share through a worker. */
-  async function buy(w: Worker, b: Booking, who: Person) {
+  /** Review, authorize and hold one payer's share through a worker. */
+  async function hold(w: Worker, b: Booking, who: Person) {
     const scope = b.scope(who), offer = (await w.call("review", scope)).offers[0];
     const { instruction } = await w.call("decide", scope, { action: "authorize", line: offer.line, token: offer.token });
     assert.deepEqual(await w.call("decide", scope, { action: "place_hold", instruction }), { state: "held" });
-    assert.deepEqual(await w.call("decide", scope, { action: "capture", instruction }), { state: "captured" });
-    await deliver(w);
     return instruction as string;
   }
+  /** Hold, capture and book one payer's share. */
+  async function buy(w: Worker, b: Booking, who: Person) {
+    const instruction = await hold(w, b, who);
+    assert.deepEqual(await w.call("decide", b.scope(who), { action: "capture", instruction }), { state: "captured" });
+    await deliver(w);
+    return instruction;
+  }
+  /**
+   * Start calls that end in a claim, in this order, so that every one of them has measured the
+   * same funds before any of them claims: the trip's claim lock is held until they all wait on it.
+   * The lock is granted in the order it was asked for, so `calls[0]` claims first.
+   */
+  async function race<T>(calls: Array<() => Promise<T>>, between?: () => Promise<unknown>): Promise<T[]> {
+    const gate = new pg.Client({ connectionString: urlFor(name) });
+    await gate.connect();
+    try {
+      const key = "hashtextextended($1::text,4104)";
+      await gate.query(`SELECT pg_advisory_lock(${key})`, [trip]);
+      const running: Array<Promise<T>> = [];
+      for (const [i, start] of calls.entries()) {
+        const run = start();
+        run.catch(() => {});
+        running.push(run);
+        for (let n = 0; Number(await one("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())")) < i + 1; n++) {
+          assert.ok(n < 400, "every call reaches the claim");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      }
+      await between?.();
+      await gate.query(`SELECT pg_advisory_unlock(${key})`, [trip]);
+      return await Promise.all(running);
+    } finally { await gate.end(); }
+  }
+  /** The reservations that currently use somebody's limit. */
+  const reservations = async () => (await all<{ request: string; payer: string; currency: string; planned: string; uncovered: string }>(
+    "SELECT request, payer, currency, planned, uncovered FROM public.trail_party_funding WHERE closed_at IS NULL ORDER BY payer, request"))
+    .map((r) => ({ request: r.request, payer: person(r.payer), currency: r.currency, planned: Number(r.planned), uncovered: Number(r.uncovered) }));
   /** Hand the processor's queued webhooks to a worker, each once unless told otherwise. */
   async function deliver(w: Worker, plan?: Parameters<FakePaymentProvider["control"]["webhooks"]["deliver"]>[0]) {
     const answers: Json[] = [];
@@ -310,6 +356,20 @@ export async function paidChangeWorld() {
       }
     }
     return totals;
+  }
+  /** One charge as the processor holds it now. */
+  async function standing(instruction: string) {
+    const [l] = await all<{ intent: string; recipient: string | null }>("SELECT intent, recipient FROM public.trail_fare_intent_links WHERE instruction=$1", [instruction]);
+    const r = l && await processor.getPaymentIntent({ intentRef: l.intent, recipientRef: l.recipient, chargeModel: "platform" });
+    return r?.status === "ok" ? { state: r.value.state, capturable: r.value.amountCapturableMinor, captured: r.value.amountCapturedMinor, refunded: r.value.amountRefundedMinor } : null;
+  }
+  /** One selection as its payer approved it: the approval, the limits, the quoted line and the desk's receipt. */
+  async function choice(b: Booking, who: Person, instruction?: string) {
+    const r = await b.read(who), desked = desk.bookings.get(keyOf(b.locator));
+    return { payer: who, approval: { payment: r.payment_approved, attendance: r.attendance_approved, amount: Number(r.my_amount), currency: r.currency, generation: r.generation },
+      limit: { budget: r.my_facts?.budget_minor, reserve: r.my_facts?.reserve_minor }, quoted: { line: b.locator.line, price: b.price, start: b.start - t0, occurrence: b.service.occurrence, passengers: b.crew },
+      receipt: desked ? { booking: desked.booking, receipt: desked.receipt, billing: { ...desked.billing, shares: Object.fromEntries(Object.entries(desked.billing.shares).map(([k, v]) => [person(k), v])) } } : null,
+      processor: instruction ? await standing(instruction) : null };
   }
   /** Every fare transaction in the journal with its entries, oldest first. */
   const journal = () => all<{ instruction: string; kind: string; currency: string; entries: Array<{ account: string; owner: string; minor: number }> }>(`
@@ -352,7 +412,7 @@ export async function paidChangeWorld() {
     writeFileSync(`${dir}/${label}.json`, JSON.stringify(data, null, 2) + "\n");
   }
 
-  return { id, trip, db, all, one, command, person, day, worker, deliver, buy, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+  return { id, trip, db, all, one, command, person, day, worker, race, reservations, deliver, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     loseReply: (method: string, when: "before" | "after") => { lost = { method, when }; },
     async close() {
       for (const w of workers) if (w.child.exitCode === null && w.child.signalCode === null) await w.stop();

@@ -81,7 +81,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),
 };
 
-process.on("message", async (m: { call?: number; command?: string; args?: unknown[] } & Partial<Reply>) => {
+process.on("message", async (m: { call?: number; command?: string; args?: unknown[]; lose?: boolean } & Partial<Reply>) => {
   if (m.answer !== undefined) {
     const w = waiting.get(m.answer);
     waiting.delete(m.answer);
@@ -90,6 +90,7 @@ process.on("message", async (m: { call?: number; command?: string; args?: unknow
   }
   try {
     const value = await commands[m.command!]!(...m.args!);
+    if (m.lose) process.kill(process.pid, "SIGKILL"); // everything is committed; the caller never hears
     process.send!({ result: m.call, value: value ?? null });
   } catch (e) { process.send!({ result: m.call, error: String((e as Error)?.stack ?? e) }); }
 });
