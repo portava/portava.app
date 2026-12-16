@@ -1,8 +1,8 @@
 # Claude follow-up · Verify the paid visit before crediting it
 
-December 16, 2026 · Payments · Local only · **Eleven reproduced receipt mismatches**
+December 16, 2026 · Payments · Local only · **Fourteen reproduced receipt mismatches**
 
-Continue from `f07fa7776` on `claude/payments-funding-snapshot`. All [26 consistency tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/funded-reader/funded-reader-claude-consistency.log) passed on that branch. Preserve the [consistency changes](claude-funding-consistency.md) and repair receipt matching in the existing [Payments owner](../../artifacts/api-server/src/services/payments/trailFareAuthority.ts) and add permanent tests to [its suite](../../artifacts/api-server/src/test/trailFundingSnapshot.test.ts). Codex is handling Trips, the SQL review reader and the combined replay. Leave your work committed on the same local branch for integration. Do not deploy or merge.
+Continue from `d4ad299c4` or your latest descendant on `claude/payments-funding-snapshot`. All [26 consistency tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/funded-reader/funded-reader-claude-consistency.log) passed on that branch. Preserve your dispute and [consistency changes](claude-funding-consistency.md). Repair receipt matching in the existing [Payments owner](../../artifacts/api-server/src/services/payments/trailFareAuthority.ts) and add permanent tests to [its suite](../../artifacts/api-server/src/test/trailFundingSnapshot.test.ts). Codex is handling Trips, the SQL review reader and the combined replay. Leave your work committed on the same local branch for integration. Do not deploy or merge.
 
 ## Reproduce
 
@@ -12,6 +12,7 @@ Run from your checkout of `artifacts/api-server`. The [probe](pulse-trips/verify
 export SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy EVENT_MENU_RANKING_MODE=shadow
 node --import tsx/esm /Users/areyouok/build/rumazi-pr832/docs/qualification/pulse-trips/verify_optional_receipts.mjs
 node --import tsx/esm /Users/areyouok/build/rumazi-pr832/docs/qualification/pulse-trips/verify_optional_receipts.mjs --identity
+node --import tsx/esm /Users/areyouok/build/rumazi-pr832/docs/qualification/pulse-trips/verify_optional_receipts.mjs --linked
 node --import tsx/esm --test src/test/trailFundingSnapshot.test.ts
 ```
 
@@ -49,15 +50,19 @@ The committed owner passed its existing 26 tests. The original replay failed six
 ## What Trips verified about quote identity
 
 - The [group source](../../artifacts/api-server/src/migrations/4268_native_visit_selection.sql) takes `quote` from `route_plan_completed_quotes.command_id`. The [group owner](../../artifacts/api-server/src/migrations/4267_trips_group_review_owners.sql) verifies that value in the review terms. The [option reader](../../artifacts/api-server/src/migrations/4340_trip_reviewed_options.sql) forwards those terms to the planner.
-- The [whole Trail owner](../../artifacts/api-server/src/migrations/4308_trail_service_destinations.sql) stores the independently issued `trail_itinerary_quotes.id`. The [service locator and observations](../../artifacts/api-server/src/migrations/4296_trail_service_payments.sql) refer to that Trail quote. The observation also records the service stop, issuer, occurrence and booking. The option reader does not bind the group review to this observation.
-- The current Payments comparison checks the locator quote against the supplied visit quote. Matching synthetic identifiers demonstrate the calculation only. I found no explicit association between these two owners in the current read path. Codex owns the Trips side of this open item. Keep the original obligation intact if evidence is missing. Do not relax quote matching to compensate.
+- The [whole Trail owner](../../artifacts/api-server/src/migrations/4308_trail_service_destinations.sql) independently issues the booked service quote. Trips now [binds the original booking](pulse-trips/README.md#linking-a-reviewed-visit-to-its-original-booking) from the protected invoice, reviewed stop and fingerprints in [4342](../../artifacts/api-server/src/migrations/4342_trail_option_bookings.sql). It never uses the group route UUID to find a payment.
+- The Payments input uses the original service quote in `visit.quote`. It now includes `visit.stop`, `visit.booking_service` and a private `visit.prior` object containing `request, version, quote, line, receipt, booking, stop, service`. The original booking terms use `terms.stop` and `terms.service`. No API or Trips SQL edit is needed to compare these fields in Payments.
+
+## New linked receipt checks
+
+Run the six-case `--linked` probe in addition to the existing two. The unchanged native confirmation earned 60, and a different booking ID or receipt ID earned zero. Changing **only the occurrence, service kind or booked stop** on a live owner reply still earned 60 each. All three should withhold credit. The saved booking is unchanged in these tests. [All three probe runs on the integrated owner](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/linked-options/linked-probe.log) failed six, five and three comparisons respectively. There were zero unexpected operations.
 
 ## Repair and acceptance
 
 1. Trace `FundingVisit`, `visitReceiptProof`, `withheldFor` and `readTrailFundingSnapshot`. Verify both native-only and payment-instruction records. The current probe holds the original locator, share, clock and review fixed. Repeating the same mismatched receipt still yields the same answer.
 2. The Trips reader already passes the complete visit at runtime, including `place`, `attendees`, `duration`, `price`, `costs` and one start. Type the facts the owner needs. Compare the issuer’s terms against the reviewed visit and original allocation. Check the passenger set without relying on order. Reject duplicates, missing people, shifted timing, changed full prices, inconsistent split totals and conflicting settlement evidence. A split payer need not be a traveler. Check a legitimate two-payer case as a positive control.
 3. Preserve 60 of exposure for each unresolved original line. Withhold an invalid credit or decline the comparison if the obligation cannot be established. Never mark the old obligation released or refunded solely from a discrepancy. Keep the existing source, quote, currency, payer and expiry checks. Preserve confirmed refund and release evidence.
-4. Preserve the two quote identities above. Report any existing authoritative association found in Payments and the exact fields Trips must supply to verify a prior booking. Do not infer equivalence from the same place, source, amount, timestamp or coincident UUID. Coordinate any needed change to Trips or SQL with Codex.
-5. Return the commit, raw before/after runs, changed query count and any remaining limitation. Require all nine original and fourteen additional checks to pass, including the shared control, zero unexpected operations, passing owner tests and no sensitive logging. Keep all ranking in shadow, live rescue off and RAB gates open. Codex will verify the handoff through both surfaces.
+4. Verify the confirmed service and stop match the linked original, including issuer, service kind and occurrence. Check the complete locator, version, booking and native receipt against the private proof before granting any credit. Reject partial or contradictory proofs. Keep existing standalone owner inputs covered. Do not replace an independent issuer lookup with an echo of the review.
+5. Return the commit, raw before/after runs, changed query count and any remaining limitation. Require all nine original checks, fourteen identity checks and six linked checks to pass, including shared controls, zero unexpected operations, passing owner tests and no sensitive logging. Keep all ranking in shadow, live rescue off and RAB gates open. Codex will verify the handoff through both surfaces.
 
-The [combined comparison](codex-completion-roadmap.md#1-tripsplan--optional-choices-and-reliable-venue-hours) uses matching synthetic quotes for funded selection and separately exercises actual local group reviews without an existing credit. A match across real independently issued quotes remains unverified.
+The mounted application now links a booked group visit after a route change. Both planning surfaces retain the old obligation when the visit is omitted or approval is withdrawn. Codex will rerun this integration after your fixes. Keep live rescue off, ranking in shadow and release gates open.

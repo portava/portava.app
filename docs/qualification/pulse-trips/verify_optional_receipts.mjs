@@ -38,7 +38,23 @@ _setTestServiceClient(createClient('http://127.0.0.1:1','fixture',{auth:{persist
 // Keep the original nine-case replay independently reproducible. The extra
 // controls change a single field of the same response, never the reviewed facts.
 const identity=process.argv.includes('--identity');
-const cases=identity?[
+const linked=process.argv.includes('--linked');
+if(linked) {
+  // This is the private proof that Trips now passes to the Payments reader.
+  // The reviewed group route command never substitutes for this service quote.
+  visit.prior={request:locator.request,version:share.version,quote:locator.quote,line:locator.line,
+    receipt:share.native_receipt,booking:share.booking,stop:original.terms.stop,service:original.terms.service};
+  visit.booking_service=visit.prior.service;
+  visit.stop=visit.prior.stop;
+}
+const cases=linked?[
+  ['linked booking',()=>{},60],
+  ['different occurrence',r=>r.terms.service.occurrence='slot-B'],
+  ['different service type',r=>r.terms.service.kind='transport'],
+  ['different booked stop',r=>r.terms.stop=key(886)],
+  ['other booking',r=>r.booking='booking-B'],
+  ['other receipt',r=>r.receipt='paid-B'],
+]:identity?[
   ['unchanged',()=>{},60],
   ['same people in reverse order',r=>r.terms.passengers.reverse(),60],
   ['duplicate passenger',r=>r.terms.passengers.push(actor)],
