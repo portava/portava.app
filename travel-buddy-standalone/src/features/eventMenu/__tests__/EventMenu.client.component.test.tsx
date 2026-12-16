@@ -1,6 +1,6 @@
 import React from 'react';
 import * as owned from '../../../services/ownedApiRequest.ts';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react-native';
 import { request } from 'node:http';
 import { writeFileSync } from 'node:fs';
 import { EventSession } from '../EventSession.tsx';
@@ -151,7 +151,7 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
         await fireEvent.changeText(screen.getByLabelText('Total budget including travel'), '10.00');
         await fireEvent.changeText(screen.getByLabelText('Party size'), '2');
         await fireEvent.changeText(screen.getByLabelText('Interests (optional)'), 'food');
-        await fireEvent.press(screen.getByLabelText('Save event preferences'));
+        await act(async () => { await fireEvent.press(screen.getByLabelText('Save event preferences')); });
         await screen.findByText('Event preferences saved.');
         await refresh;
         await view.unmount();
@@ -162,7 +162,7 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
         await screen.findByText('Starting from Station plaza');
         expect(screen.getByLabelText('Total budget including travel').props.value).toBe('10.00');
         await fireEvent.changeText(screen.getByLabelText('Total budget including travel'), '9.50');
-        await fireEvent.press(screen.getByLabelText('Save event preferences'));
+        await act(async () => { await fireEvent.press(screen.getByLabelText('Save event preferences')); });
         await screen.findByText('Event preferences saved.');
         await refresh;
         await view.unmount();
@@ -176,12 +176,13 @@ if (process.env.EVENT_MENU_CLIENT_PORT)
         expect(allow.props.accessibilityState.disabled).toBe(true);
         const card = screen.getByTestId('event-consent-' + surface);
         await fireEvent.press(within(card).getByLabelText('7 days'));
-        await fireEvent.press(screen.getByLabelText('Allow ' + label + ' history'));
+        await act(async () => { await fireEvent.press(screen.getByLabelText('Allow ' + label + ' history')); });
         await screen.findByLabelText('Withdraw ' + label + ' consent');
         await menu();
         await view.unmount();
         view = await render(<CompassSettings />);
-        await fireEvent.press(await screen.findByLabelText('Withdraw ' + label + ' consent'));
+        const withdraw = await screen.findByLabelText('Withdraw ' + label + ' consent');
+        await act(async () => { await fireEvent.press(withdraw); });
         await waitFor(() =>
           expect(
             within(screen.getByTestId('event-consent-' + surface)).getByText('History sharing is off'),
