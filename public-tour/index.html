@@ -4,25 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Rumazi · Coming soon</title>
-  <meta name="description" content="Meet the people who call a city home. Find a local guide, make plans together, and see a side of town you’d otherwise miss. Coming soon.">
+  <meta name="description" content="Rumazi gets you off the feed and into the city, with locals who know it and travelers you can trust. Coming soon.">
   <meta name="theme-color" content="#0a0b09">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Rumazi · A city through local eyes.">
+  <meta property="og:title" content="Rumazi · Look up.">
   <meta property="og:description" content="Off the feed and into the city. Coming soon.">
   <meta property="og:image" content="assets/brand/RS8.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="assets/brand/CUT0.svg">
   <link rel="apple-touch-icon" href="assets/brand/RS8.png">
 
+  <!-- Decide the motion mode before first paint, so nothing jumps. -->
+  <script src="motion-init.js"></script>
+
   <!-- Everything is served from this site. -->
   <link rel="stylesheet" href="assets/fonts.css">
   <link rel="stylesheet" href="assets/phosphor/regular/style.css">
   <link rel="stylesheet" href="assets/phosphor/fill/style.css">
-  <link rel="preload" as="image" href="assets/img/1920px-Omoide_Yokocho_53149989529.jpg" imagesrcset="assets/img/960px-Omoide_Yokocho_53149989529.jpg 960w, assets/img/1280px-Omoide_Yokocho_53149989529.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53149989529.jpg 1920w" imagesizes="100vw" media="(min-width: 768px)" fetchpriority="high">
-  <link rel="preload" as="image" href="assets/img/960px-Omoide_Yokocho_53136555278.jpg" imagesrcset="assets/img/960px-Omoide_Yokocho_53136555278.jpg 960w, assets/img/1280px-Omoide_Yokocho_53136555278.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53136555278.jpg 1920w" imagesizes="100vw" media="(max-width: 767px)" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css?v=lights1">
-  <script defer src="main.js?v=lights1"></script>
+  <link rel="preload" as="image" href="assets/fl/omoide-l.jpg" media="(orientation: landscape)" fetchpriority="high">
+  <link rel="preload" as="image" href="assets/fl/omoide-p.jpg" media="(orientation: portrait)" fetchpriority="high">
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/edc7ad59a4.woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="main.js"></script>
   <script type="module" src="globe.js"></script>
 </head>
 <body>
@@ -40,86 +44,223 @@
     </defs>
   </svg>
 
+  <!-- First visit only: the mark stamps itself, then the page opens from it. -->
+  <div class="intro" data-intro aria-hidden="true">
+    <span class="intro__mark"><svg viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><g class="mk-drop"><use href="#mk-cream" class="mk-cream"/></g><g class="mk-roll"><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold" class="mk-gap"/><use href="#mk-gold" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></g></svg></span>
+  </div>
+
   <header class="nav" data-nav>
-    <div class="nav__inner">
+    <div class="nav__bar" data-nav-bar>
       <a class="brand" href="#top" aria-label="Rumazi, back to top">
         <span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span>
         <span class="wordmark">rumazi</span>
       </a>
-      <nav class="mast-links" aria-label="Explore Rumazi"><a href="#experience">The experience</a><a href="#destinations">Destinations</a></nav>
-      <button class="btn btn--primary btn--sm" type="button" data-join-jump>
-        <span data-join-label>Join the waitlist</span>
+      <button class="btn btn--primary btn--sm magnetic" type="button" data-join-jump>
+        <span class="btn__label" data-join-label>Join the waitlist</span>
+      </button>
+    </div>
+    <div class="island" data-island inert>
+      <a class="island__icon" href="#top" aria-label="Rumazi, back to top"><span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span></a>
+      <span class="island__label" aria-hidden="true"><span data-island-label>Look up</span></span>
+      <button class="btn btn--primary btn--xs" type="button" data-join-jump>
+        <span class="btn__label" data-join-label>Join the waitlist</span>
       </button>
     </div>
   </header>
 
-  <main id="top">
-    <!-- 1. HERO -->
-    <section class="hero" aria-labelledby="hero-title" data-hero>
-      <div class="hero__media graded"><picture>
-        <source media="(max-width: 767px)" srcset="assets/img/960px-Omoide_Yokocho_53136555278.jpg 960w, assets/img/1280px-Omoide_Yokocho_53136555278.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53136555278.jpg 1920w" sizes="100vw">
-        <img src="assets/img/1920px-Omoide_Yokocho_53149989529.jpg" srcset="assets/img/960px-Omoide_Yokocho_53149989529.jpg 960w, assets/img/1280px-Omoide_Yokocho_53149989529.jpg 1280w, assets/img/1920px-Omoide_Yokocho_53149989529.jpg 1920w" sizes="100vw" alt="Friends shoulder to shoulder at a tiny counter bar in Omoide Yokocho, Tokyo, at night." fetchpriority="high" decoding="async">
-      </picture>
-        <video class="hero-film" muted playsinline preload="none" aria-hidden="true"></video>
-      </div>
-      <div class="hero__inner container">
-        <p class="eyebrow load d-_2">Coming soon</p>
-        <h1 id="hero-title" class="hero__title">A city through<br><em>local eyes.</em></h1>
-        <div class="hero__foot">
-          <p class="hero__sub load d-_7">Meet the people who call a city home. Find a local guide, make plans together, and see a side of town you’d otherwise miss.</p>
-          <div class="hero__form load d-_85" data-waitlist-root>
-            <form class="waitlist" data-waitlist novalidate>
-              <div class="waitlist__row">
-                <div class="field">
-                  <input class="field__input" id="email-hero" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-hero-msg">
-                  <label class="field__label" for="email-hero">Email address</label>
+  <main>
+    <!-- 1. HERO: the headline is a set of windows onto the street. Scrolling falls through the full stop. -->
+    <section class="hero" id="top" aria-labelledby="hero-title" data-hero data-label="Look up">
+      <div class="hero__pin">
+        <div class="hero__world graded" data-hero-world>
+          <picture>
+            <source media="(orientation: portrait)" srcset="assets/fl/omoide-p.jpg">
+            <img src="assets/fl/omoide-l.jpg" alt="Friends shoulder to shoulder at a tiny counter bar in Omoide Yokocho, Tokyo, at night." fetchpriority="high" decoding="async">
+          </picture>
+        </div>
+        <svg class="hero__veil" data-veil aria-hidden="true" focusable="false">
+          <defs>
+            <mask id="veil-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+              <rect class="veil__white" width="100%" height="100%" fill="#fff"/>
+              <g data-veil-zoom><g class="veil__rise"><g class="veil__holes" data-veil-holes></g></g></g>
+            </mask>
+          </defs>
+          <rect class="veil__fill" width="100%" height="100%" mask="url(#veil-mask)"/>
+          <g data-veil-zoom><g class="veil__rise"><g class="veil__edges" data-veil-edges></g></g></g>
+        </svg>
+        <div class="hero__shade" data-hero-shade></div>
+        <div class="hero__inner container">
+          <h1 id="hero-title" class="hero__title" data-hero-title>Look up.</h1>
+          <div class="hero__foot" data-hero-foot>
+            <p class="hero__sub">Rumazi gets you off the feed and into the city, with locals who know it and travelers you can trust.</p>
+            <div class="hero__form" data-waitlist-root>
+              <form class="waitlist" data-waitlist novalidate>
+                <div class="waitlist__row">
+                  <div class="field">
+                    <input class="field__input" id="email-hero" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-hero-msg">
+                    <label class="field__label" for="email-hero">Email address</label>
+                  </div>
+                  <button class="btn btn--primary btn--lg magnetic" type="submit">
+                    <span class="btn__label">Join the waitlist</span>
+                    <span class="btn__busy" aria-hidden="true"></span>
+                  </button>
                 </div>
-                <button class="btn btn--primary btn--lg" type="submit">
-                  <span class="btn__label">Join the waitlist</span>
-                  <span class="btn__busy" aria-hidden="true"></span>
-                </button>
-              </div>
-              <p class="waitlist__msg" id="email-hero-msg" aria-live="polite"></p>
-            </form>
-            <div class="done" data-done hidden>
-              <p class="done__title" tabindex="-1"><i class="ph ph-check-circle" aria-hidden="true"></i> You’re on the list.</p>
-              <p class="done__body" data-done-body>Which city should we open for you first?</p>
-              <div class="chips" role="group" aria-label="Choose your first city">
-                <button type="button" class="chip" data-city="Tokyo" aria-pressed="false">Tokyo</button><button type="button" class="chip" data-city="Bangkok" aria-pressed="false">Bangkok</button><button type="button" class="chip" data-city="Manila" aria-pressed="false">Manila</button><button type="button" class="chip" data-city="Da Nang" aria-pressed="false">Da Nang</button><button type="button" class="chip" data-city="Miami" aria-pressed="false">Miami</button><button type="button" class="chip" data-city="Fort Lauderdale" aria-pressed="false">Fort Lauderdale</button>
+                <p class="waitlist__msg" id="email-hero-msg" aria-live="polite"></p>
+              </form>
+              <div class="done" data-done hidden>
+                <p class="done__title" tabindex="-1"><span class="done__ink" aria-hidden="true">In</span> You’re on the list.</p>
+                <p class="done__body" data-done-body>Which city should we open for you first?</p>
+                <div class="chips" role="group" aria-label="Choose your first city">
+                  <button type="button" class="chip" data-city="Tokyo" aria-pressed="false">Tokyo</button><button type="button" class="chip" data-city="Bangkok" aria-pressed="false">Bangkok</button><button type="button" class="chip" data-city="Da Nang" aria-pressed="false">Da Nang</button><button type="button" class="chip" data-city="Ho Chi Minh City" aria-pressed="false">Ho Chi Minh City</button>
+                </div>
               </div>
             </div>
           </div>
         </div>
+        <p class="hero__place" data-hero-place>Omoide Yokocho, Tokyo</p>
       </div>
-      <p class="hero__place load d-1_2">Omoide Yokocho, Tokyo</p>
     </section>
 
-    <!-- 2. SCREEN TO STREET -->
-    <section id="shibuya" class="reveal" data-reveal aria-label="From a screen to the street">
-      <div class="reveal__sticky">
-        <div class="reveal__media graded">
-          <img src="assets/img/shibuya-lights.jpg" alt="Illuminated billboards and glowing storefronts face the pedestrians at Shibuya Crossing at night." loading="lazy" decoding="async">
-          <video class="shibuya-film" muted playsinline preload="none" aria-hidden="true"></video>
-          <div class="reveal__scrim"></div>
+    <!-- 2 + 3. SCREEN TO STREET. The phone and the cities share one scroll timeline. With motion on, the
+         phone screen becomes a plane window, the plane takes off, and the camera leaves through the
+         window into the first city stamp. Without it, both sections read as still layouts. -->
+    <div class="journey" data-journey>
+    <section class="feed" id="reveal" aria-labelledby="feed-title" data-feed data-label="Screen to street">
+      <div class="feed__pin">
+        <h2 class="feed__before" id="feed-title" data-feed-before><span>You’ve seen it on your phone</span> <span>a thousand times.</span></h2>
+
+        <div class="feed__stage" data-feed-stage aria-hidden="true">
+          <div class="fphone" data-feed-phone>
+            <div class="fphone__screen">
+              <div class="fphone__island"></div>
+              <div class="fphone__col" data-feed-col>
+                <article class="post"><header><span class="post__av post__av--a"></span><b>kenji.after.dark</b><i class="ph ph-dots-three"></i></header><div class="post__media post__media--sq"><img src="assets/img/500px-Colorful_neon_street_signs_in_Kabukich_C5_8D_Shinjuku_Tokyo.jpg" alt="" loading="lazy" decoding="async"></div><footer><i class="ph-fill ph-heart"></i><i class="ph ph-chat-circle"></i><i class="ph ph-paper-plane-tilt"></i><span>12,408</span></footer></article>
+                <article class="post"><header><span class="post__av post__av--b"></span><b>mira.wanders</b><i class="ph ph-dots-three"></i></header><div class="post__media post__media--sq"><img src="assets/img/500px-Lifeguard_stand_Miami_Beach.jpg" alt="" loading="lazy" decoding="async"></div><footer><i class="ph ph-heart"></i><i class="ph ph-chat-circle"></i><i class="ph ph-paper-plane-tilt"></i><span>3,961</span></footer></article>
+                <article class="post"><header><span class="post__av post__av--c"></span><b>intramuros.daily</b><i class="ph ph-dots-three"></i></header><div class="post__media post__media--sq"><img src="assets/img/500px-Intramuros_Manila_CNE_02.jpg" alt="" loading="lazy" decoding="async"></div><footer><i class="ph ph-heart"></i><i class="ph ph-chat-circle"></i><i class="ph ph-paper-plane-tilt"></i><span>877</span></footer></article>
+                <article class="post post--target"><header><span class="post__av post__av--d"></span><b>sofia.in.transit</b><i class="ph ph-dots-three"></i></header><div class="post__media post__media--target" data-feed-target><img src="assets/fl/shibuya-1100.jpg" alt="" decoding="async"></div><footer><i class="ph-fill ph-heart"></i><i class="ph ph-chat-circle"></i><i class="ph ph-paper-plane-tilt"></i><span>48,213</span></footer></article>
+                <article class="post"><header><span class="post__av post__av--a"></span><b>danang.mornings</b><i class="ph ph-dots-three"></i></header><div class="post__media post__media--sq"><img src="assets/img/500px-2024-11-30_Da_Nang_Tho_Quang_Beach.jpg" alt="" loading="lazy" decoding="async"></div><footer><i class="ph ph-heart"></i><i class="ph ph-chat-circle"></i><i class="ph ph-paper-plane-tilt"></i><span>2,140</span></footer></article>
+              </div>
+            </div>
+          </div>
         </div>
-        <p class="reveal__before"><span>You’ve seen it</span><span>a thousand times.</span></p>
-        <h2 class="reveal__after">Now go see it once.</h2>
-        <p class="reveal__place">Shibuya Crossing, Tokyo</p>
+
+        <div class="feed__full graded" data-feed-full>
+          <picture>
+            <source media="(max-width: 767px)" srcset="assets/fl/shibuya-1100.jpg">
+            <img src="assets/fl/shibuya-1920.jpg" alt="Crowds crossing the Shibuya Scramble at dusk, Tokyo." loading="lazy" decoding="async">
+          </picture>
+        </div>
+        <p class="feed__after" data-feed-after>Now go experience it in person.</p>
+        <p class="feed__place" data-feed-place>Shibuya Crossing, Tokyo</p>
       </div>
     </section>
 
-    <!-- 3. MANIFESTO -->
-    <section class="manifesto container" aria-label="Why Rumazi exists">
-      <p class="manifesto__text" data-manifesto>We built an app that wants you to put it down. It finds the people and places worth leaving the hotel for, then gets out of the way.</p>
+    <!-- 3. CITIES: each city is a stamp printed inside the last. Scrolling zooms through them. -->
+    <section class="cities" id="cities" aria-labelledby="cities-title" data-cities data-label="Four cities">
+      <div class="cities__pin">
+        <!-- With motion, the flight lands here first: the street the camera comes down to through the cloud. -->
+        <div class="arrival" data-arrival>
+          <img src="assets/fl/shibuya-1920.jpg" alt="Crowds crossing the Shibuya Scramble at dusk, Tokyo." loading="lazy" decoding="async">
+        </div>
+        <p class="arrival__place" data-arrival-place aria-hidden="true">Shibuya Crossing, Tokyo</p>
+        <div class="stamps" data-stamps aria-hidden="true">
+          <figure class="stamp" data-stamp="0">
+            <div class="stamp__paper">
+              <picture><source media="(orientation: portrait)" srcset="assets/fl/tokyo-p.jpg"><img src="assets/fl/tokyo-l.jpg" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Tokyo</b><span>Japan</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp" data-stamp="1">
+            <div class="stamp__paper">
+              <picture><source media="(orientation: portrait)" srcset="assets/fl/bangkok-p.jpg"><img src="assets/fl/bangkok-l.jpg" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Bangkok</b><span>Thailand</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp" data-stamp="2">
+            <div class="stamp__paper">
+              <picture><img src="assets/fl/danang-l.jpg" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Da Nang</b><span>Vietnam</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp stamp--poster" data-stamp="3">
+            <div class="stamp__paper">
+              <div class="poster"><span class="poster__sun"></span><span class="poster__river"></span><b class="poster__name">Ho Chi Minh City</b></div>
+              <figcaption><b>Ho Chi Minh City</b><span>Vietnam</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+        </div>
+
+        <h2 class="cities__title" id="cities-title" data-cities-title>Opening first in four cities.</h2>
+
+        <div class="cities__bar">
+          <ol class="cities__list" role="list">
+            <li><button type="button" class="city" data-city-index="0" data-lat="35.68" data-lng="139.69" aria-pressed="true"><span class="city__name">Tokyo</span><span class="city__meta"><span>Japan</span><span class="city__time" data-tz="Asia/Tokyo"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="1" data-lat="13.75" data-lng="100.5" aria-pressed="false"><span class="city__name">Bangkok</span><span class="city__meta"><span>Thailand</span><span class="city__time" data-tz="Asia/Bangkok"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="2" data-lat="16.05" data-lng="108.2" aria-pressed="false"><span class="city__name">Da Nang</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="3" data-lat="10.78" data-lng="106.70" aria-pressed="false"><span class="city__name">Ho Chi Minh City</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
+          </ol>
+          <div class="globe" data-globe>
+            <canvas class="globe__canvas" role="img" aria-label="A globe marking Rumazi’s four launch cities"></canvas>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <!-- 4. PRODUCT -->
-    <section id="experience" class="product" aria-labelledby="product-title" data-product>
+      <!-- The flight: one fixed layer drawn over both sections above. -->
+      <div class="flight" data-flight aria-hidden="true">
+        <canvas class="flight__sky" data-sky></canvas>
+        <svg class="flight__cabin" data-cabin focusable="false">
+          <defs>
+            <radialGradient id="cab-wall" data-cab-light gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+              <stop offset="0" stop-color="#383931"/><stop offset=".34" stop-color="#22231e"/><stop offset=".72" stop-color="#131411"/><stop offset="1" stop-color="#0a0b09"/>
+            </radialGradient>
+            <linearGradient id="cab-ring" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0e0f0c"/><stop offset=".45" stop-color="#1f201b"/><stop offset="1" stop-color="#46473e"/>
+            </linearGradient>
+            <linearGradient id="cab-shade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#2a2b25"/><stop offset=".86" stop-color="#3d3e36"/><stop offset="1" stop-color="#4b4c43"/>
+            </linearGradient>
+            <linearGradient id="cab-glass" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fff3dc" stop-opacity=".09"/><stop offset=".36" stop-color="#fff3dc" stop-opacity=".02"/><stop offset=".37" stop-color="#fff3dc" stop-opacity="0"/>
+            </linearGradient>
+            <clipPath id="cab-hole"><path data-cab-clip/></clipPath>
+          </defs>
+          <g data-cab-room>
+            <path data-cab-wall fill="url(#cab-wall)" fill-rule="evenodd"/>
+            <path data-cab-ring fill="url(#cab-ring)" fill-rule="evenodd"/>
+            <path data-cab-rim fill="none" stroke="rgba(255,244,220,.07)" stroke-width="1.2"/>
+            <g clip-path="url(#cab-hole)">
+              <rect data-cab-shade fill="url(#cab-shade)"/>
+              <rect data-cab-lip fill="#55564c"/>
+              <rect data-cab-glass fill="url(#cab-glass)"/>
+              <path data-cab-pane fill="none" stroke="rgba(255,244,220,.1)" stroke-width="1.2"/>
+              <circle data-cab-vent r="2.2" fill="rgba(255,244,220,.22)"/>
+            </g>
+          </g>
+        </svg>
+        <p class="flight__line"><span>Now go experience</span> <span>it in person.</span></p>
+      </div>
+      <span class="journey__label" data-label="Takeoff" aria-hidden="true"></span>
+    </div>
+
+    <!-- 4. MANIFESTO -->
+    <section class="manifesto" aria-label="Why Rumazi exists" data-manifesto-section data-label="Why Rumazi">
+      <div class="container">
+        <p class="manifesto__text" data-manifesto>We built an app that wants you to put it <span data-kinetic="drop">down.</span> It finds the people and places worth leaving the hotel for, then gets <span data-kinetic="away">out of the way.</span></p>
+      </div>
+    </section>
+
+    <!-- 5. PRODUCT -->
+    <section class="product" aria-labelledby="product-title" data-product data-label="The app">
       <div class="container">
         <h2 id="product-title" class="sr-only">What you can do with Rumazi</h2>
         <div class="product__grid">
           <div class="product__stage">
-            <div class="phone" aria-hidden="true">
+            <div class="phone" data-phone aria-hidden="true">
               <div class="phone__frame">
                 <div class="phone__screen">
                   <div class="phone__island"></div>
@@ -150,37 +291,31 @@
                       <li class="s2-feature"><span class="s2-time">19:15</span><span class="s2-dot"><i class="ph ph-bowl-food"></i></span><span class="s2-what"><b>Dinner on Yaowarat</b><small>Mali’s pick</small><span class="s2-img graded"><img src="assets/img/500px-_E0_B8_95_E0_B8_A3_E0_B8_B8_E0_B8_A9_E0_B8_88_E0_B8_B5_E0_B8_99_E0_B8_97_E0_B8_B5_E0_B9_88_E0_B8_96_E0_B8_99_E0_B8_99_E0_B9_80_E0_B8_A2_E0_B8_B2_E0_B8_A7_E0_B8_A3_E0_B8_B2_E0_B8_8A_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" alt="" loading="lazy" decoding="async"></span></span></li>
                       <li><span class="s2-time">21:30</span><span class="s2-dot"><i class="ph ph-music-notes"></i></span><span class="s2-what"><b>Live jazz</b><small>Ten minutes on foot</small></span></li>
                     </ol>
-                    <div class="s2-toast"><span class="avatar avatar--xs avatar--c">JL</span>Jun joined the plan</div>
                   </div>
 
+                  <!-- Screen 3: the passport -->
                   <div class="scr" data-screen="2">
-                    <div class="sb"><span>21:04</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
-                    <div class="s-head"><span class="s-kicker">Buddy profile</span><span class="s-title">Trust Score</span></div>
-                    <div class="trust-profile"><span class="avatar">AK</span><div><b>Aiko</b><small>Local buddy, Shinjuku</small></div></div>
-                    <div class="trust-panel"><i class="ph ph-shield-check"></i><span>Trust Score</span><strong>92</strong><small>Example score</small></div>
-                  </div>
-                  <!-- Screen 4: the passport -->
-                  <div class="scr" data-screen="3">
                     <div class="sb"><span>23:18</span><span class="sb__r"><i class="ph-fill ph-cell-signal-high"></i><i class="ph-fill ph-wifi-high"></i><i class="ph-fill ph-battery-high"></i></span></div>
                     <div class="s-head"><span class="s-kicker">Your passport</span><span class="s-title">Stamps</span></div>
                     <div class="s3-new">
                       <div class="pstamp pstamp--lg graded"><img src="assets/img/500px-Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" alt="" loading="lazy" decoding="async"></div>
-                      <div class="s3-ink" aria-hidden="true"><span>Rumazi</span><b>Visited</b><span>Tokyo</span></div>
                       <div class="s3-newtext"><b>Shibuya Crossing</b><small>Stamped just now</small></div>
                     </div>
                     <div class="s3-grid">
                       <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Colorful_neon_street_signs_in_Kabukich_C5_8D_Shinjuku_Tokyo.jpg" alt="" loading="lazy" decoding="async"></div><small>Kabukichō</small></div>
                       <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-_E0_B8_95_E0_B8_A3_E0_B8_B8_E0_B8_A9_E0_B8_88_E0_B8_B5_E0_B8_99_E0_B8_97_E0_B8_B5_E0_B9_88_E0_B8_96_E0_B8_99_E0_B8_99_E0_B9_80_E0_B8_A2_E0_B8_B2_E0_B8_A7_E0_B8_A3_E0_B8_B2_E0_B8_8A_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" alt="" loading="lazy" decoding="async"></div><small>Yaowarat</small></div>
-                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Lifeguard_stand_Miami_Beach.jpg" alt="" loading="lazy" decoding="async"></div><small>Miami Beach</small></div>
                       <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-2024-11-30_Da_Nang_Tho_Quang_Beach.jpg" alt="" loading="lazy" decoding="async"></div><small>Tho Quang</small></div>
-                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Intramuros_Manila_CNE_02.jpg" alt="" loading="lazy" decoding="async"></div><small>Intramuros</small></div>
-                      <div class="s3-cell"><div class="pstamp graded"><img src="assets/img/500px-Beach_at_Fort_Lauderdale.jpg" alt="" loading="lazy" decoding="async"></div><small>Fort Lauderdale</small></div>
                     </div>
                   </div>
 
                   <div class="s-tabbar"><i class="ph-fill ph-compass"></i><i class="ph ph-users-three"></i><i class="ph ph-calendar-blank"></i><i class="ph ph-seal"></i></div>
                 </div>
               </div>
+
+              <!-- These float in front of the glass: the app keeps stepping out of the phone. -->
+              <div class="pop pop--near" data-pop="0"><span class="avatar avatar--xs">AK</span><span><b>Aiko is 4 min away</b><small>Meet at the lantern gate</small></span></div>
+              <div class="pop pop--toast" data-pop="1"><span class="avatar avatar--xs avatar--c">JL</span><span><b>Jun joined the plan</b><small>4 going now</small></span></div>
+              <div class="pop pop--ink" data-pop="2"><span>Rumazi</span><b>Visited</b><span>Tokyo</span></div>
             </div>
           </div>
 
@@ -193,11 +328,7 @@
               <h3>Plans you make with people.</h3>
               <p>Build the night together, see who’s coming, and meet at the first stop.</p>
             </article>
-            <article class="chap" id="trust-score" data-chapter="2">
-              <h3>Check their Trust Score.</h3>
-              <p>Open a buddy’s profile to see their Trust Score before you decide to make plans together.</p>
-            </article>
-            <article class="chap" data-chapter="3">
+            <article class="chap" data-chapter="2">
               <h3>Proof you were there.</h3>
               <p>Every place you visit becomes a stamp in your passport. You can’t earn one from the sofa.</p>
             </article>
@@ -206,55 +337,40 @@
       </div>
     </section>
 
-    <!-- 5. CITIES -->
-    <section id="destinations" class="cities" aria-labelledby="cities-title" data-cities>
-      <div class="container cities__grid">
-        <div class="cities__copy">
-          <h2 id="cities-title" class="h-section in-view">Opening first in six cities.</h2>
-          <ol class="cities__list" role="list">
-            <li><button type="button" class="city" data-city-index="0" data-lat="35.68" data-lng="139.69" aria-pressed="true"><span class="city__name">Tokyo</span><span class="city__meta"><span>Japan</span><span class="city__time" data-tz="Asia/Tokyo"></span></span></button></li>
-            <li><button type="button" class="city" data-city-index="1" data-lat="13.75" data-lng="100.5" aria-pressed="false"><span class="city__name">Bangkok</span><span class="city__meta"><span>Thailand</span><span class="city__time" data-tz="Asia/Bangkok"></span></span></button></li>
-            <li><button type="button" class="city" data-city-index="2" data-lat="14.6" data-lng="120.98" aria-pressed="false"><span class="city__name">Manila</span><span class="city__meta"><span>Philippines</span><span class="city__time" data-tz="Asia/Manila"></span></span></button></li>
-            <li><button type="button" class="city" data-city-index="3" data-lat="16.05" data-lng="108.2" aria-pressed="false"><span class="city__name">Da Nang</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
-            <li><button type="button" class="city" data-city-index="4" data-lat="25.76" data-lng="-80.19" aria-pressed="false"><span class="city__name">Miami</span><span class="city__meta"><span>United States</span><span class="city__time" data-tz="America/New_York"></span></span></button></li>
-            <li><button type="button" class="city" data-city-index="5" data-lat="26.12" data-lng="-80.14" aria-pressed="false"><span class="city__name">Fort Lauderdale</span><span class="city__meta"><span>United States</span><span class="city__time" data-tz="America/New_York"></span></span></button></li>
-          </ol>
-        </div>
-        <div class="globe" data-globe>
-          <canvas class="globe__canvas" role="img" aria-label="A globe marking Rumazi’s six launch cities"></canvas>
-        </div>
-      </div>
-    </section>
-
     <!-- 6. CLOSE -->
-    <section class="close" id="join" aria-labelledby="close-title">
+    <section class="close" id="join" aria-labelledby="close-title" data-close data-label="Join">
       <div class="container close__inner">
-        <span class="appicon appicon--lg in-view" aria-hidden="true">
-          <svg viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><use href="#mk-cream" class="mk-cream"/><g class="mk-roll"><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold" class="mk-gap"/><use href="#mk-gold" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></g></svg>
-        </span>
-        <h2 id="close-title" class="close__title in-view d-_1">Some things only happen in person.</h2>
-        <p class="close__sub in-view d-_18">Be first in when Rumazi opens in your city.</p>
-        <div class="close__form in-view d-_26" data-waitlist-root>
+        <div class="holo" data-holo aria-hidden="true">
+          <div class="holo__card" data-holo-card>
+            <svg viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><use href="#mk-cream" class="mk-cream"/><g class="mk-roll"><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold" class="mk-gap"/><use href="#mk-gold" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></g></svg>
+            <span class="holo__foil"></span>
+            <span class="holo__glare"></span>
+          </div>
+          <span class="holo__shadow"></span>
+        </div>
+        <h2 id="close-title" class="close__title reveal">Some things only happen in person.</h2>
+        <p class="close__sub reveal d-1">Be first in when Rumazi opens in your city.</p>
+        <div class="close__form reveal d-2" data-waitlist-root>
           <form class="waitlist" data-waitlist novalidate>
-              <div class="waitlist__row">
-                <div class="field">
-                  <input class="field__input" id="email-close" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-close-msg">
-                  <label class="field__label" for="email-close">Email address</label>
-                </div>
-                <button class="btn btn--primary btn--lg" type="submit">
-                  <span class="btn__label">Join the waitlist</span>
-                  <span class="btn__busy" aria-hidden="true"></span>
-                </button>
+            <div class="waitlist__row">
+              <div class="field">
+                <input class="field__input" id="email-close" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-close-msg">
+                <label class="field__label" for="email-close">Email address</label>
               </div>
-              <p class="waitlist__msg" id="email-close-msg" aria-live="polite"></p>
-            </form>
-            <div class="done" data-done hidden>
-              <p class="done__title" tabindex="-1"><i class="ph ph-check-circle" aria-hidden="true"></i> You’re on the list.</p>
-              <p class="done__body" data-done-body>Which city should we open for you first?</p>
-              <div class="chips" role="group" aria-label="Choose your first city">
-                <button type="button" class="chip" data-city="Tokyo" aria-pressed="false">Tokyo</button><button type="button" class="chip" data-city="Bangkok" aria-pressed="false">Bangkok</button><button type="button" class="chip" data-city="Manila" aria-pressed="false">Manila</button><button type="button" class="chip" data-city="Da Nang" aria-pressed="false">Da Nang</button><button type="button" class="chip" data-city="Miami" aria-pressed="false">Miami</button><button type="button" class="chip" data-city="Fort Lauderdale" aria-pressed="false">Fort Lauderdale</button>
-              </div>
+              <button class="btn btn--primary btn--lg magnetic" type="submit">
+                <span class="btn__label">Join the waitlist</span>
+                <span class="btn__busy" aria-hidden="true"></span>
+              </button>
             </div>
+            <p class="waitlist__msg" id="email-close-msg" aria-live="polite"></p>
+          </form>
+          <div class="done" data-done hidden>
+            <p class="done__title" tabindex="-1"><span class="done__ink" aria-hidden="true">In</span> You’re on the list.</p>
+            <p class="done__body" data-done-body>Which city should we open for you first?</p>
+            <div class="chips" role="group" aria-label="Choose your first city">
+              <button type="button" class="chip" data-city="Tokyo" aria-pressed="false">Tokyo</button><button type="button" class="chip" data-city="Bangkok" aria-pressed="false">Bangkok</button><button type="button" class="chip" data-city="Da Nang" aria-pressed="false">Da Nang</button><button type="button" class="chip" data-city="Ho Chi Minh City" aria-pressed="false">Ho Chi Minh City</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -269,7 +385,7 @@
       <nav class="foot__links" aria-label="Footer">
         <a href="#" data-todo="privacy">Privacy</a>
         <a href="#" data-todo="terms">Terms</a>
-        <button type="button" class="linklike" data-credits-open>Photo and video credits</button>
+        <button type="button" class="linklike" data-credits-open>Photo credits</button>
       </nav>
       <p class="foot__legal">© 2026 Rumazi</p>
     </div>
@@ -277,21 +393,21 @@
 
   <dialog class="credits" data-credits aria-labelledby="credits-title">
     <div class="credits__head">
-      <h2 id="credits-title">Photo and video credits</h2>
+      <h2 id="credits-title">Photo credits</h2>
       <button type="button" class="iconbtn" data-credits-close aria-label="Close photo credits"><i class="ph ph-x" aria-hidden="true"></i></button>
     </div>
-    <p class="credits__note">Photographs from Wikimedia Commons, used under the licences shown, cropped and colour graded. App screens on this page are illustrative.</p>
-    <ul class="credits__list" role="list"><li><a href="https://www.pexels.com/video/vibrant-night-scene-at-shibuya-crossing-31177207/">Shibuya Crossing at night (film and opening frame)</a><span>Andreii Moisei · Silent excerpt · <a href="https://www.pexels.com/license/">Pexels License</a></span></li>
+    <p class="credits__note">Photographs from Wikimedia Commons, used under the licences shown, cropped and colour graded. App and social screens on this page are illustrative.</p>
+    <ul class="credits__list" role="list">
       <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53149989529).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136555278).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (mobile)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" target="_blank" rel="noopener">Shibuya Crossing, Tokyo</a><span>Benh LIEU SONG (Flickr), <a href="https://creativecommons.org/licenses/by-sa/2.0/" rel="license noopener" target="_blank">CC BY-SA 2.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136554958).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (app screen)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Colorful_neon_street_signs_in_Kabukichō,_Shinjuku,_Tokyo.jpg" target="_blank" rel="noopener">Kabukichō, Tokyo</a><span>Basile Morin, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:ตรุษจีนที่ถนนเยาวราช_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" target="_blank" rel="noopener">Yaowarat Road, Bangkok</a><span>Ra, <a href="https://creativecommons.org/publicdomain/zero/1.0/" rel="license noopener" target="_blank">CC0</a></span></li>
-      <li><a href="https://commons.wikimedia.org/wiki/File:Intramuros_Manila_CNE_02.jpg" target="_blank" rel="noopener">Intramuros, Manila</a><span>CNEcija12345, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:2024-11-30_Da_Nang,_Tho_Quang_Beach.jpg" target="_blank" rel="noopener">Tho Quang Beach, Da Nang</a><span>Alexkom000, <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener" target="_blank">CC BY 4.0</a></span></li>
       <li><a href="https://commons.wikimedia.org/wiki/File:Lifeguard_stand,_Miami_Beach.jpg" target="_blank" rel="noopener">Miami Beach</a><span>Radomianin, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
-      <li><a href="https://commons.wikimedia.org/wiki/File:Beach_at_Fort_Lauderdale.jpg" target="_blank" rel="noopener">Fort Lauderdale Beach</a><span>Daniel Dudek, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Intramuros_Manila_CNE_02.jpg" target="_blank" rel="noopener">Intramuros, Manila</a><span>CNEcija12345, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="photo-credits.html">City stamps: Omoide Yokocho, Yaowarat and Dragon Bridge</a><span>Full list of photographers and licences</span></li>
     </ul>
   </dialog>
 
