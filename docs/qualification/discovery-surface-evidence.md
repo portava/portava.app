@@ -135,7 +135,13 @@ The [dashboard](<../../travel-buddy-standalone/app/layover/[id].tsx>) showed the
 
 The existing [storage cleanup](../../travel-buddy-standalone/src/lib/layoverOfflineStorage.ts) now covers disruption memory and invalidates pending dashboard and report writes on sign-out. Explicit loss of session access clears only that session's keys. The [overview reader](../../travel-buddy-standalone/src/services/layover.ts) rejects a mismatched session or offline bundle. The local lifecycle and transport tests include a similarly named adjacent session and a response that arrives after logout.
 
-At `9788ec215`, 831 mobile checks, 2,682 API checks and all 31 decision comparisons passed. The [commands and logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/layover-deadline/README.md) preserve the original failures. The certification check still classifies five contracts as partial. Its cutover record is historical. Physical-device notifications, offline restart and live flight observations remain separate.
+At `9788ec215`, 831 mobile checks, 2,682 API checks and all 31 decision comparisons passed. The [commands and logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/layover-deadline/README.md) preserve the original failures. The certification check at that revision classified five contracts as partial. Its cutover record is historical. Physical-device notifications, offline restart and live flight observations remain separate.
+
+## Layover stop admission
+
+At `96ba054c4`, a direct request to add a refused stop now gets HTTP 409 even with status publication disabled. Before the fix, a stored `not_recommended` activity could be added with HTTP 200. The [route](../../artifacts/api-server/src/routes/airport.ts) uses both the original assessment and the [current status projection](../../artifacts/api-server/src/services/layover/LayoverRecommendationStatus.ts). Classified cards require current availability. Legacy unclassified activities with no refusal retain their original path.
+
+The [local rerun](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/layover-unsafe/README.md) also exercised the existing overnight curation flow against published airside options and an uncurated control airport. A changed departure produced a stored snapshot, invalidated plans and created a notification in the local database. No external notification delivery was exercised. The [certification table](../architecture/layover-certification.md) now has 29 full proofs and two partial proofs. Only 22 entries have dependencies satisfied on the recorded production inventory. This inventory is separate from a current target capture.
 
 ## Interrupted private hides
 
