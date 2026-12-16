@@ -20,7 +20,7 @@ import { readCanonicalPlaceGroup, readCanonicalPlaceVisibility, readCanonicalPla
  */
 
 import { Router } from "express";
-import { readPlaceLiveConditions } from "../lib/liveClaimRead.js";
+import { liveLabelsServable, readPlaceLiveConditions } from "../lib/liveClaimRead.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { optionalUser, sendError } from "../lib/http.js";
@@ -77,9 +77,9 @@ async function safe<T>(fn: () => Promise<T>): Promise<T | null> {
   }
 }
 
-/** Refresh time-sensitive fields even when the venue's photos and timeline are cached. */
-async function refreshLivingConditions(sc: any, payload: any, survivorId: string) {
-  const conditions = await readPlaceLiveConditions(sc, survivorId);
+/** Refresh time-sensitive fields even when the venue's photos and timeline are cached; with Live not servable (kill switch or a Live flag off) the cached Live portion is cleared without a claim read. */
+async function refreshLivingConditions(sc: any, payload: any, survivorId: string, liveServable: boolean) {
+  const conditions = liveServable ? await readPlaceLiveConditions(sc, survivorId) : { liveClaims: [], crowdLevel: null, crowdWarningUntil: null, liveConditionsUnavailable: false };
   const { crowdLevel, crowdWarningUntil, liveConditionsUnavailable } = conditions;
   return {
     ...payload, ...conditions,
@@ -438,7 +438,7 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
     const isSparse = (cached as any).sparse as boolean;
     const ttl = isSparse ? SPARSE_CACHE_TTL_MS : HOT_CACHE_TTL_MS;
 
-    const payload = await refreshLivingConditions(sc, (cached as any).payload, currentPlace.place.id);
+    const payload = await refreshLivingConditions(sc, (cached as any).payload, currentPlace.place.id, await liveLabelsServable(sc));  // the serve-time Live gate: a cached label must not outlive a thrown kill switch
 
     if (ageMs < ttl) {
       res.setHeader("X-Cache", "HIT");

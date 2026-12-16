@@ -90,7 +90,7 @@ function crewTables(opts: { withBlocks?: boolean } = {}): Record<string, any[]> 
     ],
     memory_derivative_registry: [],
     profiles: [OWNER, VIEWER, DEPARTING, BLOCKED, BLOCKER, FRIEND, STRANGER].map((id) => ({
-      id, account_status: "active", name: id.slice(-2), handle: id.slice(-2), avatar_url: null,
+      id, account_status: "active", name: id.slice(-2), handle: id.slice(-2), avatar_url: null, tag_permission: "anyone",
     })),
     blocks: opts.withBlocks === false ? [] : [
       { blocker_id: VIEWER, blocked_id: BLOCKED },
@@ -361,11 +361,28 @@ describe("§BQ an unreadable block state withholds every participant but the vie
 });
 
 describe("§BQ searchMemories' withholdPeople, at the engine (every caller, every projection that names people)", () => {
-  /** A registry that answers one ACTIVE registration whatever is asked: the engine's own read, nothing else. */
+  /** One ACTIVE registration, plus the current approved tags and default tagging
+   * choices the registry read re-verifies a people payload against. */
   function registryOf(payload: any[]) {
-    const registration = { id: "reg-1", projection_id: "PeopleMemoryProjection", revocation_state: "ACTIVE", payload_json: payload };
-    const q: any = { select: () => q, eq: () => q, then: (f: any, r: any) => Promise.resolve({ data: [registration], error: null }).then(f, r) };
-    return { client: { from: () => q } as any, registration };
+    const registration = {
+      id: "reg-1", projection_id: "PeopleMemoryProjection", revocation_state: "ACTIVE", payload_json: payload,
+      source_memory_ids: [...new Set(payload.map((p) => p.memory_id))], row_count: payload.length,
+    };
+    const tags = payload.map((p) => ({ memory_id: p.memory_id, tagged_user_id: p.person_id, status: "approved" }));
+    const rowsOf = (table: string): any[] =>
+      table === "memory_tags" ? tags
+        : table === "profiles" ? [...new Set(tags.map((t) => t.tagged_user_id))].map((id) => ({ id, tag_permission: "anyone" }))
+        : [registration];
+    const query = (table: string) => {
+      let rows = rowsOf(table);
+      const q: any = {
+        select: () => q, eq: () => q,
+        in: (column: string, values: readonly string[]) => { rows = rows.filter((row) => values.includes(row[column])); return q; },
+        then: (f: any, r: any) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(f, r),
+      };
+      return q;
+    };
+    return { client: { from: (table: string) => query(table) } as any, registration };
   }
   const row = (memory_id: string, person_id: string) => ({
     memory_id, person_id, occurred_at: "2026-01-02T10:00:00.000Z", title: "Porto", location_city: "Porto", location_country: "PT",

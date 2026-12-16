@@ -139,7 +139,7 @@ function makeFakeClient(state: KernelState, opts: { failTables?: Set<string> } =
   return {
     from(table: string) { return chain(table); },
     rpc: (fn: string, args: Record<string, any>) =>
-      fn === "memory_kernel_execute" ? kernelRpc(fn, args) : inviteRpc(fn, args),
+      /^memory_(tag_|invite_participants$)/.test(fn) ? inviteRpc(fn, args) : kernelRpc(fn, args),
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
   };

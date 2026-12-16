@@ -283,11 +283,14 @@ export async function renewPendingSlot(
 ): Promise<{ ok: true } | { ok: false; code: "conflict" | "upstream_error"; message: string }> {
   // A live completion lease (4092) owns the slot's bytes: refuse to renew under
   // it. An expired lease is released first, because renewal refreshes
-  // updated_at and would otherwise revive it. Withdrawn rows are left alone
-  // (4039 refuses any update to them) and fail the renewal below.
+  // updated_at and would otherwise revive it. 4039's trigger refuses any update
+  // to a withdrawn row; that refusal is the same conflict as a non-pending row.
   const release = await sc.from("post_media").update({ completion_attempt_id: null }, { count: "exact" })
-    .eq("id", mediaId).eq("processing_status", "pending").is("deleted_at", null)
+    .eq("id", mediaId).eq("processing_status", "pending")
     .or(availableCompletionAttempt(nowMs));
+  if (String(release.error?.message ?? "").includes("postcard_upload_withdrawn")) {
+    return { ok: false, code: "conflict", message: "The upload is no longer pending." };
+  }
   if (!missingCompletionAttempt(release.error)) {
     if (release.error || release.count == null) {
       return { ok: false, code: "upstream_error", message: String(release.error?.message ?? "Missing lease release count") };

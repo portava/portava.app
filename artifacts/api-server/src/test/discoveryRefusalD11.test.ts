@@ -385,9 +385,9 @@ describe("GET /discovery/counts", () => {
   it("counts a filtered category without serving cards or recording item impressions on warm and cold requests", async () => {
     setClient({ rows: { feature_flags: [{ flag: "discovery_serve_log_enabled", enabled: true }] } });
     const place = { id: "node/75", name: "Market", category: "food", type: "cafe", description: null, distanceKm: 1,
-      lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null,
+      lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: "24/7",
       rating: 4, isOpenNow: true, savedCount: 0 };
-    _setTestDbPlacesOverride(async () => [place, { ...place, id:"node/76", name:"Closed Cafe", isOpenNow:false }]);
+    _setTestDbPlacesOverride(async () => [place, { ...place, id:"node/76", name:"Closed Cafe", openingHours: "closed", isOpenNow:false }]);  // open-now is derived from the hours at serve time
     const path = "/api/discovery?destination=Miami&category=food&lat=25.77&lng=-80.19&openNow=1&countOnly=1";
     const key = "miami:food:10";
     try {

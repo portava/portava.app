@@ -321,8 +321,8 @@ export const KNOWN: Record<string, Known> = {
   },
   media_canonical_enabled: {
     classification: "guarded",
-    objects: ["post_media.deleted_at", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
-    note: "4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence.",
+    objects: ["post_media.deleted_at", "post_media.completion_attempt_id", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
+    note: "4092 (PR #827) adds post_media.completion_attempt_id; postcard completion reaches it only after the same lifecycle proof below. 4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence.",
   },
   passport_memories_enabled: {
     classification: "guarded",
