@@ -24,7 +24,7 @@ After `a47af903e` and `2a0516b11`, the [repeat scan](/Users/areyouok/build/rumaz
 
 ### Gem detail and the checker
 
-At `0b1396770`, the [full comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/diagnostic-privacy/crosswalk.csv) shows three new fixes. Gem Back, Close visit verification and Close report now have separate names and 48 by 48 targets. The mounted screen tests exercised each action, the retry and return path, the selected report reason and when submission becomes available. All 31 earlier fixes kept their classification. The [latest report](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/diagnostic-privacy/accessibility/REPORT.md) still exits 1 with 363 open locations across 161 files and one stale source marker. Reading order, modal focus, zoom, hardware Back and spoken feedback remain device checks.
+At `0b1396770`, the [full comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/diagnostic-privacy/crosswalk.csv) shows three new fixes. Gem Back, Close visit verification and Close report now have separate names and 48 by 48 targets. The mounted screen tests exercised each action, the retry and return path, the selected report reason and when submission becomes available. All 31 earlier fixes kept their classification. The [latest report](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/diagnostic-privacy/verified/REPORT.md) still exits 1 with 363 open locations across 161 files and one stale source marker. Reading order, modal focus, zoom, hardware Back and spoken feedback remain device checks.
 
 ## Diagnostic privacy review
 
