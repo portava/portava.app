@@ -6035,7 +6035,7 @@ No table, column, row, grant, policy or flag.
 **Who it could break, re-verified.** No caller can observe a change.
 - It is `service_role` only (2338), and it already read `blocks` past RLS.
 - Its one caller is `GET /memories`, on the service client, and only while `memory_public_feed_projection_enabled` is
-  on (`artifacts/api-server/src/routes/memories.ts:648#memory_public_feed_projection_enabled`). 2338 seeded that flag
+  on (`artifacts/api-server/src/routes/memories.ts:653#memory_public_feed_projection_enabled`). 2338 seeded that flag
   FALSE.
 - The cost: one indexed probe of `blocks` per public Memory the scan reaches before the LIMIT.
 
@@ -6509,7 +6509,7 @@ row is read or written.
 **Who it could break, re-verified.** Nothing at the apply: the tables are new and empty, and the trigger writes only
 them.
 - The trigger fires on every soft delete of a Memory. The writers are the owner's delete
-  (`artifacts/api-server/src/routes/memories.ts:2091#.update({ state: "deleted"`), 2711's kernel delete
+  (`artifacts/api-server/src/routes/memories.ts:2032#.update({ state: "deleted"`), 2711's kernel delete
   (`artifacts/api-server/src/migrations/2711_memory_kernel_execute.sql:396#UPDATE public.memories SET state = 'deleted'`)
   and 3676's merge, for the Memories it absorbs
   (`artifacts/api-server/src/migrations/3676_memory_graph_kernel.sql:311#UPDATE public.memories SET state = 'deleted'`).
@@ -6734,9 +6734,9 @@ once, and the FK validates trivially.
   correction reproduced it in PGlite and left the fix to the lead.
 - Hard-deleting a post, as account erasure does, now also deletes the items made from it. A soft delete keeps them.
   Whether it should withdraw them is owner question MD385-Q1.
-- In code, only the from-post route
-  (`artifacts/api-server/src/routes/memories.ts:3938#if (row?.source_post_id !== postId) {`) and its schema probe name
-  the column. No other `memory_items` read selects it.
+- The from-post route supplies the source link to the existing command writer
+  (`artifacts/api-server/src/routes/memories.ts:3792#write: { memory_id: id`). The local recovery candidate also
+  reads source links when resolving retained media bindings; the earlier route-only reference claim is obsolete.
 
 **Without it.** With the flag off, the route refuses `feature_disabled` and reads nothing. With the flag on and the
 column absent, the probe answers that storage is absent
@@ -6769,10 +6769,10 @@ The gap numbers 3901–3906 sort before 3930 but are pressed after 3999; their e
 **Proof.**
 - `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts` runs 3999 in PGlite 16.4 with the route over it,
   including the flag on without the column
-  (`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:344#flag ON over a database without 3999`).
+  (`artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:338#flag ON over a database without 3999`).
 - A second suite in that file applies 3676 after 3999:
-  - `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:496#3676 SPLIT_MEMORY moves a linked item whose source post was soft-deleted`;
-  - `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:507#3676 MERGE_MEMORY absorbs a Memory holding a linked item whose source post is held`.
+  - `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:490#3676 SPLIT_MEMORY moves a linked item whose source post was soft-deleted`;
+  - `artifacts/api-server/src/test/memoryFromOwnMedia.pglite.test.ts:501#3676 MERGE_MEMORY absorbs a Memory holding a linked item whose source post is held`.
 - census-media's 2026-10-17 correction records 18/18 after the re-parenting fix, with 11 of 12 trigger mutants killed.
   The survivor is equivalent.
 - The packet's PGlite 0.5.8 replica (PostgreSQL 18.3 compiled to WASM, in-process; nothing hosted): the file changed 10
@@ -7172,6 +7172,126 @@ and type. It then re-applies 3911 and checks the definition's md5 is restored ex
 verbatim (the md5 above) with its grants, then delete 3911's ledger row. The routes keep their pre-3911 arms, so
 nothing breaks.
 
+## 2026-10-14 — `3942_profiles_avatar_url_storage_only.sql` (written as 3827, renumbered 2026-11-04 because main's 3827 is `3827_layover_sessions_flight_connection.sql`), written and NOT applied anywhere (lane PRIV-FIX-3)
+
+| | `portava-ci` (`hwokxgbmezheskbzskfr`) | production (`ajrurzioarfkagpuxfnb`) |
+|---|---|---|
+| `3942_profiles_avatar_url_storage_only.sql` | **not applied** | **not applied** |
+
+**What it is.** A person's avatar is drawn by every viewer of them, and until this file a signed-in person could
+point it at any host: `anon` and `authenticated` hold column UPDATE on `profiles.avatar_url` (the baseline's list,
+re-issued by 3740; 2078 took back `role` only) and `profiles_update` admits the owner's row. Every viewer's device
+then fetched the URL the person chose — a presence beacon (census-telegraph §97; B58 lane TM-2's adjacent finding).
+3942 takes the two barriers 2078 set up for `role`: `REVOKE UPDATE (avatar_url)` from PUBLIC, anon and
+authenticated, and `trg_profiles_avatar_url_storage_only` (BEFORE INSERT OR UPDATE, row-level; SECURITY INVOKER,
+pinned search_path, no client EXECUTE), which refuses 42501 a value being SET by a caller
+`caller_may_write_profile_role()` does not admit unless it is exactly the row owner's own upload reference
+`profile-media/avatars/<id>/<file>` (NULL always admitted). The same rule guards the API's door
+(`artifacts/api-server/src/lib/avatarStorageRef.ts`, PATCH /api/me/profile). No row is rewritten: a row already
+holding an outside URL keeps it through other edits, and the app draws it as nothing.
+
+**What writes the column.** The app: POST /api/me/avatar/upload then PATCH /api/me/profile, on the API's service
+client. Admin (clears it) and seed scripts: service role. No client tree writes it through PostgREST
+(`src/test/profileAvatarUrlStorageOnly.test.ts` AV-P1; the root tree's uncalled `updateMyProfile` stopped naming it
+in the same change).
+
+**Without it.** PATCH /api/me/profile still refuses an outside avatar, but PostgREST accepts one.
+
+**Proof.** `src/test/db/profileAvatarUrlStorageOnly.db.test.ts` (CI local-db job, AV0-AV8): the self-write refused at
+the grant, the trigger alone after a table-level re-grant (an outside URL, another person's path, an absolute URL of
+one's own object, traversal and a cover refused; the own upload path and NULL land; an unchanged stored value never
+trips), INSERT, the service path, the pre-3942 posture open and closed again, thirteen postcondition negative
+controls, idempotence, the postcondition alone, and the `$pre$` refusal over a table-level UPDATE. Rehearsed on a
+lane-private PGlite replica of `profiles` (baseline table, policies and client column grants, 2078's predicate): 9/9
+with 3942, 7/9 red without it (the two that pass need no 3942: the service path and the `$pre$` text).
+`src/test/profileAvatarUrlStorageOnly.test.ts` AV-C replays the chain under both starting ACLs (no client UPDATE on
+the column; `triggerGuards` finds the trigger) and pins 3942 after every file that grants the column (3740).
+
+**Prefix band.** 3942 is in the B58 telegraph+media band (3825-3839; 3825 TM-1, 3826 TM-5); it must sort after 3740,
+which re-grants the baseline's `profiles` column list.
+
+**Rollback:** `db/rollback/2026-10-14-3942-profiles-avatar-url-storage-only-rollback.sql` drops the trigger and its
+function and re-grants the column to anon and authenticated. It re-opens the door.
+
+## 2026-11-04 — `3985_definer_client_execute_and_search_path_pins.sql`, written and NOT applied anywhere (portava-ci security advisor)
+
+**What it is.** It changes privileges and function settings only, and closes the portava-ci advisor's findings
+where that does not break a policy. It changes no table, column, policy, trigger, row, flag or function body.
+
+- **Withdrawn from PUBLIC, anon and authenticated:** the five trigger functions `add_owner_as_member`,
+  `enforce_is_official_privileged`, `enforce_profile_role_privileged`, `enforce_trip_max_members` and
+  `handle_new_user`, and `event_is_in_state`. PostgreSQL never lets a client call a trigger function, and a
+  firing trigger does not check EXECUTE. `event_is_in_state` is referenced by nothing (ledgered HOLD in
+  `SECURITY_DEFINER_ORACLES.json`), so withdrawing it ends the anonymous event-existence oracle.
+- **Withdrawn from PUBLIC and anon only:** `can_post_to_trip`, `user_is_event_participant` and
+  `is_accepted_trip_member`. Every policy that calls one is TO authenticated, and `is_accepted_trip_member`'s
+  callers are SECURITY DEFINER. authenticated is granted EXPLICITLY, so a database where it held EXECUTE only
+  through PUBLIC keeps it.
+- **service_role** keeps EXECUTE on all nine.
+- **`SET search_path = ''`** (2175's form) on the ten functions the advisor flagged:
+  `canonical_events_append_only`, `input_normalize_city_key`, `stories_freeze_deleted_at`,
+  `trip_presence_freshness`, `trip_reservation_events_append_only`, `trip_reservation_events_no_direct_delete`,
+  `trip_snapshot_fold`, `trip_snapshot_fold_all`, `trip_snapshot_replay` and `trip_snapshot_seed`. Each body names
+  only pg_catalog built-ins or `public.`-qualified objects.
+
+**Kept, and why.**
+
+- `auth_uid_has_event_role`, `auth_uid_has_event_rsvp`, `auth_uid_is_event_cohost`, `auth_uid_is_event_host`,
+  `can_see_post`, `can_see_postcard`, `can_see_trip` and `viewer_is_blocked` are called by policies TO public on
+  tables anon reads, so a revoke from either role turns those reads into errors. 2534's postcondition also pins
+  both roles on `can_see_trip`, and 2973's pins authenticated on every policy-referenced definer.
+- `intel_self_contributor_tokens` and `post_media_path_is_moderated` are already authenticated-only, and their
+  policies need it.
+- The three PostGIS `st_estimatedextent` overloads are extension members that postgres cannot revoke on.
+- **Owner checks.** `viewer_is_blocked` is the advisor's block-status oracle. Moving it out of the exposed schema
+  (2182's method) contradicts `docs/architecture/10_Database_Architecture.md` section 7 and needs `can_see_trip`
+  re-pinned, so that is an owner decision. authenticated is kept on `is_accepted_trip_member` only because
+  2973's postcondition 4 matches policy text by bare word.
+
+**Default privileges.** Unchanged, as 2973 decided. The offline ratchet `src/scripts/lib/definerClientExecuteWithdrawn.ts`,
+run by `check:security-definer-oracles` and required by `scripts/run-security-checks.sh`, fails a later migration
+that:
+
+- grants one of these back;
+- drops or plainly re-creates one without the revoke;
+- re-defines a pinned function without `SET search_path`; or
+- writes a policy, view or invoker caller for a role that no longer holds EXECUTE.
+
+**Safety at apply time.** The `$pre$` refuses unless the nineteen functions exist with these signatures, none is an
+extension member, and the migration role can act as each owner. Nothing a losing role reaches may call a function
+withdrawn from it. That is checked by OID through `pg_depend` (policies, views, defaults, constraints) and by text
+over SECURITY INVOKER bodies, in every schema. `authz.is_accepted_trip_member(uuid, uuid)` is a different function
+and does not trip it. Each pinned function must have no search_path yet, or already `''`.
+
+**The `$post$` stays inside the transaction**, and certify stage 4 re-runs it. It checks:
+
+- the privilege matrix, with PUBLIC read from the ACL;
+- that each of the ten pins is `''`;
+- that every non-trigger pinned function, called under the pin, answers what its own migration asserted. These are
+  3440's three city keys, 2776's four freshness grades, the 2773 seed, a stage fold, fold_all and an empty replay.
+
+**Order.** 3985 is a gap number. No file numbered above it on main, and none in open PRs #814 or #748, names any of the
+nineteen functions.
+
+**Proofs.** `src/test/definerClientExecuteWithdrawn3985.test.ts` (registered in `test`).
+
+- **Statically:** it pins every GRANT, REVOKE and ALTER statement and the advisor disposition of all 22 flagged
+  signatures. It holds the `$pre$`/`$post$` lists, the ratchet's lists and the rollback equal, and runs the ratchet's
+  19 red and 13 green fixtures and the real corpus.
+- **On PGlite,** over stubbed definers and the real bodies from 2120, 2773+2787+2799, 2776, 2784, 2998 and 3440:
+  - Before the apply, anon reads a draft event through the oracle, and a caller's search_path redirects
+    `input_normalize_city_key`.
+  - After it, the matrix is exact. anon's reads still work, and its insert is refused by RLS, not by a function
+    permission.
+  - authenticated's policies pass through the definer chain, the triggers still fire, and the pinned bodies resolve
+    and ignore a hostile search_path.
+  - A re-apply is a no-op, and the `$post$` stands alone and is load-bearing.
+  - Each of nine unsafe starting states is refused with nothing changed.
+  - The rollback restores the pre-state.
+
+**Rollback.** `db/rollback/2026-11-04-3985-definer-client-execute-and-search-path-pins-rollback.sql` grants client
+EXECUTE back as the replayed chain had it, RESETs the ten search_paths and deletes the ledger row.
+
 ## 2026-11-04 — `4001_media_upload_store_codified.sql`, written and NOT applied anywhere (production's chunked-upload store codified)
 
 **What it is.** Production's chunked-upload store, as a migration: `media_upload_sessions`, `media_upload_chunks`,
@@ -7284,3 +7404,35 @@ the postconditions hold (J2); each of the nine premises refuses by name and says
 the same four properties were run on an embedded PostgreSQL 16 (PGlite) in every starting shape: the chain twice, the
 rebuilt production shape then a second apply, the `$pre$` block and the postconditions alone on both, and the nine
 refusals each leaving the catalogue byte-identical.
+
+
+## Pending: 4035 Passport Memory source association (November 16)
+
+`4035_passport_memory_source_association.sql` is not recorded as applied to a
+hosted target. It adds `passport_memory_sources` (one private FK association per
+scrapbook entry, cascade erasure and source index) and the service-only
+`passport_memory_source_set` command. Anon/authenticated have no association
+access; service reads and the validated command are the only paths. It changes
+no existing Memory contents, participants, audiences or source writers.
+
+Local acceptance runs use the designated reusable synthetic fixture and restore
+its baseline. Before rollout, verify target identity, migration ledger/checksum
+and the latest canonical source schema. Apply through the existing migration
+runner once, then verify private access, duplicate retry, stale choice,
+revocation and deletion using the intended release.
+
+Rollback: revert the new API/client path and revoke service-role EXECUTE on
+`passport_memory_source_set(uuid,uuid,uuid,uuid)`. Retain the private association
+rows for recovery; do not drop owner choices or alter canonical Memories.
+
+## 2026-11-16 — 4036 candidate source origin, pending rollout
+
+`4036_memory_candidate_source_origin.sql` extends the existing `memory_kernel_execute(jsonb)` after 3913 and the 3674 source-mode column. The installed CLI generated `20261116152531_memory_candidate_source_origin.sql`; it was moved to the canonical numeric path, with no duplicate CLI migration left to apply.
+
+A suggested create must name its owner's confirmed episode and reserved candidate key. Source-origin corrections require the explicit owner-confirmed evidence link or original candidate receipt. An exclusive candidate-row lock precedes the receipt read. The canonical kernel remains the only durable Memory command writer, with its original invoker security, events, outbox and receipt. The new read-only readiness function is service-role-only and checks the current kernel before the application claims a candidate.
+
+The migration also corrects nonterminal `USER_CREATED` Memories with explicit owner-confirmed candidate links, through `UPDATE_MEMORY` commands and stable origin-correction receipt keys. It preserves `LEGACY_IMPORTED` and unrelated records. A refused or conflicting reconciliation aborts the migration; it does not silently skip an inconsistent history. Before application, verify target identity/history and inspect the exact eligible source links/counts. Do not apply it through both migration workflows.
+
+Nine actual PostgreSQL tests cover upgrade/replay, resulting origin, transaction identity, two independent sessions, current ownership, pre-upgrade refusal, old-link repair, preserved histories and grants.341 existing regressions pass; a negative control fails when persistence is removed. No production schema/data/flag was changed by this work.
+
+Rollback: stop candidate confirmations and drain in-flight commands before restoring the pre-application kernel definition and previous application release. The readiness probe then returns false or may have its service grant revoked. Retain corrected origin metadata, events and receipts; do not erase confirmed history or relabel it to the old wrong default.

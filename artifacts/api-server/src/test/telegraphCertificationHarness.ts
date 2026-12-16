@@ -1,3 +1,4 @@
+import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js';
 /**
  * Shared harness for the Telegraph §26/§27 certification suites.
  *
@@ -460,9 +461,9 @@ export function makeFakeClient(
 
   return {
     from,
-    rpc: async (name, args = {}) => name === "mention_notice_allowed"
+    rpc: async (name: string, args: any = {}) => name === "mention_notice_allowed"
       ? { data: mentionNoticeAllowedByFixture(store, args), error: null }
-      : { data: null, error: { message: "rpc not modelled by the certification harness" } },
+      : activeMediaAccountRead(name, args),
     auth: {
       // The bearer token IS the user id, so one app serves every caller.
       getUser: async (token: string) =>

@@ -1,11 +1,13 @@
--- An expired slot keeps its storage references until every removal succeeds.
--- Clients and foreground writers treat cleanup_pending as unavailable.
+-- A postcard completion holds a short lease on its pending slot, so a second
+-- completion or a renewal cannot rewrite the slot's bytes while the first is
+-- processing them (services/media/PendingUploadSweep.ts beginPostcardCompletion
+-- and renewPendingSlot).
+--
+-- Expired-slot cleanup is not claimed here: it runs through 4039's
+-- withdraw_postcard_media under the slot's row lock, and 4041 permits removing
+-- only a still-`pending` source. An earlier draft of this file added a
+-- `cleanup_pending` status; those guards would refuse to remove such a row, so
+-- it was dropped when #827 was merged onto them.
 BEGIN;
-ALTER TABLE public.post_media ADD COLUMN completion_attempt_id uuid,
-  DROP CONSTRAINT post_media_processing_status_check,
-  ADD CONSTRAINT post_media_processing_status_check
-    CHECK (processing_status IN ('pending', 'ready', 'failed', 'cleanup_pending')) NOT VALID;
--- Validated inside the same transaction: the migration applier will not run a
--- write after the file's last COMMIT.
-ALTER TABLE public.post_media VALIDATE CONSTRAINT post_media_processing_status_check;
+ALTER TABLE public.post_media ADD COLUMN completion_attempt_id uuid;
 COMMIT;

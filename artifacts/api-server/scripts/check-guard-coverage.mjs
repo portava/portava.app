@@ -714,6 +714,71 @@ const GATE_PROOF_TOKENS = [
 // and if the pin ever goes away the exemption evaporates and they fail here.
 // ─────────────────────────────────────────────────────────────────────────────
 const EXEMPT = [
+  {
+    file: 'src/lib/media/privateMediaDelivery.ts',
+    reason:
+      'Production request-path byte relay. Reads the configured Supabase service identity only for the ' +
+      'private upstream object request after current viewer authorization, disallows redirects, and streams ' +
+      'bytes to the existing media route. The hosted CI-project guard would prevent the production server ' +
+      'from loading this module. Like mediaAccess.ts, this application file is deliberately UNGUARDED by ' +
+      'the CI target allowlist; endpoint authorization and provider-origin controls still apply.',
+  },
+  ...[
+    'src/test/avatarCoverRelayResolution.test.ts',
+    'src/test/privateMediaDelivery.test.ts',
+  ].map((file) => ({
+    file,
+    pinnedTestEnv: true,
+    reason:
+      'Registered synthetic media test, run by the existing command with its rechecked loopback URL and ' +
+      'dummy-key pin. Reads/restores environment strings to exercise URL canonicalization or private-byte ' +
+      'relay behavior; uses injected query clients, reserved synthetic storage origins and intercepted ' +
+      'provider fetch responses. It creates no hosted client. HTTP test requests use its own loopback server. ' +
+      'EXEMPT means unguarded by the hosted-project front door, not safe for arbitrary future transports.',
+  })),
+  {
+    file: 'src/test/memoryMediaBinding.test.ts',
+    reason:
+      'Synthetic Memory binding test registered in the pretest lifecycle command; this named-workflow ' +
+      'surface scanner does not traverse package lifecycle hooks. Reads Supabase URL strings to test ' +
+      'canonical media references and temporarily uses storage.invalid. It injects query results, creates ' +
+      'no client and performs no network I/O. Deliberately UNGUARDED by the hosted-project allowlist; ' +
+      'this is not a claim that CI never executes the test or that a future real transport is covered.',
+  },
+  ...[
+    'src/test/db/accountRecovery.db.test.ts',
+    'src/test/db/memoryCaptureUpload.db.test.ts',
+    'src/test/db/postcardCanonicalLifecycle.db.test.ts',
+    'src/test/db/postcardCaptureUpload.db.test.ts',
+  ].map((file) => ({
+    file,
+    reason:
+      'Required SQL fixture reached through the local-db runner file glob, which this named-script CI ' +
+      'surface scanner does not expand. Supabase environment references are URL-format fixtures only; ' +
+      'data operations use openPressedLayoverDb and its existing verified PostgreSQL target and exclusive ' +
+      'snapshot lease. Media provider requests, where used, are intercepted synthetic responses. No hosted ' +
+      'Supabase client is created. UNGUARDED by the hosted-project allowlist, not exempt from PostgreSQL ' +
+      'identity/restoration checks. This does not claim CI never executes these tests.',
+  })),
+  {
+    file: 'src/test/helpers/mediaBrowserDeliveryHarness.ts',
+    reason:
+      'Manually launched synthetic browser fixture, not a package/workflow entry point. Injects its query ' +
+      'client, overwrites the URL and key with reserved synthetic literals, and replaces provider fetch ' +
+      'with an in-memory WAV response after checking the exact synthetic storage prefix; all other fetches ' +
+      'throw. Its Express server is loopback-only. UNGUARDED by the hosted-project allowlist; neither this ' +
+      'exemption nor the harness is production acceptance evidence.',
+  },
+  {
+    file: 'src/test/helpers/mediaDeliveryFixture.ts',
+    reason:
+      'Test-only injected provider transport, not a package/workflow entry point. Replaces the service key ' +
+      'with a synthetic literal and handles configured-provider reads in memory, asserting that private ' +
+      'credentials stay on that origin. Other origins use the saved fetch for the callers loopback HTTP ' +
+      'server. Caller fixtures supply query clients and synthetic origins; this helper creates no hosted ' +
+      'client. UNGUARDED by the hosted-project allowlist: adding a real upstream or ambient target invalidates ' +
+      'this scoped exemption. Its importers remain independently classified.',
+  },
   // ── Operator-run scripts that DELIBERATELY target production. ─────────────
   {
     file: 'src/scripts/backfillPlacePhotos.ts',
@@ -1477,6 +1542,23 @@ const EXEMPT = [
       'injected fetch is ever removed or the URL ever comes from the environment, the exemption is void and this ' +
       'file must import the guard or leave the curated list.',
   })),
+
+  {
+    file: 'src/test/blockListKeysetPaging.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the whole-list block readers (census-telegraph §98), over a REAL createClient for '
+      + 'the reason notificationPushTokenRegistryUnreadable.test.ts gives: what is being proved is what postgrest-js '
+      + 'itself does with a capped, empty-bodied or failed page — it resolves { data: null, error: null } for a 404 '
+      + 'or 2xx with an empty body, and it retries a rejected GET — and a hand-written double cannot answer that. It '
+      + 'names NO Supabase credential variable: the URL and key are the in-file literals "http://127.0.0.1:9" and '
+      + '"dummy", and every client is handed an injected fetch, a PostgREST emulator over in-memory rows, as its '
+      + 'ONLY transport, so no request can leave the process whatever the environment holds. Importing the CI front '
+      + 'door would refuse (the curated test line pins a loopback URL with no project ref). pinnedTestEnv is set '
+      + 'because CI invokes it through the test script. EXEMPTION MEANS UNGUARDED, NOT SAFE -- if the injected fetch '
+      + 'is ever removed, or either literal ever comes from the environment, the exemption is void and this file must '
+      + 'import the guard.',
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────

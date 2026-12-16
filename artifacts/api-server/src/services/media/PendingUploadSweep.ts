@@ -1,3 +1,4 @@
+import { cleanupCancelledComposerUploads } from './CancelledComposerUploadCleanup.js';
 /**
  * PendingUploadSweep — the one implementation of "an upload whose completion
  * never ran does not keep its unstripped original".
@@ -24,7 +25,7 @@
  * composer the traveller abandoned all leave it there, and so does a /complete
  * that REFUSED the bytes (it leaves the row `pending`). `post_media` rows are
  * the only record of where those bytes are: `pending` is exactly "not yet
- * stripped". A cleanup_pending row records an unfinished removal.
+ * stripped", and the three `processing_status` values admit nothing else.
  *
  * ── WHAT THIS IS ─────────────────────────────────────────────────────────────
  * The sweep `POST /api/postcards/sweep-orphans` has run since 2026-08-11
@@ -38,7 +39,7 @@
  *      find the bytes again; deleting the row first would strand them for good;
  *   3. then delete the row.
  *
- * Subsequent corrections cover:
+ * and three things it did not do:
  *
  *   • ORDER. The read had no order, so under a backlog larger than one batch
  *     the same rows could be re-read while the oldest raw original waited.
@@ -52,13 +53,13 @@
  *     path cannot be derived is KEPT and counted, never deleted blind.
  *     (`upload-url` now also refuses to mint a URL for a slot whose path did not
  *     record — see routes/postcards.ts.)
- *   • CONCURRENT COMPLETION. Foreground writes renew the pending row. Cleanup
- *     conditionally moves an expired row to cleanup_pending before removing
- *     bytes. PostgreSQL serializes those writes. A partially cleaned row keeps
- *     its claim and original path for the next pass.
+ *   • A ROW THAT COMPLETED MEANWHILE. Re-read activity, then atomically withdraw
+ *     the expired pending source before removing its bytes. A completion or
+ *     renewal that wins that row lock causes withdrawal to refuse cleanup.
  *
- * The upload authority lifetime plus the in-flight grace determine the cutoff.
- * The batch size limits the number of rows examined in each pass.
+ * ── WHAT IT DOES NOT DECIDE ─────────────────────────────────────────────────
+ * The cutoff and the batch are the values the route shipped with. Neither is a
+ * ratified product number; see `PENDING_UPLOAD_ORPHAN_CUTOFF_MS`.
  */
 import { randomUUID } from "node:crypto";
 import { isMissingColumnError } from "../../lib/media/mediaSchemaCapability.js";
@@ -108,7 +109,6 @@ export type PendingUploadSweepResult =
   | { ok: false; reason: "post_media_unreadable"; message: string };
 
 interface PendingRow {
-  processing_status: string;
   id: string;
   user_id: string | null;
   post_id: string | null;
@@ -145,8 +145,8 @@ export async function sweepAbandonedPendingUploads(
   try {
     const { data, error } = await sc
       .from("post_media")
-      .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at, processing_status")
-      .in("processing_status", ["pending", "cleanup_pending"])
+      .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at")
+      .eq("processing_status", "pending").is("recovery_snapshot", null)
       .lt("created_at", cutoff)
       .order("created_at", { ascending: true })
       .limit(limit);
@@ -175,33 +175,31 @@ export async function sweepAbandonedPendingUploads(
         continue;
       }
 
-      const bucket = sc.storage.from(row.storage_bucket || PENDING_UPLOAD_BUCKET);
-      if (row.processing_status === "pending") {
-        const activity = await latestSlotActivityMs(bucket, path, [row.created_at, row.updated_at]);
-        if (activity === "unreadable") {
-          log.warn?.({ mediaId: row.id }, "pending-upload sweep: parts listing unreadable — row kept");
-          errors++;
-          continue;
-        }
-        if (activity >= cutoffAt) { stillSending++; continue; }
-
-        // A completion or renewal that wins the row lock invalidates this claim.
-        const claim = await sc.from("post_media")
-          .update({ processing_status: "cleanup_pending" }, { count: "exact" })
-          .eq("id", row.id).eq("processing_status", "pending").lt("updated_at", cutoff);
-        if (claim.error || claim.count == null) {
-          log.warn?.({ err: claim.error, mediaId: row.id }, "pending-upload sweep: unable to claim row");
-          errors++;
-          continue;
-        }
-        if (claim.count === 0) {
-          const current = await sc.from("post_media").select("processing_status").eq("id", row.id).maybeSingle();
-          if (current.error) errors++;
-          else if (current.data?.processing_status === "pending") stillSending++;
-          else completedMeanwhile++;
-          continue;
-        }
+      // Still an orphan? A /complete that finished since the batch was read
+      // has stripped the bytes in place; removing them now would leave a
+      // `ready` row pointing at nothing.
+      const { data: still, error: stillErr } = await sc
+        .from("post_media")
+        .select("id, updated_at")
+        .eq("id", row.id)
+        .eq("processing_status", "pending").is("recovery_snapshot", null)
+        .maybeSingle();
+      if (stillErr) {
+        log.warn?.({ err: stillErr, mediaId: row.id }, "pending-upload sweep: re-read failed — row kept for retry");
+        errors++;
+        continue;
       }
+      if (!still) { completedMeanwhile++; continue; }
+
+      const bucket = sc.storage.from(row.storage_bucket || PENDING_UPLOAD_BUCKET); const activity = await latestSlotActivityMs(bucket, path, [row.created_at, row.updated_at, (still as { updated_at?: string | null }).updated_at]); if (activity === "unreadable") { log.warn?.({ mediaId: row.id }, "pending-upload sweep: parts listing unreadable — row kept"); errors++; continue; } if (activity >= cutoffAt) { stillSending++; continue; } // §81: an owner still sending is never swept
+      // Claim the expired source under its row lock before touching Storage.
+      // Completion or renewal winning first makes this return false; withdrawal
+      // winning first prevents either from reviving or renewing the same slot.
+      const { data: claimed, error: claimErr } = await sc.rpc("withdraw_postcard_media", {
+        p_actor: row.user_id, p_post: row.post_id, p_media: row.id, p_before: cutoff,
+      });
+      if (claimErr) { errors++; log.warn?.({ err: claimErr, mediaId: row.id }, "pending-upload sweep: withdrawal failed — bytes retained"); continue; }
+      if (claimed !== true) { completedMeanwhile++; continue; }
       // `remove` REPORTS failure in `{ error }`; a missing object is not one.
       const { error: rmErr } = await bucket.remove([path, `${path}.feed.jpg`]);
       if (rmErr) {
@@ -218,12 +216,11 @@ export async function sweepAbandonedPendingUploads(
         continue;
       }
 
-      const { count, error: delErr } = await sc.from("post_media").delete({ count: "exact" })
-        .eq("id", row.id).eq("processing_status", "cleanup_pending");
-      if (delErr || count == null) {
+      const { error: delErr } = await sc.from("post_media").delete().eq("id", row.id);
+      if (delErr) {
         log.warn?.({ err: delErr, mediaId: row.id }, "pending-upload sweep: row delete failed — the bytes are gone, the row is retried");
         errors++;
-      } else if (count === 1) {
+      } else {
         swept++;
       }
     } catch (err) {
@@ -232,6 +229,8 @@ export async function sweepAbandonedPendingUploads(
     }
   }
 
+  const drafts = await cleanupCancelledComposerUploads(sc, cutoff, limit);
+  errors += drafts.errors;
   return { ok: true, swept, errors, examined: rows.length, completedMeanwhile, stillSending, more: rows.length >= limit };
 }
 
@@ -282,22 +281,27 @@ export async function renewPendingSlot(
   mediaId: string,
   nowMs: number = Date.now(),
 ): Promise<{ ok: true } | { ok: false; code: "conflict" | "upstream_error"; message: string }> {
-  const renewedAt = new Date(nowMs).toISOString();
-  const renew = (patch: Record<string, unknown>) => sc.from("post_media")
-    .update(patch, { count: "exact" }).eq("id", mediaId).eq("processing_status", "pending");
-  let result = await renew({ updated_at: renewedAt, completion_attempt_id: null })
+  // A live completion lease (4092) owns the slot's bytes: refuse to renew under
+  // it. An expired lease is released first, because renewal refreshes
+  // updated_at and would otherwise revive it. Withdrawn rows are left alone
+  // (4039 refuses any update to them) and fail the renewal below.
+  const release = await sc.from("post_media").update({ completion_attempt_id: null }, { count: "exact" })
+    .eq("id", mediaId).eq("processing_status", "pending").is("deleted_at", null)
     .or(availableCompletionAttempt(nowMs));
-  if (missingCompletionAttempt(result.error)) result = await renew({ updated_at: renewedAt });
-  const { count, error } = result;
-  if (error || count == null) {
-    return { ok: false, code: "upstream_error", message: String(error?.message ?? "Missing renewal count") };
+  if (!missingCompletionAttempt(release.error)) {
+    if (release.error || release.count == null) {
+      return { ok: false, code: "upstream_error", message: String(release.error?.message ?? "Missing lease release count") };
+    }
+    if (release.count === 0) return { ok: false, code: "conflict", message: "The upload is no longer pending." };
   }
-  if (count === 0) return { ok: false, code: "conflict", message: "The upload is no longer pending." };
+  const { data, error } = await sc.rpc("renew_postcard_upload", { p_media: mediaId });
+  if (error) return { ok: false, code: "upstream_error", message: String(error.message ?? "Upload renewal failed") };
+  if (data !== true) return { ok: false, code: "conflict", message: "The upload is no longer pending." };
   return { ok: true };
 }
 
-// A pre-4092 database can still process uploads while the new worker cannot
-// acquire a cleanup claim. Only fall back for this specific missing column.
+// A pre-4092 database has no completion lease column. Completion then proceeds
+// unleased, as it did before; only this specific missing column falls back.
 function missingCompletionAttempt(error: { message?: string } | null) {
   return isMissingColumnError(error) && error?.message?.includes("completion_attempt_id");
 }

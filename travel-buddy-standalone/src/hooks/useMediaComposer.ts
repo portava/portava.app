@@ -32,6 +32,7 @@ import type { MediaUploadResult } from '../services/media.ts';
 export type MediaItemUploadState = 'idle' | 'uploading' | 'done' | 'error';
 
 export interface MediaItem {
+  photoCapturedAt?: string | null;
   /** Stable React key (random ID). */
   id: string;
   uri: string;
@@ -128,6 +129,7 @@ function assetToMediaItem(
   return {
     id: makeId(),
     uri: asset.uri,
+    photoCapturedAt: (asset as ImagePicker.ImagePickerAsset & { photoCapturedAt?: string | null }).photoCapturedAt,
     mimeType: uploadMimeFor(asset),
     fileName: asset.fileName ?? null,
     fileSize: asset.fileSize ?? null,
@@ -298,6 +300,7 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
     try {
       result = await uploadMedia({
         uri: currentItem.uri,
+        photoCapturedAt: currentItem.photoCapturedAt,
         mimeType: currentItem.mimeType,
         fileName: currentItem.fileName,
         fileSize: currentItem.fileSize,

@@ -22,7 +22,7 @@ export interface PostcardMediaItem {
   width: number | null;
   height: number | null;
   sort_order: number;
-  processing_status: 'pending' | 'ready' | 'failed' | 'cleanup_pending';
+  processing_status: 'pending' | 'ready' | 'failed';
 }
 
 export interface CreatePostcardParams {
@@ -48,6 +48,7 @@ export interface UploadUrlParams {
 
 export interface CompleteUploadParams {
   mimeType: string;
+  photoCapturedAt?: string;
   fileSizeBytes: number;
   durationSeconds?: number;
   width?: number;

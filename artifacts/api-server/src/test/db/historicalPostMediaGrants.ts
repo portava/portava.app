@@ -11,5 +11,11 @@ export const HISTORICAL_POST_MEDIA = `
   ALTER TABLE public.post_media DROP COLUMN caption, DROP COLUMN alt_text;
   -- 4092 added a server-only column after 3363/3365; 3363 refuses a column it does not classify.
   ALTER TABLE public.post_media DROP COLUMN completion_attempt_id;
+  -- 4038/4041 added soft withdrawal, a retained snapshot, source retirement and
+  -- a stricter read policy after 3363/3365. Restore the earlier shape too.
+  ALTER POLICY post_media_select_post_readable_or_owner ON public.post_media USING
+    ((SELECT auth.uid())=user_id OR EXISTS(SELECT 1 FROM public.posts p WHERE p.id=post_media.post_id));
+  DROP TRIGGER postcard_media_source_retired ON public.post_media;
+  ALTER TABLE public.post_media DROP COLUMN deleted_at, DROP COLUMN recovery_snapshot;
   GRANT INSERT (${INSERT_OK.join(",")}), UPDATE (${UPDATE_OK.join(",")}) ON public.post_media TO authenticated;
 `;

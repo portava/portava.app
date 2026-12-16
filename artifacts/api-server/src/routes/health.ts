@@ -314,7 +314,7 @@ router.post("/admin/jobs/story-retention", asyncHandler(async (req, res) => {
  * Unauthenticated, like the other /healthz routes. The body carries counters
  * and timestamps only — no user data, no identifiers.
  */
-type JobHealth = "healthy" | "failing" | "stale" | "never_ran" | "unknown";
+import { generationWorkerReport } from "../lib/media/generation/worker.js"; type JobHealth = "healthy" | "failing" | "stale" | "never_ran" | "unknown";
 
 interface JobReport {
   job: string;
@@ -378,7 +378,7 @@ function classify(o: {
 }
 
 function schedulerReports(): JobReport[] {
-  const reports: JobReport[] = []; appendTourPhotoCleanupReport(reports); const layoverMetrics=getLayoverMetricsStatus();reports.push({job: "layoverMetrics",status:classify({lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,requiresSuccess:true,staleAfterMs:layoverMetrics.staleAfterMs}),lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,detail:layoverMetrics.detail}); const heartbeat = schedulerHeartbeatReport(); reports.push({ job: "schedulerHeartbeat", ...heartbeat }); /* lib/schedulerHeartbeat.ts: one durable beat a minute for the whole process, so a stop of every scheduler at once (2026-09-30) is measured and answers 503. On this line so no cited line of this file moves. */
+  const reports: JobReport[] = [{ job: "higgsfieldGeneration", ...generationWorkerReport() }]; appendTourPhotoCleanupReport(reports); const layoverMetrics=getLayoverMetricsStatus();reports.push({job: "layoverMetrics",status:classify({lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,requiresSuccess:true,staleAfterMs:layoverMetrics.staleAfterMs}),lastRunAt:layoverMetrics.lastAttemptAt,lastSuccessAt:layoverMetrics.lastSuccessAt,consecutiveFailures:layoverMetrics.consecutiveFailures,detail:layoverMetrics.detail}); const heartbeat = schedulerHeartbeatReport(); reports.push({ job: "schedulerHeartbeat", ...heartbeat }); /* lib/schedulerHeartbeat.ts: one durable beat a minute for the whole process, so a stop of every scheduler at once (2026-09-30) is measured and answers 503. On this line so no cited line of this file moves. */
 
   const reconcile = getReconcileStatus();
   reports.push({
@@ -628,3 +628,30 @@ function appendTourPhotoCleanupReport(reports: JobReport[]) {
     detail: job.schemaPending ? "Waiting for the landmark photo schema on this database" : `${job.removed} expired photos removed in the last successful pass`,
   });
 }
+
+// ── GET /healthz/client-ip (#817) ────────────────────────────────────────────
+// Appended at the foot: the lines above are cited by line.
+//
+// The caller's OWN address as this API derives it (req.ip under `trust proxy`,
+// lib/clientIp.ts), the shape of the chain it came through, and the public rate
+// limiter's mode. This is how the proxy chain is proven before
+// PUBLIC_RATE_LIMIT_MODE=enforce is set: call it from a machine whose public
+// address you know. `ip` must be that address. If it is a proxy's address
+// instead (the same for every caller), enforcing would put every user in one
+// bucket, and the remedy is TRUST_PROXY with that proxy added.
+//
+// It answers only what the caller already knows about itself (its own address
+// and the shape of its own request), so it is safe to serve to anyone. Never
+// cached. Under /healthz, so the limiter never counts it.
+router.get("/healthz/client-ip", (req, res) => {
+  const xff = req.headers["x-forwarded-for"];
+  res.set("Cache-Control", "no-store");
+  res.json({
+    ip: req.ip ?? null,
+    public: isPublicAddress(req.ip),
+    chain: describeAddressChain(typeof xff === "string" ? xff : undefined, req.socket?.remoteAddress, req.ip),
+    rateLimitMode: publicRateLimitBudgets().enforce ? "enforce" : "observe",
+  });
+});
+import { describeAddressChain, isPublicAddress } from "../lib/clientIp.js";
+import { publicRateLimitBudgets } from "../lib/publicRateLimit.js";

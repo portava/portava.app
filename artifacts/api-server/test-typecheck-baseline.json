@@ -77,7 +77,6 @@
     "src/test/passportStampsCountFallback.test.ts": 1,
     "src/test/passportStampsPagination.test.ts": 1,
     "src/test/passportStatsFromTripCompletion.test.ts": 1,
-    "src/test/photoCeilingExifStrip.test.ts": 1,
     "src/test/placeResolve.test.ts": 2,
     "src/test/placeReviews.test.ts": 14,
     "src/test/placesPhoto.test.ts": 2,

@@ -33,7 +33,7 @@ that is not a requirement count:
 > **`check:census-scope-coverage` passes: census-discovery is at 351 / 351 = 100 %, with the
 > seven quoted rule sources declared NOT-GRADED.**
 >
-> — `docs/architecture/census-discovery.md:11723#census-discovery is at 351 / 351 = 100 %` (§64.8)
+> — `docs/architecture/census-discovery.md:11727#census-discovery is at 351 / 351 = 100 %` (§64.8)
 
 `351` is `check:census-scope-coverage`'s output. That checker prints `N cited · M watched · P%`
 (`artifacts/api-server/src/scripts/checkCensusScopeCoverage.ts:255#const { counts, ambiguous, unresolved, machinery, declared, cited, uncovered, ratio } = m;`),
@@ -50,7 +50,7 @@ not append `= 100 %`:
 
 > **`check:census-scope-coverage`: census-discovery at 407 / 407.**
 >
-> — `docs/architecture/census-discovery.md:14966#census-discovery at 407 / 407` (§77)
+> — `docs/architecture/census-discovery.md:14970#census-discovery at 407 / 407` (§77)
 
 Run today at `f71cfb85f`, the same checker reports census-discovery at **578 cited · 578
 watched · 100 %**. So one quantity — how many files this census cites — is stated three times
@@ -230,12 +230,12 @@ Measured on the scratch copy, it fires immediately:
 > C 100 / W 86 / N 2 / X 0.`
 
 This is **not** census drift. §98.8's four-bucket block says `101`
-(`docs/architecture/census-discovery.md:16547#BUILT-AND-CORRECT`), and §98.9 — the integrator,
+(`docs/architecture/census-discovery.md:16551#BUILT-AND-CORRECT`), and §98.9 — the integrator,
 the *later* statement — moves `DV-83` back to `W` and says so in prose:
 
 > **Headline at this head, from the rows: C 100 / W 86 / N 2 / X 0 over 188.**
 >
-> — `docs/architecture/census-discovery.md:16570#Headline at this head, from the rows`
+> — `docs/architecture/census-discovery.md:16574#Headline at this head, from the rows`
 
 The rows and the document's last prose statement agree at **100**. The tool reads only
 four-bucket *table* blocks as headlines, and §98.9 wrote its correction as a sentence. So the

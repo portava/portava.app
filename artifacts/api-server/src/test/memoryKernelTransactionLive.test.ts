@@ -158,6 +158,17 @@ async function memoryRow(id: string): Promise<any> {
   return found[0];
 }
 
+/** 4042 (H178): an edit carries the field bases it was made against; a missing
+ * base is refused MEMORY_EDIT_BASE_REQUIRED and a stale one MEMORY_FIELD_CONFLICT.
+ * Read from the canonical row so each command is a real edit, not a blind write. */
+const EDIT_BASE_FIELDS = ["title", "caption", "visibility", "allowed_user_ids", "hidden_user_ids",
+  "place_id", "canonical_location_id", "location_city", "location_country", "location_lat", "location_lng",
+  "location_precision", "memory_type", "place_display_name_at_occurrence", "starts_at", "ends_at", "state"] as const;
+async function base(id: string): Promise<Record<string, unknown>> {
+  const row = await memoryRow(id);
+  return Object.fromEntries(EDIT_BASE_FIELDS.filter((f) => f in row).map((f) => [f, row[f]]));
+}
+
 function cmd(over: Partial<MemoryCommand> & Pick<MemoryCommand, "type" | "idempotencyKey">): MemoryCommand {
   return {
     commandId: randomUUID(),
@@ -226,7 +237,7 @@ describe("§17 atomicity — case 1, the direction a client can reach", () => {
       type: "CHANGE_VISIBILITY",
       memoryId: id,
       idempotencyKey: k,
-      payload: { patch: { visibility: "not-a-visibility-class" } },
+      payload: { patch: { visibility: "not-a-visibility-class" }, expected: await base(id) },
     }));
 
     assert.equal(bad.ok, false, "a command whose canonical write violates a CHECK reported SUCCESS");
@@ -251,7 +262,7 @@ describe("§17 atomicity — case 1, the direction a client can reach", () => {
     const k = key("atomic-good-visibility");
     const good = await executeMemoryCommand(sc, cmd({
       type: "CHANGE_VISIBILITY", memoryId: id, idempotencyKey: k,
-      payload: { patch: { visibility: "only_me" } },
+      payload: { patch: { visibility: "only_me" }, expected: await base(id) },
     }));
     assert.equal(good.ok, true, JSON.stringify(good));
     assert.equal((await memoryRow(id)).visibility, "only_me");
@@ -283,14 +294,15 @@ describe("§19 idempotency — case 4", () => {
     if (!CREDS) return t.skip("no live credentials");
     const id = await createMemory("idem", "memkern idem");
     const k = key("idem-1");
+    const expected = await base(id);
 
     const first = await executeMemoryCommand(sc, cmd({
       type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: k,
-      payload: { patch: { title: "FIRST-BODY", caption: "alpha" }, select: "id,title,caption" },
+      payload: { patch: { title: "FIRST-BODY", caption: "alpha" }, expected, select: "id,title,caption" },
     }));
     const second = await executeMemoryCommand(sc, cmd({
       type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: k,
-      payload: { patch: { title: "SECOND-BODY", caption: "omega" }, select: "id,title,caption" },
+      payload: { patch: { title: "SECOND-BODY", caption: "omega" }, expected, select: "id,title,caption" },
     }));
 
     assert.equal(first.ok, true, JSON.stringify(first));
@@ -321,7 +333,7 @@ describe("§19 idempotency — case 4", () => {
     const id = await createMemory("idem-reuse", "memkern idem reuse");
     const k = key("idem-2");
     const first = await executeMemoryCommand(sc, cmd({
-      type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: k, payload: { patch: { title: "T1" } },
+      type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: k, payload: { patch: { title: "T1" }, expected: await base(id) },
     }));
     assert.equal(first.ok, true);
     const reused = await executeMemoryCommand(sc, cmd({
@@ -354,10 +366,11 @@ describe("§19 idempotency — case 4", () => {
     const id = await createMemory("idem-race-setup", "memkern idem race");
     const k = key("idem-race");
     const N = 8;
+    const expected = await base(id);
     const results = await Promise.all(
       Array.from({ length: N }, () => executeMemoryCommand(sc, cmd({
         type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: k,
-        payload: { patch: { title: "RACE" }, select: "id,title" },
+        payload: { patch: { title: "RACE" }, expected, select: "id,title" },
       }))),
     );
 
@@ -387,7 +400,7 @@ describe("§17 ordering — case 6, per aggregate", () => {
     for (let i = 1; i <= 5; i++) {
       const r = await executeMemoryCommand(sc, cmd({
         type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: key(`order-seq-${i}`),
-        payload: { patch: { title: `SEQ-${i}` }, select: "id,title" },
+        payload: { patch: { title: `SEQ-${i}` }, expected: await base(id), select: "id,title" },
       }));
       assert.equal(r.ok, true, JSON.stringify(r));
     }
@@ -401,23 +414,32 @@ describe("§17 ordering — case 6, per aggregate", () => {
     // the `SELECT ... FOR UPDATE` the function takes on the memories row before
     // it allocates `max(sequence) + 1`; the UNIQUE (memory_id, sequence)
     // constraint is what makes a failure of that lock loud rather than silent.
+    //
+    // Since 4042 every writer states the base it edited. All N edit `title` from
+    // the SAME base, so a serialized kernel admits exactly one and refuses the
+    // rest MEMORY_FIELD_CONFLICT (a rejection: audited, no event). Without the
+    // lock two could both pass the base check, and the losers would surface as
+    // failures (UNIQUE sequence) or a second accepted write, never as conflicts.
     const id = await createMemory("order-conc", "memkern order conc");
     const N = 8;
+    const expected = await base(id);
     const results = await Promise.all(
       Array.from({ length: N }, (_, i) => executeMemoryCommand(sc, cmd({
         type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: key(`order-conc-${i}`),
-        payload: { patch: { title: `CONC-${i}` }, select: "id,title" },
+        payload: { patch: { title: `CONC-${i}` }, expected, select: "id,title" },
       }))),
     );
     const okCount = results.filter((r) => r.ok).length;
-    assert.equal(okCount, N,
-      `${N - okCount} of ${N} concurrent commands on one aggregate failed — the row lock did not serialize them: ` +
-      JSON.stringify(results.filter((r) => !r.ok)));
+    assert.equal(okCount, 1,
+      `${okCount} of ${N} concurrent same-base edits on one aggregate were accepted — the row lock did not serialize them: ` +
+      JSON.stringify(results));
+    assert.deepEqual(results.filter((r) => !r.ok).map((r) => (r as any).reason), Array(N - 1).fill("MEMORY_FIELD_CONFLICT"),
+      "a losing concurrent writer failed instead of being refused on its stale base");
 
     const events = await eventsFor(id);
     const seqs = events.map((e) => Number(e.sequence));
     assert.equal(new Set(seqs).size, seqs.length, "a per-aggregate sequence was issued twice");
-    assert.deepEqual(seqs, Array.from({ length: N + 1 }, (_, i) => i + 1), "the sequence has a gap");
+    assert.deepEqual(seqs, Array.from({ length: okCount + 1 }, (_, i) => i + 1), "the sequence has a gap");
 
     // The last event must describe the state the row actually holds. If the
     // sequence were allocated outside the lock, the highest-sequence event could
@@ -481,7 +503,7 @@ describe("§17 outbox delivery surface — cases 2 and 5", () => {
     const id = await createMemory("outbox-ack", "memkern outbox ack");
     await executeMemoryCommand(sc, cmd({
       type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: key("outbox-ack-2"),
-      payload: { patch: { title: "acked" } },
+      payload: { patch: { title: "acked" }, expected: await base(id) },
     }));
     const both = await outboxFor(id);
     assert.equal(both.length, 2);
@@ -502,7 +524,7 @@ describe("§17 outbox delivery surface — cases 2 and 5", () => {
     for (let i = 0; i < 3; i++) {
       await executeMemoryCommand(sc, cmd({
         type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: key(`outbox-poison-${i}`),
-        payload: { patch: { title: `P-${i}` } },
+        payload: { patch: { title: `P-${i}` }, expected: await base(id) },
       }));
     }
     const heads: number[] = [];
@@ -551,7 +573,7 @@ describe("§18 projection rebuild — case 7", () => {
     const id = await createMemory("filter", "a title that must not leak");
     await executeMemoryCommand(sc, cmd({
       type: "UPDATE_MEMORY", memoryId: id, idempotencyKey: key("filter-1"),
-      payload: { patch: { title: "still must not leak", caption: "nor this", location_lat: 51.5, location_lng: -0.12 } },
+      payload: { patch: { title: "still must not leak", caption: "nor this", location_lat: 51.5, location_lng: -0.12 }, expected: await base(id) },
     }));
     const events = await eventsFor(id);
     assert.equal(events.length, 2);

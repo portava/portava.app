@@ -1,3 +1,4 @@
+import { discoveryOpenNow, refreshDiscoveryHours } from '../lib/discoveryOpeningHours.js';
 /**
  * GET /api/discovery
  *
@@ -17,7 +18,6 @@
  * Graceful degradation: any network/parse error returns an empty list.
  */
 
-import { discoveryOpenNow } from "../lib/discoveryOpeningHours";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { provenanceStamp } from "../lib/placeProvenance.js";
@@ -1730,19 +1730,16 @@ router.get("/discovery", async (req, res) => {
   const engineMode = await resolveDiscoveryEngineMode(getServiceClient());
   /** Apply openNow / minRating / age filters to a set of places */
   function applyFilters(raw: DiscoveryPlace[]): DiscoveryPlace[] {
-    const now = new Date();
-    let list = raw.map((place) => place.openingHours
-      ? { ...place, isOpenNow: discoveryOpenNow(place.openingHours, place.lat, place.lng, now) }
-      : place);
+    let list = raw.map((p) => refreshDiscoveryHours(p));
     if (openNow) {
       list = list.filter((p) => {
-        if (p.isOpenNow === null) return true; // no data → optimistic include
+        if (p.isOpenNow == null) return false;
         return p.isOpenNow === true;
       });
     }
     if (minRating !== null && Number.isFinite(minRating)) {
       list = list.filter((p) => {
-        if (p.rating === null) return true; // no rating data → include
+        if (p.rating == null || !Number.isFinite(p.rating)) return false;
         return p.rating >= minRating!;
       });
     }
