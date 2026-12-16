@@ -23,6 +23,8 @@ import {
 } from '../../services/safeReturn.ts';
 import { startCheckedOpenEffect } from './SafeReturnSetupSheet.openEffect';
 import { runHandleStart } from './SafeReturnSetupSheet.handleStart';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import {
   listEmergencyContacts,
@@ -78,11 +80,28 @@ const ESCALATION_OPTIONS: Array<{ level: 0 | 1 | 2 | 3; label: string; desc: str
 // (or expose as a prop) to adjust the feedback window.
 const SLOW_CHECK_LINGER_MS = 1_500;
 
-export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, tripId, planEndsAt, suggestionReason, onCheckingChange, onSlowCheck, layoverSessionId, certifiedDeadline }: Props) {
+export function SafeReturnSetupSheet(props: Props) {
+  return props.visible ? <SetupForViewer {...props} /> : null;
+}
+
+function SetupForViewer(props: Props) {
+  const scope = usePrivateSurfaceKey();
+  const key = JSON.stringify([scope, props.tripId, props.planItemId, props.layoverSessionId, props.certifiedDeadline, props.planEndsAt]);
+  return <SetupForm key={key} {...props} />;
+}
+
+function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggestionReason, onCheckingChange, onSlowCheck, layoverSessionId, certifiedDeadline }: Props) {
   const insets = useSafeAreaInsets();
   const [timerMinutes, setTimerMinutes] = useState<number | null>(30);
   const [escalationLevel, setEscalationLevel] = useState<0 | 1 | 2 | 3>(0);
-  const [trustedCircleEnabled, setTrustedCircleEnabled] = useState(false);
+  const trustedCircleEnabled = escalationLevel >= 1;
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const mounted = useRef(true);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const isCurrent = () => mounted.current && owner?.isCurrent() === true;
   const [liveShareEnabled, setLiveShareEnabled] = useState(false);
   const [notifyHostEnabled, setNotifyHostEnabled] = useState(false);
   const [notifyTripCrewEnabled, setNotifyTripCrewEnabled] = useState(false);
@@ -103,102 +122,69 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
   // a modal that immediately dismisses itself on slower connections.
   const [modalVisible, setModalVisible] = useState(false);
   const startLock = useRef(false);
-  // Tracks the currently active open-effect handle so rapid visible=true
-  // re-triggers (before React cleanup has a chance to run the previous cancel)
-  // are safely deduplicated. Second-wins: the new effect cancels the old one.
-  const openEffectHandleRef = useRef<ReturnType<typeof startCheckedOpenEffect> | null>(null);
-  // Timer that lingers the checking overlay after a timeout before opening
-  // the form fail-open. Cleared by effect cleanup when visible goes false.
-  const slowCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   useEffect(() => {
-    if (!visible) {
-      setModalVisible(false);
-      if (slowCheckTimerRef.current !== null) {
-        clearTimeout(slowCheckTimerRef.current);
-        slowCheckTimerRef.current = null;
-      }
+    if (!owner) {
+      onCheckingChange?.(false);
+      Alert.alert('Sign in required', 'Please sign in again to set up Safe Return.');
+      onClose();
       return;
     }
-
-    // Guard against concurrent open effects: cancel any in-flight handle before
-    // starting a new one. React's useEffect cleanup normally handles this via the
-    // returned cancel function, but explicit cancellation here defends against
-    // rapid visible=true re-triggers that arrive in the same render batch before
-    // the cleanup of the previous effect has run (second-wins policy).
-    openEffectHandleRef.current?.cancel();
-    if (slowCheckTimerRef.current !== null) {
-      clearTimeout(slowCheckTimerRef.current);
-      slowCheckTimerRef.current = null;
+    const controller = new AbortController();
+    const context = { owner, isCurrent, signal:controller.signal };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function openForm() {
+      if (!isCurrent() || !handle.isLive()) return;
+      setModalVisible(true);
+      setContactsLoading(true);
+      void runContactLoad({
+        getTrustedContacts: () => getTrustedContacts(context),
+        listEmergencyContacts: () => listEmergencyContacts(context),
+      }).then(result => {
+        if (!handle.isLive() || !isCurrent()) return;
+        setTrustedContacts(result.trustedContacts);
+        setEmergencyContacts(result.emergencyContacts);
+        setContactsLoadError(result.loadError);
+        setContactsLoading(false);
+      });
     }
 
-    // startCheckedOpenEffect owns the safety-net 5 s timeout + onCheckingChange
-    // signalling + live-flag guard. The handle returned here lets us (a) query
-    // liveness from the contact-loading continuation and (b) cancel from the
-    // cleanup function below.
-    //
-    // The safety-net timeout defaults to 5 000 ms. Pass a second argument to
-    // startCheckedOpenEffect({ timeoutMs: N }) here if you need to tune it.
+    // Both normal opening and the slow-check fallback use this review's owner.
     const handle = startCheckedOpenEffect({
       onCheckingChange,
-      onStarted,
-      onClose,
-      getActiveSession,
-      onModalShouldOpen: () => {
-        // No active session (or error) — open the form and load contacts.
-        // handle.isLive() guards the async continuation below; by the time
-        // this callback fires the pre-check is already resolved/live.
-        setModalVisible(true);
-        setContactsLoading(true);
-        runContactLoad({ getTrustedContacts, listEmergencyContacts }).then((contactResult) => {
-          if (handle.isLive()) {
-            setTrustedContacts(contactResult.trustedContacts);
-            setEmergencyContacts(contactResult.emergencyContacts);
-            setContactsLoadError(contactResult.loadError);
-            setContactsLoading(false);
-          }
-        });
-      },
+      onStarted: id => { if (isCurrent()) onStarted?.(id); },
+      onClose: () => { if (isCurrent()) onClose(); },
+      getActiveSession: () => getActiveSession(context),
+      onModalShouldOpen: openForm,
       onTimeout: () => {
-        // Session pre-check timed out (slow connection). Instead of closing,
-        // signal the parent to show "Still checking…" feedback, then open the
-        // form fail-open after a brief linger so the user sees what happened.
+        if (!isCurrent()) return;
         onSlowCheck?.();
-        slowCheckTimerRef.current = setTimeout(() => {
-          slowCheckTimerRef.current = null;
-          if (!handle.isLive()) return; // cancelled while lingering — do nothing
-          onCheckingChange?.(false); // hide the checking overlay
-          setModalVisible(true);     // open the form (fail-open)
-          setContactsLoading(true);
-          runContactLoad({ getTrustedContacts, listEmergencyContacts }).then((contactResult) => {
-            if (handle.isLive()) {
-              setTrustedContacts(contactResult.trustedContacts);
-              setEmergencyContacts(contactResult.emergencyContacts);
-              setContactsLoadError(contactResult.loadError);
-              setContactsLoading(false);
-            }
-          });
+        timer = setTimeout(() => {
+          if (!handle.isLive() || !isCurrent()) return;
+          onCheckingChange?.(false);
+          openForm();
         }, SLOW_CHECK_LINGER_MS);
       },
     });
-    openEffectHandleRef.current = handle;
-
     return () => {
       handle.cancel();
-      openEffectHandleRef.current = null;
-      if (slowCheckTimerRef.current !== null) {
-        clearTimeout(slowCheckTimerRef.current);
-        slowCheckTimerRef.current = null;
-      }
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
     };
-  }, [visible]);
+  }, [owner]);
 
-  // Auto-enable TC when escalation >= 1
-  useEffect(() => {
-    if (escalationLevel >= 1) setTrustedCircleEnabled(true);
-    if (escalationLevel >= 2) setLiveShareEnabled(true);
-    if (escalationLevel >= 3) { setNotifyHostEnabled(true); setNotifyTripCrewEnabled(true); }
-  }, [escalationLevel]);
+  function selectEscalation(next: 0 | 1 | 2 | 3) {
+    if (saving || next === escalationLevel) return;
+    if (next === 0) {
+      setSelectedContacts(new Set());
+      setSelectedEmergencyContacts(new Set());
+    }
+    // Keep a refusal when moving between the two location-capable levels.
+    if (next < 2) setLiveShareEnabled(false);
+    else if (escalationLevel < 2) setLiveShareEnabled(true);
+    setNotifyHostEnabled(Boolean(tripId) && next === 3);
+    setNotifyTripCrewEnabled(Boolean(tripId) && next === 3);
+    setEscalationLevel(next);
+  }
 
   function toggleContact(userId: string) {
     setSelectedContacts((prev) => {
@@ -217,18 +203,21 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
   }
 
   async function handleStart() {
-    if (startLock.current) return;
+    if (startLock.current || !owner || !isCurrent()) return;
     startLock.current = true;
     setSaving(true);
     try {
-      const contacts: SafeReturnContactInput[] = [
+      const context = { owner, isCurrent };
+      const shareArea = escalationLevel >= 2 && liveShareEnabled;
+      const notifyTrip = Boolean(tripId) && escalationLevel === 3;
+      const contacts: SafeReturnContactInput[] = !trustedCircleEnabled ? [] : [
         ...trustedContacts
           .filter((c) => selectedContacts.has(c.userId))
           .map((c) => ({
             contactUserId: c.userId,
             contactName: c.displayName,
             contactMethod: 'in_app' as const,
-            canReceiveLiveLocation: liveShareEnabled,
+            canReceiveLiveLocation: shareArea,
           })),
         ...emergencyContacts
           .filter((ec) => selectedEmergencyContacts.has(ec.id))
@@ -237,7 +226,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
             contactPhone: ec.phone ?? undefined,
             contactEmail: ec.email ?? undefined,
             contactMethod: ec.notifyMethod,
-            canReceiveLiveLocation: liveShareEnabled && ec.notifyMethod !== 'sms',
+            canReceiveLiveLocation: shareArea && ec.notifyMethod !== 'sms',
           })),
       ];
 
@@ -246,33 +235,34 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
           timerMinutes: layoverSessionId ? undefined : timerMinutes ?? undefined, layoverSessionId,
           escalationLevel,
           trustedCircleEnabled,
-          liveShareEnabled,
-          notifyHostEnabled,
-          notifyTripCrewEnabled,
+          liveShareEnabled: shareArea,
+          notifyHostEnabled: notifyTrip && notifyHostEnabled,
+          notifyTripCrewEnabled: notifyTrip && notifyTripCrewEnabled,
           emergencyNote: emergencyNote.trim() || undefined,
           planItemId,
           tripId,
           contacts,
-        }),
-        startSession,
-        onStarted,
-        onClose,
+        }, context),
+        startSession: id => startSession(id, context),
+        onStarted: id => { if (isCurrent()) onStarted?.(id); },
+        onClose: () => { if (isCurrent()) onClose(); },
       });
 
+      if (!isCurrent()) return;
       if (outcome === 'conflict') {
         Alert.alert(
           'Session already active',
           'You already have an active Safe Return session. Cancel or confirm that one before starting a new one.',
         );
       } else if (outcome === 'createFailed') {
-        Alert.alert('Error', 'Could not set up Safe Return. Please try again.');
+        Alert.alert('Error', 'Could not confirm setup. Check Safe Return before trying again.');
       } else if (outcome === 'startFailed') {
-        Alert.alert('Error', 'Session created but could not be started.');
+        Alert.alert('Error', 'Timer start could not be confirmed. Check Safe Return before trying again.');
       } else if (outcome === 'startedContactsNotSaved') {
         // The server's `trusted_contacts_not_saved` warning used to be dropped: the traveller believed the people
         // they chose would be alerted if the timer ran out, and none would be. The sheet has already closed
         // (runHandleStart), so the alert waits out the dismissal — an alert raised mid-dismissal can be lost on iOS.
-        setTimeout(() => Alert.alert(
+        setTimeout(() => owner.isCurrent() && Alert.alert(
           'Your contacts were NOT saved',
           'Your Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in — please add them again.',
         ), 400);
@@ -285,7 +275,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
   }
 
   return (
-    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}>
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}
         <View style={styles.header}>
@@ -293,7 +283,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
             <Shield size={20} color={color.deep} />
             <Text style={styles.title}>Safe Return</Text>
           </View>
-          <Pressable onPress={onClose} hitSlop={12}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return setup" disabled={saving} onPress={onClose} hitSlop={12}>
             <X size={22} color={color.mute} />
           </Pressable>
         </View>
@@ -332,7 +322,8 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
               <Pressable
                 key={opt.label}
                 style={[styles.chip, timerMinutes === opt.minutes && styles.chipActive]}
-                onPress={() => setTimerMinutes(opt.minutes)}
+                accessibilityRole="radio" accessibilityState={{checked:timerMinutes === opt.minutes,disabled:saving}}
+                disabled={saving} onPress={() => setTimerMinutes(opt.minutes)}
               >
                 <Text style={[styles.chipText, timerMinutes === opt.minutes && styles.chipTextActive]}>
                   {opt.label}
@@ -345,7 +336,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                 <Pressable
                   key="plan-ends"
                   style={[styles.chip, timerMinutes === planEndMinutes && styles.chipActive]}
-                  onPress={() => setTimerMinutes(planEndMinutes)}
+                  disabled={saving} onPress={() => setTimerMinutes(planEndMinutes)}
                 >
                   <Text style={[styles.chipText, timerMinutes === planEndMinutes && styles.chipTextActive]}>
                     Until plan ends
@@ -357,11 +348,13 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
 
           }{/* Escalation level */}
           <Text style={styles.sectionLabel}>If I miss the check-in…</Text>
-          {ESCALATION_OPTIONS.map((opt) => (
+          {ESCALATION_OPTIONS.filter(opt => opt.level !== 3 || tripId).map((opt) => (
             <Pressable
               key={opt.level}
               style={[styles.escalationRow, escalationLevel === opt.level && styles.escalationRowActive]}
-              onPress={() => setEscalationLevel(opt.level)}
+              accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityHint={opt.desc}
+              accessibilityState={{checked:escalationLevel === opt.level, disabled:saving}}
+              disabled={saving} onPress={() => selectEscalation(opt.level)}
             >
               <View style={[styles.radio, escalationLevel === opt.level && styles.radioActive]} />
               <View style={{ flex: 1 }}>
@@ -386,6 +379,8 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                       {emergencyContacts.map((ec) => (
                         <Pressable
                           key={ec.id}
+                          accessibilityRole="checkbox" accessibilityLabel={ec.name}
+                          accessibilityState={{checked:selectedEmergencyContacts.has(ec.id), disabled:saving}} disabled={saving}
                           style={[styles.contactRow, selectedEmergencyContacts.has(ec.id) && styles.contactRowActive]}
                           onPress={() => toggleEmergencyContact(ec.id)}
                         >
@@ -413,6 +408,8 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                       {trustedContacts.map((c) => (
                         <Pressable
                           key={c.userId}
+                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'}
+                          accessibilityState={{checked:selectedContacts.has(c.userId), disabled:saving}} disabled={saving}
                           style={[styles.contactRow, selectedContacts.has(c.userId) && styles.contactRowActive]}
                           onPress={() => toggleContact(c.userId)}
                         >
@@ -454,14 +451,14 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
               </View>
               <Switch
                 accessibilityLabel="Share my approximate area"
-                value={liveShareEnabled}
+                disabled={saving} accessibilityState={{checked:liveShareEnabled, disabled:saving}} value={liveShareEnabled}
                 onValueChange={setLiveShareEnabled}
                 trackColor={{ true: color.deep }}
               />
             </View>
           )}
 
-          {tripId && (
+          {tripId && escalationLevel === 3 && (
             <>
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1 }}>
@@ -470,7 +467,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                 </View>
                 <Switch
                   accessibilityLabel="Notify trip host"
-                  value={notifyHostEnabled}
+                  disabled={saving} accessibilityState={{checked:notifyHostEnabled, disabled:saving}} value={notifyHostEnabled}
                   onValueChange={setNotifyHostEnabled}
                   trackColor={{ true: color.deep }}
                 />
@@ -482,7 +479,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
                 </View>
                 <Switch
                   accessibilityLabel="Notify trip crew"
-                  value={notifyTripCrewEnabled}
+                  disabled={saving} accessibilityState={{checked:notifyTripCrewEnabled, disabled:saving}} value={notifyTripCrewEnabled}
                   onValueChange={setNotifyTripCrewEnabled}
                   trackColor={{ true: color.deep }}
                 />
@@ -493,6 +490,7 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
           {/* Emergency note */}
           <Text style={styles.sectionLabel}>Emergency note (optional)</Text>
           <TextInput
+            accessibilityLabel="Emergency note" editable={!saving}
             style={styles.noteInput}
             value={emergencyNote}
             onChangeText={setEmergencyNote}
@@ -505,14 +503,16 @@ export function SafeReturnSetupSheet({ visible, onClose, onStarted, planItemId, 
           {/* Privacy callout */}
           <View style={styles.privacyBox}>
             <Text style={styles.privacyText}>
-              🔒 Only contacts you select are notified. Exact GPS is never shared.
-              All actions (including emergency help) require your explicit tap — nothing is automatic.
+              {trustedCircleEnabled
+                ? 'If you miss check-in, only the contacts and trip alerts you choose can be notified.'
+                : 'Only you will be reminded.'} Exact GPS is never shared. Emergency services are never contacted automatically.
             </Text>
           </View>
 
           {/* Start button */}
           <Pressable
             style={[styles.startBtn, saving && { opacity: 0.6 }]}
+            accessibilityRole="button" accessibilityLabel="Start Safe Return" accessibilityState={{busy:saving, disabled:saving}}
             onPress={handleStart}
             disabled={saving}
           >

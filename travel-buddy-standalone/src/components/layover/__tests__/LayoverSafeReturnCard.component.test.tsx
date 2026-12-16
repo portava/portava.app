@@ -45,16 +45,17 @@ function CardUnderTest(props: {
 
 // NOTE: intentionally exhaustive — requireActual on lib/supabase.ts constructs a
 // real Supabase client through SecureStoreAdapter, which needs native modules.
-// The card never touches Supabase directly; only the token helper below does.
-jest.mock('../../../lib/supabase.ts', () => ({
-  supabase: { auth: { getSession: jest.fn(async () => ({ data: { session: null } })) } },
-  isSupabaseConfigured: true,
-}));
+// The consent form and its request helper observe the same SDK session.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+let mockToken = 'test-token';
 
 // NOTE: intentionally exhaustive — apiToken.ts imports lib/supabase.ts at module
 // scope; a requireActual spread would defeat the mock above.
 jest.mock('../../../services/apiToken.ts', () => ({
-  freshToken: jest.fn(async () => 'test-token'),
+  freshToken: jest.fn(async () => mockToken),
 }));
 
 jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top:0,right:0,bottom:0,left:0 }) }));
@@ -66,7 +67,15 @@ const CERTIFIED_MS = Date.parse(CERTIFIED_AT);
 const HARD_RETURN = '2026-09-08T13:40:00.000Z';
 
 test('a server-offered Safe Return opens the existing consent setup with the certified clock locked', async () => {
-  fetchSpy.mockImplementation(async (url:string) => jsonResponse(200, String(url).includes('/sessions/active') ? {session:null} : {contacts:[]}));
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://layover.test';
+  mockToken = observedOwnerAccessToken('traveler', 'session');
+  setDiscoveryViewerFromSession('traveler');
+  seedObservedOwnerSession('traveler', 'session');
+  fetchSpy.mockImplementation(async (url:string) => {
+    if (String(url).endsWith('/sessions')) return jsonResponse(201,{ok:true,session:{id:'timer',status:'pending'}});
+    if (String(url).endsWith('/timer/start')) return jsonResponse(200,{ok:true,session:{id:'timer',status:'active'}});
+    return jsonResponse(200, String(url).includes('/sessions/active') ? {session:null} : {contacts:[]});
+  });
   const overview=overviewFixture(); overview.safeReturnProduct={available:true,reason:null,certifiedDeadline:HARD_RETURN,session:null};
   await render(<CardUnderTest overview={overview} nowMs={CERTIFIED_MS} canAbort />);
   fireEvent.press(screen.getByTestId('layover-product-setup'));
@@ -285,6 +294,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  mockToken = 'test-token';
+  if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
   jest.clearAllMocks();
 });
 

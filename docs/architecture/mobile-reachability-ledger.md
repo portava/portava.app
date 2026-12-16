@@ -198,8 +198,8 @@ The local renderer covers active, ended, forbidden and retry responses.
 Opening a real notification on a phone still needs verification.
 
 The sender uses `startLiveShare` and `stopLiveShare` in
-`travel-buddy-standalone/src/services/safeReturn.ts:190#startLiveShare` and
-`travel-buddy-standalone/src/services/safeReturn.ts:222#stopLiveShare`.
+`travel-buddy-standalone/src/services/safeReturn.ts:203#startLiveShare` and
+`travel-buddy-standalone/src/services/safeReturn.ts:235#stopLiveShare`.
 The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:296`
 and `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:278`.
 

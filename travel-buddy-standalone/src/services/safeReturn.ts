@@ -126,6 +126,19 @@ export async function getSuggestion(planItemId: string): Promise<SuggestionResul
   return data as SuggestionResult;
 }
 
+// Bind both steps to the viewer who reviewed these contacts and permissions.
+type SetupResult = { ok: boolean; session?: SafeReturnSession; error?: string; warnings?: string[]; message?: string };
+
+async function setupRequest(path: string, context: OwnedApiContext, body?: object): Promise<SetupResult> {
+  try {
+    const response = await fetchOwnedApi(path, { ...context, method:'POST', body });
+    const data = await response.json();
+    if (!response.ok) return {ok:false, error:response.status === 409 ? 'conflict' : 'unconfirmed'};
+    if (data?.ok === true && typeof data.session?.id === 'string' && data.session.id.trim()) return data;
+  } catch { /* Never repeat a create or start whose response was lost. */ }
+  return {ok:false, error:'unconfirmed'};
+}
+
 export async function createSession(opts: {
   timerMinutes?: number | null; layoverSessionId?: string;
   escalationLevel?: 0 | 1 | 2 | 3;
@@ -137,15 +150,15 @@ export async function createSession(opts: {
   planItemId?: string | null;
   tripId?: string | null;
   contacts?: SafeReturnContactInput[];
-}): Promise<{ ok: boolean; session?: SafeReturnSession; error?: string; warnings?: string[]; message?: string }> { // warnings: e.g. 'trusted_contacts_not_saved' — the timer runs but nobody will be alerted
-  return apiFetch('/api/me/safe-return/sessions', {
-    method: 'POST',
-    body: JSON.stringify(opts),
-  });
+}, context: OwnedApiContext = {}): Promise<SetupResult> {
+  const result = await setupRequest('/api/me/safe-return/sessions', context, opts);
+  return result.ok && result.session?.status !== 'pending' ? {ok:false, error:'unconfirmed'} : result;
 }
 
-export async function startSession(sessionId: string): Promise<{ ok: boolean; session?: SafeReturnSession; error?: string }> {
-  return apiFetch(`/api/me/safe-return/sessions/${sessionId}/start`, { method: 'POST' });
+export async function startSession(sessionId: string, context: OwnedApiContext = {}): Promise<SetupResult> {
+  const result = await setupRequest(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/start`, context);
+  return result.ok && result.session?.id === sessionId && result.session.status === 'active'
+    ? result : {ok:false, error:'unconfirmed'};
 }
 
 export async function getActiveSession(context?: OwnedApiContext): Promise<{ session: SafeReturnSession | null; featureEnabled?: boolean; unavailable?: true }> { // unavailable: the read FAILED (503 degraded_unavailable, network) — callers keep what they last knew
@@ -283,10 +296,9 @@ export async function getHistory(limit = 20, viewerId?: string, signal?: AbortSi
  *
  * `null` = we could not find out — NOT "you have no contacts saved".
  */
-export async function getTrustedContacts(): Promise<TrustedContact[] | null> {
+export async function getTrustedContacts(context?: OwnedApiContext): Promise<TrustedContact[] | null> {
   const data = await apiRead<{ contacts?: TrustedContact[] }>(
-    '/api/me/safe-return/trusted-contacts',
+    '/api/me/safe-return/trusted-contacts', context,
   );
-  if (!data) return null;
-  return data.contacts ?? [];
+  return Array.isArray(data?.contacts) ? data.contacts : null;
 }
