@@ -16465,7 +16465,7 @@ Nine mutations were run, and each one turned a test red.
 
 **MD269 (a), the other post writers.** The same hold now gates two more writers:
 - `POST /events/:id/posts`
-  (`artifacts/api-server/src/routes/events.ts:5843#postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls))`);
+  (`artifacts/api-server/src/routes/events.ts:5848#postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls))`);
 - `POST` and `PATCH /admin/portava/posts`
   (`artifacts/api-server/src/routes/adminPortavaPosts.ts:120#postMediaHoldRefusal(await postMediaModerationHold(sc, p.mediaUrls ?? []))`).
 

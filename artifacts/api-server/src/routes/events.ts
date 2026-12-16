@@ -2419,6 +2419,7 @@ router.get("/events/following", async (req, res) => {
 });
 
 router.get("/events/:id", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const ctx = await requireUser(req, res);
   if (!ctx) return;
   const { user } = ctx;
@@ -2462,7 +2463,7 @@ router.get("/events/:id", async (req, res) => {
     if (readElig.unavailable) throw new EventAccessUnavailableError("eligibility", readElig.message); sendError(res, "not_found", "Event not found or access denied"); return;
   }
 
-  const [rsvpResult, waitlistResult, roleResult, attendeeResult, goingResult, hostResult, joinReqResult] = await Promise.all([
+  const [rsvpResult, waitlistResult, roleResult, attendeeResult, goingResult, hostResult, joinReqResult, bookmark] = await Promise.all([
     sc.from("event_rsvps").select("status").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_waitlist").select("position, offer_expires_at").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_roles").select("role").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
@@ -2470,6 +2471,7 @@ router.get("/events/:id", async (req, res) => {
     sc.from("event_rsvps").select("user_id, status").eq("event_id", id).in("status", ["going", "maybe"]),
     sc.from("profiles").select("id, handle, name, avatar_url").eq("id", (ev as any).host_id).maybeSingle(),
     sc.from("event_join_requests").select("status").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
+    sc.from("event_saves").select("event_id").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
   ]); { const unread = ([["event_rsvps", rsvpResult], ["event_waitlist", waitlistResult], ["event_roles", roleResult], ["event_attendee_states", attendeeResult], ["event_rsvps", goingResult], ["event_join_requests", joinReqResult]] as Array<[string, any]>).find(([, r]) => r?.error); if (unread) throw new EventAccessUnavailableError(unread[0], unread[1].error); if ((hostResult as any).error) req.log?.warn({ err: (hostResult as any).error, eventId: id }, "event detail: host profile unreadable — served without the host card"); } // wave 5 (event reads): each was served as "none" / 0
 
   const goingData = (goingResult as any).data ?? [];
@@ -2523,6 +2525,7 @@ router.get("/events/:id", async (req, res) => {
 
   const myRole = (ev as any).host_id === user.id ? "host" : ((roleResult as any).data?.role ?? null);
 
+  if (bookmark.error) req.log?.warn("event detail: bookmark unreadable");
   const responseId = evidenceResponse(req);
   const device = sessionIdFromAccessToken(req.headers.authorization?.slice(7).trim());
   const shadow = req.app.locals.masterRankingShadow as import("../lib/masterRanking/shadow.js").MasterRankingShadow | undefined;
@@ -2539,6 +2542,7 @@ router.get("/events/:id", async (req, res) => {
     host,
     counts,
     waitlistCount,
+    isSaved: bookmark.error ? null : !!bookmark.data,
     myRsvp: (rsvpResult as any).data?.status ?? null,
     myJoinRequestStatus: (joinReqResult as any).data?.status ?? null,
     myWaitlistPosition: (waitlistResult as any).data?.position ?? null,
@@ -5686,7 +5690,8 @@ router.delete("/events/:id/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_saves").delete().eq("event_id", id).eq("user_id", user.id);
+  const { error } = await sc.from("event_saves").delete().eq("event_id", id).eq("user_id", user.id);
+  if (error) { sendError(res, "db_error", "Could not remove saved event"); return; }
   res.json({ ok: true, saved: false });
 });
 

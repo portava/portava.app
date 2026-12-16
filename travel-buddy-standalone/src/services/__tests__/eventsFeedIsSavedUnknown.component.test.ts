@@ -36,9 +36,10 @@ const FEED_CONSUMERS = [...walk('app'), ...walk('src')].filter((rel) =>
 );
 
 describe('GET /events `isSaved: null` (unknown) never becomes a bookmark claim', () => {
-  it('the feed item type admits null, and says what it means', () => {
+  it.each(['EventListItem', 'EventDetail'])('%s admits null and says what it means', (name) => {
     const src = read('src/services/events.ts');
-    const decl = src.split('\n').find((l) => /^\s*isSaved\?:/.test(l)) ?? '';
+    const fields = src.split('export interface ' + name + ' extends EventSummary {')[1]?.split('\n}')[0];
+    const decl = fields?.split('\n').find((l) => /^\s*isSaved\?:/.test(l)) ?? '';
     expect(decl).toMatch(/isSaved\?: boolean \| null;/);
     expect(decl).toMatch(/UNKNOWN/);
   });

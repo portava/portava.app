@@ -21,6 +21,7 @@
  *   event full + no waitlist → "Full — no waitlist"
  *   attendeeActions.canRsvp → RSVP dropdown (open/started; not banned)
  */
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { recordCardEvidence } from '../../src/services/eventMenuEvidence';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -144,10 +145,20 @@ function openMap(locationName: string | null, lat: number | null, lng: number | 
 }
 
 export default function EventDetailScreen() {
+  const scope = usePrivateSurfaceKey();
+  const params = useLocalSearchParams<EventDetailParams>();
+  // A warm screen may retain attendee-only content only for the original
+  // viewer and the original route. Never pair it with a new menu receipt.
+  const key = JSON.stringify([scope, params.id, params.tripId, params.sessionId, params.menuResponse, params.share]);
+  return <EventDetail key={key} params={params} />;
+}
+
+type EventDetailParams = { id: string; tripId?: string; sessionId?: string; menuResponse?: string; share?: string };
+
+function EventDetail({ params }: { params: EventDetailParams }) {
   const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
-  const { id, tripId: tripIdParam, sessionId: rawFeedSession, menuResponse, share: shareToken } = // `share`: the token a shared link carries (handleShare below) — PLAT-F29
-    useLocalSearchParams<{ id: string; tripId?: string; sessionId?: string; menuResponse?: string; share?: string }>();
+  const { id, tripId: tripIdParam, sessionId: rawFeedSession, menuResponse, share: shareToken } = params;
   // Present only when this screen was opened from a feed card; null for deep
   // links, notifications and search. See src/lib/feedAttribution.ts.
   const evidence = typeof menuResponse === 'string' ? menuResponse : undefined;
@@ -165,7 +176,14 @@ export default function EventDetailScreen() {
   const [showDashboard, setShowDashboard] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showRsvpMenu, setShowRsvpMenu] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
+  const [isSaved, setIsSaved] = useState<boolean | null>(null);
+  const saving = useRef(false);
+  const [hiding, setHiding] = useState(false);
+  const hideAttempt = useRef<symbol | null>(null);
+  useFocusEffect(useCallback(() => {
+    setHiding(false);
+    return () => { hideAttempt.current = null; };
+  }, []));
   const [saveLoading, setSaveLoading] = useState(false);
   const [addingToTrip, setAddingToTrip] = useState(false);
   const [addedToTrip, setAddedToTrip] = useState(false);
@@ -195,18 +213,35 @@ export default function EventDetailScreen() {
   const [reminderBusy, setReminderBusy] = useState(false);
   const reminderNotifIdRef = useRef<string | null>(null);
 
+  const loadRevision = useRef(0);
+  useEffect(() => () => { loadRevision.current++; }, []);
   const load = useCallback(async () => {
     if (!id) return;
+    const revision = ++loadRevision.current;
     setLoading(true);
     setError(null);
     setIsLocked(false);
     setPrivateEvent(null);
-    const res = await getEvent(id as string, evidence);
-    if (!res.ok) {
-      setError(res.message ?? 'Failed to load event');
-    } else {
-      const d = res.data as any;
-      if (d?.locked === true || d?.isPrivate === true) {
+    const res = await getEvent(id, evidence).catch(() => null);
+    if (revision !== loadRevision.current) return;
+    const d = res?.data as (EventDetail & Partial<PrivateEventPreview> & {
+      eventId?: string; locked?: boolean; coverImageUrl?: string;
+    }) | undefined;
+    const restricted = d?.locked === true || d?.isPrivate === true;
+    const wrongEvent = (d?.id != null && d.id !== id) || (d?.eventId != null && d.eventId !== id);
+    if (!res?.ok || !d || wrongEvent || restricted || !d.id) {
+      // The action bar and sheets render outside the body. Retire the old
+      // authority there too, even when the body only shows a preview or error.
+      setEvent(null);
+      setShowDashboard(false);
+      setShowEditor(false);
+      setShowRsvpMenu(false);
+      setReportSheetVisible(false);
+      hideAttempt.current = null;
+      setHiding(false);
+      if (!res?.ok || !d || wrongEvent || !restricted) {
+        setError(res?.message ?? 'Failed to load event');
+      } else {
         // Full private-event sentinel: minimal preview fields available.
         setPrivateEvent({
           isPrivate: true,
@@ -218,12 +253,15 @@ export default function EventDetailScreen() {
           hostId: d.host?.id ?? d.hostId ?? null,
           myJoinRequestStatus: d.myJoinRequestStatus === 'pending' ? 'pending' : null,
         });
-      } else {
-        setEvent(res.data ?? null);
-        setIsSaved(!!(res.data as any)?.isSaved);
-        // Hydrate pending-request state from backend truth on every load/refresh
-        setHasPendingRequest(res.data?.myJoinRequestStatus === 'pending');
       }
+    } else {
+      if (!d.isHost && d.myRole !== 'host' && d.myRole !== 'co_host') {
+        setShowDashboard(false);
+        setShowEditor(false);
+      }
+      setEvent(d);
+      setIsSaved(typeof d.isSaved === 'boolean' ? d.isSaved : null);
+      setHasPendingRequest(d.myJoinRequestStatus === 'pending');
     }
     setLoading(false);
   }, [id, evidence]);
@@ -509,14 +547,27 @@ export default function EventDetailScreen() {
   }
 
   // ── Save ───────────────────────────────────────────────────────────────────
+  const saveLabel = isSaved === null ? 'Retry saved status' : isSaved ? 'Remove from saved' : 'Save event';
   async function handleSaveToggle() {
-    if (!event) return;
+    if (!event || saving.current || loading) return;
+    if (isSaved === null) return load();
+    const revision = loadRevision.current;
+    saving.current = true;
     setSaveLoading(true);
     const optimistic = !isSaved;
     setIsSaved(optimistic);
-    const res = optimistic ? await saveEvent(event.id, evidence) : await unsaveEvent(event.id);
-    setSaveLoading(false);
-    if (!res.ok) setIsSaved(!optimistic);
+    try {
+      const res = await (optimistic ? saveEvent(event.id, evidence) : unsaveEvent(event.id)).catch(() => null);
+      if (!res?.ok && revision === loadRevision.current) {
+        // A lost acknowledgement might hide a committed write. Roll back the
+        // optimistic display, then read the owner before offering another write.
+        setIsSaved(isSaved);
+        await load();
+      }
+    } finally {
+      saving.current = false;
+      setSaveLoading(false);
+    }
   }
 
   // ── Share ──────────────────────────────────────────────────────────────────
@@ -568,7 +619,7 @@ export default function EventDetailScreen() {
       ActionSheetIOS.showActionSheetWithOptions(
         {
           options: [
-            isSaved ? 'Remove from saved' : 'Save event',
+            saveLabel,
             'Share event',
             'Find Your Circle',
             'Circle sharing settings',
@@ -588,7 +639,7 @@ export default function EventDetailScreen() {
       );
     } else {
       Alert.alert(event.title, undefined, [
-        { text: isSaved ? 'Remove from saved' : 'Save event', onPress: handleSaveToggle },
+        { text: saveLabel, onPress: handleSaveToggle },
         { text: 'Share event', onPress: handleShare },
         { text: 'Find Your Circle', onPress: goToCirclePresence },
         { text: 'Circle sharing settings', onPress: goToCircleSettings },
@@ -751,9 +802,12 @@ export default function EventDetailScreen() {
                 />
               )}
               {event && !isHost && (
-                <Pressable style={styles.headerBtn} onPress={handleSaveToggle} disabled={saveLoading} hitSlop={8}>
+                <Pressable style={styles.headerBtn} onPress={handleSaveToggle} disabled={saveLoading || loading} hitSlop={8}
+                  accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ busy: saveLoading }}>
                   {saveLoading
                     ? <ActivityIndicator size="small" color={color.mute} />
+                    : isSaved === null
+                      ? <Text style={styles.entryBtnText}>Retry</Text>
                     : isSaved
                       ? <BookmarkCheck size={20} color={color.signal} />
                       : <Bookmark size={20} color={color.mute} />}
@@ -1121,13 +1175,22 @@ export default function EventDetailScreen() {
                 <Pressable
                   style={styles.entryBtn}
                   accessibilityRole="button"
+                  disabled={hiding}
+                  accessibilityState={{ busy: hiding, disabled: hiding }}
                   onPress={async () => {
+                    if (hideAttempt.current) return;
+                    const attempt = Symbol();
+                    hideAttempt.current = attempt;
+                    setHiding(true);
                     const hidden = await recordCardEvidence(event.id, evidence, 'hide').catch(() => false);
+                    if (hideAttempt.current !== attempt) return;
+                    hideAttempt.current = null;
+                    setHiding(false);
                     if (hidden) router.back();
                     else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
                   }}
                 >
-                  <Text style={styles.entryBtnText}>Hide from my suggestions</Text>
+                  <Text style={styles.entryBtnText}>{hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'}</Text>
                 </Pressable>
               )}
               {/* Map — open native maps */}

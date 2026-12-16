@@ -279,7 +279,7 @@ async function call(method: string, path: string, token: string, body?: unknown,
   const r = await fetch(`${base}${path}`, { method, headers: { ...extraHeaders, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const raw = await r.text();
   let parsed: any; try { parsed = JSON.parse(raw); } catch { parsed = raw; }
-  return { status: r.status, body: parsed, raw, etag:r.headers.get('etag') };
+  return { status: r.status, body: parsed, raw, etag:r.headers.get('etag'), cacheControl:r.headers.get('cache-control') };
 }
 /** Fire-and-forget work the route started after answering. */
 const settle = () => new Promise((r) => setTimeout(r, 60));
@@ -491,6 +491,30 @@ describe("B. drafts and the share-link preview", () => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe("C. GET /events/:id", () => {
+  it("event bookmark belongs to the viewer, independently of a collection entry", async () => {
+    const seed = world();
+    seed.collection_items = [];
+    install(seed);
+    const detail = await call("GET", `/events/${EV}`, "viewer");
+    assert.equal(detail.cacheControl, "private, no-store");
+    assert.equal(detail.body.isSaved, true);
+    assert.equal((await call("GET", `/events/${EV}`, "att")).body.isSaved, false);
+  });
+
+  it("unreadable event bookmark leaves the detail available and the bookmark unknown", async () => {
+    install(world(), { faults: [{ table: "event_saves" }] });
+    const detail = await call("GET", `/events/${EV}`, "viewer");
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.isSaved, null);
+  });
+
+  it("failed event bookmark removal never acknowledges success", async () => {
+    install(world(), { overrides: { event_saves: calls => has(calls,"delete") ? { data:null, error:FAIL } : null } });
+    const result = await call("DELETE", `/events/${EV}/save`, "viewer");
+    assert.equal(result.status, 500);
+    assert.equal(result.body.saved, undefined);
+  });
+
   it("GREEN before (CONTROL): the detail answers with live counts when everything reads", async () => {
     install(world());
     const r = await call("GET", `/events/${EV}`, "att");
@@ -4109,12 +4133,26 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await db.query("UPDATE route_stops SET updated_at=$1",[stamp]);
       clientPhase=true;
       const clients: {name:string;context:PublishedSnapshot['context'];candidates:unknown[];shadow:Extract<Observation[0],{status:'ranked'}>['menu'];diagnostic:NonNullable<Observation[1]>}[]=[];
-      app.locals.masterRankingShadow=createEventMenuShadow((result,diagnostic)=>{
-        assert.ok(diagnostic);
-        assert.equal(result.status,'ranked',JSON.stringify(result));
+      // The mobile fixture serializes its menu requests. Sample the fixture clock
+      // once per request, after the preceding write. A slow owner read can span
+      // a wall-clock second. Production clock drift refusal has its own test.
+      let menuTime=0;
+      const failures:string[]=[];
+      const clientShadow=createEventMenuShadow((result,diagnostic)=>{
+        // Production deliberately isolates observer errors from the HTTP response.
+        // Assert refusals in the test itself so a missing receipt has a reason.
+        if (result.status!=='ranked') { failures.push(result.reason); return; }
+        if (!diagnostic) { failures.push('Missing HTTP diagnostic'); return; }
         const snap=observedSnapshot();
         clients.push({name:snap.context.surface+'/client-'+clients.length,context:snap.context,candidates:snap.candidates,shadow:result.menu,diagnostic});
-      },undefined,clientAsOf);
+      },undefined,()=>menuTime);
+      app.locals.masterRankingShadow={
+        ...clientShadow,
+        read(scope) {
+          menuTime=clientAsOf();
+          return clientShadow.read(scope);
+        },
+      } satisfies MasterRankingShadow;
       const cwd=join(SRC,'../../../travel-buddy-standalone');
       const captureDir=mkdtempSync(join(tmpdir(),'event-menu-client-'));
       const bodyFile=join(captureDir,'bodies.json');
@@ -4134,6 +4172,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       } finally {
         rmSync(captureDir,{recursive:true,force:true});
       }
+      assert.deepEqual(failures,[]);
       assert.equal(bodies.length,clients.length);
       const actions=await db.query<{surface:string;kind:string;count:number}>(`SELECT surface,kind,count(*)::int count
         FROM event_menu_legacy_actions a JOIN event_menu_legacy_responses r ON r.id=a.response

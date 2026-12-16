@@ -103,6 +103,7 @@ export interface EventSummary {
 }
 
 export interface EventDetail extends EventSummary {
+  isSaved?: boolean | null; // UNKNOWN on a failed viewer bookmark read. Retry before writing.
   host: EventAttendeeProfile | null;
   counts: EventCounts;
   waitlistCount: number;
