@@ -1,0 +1,97 @@
+/**
+ * One API worker in its own process, for paidChangeWorld.ts. Not a test file.
+ *
+ * It holds nothing the world could lose: the database is reached through the
+ * real supabase-js client (postgrestSqlBridge), and the processor and the
+ * carriers live in the parent, as separate companies would. Killing this
+ * process is therefore a genuine restart: only committed rows and the
+ * processor's own records survive it.
+ */
+import pg from "pg";
+
+import { fakePaymentProviderPermitted } from "../../lib/paymentsMode.ts";
+import { _setTestServiceClient } from "../../lib/supabase.ts";
+import { FAKE_CAPABILITIES } from "../../services/payments/FakePaymentProvider.ts";
+import type { PaymentProvider, WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
+import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
+import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
+import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
+import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
+import * as fares from "../../services/payments/trailFareAuthority.ts";
+import type { FareOwner, TrailFareOwners } from "../../services/payments/trailFareAuthority.ts";
+import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
+
+const [databaseUrl, ...issuers] = process.argv.slice(2) as [string, ...string[]];
+if (!process.send || !fakePaymentProviderPermitted()) throw new Error("paidChangeWorker runs only under the local test runner");
+
+// ── the outside world, over IPC ──────────────────────────────────────────────
+type Reply = { answer: number; value?: unknown; error?: string };
+let asked = 0;
+const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+const ask = (target: string, method: string, args: unknown[]) => new Promise<any>((resolve, reject) => {
+  waiting.set(++asked, { resolve, reject });
+  process.send!({ ask: asked, target, method, args });
+});
+const remote = (method: string) => (...args: unknown[]) => ask("processor", method, args);
+const payments = new Proxy({ id: "fake", capabilities: () => FAKE_CAPABILITIES } as Record<string, unknown>, {
+  get: (known, key) => typeof key !== "string" || key in known ? known[key as string] : key === "then" ? undefined : remote(key),
+}) as unknown as PaymentProvider;
+const owners: TrailFareOwners = {
+  payments,
+  checkout: (scope, instruction, invoice) => ask("carrier", "checkout", [scope, instruction, invoice]),
+  carriers: new Map(issuers.map((issuer): [string, FareOwner] => [issuer, {
+    lookup: (ref) => ask("carrier", "lookup", [issuer, ref]),
+    readRefundCredit: (ref, payer) => ask("carrier", "readRefundCredit", [issuer, ref, payer]),
+    readCancellation: (ref) => ask("carrier", "readCancellation", [issuer, ref]),
+  }])),
+};
+
+// ── the database, as PostgREST serves it to the service key ──────────────────
+const pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
+const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
+const engine: BridgeEngine = {
+  query: async (sql) => last(await pool.query(sql)).rows,
+  async request(statements, role, claims) {
+    const c = await pool.connect();
+    try {
+      await c.query(`BEGIN; SET LOCAL ROLE ${role}; SET LOCAL TIME ZONE 'UTC'; SELECT set_config('request.jwt.claims', ${lit(JSON.stringify(claims))}, true)`);
+      let out: pg.QueryResult | undefined;
+      for (const s of statements) out = last(await c.query(s));
+      await c.query("COMMIT");
+      const v = out?.rows[0] ? Object.values(out.rows[0])[0] : null;
+      return typeof v === "string" ? v : JSON.stringify(v ?? null);
+    } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+  },
+};
+const bridge = makeBridge(engine, { url: "https://paid-change.invalid", tokens: () => ({}) });
+_setTestServiceClient(bridge.client);
+
+const ledger = paymentLedgerAdapter(bridge.client);
+const deps = { provider: payments, store: supabaseBookingPaymentStore(bridge.client), ledger, now: () => new Date() } as unknown as PaymentSliceDeps;
+
+const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
+  review: (scope) => fares.readFareReview(scope, owners),
+  decide: (scope, command) => fares.decideFare(scope, fares.fareDecision.parse(command), owners),
+  history: (actor, trip) => fares.fareHistory(actor, trip, null, owners),
+  reserve: (scope, expected) => fares.reservePartyFunding(scope, expected, owners),
+  snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
+  departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
+  webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
+  // A webhook delivered twice meets its own receipt (pwe_pk); every other refused statement is a surprise.
+  bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),
+};
+
+process.on("message", async (m: { call?: number; command?: string; args?: unknown[] } & Partial<Reply>) => {
+  if (m.answer !== undefined) {
+    const w = waiting.get(m.answer);
+    waiting.delete(m.answer);
+    if (m.error !== undefined) w?.reject(new Error(m.error)); else w?.resolve(m.value);
+    return;
+  }
+  try {
+    const value = await commands[m.command!]!(...m.args!);
+    process.send!({ result: m.call, value: value ?? null });
+  } catch (e) { process.send!({ result: m.call, error: String((e as Error)?.stack ?? e) }); }
+});
+process.on("disconnect", () => process.exit(0));
+process.send({ ready: true });
