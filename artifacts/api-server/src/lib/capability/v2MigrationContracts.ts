@@ -118,8 +118,9 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4333_trail_dispatch_claim.sql", "16a89398d4df0da9a957c2dd8a1caf7a56e0b48343e2154ab6bee0747ec19fd1", ["roam_coordinate()", "roam_trip_action()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
   ["4334_trail_dispatch_owner.sql", "8a9a1d2e2952f6d163f460ae55892d6daa8d88eb5507088d7c3e3aa2449385b8", ["roam_coordinate()", "roam_trip_action()", "trail_enqueue_mixed()", "trail_mixed_claim()", "trail_mixed_effect_permit()", "trail_mixed_register()"]],
   ["4335_trip_reviewed_hours.sql", "6144ecf12a87c69600b9fc66593504bec4c894d57d2279fccb39e6e6ce55e735", ["trip_opportunity_place_reviews"]],
-  ["4336_event_menu_audience.sql", "aa47af182f24a66cf462ebea00254c8b445e3e2c6f8f7660e9e3e4c9790b3886", ["event_menu_kernel_add()", "event_menu_legacy_action()", "event_menu_legacy_add()", "event_menu_legacy_list()", "event_menu_owned_save()"]],
+  ["4336_event_menu_audience.sql", "aa47af182f24a66cf462ebea00254c8b445e3e2c6f8f7660e9e3e4c9790b3886", ["event_menu_kernel_add()", "event_menu_legacy_action()", "event_menu_legacy_add()", "event_menu_legacy_list()", "event_menu_owned_save()", "event_menu_qualified_signals()", "read_discovery_menu_shadow()", "read_event_menu_shadow()"]],
   ["4338_postcard_shell_receipts.sql", "81d8c839669beac560101d8dada0b325e7446b5071a92f1a9ffcdeac94eba552", ["create_postcard_once()"]],
   ["4339_group_call_presence.sql", "409837766a81fcf5f7917531ebe30c0b82030511b6040c398b3fd91c0ef1ce78", ["admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()"]],
   ["4340_trip_reviewed_options.sql", "496b1cf3709cf5edc919c20077fd88f0468400c9d9a5d3c70ebd09fe3d7e4c64", ["reviewed_trail_options()"]],
+  ["4341_event_menu_qualified_signals.sql", "bd238b9d0fabd321e40b6fa0bafb38ffa335eefa6ac09feb341f9483c9b67e33", ["event_menu_qualified_signals()", "publish_event_menu()", "publish_menu_creator_review()", "read_discovery_menu_shadow()", "read_event_menu_shadow()"]],
 ];

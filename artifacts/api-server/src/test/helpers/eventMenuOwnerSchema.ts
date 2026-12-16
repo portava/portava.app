@@ -62,3 +62,16 @@ CREATE TABLE roam_assistance_grants(id uuid PRIMARY KEY,outing_id uuid,host_id u
 CREATE TABLE roam_final_applications(outing_id uuid,viewer uuid,request_key uuid,kind text);
 GRANT SELECT ON trails,hidden_gems,user_account_states TO service_role;
 `;
+
+// Install the same place visibility and Roam readers for both mounted catalog
+// tests and standalone evidence replays. The latter use unmodified owner clocks.
+export async function installMenuSources(db:{exec:(sql:string)=>Promise<unknown>},migration:(name:string)=>string) {
+    const visibility = migration('4009_canonical_place_governance');
+    await db.exec(visibility.slice(visibility.indexOf('CREATE FUNCTION public.canonical_place_is_visible'),visibility.indexOf('DROP POLICY IF EXISTS places_read')));
+    const gems = migration('4258_roam_gem_place_key');
+    await db.exec(gems.slice(gems.indexOf('CREATE FUNCTION'),gems.indexOf('COMMIT;')));
+    const seats=migration('4233_roam_occurrence_admission');
+    await db.exec(seats.slice(seats.indexOf('CREATE FUNCTION public.roam_seats_used'),seats.indexOf('CREATE FUNCTION public.roam_party_view')));
+    const assisted=migration('4236_roam_assisted_offers');
+    await db.exec(assisted.slice(assisted.indexOf('CREATE FUNCTION public.roam_final_room'),assisted.indexOf('CREATE OR REPLACE FUNCTION public.roam_personal_window')));
+}

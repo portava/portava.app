@@ -26,12 +26,18 @@ const session = z.object({
   interests: z.record(category,basisPoints), requirements: identifiers, share_access:z.literal(true).optional(),
   hidden_ids: z.array(uuid).max(2048).refine(ids => new Set(ids).size === ids.length),
 }).strict();
-const source = z.object({
+const sourceTerms = z.object({
   ...header, reviewed_creator:uuid.optional(), observed_s: number, receipt: text, event_revision: timestamp, revision: number.positive(),
   place: uuid, safety: z.enum(['PASS','FAIL','UNKNOWN']), categories: z.array(category).min(1).max(6).refine(ids => new Set(ids).size===ids.length),
-  requirements: identifiers, quality_bp: basisPoints, trend_bp: basisPoints, exposures: number, successes: number,
+  requirements: identifiers, quality_bp: basisPoints,
   quote: z.object({ minor: number,currency,party }).strict().nullable(),
-}).strict().refine(r=>r.successes<=r.exposures);
+}).strict();
+// Select exactly one evidence owner per reviewed revision. A local calculation
+// never accepts counts, a score or a community assignment from the caller.
+const source = z.union([
+  sourceTerms.extend({trend_bp:basisPoints,exposures:number,successes:number}).refine(r=>r.successes<=r.exposures),
+  sourceTerms.extend({evidence_source:z.literal('qualified_actions')}),
+]);
 const direction = z.object({seconds:number.max(2147483647), provider:text.refine(s=>s.toLowerCase()!=='approximated'), mode:z.enum(['walk','rideshare','transit','bike','drive'])}).strict();
 const fare = z.object({
   ...header, observed_s:number, receipt:text, plan_revision:timestamp, origin_stop:uuid, visit_stop:uuid,

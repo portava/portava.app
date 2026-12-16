@@ -264,6 +264,29 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("requires checked event evidence for both shadow readers and opt-ins while retaining ordinary reviews and withdrawal",async()=>{
+    for(const prefix of ["4336_","4341_"]) for (const mode of ["missing","mismatch","present"]) {
+      const sent:string[]=[];
+      const guarded=withV2SchemaCapability(base,async input=>{
+        const path=input instanceof Request?input.url:String(input);
+        if(path.includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row=>
+          row.filename.startsWith(prefix) && mode!=="present" ? mode==="missing"?[]:[{...row,checksum:"changed"}] : [row]));
+        sent.push(path);
+        return Response.json({});
+      });
+      const status=mode==="present"?200:503;
+      const rpc=(name:string,body:object)=>guarded(new Request(url+"rpc/"+name,{method:"POST",body:JSON.stringify(body)}));
+      for(const name of ["read_discovery_menu_shadow","read_event_menu_shadow","event_menu_qualified_signals"])
+        assert.equal((await rpc(name,{})).status,status);
+      for(const name of ["publish_event_menu","publish_menu_creator_review"])
+        assert.equal((await rpc(name,{p_kind:name==="publish_event_menu"?"source":"event",p:{evidence_source:"qualified_actions"}})).status,status);
+      assert.equal(sent.length,status===200?5:0);
+      assert.equal((await rpc("publish_event_menu",{p_kind:"withdraw",p:{}})).status,200);
+      assert.equal((await rpc("publish_event_menu",{p_kind:"source",p:{trend_bp:0,exposures:0,successes:0}})).status,200);
+      assert.equal((await rpc("publish_menu_creator_review",{p_kind:"trail",p:{reviewed_creator:"owner"}})).status,200);
+    }
+  });
+
   it("requires the current audience checks for event lists and every attributed mutation", async () => {
     for (const mode of ["missing", "mismatch", "present"]) {
       let forwarded = 0;

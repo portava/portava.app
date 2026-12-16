@@ -257,3 +257,8 @@ test('retained Pulse and Trips cards cannot bind new actions after audience or s
     }
   } finally { await db.close(); }
 });
+
+test('qualified community signals use actual event receipts across both shadow menus', async () => {
+  const { verifyQualifiedSignals } = await import('./helpers/eventMenuSignals.js');
+  await verifyQualifiedSignals();
+});

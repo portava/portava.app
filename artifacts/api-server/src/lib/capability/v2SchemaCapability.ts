@@ -32,12 +32,26 @@ function outsideInvitations(body?: RequestInit["body"]): boolean {
   } catch { return false; }
 }
 
+const menuPublishers = new Set(["rpc/publish_event_menu", "rpc/publish_menu_creator_review"]);
+
 function required(url: URL, path: string, body?: RequestInit["body"]) {
   const files = new Set<string>();
   const need = (key: string) => byObject.get(key)?.forEach(file => files.add(file));
   if (path.startsWith("rpc/")) {
     if (path === "rpc/trip_kernel_execute" && outsideInvitations(body)) return files;
     need(path.slice(4) + "()");
+    // New event evidence is selected explicitly. Leave existing source
+    // declarations, sessions, fare quotes and consent withdrawal available.
+    if (menuPublishers.has(path) && typeof body === "string") {
+      try {
+        const payload = JSON.parse(body)?.p;
+        if (payload && typeof payload === "object" && !Array.isArray(payload) && !Object.hasOwn(payload, "evidence_source")) {
+          files.delete("4341_event_menu_qualified_signals.sql");
+        } else {
+          need("event_menu_qualified_signals()");
+        }
+      } catch { /* Malformed requests retain the new prerequisite. */ }
+    }
     // The previous owner already supports withdrawing authority and fencing
     // an operation. Never require a new dispatch migration to stop an effect.
     if ((path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action") && typeof body === "string") {
@@ -126,7 +140,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const url = new URL(request?.url ?? String(input));
     if (url.origin !== rest.origin || !url.pathname.startsWith(rest.pathname)) return send(input, init);
     const path = decodeURIComponent(url.pathname.slice(rest.pathname.length));
-    const inspectBody = fields.has(path) || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
+    const inspectBody = fields.has(path) || menuPublishers.has(path) || path === "rpc/trip_kernel_execute" || path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action";
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);
     if (files.size) {
