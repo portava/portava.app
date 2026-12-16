@@ -45,4 +45,14 @@ On event detail, the host controls, attendee views and sheets now retire togethe
 
 The server checks used local fixtures. The screen tests mounted event detail separately. The connected replay used the mobile event services with native networking and viewport observations simulated. It did not drive native navigation, device image eviction or a process restart.
 
-Open work includes multi-device revocation, images and offline fallbacks, private hides across interrupted navigation, and an end-to-end graph or dispute correction on one retained candidate. Indoor guidance, sponsorship and new payout rules remain separate. No release gate changes follow from these local runs.
+## Interrupted private hides
+
+December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
+
+The existing focus refresh could start before a private hide committed. A page arriving later restored a hidden Pulse suggestion. Trips kept the pre-hide card if the response was already on screen. The client also accepted an unexpected status inside an HTTP success response. The new tests reproduced all three cases.
+
+The [existing action service](../../travel-buddy-standalone/src/services/eventMenuEvidence.ts) verifies the original login and an accepted, replayed or private hide receipt. Both screens retire earlier menu reads when a hide settles in the initiating session. A lost response triggers a read without repeating the write. Late replies cannot pop the next screen or discard another viewer's menu. No private list is stored on the device. The server still owns visibility. An uncertain write remains unconfirmed until the next read or explicit retry.
+
+Local coverage includes a returned Trips screen, a delayed Pulse read, a lost reply and a viewer change. A separate loopback run exercised the mobile services and real application routes. It used synthetic accounts and simulated visibility observations. The 222 comparisons include 214 reused inputs and eight fresh HTTP snapshots. The count overlaps the earlier 276-case replay.
+
+Open work includes multi-device revocation, images and offline fallbacks, and an end-to-end graph or dispute correction on one retained candidate. Indoor guidance, sponsorship and new payout rules remain separate. No release gate changes follow from these local runs.
