@@ -299,7 +299,7 @@ export function makeSchemaStrictClient(
     const filters: Array<(r: Row) => boolean> = [];
     let dead: { column: string; where: string; table: string } | null = null;
     let limit: number | null = null;
-    let orderKey: { key: string; asc: boolean } | null = null;
+    const orderKeys: { key: string; asc: boolean }[] = [];
     let written: Row[] | null = null;
     let selected = false;
     let deleting = false;
@@ -375,11 +375,15 @@ export function makeSchemaStrictClient(
           return m !== null;
         });
       }
-      if (orderKey) {
-        const { key, asc } = orderKey;
+      if (orderKeys.length) {
+        // PostgREST appends order clauses. A tie breaker never replaces the primary sort.
         out = [...out].sort((a, b) => {
-          const av = String(a[key] ?? ""), bv = String(b[key] ?? "");
-          return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+          for (const { key, asc } of orderKeys) {
+            const av = String(a[key] ?? ""), bv = String(b[key] ?? "");
+            const delta = asc ? av.localeCompare(bv) : bv.localeCompare(av);
+            if (delta) return delta;
+          }
+          return 0;
         });
       }
       if (limit !== null) out = out.slice(0, limit);
@@ -436,7 +440,7 @@ export function makeSchemaStrictClient(
       ilike: (col: string) => { note([col], `ilike("${col}")`); return b; },
       order: (col: string, o?: { ascending?: boolean }) => {
         note([col], `order("${col}")`);
-        orderKey = { key: col, asc: o?.ascending !== false }; return b;
+        orderKeys.push({ key: col, asc: o?.ascending !== false }); return b;
       },
       limit: (n: number) => { limit = n; return b; },
       insert: (rows: Row | Row[]) => {
