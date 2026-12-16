@@ -34,6 +34,7 @@ import type {
   RefundSnapshot,
   RefundState,
 } from "../PaymentProvider.js";
+import type { DisputeEvidence } from "./disputeEvidence.js";
 
 export type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly detail: string };
 export type Write = { readonly ok: true } | { readonly ok: false; readonly conflict: boolean; readonly detail: string };
@@ -278,6 +279,18 @@ export interface BookingPaymentStore {
    * write landed first, so a stale delivery can never overwrite a newer one.
    */
   updatePaymentIfUnchanged(id: string, held: PaymentCasKey, patch: Partial<BookingPaymentRecord>): Promise<Write>;
+  /**
+   * The dispute evidence held on one payment (4344). Read by the dispute path
+   * alone, so a worker running ahead of 4344 fails disputes closed and nothing
+   * else. A payment with no disputes holds `{}`; a missing row is a failed read.
+   */
+  readDisputeEvidence(paymentId: string): Promise<Read<DisputeEvidence>>;
+  /**
+   * Write the evidence and the state it implies in ONE compare-and-set
+   * statement, on the same key as updatePaymentIfUnchanged: `conflict: true`
+   * when another write landed first.
+   */
+  recordDisputeEvidence(id: string, held: PaymentCasKey, patch: { state: BookingPaymentState; disputes: DisputeEvidence; updatedAt: string }): Promise<Write>;
   /** Payments whose money is on the recipient's provider balance and not yet in a payout. */
   listUnpaidSucceededPayments(recipientPartyId: string | null): Promise<Read<readonly BookingPaymentRecord[]>>;
 

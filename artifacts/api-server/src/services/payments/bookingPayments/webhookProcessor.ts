@@ -43,6 +43,7 @@ import {
 import { applyPaymentEvent, emptyPaymentEventState } from "../paymentEventFold.js";
 import { outcome, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { stateFromIntent } from "./checkout.js";
+import { decideDispute, heldDispute, stateWithDisputes } from "./disputeEvidence.js";
 import {
   planChargebackPosting,
   planPaymentPostings,
@@ -294,7 +295,25 @@ async function applyPayout(deps: PaymentSliceDeps, snap: PayoutSnapshot, event: 
   return "applied";
 }
 
-async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, occurredAt: string): Promise<WebhookEventOutcome | string> {
+/**
+ * A dispute event, in any order (4344). Each dispute's accepted facts are held
+ * on the payment row and ordered on their own (disputeEvidence.ts), so an older
+ * opening, even under a new event id, can no longer overwrite a closed dispute.
+ * Order: record the evidence and its state (compare-and-set), THEN post what an
+ * accepted loss owes, THEN the processor marks the receipt. Every delivery of a
+ * dispute re-asserts its loss's chargeback (an idempotent replay), so a posting
+ * that failed after the loss was recorded is completed by whichever delivery
+ * of that dispute comes next.
+ */
+async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string> {
+  for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+    const r = await applyDisputeOnce(deps, snap);
+    if (r !== CAS_MISS) return r;
+  }
+  return "payment changed concurrently on every attempt";
+}
+
+async function applyDisputeOnce(deps: PaymentSliceDeps, snap: DisputeSnapshot): Promise<WebhookEventOutcome | string | typeof CAS_MISS> {
   const found = await deps.store.findPaymentByIntent(deps.provider.id, snap.intentRef);
   if (!found.ok) return "store unreadable";
   const payment: BookingPaymentRecord | null = found.value;
@@ -305,16 +324,24 @@ async function applyDispute(deps: PaymentSliceDeps, snap: DisputeSnapshot, occur
     const fare = await recordFareDispute(deps.provider, snap, deps.ledger);
     return fare === "recorded" ? "applied" : fare === "unknown" ? "ignored" : `fare dispute ${fare}`;
   }
-  if (snap.state === "lost") {
-    const f = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, snap.amount.amountMinor, occurredAt)]);
+  const held = await deps.store.readDisputeEvidence(payment.id);
+  if (!held.ok) return "dispute evidence unreadable";
+  const decision = decideDispute(held.value, snap, payment);
+  const evidence = decision.kind === "stale" ? held.value : decision.evidence;
+  if (decision.kind !== "stale") {
+    const state = stateWithDisputes(payment, evidence);
+    const nowIso = deps.now().toISOString();
+    const updatedAt = Date.parse(nowIso) > Date.parse(payment.updatedAt) ? nowIso : new Date(Date.parse(payment.updatedAt) + 1).toISOString();
+    const w = await deps.store.recordDisputeEvidence(payment.id, payment, { state, disputes: evidence, updatedAt });
+    if (!w.ok) return w.conflict ? CAS_MISS : "dispute evidence write failed";
+  }
+  const accepted = heldDispute(evidence, snap.disputeRef)?.accepted;
+  if (accepted?.state === "lost" && accepted.amountMinor > 0) {
+    // Keyed by the dispute and timed by the provider's own report of the loss, so every delivery posts the SAME content.
+    const f = await postAll(deps, [planChargebackPosting(payment, snap.disputeRef, accepted.amountMinor, accepted.updatedAt)]);
     if (f) return f;
   }
-  const state =
-    snap.state === "lost" ? "reversed"
-    : snap.state === "won" ? (payment.amountRefundedMinor > 0 ? "partially_refunded" : "succeeded")
-    : "disputed";
-  const w = await deps.store.updatePayment(payment.id, { state, updatedAt: deps.now().toISOString() });
-  return w.ok ? "applied" : "payment write failed";
+  return decision.kind === "stale" ? "stale" : "applied";
 }
 
 /** Process one delivery end to end. Never throws. */
@@ -348,7 +375,7 @@ export async function processPaymentWebhook(deps: PaymentSliceDeps, delivery: We
       case "refund": result = await applyRefund(deps, event.body.refund,event.providerEventId); break;
       case "recipient": result = await applyRecipient(deps, event.body.recipient); break;
       case "payout": result = await applyPayout(deps, event.body.payout, event); break;
-      case "dispute": result = await applyDispute(deps, event.body.dispute, event.occurredAt); break;
+      case "dispute": result = await applyDispute(deps, event.body.dispute); break;
       default: result = "ignored";
     }
     if (result !== "applied" && result !== "stale" && result !== "ignored" && result !== "duplicate") return RETRY(result);

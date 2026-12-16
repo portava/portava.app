@@ -153,6 +153,16 @@ function compareSnapshots<T extends { updatedAt: string }>(a: T, b: T, counters:
   return xb > xa ? 1 : xb < xa ? -1 : 0;
 }
 
+/**
+ * The fold's order for two reports of ONE dispute: positive when `b` is
+ * strictly later — by time, then open before closed, then canonical text. The
+ * Buddy payment's held dispute evidence (bookingPayments/disputeEvidence.ts)
+ * orders with this, so the two can never disagree about which report is newer.
+ */
+export function compareDisputeReports<T extends { updatedAt: string; state: string }>(a: T, b: T): number {
+  return compareSnapshots(a, b, (s) => [DISPUTE_RANK[s.state] ?? 0]);
+}
+
 function put<T extends { updatedAt: string }>(
   map: ReadonlyMap<string, T>,
   key: string,
