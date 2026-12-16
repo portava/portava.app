@@ -9,7 +9,7 @@ import { createRequire } from "module";
 import * as Sentry from "@sentry/node";
 import router from "./routes";
 import { createDiscoveryMenuShadow } from "./lib/masterRanking/reader.js";
-import { logger } from "./lib/logger";
+import { logger, requestLogPath } from "./lib/logger";
 import { globalErrorHandler } from "./lib/errorEnvelope";
 import { specAliasRewrite } from "./lib/specAliasRewrite";
 import { BOOT_HRTIME } from "./lib/bootTime";
@@ -116,7 +116,7 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: requestLogPath(req.url),
         };
       },
       res(res) {
