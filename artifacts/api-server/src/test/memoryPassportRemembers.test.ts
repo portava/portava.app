@@ -117,6 +117,7 @@ function makeClient(seed: Seed = {}) {
       const chain: any = {
         select: () => chain,
         eq: (col: string, val: unknown) => { filters.push([col, val]); return chain; },
+        is: (col: string, val: unknown) => { filters.push([col, val]); return chain; },
         in: () => chain,
         order: () => chain,
         limit: () => chain,
@@ -125,6 +126,12 @@ function makeClient(seed: Seed = {}) {
             const rows = seed.projections ?? [];
             const match = rows.find((r) => filters.every(([c, v]) => r[c] === v));
             return { data: match ?? null, error: null };
+          }
+          if (table === "memory_feedback") {
+            const matches = listFor(table).filter(r => filters.every(([column, value]) => r[column] === value));
+            return matches.length > 1
+              ? { data: null, error: { code: "PGRST116" } }
+              : { data: matches[0] ?? null, error: null };
           }
           return { data: singleFor(table), error: null };
         },
@@ -182,6 +189,10 @@ async function api(
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+  if (path.startsWith("/compass/me/")) {
+    assert.match(r.headers.get("cache-control") ?? "", /private, no-store/, path);
+    assert.match(r.headers.get("vary") ?? "", /Authorization/i, path);
+  }
   let parsed: any = null;
   try { parsed = await r.json(); } catch { parsed = null; }
   return { status: r.status, body: parsed };
@@ -497,4 +508,50 @@ describe("CORRECT records the corrected value and suppresses the wrong one", () 
     });
     assert.equal(missingTarget.status, 400);
   });
+});
+
+describe("Feedback receipt on a correction retry", () => {
+  const previous = {
+    user_id: ALICE, kind: "incorrect", projection_id: null, subject_type: "inferred_interest",
+    subject_id: "food", memory_type: "semantic", corrected_value: "Porto",
+  };
+  for (const [name, override, expected] of [
+    ["exact retry", {}, 201],
+    ["another correction", { corrected_value: "Lisbon" }, 409],
+    ["other owner", { user_id: "other" }, 409],
+    ["different projection", { projection_id: OWN_PROJECTION }, 409],
+    ["different action", { kind: "forget" }, 409],
+    ["different subject", { subject_id: "arts" }, 409],
+    ["different subject type", { subject_type: "city" }, 409],
+    ["different memory type", { memory_type: "episodic" }, 409],
+    ["absent receipt", null, 409],
+  ] as const) {
+    it(`checks the stored value, target and owner on a duplicate insert with ${name}`, async () => {
+      const feedback = override === null ? [] : [{ ...previous, ...override }];
+      _setTestClient(makeClient({ insertError: { code: "23505" }, feedback }), true as any);
+      const res = await api("POST", "/compass/me/passport/remembers/correct", {
+        subjectType: "inferred_interest", subjectId: "food", memoryType: "semantic", correctedValue: "Porto",
+      });
+      assert.equal(res.status, expected);
+      if (expected === 201) assert.equal(res.body.correctedValue, "Porto");
+      else {
+        assert.equal(res.body.corrected, undefined);
+        assert.doesNotMatch(JSON.stringify(res.body), /Lisbon|Porto/);
+      }
+    });
+  }
+});
+
+it("reconciles the owned projection on retry even when its source has no subject", async () => {
+  const stored = { user_id: ALICE, kind: "incorrect", projection_id: OWN_PROJECTION, subject_type: null,
+    subject_id: null, memory_type: null, corrected_value: "Porto" };
+  _setTestClient(makeClient({ insertError: { code: "23505" }, feedback: [stored],
+    projections: [{ id: OWN_PROJECTION, user_id: ALICE }] }), true as any);
+  const path = "/compass/me/passport/remembers/correct";
+  const retry = await api("POST", path, { projectionId: OWN_PROJECTION, correctedValue: "Porto" });
+  assert.equal(retry.status, 201);
+  assert.equal(retry.body.correctedValue, "Porto");
+  const conflict = await api("POST", path, { projectionId: OWN_PROJECTION, correctedValue: "Rome" });
+  assert.equal(conflict.status, 409);
+  assert.equal(stored.corrected_value, "Porto");
 });

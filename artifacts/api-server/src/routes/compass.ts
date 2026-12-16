@@ -3055,6 +3055,11 @@ router.post("/compass/me/memory/reset", async (req, res) => {
 // never read or are filtered out. See PassportRemembersService for the details.
 
 // GET /api/compass/me/passport/remembers — the owner-only remembers surface.
+router.use(["/compass/me/passport/remembers", "/compass/me/recaps", "/compass/me/on-this-day"], (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
+  next();
+});
+
 router.get("/compass/me/passport/remembers", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -3199,7 +3204,22 @@ router.post("/compass/me/passport/remembers/correct", async (req, res) => {
       subject_id: subjectId ?? null,
       corrected_value: correctedValue,
     });
-    if (error && (error as { code?: string }).code !== "23505") throw error;
+    if (error) {
+      if (error.code !== "23505") throw error;
+      // The dedupe key in 2183 omits the corrected value and memory type.
+      // A duplicate confirms this request only if the stored correction agrees.
+      let lookup = sc.from("memory_feedback").select("corrected_value, memory_type")
+        .eq("user_id", auth.user.id).eq("kind", "incorrect");
+      lookup = projectionId ? lookup.eq("projection_id", projectionId) : lookup.is("projection_id", null);
+      lookup = subjectType ? lookup.eq("subject_type", subjectType) : lookup.is("subject_type", null);
+      lookup = subjectId ? lookup.eq("subject_id", subjectId) : lookup.is("subject_id", null);
+      const prior = await lookup.maybeSingle();
+      if (prior.error) throw prior.error;
+      if (prior.data?.corrected_value !== correctedValue || prior.data.memory_type !== (memoryType ?? null)) {
+        sendError(res, "conflict", "Could not confirm this correction. Reopen your memories before trying again.");
+        return;
+      }
+    }
     res.status(201).json({
       corrected: true,
       correctedValue,
