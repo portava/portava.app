@@ -77,6 +77,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
   departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
   webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
+  recover: (apply: boolean) => fares.recoverFareChargebacks(ledger, apply),
   // A webhook delivered twice meets its own receipt (pwe_pk); every other refused statement is a surprise.
   bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),
 };

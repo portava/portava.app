@@ -125,7 +125,7 @@ interface QuoteBody {
   deposit: null;
 }
 /** A report / ineligible / results row of the payout operations. */
-interface Row { result: string; reason: string | null; payoutId: string | null; amountMinor: number; paymentId: string }
+interface Row { result: string; reason: string | null; payoutId: string | null; amountMinor: number; paymentCount: number; paymentId: string }
 const rows = (v: unknown): Row[] => v as Row[];
 
 let w: World;
@@ -1774,4 +1774,115 @@ it("reconciles signed local refund and capture events against the two Buddies' s
   assert.equal(w.ledger.balance("tax_withheld",null,"USD"),-320);
   assert.equal(w.store.bookings.get(BOOKING)?.paymentStatus,"partial");
   assert.equal(w.store.bookings.get(successor.bookingId)?.paymentStatus,"captured");
+});
+
+describe("after a handoff, each Buddy's money is their own", () => {
+  const policy = { minimumByCurrency: { USD: 100 } };
+  const of = (party: string) => w.ledger.balance("user_payable", party, "USD");
+  const SECOND = "second-buddy", SECOND_PARTY = partyIdFor(SECOND);
+  async function pay(bookingId: string, expectedTotalMinor: number, actorUserId = TRAVELER): Promise<string> {
+    const c = await startBookingCheckout(w.deps, { bookingId, actorUserId, expectedTotalMinor });
+    assert.equal(c.httpStatus, 201, JSON.stringify(c.body));
+    assert.equal((await confirmBookingPayment(w.deps, { bookingId, actorUserId, paymentMethodRef: "fake_pm_card", returnUrl: null })).httpStatus, 200);
+    await deliverAll(w, { duplicates: 1 });
+    return String(c.body["paymentId"]);
+  }
+  const done = (bookingId: string, month: string) => w.store.bookings.set(bookingId, { ...w.store.bookings.get(bookingId)!, status: "completed", completedAt: `${month}-20T18:00:00.000Z`, disputeWindowExpiresAt: `${month}-23T18:00:00.000Z` });
+  async function payOut(period: string, now: string): Promise<Row[]> {
+    w.clock.now = new Date(now);
+    const plan = rows((await planMonthlyPayouts(w.deps, policy, period)).body["report"]);
+    for (const id of plan.filter((r) => r.result === "planned").map((r) => r.payoutId!)) {
+      await executePlannedPayouts(w.deps, [id]);
+      const ref = w.store.payouts.get(id)!.payoutRef;
+      if (!ref) continue; // refused by the provider; the caller checks why
+      for (let n = 0; n < 5 && w.store.payouts.get(id)!.state !== "paid"; n++) { w.fake.control.advancePayout(ref); await deliverAll(w); }
+      assert.equal(w.store.payouts.get(id)!.state, "paid");
+    }
+    return plan;
+  }
+
+  it("reconciles each charge to its own payer, Buddy, commission, tax and named tip, whatever order the events arrive in", async () => {
+    // First booking, paid by one traveler: 4000 service + 400 tax = 4400.
+    seedBooking(w);
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4400);
+    // 1200 of the service was delivered before the handoff. Back goes 2800 + its 280 tax; its 280 commission is returned with it.
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    // The second Buddy's own booking, paid by ANOTHER traveler: 2000 + 200 tax + 150 tip named for them = 2350.
+    seedBooking(w, { bookingId: "handed-over", travelerId: "second-payer", buddyUserId: SECOND, buddyProfileId: "bp-2", serviceMinor: 2000, reviewedTipMinor: 150 });
+    const second = await startRecipientOnboarding(w.deps, { userId: SECOND, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+    w.fake.control.setRecipientOnboarding(String(second.body["recipientRef"]), "verified");
+    await deliverAll(w);
+    assert.equal((await startBookingCheckout(w.deps, { bookingId: "handed-over", actorUserId: TRAVELER, expectedTotalMinor: 2350 })).httpStatus, 403, "the first payer cannot pay for it, nor be charged for it");
+    const next = await pay("handed-over", 2350, "second-payer");
+
+    const refund = { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision" as const, amountMinor: 3080 };
+    assert.equal((await requestBookingRefund(w.deps, refund)).httpStatus, 202);
+    // Both charges are disputed, and both disputes are won. Every event arrives twice and in reverse.
+    for (const id of [first, next]) w.fake.control.resolveDispute(w.fake.control.openDispute(w.store.payments.get(id)!.intentRef!, "fraudulent").disputeRef, "won");
+    const events = w.fake.control.webhooks.pending().map((e) => e.providerEventId);
+    await deliverAll(w, { order: events.map((_, n) => events.length - 1 - n), duplicates: 1 });
+    const books = () => ({ first: of(BUDDY_PARTY), second: of(SECOND_PARTY), revenue: w.ledger.balance("platform_revenue", null, "USD"), tax: w.ledger.balance("tax_withheld", null, "USD"), processor: w.ledger.balance("processor_clearing", null, "USD") });
+    const expected = { first: -(1200 - 120), second: -(2000 - 200 + 150), revenue: -(120 + 200), tax: -(120 + 200), processor: 4400 - 3080 + 2350 };
+    assert.deepEqual(books(), expected);
+    assert.equal(Object.values(expected).reduce((n, v) => n + v, 0), 0);
+    assert.deepEqual([first, next].map((id) => [w.store.payments.get(id)!.state, w.store.payments.get(id)!.components.tipMinor]), [["partially_refunded", 0], ["succeeded", 150]]);
+
+    // A second recovery: the same decision and every event again.
+    const postings = w.ledger.postings.size;
+    await requestBookingRefund(w.deps, refund);
+    for (const id of events) await processPaymentWebhook(w.deps, w.fake.control.webhooks.redeliver(id));
+    assert.deepEqual([books(), w.ledger.postings.size, w.store.refunds.size], [expected, postings, 1]);
+
+    done(BOOKING, "2026-08"); done("handed-over", "2026-08");
+    const paid = await payOut("2026-08", "2026-09-03T00:00:00.000Z");
+    assert.deepEqual(paid.map((r) => r.amountMinor).sort(), [1080, 1950]);
+    assert.deepEqual(books(), { ...expected, first: 0, second: 0, processor: 640 });
+  });
+
+  // The provider returns its fee in proportion to the WHOLE charge, tip included: floor(800 x 3080 / 4625) = 532, not the
+  // 560 the review approved. 4317 holds that as `finance_reconciliation` (rabAppointmentBridge.db.test.ts), so it is never
+  // called settled, but no refund can reach the approved split. Returning an exact fee is a second provider call with its
+  // own recovery, so it needs a contract change, not a different number here.
+  it("a named tip does not change the fee the review approved to return", { todo: "refundPayment cannot return an exact platform fee" }, async () => {
+    seedBooking(w, { reviewedTipMinor: 225 });
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4625);
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 3080 });
+    await deliverAll(w);
+    assert.deepEqual([w.store.payments.get(first)!.platformFeeRefundedMinor, of(BUDDY_PARTY)], [560, -(1200 - 120 + 225)]);
+  });
+
+  // Who absorbs a refund made after the Buddy was paid is an open Finance decision (rab/decision-pack.md, "Separate
+  // prior-payout decision"). Until it is made nothing is taken back and nothing is deducted: the later month is planned in full.
+  it("a traveler's refund after the Buddy was paid leaves that payout and the next month's entitlement whole", async () => {
+    seedBooking(w, { reviewedTipMinor: 225 });
+    await onboardBuddy(w);
+    const first = await pay(BOOKING, 4625);
+    done(BOOKING, "2026-08");
+    const [august] = await payOut("2026-08", "2026-09-03T00:00:00.000Z");
+    const paid = structuredClone(w.store.payouts.get(august!.payoutId!)!);
+    assert.deepEqual([paid.amountMinor, paid.state, of(BUDDY_PARTY)], [3825, "paid", 0]);
+
+    // 1100 goes back to the traveler: 190 of it from the platform's fee (800 x 1100 / 4625), 910 from the Buddy's account.
+    assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100 })).httpStatus, 202);
+    await deliverAll(w, { duplicates: 1 });
+    assert.deepEqual([of(BUDDY_PARTY), w.store.payments.get(first)!.payoutId], [910, paid.id]);
+
+    seedBooking(w, { bookingId: "later", serviceMinor: 3000, startsAt: "2026-09-10T15:00:00.000Z" });
+    const later = await pay("later", 3300);
+    done("later", "2026-09");
+    const [september] = await payOut("2026-09", "2026-10-03T00:00:00.000Z");
+    assert.deepEqual([september!.amountMinor, september!.paymentCount], [2700, 1], "3000 less its own 300 commission, and nothing else");
+    // The provider will not pay 2700 from an account that is 910 short. It is refused whole, never sent smaller.
+    const refused = w.store.payouts.get(september!.payoutId!)!;
+    assert.deepEqual([refused.amountMinor, refused.state, refused.failureCode], [2700, "failed", "insufficient_balance"]);
+    assert.equal(w.store.payments.get(later)!.payoutId, null, "still the Buddy's, and in the next plan");
+    const [october] = await payOut("2026-10", "2026-11-03T00:00:00.000Z");
+    assert.equal(october!.amountMinor, 2700);
+    assert.deepEqual(w.store.payouts.get(paid.id), paid, "the August payout is not reversed or rewritten");
+    assert.equal(w.fake.control.balances().paidOut["USD"], 3825);
+    assert.equal([...w.ledger.postings.values()].filter((p) => p.kind === "payout_return").length, 0);
+  });
 });
