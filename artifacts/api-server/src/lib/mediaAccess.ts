@@ -18,7 +18,7 @@ import { filterCurrentPostAuthors } from './postAuthorAudience.js';
  * signed URL (both buckets are PRIVATE).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAcceptedTripMember, tripExists } from "./http.js";
+import { isLiveTripMember, tripExists } from "./http.js";
 import { fetchBlockedSet } from "./blocks.js";
 import { resolveProfileVisibility } from "./profileVisibility.js";
 import {
@@ -111,7 +111,7 @@ async function isCloseFriend(
 }
 
 async function isTripMember(sc: SupabaseClient, tripId: string, viewerId: string): Promise<boolean> {
-  try { return await isAcceptedTripMember(sc, tripId, viewerId); }
+  try { return await isLiveTripMember(sc, tripId, viewerId); }
   catch { return false; }
 }
 
@@ -123,7 +123,7 @@ async function canReadCrewStory(sc: SupabaseClient, story: {
   if (!trip || !story.expires_at || !(Date.parse(story.expires_at) > Date.now())) return false;
   try {
     const checks = await Promise.all([
-      tripExists(sc, trip), isAcceptedTripMember(sc, trip, story.owner_id), isAcceptedTripMember(sc, trip, viewerId),
+      tripExists(sc, trip), isLiveTripMember(sc, trip, story.owner_id), isLiveTripMember(sc, trip, viewerId),
     ]);
     return checks.every(Boolean);
   } catch { return false; }

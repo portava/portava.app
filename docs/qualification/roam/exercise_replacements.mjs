@@ -153,6 +153,9 @@ export async function exerciseReplacements({
     where l.stop_id='${stop}'`);
   const down = "../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql";
   const up = "src/migrations/4330_roam_trip_replacement_consent.sql";
+  const rosterDown = "../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql";
+  const rosterUp = "src/migrations/4343_roam_trip_access.sql";
+  const rosterInstalled = !f.upgradeReplacements;
   const snapshot = pendingState();
   assert.ok(snapshot);
   for (const file of integrated ? [ownerDown,claimDown,mixedDown,receiptDown,down] : [receiptDown,down]) {
@@ -162,6 +165,7 @@ export async function exerciseReplacements({
   }
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
+    if (rosterInstalled) install(rosterDown);
     if (integrated) {
       const wrongOrder=migrate(receiptDown);
       assert.notEqual(wrongOrder.status,0);
@@ -187,6 +191,7 @@ export async function exerciseReplacements({
         unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
           'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
     }
+    if (rosterInstalled) install(rosterUp);
     assert.equal(pendingState(),snapshot);
     log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
   } finally {
@@ -297,6 +302,9 @@ export async function exerciseReplacements({
   assert.equal(receipts(arriving),1);
   await action("host",cmd("end"),200,during.outing);
   log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
+  const {exerciseRoster}=await import("./exercise_roster.mjs");
+  await exerciseRoster({sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
+    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown});
   if (integrated) {
     const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
     await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,approve,compass,action,cmd});

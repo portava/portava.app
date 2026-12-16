@@ -401,6 +401,15 @@ export async function exerciseDiscovery({ sql, f, call, log, src, client }) {
   );
   assert.equal(await hasTrip(), true);
   assert.deepEqual(await tripMedia(), [id(89)]);
+  sql(`update trip_members set permissions='{"access":"retained_record_only"}'
+       where trip_id='${trip}' and user_id='${viewer}'`);
+  assert.equal(await hasTrip(),false);
+  assert.deepEqual(await tripMedia(),[]);
+  const retainedTrip = await call("first","/media/experiences/"+trip);
+  assert.equal(retainedTrip.title,null);
+  assert.equal(retainedTrip.available,false);
+  sql(`update trip_members set permissions=null where trip_id='${trip}' and user_id='${viewer}'`);
+  assert.deepEqual(await tripMedia(),[id(89)]);
   sql(
     `update trip_members set status='left' where trip_id='${trip}' and user_id='${viewer}'`,
   );
@@ -418,7 +427,7 @@ export async function exerciseDiscovery({ sql, f, call, log, src, client }) {
   log("Nearby disclosure, saved withdrawal and trip membership", {
     nearby: 1,
     withdrawnSaves: 1,
-    tripStates: ["invited", "accepted", "left"],
+    tripStates: ["invited", "accepted", "retained_record_only", "restored", "left"],
   });
   const gemId = (n) => "d0020000-0000-4000-8000-" + String(n).padStart(12, "0");
   sql(`insert into feature_flags(flag,enabled) values('MEDIA_VIEW_MODE_HIDDEN_GEMS_ENABLED',true) on conflict(flag) do update set enabled=true;

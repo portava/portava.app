@@ -753,6 +753,10 @@ describe("authorizeMediaAccess — the matrix", () => {
       tripMembers: members,
     });
     assert.equal(await authorizeMediaAccess(mk([{ trip_id: TRIP, user_id: VIEWER, role: "member" }]), VIEWER, "post-media", path), true);
+    // Reuse the same viewer and object without resetting the allow cache.
+    const retained = {trip_id:TRIP, user_id:VIEWER, role:"member", status:"accepted",
+      permissions:{access:"retained_record_only"}};
+    assert.equal(await authorizeMediaAccess(mk([retained]),VIEWER,"post-media",path),false);
     _clearMediaAccessCache();
     assert.equal(await authorizeMediaAccess(mk([]), VIEWER, "post-media", path), false);
   });
@@ -1857,7 +1861,8 @@ describe("Crew story media follows the exact trip", () => {
     assert.equal(await read({}), true);
   });
   it("rejects unrelated, removed or pending membership and missing trips", async () => {
-    for (const patch of [{ status: "removed" }, { status: "invited" }, { role: "invited" }, { trip_id: OWNER }]) {
+    for (const patch of [{ status: "removed" }, { status: "invited" }, { role: "invited" }, { trip_id: OWNER },
+      { permissions: { access: "retained_record_only" } }]) {
       assert.equal(await read({ tripMembers: [{ ...accepted, ...patch }] }), false);
     }
     assert.equal(await read({ tripMembers: [accepted, { ...accepted, user_id: OWNER, role: "owner", status: "removed" }] }), false);

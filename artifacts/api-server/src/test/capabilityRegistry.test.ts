@@ -419,6 +419,37 @@ describe("v2 migration checks on the service client", () => {
       }
     });
   }
+  it("requires current roster protection for admission, discovery and dispatch while preserving withdrawal", async () => {
+    for (const mismatch of [false, true]) {
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async input => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.flatMap(row => row.filename.startsWith("4343_")
+            ? mismatch ? [{...row, checksum:"old"}] : [] : [row]));
+        sent.push(String(input));
+        return Response.json({});
+      });
+      const rpc = (name: string, payload: unknown = {}) =>
+        guarded(url+"rpc/"+name, {method:"POST", body:JSON.stringify(payload)});
+      for (const name of ["roam_activity_page","roam_activity_snapshot","roam_admission_command","roam_compass_outings","roam_coordinate","roam_core_claim","roam_core_enqueue","roam_group_upload","roam_open_activity","roam_people_peers","roam_trip_action","roam_trip_panel","roam_viewer_trips","roam_watch_trip_choice","roam_watch_trips","trail_departure_facts","trail_enqueue_mixed","trail_mixed_claim","trail_mixed_effect_permit","trail_mixed_register"]) {
+        assert.equal((await rpc(name)).status,503,name);
+      }
+      for (const op of ["reserve","execute","delegate","review"])
+        assert.equal((await rpc("roam_coordinate",{op})).status,503);
+      for (const op of ["read","consent","submit"])
+        assert.equal((await rpc("roam_trip_action",{op})).status,503);
+      for (const action of ["approve","offer","accept_move","checkin","take_offer"])
+        assert.equal((await rpc("roam_admission_command",{op:"withdraw",p_command:{action}})).status,503);
+      assert.deepEqual(sent,[]);
+      for (const op of ["fence","undelegate","reconcile"])
+        assert.equal((await rpc("roam_coordinate",{op})).status,200);
+      assert.equal((await rpc("roam_trip_action",{op:"revoke"})).status,200);
+      assert.equal((await rpc("roam_watch_trip_choice",{op:"clear"})).status,200);
+      for (const action of ["withdraw","end","pause","unpublish","revoke_cohost"])
+        assert.equal((await rpc("roam_admission_command",{p_command:{action}})).status,200);
+      assert.equal((await rpc("roam_core_finish_outcome")).status,200);
+    }
+  });
   for (const prefix of ["4333_", "4334_"]) {
     it("requires the " + prefix.slice(0, 4) + " mixed worker contract before new effects", async () => {
       for (const mismatch of [false,true]) {

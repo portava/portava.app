@@ -890,6 +890,8 @@ async function exerciseSeats() {
   try {
     sql(sharedFlag+"false where flag='shared_moments_enabled'");
     const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
+    const rosterDown=migrate("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
+    assert.equal(rosterDown.status,0,rosterDown.stderr);
     if (integrated) {
       const dispatchDown=migrate("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
       assert.equal(dispatchDown.status,0,dispatchDown.stderr);
@@ -920,6 +922,8 @@ async function exerciseSeats() {
       const dispatchUp=migrate("src/migrations/4334_trail_dispatch_owner.sql");
       assert.equal(dispatchUp.status,0,dispatchUp.stderr);
     }
+    const rosterUp=migrate("src/migrations/4343_roam_trip_access.sql");
+    assert.equal(rosterUp.status,0,rosterUp.stderr);
     assert.equal(pendingState(), reclaimed);
     log("Two workers preserved the pending reservation during flag and schema rollback", {
       workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,

@@ -451,13 +451,14 @@ export async function requireTripMember(
   client: SupabaseClient,
   tripId: string,
   userId: string,
-  options: { status?: "accepted" | "any" } = {},
+  options: { status?: "accepted" | "any"; liveAudience?: boolean } = {},
 ): Promise<{ role: string } | null> {
   const { status = "accepted" } = options;
 
-  const { data, error } = await client
-    .from("trip_members")
-    .select("role, status")
+  const members = options.liveAudience
+    ? client.from("trip_members").select("role, status, permissions")
+    : client.from("trip_members").select("role, status");
+  const { data, error } = await members
     .eq("trip_id", tripId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -483,7 +484,8 @@ export async function requireTripMember(
     return null;
   }
 
-  const row = data as { role: string; status?: string | null };
+  const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
+  if (options.liveAudience && row.permissions?.access === "retained_record_only") return null;
 
   if (status === "accepted" && !isAcceptedMembership(row)) return null;
 
@@ -542,6 +544,12 @@ export async function isAcceptedTripMember(
   userId: string,
 ): Promise<boolean> {
   return (await requireTripMember(client, tripId, userId)) !== null;
+}
+
+/** A restored historical record grants no current crew audience. Other Trips
+ * callers keep access to the retained record through requireTripMember. */
+export async function isLiveTripMember(client: SupabaseClient, tripId: string, userId: string): Promise<boolean> {
+  return (await requireTripMember(client, tripId, userId, {liveAudience:true})) !== null;
 }
 
 /**

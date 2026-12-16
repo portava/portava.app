@@ -3258,17 +3258,17 @@ it claims; removing the only `made_memory` producer in `routes/memories.ts` was 
 
 ### 26.12 CM-02 — a plan compiler exists; it proposes, and it says what it did not verify
 
-`artifacts/api-server/src/services/media/MediaActionResolver.ts:839#export async function compileExperiencePlan` reads a Trail (or the
-existing event / trip experience) and `artifacts/api-server/src/services/media/MediaActionResolver.ts:899#function schedule(` puts the stops on a
+`artifacts/api-server/src/services/media/MediaActionResolver.ts:813#export async function compileExperiencePlan` reads a Trail (or the
+existing event / trip experience) and `artifacts/api-server/src/services/media/MediaActionResolver.ts:873#function schedule(` puts the stops on a
 day with start and end times, default dwell and default transit
-(`artifacts/api-server/src/services/media/MediaActionResolver.ts:822#export const PLAN_DEFAULT_TRANSIT_MINUTES`), stating
+(`artifacts/api-server/src/services/media/MediaActionResolver.ts:796#export const PLAN_DEFAULT_TRANSIT_MINUTES`), stating
 `transitBasis: "default"` and `feasibility: "not_verified"` — never a routed claim.
 `artifacts/api-server/src/compass/CompassTools.ts:615#name: "compile_plan_from_experience"` is the tool over it
 (`artifacts/api-server/src/compass/CompassTools.ts:2399#async function toolCompilePlanFromExperience`); tool count 42 → 44 with CL-03's,
 header and constant together (`artifacts/api-server/src/compass/CompassTools.ts:159#export const COMPASS_TOOL_COUNT_IN_HEADER = 46`,
 `artifacts/api-server/src/test/compassToolCountContract.test.ts:18#COMPASS_TOOL_COUNT_IN_HEADER`). The trails schema (2910) is on CI
 and not on production, so the Trail branch probes before naming a column — since V-M5 F1 through lib/capability, which also covers 3977's `review_state`
-(`artifacts/api-server/src/services/media/MediaActionResolver.ts:869#const review = await probeTrailReviewState(sc)`) and the ratchet's KNOWN entry
+(`artifacts/api-server/src/services/media/MediaActionResolver.ts:843#const review = await probeTrailReviewState(sc)`) and the ratchet's KNOWN entry
 lists the ten objects (`artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts:454#content_trails`).
 `artifacts/api-server/src/test/compassPlanCompiler.test.ts` 6 cases; M1–M5 red. **Moves N → W**: the compiler is built and its unit
 behaviour is right, and "executable" is not yet true on production (the Trail source refuses

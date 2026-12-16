@@ -664,6 +664,14 @@ describe("loadViewerTripIds — membership and ownership read isolation", () => 
       "membership and ownership must be unioned");
   });
 
+  it("keeps retained history out of a trip audience without losing genuine memberships", async () => {
+    const client = makeTripClient(
+      {kind:"ok",rows:[{trip_id:TRIP_MEMBER},{trip_id:"past",permissions:{access:"retained_record_only"}}]},
+      {kind:"ok",rows:[{id:TRIP_OWNED}]},
+    );
+    assert.deepEqual(await loadViewerTripIds(client, VIEWER), new Set([TRIP_MEMBER, TRIP_OWNED]));
+  });
+
   it("membership survives an ownership REJECTION", async () => {
     const client = makeTripClient(
       { kind: "ok", rows: [{ trip_id: TRIP_MEMBER }] },

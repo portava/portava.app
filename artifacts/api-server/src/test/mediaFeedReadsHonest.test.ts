@@ -370,6 +370,16 @@ describe("Gems feed (census-media §47)", () => {
     assert.equal(r.body.failedSources, undefined);
   });
 
+  it("my_trip withholds a destination from a record-only member", async () => {
+    const data = seed();
+    data.tables.trip_members = [{trip_id:TRIP,user_id:VIEWER,status:"accepted",role:"member",
+      permissions:{access:"retained_record_only"}}];
+    use(data);
+    const r = await get(`/media/gems-feed?areaMode=my_trip&tripId=${TRIP}`);
+    assert.equal(r.status,403);
+    assert.ok(!JSON.stringify(r.body).includes("Lisbon"));
+  });
+
   it("MG4 — my_trip: an unread trip is db_error, never 'Trip not found'", async () => {
     use(seed({ failReads: { trips: true } }));
     const r = await get(`/media/gems-feed?areaMode=my_trip&tripId=${TRIP}`);

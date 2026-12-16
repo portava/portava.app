@@ -1,3 +1,4 @@
+import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import {watchSlate,discoveryPage,type WatchScope} from "../services/roam/WatchPage.js";
 import { orderLiveForYou } from "../services/roam/LiveForYou.js";
 /**
@@ -21,7 +22,7 @@ import { createHash,randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod"; import { isExcluded, readBlockExclusions, readPairExclusion } from "../lib/exclusionSet.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
+import { requireUser, sendError, isLiveTripMember } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import {
@@ -364,7 +365,7 @@ async function resolveLinkedEntities(
       try {
         const { data, error } = await sc
           .from("trip_members")
-          .select("trip_id, status")
+          .select("trip_id, status, permissions")
           .eq("user_id", viewerUserId)
           .in("trip_id", tripIds)
           .in("role", ["owner", "co_host", "member", "viewer"]);
@@ -373,7 +374,7 @@ async function resolveLinkedEntities(
           // Accept null status (legacy rows) or explicitly 'accepted'.
           // All other statuses (invited, declined, removed, left) are outsiders.
           const status = (r as any).status as string | null | undefined;
-          if (status == null || status === "accepted") {
+          if ((status == null || status === "accepted") && retainedAccessOf(r) !== "retained_record_only") {
             s.add((r as any).trip_id as string);
           }
         }
@@ -981,11 +982,12 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     // Verify caller is a trip member
     const { data: memberRow, error: memberErr } = await sc
       .from("trip_members")
-      .select("user_id")
+      .select("user_id, role, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", user.id).eq("status","accepted")
       .maybeSingle(); if (memberErr) { req.log.error({ err: memberErr }, "gems feed: trip membership read failed"); sendError(res, "db_error", memberErr.message); return; } // §47: unread is not "Not a trip member"
-    if (!memberRow && (tripRow as any).owner_id !== user.id) {
+    if ((!memberRow || memberRow.role === "invited" || retainedAccessOf(memberRow) === "retained_record_only")
+      && (tripRow as any).owner_id !== user.id) {
       sendError(res, "forbidden", "Not a trip member");
       return;
     }
@@ -2423,7 +2425,7 @@ async function verifyMediaAccess(
 
     // trip_only posts require accepted trip membership (viewer or author)
     if (visibility === "trip_only" && authorId !== viewerUserId) {
-      if (!tripId || !(await isAcceptedTripMember(sc, tripId, viewerUserId))) return null;
+      if (!tripId || !(await isLiveTripMember(sc, tripId, viewerUserId))) return null;
     }
 
     // Private-ACCOUNT gate. The check above is about the POST's own visibility;

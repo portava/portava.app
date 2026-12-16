@@ -11614,8 +11614,8 @@ On the real schema, a stranger was served all 24 visibility × state events, whe
   - `GET /route-plans/:id` (`artifacts/api-server/src/routes/routePlan.ts:341#const isMember = await isAcceptedTripMember(client, plan.tripId, user.id);`);
   - `lib/trailLiveIntel.ts` (`artifacts/api-server/src/lib/trailLiveIntel.ts:101#authorized = (await requireTripMember(sc, plan.trip_id, viewerId)) !== null;`).
 - **The rule:** the owner, and the trip's ACCEPTED crew as `lib/http.ts` `requireTripMember` defines it (`artifacts/api-server/src/lib/http.ts:450#export async function requireTripMember(`):
-  - roles owner, co_host, member and viewer with status `accepted` (`artifacts/api-server/src/lib/http.ts:494#return ["owner", "co_host", "member", "viewer"].includes(row.role)`);
-  - the trip's owner when they hold no membership row (`artifacts/api-server/src/lib/http.ts:482#if (trip && (trip as any).owner_id === userId) return { role: "owner" };`);
+  - roles owner, co_host, member and viewer with status `accepted` (`artifacts/api-server/src/lib/http.ts:496#return ["owner", "co_host", "member", "viewer"].includes(row.role)`);
+  - the trip's owner when they hold no membership row (`artifacts/api-server/src/lib/http.ts:483#if (trip && (trip as any).owner_id === userId) return { role: "owner" };`);
   - a THROW when either read fails.
 
 It is reused as it is, not restated. A draft or cancelled plan is its owner's alone, which is stricter than the three readers, which admit the crew to a draft. `lib/tripPolicy.ts`, named as a candidate in this lane's brief, does not exist at this tree.

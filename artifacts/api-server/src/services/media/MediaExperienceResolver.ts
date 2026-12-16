@@ -13,6 +13,7 @@
  * live label (current state, if any, comes only from the gated live-claim read).
  */
 
+import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkEventEligibility } from "../../routes/events.js";
 import {
@@ -308,13 +309,13 @@ export async function readVisibleMediaTrip(
     try {
       const { data: member, error } = await (sc as any)
         .from("trip_members")
-        .select("role")
+        .select("role, permissions")
         .eq("trip_id", tripId)
         .eq("user_id", viewer.viewerId)
         .in("role", TRIP_MEMBER_ROLES)
         .eq("status", "accepted")
         .maybeSingle();
-      mayView = !error && Boolean(member);
+      mayView = !error && Boolean(member) && retainedAccessOf(member) !== "retained_record_only";
     } catch {
       mayView = false;
     }

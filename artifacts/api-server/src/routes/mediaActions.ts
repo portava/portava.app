@@ -28,6 +28,7 @@
  *     trip-plan endpoint; it writes nothing (Compass stays propose-only).
  */
 
+import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
@@ -171,12 +172,13 @@ export async function ownsAttachmentEntity(
 
     const member = await sc
       .from("trip_members")
-      .select("user_id")
+      .select("user_id, role, permissions")
       .eq("trip_id", entityId)
       .eq("user_id", userId)
       .eq("status", "accepted")
       .maybeSingle();
-    return !member.error && Boolean(member.data);
+    return !member.error && Boolean(member.data) && member.data?.role !== "invited"
+      && retainedAccessOf(member.data) !== "retained_record_only";
   } catch {
     return false;
   }

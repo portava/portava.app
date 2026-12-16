@@ -23,7 +23,7 @@
  * by a resolved PGRST116 "multiple rows" the way an unconstrained table's can.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAcceptedTripMember } from "./http.js";
+import { isLiveTripMember } from "./http.js";
 
 export type MediaContext = {
   contextType: "trip" | "event";
@@ -152,7 +152,7 @@ async function isContextParticipant(
     // the canonical helper instead of restating half of it. A read failure
     // raises, and the enclosing catch denies — fail-closed as everywhere
     // else in this module.
-    return isAcceptedTripMember(sc, context.contextId, viewerId);
+    return isLiveTripMember(sc, context.contextId, viewerId);
   }
   const [{ data: rsvp, error: rsvpError }, { data: role, error: roleError }] =
     await Promise.all([

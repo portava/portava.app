@@ -20,6 +20,7 @@
  * Fail-closed: if blocks cannot be fetched, return empty (never risk surfacing
  * content from blocked users).
  */
+import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { readWholeColumn } from "./feedReads.js"; import { readBlockDirection, readMuteExclusions } from "./exclusionSet.js"; // census-media §47: gate lists read whole, by key
 
 import { isFlagEnabled } from "./featureFlags.js";
@@ -563,7 +564,7 @@ export async function loadViewerTripIds(
   const tripIds = new Set<string>();
 
   const [memberOutcome, ownerOutcome] = await Promise.allSettled([
-    sc.from("trip_members").select("trip_id").eq("user_id", viewerUserId).eq("status","accepted").in("role", ACCEPTED_TRIP_ROLES),
+    sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerUserId).eq("status","accepted").in("role", ACCEPTED_TRIP_ROLES),
     sc.from("trips").select("id").eq("owner_id", viewerUserId),
   ]);
 
@@ -573,6 +574,7 @@ export async function loadViewerTripIds(
       console.warn("loadViewerTripIds: trip_members read failed (non-fatal):", error);
     } else {
       for (const row of data ?? []) {
+        if (retainedAccessOf(row) === "retained_record_only") continue;
         const id = (row as any)?.trip_id;
         if (id) tripIds.add(String(id));
       }

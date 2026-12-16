@@ -357,6 +357,13 @@ describe("GET /media/:id/actions — resolveMediaActions", () => {
    */
   const DB_DOWN = { message: "server closed the connection unexpectedly", code: "08006" };
 
+  it("excludes a retained trip from editable destinations", async () => {
+    const sc = makeSc(baseData({ ...editableTripFixture(), trip_members:[
+      {trip_id:TRIP_1, user_id:VIEWER, role:"member", status:"accepted", permissions:{access:"retained_record_only"}},
+    ]}));
+    assert.deepEqual(await loadPlanEditableTripIds(sc,VIEWER),[]);
+  });
+
   it("loadPlanEditableTripIds returns null — not [] — when trip_members cannot be read", async () => {
     const sc = makeSc(baseData({ posts: [makePost()], ...editableTripFixture() }), [], (t) =>
       t === "trip_members" ? DB_DOWN : null);
@@ -548,6 +555,15 @@ describe("POST /media/:id/attachments entity authorization", () => {
     // owning user, so this route rejects them rather than reaching for a table.
     assert.equal(await ownsAttachmentEntity(sc, OWNER, "place", ENTITY), false);
     assert.equal(await ownsAttachmentEntity(sc, OWNER, "observation", ENTITY), false);
+  });
+
+  it("a history-only member cannot attach new media to a trip", async () => {
+    const sc = makeSc({
+      trips: [{ id: ENTITY, owner_id: OWNER }],
+      trip_members: [{ trip_id: ENTITY, user_id: MEMBER, role:"member", status:"accepted",
+        permissions:{access:"retained_record_only"} }],
+    });
+    assert.equal(await ownsAttachmentEntity(sc,MEMBER,"trip",ENTITY),false);
   });
 
   it("allows an accepted trip member, but not a pending member", async () => {
@@ -798,6 +814,21 @@ describe("buildDoThisExperiencePlan — converts an eligible experience into a p
       "`eligibleTripIds: []` is a positive enumeration on the wire; this says it was never taken",
     );
   });
+
+  for (const access of [{status:"removed"}, {status:"accepted",permissions:{access:"retained_record_only"}}]) {
+    it("withholds private trip references and plans after access changes to " + access.status, async () => {
+      const sc = makeSc(baseData({
+        trips: [{id:TRIP_1, owner_id:AUTHOR_A, visibility:"members", title:"Private"}],
+        trip_members: [{trip_id:TRIP_1, user_id:VIEWER, role:"member", ...access}],
+        events: [], posts: [makePost({trip_id:TRIP_1})],
+      }));
+      const viewer = await resolveViewer(sc, VIEWER, {needFollows:true});
+      const result = await resolveMediaActions(sc, viewer, MEDIA_1, Date.now());
+      assert.ok(result);
+      assert.equal(result.entityRefs.some(ref => ref.kind === "trip"),false);
+      assert.equal(await buildDoThisExperiencePlan(sc, viewer, TRIP_1, Date.now()),null);
+    });
+  }
 
   it("an experience the viewer cannot see → null (no plan, §47)", async () => {
     const sc = makeSc(

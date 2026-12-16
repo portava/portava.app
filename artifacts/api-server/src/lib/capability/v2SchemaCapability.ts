@@ -52,6 +52,20 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
         }
       } catch { /* Malformed requests retain the new prerequisite. */ }
     }
+    // Keep the previous owner's stop and recovery commands available.
+    // A host approving a named party still needs current Trips access.
+    if (files.has("4343_roam_trip_access.sql") && typeof body === "string") {
+      try {
+        const payload = JSON.parse(body);
+        if ((path === "rpc/roam_admission_command" &&
+               ["withdraw", "end", "unpublish", "pause", "revoke_cohost"].includes(payload?.p_command?.action))
+          || (path === "rpc/roam_watch_trip_choice" && payload?.op === "clear")
+          || (path === "rpc/roam_trip_action" && payload?.op === "revoke")
+          || (path === "rpc/roam_coordinate" && ["undelegate", "fence", "reconcile"].includes(payload?.op))) {
+          files.delete("4343_roam_trip_access.sql");
+        }
+      } catch { /* Keep the membership check on unknown input. */ }
+    }
     // The previous owner already supports withdrawing authority and fencing
     // an operation. Never require a new dispatch migration to stop an effect.
     if ((path === "rpc/roam_coordinate" || path === "rpc/roam_trip_action") && typeof body === "string") {

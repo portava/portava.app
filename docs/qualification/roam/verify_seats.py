@@ -25,7 +25,7 @@ parser.add_argument("--output", required=True, type=Path, help="Directory for th
 parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
 parser.add_argument("--replacements-only", action="store_true", help="Run just the mounted Trips replacement case in a clean clone")
 parser.add_argument("--upgrade-replacements", action="store_true",
-                    help="Prepare pending work on 4323 and apply 4330–4334 only inside the disposable copy")
+                    help="Prepare pending work on 4323 and apply 4330–4334 and 4343 only inside the disposable copy")
 args = parser.parse_args()
 if args.upgrade_replacements and not (args.replacements_only and args.migrated_template):
     parser.error("The pending upgrade requires --replacements-only and an integrated --migrated-template")
@@ -68,6 +68,15 @@ try:
             raise RuntimeError("Expected an empty local candidate including mixed job claims, abandonment fences and trip access")
         print("Using installed combined owners", args.template, flush=True)
         migrations = []
+    if migrations:
+        # The isolated pre-Roam template predates Trips reservation links.
+        # Install the unchanged private predicate from that migration only.
+        source = (api/"src/migrations/4304_trip_reservation_links.sql").read_text()
+        start = source.index("CREATE FUNCTION public.trip_reservation_participant(")
+        if query("SELECT to_regprocedure('public.trip_reservation_participant(uuid,uuid)') IS NULL") == "t":
+            query(source[start:source.index("$$;", start)+3] +
+                  "REVOKE ALL ON FUNCTION public.trip_reservation_participant(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;")
+            print("Isolated template with Trips predicate from 4304", flush=True)
     rollout = [p for p in migrations if int(p.name[:4]) >= 4252] if args.rehearse_rollout else []
     for migration in migrations:
         if migration not in rollout:

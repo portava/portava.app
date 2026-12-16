@@ -22,6 +22,7 @@
  * (pre-launch = empty is normal).
  */
 
+import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { filterMediaByCurrentPlace, visibleMediaPlaceIds } from "../../lib/media/mediaPlaceGovernance.js";
 import {
@@ -1125,6 +1126,7 @@ export async function loadPeopleAffinities(
       }
       for (const r of (data as any[]) ?? []) {
         if (String(r?.status ?? ACCEPTED_MEMBERSHIP_STATUS) !== ACCEPTED_MEMBERSHIP_STATUS) continue;
+        if (label === "trip_members" && (r?.role === "invited" || retainedAccessOf(r) === "retained_record_only")) continue;
         if (r?.[groupCol] != null) mine.push(String(r[groupCol]));
       }
     } catch {
@@ -1138,6 +1140,7 @@ export async function loadPeopleAffinities(
       if (error) return;
       for (const r of (data as any[]) ?? []) {
         if (String(r?.status ?? ACCEPTED_MEMBERSHIP_STATUS) !== ACCEPTED_MEMBERSHIP_STATUS) continue;
+        if (label === "trip_members" && (r?.role === "invited" || retainedAccessOf(r) === "retained_record_only")) continue;
         const uid = r?.user_id == null ? null : String(r.user_id);
         if (!uid || uid === viewerId) continue;
         into.add(uid);
@@ -1151,8 +1154,8 @@ export async function loadPeopleAffinities(
     peers(
       "trip_members",
       "trip_id",
-      () => (sc as any).from("trip_members").select("trip_id, user_id, status").eq("user_id", viewerId),
-      (groups) => (sc as any).from("trip_members").select("trip_id, user_id, status").in("trip_id", groups),
+      () => (sc as any).from("trip_members").select("trip_id, user_id, status, role, permissions").eq("user_id", viewerId),
+      (groups) => (sc as any).from("trip_members").select("trip_id, user_id, status, role, permissions").in("trip_id", groups),
       tripCrewIds,
     ),
     peers(
