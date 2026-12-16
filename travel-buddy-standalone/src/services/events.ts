@@ -427,8 +427,32 @@ export async function removeEventRole(
 
 // ── Attendance ────────────────────────────────────────────────────────────────
 
-export async function selfCheckIn(eventId: string): Promise<ApiResult<{ ok: boolean; checkedInAt: string }>> {
-  return apiCall(`/api/events/${eventId}/checkin`, { method: 'POST' });
+export async function selfCheckIn(
+  eventId: string, context: OwnedApiContext,
+): Promise<ApiResult<{ ok: boolean; checkedInAt: string }>> {
+  const owner = context.owner;
+  if (!owner?.isCurrent()) return { ok: false, message: 'Reopen this event to check in.' };
+  const path = `/api/events/${eventId}`;
+  const valid = (value: unknown): value is string =>
+    typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value));
+  try {
+    const res = await fetchOwnedApi(path + '/checkin', { ...context, method: 'POST' });
+    const reply = await res.json();
+    if (res.ok && reply?.ok === true && valid(reply.checkedInAt))
+      return { ok: true, data: { ok: true, checkedInAt: reply.checkedInAt } };
+    if (!res.ok && [400, 401, 403, 404, 409].includes(res.status))
+      return { ok: false, message: typeof reply?.message === 'string' ? reply.message : 'Check-in is unavailable.' };
+  } catch {
+    // The write may have succeeded. Reconcile once under the original owner.
+  }
+  type AttendanceRead = { id: string; isPrivate?: boolean; locked?: boolean; myAttendanceState?:
+    { event_id: string; user_id: string; checked_in_at: string | null } | null };
+  const detail = await apiCall<AttendanceRead>(path, {}, context);
+  const state = detail.data?.myAttendanceState;
+  if (detail.ok && detail.data?.id === eventId && !detail.data.isPrivate && !detail.data.locked &&
+      state?.event_id === eventId && state.user_id === owner.ownerId && valid(state.checked_in_at))
+    return { ok: true, data: { ok: true, checkedInAt: state.checked_in_at } };
+  return { ok: false, message: 'Could not confirm your check-in. Please try again.' };
 }
 
 export async function confirmAttendance(

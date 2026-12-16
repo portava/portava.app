@@ -10,7 +10,8 @@
  * Check-in is a self-report (decision TM-EV-01): the host confirms attendance
  * separately, from the host dashboard.
  */
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { CircleCheck, MapPinCheck } from 'lucide-react-native';
 import { selfCheckIn, type EventDetail } from '../../services/events.ts';
@@ -19,6 +20,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 interface Props {
   event: EventDetail;
+  viewerId: string | null | undefined;
   /** Called after a successful check-in so the screen can refresh. */
   onCheckedIn?: () => void;
   /** Injectable clock for tests. */
@@ -29,11 +31,22 @@ function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function EventCheckInCard({ event, onCheckedIn, now }: Props) {
+export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
   const times = readAttendanceTimes(event.myAttendanceState);
   const [checkedInAt, setCheckedInAt] = useState<string | null>(times.checkedInAt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setCheckedInAt(times.checkedInAt);
+    setBusy(false);
+    setError(null);
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [event, viewerId, times.checkedInAt]);
 
   const isStaff = event.isHost || event.myRole === 'host' || event.myRole === 'co_host';
   if (isStaff || event.myRsvp !== 'going') return null;
@@ -69,21 +82,33 @@ export function EventCheckInCard({ event, onCheckedIn, now }: Props) {
   }
 
   async function handleCheckIn() {
-    if (busy) return;
+    if (pending.current || busy) return;
+    const owner = captureMessagingOwnerRequest();
+    if (!owner?.isCurrent() || owner.ownerId !== viewerId) {
+      setError('Reopen this event to check in.');
+      return;
+    }
+    const request = new AbortController();
+    pending.current = request;
+    const isCurrent = () => pending.current === request && owner.isCurrent();
     setBusy(true);
     setError(null);
     try {
-      const res = await selfCheckIn(event.id);
-      if (res.ok && res.data?.checkedInAt) {
+      const res = await selfCheckIn(event.id, { owner, signal: request.signal, isCurrent });
+      if (!isCurrent()) return;
+      if (res.ok && res.data?.ok === true && typeof res.data.checkedInAt === 'string' && Number.isFinite(Date.parse(res.data.checkedInAt))) {
         setCheckedInAt(res.data.checkedInAt);
         onCheckedIn?.();
       } else {
         setError(res.message ?? 'Check-in did not go through. Please try again.');
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Check-in did not go through. Please try again.');
+    } catch {
+      if (isCurrent()) setError('Could not confirm your check-in. Please try again.');
     } finally {
-      setBusy(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -100,13 +125,14 @@ export function EventCheckInCard({ event, onCheckedIn, now }: Props) {
           onPress={handleCheckIn}
           disabled={busy}
           accessibilityRole="button"
+          accessibilityState={{ busy, disabled: busy }}
           accessibilityLabel="Check in"
           testID="event-checkin-button"
         >
           {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>Check in</Text>}
         </Pressable>
       </View>
-      {error ? <Text style={s.error} testID="event-checkin-error">{error}</Text> : null}
+      {error ? <Text style={s.error} accessibilityRole="alert" testID="event-checkin-error">{error}</Text> : null}
     </View>
   );
 }

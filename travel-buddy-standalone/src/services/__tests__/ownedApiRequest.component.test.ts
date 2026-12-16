@@ -10,7 +10,7 @@ import { acceptTripInvite, declineTripInvite, getPendingTripInvites } from '../t
 import { acceptTripInvite as acceptFromFriends } from '../friends.ts';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
-import { deleteDraft, listEvents, readEventBookmarks, saveEvent, unsaveEvent } from '../events.ts';
+import { deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
 import { fetchOwnedApi } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -286,4 +286,47 @@ it('keeps bookmark batches owner-bound and refuses unexpected, ambiguous or late
   expect(await read()).toBeNull();
   expect(await read()).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(6);
+});
+
+const arrival = '2026-10-01T18:00:00.123456+00:00';
+const attendance = { event_id: 'market', user_id: 'owner-a', checked_in_at: arrival };
+const attended = { id: 'market', myAttendanceState: attendance };
+it.each([
+  [attended, true],
+  [{ ...attended, locked: true }, false],
+  [{ ...attended, isPrivate: true }, false],
+  [{ ...attended, id: 'fair' }, false],
+  [{ ...attended, myAttendanceState: { ...attendance, user_id: 'owner-b' } }, false],
+  [{ ...attended, myAttendanceState: { ...attendance, event_id: 'other' } }, false],
+  [{ ...attended, myAttendanceState: { ...attendance, checked_in_at: '1' } }, false],
+  [{ ...attended, myAttendanceState: null }, false],
+] as const)('reconciles lost check-in replies with only the initiating attendee and event %#', async (detail, accepted) => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockRejectedValueOnce(new Error('lost reply'))
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => detail });
+  const result = await selfCheckIn('market', { owner });
+  expect(result.ok).toBe(accepted);
+  if (accepted) expect(result.data?.checkedInAt).toBe(arrival);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenNthCalledWith(1, 'https://api.test/api/events/market/checkin', expect.objectContaining({ method: 'POST' }));
+  expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://api.test/api/events/market', expect.objectContaining({ method: 'GET', cache: 'no-store' }));
+});
+
+it('accepts a confirmed arrival and reports a closed window without a second request', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, checkedInAt: arrival }) })
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ message: 'Check-in has closed' }) });
+  expect((await selfCheckIn('market', { owner })).data?.checkedInAt).toBe(arrival);
+  expect(await selfCheckIn('market', { owner })).toEqual({ ok: false, message: 'Check-in has closed' });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('does not reconcile a check-in under a new session after a lost reply', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a','session-b'));
+    return { ok: true, checkedInAt: arrival };
+  } });
+  expect((await selfCheckIn('market', { owner })).ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
