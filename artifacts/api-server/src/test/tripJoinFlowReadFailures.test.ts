@@ -208,6 +208,23 @@ describe("GET /trips/:tripId/invitable-users: no picker out of a read that faile
     });
   });
 
+  it("does not offer an existing invitation, removed, declined or retained-only membership", async () => {
+    const s = baseState();
+    const guest = s.trip_members.find(m => m.user_id === CARL && m.trip_id === TRIP)!;
+    await withServer(s, new Set(), async port => {
+      for (const [role,status,permissions] of [
+        ["member","removed",null], ["viewer","declined",null], ["invited","invited",null],
+        ["invited","accepted",null], ["co_host","left",{access:"retained_record_only"}],
+      ] as const) {
+        Object.assign(guest,{role,status,permissions});
+        const reply = await call(port,"GET",`/api/trips/${TRIP}/invitable-users`,"alice");
+        assert.equal(reply.status,200);
+        assert.deepEqual(reply.body.groupMembers,[]);
+        assert.deepEqual(reply.body.otherFollowers.map((u: {id:string}) => u.id),[DORA]);
+      }
+    });
+  });
+
   for (const [key, what] of [
     ["trip_members:list", "the crew roster (crew would be offered as people to invite)"],
     ["user_friendships:list@user_a", "the friends the caller added (\"nobody to invite\")"],

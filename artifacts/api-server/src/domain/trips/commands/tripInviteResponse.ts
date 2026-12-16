@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createHash } from "node:crypto";
-import { IDEMPOTENCY_KEY_HEADER, readCommandEnvelope, setTripVersionHeader } from "./tripKernel.js";
+import { createHash, randomUUID } from "node:crypto";
+import { executeTripCommand, sendKernelRejection, IDEMPOTENCY_KEY_HEADER, readCommandEnvelope, setTripVersionHeader } from "./tripKernel.js";
 import type { Request, Response } from "express";
 import { readTripAcceptanceHost } from "../../../lib/tripTrustGate.js";
 import { sendError } from "../../../lib/http.js";
@@ -34,7 +34,52 @@ export function reviewedInvitation(req:Request, res:Response, trip:string, guest
   }
   const revision = invitationRevision(trip, guest, host, row);
   if (supplied !== undefined && supplied !== revision) return changed(res);
-  return {invitation:{...server,revision},key:env.idempotencyKey};
+  return {invitation:{...server,revision,...(supplied !== undefined ? {reviewed:true} : {})},key:env.idempotencyKey};
+}
+
+interface PriorMember {
+  role: string;
+  status?: string | null;
+  permissions?: {access?: string} | null;
+  created_at?: string;
+  permissions_version?: number;
+}
+
+export function mayInviteAgain(row: PriorMember) {
+  return row.status === "left" && ["member","co_host","viewer"].includes(row.role)
+    && row.permissions?.access !== "retained_record_only";
+}
+
+/** The organizer can request a new invitation, never restore a departed
+ * traveler directly. The command carries only the server-read generation. */
+export async function inviteAgain(req:Request,res:Response,sc:SupabaseClient,kernel:SupabaseClient|null,
+  trip:string,host:string,guest:string,row:PriorMember) {
+  if (!mayInviteAgain(row) || !row.created_at || !Number.isSafeInteger(row.permissions_version)) {
+    res.status(409).json({error:"membership_inactive",message:"This membership is no longer active."});
+    return false;
+  }
+  const env=readCommandEnvelope(req);
+  if (!env.ok) { sendError(res,"invalid_payload",env.message); return false; }
+  const departure={role:row.role,created_at:row.created_at,permissions_version:row.permissions_version};
+  if (kernel) {
+    const result=await executeTripCommand(kernel,{
+      commandId:randomUUID(),type:"INVITE_PARTICIPANT",actorUserId:host,tripId:trip,
+      expectedTripVersion:env.expectedTripVersion,idempotencyKey:env.idempotencyKey,
+      payload:{user_id:guest,departure},
+    });
+    if (!result.ok) { sendKernelRejection(res,result,req.log); return false; }
+    setTripVersionHeader(res,result.version);
+    return true;
+  }
+  const {data,error}=await sc.rpc("trip_open_return_invite",{
+    p_trip:trip,p_host:host,p_guest:guest,p_key:env.idempotencyKey,p_previous:departure,
+  });
+  if (error || typeof data !== "boolean") {
+    sendError(res,"degraded_unavailable","Could not confirm the new invitation.");
+    return false;
+  }
+  if (!data) { changed(res); return false; }
+  return true;
 }
 
 function keyedCommand(trip:string,actor:string,target:string,action:Action,key:string,invitation:object) {

@@ -219,6 +219,7 @@ it('serves accepted succession, private copies and dated exports over the instal
     assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${trip}' AND (payload_json->'payload') ? 'invitation'`),'0');
     t.diagnostic('Transferred organizer alone could see and revoke the outgoing invitation. Kernel decline prevented a repeat.');
 
+    const legacyAccept=randomUUID();
     // Use the same PostgREST client to verify the legacy conditional writes.
     exec(`UPDATE feature_flags SET enabled=false WHERE flag='trip_kernel_enabled';
       UPDATE user_interaction_cooldowns SET expires_at=now() WHERE user_id='${successor}' AND target_user_id='${outsider}'`);
@@ -261,7 +262,7 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal((await invite()).status,201);
       t.diagnostic("Legacy decline rolled back on a forced cooldown failure. Retry committed a 48-hour wait and refused a new invitation.");
       exec(`UPDATE trip_members SET status='invited' WHERE trip_id='${trip}' AND user_id='${outsider}'`);
-      const legacyAccept=randomUUID(), seen=await revision();
+      const seen=await revision();
       loseReply=legacyAccept;
       await assert.rejects(retry(outsider,acceptPath,{},legacyAccept,200,seen),/fetch failed|socket|terminated/);
       assert.equal(loseReply,undefined);
@@ -288,9 +289,112 @@ it('serves accepted succession, private copies and dated exports over the instal
     }
     assert.equal(scalar(`SELECT count(*) FROM trip_invitation_response_scope WHERE trip_id='${trip}'`),'5');
     t.diagnostic("Two lost HTTP replies, cross-screen retries, old keys, replacement, changed host, actor, guest, action and failed write verified.");
+    const [a,b]=[successor,outsider].sort();
+    exec(`INSERT INTO public.user_friendships(user_a,user_b) VALUES ('${a}','${b}');
+      INSERT INTO public.plan_editors(trip_id,user_id) VALUES ('${trip}','${owner}')`);
+    const mine=`trip_id='${trip}' AND user_id='${outsider}'`;
+    const state=()=>scalar(`SELECT role::text||'/'||status FROM trip_members WHERE ${mine}`);
+    const picker=async()=>{
+      const result=await linkCall(successor,trip,'invitable-users');
+      assert.equal(result.status,200);
+      const list=z.object({otherFollowers:z.array(z.object({id:z.string()}))}).parse(await result.json());
+      return list.otherFollowers.some(person=>person.id===outsider);
+    };
+    const chat=()=>scalar(`SELECT count(*) FROM message_thread_members m JOIN message_threads t ON t.id=m.thread_id
+      WHERE t.trip_id='${trip}' AND t.thread_type='trip' AND m.user_id='${outsider}' AND m.left_at IS NULL`);
+    let priorKey=legacyAccept;
+    let priorExit:string|null=null;
+    for (const enabled of [false,true]) {
+      const before=scalar(`SELECT version FROM trips WHERE id='${trip}'`);
+      const ctx=randomUUID();
+      const threadMember=`user_id='${outsider}' AND thread_id IN
+        (SELECT id FROM message_threads WHERE trip_id='${trip}' AND thread_type='trip')`;
+      if (enabled) {
+        // A separate, explicit departure from the chat must survive a trip invitation.
+        exec(`UPDATE message_thread_members SET left_at=now() WHERE ${threadMember} AND left_at IS NULL`);
+        priorExit=scalar(`SELECT left_at FROM message_thread_members WHERE ${threadMember}`);
+        assert.ok(priorExit);
+      }
+      exec(`UPDATE feature_flags SET enabled=${enabled} WHERE flag='trip_kernel_enabled';
+        UPDATE trip_members SET role='co_host',permissions='{"can_edit":true}',joined_at=now() WHERE ${mine};
+        INSERT INTO public.plan_editors(trip_id,user_id) VALUES ('${trip}','${outsider}');
+        INSERT INTO public.event_menu_contexts(id,session_id,device_session,viewer,surface,trip,city,origin,
+          starts_s,ends_s,observed_s,until_s,budget_minor,currency,party,menu_size,interests,requirements,seen_ids,hidden_ids,share_access)
+          VALUES ('${ctx}',gen_random_uuid(),gen_random_uuid(),'${outsider}','trip_planning','${trip}','Lisbon','${place}',
+          100,200,90,150,0,'EUR',2,1,'{}','{step-free}','{}','{}',true);
+        UPDATE trip_members SET status='left' WHERE ${mine}`);
+      assert.equal(await picker(),true);
+      const add={userId:outsider,role:'member'};
+      assert.equal((await linkCall(successor,trip,'members',add)).status,409);
+      const send=randomUUID(), body={userId:outsider};
+      const sent=await retry(successor,tripPath+'invite',body,send,201);
+      assert.equal(sent.version!==null,enabled);
+      assert.equal(state(),'invited/invited');
+      assert.equal(await picker(),false);
+      assert.equal(scalar(`SELECT count(*) FROM public.trip_return_invitations WHERE trip_id='${trip}'
+        AND traveler_id='${outsider}' AND departure->>'role'='co_host' AND departure->>'plan_editor'='true'
+        AND departure->'permissions'->>'can_edit'='true'`),enabled?'2':'1');
+      assert.equal(chat(),'0');
+      const first=await revision();
+      const pristine=snapshot();
+      await retry(successor,tripPath+'invite',body,send,200);
+      await retry(outsider,acceptPath,{},priorKey,409,first);
+      await retry(outsider,acceptPath,{},randomUUID(),409);
+      assert.equal((await linkCall(successor,trip,'members',add)).status,409);
+      await call(outsider,'',undefined,403);
+      const remove=await fetch('http://127.0.0.1:'+appPort+'/api'+tripPath+'members/'+outsider,
+        {method:'DELETE',headers:{authorization:'Bearer '+successor}});
+      assert.equal(remove.status,409);
+      assert.equal(snapshot(),pristine);
+      const undo=randomUUID();
+      const stopped=await retry(successor,cancelPath,cancel,undo,200,first);
+      assert.equal(state(),'member/left');
+      assert.deepEqual(await retry(successor,cancelPath,cancel,undo,200,first),stopped);
+      await retry(successor,tripPath+'invite',body,send,409);
+      await retry(successor,tripPath+'members',{...body,role:'invited'},randomUUID(),201);
+      const second=await revision();
+      assert.notEqual(first,second);
+      await retry(successor,cancelPath,cancel,undo,409,first);
+      await retry(outsider,acceptPath,{},randomUUID(),409,first);
+      const decline=randomUUID();
+      const declined=await retry(outsider,declinePath,{},decline,200,second);
+      assert.equal(state(),'member/left');
+      assert.deepEqual(await retry(outsider,tripPath+'decline-invite',{},decline,200,second),declined);
+      assert.equal((await invite()).status,403);
+      assert.equal((await linkCall(successor,trip,'members',{...body,role:'invited'})).status,403);
+      exec(`UPDATE user_interaction_cooldowns SET expires_at=now() WHERE user_id='${successor}'
+        AND target_user_id='${outsider}' AND cooldown_type='trip_invite'`);
+      assert.equal((await invite()).status,201);
+      const final=await revision();
+      assert.notEqual(final,second);
+      const fresh=randomUUID();
+      await retry(outsider,tripPath+'accept-invite',{},fresh,200,final);
+      priorKey=fresh;
+      // Wait for the asynchronous sync to finish its PostgREST reads before teardown.
+      await call(outsider,'');
+      if (priorExit) {
+        assert.equal(chat(),'0');
+        assert.equal(scalar(`SELECT left_at FROM message_thread_members WHERE ${threadMember}`),priorExit);
+      } else {
+        for(let i=0;i<50 && chat()==='0';i++) await new Promise(resolve=>setTimeout(resolve,30));
+        assert.equal(chat(),'1');
+      }
+      assert.equal(state(),'member/accepted');
+      assert.equal(scalar(`SELECT count(*) FROM trip_members WHERE ${mine}
+        AND permissions IS NULL AND invite_link_id IS NULL AND joined_at IS NULL`),'1');
+      assert.equal(scalar(`SELECT count(*) FROM plan_editors WHERE ${mine}`),'0');
+      assert.equal(scalar(`SELECT count(*) FROM plan_editors WHERE trip_id='${trip}' AND user_id='${owner}'`),'1');
+      assert.equal(scalar(`SELECT share_access FROM public.event_menu_contexts WHERE id='${ctx}'`),'f');
+      assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${trip}' AND (payload_json->'payload') ? 'departure'`),'0');
+      assert.equal(Number(scalar(`SELECT version FROM trips WHERE id='${trip}'`)),Number(before)+(enabled?6:0));
+      t.diagnostic(`kernel=${enabled} departed co-host visible, invited, cancelled, declined, blocked for cooldown and rejoined by fresh review. Prior grants and sharing stayed withdrawn.`);
+    }
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
     pg.kill();await ended;_setTestServiceClient(null);_setTestClient(null,false);
+    // As in tripMembershipThreadAtomic, tear down only this fixture's
+    // conversation before deleting the synthetic trip that owns it.
+    exec(`DELETE FROM public.message_threads WHERE trip_id='${trip}' AND thread_type='trip'`);
     people.forEach(deleteUser);exec(`DELETE FROM places WHERE id='${place}'`);
   }
 });

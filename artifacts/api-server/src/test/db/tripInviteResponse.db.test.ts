@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { HAVE_DB, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
+import { HAVE_DB, asUser, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 
 describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LOCAL_DB_URL required"}, () => {
   let trip: string, host: string, guest: string;
@@ -94,6 +94,83 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
   }
   const responseSql = (cmd:Record<string,unknown>, enabled:boolean|null) =>
     `SELECT public.trip_invitation_response_once(${jsonLiteral(cmd)},${enabled===null?"NULL":enabled})`;
+  const depart=()=>{
+    exec(`UPDATE public.trip_members SET role='co_host',status='left',permissions_version=7
+      WHERE trip_id='${trip}' AND user_id='${guest}'`);
+    return {role:'co_host',created_at:invitation.created_at,permissions_version:7};
+  };
+  const sendAgain=(enabled:boolean,departure:object,key:string=randomUUID())=>enabled
+    ? `SELECT public.trip_kernel_execute(${jsonLiteral({...issue("INVITE_PARTICIPANT",host,{user_id:guest,departure}),idempotency_key:key})})`
+    : `SELECT json_build_object('ok',public.trip_open_return_invite('${trip}','${host}','${guest}','${key}',${jsonLiteral(departure)}))`;
+  const history=()=>scalar(`SELECT count(*) FROM public.trip_return_invitations WHERE trip_id='${trip}'`);
+  it("keeps departure history service-only and refuses a direct owner delete while inactive",()=>{
+    for(const role of ["anon","authenticated","service_role"]){
+      const allowed=role==="service_role"?"t":"f";
+      for(const signature of ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)","trip_close_return_invite(uuid,uuid)"])
+        assert.equal(scalar(`SELECT has_function_privilege('${role}','public.${signature}','EXECUTE')`),allowed);
+      for(const op of ["SELECT","INSERT","UPDATE","DELETE"])
+        assert.equal(scalar(`SELECT has_table_privilege('${role}','public.trip_return_invitations','${op}')`),
+          ["SELECT","INSERT"].includes(op)?allowed:"f");
+    }
+    assert.equal(scalar("SELECT relrowsecurity FROM pg_class WHERE oid='public.trip_return_invitations'::regclass"),"t");
+    const prior=depart();
+    const erase=()=>asUser(host,`DELETE FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${guest}' RETURNING status;`);
+    assert.deepEqual(erase(),[]);
+    assert.equal(respond(sendAgain(true,prior)).ok,true);
+    assert.deepEqual(erase(),[]);
+    assert.equal(membership(),"invited/invited");
+  });
+  for(const enabled of [false,true]){
+    const path=enabled?"kernel":"legacy";
+    it(path+" cannot repurpose an old receipt, changed generation, retained, removed or declined row",()=>{
+      const prior=depart(), before=facts();
+      const old=scalar(`SELECT idempotency_key FROM public.trip_command_receipts WHERE trip_id='${trip}' AND command_type='INVITE_PARTICIPANT'`);
+      assert.ok(old);
+      assert.equal(respond(sendAgain(enabled,prior,old)).ok,false);
+      for(const wrong of [{permissions_version:6},{role:"member"},{created_at:"2022-01-01"}])
+        assert.equal(respond(sendAgain(enabled,{...prior,...wrong})).ok,false);
+      for(const update of ["permissions='{\"access\":\"retained_record_only\"}'","permissions=NULL,status='removed'","status='declined'"]){
+        exec(`UPDATE public.trip_members SET ${update} WHERE trip_id='${trip}' AND user_id='${guest}'`);
+        assert.equal(respond(sendAgain(enabled,prior)).ok,false);
+      }
+      assert.equal(facts(),before);
+      assert.equal(history(),"0");
+    });
+    it(path+" renewal and a competing send commit just one pending generation",async()=>{
+      const prior=depart();
+      await assertQueuedResponse(sendAgain(enabled,prior),sendAgain(!enabled,prior));
+      assert.equal(membership(),"invited/invited");
+      assert.equal(history(),"1");
+      refused(issue("SET_PARTICIPANT_ROLE",host,{role:"co_host",user_id:guest}));
+      refused(issue("REMOVE_PARTICIPANT",host,{user_id:guest}));
+      refused(accept());
+      assert.equal(respond(legacy("accept")).ok,false);
+      assert.equal(membership(),"invited/invited");
+    });
+    it(path+" observes a new wait committed while the invitation was queued",async()=>{
+      const prior=depart(), before=facts();
+      await assertQueuedResponse(`UPDATE public.trips SET title='Wait' WHERE id='${trip}';
+        INSERT INTO public.user_interaction_cooldowns(user_id,target_user_id,cooldown_type,expires_at)
+          VALUES ('${host}','${guest}','trip_invite',now()+interval '48 hours');
+        SELECT json_build_object('ok',true)`,sendAgain(enabled,prior));
+      assert.equal(membership(),"co_host/left");
+      assert.equal(history(),"0");
+      assert.equal(facts(),before);
+    });
+    it(path+" preserves history and editor rights on a failed invitation write",()=>{
+      const prior=depart(), before=facts();
+      const constraint="fail_return_"+randomUUID().replaceAll("-","");
+      exec(`INSERT INTO public.plan_editors VALUES ('${trip}','${guest}');
+        ALTER TABLE public.trip_members ADD CONSTRAINT ${constraint} CHECK(trip_id<>'${trip}' OR status<>'invited') NOT VALID`);
+      try{
+        assert.throws(()=>respond(sendAgain(enabled,prior)),new RegExp(constraint));
+        assert.equal(history(),"0");
+        assert.equal(membership(),"co_host/left");
+        assert.equal(facts(),before);
+        assert.equal(scalar(`SELECT count(*) FROM public.plan_editors WHERE trip_id='${trip}' AND user_id='${guest}'`),"1");
+      }finally{exec(`ALTER TABLE public.trip_members DROP CONSTRAINT ${constraint}`);}
+    });
+  }
   const review = () => ({...invitation,revision:"a".repeat(64)});
   it("withholds response keys, guest bindings and the lookup from API users", () => {
     for (const role of ["anon","authenticated","service_role"]) {

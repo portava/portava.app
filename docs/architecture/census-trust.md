@@ -2035,7 +2035,7 @@ section is the later statement. Each was re-measured here, not inherited from th
    I counted them: **seven** modules — `services/interactionPermissions.ts:354`,
    `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, `lib/calls/callGatewayAdapter.ts:265`,
    `domain/telegraph/policies/conversationCapabilityPolicy.ts:199`, `routes/tripCrewLocation.ts:484#getRestrictionState(sc, user.id)`,
-   `routes/messaging.ts:703`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1235#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
+   `routes/messaging.ts:703`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1237#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
    I checked the half that decides it rather than the half that is wrong: `grep -rn
    getRestrictionState src/compass src/routes/discovery*.ts` returns **nothing**, so *"`src/compass/`
    and `routes/discovery*.ts` contain no call"* still holds and the row is still `N`.
@@ -4400,7 +4400,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
   Under `hosting`, a group-trip change is refused at every shared-plan door, and a solo trip goes through. The
   shared-plan doors are add, edit, remove, delete and reorder, plus add-to-plan from places, meetups, gems,
   reservations, events, the layover plan and Telegraph suggestions; the first is
-  `artifacts/api-server/src/routes/trips.ts:1852#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
+  `artifacts/api-server/src/routes/trips.ts:1857#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
   CREATE_PROPOSAL and `/replan`) refuse under `hosting` or `messaging`. Each refusal uses the restriction's own
   sentence.
 - **Compass.** The tools' create_proposal and add_to_trip, and both confirms (plan proposal and Autopilot), go through
