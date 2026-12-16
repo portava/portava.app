@@ -48,6 +48,8 @@ At `398a6a57b` both runs show 298 open locations and 334 confirmed controls. The
 
 At `57b48ef18`, [the original scan](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-sender/original/REPORT.md) and [the stricter copy](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-sender/verified/REPORT.md) used the same source digest. Both still exit 1. The [comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-sender/crosswalk.csv) shows two newly named close actions in Safe Return and Emergency Help. Local tests used each button to return. The stricter scan still shows 296 open locations, 93 fixed and nine stale. Its 332 confirmed controls are counted separately.
 
+The [timer checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-plan-timer/README.md) at `555e4af68` reproduced eight failures, then passed all 34. The [crosswalk](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-plan-timer/crosswalk.csv) marks the plan-end selection fixed. Both checkers still exit 1 with 295 open locations and 331 confirmed controls.
+
 ## Safe Return grant and mobile review
 
 At `57b48ef18`, [sender recovery](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/safe-return-sender/README.md) connects the existing stop action to a private list of the current traveler's open shares. An interrupted start or stop triggers a read. The application does not retry a write automatically. The new API coverage went from 15 failures to 15 passes. All 19 focused mobile tests passed. Local PostgreSQL recorded one stop event for two concurrent requests. Device restart and deployed database checks remain open.
