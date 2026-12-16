@@ -131,6 +131,7 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
 export function deviceQueueRuntime(): QueueRuntime {
   const storage = async () => (await import('@react-native-async-storage/async-storage')).default;
   return {
+    captureAccount: captureObservedOwnerSnapshot,
     storage: {
       getItem: async (key) => (await storage()).getItem(key),
       setItem: async (key, value) => (await storage()).setItem(key, value), allKeys: async () => (await storage()).getAllKeys(), // §37.8: every account's jobs, for the staged-part sweep

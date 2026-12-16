@@ -111,3 +111,91 @@ it('a persisted notification cancellation blocks replay after a fresh JS lifetim
     assert.equal(lifetime.signal.reason, 'user'); assert.equal(n.uploads(), 0);
   } finally { lifetime.dispose(); }
 });
+
+it('refuses to overwrite an unreadable queue with a new upload', async () => {
+  const first = newPostcardUploadJob('prior', 'a', input, 1);
+  for (const raw of ['{', '', '{}', '[null]', JSON.stringify([{ ...first, accountId: 'b' }]),
+    JSON.stringify([first, first]), JSON.stringify([{ ...first, stage: 'future' }]),
+    JSON.stringify([{ ...first, input: { ...input, visibility: undefined } }])]) {
+    let writes = 0;
+    const queue = new PostcardUploadQueue({
+      storage: { getItem: async () => raw, setItem: async () => { writes++; } },
+      accountId: async () => 'a', now: () => 2, newId: () => 'next', deps: async () => deps(),
+    });
+    await assert.rejects(queue.enqueue(input));
+    assert.equal(writes, 0);
+  }
+});
+
+it('a transient read failure keeps the original job intact for a restart', async () => {
+  const first = newPostcardUploadJob('prior', 'a', input, 1);
+  let raw = JSON.stringify([first]);
+  let offline = true;
+  let count = 0;
+  const runtime = {
+    storage: { getItem: async () => { if (offline) throw new Error('read unavailable'); return raw; },
+      setItem: async (_key: string, value: string) => { raw = value; } },
+    accountId: async () => 'a', now: () => 2, newId: () => 'next',
+    deps: async () => deps({ putWhole: async () => { count++; return { ok: true }; } }),
+  };
+  await assert.rejects(new PostcardUploadQueue(runtime).enqueue(input));
+  assert.equal(raw, JSON.stringify([first]));
+  offline = false;
+  const relaunched = new PostcardUploadQueue(runtime);
+  await relaunched.resumePending();
+  await relaunched.resumePending();
+  assert.equal(count, 1);
+  const jobs = await relaunched.list();
+  assert.deepEqual(jobs.map(job => [job.id, job.stage]), [['prior', 'done']]);
+});
+
+it('never returns a private list read across accounts or emits a late enqueue to the next account', async () => {
+  const raw = JSON.stringify([newPostcardUploadJob('prior', 'a', input, 1)]);
+  let account = 'a';
+  let switchOnRead = true;
+  const events: string[] = [];
+  const queue = new PostcardUploadQueue({
+    storage: { getItem: async () => { if (switchOnRead) account = 'b'; return raw; },
+      setItem: async () => { account = 'b'; } },
+    accountId: async () => account, now: () => 2, newId: () => 'next', deps: async () => deps(),
+  });
+  queue.subscribe(event => events.push(event.job.id));
+  assert.deepEqual(await queue.list(), []);
+  account = 'a';
+  switchOnRead = false;
+  assert.equal(await queue.enqueue(input), null);
+  assert.deepEqual(events, []);
+});
+
+it('rejects an enqueue that loses its sign-in while waiting for the stored list', async () => {
+  let valid = true;
+  let writes = 0;
+  const queue = new PostcardUploadQueue({
+    storage: { getItem: async () => { valid = false; return null; }, setItem: async () => { writes++; } },
+    captureAccount: () => ({ ownerId: 'a', isCurrent: () => valid }),
+    accountId: async () => 'a', now: () => 2, newId: () => 'next', deps: async () => deps(),
+  });
+  await assert.rejects(queue.enqueue(input), /session changed/);
+  assert.equal(writes, 0);
+});
+
+it('reports a post-save interruption and resumes from the original durable entry on return', async () => {
+  let reads = 0;
+  let raw: string | null = null;
+  let completed = 0;
+  const runtime = {
+    storage: { getItem: async () => { if (++reads === 2) throw new Error('unavailable'); return raw; },
+      setItem: async (_key: string, value: string) => { raw = value; } },
+    accountId: async () => 'a', captureAccount: () => ({ ownerId: 'a', isCurrent: () => true }),
+    now: () => 2, newId: () => 'next',
+    deps: async () => deps({ complete: async () => { completed++; return { ok: true, data: {} }; } }),
+  };
+  const queue = new PostcardUploadQueue(runtime);
+  const paused = new Promise<string>(resolve => queue.subscribe(e => { if (e.paused) resolve(e.job.id); }));
+  const saved = await queue.enqueue(input);
+  assert.equal(await paused, saved!.id);
+  assert.equal(completed, 0);
+  await queue.resumePending();
+  assert.equal(completed, 1);
+  assert.deepEqual((await queue.list()).map(job => [job.id, job.stage]), [['next', 'done']]);
+});

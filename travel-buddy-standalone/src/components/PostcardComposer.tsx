@@ -32,6 +32,7 @@ import {
 import { validateMedia } from '../services/media.ts';
 import { readFileBlob, uploadVideoPoster } from '../services/media/uploadHttp.ts';
 import { normalizePickedAsset, prepareImageForUpload } from '../services/media/mediaProcessing.ts';
+import { captureLocalAccount } from '../services/accountId.ts';
 import { isResumableMediaUploadEnabled } from '../services/media/uploadTransportFlag.ts';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -110,16 +111,21 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   // unsubscribes — it does NOT cancel: the queue owns the upload.
   const queuedJobRef = useRef<string | null>(null);
   const queueUnsubRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => queueUnsubRef.current?.(), []);
+  const draftOwner = useRef<ReturnType<typeof captureLocalAccount>>(null);
+  const generation = useRef(0);
+  const handingOff = useRef(false);
+  useEffect(() => () => { generation.current++; queueUnsubRef.current?.(); }, []);
   const { pickMedia } = useMediaPicker();
 
   async function pickPostcardMedia() {
+    const owner = captureLocalAccount();
+    const selection = generation.current;
     const assets = await pickMedia({
       title: asset ? 'Replace media' : 'Add media',
       mediaTypes: ['images', 'videos'],
       videoMaxDuration: 60,
     });
-    if (assets?.[0]) applyAsset(assets[0]);
+    if (assets?.[0] && selection === generation.current) applyAsset(assets[0], owner);
   }
 
 
@@ -172,6 +178,9 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   }
 
   function reset() {
+    generation.current++;
+    draftOwner.current = null;
+    handingOff.current = false;
     setPhase('pick');
     setAsset(null);
     setCaption('');
@@ -218,7 +227,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
 
   // applyAsset validates and stores the picked asset. Called directly from
   // pickPostcardMedia after the useMediaPicker chooser resolves.
-  function applyAsset(picked: ImagePicker.ImagePickerAsset) {
+  function applyAsset(picked: ImagePicker.ImagePickerAsset, owner: ReturnType<typeof captureLocalAccount>) {
     const mimeType =
       picked.mimeType ??
       (picked.type === 'video' ? 'video/mp4' : 'image/jpeg');
@@ -259,6 +268,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
       }
     }
 
+    draftOwner.current = owner;
     setAsset({
       uri: picked.uri,
       mimeType,
@@ -275,7 +285,14 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   }
 
   async function handlePost() {
-    if (!asset) return;
+    if (!asset || handingOff.current) return;
+    const queued = isResumableMediaUploadEnabled();
+    const owner = draftOwner.current;
+    const attempt = generation.current;
+    if (queued) {
+      if (!owner?.isCurrent()) { reset(); setError('Choose your photo or video again after signing in.'); return; }
+      handingOff.current = true;
+    }
     setError(null);
     setPhase('uploading');
     setProgress(0);
@@ -285,13 +302,22 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     // over 4096 px, or over 15 MB) is resized on this device, so it neither
     // travels whole only to be resampled nor is refused on arrival. A photo
     // inside the envelope, and every video, is uploaded untouched.
-    const upload = await withinServerEnvelope(asset);
-    if (!upload) return;
-
-    if (isResumableMediaUploadEnabled()) {
-      await postThroughQueue(upload);
+    if (queued && owner) {
+      try {
+        const upload = await withinServerEnvelope(asset);
+        if (upload && generation.current === attempt) await postThroughQueue(upload, owner, attempt);
+      } catch {
+        if (generation.current !== attempt) return;
+        if (!owner.isCurrent()) { reset(); return; }
+        setError('Could not save this upload on your device. Try posting again.');
+        setPhase('pick');
+      } finally {
+        if (generation.current === attempt) handingOff.current = false;
+      }
       return;
     }
+    const upload = await withinServerEnvelope(asset);
+    if (!upload) return;
 
     // Structured canonical location via the shared Place → payload mapping
     // (same one the Memory composer uses): city/country strings for display
@@ -437,7 +463,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
 
   async function cancelQueuedJob(jobId: string) {
     stopWatchingQueue();
-    const { getPostcardUploadQueue } = await import('../services/media/postcardUploadQueue.ts');
+    const { getPostcardUploadQueue } = require('../services/media/postcardUploadQueue.ts') as typeof import('../services/media/postcardUploadQueue.ts');
     (await getPostcardUploadQueue()).cancel(jobId);
   }
 
@@ -446,9 +472,11 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
    * persists it before the first request and resumes it after a closed screen,
    * a backgrounded app or a relaunch. This composer only WATCHES the job.
    */
-  async function postThroughQueue(upload: PickedAsset) {
-    const { getPostcardUploadQueue } = await import('../services/media/postcardUploadQueue.ts');
+  async function postThroughQueue(upload: PickedAsset, owner: NonNullable<ReturnType<typeof captureLocalAccount>>, attempt: number) {
+    const { getPostcardUploadQueue } = require('../services/media/postcardUploadQueue.ts') as typeof import('../services/media/postcardUploadQueue.ts');
     const queue = await getPostcardUploadQueue();
+    if (attempt !== generation.current) return;
+    if (!owner.isCurrent()) { reset(); return; }
     const job = await queue.enqueue({
       asset: normalizePickedAsset({
         uri: upload.uri,
@@ -465,16 +493,21 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
       location: { ...postcardLocationFields(place, layover), ...tripFields },
       addToPassport: true,
       stampOverlay: stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
-    });
-    if (!job) {
-      setError('Please sign in to continue');
-      setPhase('pick');
+    }, owner);
+    if (attempt !== generation.current) {
+      if (job && owner.isCurrent()) queue.cancel(job.id);
+      return;
+    }
+    if (!job || !owner.isCurrent()) {
+      reset();
+      setError('Please sign in and choose your photo or video again.');
       return;
     }
     queuedJobRef.current = job.id;
     queueUnsubRef.current?.();
     queueUnsubRef.current = queue.subscribe((e) => {
-      if (e.job.id !== job.id) return;
+      if (e.job.id !== job.id || e.job.accountId !== owner.ownerId || !owner.isCurrent()) return;
+      if (e.paused) { setError('Upload paused. Return to the app to try again.'); return; }
       if (typeof e.progress === 'number') setProgress(e.progress);
       if (e.job.stage === 'done') {
         stopWatchingQueue();
@@ -758,6 +791,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
               {progressPct < 5 ? 'Preparing upload…' : `Uploading ${progressPct}%`}
             </Text>
 
+            {error && <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>}
             {/* Progress bar */}
             <View style={s.progressTrack}>
               <View style={[s.progressFill, { width: `${progressPct}%` }]} />

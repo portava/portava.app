@@ -31,12 +31,16 @@ import {
   type PostcardUploadJob,
 } from './postcardUploadPipeline.ts';
 
+type QueueOwner = { ownerId: string; isCurrent(): boolean };
+
 export interface QueueStorage {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>; /** census-media §37.8: every stored key, so the staged-part sweep can see every account's jobs. Optional: absent ⇒ unknown. */ allKeys?(): Promise<readonly string[]>;
 }
 
 export interface QueueRuntime {
+  /** Device runtime captures the SDK session before reading persisted state. */
+  captureAccount?(): QueueOwner | null;
   storage: QueueStorage;
   accountId(): Promise<string | null>;
   newId(): string;
@@ -47,6 +51,8 @@ export interface QueueRuntime {
 
 export interface QueueEvent {
   job: PostcardUploadJob;
+  /** A durable job paused when a later read or checkpoint could not finish. */
+  paused?: boolean;
   /** Fraction of the file's bytes that have landed, while the bytes stage runs. */
   progress?: number;
 }
@@ -87,19 +93,35 @@ export class PostcardUploadQueue {
   }
 
   private async load(accountId: string): Promise<PostcardUploadJob[]> {
-    try {
-      const raw = await this.rt.storage.getItem(queueKey(accountId));
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      return Array.isArray(parsed) ? (parsed as PostcardUploadJob[]).filter((j) => j && j.accountId === accountId) : [];
-    } catch {
-      return [];
+    // Only a missing key means empty. A read error, broken JSON, duplicate
+    // or newer record must leave the entire stored queue untouched.
+    const raw = await this.rt.storage.getItem(queueKey(accountId));
+    if (raw === null) return [];
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { throw new Error('Upload queue is unreadable'); }
+    if (!Array.isArray(parsed)) throw new Error('Upload queue is unreadable');
+    const seen = new Set<string>();
+    for (const job of parsed) {
+      if (!job || job.accountId !== accountId || typeof job.id !== 'string' || !job.id || seen.has(job.id) ||
+          !Number.isSafeInteger(job.runs) || job.runs < 0 || !Number.isFinite(job.createdAt) || !Number.isFinite(job.updatedAt) ||
+          !['queued', 'shell', 'slot', 'bytes', 'poster', 'done', 'failed', 'cancelled'].includes(job.stage) ||
+          typeof job.input?.asset?.uri !== 'string' || !job.input.asset.uri ||
+          !['public', 'private', 'trip_only'].includes(job.input.visibility) ||
+          typeof job.input.addToPassport !== 'boolean') {
+        throw new Error('Upload queue is unreadable');
+      }
+      seen.add(job.id);
     }
+    return parsed;
   }
 
-  private upsert(accountId: string, job: PostcardUploadJob): Promise<void> {
+  private upsert(accountId: string, job: PostcardUploadJob, creating?: () => boolean): Promise<void> {
     const next = this.writeChain.then(async () => {
       const jobs = await this.load(accountId);
+      if (creating && !creating()) throw new Error('Upload session changed');
       const i = jobs.findIndex((j) => j.id === job.id);
+      if (creating && i >= 0) throw new Error('Upload already exists');
+      if (!creating && i < 0) throw new Error('Upload no longer queued');
       if (i >= 0) jobs[i] = job; else jobs.push(job);
       const live = jobs.filter((j) => !TERMINAL_STAGES.has(j.stage));
       const done = jobs.filter((j) => TERMINAL_STAGES.has(j.stage)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEEP_TERMINAL);
@@ -111,23 +133,33 @@ export class PostcardUploadQueue {
 
   /** The signed-in account's jobs, newest first. */
   async list(): Promise<PostcardUploadJob[]> {
-    const accountId = await this.rt.accountId();
+    const owner = this.rt.captureAccount?.();
+    if (this.rt.captureAccount && !owner) return [];
+    const accountId = owner?.ownerId ?? await this.rt.accountId();
     if (!accountId) return [];
-    return (await this.load(accountId)).sort((a, b) => b.createdAt - a.createdAt);
+    const jobs = await this.load(accountId);
+    if (owner ? !owner.isCurrent() : await this.rt.accountId() !== accountId) return [];
+    return jobs.sort((a, b) => b.createdAt - a.createdAt);
   }
 
   /**
    * Record the job, then start (or join) the runner. Resolves once the job is
    * DURABLE — not when it finishes. Null when no account is signed in.
    */
-  async enqueue(input: PostcardUploadInput): Promise<PostcardUploadJob | null> {
+  async enqueue(input: PostcardUploadInput, source?: QueueOwner): Promise<PostcardUploadJob | null> {
+    const owner = source ?? this.rt.captureAccount?.();
+    if (this.rt.captureAccount && !owner) return null;
     const accountId = await this.rt.accountId();
-    if (!accountId) return null;
+    const current = () => !owner || (owner.ownerId === accountId && owner.isCurrent());
+    if (!accountId || !current()) return null;
     const job = newPostcardUploadJob(this.rt.newId(), accountId, input, this.rt.now());
-    await this.upsert(accountId, job);
+    await this.upsert(accountId, job, current);
+    if (await this.rt.accountId() !== accountId || !current()) return null;
     this.emit({ job });
     if (this.draining) this.drainAgain = true;
-    void this.resumePending();
+    void this.resumePending().catch(() => {
+      if (owner?.isCurrent()) this.emit({ job, paused: true });
+    });
     return job;
   }
 
@@ -171,7 +203,7 @@ export class PostcardUploadQueue {
         if (job.postId) await deps.discardShell(job.postId).catch(() => {});
         job = { ...job, stage: 'failed', retryable: false, lastError: 'Upload gave up after repeated failures', updatedAt: this.rt.now() };
         await this.upsert(accountId, job);
-        this.emit({ job });
+        if (deps.isCurrent?.() !== false) this.emit({ job });
         continue;
       }
       let latest = job;
@@ -209,7 +241,7 @@ export function _setPostcardUploadQueue(queue: PostcardUploadQueue | null): void
 export async function getPostcardUploadQueue(): Promise<PostcardUploadQueue> {
   if (_queue) return _queue;
   const { deviceQueueRuntime } = await import('./postcardUploadDevice.ts');
-  _queue = new PostcardUploadQueue(deviceQueueRuntime());
+  _queue ??= new PostcardUploadQueue(deviceQueueRuntime());
   return _queue;
 }
 

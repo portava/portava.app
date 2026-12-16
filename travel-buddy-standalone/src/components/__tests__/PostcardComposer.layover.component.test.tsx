@@ -177,3 +177,48 @@ test('after a post resets the composer, a second layover postcard still starts p
   expect(postcards.createPostcard.mock.calls[1][0].visibility).toBe('private');
   expect(postcards.createPostcard.mock.calls[1][0].layoverSessionId).toBe('sess-1');
 });
+
+import { _setTestAccountId } from '../../services/accountId.ts';
+import { _setTestResumableUploadFlag } from '../../services/media/uploadTransportFlag.ts';
+import { PostcardUploadQueue, _setPostcardUploadQueue } from '../../services/media/postcardUploadQueue.ts';
+
+describe('durable upload handoff', () => {
+  let writes = 0;
+  beforeEach(() => {
+    writes = 0;
+    _setTestAccountId('owner');
+    _setTestResumableUploadFlag(true);
+    _setPostcardUploadQueue(new PostcardUploadQueue({
+      storage: { getItem: async () => '{', setItem: async () => { writes++; } },
+      accountId: async () => 'owner', now: () => 1, newId: () => 'one',
+      deps: async () => { throw new Error('no transport'); },
+    }));
+  });
+  afterEach(() => {
+    _setPostcardUploadQueue(null);
+    _setTestAccountId(undefined);
+    _setTestResumableUploadFlag(null);
+  });
+
+  test('an unreadable device queue preserves the draft with a retry action', async () => {
+    const view = await pickAndPost(undefined);
+    await fireEvent.press(view.getByText('Post'));
+    expect(await view.findByText(/could not save this upload/i)).toBeTruthy();
+    expect(view.getByText('Post')).toBeTruthy();
+    expect(view.getByText('Change')).toBeTruthy();
+    expect(writes).toBe(0);
+    expect(postcards.createPostcard).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  test('replacing the sign-in between selecting and posting retires the original photo', async () => {
+    const view = await pickAndPost(undefined);
+    _setTestAccountId('owner');
+    await fireEvent.press(view.getByText('Post'));
+    expect(await view.findByText('Library')).toBeTruthy();
+    expect(view.queryByText('Change')).toBeNull();
+    expect(writes).toBe(0);
+    expect(postcards.createPostcard).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+});
