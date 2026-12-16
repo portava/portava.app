@@ -110,6 +110,14 @@ At `60528b5f0`, the regular composer reuses the original media slot for **Retry 
 
 [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/postcard-acknowledgments/README.md) covers 341 mobile, 86 queue and transport and 205 API checks. Replayed held and approved files preserved moderation, passport, counts and stored bytes. The two live Passport suites stopped at their project guard and remain open. The regular flow retains confirmation in memory only. Recovery after its process exits, a missing initial shell ID, concurrent server commits and physical devices need separate evidence.
 
+## Story publication and crew privacy
+
+The regular composer previously reoffered Share after losing a publication reply and could continue after a session change. At `a92532c8d` it uses the observed owner, the existing binary transfer and the owner's live Story list. **Check status** only reads. A single live match on the original media, author, caption, trip and exact audience settings can complete the action. Pending, unreadable, duplicate, expired, mismatched and capped results remain uncertain. A recording stamp waits for the original receipt. An unreadable owner list now retries before offering a new post.
+
+At `de39de0f1`, Trip Crew opens the existing Trips list. The Story API checks current acceptance before insertion. A shared trip previously authorized a different trip’s feed entry. The feed now checks both people against the Story's exact trip, preserving the owner fallback only when no membership row exists. A truncated roster refuses. Legacy Close Friends flags narrow access. The media reader uses Trips membership for the crew file and trip cover. The same 41-trip local fixture took 84 membership and owner lookups before and 6 after. These are counted client calls, without a production latency claim.
+
+[Local checks and receipts](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/story-publication-crew/README.md) cover 376 mobile, 394 integrated server and 234 additional media checks. The mobile checks include simulated file transfer, retained screens, account changes, permission loss and audience selection after retry. Check status operates while the draft is open. Process death, the owner's 100-row cap, real native transfers, signed-link expiration on a device and deployed behavior remain open.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
