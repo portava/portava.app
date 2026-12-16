@@ -4,11 +4,12 @@
  * Shows a guide's profile, stats, level, city expertise, and their contributed gems.
  * Route: /gems/guide/[userId]
  */
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
 import { useState, useCallback, useEffect } from 'react';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import {
-  View, Text, StyleSheet, ScrollView,
+  View, Text, StyleSheet,
   TouchableOpacity, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -123,7 +124,7 @@ function GuideForViewer({ userId }: { userId: string }) {
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView
+      <EventMenuScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); void refreshGems(); }} />}
         onScroll={navBarScrollHandler}
@@ -184,7 +185,7 @@ function GuideForViewer({ userId }: { userId: string }) {
           </View>
         )}
         <NavBarFiller />
-      </ScrollView>
+      </EventMenuScrollView>
     </SafeAreaView>
   );
 }

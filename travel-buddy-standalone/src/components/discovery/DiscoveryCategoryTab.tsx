@@ -1,7 +1,8 @@
+import { EventMenuFlatList } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, StyleSheet, RefreshControl, Switch, Animated,
+  View, Text, Pressable, StyleSheet, RefreshControl, Switch, Animated,
 } from 'react-native';
 import { Search } from 'lucide-react-native';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
@@ -669,7 +670,7 @@ export function DiscoveryCategoryTab({
           </Text>
         </View>
       ) : (
-        <FlatList
+        <EventMenuFlatList
           testID="main-scroll"
           data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
           keyExtractor={(item) => item.id}

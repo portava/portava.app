@@ -1,6 +1,6 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { AppState, type View } from 'react-native';
-import { useScreenFocused } from '../../hooks/useScreenFocused.ts';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { EventViewportContext } from './EventMenuScrollView.tsx';
 import { observeEventCard } from './observeEventCard.ts';
 import { recordCardEvidence } from '../../services/eventMenuEvidence.ts';
@@ -11,60 +11,40 @@ const publishEvent=(id:string,response:string)=>recordCardEvidence(id,response,'
 export function useVisibleEvent(id: string, response?: string, publishEvidence:(id:string,response:string)=>Promise<unknown>=publishEvent) {
   const scrollHosts = useContext(EventViewportContext);
   const ref = useRef<View>(null);
-  const focused = useScreenFocused();
-  const [active, setActive] = useState(AppState.currentState === 'active');
+  const { active, isCurrent } = useMediaSurfaceActivity(() => {}, { requireActive: true });
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => setActive(state === 'active'));
-    setActive(AppState.currentState === 'active');
-    return () => sub.remove();
-  }, []);
-  useEffect(() => {
-    if (!focused || !active || !response || !ref.current) return;
+    if (!scrollHosts || !active || !isCurrent() || !response || !ref.current) return;
     const element = ref.current;
-    let current = true,
-      pending = false,
-      visible = false,
-      attempts = 0;
+    let current = true;
+    let attempts = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stop = () => {};
-    const publish = () => {
-      if (
-        !current ||
-        !visible ||
-        pending ||
-        retry ||
-        attempts >= 3 ||
-        AppState.currentState !== 'active' ||
-        (typeof document !== 'undefined' && document.visibilityState === 'hidden')
-      )
-        return;
-      pending = true;
-      attempts++;
-      void publishEvidence(id,response)
-        .then(() => {
+    const observe = () => {
+      if (!current || !isCurrent()) return;
+      let submitted = false;
+      stop = observeEventCard(element as unknown as Element, visible => {
+        if (!visible || submitted || !current || !isCurrent() || ref.current !== element ||
+            AppState.currentState !== 'active' ||
+            (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+        submitted = true;
+        attempts++;
+        void publishEvidence(id, response).then(() => {
           current = false;
           stop();
-        })
-        .catch(() => {
-          if (current && visible && attempts < 3)
-            retry = setTimeout(() => {
-              retry = undefined;
-              publish();
-            }, 1000 * attempts);
-        })
-        .finally(() => {
-          pending = false;
+        }, () => {
+          stop();
+          // A lost acknowledgement never proves the row is still in view.
+          // Re-observe after backoff, even when no more layout callbacks arrive.
+          if (current && attempts < 3) retry = setTimeout(observe, 1000 * attempts);
         });
+      }, scrollHosts);
     };
-    stop = observeEventCard(element as unknown as Element, (isVisible) => {
-      visible = isVisible;
-      if (visible) publish();
-    }, scrollHosts);
+    observe();
     return () => {
       current = false;
       clearTimeout(retry);
       stop();
     };
-  }, [id, response, active, focused, scrollHosts,publishEvidence]);
+  }, [id, response, active, isCurrent, scrollHosts, publishEvidence]);
   return ref;
 }

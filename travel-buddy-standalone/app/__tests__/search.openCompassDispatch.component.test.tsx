@@ -299,7 +299,7 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
     const r = await render(<SearchScreen />);
     // The suggest lane only runs while the user is TYPING (not after submit),
     // which is the state this row exists for.
-    fireEvent.changeText(
+    await fireEvent.changeText(
       r.getByPlaceholderText('Search travelers, trips, events, places…'),
       'rooftop bars near my hotel tonight',
     );
@@ -308,7 +308,7 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
       undefined,
       PAST_DEBOUNCE,
     );
-    fireEvent.press(btn);
+    await fireEvent.press(btn);
 
     expect(mockRouterPush).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -336,12 +336,12 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
     });
 
     const r = await render(<SearchScreen />);
-    fireEvent.changeText(
+    await fireEvent.changeText(
       r.getByPlaceholderText('Search travelers, trips, events, places…'),
       'add Bangkok to my trip',
     );
     const btn = await r.findByTestId('action-a1', undefined, PAST_DEBOUNCE);
-    fireEvent.press(btn);
+    await fireEvent.press(btn);
 
     expect(mockRouterPush).not.toHaveBeenCalledWith(
       expect.objectContaining({ pathname: '/(tabs)/ai' }),

@@ -45,7 +45,7 @@ interface Props {
    *  server's behalf that there is nothing to find. A `partial` refusal is not
    *  this: it carries real groups and renders as the result it is. */
   refused?: boolean; /** census-discovery §80 (DV-83): a PARTIAL answer — the groups are real, some sources were not read. */ incomplete?: boolean;
-  /** @deprecated Panel no longer owns a ScrollView; scroll is handled by the outer FlatList. */
+  /** @deprecated Panel no longer owns a ScrollView; scroll is handled by the search screen. */
   onScroll?: never;
 }
 
@@ -95,7 +95,7 @@ export function SearchSuggestionsPanel({
   const hasAny = groups.some((g) => g.items.length > 0);
 
   return (
-    // Intentionally a plain View — scroll is owned by the outer FlatList.
+    // Intentionally a plain View — scroll is owned by the search screen.
     // A nested ScrollView here would create a scroll-capture conflict.
     <View>
       {/* Always-first: run the full search */}

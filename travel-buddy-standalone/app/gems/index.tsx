@@ -4,9 +4,10 @@
  *
  * Tab bar: Discover · Saved · Layover
  */
+import { EventMenuFlatList } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
+  View, Text, StyleSheet, TouchableOpacity,
   TextInput, ActivityIndicator, RefreshControl, ScrollView,
   Alert,
 } from 'react-native';
@@ -241,7 +242,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             <Text style={styles.emptySubtitle}>Try a different city or category</Text>
           </View>
         ) : (
-          <FlatList
+          <EventMenuFlatList
             data={gems}
             keyExtractor={(g) => g.id}
             renderItem={({ item }) => (
@@ -288,7 +289,7 @@ function SavedTab() {
   }
 
   return (
-    <FlatList
+    <EventMenuFlatList
       data={gems}
       keyExtractor={(g) => g.id}
       renderItem={({ item }) => (
@@ -352,7 +353,7 @@ function LayoverTab() {
           <Text style={styles.emptySubtitle}>Try a longer window</Text>
         </View>
       ) : (
-        <FlatList
+        <EventMenuFlatList
           data={gems}
           keyExtractor={(g) => g.id}
           renderItem={({ item }) => (

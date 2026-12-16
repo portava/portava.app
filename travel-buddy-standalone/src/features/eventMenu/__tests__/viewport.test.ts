@@ -41,3 +41,15 @@ test('measureInWindow waits for the native page, rail and card and excludes edge
   measureNativeViewport(rect(0, 0, 20, 20), [() => null], 300, 500, v => seen.push(v));
   assert.deepEqual(seen, [false, true, false, false]);
 });
+
+test('a recycled or invalid host supplies no evidence and does not throw into sibling checks', () => {
+  const page = box(0, 0, 400, 700, null);
+  assert.equal(visibleInWindow({ parentElement: page, getBoundingClientRect() { throw new Error('gone'); } }, 400, 800), false);
+  assert.equal(visibleInWindow(box(10, 10, Infinity, 40, page), 400, 800), false);
+  const seen: boolean[] = [];
+  const host: NativeMeasurement = { measureInWindow: cb => cb(0, 0, 100, 100) };
+  const invalid: NativeMeasurement = { measureInWindow: cb => cb(0, 0, Infinity, 10) };
+  measureNativeViewport(invalid, [() => host], 400, 800, value => seen.push(value));
+  measureNativeViewport(host, [() => host], 400, 800, value => seen.push(value));
+  assert.deepEqual(seen, [false, true]);
+});

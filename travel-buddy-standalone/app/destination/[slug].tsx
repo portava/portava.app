@@ -12,11 +12,12 @@
  * screen (spec §51). Empty sections hide; if everything is empty the page
  * says so honestly and offers Discover.
  */
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, RefreshControl,
+  View, Text, Pressable, StyleSheet, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -131,7 +132,7 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
         <View style={{ width: 32 }} />
       </View>
 
-      <ScrollView
+      <EventMenuScrollView
         testID="main-scroll"
         contentContainerStyle={{ paddingBottom: plainInset }}
         showsVerticalScrollIndicator={false}
@@ -162,7 +163,7 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
         ) : gems.items.length > 0 ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>Hidden Gems</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}>
+            <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}>
               {gems.items.map((g) => (
                 <VisibleRecommendation key={g.id} item={g.id} token={g.recommendationId}>
                 <Pressable
@@ -181,7 +182,7 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
                 </Pressable>
                 </VisibleRecommendation>
               ))}
-            </ScrollView>
+            </EventMenuScrollView>
           </View>
         ) : null}
 
@@ -282,7 +283,7 @@ function DestinationForViewer({ slug, country }: { slug: string; country?: strin
           <Compass size={16} color={color.onInk} />
           <Text style={s.discoverText}>Explore more in Discover</Text>
         </Pressable>
-      </ScrollView>
+      </EventMenuScrollView>
     </View>
   );
 }

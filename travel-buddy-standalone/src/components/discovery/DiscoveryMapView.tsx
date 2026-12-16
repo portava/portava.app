@@ -12,6 +12,7 @@
  * and restored on the next mount, so power users don't have to re-tap every
  * session. Unrecognised stored values fall back to 'all' gracefully.
  */
+import { EventViewport } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleProjectedRecommendation } from './VisibleRecommendation.tsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -387,6 +388,7 @@ export function DiscoveryMapView({
   const vp = viewport ?? fallback ?? selfViewport;
 
   const travelerCount = useMemo(() => mappable.filter((p) => isDbPlace(p.id)).length, [mappable]);
+  const mapFrame = useRef<View>(null);
   const internalCameraRef = useRef<any>(null);
   // Prefer the external ref forwarded from the parent screen (e.g. FullScreenMapScreen)
   // so MapTopControls can call setCamera on it. Fall back to the internal ref when
@@ -551,7 +553,8 @@ export function DiscoveryMapView({
   }
 
   return (
-    <View style={s.root}>
+    <View style={s.root} ref={mapFrame} collapsable={false}>
+      <EventViewport viewportRef={mapFrame}>
       <Map
         style={StyleSheet.absoluteFill}
         mapStyle={mapStyle === PORTAVA_DARK_MAP_STYLE ? portavaBaseMapStyle({ transport: transportLayerOn === true }) : mapStyle} // M122: the Transport layer is base-map styling; the failure ladder below still keys on the state, so a failing transport style steps down exactly as the plain one does
@@ -689,6 +692,7 @@ export function DiscoveryMapView({
             or degenerate position. (census-map M43.) */}
         <UserPositionMarker lat={userLat} lng={userLng} />
       </Map>
+      </EventViewport>
 
       {/* ── Filter toggle ──────────────────────────────────────────────────── */}
       <View style={[s.filterRow, { top: 14 + (filterRowOffset ?? topInset) }]}>

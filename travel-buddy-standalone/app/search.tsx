@@ -1,10 +1,11 @@
+import { EventMenuFlatList, EventMenuScrollView } from '../src/features/eventMenu/EventMenuScrollView.tsx';
 import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, Text, TextInput, FlatList, Pressable, StyleSheet,
+  View, Text, TextInput, Pressable, StyleSheet,
   ActivityIndicator, ScrollView,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
@@ -716,18 +717,20 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
 
       {/* Content area */}
       {suggestActive ? (
-        <SearchSuggestionsPanel
-          query={query}
-          groups={suggestGroups}
-          loading={suggestLoading}
-          recentSearches={recentSearches}
-          onSubmit={submitSearch}
-          onPickRecent={handlePickRecent}
-          onPickResult={handleSuggestionPick}
-          actionSuggestions={actionSuggestions}
-          onPickAction={handleSuggestionAction}
-          refused={suggestRefused} incomplete={suggestIncomplete}
-        />
+        <EventMenuScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+          <SearchSuggestionsPanel
+            query={query}
+            groups={suggestGroups}
+            loading={suggestLoading}
+            recentSearches={recentSearches}
+            onSubmit={submitSearch}
+            onPickRecent={handlePickRecent}
+            onPickResult={handleSuggestionPick}
+            actionSuggestions={actionSuggestions}
+            onPickAction={handleSuggestionAction}
+            refused={suggestRefused} incomplete={suggestIncomplete}
+          />
+        </EventMenuScrollView>
       ) : loading ? (
         <View style={styles.center}>
           <ActivityIndicator color={color.signal} />
@@ -938,7 +941,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         </ScrollView>
       ) : (
         /* Results list */
-        <FlatList
+        <EventMenuFlatList
           data={results}
           keyExtractor={(item) => `${item.type}:${item.id}`}
           renderItem={({ item }) => (

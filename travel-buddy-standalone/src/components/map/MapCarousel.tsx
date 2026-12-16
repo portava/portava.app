@@ -12,6 +12,7 @@
  *   Active card is full scale + full opacity; adjacent cards are 96% scale +
  *   80% opacity, interpolated from the scroll offset via Reanimated.
  */
+import { EventViewport } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
 import React, {
   forwardRef,
@@ -1360,7 +1361,9 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
           panHandlers={panResponder.panHandlers as Record<string, unknown>}
         />
         {/* Card carousel — clipped to zero when collapsed via overflow:hidden */}
-        {renderCardArea()}
+        <EventViewport viewportRef={flatListRef} active={previewDetent !== 'collapsed'}>
+          {renderCardArea()}
+        </EventViewport>
         {/* Full-detent extended detail — only rendered in the full state */}
         {previewDetent === 'full' && peekEntity ? (
           <EntityFullDetail

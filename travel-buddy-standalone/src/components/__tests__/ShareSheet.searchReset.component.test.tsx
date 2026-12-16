@@ -111,7 +111,7 @@ async function renderSheet(visible: boolean, onClose = jest.fn()) {
  *  search input to become visible. */
 async function openPicker() {
   const btn = await screen.findByText(SEND_IN_CHAT_LABEL);
-  fireEvent.press(btn);
+  await fireEvent.press(btn);
   return screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
 }
 
@@ -129,7 +129,7 @@ describe('ShareSheet — search resets on reopen (picker mode)', () => {
     expect(searchInput.props.value).toBe('');
 
     // User types a search query.
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
     await waitFor(() =>
       expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER).props.value).toBe('bob'),
     );
@@ -159,7 +159,7 @@ describe('ShareSheet — search resets on reopen (picker mode)', () => {
     const searchInput = await openPicker();
 
     // Type a query and wait for the debounced user search to settle.
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
     await waitFor(
       () => expect(screen.queryByText('Bob Explorer')).not.toBeNull(),
       { timeout: 2000 },
@@ -200,7 +200,7 @@ describe('ShareSheet — search resets on reopen (picker mode)', () => {
       // Sheet is already in picker mode at the top of each iteration.
       const searchInput = screen.getByPlaceholderText(SEARCH_PLACEHOLDER);
 
-      fireEvent.changeText(searchInput, q);
+      await fireEvent.changeText(searchInput, q);
       await waitFor(() =>
         expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER).props.value).toBe(q),
       );

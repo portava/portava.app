@@ -1,3 +1,4 @@
+import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
@@ -467,9 +468,9 @@ export function HiddenGemsSection({ gems, onAddToRoute }: { gems: DiscoveryItem[
       {gems.length === 0 ? (
         <TravelEmptyState title="No hidden gems yet" sub="Be the first to share a spot travelers should know about." />
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
+        <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
           {gems.slice(0, 5).map((gem) => <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}><HiddenGemCard gem={gem} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
-        </ScrollView>
+        </EventMenuScrollView>
       )}
     </View>
   );
