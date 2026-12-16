@@ -8623,7 +8623,7 @@ touched, no migration was added or applied, and nothing was written to or read f
    (`artifacts/api-server/src/scripts/checkLayoverDecisionDiff.ts:64#const report = compareToGolden(`) and is
    wired into `check:all` (`artifacts/api-server/scripts/run-all-checks.sh:266#check:layover-decision-diff`).
    Deadlines that moved LATER are printed first — the direction that strands a traveller.
-3. **A Memory of the layover** (L275). `artifacts/api-server/src/routes/memories.ts:3693#router.post("/memories/from-layover/:sessionId"`
+3. **A Memory of the layover** (L275). `artifacts/api-server/src/routes/memories.ts:3676#router.post("/memories/from-layover/:sessionId"`
    turns a COMPLETED layover, on the traveller's request from the end sheet
    (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:79#layover-end-memory-election`),
    into one private, unpublished Memory carrying city, country and the layover window — never a

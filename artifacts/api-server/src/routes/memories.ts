@@ -27,6 +27,7 @@
 
 import { Router } from "express";
 import { z } from "zod";
+import { parseListPage } from "../lib/moderationCounts.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, PRECISION_GATE_UNREADABLE_MESSAGE } from "../lib/memoryPrecisionGate.js"; // §10: an unreadable precision gate clamps, never widens (verifier finding 7)
@@ -110,7 +111,6 @@ import {
   loadMemoryForCommand,
   type CommandOutcome,
 } from "../services/memory/MemoryDomainService.js";
-
 const router = Router();
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 function isUuid(s: string) { return UUID_RE.test(s); }
@@ -3171,37 +3171,20 @@ router.get("/users/:userId/memories", async (req, res) => {
     if (blocked) { res.json({ memories: [] }); return; }
   }
 
-  const limit = Math.min(Number(req.query.limit ?? 30), 100);
-  const cursor = typeof req.query.cursor === "string" ? req.query.cursor : null;
+  const { limit } = parseListPage(req.query, 30, 100);
+  const cursor = parseProfileCursor(req.query.cursor);
+  if (cursor === false) { sendError(res, "invalid_payload", "Invalid album cursor"); return; }
 
-  const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
-
-  let q = sc
-    .from("memories")
-    .select((precisionEnabled ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT) as any)
-    .eq("owner_id", userId)
-    .neq("state", "deleted")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (!isOwnProfile) {
-    (q as any) = (q as any).eq("state", "published");
+  const precisionGate = await readMemoryPrecisionGate(sc);
+  const precisionEnabled = precisionColumnSelectable(precisionGate);
+  const precisionClamp = precisionClampApplies(precisionGate);
+  const page = await profileMemoryPage(sc, userId, user.id, limit, cursor, precisionEnabled);
+  if (!page.ok) {
+    if (page.error) req.log.error({ err: page.error }, "user memories failed");
+    sendError(res, page.code, "Could not verify this page of memories. Reload to continue.");
+    return;
   }
-
-  if (cursor) {
-    (q as any) = (q as any).lt("created_at", cursor);
-  }
-
-  const { data, error } = await q;
-  if (error) { req.log.error({ err: error }, "user memories failed"); sendError(res, "db_error", error.message); return; }
-
-  const rows = (data ?? []) as any[];
-
-  let visible = rows;
-  if (!isOwnProfile) {
-    const permChecks = await Promise.all(rows.map((m) => canReadMemory(sc, m, user.id, "profile")));
-    visible = rows.filter((_, i) => permChecks[i]);
-  }
+  const visible = page.visible;
 
   // Location protection is applied by `enrichMemories`, which is the single
   // serialization point every LIST response on this surface goes through. Before
@@ -3219,7 +3202,7 @@ router.get("/users/:userId/memories", async (req, res) => {
 
   res.json({
     memories: enriched.rows,
-    nextCursor: visible.length === limit ? (visible[visible.length - 1]?.created_at ?? null) : null,
+    nextCursor: page.nextCursor,
   });
 });
 
@@ -3973,3 +3956,75 @@ router.post("/memories/:id/items/from-post", async (req, res) => {
  * kernel, so the route's own insert tags it, exactly as before 3911.
  */
 const KERNEL_TAG_LIMIT = 1000;
+
+// Cap the work of a single request independently of the owner's timeline.
+// Exhaustion is explicitly unavailable, never proof of an empty audience.
+const PROFILE_SCAN_LIMIT = 500;
+type ProfileCursor = { created: string; id?: string };
+const PROFILE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/;
+const PROFILE_ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+// Older clients may still hold a timestamp. Keep database precision, including
+// microseconds, and validate both components before constructing a filter.
+function parseProfileCursor(raw: unknown): ProfileCursor | false | null {
+  if (raw === undefined || raw === "") return null;
+  if (typeof raw !== "string") return false;
+  const composite = raw.startsWith("profile:");
+  const parts = composite ? raw.slice(8).split("|") : [raw];
+  const [created, id] = parts;
+  if (!created || !PROFILE_TIMESTAMP.test(created) || !Number.isFinite(Date.parse(created))) return false;
+  if (!composite) return { created };
+  return parts.length === 2 && id && PROFILE_ID.test(id) ? { created, id } : false;
+}
+
+async function profileMemoryPage(
+  sc: any, ownerId: string, viewerId: string, limit: number, cursor: ProfileCursor | null, precision: boolean,
+): Promise<{ ok: true; visible: any[]; nextCursor: string | null }
+  | { ok: false; code: "db_error" | "degraded_unavailable" | "conflict"; error?: unknown }> {
+  const relationships = new Map<string, Promise<boolean>>();
+  const visible: any[] = [];
+  let after = cursor;
+  // Read the last shared row again on continuation. A revoked boundary
+  // invalidates the displayed page. Internal scans advance past hidden rows
+  // without ever returning their identifiers or dates to a viewer.
+  let anchor = cursor?.id;
+  const unavailable = { ok: false, code: "degraded_unavailable" } as const;
+  let remaining = PROFILE_SCAN_LIMIT;
+  while (remaining > 0) {
+    const batch = Math.min(remaining, Math.max(30, limit + (anchor ? 2 : 1)));
+    let query = sc.from("memories")
+      .select(precision ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT)
+      .eq("owner_id", ownerId).neq("state", "deleted")
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(batch);
+    if (ownerId !== viewerId) query = query.eq("state", "published").neq("visibility", "only_me");
+    if (after?.id) {
+      query = query.or(`created_at.lt.${after.created},and(created_at.eq.${after.created},id.${anchor ? "lte" : "lt"}.${after.id})`);
+    } else if (after) {
+      query = query.lt("created_at", after.created);
+    }
+    const { data, error } = await query;
+    if (error) return { ok: false, code: "db_error", error };
+    if (!Array.isArray(data) || data.length > batch || data.some(row => row?.owner_id !== ownerId)) return unavailable;
+    remaining -= data.length;
+    const checks = await Promise.all(data.map(row => canReadMemory(sc, row, viewerId, "profile", relationships)));
+    if (anchor && (data[0]?.id !== anchor || !checks[0])) return { ok: false, code: "conflict" };
+    for (let i = anchor ? 1 : 0; i < data.length; i++) {
+      if (!checks[i]) continue;
+      if (visible.length === limit) {
+        const last = visible[limit - 1];
+        const nextCursor = `profile:${last.created_at}|${last.id}`;
+        if (!parseProfileCursor(nextCursor)) return unavailable;
+        return { ok: true, visible, nextCursor };
+      }
+      visible.push(data[i]);
+    }
+    if (data.length < batch) return { ok: true, visible, nextCursor: null };
+    const last = data[data.length - 1];
+    const next = parseProfileCursor(`profile:${last.created_at}|${last.id}`);
+    if (!next || next.id === after?.id) return unavailable;
+    after = next;
+    anchor = undefined;
+  }
+  // Do not describe an incomplete visibility scan as the end of the collection.
+  return unavailable;
+}

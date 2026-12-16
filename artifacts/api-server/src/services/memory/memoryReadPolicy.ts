@@ -92,6 +92,7 @@ export async function canReadMemory(
   memory: any,
   viewerId: string | null,
   surface: MemoryReadSurface,
+  pageRelationships?: Map<string, Promise<boolean>>,
 ): Promise<boolean> {
   if (viewerId === memory.owner_id) return true;
   if (memory.state !== "published") return false;
@@ -126,6 +127,22 @@ export async function canReadMemory(
     return false;
   }
 
+  // The row-specific state, explicit grants and hides above are always evaluated.
+  // Only the common relationship lookup belongs to a single profile request.
+  if (surface === "profile" && pageRelationships) {
+    const key = JSON.stringify([viewerId, memory.owner_id, vis, vis === "trip_crew" ? memory.trip_id : null]);
+    const prior = pageRelationships.get(key);
+    if (prior) return prior;
+    const checked = readMemoryRelationship(sc, memory, viewerId, surface, vis);
+    pageRelationships.set(key, checked);
+    return checked;
+  }
+  return readMemoryRelationship(sc, memory, viewerId, surface, vis);
+}
+
+async function readMemoryRelationship(
+  sc: any, memory: any, viewerId: string, surface: MemoryReadSurface, vis: MemoryVisibility,
+): Promise<boolean> {
   // EVERY GATE READ BELOW BINDS AND INSPECTS `.error`.
   //
   // supabase-js RESOLVES on a database error, so the old `Boolean(data)` /
