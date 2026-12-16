@@ -3,11 +3,14 @@
  * Shows expiration countdown and "Stop sharing" button.
  * No exact GPS is shown (approximate area only).
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { stopLiveShare } from '../../services/safeReturn.ts';
+
+import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
 interface Props {
   shareId: string;
@@ -35,20 +38,42 @@ function useCountdown(expiresAt: string | null): string {
   return display;
 }
 
-export function LiveShareStatusCard({ shareId, sessionId, expiresAt, recipientName, onStopped }: Props) {
+export function LiveShareStatusCard(props: Props) {
+  const scope = usePrivateSurfaceKey();
+  return <ShareStatus key={JSON.stringify([scope,props.sessionId,props.shareId])} {...props} />;
+}
+
+function ShareStatus({ shareId, sessionId, expiresAt, recipientName, onStopped }: Props) {
   const [stopping, setStopping] = useState(false);
   const countdown = useCountdown(expiresAt);
 
-  async function handleStop() {
-    Alert.alert('Stop sharing?', 'Your approximate location will no longer be visible.', [
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const revision = useRef(0);
+  React.useLayoutEffect(() => () => { revision.current++; }, []);
+
+  function handleStop() {
+    if (pending.current) return;
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) { setFailed(true); return; }
+    const ticket = ++revision.current;
+    const isCurrent = () => revision.current === ticket && owner.isCurrent();
+    Alert.alert('Stop sharing?', 'This will end this location share.', [
       { text: 'Keep sharing', style: 'cancel' },
       {
         text: 'Stop sharing', style: 'destructive',
         onPress: async () => {
+          if (!isCurrent() || pending.current) return;
+          pending.current = true;
           setStopping(true);
-          await stopLiveShare(sessionId, shareId);
+          setFailed(false);
+          const result = await stopLiveShare(sessionId, shareId, { owner, isCurrent });
+          if (!isCurrent()) return;
+          revision.current++;
+          pending.current = false;
           setStopping(false);
-          onStopped?.();
+          if (result.ok) onStopped?.();
+          else setFailed(true);
         },
       },
     ]);
@@ -63,12 +88,13 @@ export function LiveShareStatusCard({ shareId, sessionId, expiresAt, recipientNa
           {recipientName ? (
             <Text style={styles.sub}>with {recipientName}</Text>
           ) : null}
+          {failed && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.sub}>Could not confirm the stop. This share may still be active. Try again.</Text>}
           {countdown ? (
             <Text style={styles.countdown}>Stops in {countdown}</Text>
           ) : null}
         </View>
       </View>
-      <Pressable style={styles.stopBtn} onPress={handleStop} disabled={stopping}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Stop sharing" accessibilityState={{busy:stopping,disabled:stopping}} style={styles.stopBtn} onPress={handleStop} disabled={stopping}>
         {stopping ? <ActivityIndicator size="small" color={color.signal} /> : <X size={16} color={color.signal} />}
       </Pressable>
     </View>

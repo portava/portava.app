@@ -219,11 +219,18 @@ export async function getSessionContacts(sessionId: string): Promise<SessionCont
   return data.contacts ?? [];
 }
 
-export async function stopLiveShare(sessionId: string, shareId: string): Promise<{ ok: boolean; error?: string }> {
-  return apiFetch(`/api/me/safe-return/sessions/${sessionId}/live-share/stop`, {
-    method: 'POST',
-    body: JSON.stringify({ shareId }),
-  });
+export async function stopLiveShare(sessionId: string, shareId: string, context?: OwnedApiContext): Promise<{ ok: boolean; error?: string }> {
+  const failed = {ok:false, error:'stop_unconfirmed'};
+  if (!sessionId || !shareId) return failed;
+  try {
+    const res = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/live-share/stop`, {
+      ...context, method: 'POST', body: {shareId},
+    });
+    if (!res.ok) return failed;
+    const data = await res.json();
+    return data?.ok === true && data.share?.id === shareId && data.share.status === 'stopped'
+      ? {ok:true} : failed;
+  } catch { return failed; }
 }
 
 type HistoryRead = {

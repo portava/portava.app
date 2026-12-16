@@ -63,7 +63,7 @@ import {
 } from "../services/safeReturn/SafeReturnNotificationService";
 import {
   startShare,
-  stopShare,
+  stopShareSettled, sessionCarriesLiveShare,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
 import {
@@ -854,8 +854,8 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     return;
   }
   const session = sessionRead.value;
-  if (!session) {
-    sendError(res, "not_found", "Session not found"); return;
+  if (!session || !sessionCarriesLiveShare(session.status)) {
+    sendError(res, "not_found", "Session not found or already closed"); return;
   }
   if (!session.liveShareEnabled) {
     sendError(res, "forbidden", "Live share was not enabled for this session"); return;
@@ -940,14 +940,22 @@ router.post("/me/safe-return/sessions/:id/live-share/stop", async (req, res) => 
   }
 
   const { shareId } = req.body ?? {};
-  if (!shareId || typeof shareId !== "string") {
-    sendError(res, "invalid_payload", "shareId is required"); return;
+  if (!z.string().uuid().safeParse(shareId).success) {
+    sendError(res, "invalid_payload", "shareId (uuid) is required"); return;
   }
 
-  const share = await stopShare(db, shareId, user.id);
-  if (!share) {
-    sendError(res, "not_found", "Live share not found or already stopped"); return;
+  const stopped = await stopShareSettled(db, shareId, user.id, req.params.id);
+  if (stopped.outcome === "unavailable") {
+    // A stop that was not written must not read as "already stopped": the
+    // contact can still open the share.
+    req.log.error({ reason: stopped.reason, sessionId: req.params.id, shareId }, "safe-return live-share stop: failed");
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing stopped. Your contact may still see your area — please try again.");
+    return;
   }
+  if (stopped.outcome === "no_match") {
+    sendError(res, "not_found", "Live share not found on this session, or already stopped"); return;
+  }
+  const { share } = stopped;
 
   res.status(200).json({ ok: true, share: { id: share.id, status: share.status, stoppedAt: share.stoppedAt } });
 });

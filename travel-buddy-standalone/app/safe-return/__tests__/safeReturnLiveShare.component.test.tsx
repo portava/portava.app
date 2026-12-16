@@ -7,6 +7,12 @@
  * never shown as "ended".
  */
 import React from 'react';
+import { AppState, Alert } from 'react-native';
+import { LiveShareStatusCard } from '../../../src/components/safeReturn/LiveShareStatusCard.tsx';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -19,21 +25,37 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (fn: () => void) => require('react').useEffect(fn, [fn]),
 }));
 
 jest.mock('../../../src/services/apiToken', () => ({
   ...jest.requireActual('../../../src/services/apiToken'),
-  freshToken: async () => 'tok',
+  freshToken: async () => mockToken,
 }));
 
 import SafeReturnLiveShareScreen from '../[shareId]';
 
 const fetchMock = jest.fn();
+let mockToken = '';
+const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+function signIn(id: string) {
+  mockToken = observedOwnerAccessToken(id, 'session-'+id);
+  setDiscoveryViewerFromSession(id);
+  seedObservedOwnerSession(id, 'session-'+id);
+}
 const realFetch = global.fetch;
-beforeAll(() => { (global as any).fetch = fetchMock; });
-afterAll(() => { (global as any).fetch = realFetch; });
-beforeEach(() => { fetchMock.mockReset(); mockParams = { shareId: 'share-1' }; });
-afterEach(async () => { await act(async () => {}); });
+beforeAll(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'https://safe.test'; global.fetch = fetchMock; });
+afterAll(() => {
+  global.fetch = realFetch;
+  if (base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = base;
+});
+beforeEach(() => { signIn('recipient'); fetchMock.mockReset(); mockParams = { shareId: 'share-1' }; });
+afterEach(async () => {
+  await act(async () => {});
+  jest.restoreAllMocks(); jest.useRealTimers();
+  disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+});
 
 const reply = (status: number, body: unknown) => Promise.resolve({ status, ok: status < 300, json: async () => body });
 
@@ -84,5 +106,134 @@ test('a link with no share id says so and reads nothing', async () => {
   mockParams = { shareId: '' };
   const view = await render(<SafeReturnLiveShareScreen />);
   expect(view.getByTestId('live-share-bad-link')).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+function active(extra: Record<string, unknown> = {}) {
+  return reply(200, { ok: true, share: {
+    shareId:'share-1', status:'active', sharingUserName:'Private traveler', approximateArea:'Private area',
+    expiresAt:null, secondsRemaining:null, ...extra,
+  } });
+}
+
+test.each([
+  {shareId:'share-2'}, {status:'stopped'}, {status:'expired'}, {status:'unknown'},
+  {expiresAt:'invalid',secondsRemaining:60}, {expiresAt:null,secondsRemaining:300},
+  {expiresAt:'2001-01-01T00:00:00Z',secondsRemaining:600},
+])('does not render a mismatched or ended share %j', async extra => {
+  fetchMock.mockReturnValueOnce(active(extra));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await waitFor(() => expect(view.queryByTestId('live-share-loading')).toBeNull());
+  expect(view.queryByText('Private area')).toBeNull();
+  expect(view.queryByText('Private traveler')).toBeNull();
+});
+
+test.each([401,403,404])('a refresh with status %i removes the area, including non-JSON refusals', async status => {
+  fetchMock.mockReturnValueOnce(active()).mockResolvedValueOnce({
+    status,ok:false,json:async () => {throw new Error('no content');},
+  });
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await view.findByText('Private area');
+  await fireEvent.press(view.getByLabelText('Refresh'));
+  await waitFor(() => expect(view.queryByText('Private area')).toBeNull());
+  expect(view.queryByText('Private traveler')).toBeNull();
+  if (status === 401) expect(view.getByLabelText('Retry')).toBeTruthy();
+});
+
+test('a delayed share cannot overwrite another link', async () => {
+  let finish!: (v: unknown) => void;
+  fetchMock.mockReturnValueOnce(new Promise(done => {finish = done;})).mockReturnValueOnce(reply(403,{}));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  mockParams = {shareId:'share-2'};
+  await view.rerender(<SafeReturnLiveShareScreen />);
+  await view.findByTestId('live-share-forbidden');
+  await act(async () => { finish(await active()); });
+  expect(view.getByTestId('live-share-forbidden')).toBeTruthy();
+  expect(view.queryByText('Private area')).toBeNull();
+});
+
+test('a viewer change discards the prior area and checks the new viewer', async () => {
+  fetchMock.mockReturnValueOnce(active()).mockReturnValue(reply(403,{}));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await view.findByText('Private area');
+  await act(async () => { signIn('other'); });
+  expect(view.queryByText('Private area')).toBeNull();
+  expect(await view.findByTestId('live-share-forbidden')).toBeTruthy();
+});
+
+test('background hides the area and return rechecks permission', async () => {
+  const changes = jest.spyOn(AppState, 'addEventListener');
+  fetchMock.mockReturnValueOnce(active()).mockReturnValue(reply(403,{}));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await view.findByText('Private area');
+  const change = (value: 'active' | 'background') => act(async () => {
+    for (const [name,handler] of changes.mock.calls) if (name === 'change') (handler as (s:string)=>void)(value);
+  });
+  await change('background');
+  expect(view.queryByText('Private area')).toBeNull();
+  await change('active');
+  expect(await view.findByTestId('live-share-forbidden')).toBeTruthy();
+});
+
+test('expiry removes the card and an outstanding refresh cannot resurrect it', async () => {
+  jest.useFakeTimers();
+  let finish!: (v: unknown) => void;
+  fetchMock.mockReturnValueOnce(active({expiresAt:new Date(Date.now()+2000).toISOString(),secondsRemaining:2}))
+    .mockReturnValueOnce(new Promise(done => {finish = done;}));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await view.findByText('Private area');
+  await fireEvent.press(view.getByLabelText('Refresh'));
+  await act(async () => { jest.advanceTimersByTime(2050); });
+  expect(view.queryByText('Private area')).toBeNull();
+  await act(async () => { finish(await active()); });
+  expect(view.queryByText('Private area')).toBeNull();
+  expect(view.getByTestId('live-share-ended')).toBeTruthy();
+});
+
+test.each([503,200])('an unverified stop (%i) offers retry without reporting success', async status => {
+  const ask = jest.spyOn(Alert,'alert').mockImplementation(() => {});
+  const stopped = jest.fn();
+  fetchMock.mockReturnValueOnce(reply(status,{ok:true,share:{id:'wrong',status:'stopped'}}))
+    .mockReturnValueOnce(reply(200,{ok:true,share:{id:'share-1',status:'stopped'}}));
+  const view = await render(<LiveShareStatusCard sessionId="session-1" shareId="share-1" expiresAt={null} onStopped={stopped} />);
+  const stop = async () => {
+    await fireEvent.press(view.getByRole('button',{name:'Stop sharing'}));
+    const answer = ask.mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive')?.onPress;
+    expect(answer).toBeDefined();
+    await act(async () => { await answer?.(); });
+  };
+  await stop();
+  expect(stopped).not.toHaveBeenCalled();
+  expect(view.getByRole('alert')).toBeTruthy();
+  await stop();
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toMatch(/\/sessions\/session-1\/live-share\/stop$/);
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({shareId:'share-1'});
+});
+
+test.each(['offline','503'])('TM-SR-03 keeps a labelled last area only for a temporary %s failure while the same grant is current', async reason => {
+  jest.useFakeTimers();
+  fetchMock.mockReturnValueOnce(active({expiresAt:new Date(Date.now()+3000).toISOString(),secondsRemaining:3}));
+  if (reason === 'offline') fetchMock.mockRejectedValueOnce(new Error('offline'));
+  else fetchMock.mockReturnValueOnce(reply(503,{error:'degraded_unavailable'}));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await view.findByText('Private area');
+  await fireEvent.press(view.getByLabelText('Refresh'));
+  expect(view.getByText(/showing the area from/)).toBeTruthy();
+  expect(view.getByText('Private area')).toBeTruthy();
+  await act(async () => { jest.advanceTimersByTime(3000); });
+  expect(view.queryByText('Private area')).toBeNull();
+  expect(view.getByTestId('live-share-ended')).toBeTruthy();
+});
+
+test('a stop confirmation cannot follow the traveler into another session', async () => {
+  const ask = jest.spyOn(Alert,'alert').mockImplementation(() => {});
+  const view = await render(<LiveShareStatusCard sessionId="s1" shareId="a" expiresAt={null} />);
+  await fireEvent.press(view.getByRole('button',{name:'Stop sharing'}));
+  const answer = ask.mock.calls.at(-1)?.[2]?.find(b => b.style === 'destructive')?.onPress;
+  expect(answer).toBeDefined();
+  await view.rerender(<LiveShareStatusCard sessionId="s2" shareId="b" expiresAt={null} />);
+  await act(async () => { await answer?.(); });
   expect(fetchMock).not.toHaveBeenCalled();
 });

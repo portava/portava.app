@@ -193,7 +193,7 @@ City Pulse clears the event list when the authenticated fetch fails. See `src/ho
 The earlier finding about the missing recipient screen is resolved in the current checkout.
 `travel-buddy-standalone/app/safe-return/[shareId].tsx:28` mounts `LiveShareRecipientView`.
 The server checks the recipient before serving the share
-(`artifacts/api-server/src/routes/safeReturn.ts:961#requireSafeReturnRecipient`).
+(`artifacts/api-server/src/routes/safeReturn.ts:969#requireSafeReturnRecipient`).
 The local renderer covers active, ended, forbidden and retry responses.
 Opening a real notification on a phone still needs verification.
 
@@ -388,7 +388,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/me/preferences/summary` | `artifacts/api-server/src/routes/preferences.ts:199` |
 | PUT | `/api/me/push-token` | `artifacts/api-server/src/routes/profile.ts:1197` |
 | GET | `/api/me/reports` | `artifacts/api-server/src/routes/reports.ts:239` |
-| GET | `/api/me/safe-return/contacts/:userId/passport` | `artifacts/api-server/src/routes/safeReturn.ts:1204` |
+| GET | `/api/me/safe-return/contacts/:userId/passport` | `artifacts/api-server/src/routes/safeReturn.ts:1212` |
 | POST | `/api/me/safe-return/sessions/:id/trigger-missed` | `artifacts/api-server/src/routes/safeReturn.ts:718` |
 | GET | `/api/me/saved-messages` | `artifacts/api-server/src/routes/messaging.ts:2820` |
 | GET | `/api/me/saves` | `artifacts/api-server/src/routes/saves.ts:124` |

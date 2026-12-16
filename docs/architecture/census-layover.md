@@ -5331,7 +5331,7 @@ that fails OPEN is the one failure on this surface a traveller cannot see and
 cannot undo.
 
 `expireShareSettled` and `stopShareSettled`
-(`artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts:227#expireShareSettled`)
+(`artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts:251#expireShareSettled`)
 draw the three-way distinction `SafeReturnService.settleMutation` already draws
 in the same product for the same PostgREST behaviour — these two predate it.
 `expireShare` and `stopShare` keep their exact `LiveShare | null` signatures,
