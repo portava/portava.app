@@ -565,6 +565,16 @@ const ALLOWLIST = new Set([
   // the old name everywhere. Delete if the baseline stops carrying the split or a later migration
   // re-creates post_media_owner_write.
   "policy:post_media.post_media_owner_write",
+  // PR #827 retention/minimization: the service reads these through bounded views or purge functions, not the base table.
+  // 4075:82 revokes 2092/2093's SELECT on discovery_shadow_serves; 4059:41 revokes 3376's SELECT on recommendations;
+  // 4053:151 revokes 3486's SELECT on discovery_admin_audit_events; 4077:150 revokes 4072's SELECT on
+  // discovery_booking_referral_attributions; 4076:29 revokes 2920's INSERT on creator_rule_versions (rates publish through the function).
+  // Delete an entry if its revoking migration is ever reversed, in the same change.
+  "grant:discovery_shadow_serves.service_role.select",
+  "grant:recommendations.service_role.select",
+  "grant:discovery_admin_audit_events.service_role.select",
+  "grant:discovery_booking_referral_attributions.service_role.select",
+  "grant:creator_rule_versions.service_role.insert",
 
 ]);
 
