@@ -12,7 +12,6 @@ import { color, space, type as t, shadow } from '../../src/theme/tokens';
 import { useIsDesktop } from '../../src/hooks/useBreakpoint';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { useGeofenceMonitor } from '../../src/hooks/useGeofenceMonitor'; import { useSenseAutoCheck, senseLocationKey } from '../../src/features/live/useSenseAutoCheck';
-import { getIncomingMessageRequests } from '../../src/services/messaging';
 import { usePendingTripInvites } from '../../src/hooks/useBackend';
 import { getMyProfile } from '../../src/services/profile';
 import { useSession } from '../../src/context/SessionContext';
@@ -36,11 +35,9 @@ const NAV_ITEMS = [
 function DesktopSidebar({
   unreadNotifications,
   unreadMessages,
-  pendingRequests,
 }: {
   unreadNotifications: number;
   unreadMessages: number;
-  pendingRequests: number;
 }) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -257,7 +254,6 @@ export default function TabLayout() {
   // routes, so the tab cannot appear while /wall would refuse to serve it.
   const isDesktop = useIsDesktop();
   const { messages: unreadMessages, notifications: unreadNotifications, newHighlights, refresh: refreshUnread } = useUnreadCounts();
-  const [pendingRequests, setPendingRequests] = useState(0);
   const { isAuthed, loading, configured } = useSession();
   const { invites, reload: reloadInvites } = usePendingTripInvites(isAuthed && !loading);
   const pendingTripInvites = invites.length;
@@ -361,18 +357,6 @@ export default function TabLayout() {
   useGeofenceMonitor(); useSenseAutoCheck({ enabled: isAuthed && !loading, locationKey: senseLocationKey(resolvedLocation) }); // TM-live COMP-F11: nothing else ever asks Compass Sense to look
 
   useEffect(() => {
-    getIncomingMessageRequests().then((res) => {
-      if (res.ok && res.data) setPendingRequests(res.data.requests.length);
-    });
-    const timer = setInterval(() => {
-      getIncomingMessageRequests().then((res) => {
-        if (res.ok && res.data) setPendingRequests(res.data.requests.length);
-      });
-    }, 60_000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
     if (loading || !isAuthed) return;
     const timer = setInterval(reloadInvites, 60_000);
     return () => clearInterval(timer);
@@ -431,7 +415,6 @@ export default function TabLayout() {
         <DesktopSidebar
           unreadNotifications={unreadNotifications}
           unreadMessages={unreadMessages}
-          pendingRequests={pendingRequests}
         />
         <View style={ds.desktopContent}>{tabs}</View>
       </View>

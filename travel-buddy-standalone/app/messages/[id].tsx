@@ -1242,7 +1242,7 @@ interface MeetupSheetCtx {
 export default function TelegraphThread() { const { palette, styles } = useTelegraphTheme(makeStyles); // census T123: every colour on this screen is the scheme's
   const { id, title, threadType, contextId, otherUserId, muted } = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; otherUserId?: string; muted?: string }>();
   const insets = useSafeAreaInsets();
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
   const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
@@ -1277,7 +1277,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [actionMsgMine, setActionMsgMine] = useState(false);
   /** §7.3's receipt for the long-pressed message, built from measured reads. */
-  const [actionMsgReceipt, setActionMsgReceipt] = useState<MessageReceipt | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   // Fetch trip end date so TelegraphSuggestionTray can expire cached suggestions
   const { data: tripData } = useTrip(threadType === 'trip' ? contextId : undefined);
@@ -1400,12 +1399,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // This replaced a direct `message_thread_members` read of the other party's last_read_at taken
   // once on open (never refreshed, and "Sent" whenever it failed) and a mount-time markThreadRead
   // (so a message that arrived while you watched stayed unread, and its sender saw "Sent").
-  const readState = useThreadReadState({ threadId: id ?? null, messages, viewerId: userId, visibleMessageIds: viewport.visibleMessageIds });
+  const readState = useThreadReadState({ threadId: id ?? null, messages, viewerId: userId, sessionRevision, visibleMessageIds: viewport.visibleMessageIds });
   // Faces for the reader chips. Decorative: a failed profile read draws no chips and never
   // changes what the receipt says.
-  const readerAvatarUrl = useReaderAvatars(
-    isDirect ? [] : messages.flatMap((m) => readState.readersFor(m)),
-  );
+  const readerAvatarUrl = useReaderAvatars(readState.readerFaces);
 
 
 
@@ -1424,10 +1421,11 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // PENDING outgoing message request to this person. We check the server so
   // that normal friends/followers who simply haven't replied yet are never
   // blocked. The status clears automatically once the recipient accepts.
-  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, reload: reloadOutgoingRequest } = useOutgoingRequestStatus(
+  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, reload: reloadOutgoingRequest, error: requestError, isCurrent: currentRequest } = useOutgoingRequestStatus(
     isDirect ? (otherUserId ?? null) : null,
   );
-  const isWaitingForReply = isDirect && hasOutgoingRequest === true;
+  const checkingRequest = isDirect && !!otherUserId && hasOutgoingRequest == null;
+  const isWaitingForReply = isDirect && (checkingRequest || hasOutgoingRequest === true);
 
   const headerTitle = title && title.trim() ? title : 'Chat';
 
@@ -2211,7 +2209,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   setActionMsg(m);
                   setActionMsgMine(mine);
-                  setActionMsgReceipt(mine ? receiptForLongPress(m) : null);
                 }}
                 receiptState={mine ? receiptForMsg(m) : null}
                 /* receiptSeenBy: the count travels inside receiptState (an OwnMessageStatus) now */
@@ -2276,8 +2273,11 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         <View style={styles.waitingBanner}>
           <Clock size={14} color={palette.scheme === 'dark' ? '#F2C66D' : '#92400E'} />
           <Text style={styles.waitingBannerText}>
-            Waiting for reply — your message is in their requests.
-          </Text>{outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} onCancelled={() => { void reloadOutgoingRequest(); }} /> : null}
+            {checkingRequest ? requestError ?? 'Checking request status…' : 'Waiting for reply — your message is in their requests.'}
+          </Text>
+          {requestError ? <Pressable accessibilityRole="button" onPress={reloadOutgoingRequest}><Text style={styles.waitingBannerText}>Retry</Text></Pressable> : null}
+          {outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} isCurrent={currentRequest}
+            onCancelled={reloadOutgoingRequest} onRecheck={reloadOutgoingRequest} /> : null}
         </View>
       )}
 
@@ -2486,7 +2486,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         <MentionInput
           ref={mentionRef}
           style={[styles.inputField, isWaitingForReply && { opacity: 0.45 }]}
-          placeholder={isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
+          placeholder={checkingRequest ? 'Request status unavailable' : isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
           placeholderTextColor={palette.faint}
           value={input}
           onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
@@ -2610,7 +2610,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { setBlockingUser(true); const blocked = await blockUser(otherUserId); setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
-        receipt={actionMsgReceipt}
+        receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}
       />
 
       {/* Per-thread translation settings */}

@@ -425,7 +425,9 @@ export async function updateMyLanguageSettings(
 export async function getMessagePermission(
   userId: string,
 ): Promise<MsgResult<MessagePermissionResult>> {
-  return apiGet(`/api/users/${userId}/message-permission`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiGet(`/api/users/${encodeURIComponent(userId)}/message-permission`, owner);
 }
 
 // ── Message requests ──────────────────────────────────────────────────────────
@@ -434,35 +436,43 @@ export async function sendMessageRequest(
   userId: string,
   previewText?: string,
 ): Promise<MsgResult<{ requestId: string; status: string }>> {
-  return apiPost(`/api/users/${userId}/message-request`, previewText ? { previewText } : undefined);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiPost(`/api/users/${encodeURIComponent(userId)}/message-request`, previewText ? { previewText } : undefined, owner);
 }
 
 export async function getIncomingMessageRequests(): Promise<MsgResult<{ requests: MessageRequest[] }>> {
-  return apiGet('/api/me/message-requests');
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiGet('/api/me/message-requests', owner);
 }
 
 export async function getOutgoingRequestStatus(
   userId: string,
 ): Promise<MsgResult<{ pending: boolean; requestId: string | null }>> {
-  return apiGet(`/api/users/${userId}/outgoing-request`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiGet(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner);
 }
 
-export async function acceptMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string; threadId: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/accept`);
+type RequestReceipt = { requestId: string; status: string };
+
+async function respondToRequest<T extends RequestReceipt>(id: string, action: 'accept' | 'decline' | 'cancel'): Promise<MsgResult<T>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  return apiPost(`/api/message-requests/${encodeURIComponent(id)}/${action}`, undefined, owner);
 }
 
-export async function declineMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/decline`);
+export function acceptMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt & { threadId: string }>(requestId, 'accept');
 }
 
-export async function cancelMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/cancel`);
+export function declineMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt>(requestId, 'decline');
+}
+
+export function cancelMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt>(requestId, 'cancel');
 }
 
 // ── Threads ───────────────────────────────────────────────────────────────────

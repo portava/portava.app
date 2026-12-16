@@ -449,7 +449,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   // muteThread service (beta-audit: replaces the 'coming soon' stub).
   const [threadMuted, setThreadMuted] = useState(false);
   const insets = useSafeAreaInsets();
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
   const { state, thread, messages, sending, errorMessage, reload, send, retrySend, cancelSend, notifyTyping, typingUserIds, edit } = useGroupChat(type, id); const [editingMsg, setEditingMsg] = useState<Message | null>(null); const [historyMsg, setHistoryMsg] = useState<Message | null>(null); const [safetyQuiet, setSafetyQuiet] = useState(false); const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(thread?.id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // WP-08; census T404 (Q-LP6): previews only with the flag on, outside safety mode and data saver
   const [input, setInput] = useState('');
   const mediaPicker = useMessageMediaPicker();
@@ -530,8 +530,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   // replaced a direct `message_thread_members` read taken ONCE per thread: it
   // never refreshed, it read as "Sent" when it failed, and this screen never
   // marked the thread read at all, so a trip chat opened here stayed unread.
-  const readState = useThreadReadState({ threadId: thread?.id ?? null, messages, viewerId: userId, visibleMessageIds: viewport.visibleMessageIds });
-  const readerAvatarUrl = useReaderAvatars(messages.flatMap((m) => readState.readersFor(m)));
+  const readState = useThreadReadState({ threadId: thread?.id ?? null, messages, viewerId: userId, sessionRevision, visibleMessageIds: viewport.visibleMessageIds });
+  const readerAvatarUrl = useReaderAvatars(readState.readerFaces);
   const readerAvatarsForMsg = useCallback((msg: Message): string[] =>
     readState.readersFor(msg).slice(0, 3).map((id) => readerAvatarUrl(id)).filter((u): u is string => !!u),
   [readState, readerAvatarUrl]);

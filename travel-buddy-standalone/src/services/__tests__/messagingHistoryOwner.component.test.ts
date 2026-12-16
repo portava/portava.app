@@ -1,4 +1,4 @@
-import { getMyThreads, getThreadMessages, resumeThreadMessages, sendTyping, retryTranslation } from '../messaging.ts';
+import { getMessagePermission, sendMessageRequest, getIncomingMessageRequests, getOutgoingRequestStatus, acceptMessageRequest, declineMessageRequest, cancelMessageRequest, getMyThreads, getThreadMessages, resumeThreadMessages, sendTyping, retryTranslation } from '../messaging.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
@@ -96,4 +96,20 @@ it('never dispatches for another viewer or accepts a retry receipt from a retire
   seedObservedOwnerSession('owner-a', 'replacement-session');
   finish();
   expect(await request).toMatchObject({ ok: false, data: null, errorKind: 'unauthenticated' });
+});
+
+it.each([
+  ['permission', () => getMessagePermission('peer')], ['send', () => sendMessageRequest('peer','private')],
+  ['incoming', () => getIncomingMessageRequests()], ['outgoing', () => getOutgoingRequestStatus('peer')],
+  ['accept', () => acceptMessageRequest('request')], ['decline', () => declineMessageRequest('request')],
+  ['cancel', () => cancelMessageRequest('request')],
+] as const)('discards %s when the account changes during the response body', async (_label, read) => {
+  let resolve!: (r: unknown) => void;
+  global.fetch = jest.fn(async () => ({ok:true,status:200,json:() => new Promise(r => { resolve = r; })} as unknown as Response));
+  const work = read();
+  for (let i=0; i<100 && !resolve; i++) await Promise.resolve();
+  expect(resolve).toBeDefined();
+  setDiscoveryViewerFromSession('owner-b'); seedObservedOwnerSession('owner-b','session-b');
+  resolve({requestId:'request',threadId:'thread',requests:[{previewText:'private'}]});
+  expect(await work).toMatchObject({ok:false,data:null,errorKind:'unauthenticated'});
 });

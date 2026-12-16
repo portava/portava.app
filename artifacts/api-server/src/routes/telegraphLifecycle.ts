@@ -214,7 +214,23 @@ router.get(
         return { ...r, seenByUserIds: b.seenByUserIds, seenByUserIdsSampled: b.seenByUserIdsSampled };
       });
 
-    const faces = await readerFacesFor(client, user.id, receipts.flatMap((r) => r.seenByUserIds)); res.status(200).json({ // T295: the faces come WITH the receipt; the app no longer reads profiles for them
+    const faces = await readerFacesFor(client, user.id, receipts.flatMap((r) => r.seenByUserIds));
+    // A block or departure can land during the profile/friendship reads. Withhold
+    // the entire stale page, including counts, even if the photo itself was null.
+    const [active, finalBlocks] = await Promise.all([
+      memberGate(client, threadId, user.id),
+      identityWithheldAcrossBlocks(client, user.id, members.map(m => m.user_id)),
+    ]);
+    if (!active.ok) { sendError(res, active.code as any, active.message); return; }
+    if (finalBlocks.unreadable) {
+      sendError(res, "degraded_unavailable", "Could not verify receipt visibility");
+      return;
+    }
+    if (active.visibleFrom !== gate.visibleFrom || members.some(m => finalBlocks.withhold(m.user_id))) {
+      sendError(res, "forbidden", "Receipt visibility changed");
+      return;
+    }
+    res.status(200).json({ // T295: the faces come WITH the receipt; the app no longer reads profiles for them
       threadId,
       receipts, readerFaces: faces.faces, readerFacesDegraded: faces.degraded,
       /**

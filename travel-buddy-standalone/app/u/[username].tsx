@@ -166,7 +166,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 // ── Message button ───────────────────────────────────────────────────────────
 
 function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
-  const { verdict, loading, send } = useMessagePermission(isOwn ? null : userId);
+  const { verdict, loading, send, isCurrent, error, reload } = useMessagePermission(isOwn ? null : userId);
   const [showComposer, setShowComposer] = useState(false);
   const [previewText, setPreviewText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -175,6 +175,9 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   if (isOwn || !userId) return null;
   if (loading) return null;
+  if (error) return <Pressable accessibilityRole="button" style={st.actionBtn} onPress={reload}>
+    <Text style={st.btnText}>Retry message access</Text>
+  </Pressable>;
 
   if (verdict === 'denied') {
     return (
@@ -191,8 +194,10 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         style={[st.actionBtn, st.msgBtnStyle, opening && { opacity: 0.65 }]}
         disabled={opening}
         onPress={async () => {
+          if (!isCurrent()) return;
           setOpening(true);
           const res = await openDirectThread(userId);
+          if (!isCurrent()) return;
           setOpening(false);
           if (res.ok && res.data?.threadId) {
             router.push(`/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(userId)}` as any);
@@ -252,6 +257,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                 onPress={async () => {
                   setBusy(true);
                   const res = await send(previewText.trim() || undefined);
+                  if (!isCurrent()) return;
                   setBusy(false);
                   if (res.ok) {
                     setSent(true);
@@ -546,7 +552,7 @@ export default function PublicPassportScreen() {
 
 function PublicPassportScreenNative() {
   const { username } = useLocalSearchParams<{ username: string }>();
-  const { userId: currentUserId } = useSession();
+  const { userId: currentUserId, sessionRevision } = useSession();
 
   const { profile, postcards, loading, error, isPrivate, previewProfile, isFriend, friendRequestPending, privateProfileId, notFound, isBlocked, blockedTargetId, postcardSentinel, reload: reloadPassport } = usePublicPassport(username ?? '');
   const [refreshing, setRefreshing] = useState(false);
@@ -1096,7 +1102,7 @@ function PublicPassportScreenNative() {
         {!isOwn && profile.id && (
           <View style={styles.actions}>
             <FriendButton userId={profile.id} isOwn={isOwn} />
-            <MessageButton userId={profile.id} isOwn={isOwn} />
+            <MessageButton key={JSON.stringify([currentUserId, sessionRevision, profile.id])} userId={profile.id} isOwn={isOwn} />
           </View>
         )}
 

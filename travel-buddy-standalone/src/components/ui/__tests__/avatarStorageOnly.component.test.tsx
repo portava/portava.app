@@ -25,7 +25,6 @@ import { Avatar as LegacyAvatar } from '../../ui.tsx';
 import { UserAvatarButton } from '../../interaction/UserAvatarButton.tsx';
 import { TelegraphAvatar } from '../../telegraph/TelegraphPrimitives.tsx';
 import { useReaderAvatars } from '../../../features/telegraph/lifecycle/useReaderAvatars.ts';
-import { publishReaderFaces, _resetReaderFaces } from '../../../features/telegraph/lifecycle/readerFaces.ts';
 
 // ── mediaUrl mock: hydration passes every URL through, as the real layer does for a non-storage URL ──
 // NOTE: intentionally exhaustive — mediaUrl.ts imports React hooks and batchSignMedia at module level;
@@ -118,12 +117,10 @@ describe('§97 an avatar primitive never hands an outside host to the image load
 
 describe('§97 the reader chips: a face the server answered is drawn only when it is Portava storage', () => {
   function Faces({ ids }: { ids: string[] }) {
-    const face = useReaderAvatars(ids);
+    const face = useReaderAvatars(new Map([['a', FOREIGN], ['b', STORED]]));
     return <>{ids.map((id) => <Text key={id}>{`${id}=${face(id) ?? 'none'}`}</Text>)}</>;
   }
-  afterEach(() => { act(() => _resetReaderFaces()); });
   it('an outside face is withheld, a storage face is kept', () => {
-    act(() => publishReaderFaces({ a: FOREIGN, b: STORED }));
     const tr = create(<Faces ids={['a', 'b']} />);
     expect(texts(tr)).toEqual(['a=none', `b=${STORED}`]);
   });

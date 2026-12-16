@@ -10,7 +10,9 @@ import { useConversationTyping } from '../features/telegraph/lifecycle/useConver
  *   - useThreadMessages — merges new messages every 3 s while the app is active.
  *   Both hooks pause polling when AppState leaves 'active' and resume on return.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
+import { useSocialVersion, currentSocialVersion } from './useSocialVersion.ts';
 import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
 import { mergePendingMessages } from '../features/telegraph/outbox/pendingMessages.ts';
 import { cursorOf, mergeResumed, resumeFromCursor } from '../features/telegraph/connection/sequenceResume.ts'; import { useCompactPlaybackSource, isAccessLoss } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62 — on this line so no cited line moves
@@ -34,8 +36,6 @@ import {
   getMyLanguageSettings,
   updateMyLanguageSettings,
   type MsgResult,
-  type MessageVerdict,
-  type MessagePermissionResult,
   type MessageRequest,
   type ThreadSummary,
   type Message,
@@ -62,98 +62,116 @@ function makeClientId(): string {
   return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-// ── Message permission (for profile / passport) ───────────────────────────────
+// Request pages belong to one viewer, session and destination. Keep the observed
+// owner through the entire interaction, including any delayed confirmation.
+const unavailableRequest = { ok: false, data: null, errorKind: 'unauthenticated' } as const;
+const uncertainRequest = { ok: false, data: null, errorKind: 'db_error', message: 'Request status not confirmed.' } as const;
+
+function useRequestPage<T>(target: string | null | undefined, read: (id: string) => Promise<MsgResult<T>>, auto = true) {
+  const { userId, sessionRevision } = useSession();
+  const social = useSocialVersion();
+  const [revision, invalidate] = useState(0);
+  const scope = useMemo(() => {
+    const owner = captureObservedOwnerSnapshot();
+    const state = {
+      mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
+      current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
+        && owner.isCurrent() && currentSocialVersion() === social,
+    };
+    return state;
+  }, [userId, sessionRevision, target, social, revision]);
+  useLayoutEffect(() => {
+    scope.mounted = true;
+    return () => { scope.mounted = false; scope.generation++; };
+  }, [scope]);
+  const [page, setPage] = useState({ scope, loading: !!target, error: null as string | null, data: null as T | null });
+  const publish = useCallback((data: T | null, error: string | null = null) => {
+    if (!scope.current()) return;
+    ++scope.generation;
+    scope.rows = data;
+    setPage({scope, loading:false, error, data});
+  }, [scope]);
+  const reload = useCallback(async () => {
+    if (!target || !scope.current()) return;
+    const gen = ++scope.generation;
+    setPage({scope, loading:true, error:null, data:scope.rows});
+    const result = await read(target).catch(() => uncertainRequest);
+    if (!scope.current() || gen !== scope.generation) return;
+    if (result.ok && result.data) publish(result.data);
+    else publish(null, 'Could not check message requests. Try again.');
+  }, [scope, target, read, publish]);
+  useEffect(() => {
+    if (auto) void reload();
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') void reload();
+    });
+    const unsubscribe = telegraphRealtime.subscribe(evt => {
+      if (!target || !scope.current()) return;
+      if (evt.type === 'user.blocked' || evt.type === 'access.revoked') {
+        scope.mounted = false;
+        invalidate(n => n + 1);
+      } else if (evt.type === 'request.accepted' || evt.type === 'request.declined'
+        || (target === 'inbox' && evt.type === 'request.created')) void reload();
+    });
+    return () => { unsubscribe(); listener.remove(); };
+  }, [auto, reload, scope, target]);
+  const current = page.scope === scope && scope.current();
+  return { scope, publish, reload, data: current ? page.data : null, loading: current && page.loading,
+    error: current ? page.error : target ? 'Message requests are unavailable.' : null };
+}
 
 export function useMessagePermission(userId: string | null | undefined) {
-  const [verdict, setVerdict] = useState<MessageVerdict | null>(null);
-  const [result, setResult] = useState<MessagePermissionResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    if (!userId) return;
-    setLoading(true);
-    setError(null);
-    const res = await getMessagePermission(userId);
-    if (res.ok && res.data) {
-      setResult(res.data as MessagePermissionResult);
-      setVerdict((res.data as MessagePermissionResult).verdict);
-    } else {
-      setError(res.message ?? 'Failed to load message permission');
-    }
-    setLoading(false);
-  }, [userId]);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
-
-  const send = useCallback(
-    async (previewText?: string) => {
-      if (!userId) return { ok: false, data: null, errorKind: 'config_error' as const };
-      const res = await sendMessageRequest(userId, previewText);
+  const { scope, data: result, loading, error, reload } = useRequestPage(userId, getMessagePermission);
+  const send = useCallback(async (previewText?: string): Promise<MsgResult<{ requestId: string; status: string }>> => {
+    if (!userId || !scope.current() || scope.rows?.verdict !== 'requires_request' || scope.pending.size) return unavailableRequest;
+    scope.pending.add(userId);
+    try {
+      const res = await sendMessageRequest(userId, previewText).catch(() => uncertainRequest);
+      if (!scope.current()) return unavailableRequest;
+      if (!res.ok) return res;
+      if (!res.data?.requestId || !['pending','accepted'].includes(res.data.status)) return uncertainRequest;
+      if (res.data.status === 'accepted') void reload();
       return res;
-    },
-    [userId],
-  );
-
-  return { verdict, result, loading, error, reload, send };
+    } finally { scope.pending.delete(userId); }
+  }, [userId, scope, reload]);
+  return { verdict: result?.verdict ?? null, result, loading, error, reload, send, isCurrent: scope.current };
 }
-
-// ── Outgoing request status (for sender-side "Waiting for reply" state) ───────
 
 export function useOutgoingRequestStatus(otherUserId: string | null | undefined) {
-  const [pending, setPending] = useState<boolean | null>(null); const [requestId, setRequestId] = useState<string | null>(null); // WP-08 TEL-F03: the id a Cancel needs
-  const [loading, setLoading] = useState(false);
-
-  const reload = useCallback(async () => {
-    if (!otherUserId) return;
-    setLoading(true);
-    const res = await getOutgoingRequestStatus(otherUserId);
-    if (res.ok && res.data) { setPending(res.data.pending); setRequestId(res.data.pending ? res.data.requestId ?? null : null); }
-    setLoading(false);
-  }, [otherUserId]);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
-
-  return { pending, requestId, loading, reload };
+  const { data, loading, reload, error, scope } = useRequestPage(otherUserId, getOutgoingRequestStatus);
+  const pending = typeof data?.pending === 'boolean' ? data.pending : null;
+  return { pending, requestId: pending ? data?.requestId ?? null : null, loading, reload, error, isCurrent: scope.current };
 }
 
-// ── Incoming message requests (for Request Inbox) ─────────────────────────────
+async function readRequestInbox() {
+  const page = await getIncomingMessageRequests();
+  if (page.ok && !Array.isArray(page.data?.requests)) return uncertainRequest;
+  return page;
+}
 
-export function useIncomingMessageRequests() {
-  const [data, setData] = useState<MessageRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const res = await getIncomingMessageRequests();
-    if (res.ok) setData((res.data as any)?.requests ?? []);
-    else setError(res.message ?? 'Failed to load message requests');
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
-
-  const accept = useCallback(async (requestId: string) => {
-    const res = await acceptMessageRequest(requestId);
-    if (res.ok) setData((prev) => prev.filter((r) => r.requestId !== requestId));
-    return res;
-  }, []);
-
-  const decline = useCallback(async (requestId: string) => {
-    const res = await declineMessageRequest(requestId);
-    if (res.ok) setData((prev) => prev.filter((r) => r.requestId !== requestId));
-    return res;
-  }, []);
-
-  return { data, loading, error, reload, accept, decline };
+export function useIncomingMessageRequests(auto = true) {
+  const { data, scope, loading, error, reload, publish } = useRequestPage('inbox', readRequestInbox, auto);
+  const respond = useCallback(async <T extends {requestId:string; status:string; threadId?:string}>(
+    requestId: string, status: 'accepted' | 'declined', submit: (id:string) => Promise<MsgResult<T>>,
+  ): Promise<MsgResult<T>> => {
+    if (!scope.current() || !scope.rows?.requests.some(r => r.requestId === requestId)
+        || scope.pending.has(requestId)) return unavailableRequest;
+    scope.pending.add(requestId);
+    try {
+      const res = await submit(requestId).catch(() => uncertainRequest);
+      if (!scope.current() || !scope.rows?.requests.some(r => r.requestId === requestId)) return unavailableRequest;
+      if (!res.ok || res.data?.requestId !== requestId || res.data.status !== status
+        || (status === 'accepted' && (typeof res.data.threadId !== 'string' || !res.data.threadId))) {
+        await reload();
+        return scope.current() ? uncertainRequest : unavailableRequest;
+      }
+      publish({requests: scope.rows.requests.filter(r => r.requestId !== requestId)});
+      return res;
+    } finally { scope.pending.delete(requestId); }
+  }, [scope, publish, reload]);
+  const accept = useCallback((id: string) => respond(id, 'accepted', acceptMessageRequest), [respond]);
+  const decline = useCallback((id: string) => respond(id, 'declined', declineMessageRequest), [respond]);
+  return { data: data?.requests ?? [], loading, error, reload, accept, decline, isCurrent: scope.current };
 }
 
 // ── Threads list (with inbox polling) ─────────────────────────────────────────

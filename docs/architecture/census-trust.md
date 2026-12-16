@@ -2035,7 +2035,7 @@ section is the later statement. Each was re-measured here, not inherited from th
    I counted them: **seven** modules — `services/interactionPermissions.ts:354`,
    `services/passport/PassportProjectionService.ts:2166#getRestrictionState(sc, userId),`, `lib/calls/callGatewayAdapter.ts:273#getRestrictionState(sc, userId)`,
    `domain/telegraph/policies/conversationCapabilityPolicy.ts:199`, `routes/tripCrewLocation.ts:484#getRestrictionState(sc, user.id)`,
-   `routes/messaging.ts:703`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1237#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
+   `routes/messaging.ts:685#getRestrictionState(sc, user.id)`, and `lib/tripTrustGate.ts:265#getRestrictionState(client, viewerId)` (the hosting check now calls `routes/trips.ts:1237#refuseIfTrustRestricted(`). **TRV2-08 does not move**, and
    I checked the half that decides it rather than the half that is wrong: `grep -rn
    getRestrictionState src/compass src/routes/discovery*.ts` returns **nothing**, so *"`src/compass/`
    and `routes/discovery*.ts` contain no call"* still holds and the row is still `N`.
@@ -2125,7 +2125,7 @@ were re-derived at both commits.** Every one holds:
 | the claim | how it was checked | result |
 |---|---|---|
 | `routes/messaging.ts` lines 498-514 — A12's `msgPerms` seam — are byte-identical | `diff` of that range at `1fe72289b` and `a97bfdac0` | **identical** |
-| `artifacts/api-server/src/routes/messaging.ts:704#const senderRestrictions = await getRestrictionState(sc, user.id);` — §16's `getRestrictionState` caller — is byte-identical | same | **identical** |
+| `artifacts/api-server/src/routes/messaging.ts:685#const senderRestrictions = await getRestrictionState(sc, user.id);` — §16's `getRestrictionState` caller — is byte-identical | same | **identical** |
 | `routes/messaging.ts` is the same length, so ~49 citations keep their lines | `wc -l` at both commits | **4,081 = 4,081**. (The entry prints "4,082"; the PROPERTY it asserts is true, the number is off by one.) |
 | `routes/discovery.ts` gains no `date_of_birth` read and no `loadTravelerIdentity` call | `grep -c` at both commits | **0 and 0 at both** |
 | `routes/profile.ts`'s five cited lines are byte-identical | `sed`+compare at both commits for 117, 445, 504, 595, 600 | **all five identical** |
@@ -2874,7 +2874,7 @@ list already renders on place, trip, event and gem detail
 (`travel-buddy-standalone/app/trip/[id].tsx:884#<ReviewsSection`), the Worth-It vote row on place
 and gem detail (`travel-buddy-standalone/app/place/[id].tsx:432#<WorthItVoteRow entityId={canonicalPlace.id} entityType="place" />`),
 and host reviews on a profile's About tab
-(`travel-buddy-standalone/app/u/[username].tsx:1193#<HostReviewsSummary userId={profile.id} />`).
+(`travel-buddy-standalone/app/u/[username].tsx:1199#<HostReviewsSummary userId={profile.id} />`).
 What was wrong was what those lists did with blocks and with failure.
 
 ### 27.2 Server — a block holds on every reviews list
@@ -4450,7 +4450,7 @@ Each mutant below was red, then restored (9 of 9 killed):
 `restrictionSentence("messaging")`:
 
 - The legacy `POST /users/:userId/message-request` refuses a messaging-restricted sender with the permission engine's
-  generic "Cannot send a message request to this user". Behind that is its own copy (`artifacts/api-server/src/routes/messaging.ts:714#sendError(res, 'forbidden', 'Your account is currently restricted from sending messages.');`).
+  generic "Cannot send a message request to this user". Behind that is its own copy (`artifacts/api-server/src/routes/messaging.ts:695#sendError(res, 'forbidden', 'Your account is currently restricted from sending messages.');`).
 - The Telegraph door says "can't start new conversations".
 
 Both refuse exactly the capability the sentence names, starting a conversation, so nobody is refused more than D-24

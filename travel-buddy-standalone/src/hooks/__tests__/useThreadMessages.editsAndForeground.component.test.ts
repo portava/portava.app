@@ -16,7 +16,20 @@
 
 import { renderHook, act, waitFor, cleanup } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
-import { useThreadMessages, useOutgoingRequestStatus, useLanguageSettings } from '../useMessaging.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+// NOTE: auth listener transport only. The production owner observer and account fences stay real.
+jest.mock('../../lib/supabase.ts', () => {
+  const listeners = new Set();
+  return { isSupabaseConfigured: true, supabase: { auth: { listeners, onAuthStateChange: (listener: unknown) => {
+    listeners.add(listener);
+    return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+  } } } };
+});
+beforeEach(() => { setDiscoveryViewerFromSession('me-1'); seedObservedOwnerSession('me-1','session-1'); });
+afterEach(() => { disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
+
+import { useThreadMessages, useIncomingMessageRequests, useMessagePermission, useOutgoingRequestStatus, useLanguageSettings } from '../useMessaging.ts';
 
 // NOTE: intentionally exhaustive — the real hook touches AsyncStorage. The
 // return value is ONE stable object: reload() depends on `save`, and a fresh
@@ -37,9 +50,19 @@ const mockGetLanguage = jest.fn();
 const mockGetThreadMessages = jest.fn();
 const mockResume = jest.fn();
 const mockGetOutgoing = jest.fn();
+const mockIncoming = jest.fn();
+const mockAccept = jest.fn();
+const mockDecline = jest.fn();
+const mockPermission = jest.fn();
+const mockSend = jest.fn();
 // NOTE: intentionally exhaustive — the real module imports the Supabase and
 // API-token stack; these hooks only call the functions listed.
 jest.mock('../../services/messaging.ts', () => ({
+  getIncomingMessageRequests: () => mockIncoming(),
+  acceptMessageRequest: (id: string) => mockAccept(id),
+  declineMessageRequest: (id: string) => mockDecline(id),
+  getMessagePermission: (id: string) => mockPermission(id),
+  sendMessageRequest: (...args: unknown[]) => mockSend(...args),
   getMyLanguageSettings: (...a: unknown[]) => mockGetLanguage(...a),
   retryTranslation: (...a: unknown[]) => mockRetryTranslation(...a),
   resumeThreadMessages: (...a: unknown[]) => mockResume(...a),
@@ -303,4 +326,82 @@ it('retires pending global translation settings after the session changes', asyn
   await hook.rerender({});
   await act(async () => { release({ ok: true, data: { auto_translate_messages: true } }); });
   expect(hook.result.current.data?.auto_translate_messages).toBe(false);
+});
+
+describe('message request authority', () => {
+  const row = {requestId:'r',previewText:'private', sender:{id:'sender'}};
+  const page = {ok:true,data:{requests:[row]}};
+  const accepted = {ok:true,data:{requestId:'r',threadId:'thread',status:'accepted'}};
+  it('discards stale outgoing reads after changing peer and withdraws an unavailable status', async () => {
+    let resolve!: (value:unknown) => void;
+    mockGetOutgoing.mockReturnValueOnce(new Promise(r => { resolve=r; }))
+      .mockResolvedValueOnce({ok:true,data:{pending:true,requestId:'new'}});
+    const hook = await renderHook(({peer}: {peer:string}) => useOutgoingRequestStatus(peer), {initialProps:{peer:'first'}});
+    const old = hook.result.current.reload;
+    await hook.rerender({peer:'second'});
+    await act(async () => { resolve({ok:true,data:{pending:true,requestId:'old'}}); });
+    expect(hook.result.current.requestId).toBe('new');
+    mockGetOutgoing.mockResolvedValue({ok:false,errorKind:'forbidden'});
+    await act(async () => { await old(); await hook.result.current.reload(); });
+    expect(mockGetOutgoing).toHaveBeenCalledTimes(3);
+    expect(hook.result.current.pending).toBeNull();
+    expect(hook.result.current.requestId).toBeNull();
+  });
+  it('a new session cannot send using a prior permission or a prior preview',async () => {
+    mockPermission.mockResolvedValueOnce({ok:true,data:{verdict:'requires_request'}}).mockResolvedValue({ok:false,errorKind:'forbidden'});
+    mockSend.mockResolvedValue({ok:true,data:{requestId:'r',status:'pending'}});
+    const hook = await renderHook(() => useMessagePermission('peer'));
+    const old = hook.result.current.send;
+    seedObservedOwnerSession('me-1','new-session');
+    mockSessionRevision++;
+    await hook.rerender({});
+    expect((await old('private')).ok).toBe(false);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(hook.result.current.verdict).toBeNull();
+  });
+  it('keeps a late list and a competing decline from undoing an accepted request', async () => {
+    let release!: (v:unknown) => void, finish!: (v:unknown) => void;
+    mockIncoming.mockResolvedValueOnce(page).mockReturnValueOnce(new Promise(r=>{release=r;}));
+    mockAccept.mockReturnValueOnce(new Promise(r=>{finish=r;}));
+    mockDecline.mockResolvedValue({ok:true,data:{requestId:'r',status:'declined'}});
+    const hook = await renderHook(() => useIncomingMessageRequests());
+    await waitFor(() => expect(hook.result.current.data).toEqual([row]));
+    const actions = hook.result.current;
+    await act(async () => {
+      const list = actions.reload();
+      const commit = actions.accept('r');
+      const other = await actions.decline('r');
+      finish(accepted);
+      expect((await commit).ok).toBe(true);
+      release(page); await list;
+      expect(other.ok).toBe(false);
+    });
+    expect(mockDecline).not.toHaveBeenCalled();
+    expect(hook.result.current.data).toEqual([]);
+    expect((await actions.accept('r')).ok).toBe(false);
+    expect(mockAccept).toHaveBeenCalledTimes(1);
+  });
+  it.each([{...accepted,data:{...accepted.data,requestId:'other'}},{ok:false,errorKind:'network_unreachable'}])(
+    'reconciles an uncertain acceptance without opening a thread %#', async reply => {
+      mockIncoming.mockResolvedValueOnce(page).mockResolvedValue({ok:true,data:{requests:[]}});
+      mockAccept.mockResolvedValue(reply);
+      const hook = await renderHook(() => useIncomingMessageRequests());
+      await act(async () => { expect((await hook.result.current.accept('r')).ok).toBe(false); });
+      expect(mockIncoming).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.data).toEqual([]);
+    });
+  it('forgets previews and suppresses navigation after an account change during accept', async () => {
+    let finish!: (v:unknown) => void;
+    mockIncoming.mockResolvedValueOnce(page).mockResolvedValue({ok:false,errorKind:'forbidden'});
+    mockAccept.mockReturnValue(new Promise(r => {finish=r;}));
+    const hook = await renderHook(() => useIncomingMessageRequests());
+    const work = hook.result.current.accept('r');
+    mockSessionRevision++;
+    seedObservedOwnerSession('me-1','replacement');
+    await hook.rerender({});
+    finish(accepted);
+    expect((await work).ok).toBe(false);
+    expect(hook.result.current.data).toEqual([]);
+    expect(hook.result.current.error).toBeTruthy();
+  });
 });

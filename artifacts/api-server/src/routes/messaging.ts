@@ -546,18 +546,9 @@ router.post('/users/:userId/open-thread', async (req, res) => {
     // 403 "You no longer have access to this thread". The endpoint's whole
     // contract is "here is a conversation you can use", so a failure here has to
     // be reported rather than papered over with the thread id.
-    const { error: rejoinErr } = await sc
-      .from('message_thread_members')
-      .update({ left_at: null })
-      .eq('thread_id', existingThreadId)
-      .in('user_id', [user.id, recipientId]);
-
-    if (rejoinErr) {
-      req.log.error(
-        { err: rejoinErr, threadId: existingThreadId },
-        'open-thread: left_at reset failed — the thread would 403 on every send; refusing instead of returning it',
-      );
-      sendError(res, 'db_error', rejoinErr.message ?? 'Failed to reopen this conversation');
+    const pair = await ensureDirectPair(sc, req.log, existingThreadId, user.id, recipientId);
+    if (pair !== 'ready') {
+      sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
       return;
     }
 
@@ -579,19 +570,9 @@ router.post('/users/:userId/open-thread', async (req, res) => {
   }
 
   const threadId = (thread as any).id;
-  const { error: memErr } = await sc.from('message_thread_members').insert([
-    { thread_id: threadId, user_id: user.id, joined_at: now },
-    { thread_id: threadId, user_id: recipientId, joined_at: now },
-  ]);
-  if (memErr) {
-    // Membership is the ONLY gate on the thread: a thread with no member rows is
-    // permanently unreadable (every read/send 403s "Not a member"), the dedupe
-    // above requires members.length===2 so it is never reused, and no trigger
-    // repairs it. supabase-js resolves rather than throws on a write error, so
-    // this must be checked explicitly. Roll the just-created thread back.
-    req.log.error({ err: memErr, threadId }, 'thread members insert failed — rolling back orphan thread');
-    await sc.from('message_threads').delete().eq('id', threadId);
-    sendError(res, 'db_error', memErr.message ?? 'Failed to add thread members');
+  const pair = await ensureDirectPair(sc, req.log, threadId, user.id, recipientId, now);
+  if (pair !== 'ready') {
+    sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
     return;
   }
 
@@ -867,7 +848,13 @@ router.get('/me/message-requests', async (req, res) => {
     for (const l of locations ?? []) locationMap[(l as any).user_id] = (l as any).city ?? null;
   }
 
-  const requests = (data ?? []).map((r: any) => {
+  // Block changes may have landed while we were reading profiles and locations.
+  const blocked = await identityWithheldAcrossBlocks(sc, user.id, senderIds);
+  if (blocked.unreadable) {
+    sendError(res, 'degraded_unavailable', 'Could not verify message request visibility');
+    return;
+  }
+  const requests = (data ?? []).filter((row: unknown) => !!row && typeof row === 'object' && 'sender_id' in row && typeof row.sender_id === 'string' && !blocked.withhold(row.sender_id)).map((r: any) => {
     const p = profileMap[r.sender_id];
     return {
       requestId: r.id,
@@ -935,6 +922,12 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
 
   const now = new Date().toISOString();
 
+  const blocked = await identityWithheldAcrossBlocks(sc, user.id, [req_.sender_id]);
+  if (blocked.unreadable || blocked.withhold(req_.sender_id)) {
+    sendError(res, blocked.unreadable ? 'degraded_unavailable' : 'forbidden', 'Cannot accept this message request');
+    return;
+  }
+
   // Compare-and-swap the status transition FIRST so a double-submit (or two
   // concurrent accepts) can only win once. Only the request that flips
   // pending → accepted proceeds with thread creation / preview message.
@@ -942,6 +935,8 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     .from('message_requests')
     .update({ status: 'accepted', responded_at: now })
     .eq('id', requestId)
+    .eq('recipient_id', user.id)
+    .eq('sender_id', req_.sender_id)
     .eq('status', 'pending')
     .select('id');
 
@@ -962,9 +957,22 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     return;
   }
 
+  // Restore only our decision after a proven setup failure. Never overwrite
+  // a later response or promise the user a retry until the restore is confirmed.
+  const restoreRequest = async () => {
+    const restored = await sc.from('message_requests')
+      .update({ status: 'pending', responded_at: null })
+      .eq('id', requestId).eq('recipient_id', user.id).eq('sender_id', req_.sender_id)
+      .eq('status', 'accepted').eq('responded_at', now).select('id');
+    if (!restored.error && restored.data?.length === 1 && restored.data[0]?.id === requestId) return true;
+    req.log.error({ requestId }, 'message-request accept: restore not confirmed');
+    sendError(res, 'degraded_unavailable', 'Could not confirm the request status. Refresh your conversations and requests.');
+    return false;
+  };
+
   const acceptLookup = await findDirectThreadBetween(sc, req_.sender_id, req_.recipient_id, req.log);
   if ('undecided' in acceptLookup) {
-    sendError(res, 'degraded_unavailable', 'We could not accept this request right now. Please try again shortly.');
+    if (await restoreRequest()) sendError(res, 'degraded_unavailable', 'We could not accept this request right now. Please try again shortly.');
     return;
   }
   const existingDirectThreadId: string | null = acceptLookup.threadId;
@@ -973,46 +981,6 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
 
   if (existingDirectThreadId) {
     threadId = existingDirectThreadId;
-    // Reusing a thread one (or both) parties previously left: reset left_at so
-    // the conversation is usable again for both sides.
-    //
-    // Same blind write as POST /users/:id/open-thread carried: an unobserved
-    // failure here hands both parties a thread whose send handlers answer 403
-    // "You no longer have access to this thread" on `left_at !== null`, while
-    // the response says the request was accepted and names the thread.
-    const { error: rejoinErr } = await sc
-      .from('message_thread_members')
-      .update({ left_at: null })
-      .eq('thread_id', threadId)
-      .in('user_id', [req_.sender_id, req_.recipient_id]);
-
-    if (rejoinErr) {
-      req.log.error(
-        { err: rejoinErr, threadId, requestId },
-        'message-request accept: left_at reset failed — the reused thread would 403 on every send',
-      );
-      // The compare-and-swap above has ALREADY moved this request to 'accepted',
-      // and the status check at the top of the handler refuses anything that is
-      // not 'pending' — so returning here without undoing it would leave the
-      // recipient with an accepted request, no usable thread, and no way to try
-      // again. Put the request back the way we found it so the accept is
-      // genuinely retryable, exactly as the orphan-thread branch below rolls
-      // back the thread it created. If the rollback itself fails there is
-      // nothing further to try; it is logged rather than swallowed.
-      const { error: rollbackErr } = await sc
-        .from('message_requests')
-        .update({ status: 'pending', responded_at: null })
-        .eq('id', requestId)
-        .eq('status', 'accepted');
-      if (rollbackErr) {
-        req.log.error(
-          { err: rollbackErr, requestId },
-          'message-request accept: could not roll the request back to pending after a failed rejoin — it is stuck accepted with no usable thread',
-        );
-      }
-      sendError(res, 'db_error', rejoinErr.message ?? 'Failed to reopen this conversation');
-      return;
-    }
   } else {
     const { data: thread, error: tErr } = await sc
       .from('message_threads')
@@ -1021,26 +989,21 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
       .single();
 
     if (tErr || !thread) {
-      req.log.error({ err: tErr }, 'thread creation failed');
-      sendError(res, 'db_error', tErr?.message ?? 'Failed to create thread');
+      req.log.error({ requestId }, 'thread creation failed');
+      if (await restoreRequest()) sendError(res, 'db_error', 'Failed to create thread');
       return;
     }
 
     threadId = (thread as any).id;
-
-    const { error: memErr } = await sc.from('message_thread_members').insert([
-      { thread_id: threadId, user_id: req_.sender_id, joined_at: now },
-      { thread_id: threadId, user_id: req_.recipient_id, joined_at: now },
-    ]);
-    if (memErr) {
-      // A thread with no member rows is permanently unreadable and never reused
-      // or repaired. supabase-js resolves rather than throws on a write error,
-      // so check it and roll the just-created thread back.
-      req.log.error({ err: memErr, threadId }, 'thread members insert failed — rolling back orphan thread');
-      await sc.from('message_threads').delete().eq('id', threadId);
-      sendError(res, 'db_error', memErr.message ?? 'Failed to add thread members');
-      return;
-    }
+  }
+  const pair = await ensureDirectPair(sc, req.log, threadId, req_.sender_id, user.id, existingDirectThreadId ? undefined : now);
+  if (pair === 'unknown') {
+    sendError(res, 'degraded_unavailable', 'Could not confirm the conversation. Refresh your conversations and requests.');
+    return;
+  }
+  if (pair === 'rejected') {
+    if (await restoreRequest()) sendError(res, 'db_error', 'Failed to open this conversation');
+    return;
   }
 
   res.status(200).json({ status: 'accepted', threadId, requestId });
@@ -4554,3 +4517,35 @@ function messageReportReasonCode(raw: unknown): ReportReasonCode | null {
 // POST /threads/:threadId/messages — the reply quote in the sender's own 201,
 // built under the thread reader's rules. Declared at the tail so no cited line moves.
 import { replyQuoteForSender } from '../services/telegraph/replyQuote.js';
+
+/** Both direct entry points need the same proof of an active pair. Re-read
+ * an uncertain write by thread and both participants before naming a thread.
+ * A confirmed SQL rejection of the two-row insert is the only safe cleanup. */
+async function ensureDirectPair(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
+  threadId: string, first: string, second: string, createdAt?: string,
+): Promise<'ready' | 'rejected' | 'unknown'> {
+  const ids = [first, second];
+  const columns = 'thread_id,user_id,joined_at,left_at';
+  const active = (rows: {thread_id: string; user_id: string; joined_at: string; left_at: string | null}[]) =>
+    first !== second && rows.length === 2 && ids.every(id => rows.some(row =>
+      row.thread_id === threadId && row.user_id === id && row.left_at == null &&
+      (!createdAt || Date.parse(row.joined_at) === Date.parse(createdAt))));
+  const result = createdAt
+    ? await sc.from('message_thread_members').insert(ids.map(user_id => ({thread_id:threadId, user_id, joined_at:createdAt})))
+    : await sc.from('message_thread_members').update({left_at:null}).eq('thread_id', threadId).in('user_id', ids).select(columns);
+  if (!result.error && (createdAt || (result.data && active(result.data)))) return 'ready';
+  if (createdAt && /^(22|23|40|42|P0|XX)[0-9A-Z]{3}$/.test(result.error?.code ?? '')) {
+    const cleanup = await sc.from('message_threads').delete().eq('id', threadId);
+    if (cleanup.error) log.error({threadId}, 'direct thread: orphan cleanup unconfirmed');
+    return 'rejected';
+  }
+  const check = await sc.from('message_thread_members').select(columns).eq('thread_id', threadId).limit(3);
+  if (!check.error && check.data) {
+    if (active(check.data)) return 'ready';
+    if (!createdAt && check.data.length === 2 && ids.every(id => check.data.some(row => row.user_id === id))
+        && check.data.some(row => row.left_at != null)) return 'rejected';
+  }
+  log.warn({threadId}, 'direct thread: pair unconfirmed');
+  return 'unknown';
+}

@@ -386,10 +386,12 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   const {
     data: requests,
     loading: reqLoading,
+    error: requestError,
+    isCurrent: requestCurrent,
     reload: reloadRequests,
     accept: acceptRequest,
     decline: declineRequest,
-  } = useIncomingMessageRequests();
+  } = useIncomingMessageRequests(false); // one initial read through the focus handler
 
   const [search, setSearch] = useState('');
   /** Telegraph §21 — the server-backed message search, opened from the row below. */
@@ -623,6 +625,9 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
         <RequestsPane
           requests={filteredRequests}
           loading={reqLoading}
+          error={requestError}
+          retry={reloadRequests}
+          isCurrent={requestCurrent}
           onAccept={acceptRequest}
           onDecline={declineRequest}
           listHeader={listHeader}
@@ -723,10 +728,12 @@ function ArchivedThreadRow({ item, userId, onUnarchived }: { item: ThreadSummary
 
 function RequestCard({
   request,
+  current,
   onAccept,
   onDecline,
 }: {
   request: MessageRequest;
+  current: () => boolean;
   onAccept: () => Promise<void>;
   onDecline: () => Promise<void>;
 }) {
@@ -738,6 +745,11 @@ function RequestCard({
   const [reportNote, setReportNote] = useState('');
   const [reportSending, setReportSending] = useState(false);
   const busy = accepting || declining || blocking;
+  const guard = React.useMemo(() => ({active:false}), [request.requestId, request.sender?.id, current]);
+  React.useLayoutEffect(() => {
+    guard.active = true;
+    return () => { guard.active = false; };
+  }, [guard]);
 
   async function handleAccept() {
     setAccepting(true);
@@ -762,8 +774,10 @@ function RequestCard({
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
+            if (!guard.active || !current()) return;
             setBlocking(true);
             const blocked = await blockUser(request.sender!.id); // a block that failed must not look like one
+            if (!guard.active || !current()) return;
             if (blocked.ok) await onDecline(); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
             setBlocking(false);
           },
@@ -773,7 +787,7 @@ function RequestCard({
   }
 
   async function submitReport(reason: ReportReason, detail?: string) {
-    if (!request.sender?.id) return;
+    if (!guard.active || !current() || !request.sender?.id) return;
     const trimmed = detail?.trim() ?? '';
     setReportSending(true);
     const res = await reportContent({
@@ -782,6 +796,7 @@ function RequestCard({
       reason_code: reason,
       ...(trimmed ? { reason_detail: trimmed } : {}),
     }).catch(() => ({ ok: false as const, error: undefined as string | undefined }));
+    if (!guard.active || !current()) return;
     setReportSending(false);
     if (res.ok) {
       setShowReportNote(false);
@@ -797,7 +812,7 @@ function RequestCard({
     Alert.alert('Report this person', 'Why are you reporting this request?', [
       { text: 'Spam', onPress: () => void submitReport('spam') },
       { text: 'Harassment', onPress: () => void submitReport('harassment') },
-      { text: 'Something else', onPress: () => { setReportNote(''); setShowReportNote(true); } },
+      { text: 'Something else', onPress: () => { if (!guard.active || !current()) return; setReportNote(''); setShowReportNote(true); } },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
@@ -1050,6 +1065,9 @@ const makeRequestStyles = (p: TelegraphPalette) => StyleSheet.create({
 
 function RequestsPane({
   requests,
+  isCurrent,
+  error,
+  retry,
   loading,
   onAccept,
   onDecline,
@@ -1057,6 +1075,9 @@ function RequestsPane({
   bottomInset,
 }: {
   requests: MessageRequest[];
+  isCurrent: () => boolean;
+  error: string | null;
+  retry: () => void;
   loading: boolean;
   onAccept: (requestId: string) => Promise<{ ok: boolean; data: { status: string; threadId: string } | null }>;
   onDecline: (requestId: string) => Promise<{ ok: boolean; data: { status: string } | null }>;
@@ -1064,9 +1085,15 @@ function RequestsPane({
   bottomInset: number;
 }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles); const rc = useTelegraphStyles(makeRequestStyles);
+  const active = React.useRef(true);
+  useFocusEffect(useCallback(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []));
+  const current = useCallback(() => active.current && isCurrent(), [isCurrent]);
   // Dedup by requestId in case the API returns duplicates
   const seen = new Set<string>();
-  const uniqueRequests = loading ? [] : requests.filter((r) => {
+  const uniqueRequests = loading || error ? [] : requests.filter((r) => {
     if (seen.has(r.requestId)) return false;
     seen.add(r.requestId);
     return true;
@@ -1093,6 +1120,13 @@ function RequestsPane({
           <View style={s.center}>
             <ActivityIndicator color={palette.operational} />
           </View>
+        ) : error ? (
+          <View style={s.center}>
+            <Text accessibilityRole="alert" style={s.emptyBody}>{error}</Text>
+            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
+              <Text style={s.emptyTitle}>Retry requests</Text>
+            </Pressable>
+          </View>
         ) : (
           <View style={s.center}>
             <Text style={s.emptyTitle}>No pending requests</Text>
@@ -1105,9 +1139,15 @@ function RequestsPane({
       renderItem={({ item }) => (
         <RequestCard
           request={item}
+          current={current}
           onAccept={async () => {
             const res = await onAccept(item.requestId);
-            if (res.ok && res.data?.threadId) {
+            if (!active.current || !isCurrent()) return;
+            if (!res.ok || !res.data?.threadId) {
+              Alert.alert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
+              return;
+            }
+            if (res.data.threadId) {
               const name = item.sender ? primaryIdentityText({ name: item.sender.name, handle: item.sender.handle }) : 'Chat';
               const params = new URLSearchParams({
                 title: name,
@@ -1117,7 +1157,10 @@ function RequestsPane({
               router.push(`/messages/${res.data.threadId}?${params.toString()}`);
             }
           }}
-          onDecline={async () => { await onDecline(item.requestId); }}
+          onDecline={async () => {
+            const res = await onDecline(item.requestId);
+            if (!res.ok && active.current && isCurrent()) Alert.alert('Decline not confirmed', 'Check the latest requests before trying again.');
+          }}
         />
       )}
     />
