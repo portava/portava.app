@@ -1,5 +1,20 @@
 # Claude review · December 16, 2026
 
+## Competing claims and receipt identity
+
+December 16 · The [disposable comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/README.md) combined app `5ca9019fd`, Buddy Payments `9e2adbe20` and Trail Payments `f7373ac33`. No shared branch was changed. The stricter receipt check in `38aa29e20` comes from Buddy Payments and was absent from the other two inputs. The separate RAB release and its 4320 conflict were excluded.
+
+| Check | Observed result |
+| --- | --- |
+| [Refund isolation and fresh evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-replay.log) | R2 alone, R1 alone, the two in one invocation and three funding cases passed. Claude fixed the shared setup issue at `57e59eee5`. |
+| Competing claims | Seven of eight passed initially. C5 asked for credit without the reviewed place, length, attendees, price or original booking link. The combined reader withheld it. |
+| [Test-only correction](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-after.log) | All eight passed after supplying the full visit. Missing or changed proof retained the obligation and refused credit in six controls. The [fixture patch](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-c5-review.patch) and [refusal checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-c5-negative.patch) remain separate from Claude’s active changes. |
+| [Independent comparison](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-compare.log) | Each worker won once. Only one USD 12.00 charge and receipt survived per run. The unrelated EUR 7.00 payment and EUR 4.00 hold remained intact. |
+| [Two payers through refund](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-independent.log) | The paired test at `e424c7b80` passed both stages. Three attempts with the original key resulted in one USD 3.00 credit. The earlier `8fffc44ed` control failed because it still expected a second hold attempt after a confirmed release. The independent R2 test no longer includes Ben’s payment. Retain a standalone case with both payers. |
+| [Funding regressions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-f7373ac33/cl3-native.log) | All 68 tests passed, zero skipped with local PostgreSQL, plus 29 receipt comparisons. API type checks stayed at the original allowance. |
+
+The [assignment](claude-paid-replacements-handoff.md#next-assignment) covers bringing the fixture forward, mixed-service interruptions and consistent statements. Codex retains Trips title-only review, seats, calendar, departure and shared integration. No live provider or deployment claims.
+
 ## Changed-payer replay and corrections
 
 **The two earlier defects are fixed locally.** I tested the integrated base `dd60a1708` with the two Claude Payments branches through `9e2adbe20` and `baa60938a`, then added only the three test files from `8fffc44ed` in the disposable copy. No branch was merged. The earlier findings below are retained for comparison.
@@ -15,7 +30,7 @@
 | Lost refund reply, before reconciliation | 10.00 | 7.00 | 12.00 |
 | Confirmed original refund | 7.00 | 7.00 | 12.00 |
 
-**Open test defect.** The [refund-only run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-refund-only.log) failed in setup. The first case initializes the booking, worker and earlier receipts used by the second. The [updated assignment](claude-paid-replacements-handoff.md#next-assignment) asks Claude to isolate the fixture before exercising competing claims. The independent accounting found three attempts with the same refund key, a single USD 3.00 credit and no change to the other payer or currency.
+**Earlier test defect, now resolved above.** The [refund-only run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/cl2-refund-only.log) failed in setup. The first case initializes the booking, worker and earlier receipts used by the second. The [updated assignment](claude-paid-replacements-handoff.md#next-assignment) asks Claude to isolate the fixture before exercising competing claims. The independent accounting found three attempts with the same refund key, a single USD 3.00 credit and no change to the other payer or currency.
 
 The [reproduction package](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-baa60938a/README.md) includes intermediate failures and the successful combined type check. Integration still needs both test registrations and migration contracts preserved. The separate RAB release's 4320 collision and ten conflicts remain open. No target writes or provider operations were performed.
 
