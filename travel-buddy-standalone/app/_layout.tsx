@@ -68,7 +68,7 @@ import {
   setRealWorldOutcomeConsent,
 } from '../src/features/wall/services/wallAnalytics';
 import { createWallAnalyticsTransport } from '../src/features/wall/services/wallAnalyticsTransport';
-import { installPassportTelemetry } from '../src/features/passport/installPassportTelemetry';
+import { PassportTelemetrySetup } from '../src/features/passport/PassportTelemetrySetup';
 import { installInputTelemetry } from '../src/platform/input-assistance/services/installInputTelemetry';
 import { installInputPolicySync } from '../src/platform/input-assistance/services/installInputPolicySync';
 import { installLocalRecents } from '../src/platform/input-assistance/services/installLocalRecents';
@@ -121,24 +121,6 @@ function WallAnalyticsSetup() {
       }),
     );
     void getIntelConsent().then((state) => setRealWorldOutcomeConsent(hasValidConsent(state)));
-  }, []);
-  return null;
-}
-
-/**
- * §32 Passport telemetry — bind the passportTelemetry seam to the real
- * batched/authenticated transport once at boot. Until this mounts the seam
- * only dev-logs, so nothing is lost or sent early; dispose flushes and
- * restores the default sink if the root ever unmounts.
- */
-function PassportTelemetrySetup() {
-  useEffect(() => {
-    const handle = installPassportTelemetry({
-      baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
-      getToken: freshToken,
-      appState: AppState,
-    });
-    return () => handle.dispose();
   }, []);
   return null;
 }
