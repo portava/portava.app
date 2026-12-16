@@ -55,7 +55,17 @@ The direct save previously checked only the event state. Saved pages reloaded th
 
 The saved page shares the feed's batch filter and [event detail visibility decision](../../artifacts/api-server/src/lib/eventViewAccess.ts). It preserves private invitations and authorized group events, never caches a list for reuse and sorts ties by event ID. The 51-bookmark case checked two pages and one read each of roles, RSVPs, circles and trip membership for the first 50. A withdrawn event can shorten a page. The endpoint retains the original bookmark offsets. No claim of exhaustive mobile paging or automatic invalidation on another device.
 
-The 4336 database waits apply to attributed writes. Direct actions use route checks, with a remaining interval between those reads and the owner write. Access after a concurrent direct write, downstream plan field visibility, mounted Events list refresh and cross-account caches require separate evidence.
+The 4336 database waits apply to attributed writes. Direct actions use route checks, with a remaining interval between those reads and the owner write. Access after a concurrent direct write, downstream plan field visibility, native caches and cross-device timing require separate evidence.
+
+## Events list on return
+
+December 16 · `16add575e` and `596f742fe` · [Local tests, inputs and replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-screen-privacy/README.md)
+
+The [existing Events screen](../../travel-buddy-standalone/app/%28tabs%29/events.tsx) rendered a prior session's cards before it could check access. Its five-minute focus shortcut left revoked cards visible. A delayed page could overwrite a different account, and a pending discard prompt remained usable across sessions. The previous timer-only unit examples cannot establish current screen behavior.
+
+The screen now uses the existing private surface key, focus lifecycle and owned requests. It retires the old snapshot without displaying it. Returning to the screen requests fresh cards, and the primary rows can appear before category results. Refresh failure withholds affected cards and offers a retry. Nearby lookup requires another gesture after refresh. A lost save response triggers a read. Discard requires the reviewed ID and server timestamp, an unchanged owner and one matching deleted row. Earlier clients still protect against an edit during the request.
+
+The privacy fix can add requests on return and reset the scroll position. Device scrolling, location permission dialogs, process death and time to first authorized content still need release measurements. The separate publish path creates the event before removing the draft. Its interrupted cleanup and replay remain to be tested. The first saved page alone cannot establish the state of every bookmark.
 
 ## Interrupted private hides
 
