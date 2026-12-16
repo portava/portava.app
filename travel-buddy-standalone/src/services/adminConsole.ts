@@ -15,6 +15,7 @@
  * Every call returns AdminApiResult: a failed read is `{ ok: false }` and the
  * screens show it as an error with a retry — never as an empty queue.
  */
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts';
 
 export type { AdminApiResult };
@@ -195,24 +196,44 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function isUuid(s: string): boolean { return UUID_RE.test(s.trim()); }
 
 export async function listUserStamps(userId: string): Promise<AdminApiResult<{ stamps: AdminUserStamp[]; total: number }>> {
-  const r = await adminGet<{ stamps?: AdminUserStamp[]; total?: number }>(`/api/admin/stamps/users/${encodeURIComponent(userId)}/stamps`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !isUuid(userId)) return { ok: false, error: 'Reopen the stamp search.' };
+  const r = await adminGet<{ stamps: AdminUserStamp[]; total: number }>(`/api/admin/stamps/users/${encodeURIComponent(userId)}/stamps`, { session: { owner } });
   if (!r.ok) return r;
-  if (!Array.isArray(r.data?.stamps)) return { ok: false, error: 'The stamp list came back in a shape this build does not understand.' };
-  return { ok: true, data: { stamps: r.data.stamps, total: typeof r.data.total === 'number' ? r.data.total : r.data.stamps.length } };
+  const rows = r.data?.stamps;
+  const total = r.data?.total;
+  const optionalText = (value: unknown) => value == null || typeof value === 'string';
+  // This screen asks for the default first page (100), including revoked rows.
+  if (!Array.isArray(rows) || !Number.isSafeInteger(total) || rows.length !== Math.min(total, 100)
+    || rows.some(row => typeof row?.id !== 'string' || !isUuid(row.id) || typeof row.user_id !== 'string'
+      || row.user_id.toLowerCase() !== userId.toLowerCase() || typeof row.is_revoked !== 'boolean'
+      || typeof row.earned_at !== 'string' || !Number.isFinite(Date.parse(row.earned_at))
+      || ![row.city, row.country, row.revoked_reason, row.stamp_definitions?.name,
+        row.stamp_definitions?.slug, row.stamp_definitions?.stamp_type].every(optionalText))
+    || new Set(rows.map(row => row.id.toLowerCase())).size !== rows.length) {
+    return { ok: false, error: 'Could not verify the stamp list for this person.' };
+  }
+  return r;
 }
 
 export interface AwardResult { awarded: boolean; reason: string; userStampId?: string }
 
-export function awardStamp(userId: string, definitionSlug: string, reason: string): Promise<AdminApiResult<AwardResult>> {
-  return adminPost('/api/admin/stamps/award', { userId, definitionSlug: definitionSlug.trim(), reason: reason.trim() });
+export async function awardStamp(userId: string, definitionSlug: string, reason: string, isCurrent: () => boolean): Promise<AdminApiResult<AwardResult>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !isCurrent()) return { ok: false, error: 'Reopen the stamp search.' };
+  return adminPost('/api/admin/stamps/award', { userId, definitionSlug: definitionSlug.trim(), reason: reason.trim() }, { session: { owner, isCurrent } });
 }
 
-export function revokeUserStamp(userStampId: string, reason: string): Promise<AdminApiResult<{ revoked: boolean; reason: string }>> {
-  return adminPost(`/api/admin/stamps/${encodeURIComponent(userStampId)}/revoke`, { reason: reason.trim() });
+export async function revokeUserStamp(userStampId: string, reason: string, isCurrent: () => boolean): Promise<AdminApiResult<{ revoked: boolean; reason: string }>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !isCurrent()) return { ok: false, error: 'Reopen the stamp search.' };
+  return adminPost(`/api/admin/stamps/${encodeURIComponent(userStampId)}/revoke`, { reason: reason.trim() }, { session: { owner, isCurrent } });
 }
 
-export function restoreUserStamp(userStampId: string, reason: string): Promise<AdminApiResult<{ restored: boolean; reason: string }>> {
-  return adminPost(`/api/admin/stamps/${encodeURIComponent(userStampId)}/restore`, { reason: reason.trim() });
+export async function restoreUserStamp(userStampId: string, reason: string, isCurrent: () => boolean): Promise<AdminApiResult<{ restored: boolean; reason: string }>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !isCurrent()) return { ok: false, error: 'Reopen the stamp search.' };
+  return adminPost(`/api/admin/stamps/${encodeURIComponent(userStampId)}/restore`, { reason: reason.trim() }, { session: { owner, isCurrent } });
 }
 
 // ── Airport profiles and caution zones (LAY-F16) ──────────────────────────────

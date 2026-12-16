@@ -47,6 +47,7 @@ interface Opts {
   failUpdate?: string[];
   /** Tables whose SELECT resolves with an error. */
   failSelect?: string[];
+  stampRead?: { data: unknown; count: number | null };
 }
 
 function makeClient(opts: Opts = {}) {
@@ -82,6 +83,7 @@ function makeClient(opts: Opts = {}) {
     let head = false;
 
     const run = () => {
+      if (mode === "select" && table === "user_stamps" && opts.stampRead) return { ...opts.stampRead, error: null };
       if (mode === "update" && opts.failUpdate?.includes(table)) return { data: null, error: { message: `${table} update refused`, code: "42501" } };
       if (mode === "select" && opts.failSelect?.includes(table)) return { data: null, error: { message: `${table} unreadable`, code: "XX000" }, count: null };
       if (mode === "insert" || mode === "upsert") {
@@ -269,6 +271,31 @@ describe("GET /api/admin/stamps/users/:userId/stamps (PASS-F23)", () => {
     await new Promise((res) => setTimeout(res, 20));
     assert.ok(c.db.admin_access_log.some((row) => row.admin_id === ADMIN && row.record_id === USER),
       "the admin read of a person's stamps was not written to admin_access_log");
+  });
+
+  for (const [name, data, count] of [
+    ["missing rows", null, 0],
+    ["another person's stamp", [{ id: STAMP_A, user_id: APPLICANT, is_revoked: false }], 1],
+    ["missing revocation state", [{ id: STAMP_A, user_id: USER }], 1],
+    ["lost page", [], 1],
+    ["missing exact count", [], null],
+    ["duplicate stamp", Array(2).fill({ id: STAMP_A, user_id: USER, is_revoked: false }), 2],
+  ] as const) {
+    it("refuses an incomplete or misrouted stamp result: " + name, async () => {
+      const c = makeClient({ stampRead: { data, count } });
+      const r = await call(await boot(c), "GET", `/admin/stamps/users/${USER}/stamps`, ADMIN);
+      assert.equal(r.status, 500);
+      assert.equal(r.body.stamps, undefined);
+    });
+  }
+
+  it("accepts an intentionally bounded page with its exact total", async () => {
+    const data = [{ id: STAMP_A, user_id: USER, is_revoked: false }];
+    const c = makeClient({ stampRead: { data, count: 4 } });
+    const r = await call(await boot(c), "GET", `/admin/stamps/users/${USER}/stamps?limit=1`, ADMIN);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.stamps, data);
+    assert.equal(r.body.total, 4);
   });
 
   it("an unreadable user_stamps is an error, never an empty list", async () => {

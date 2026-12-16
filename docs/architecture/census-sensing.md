@@ -6104,13 +6104,13 @@ lists the scopes in force (or every row, withdrawn and expired included), promot
 (zone, claim type) with a review horizon of 1–90 days and the provenance the route requires — the
 density-gate assessment as JSON and the promoter's reasoning — and withdraws a scope with a reason.
 The form is checked before any request by
-`travel-buddy-standalone/src/services/adminConsole.ts:146#export function buildPromoteBody(`, which
+`travel-buddy-standalone/src/services/adminConsole.ts:147#export function buildPromoteBody(`, which
 also sends an empty zone as `null` (the route requires the zone-less scope to be SAID, not
 defaulted). A closed surface or writer flag is shown as the server's own message, never as "no scopes".
 
 ### 28.3 Tests and mutations
 
-`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:147#describe('Live-label scopes (SEN-F06)'`
+`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:170#describe('Live-label scopes (SEN-F06)'`
 (4 cases) and the `buildPromoteBody` cases in
 `travel-buddy-standalone/src/services/__tests__/adminConsole.services.component.test.ts`. Mutations,
 each restored by sha256: a closed surface rendered as empty (1 red); the zone-less scope sent as `""`

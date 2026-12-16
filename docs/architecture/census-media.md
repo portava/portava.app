@@ -16040,14 +16040,14 @@ happened, which a screen would have repeated to the admin.
 
 ### 45.3 Tests, seen red, and mutations
 
-- Server: `artifacts/api-server/src/test/tmAdminConsole.test.ts:171#describe("POST /api/admin/local-guides/:userId/status (PLAT-F38)"`
-  and `artifacts/api-server/src/test/tmAdminConsole.test.ts:209#describe("POST /api/admin/hidden-gems/:id/verify (PLAT-F39)"`. Against the pre-lane
+- Server: `artifacts/api-server/src/test/tmAdminConsole.test.ts:173#describe("POST /api/admin/local-guides/:userId/status (PLAT-F38)"`
+  and `artifacts/api-server/src/test/tmAdminConsole.test.ts:211#describe("POST /api/admin/hidden-gems/:id/verify (PLAT-F39)"`. Against the pre-lane
   code, the guide audit case, the no-profile 404, the refused-write error, the missing-gem 404 and
   the refused gem write were RED; the admin-only and approve/reject cases were the green controls.
   Mutations (each restored by sha256, each reddened exactly one case): swallow the guide UPDATE error;
   drop the guide 404; drop the audit line; swallow the gem UPDATE error; drop the gem 404.
-- Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:75#describe('Hidden gem review (PLAT-F39)'`
-  and `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:118#describe('Local guides (PLAT-F38)'`. Mutations: a refused decision still removing its
+- Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:98#describe('Hidden gem review (PLAT-F39)'`
+  and `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:141#describe('Local guides (PLAT-F38)'`. Mutations: a refused decision still removing its
   row (gems and guides, 1 red each); a failed queue read rendered as empty (2 red).
 
 ### 45.4 Decisions (this census has no decision register)

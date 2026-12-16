@@ -2191,18 +2191,18 @@ never be found again to restore.
   `admin_access_log` exactly as `GET /admin/stamps/audit` is
   (`artifacts/api-server/src/routes/adminStamps.ts:702#void logAdminAccess(sc, admin.userId, "profile", userId, "view"`),
   and a failed read is `db_error`, never an empty list.
-- **Screen.** `travel-buddy-standalone/app/admin/user-stamps.tsx:43#export default function AdminUserStampsScreen(`:
+- **Screen.** `travel-buddy-standalone/app/admin/user-stamps.tsx:44#export default function AdminUserStampsScreen(`:
   find a person by @handle (the existing `GET /api/admin/users`) or user id, then award by definition
   slug, revoke or restore — each with a required reason — and re-read the list after every action so
   what is shown is what the server holds. Reached from the admin Testing Console.
 
 ### 23.3 Tests, seen red, and mutations
 
-- Server: `artifacts/api-server/src/test/tmAdminConsole.test.ts:252#describe("GET /api/admin/stamps/users/:userId/stamps (PASS-F23)"`
+- Server: `artifacts/api-server/src/test/tmAdminConsole.test.ts:254#describe("GET /api/admin/stamps/users/:userId/stamps (PASS-F23)"`
   — all four cases RED before the route existed (404). Mutations, each restored by sha256: the read
   error turned into a list, the audit write dropped, the `user_id` filter dropped (1 red each), and the
   admin gate removed (2 red).
-- Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:189#describe('User stamps (PASS-F23)'`
+- Client: `travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:212#describe('User stamps (PASS-F23)'`
   (3 cases). Mutations: the reason no longer required; a failed stamp read rendered as "holds no
   stamps" (1 red each).
 

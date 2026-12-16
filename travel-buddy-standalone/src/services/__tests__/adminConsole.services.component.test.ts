@@ -15,14 +15,26 @@
  *
  * Run with: pnpm test:component
  */
-process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
 
 // NOTE: intentionally exhaustive — the real Supabase client pulls react-native
 // native internals that crash under jest-expo.
-jest.mock('../../lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
+// NOTE: intentionally exhaustive — record SDK events for the real session observer.
+jest.mock('../../lib/supabase.ts', () => {
+  const listeners = new Set();
+  return { isSupabaseConfigured: true, supabase: { auth: {
+    listeners,
+    onAuthStateChange: (listener: unknown) => {
+      listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+    },
+  } } };
+});
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from '../__tests__/observedOwnerSessionFixture.ts';
 jest.mock('../apiToken', () => ({
   ...jest.requireActual('../apiToken'),
-  freshToken: jest.fn(async () => 'tok'),
+  freshToken: jest.fn(async () => require('./observedOwnerSessionFixture.ts').observedOwnerAccessToken('operator', 'initial')),
 }));
 
 const {
@@ -31,7 +43,7 @@ const {
   buildPromoteBody,
   listGuideApplications,
   listPendingGems,
-  listUserStamps,
+  listUserStamps, revokeUserStamp, restoreUserStamp, awardStamp,
   setGuideStatus,
   verifyGem,
 } = require('../adminConsole.ts');
@@ -46,7 +58,18 @@ function respond(status: number, body: unknown) {
 }
 const bodyOf = (i: number) => JSON.parse(String(calls[i].init.body));
 
-beforeEach(() => { calls = []; });
+const person = 'bbbbbbbb-0000-4000-8000-000000000002';
+const stamp = { id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: person, is_revoked: false, earned_at: '2026-01-01T00:00:00Z' };
+
+beforeEach(() => {
+  calls = [];
+  setDiscoveryViewerFromSession('operator');
+  seedObservedOwnerSession('operator', 'initial');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
 
 describe('reads never turn a failure into an empty queue', () => {
   it('a 500 on the pending-gem queue is ok:false with the server message', async () => {
@@ -63,7 +86,7 @@ describe('reads never turn a failure into an empty queue', () => {
   it('an empty queue that DID load is ok:true with []', async () => {
     respond(200, { queue: [] });
     await expect(listPendingGems()).resolves.toEqual({ ok: true, data: [] });
-    expect(calls[0].url).toBe('http://api.test/api/admin/hidden-gems/pending');
+    expect(calls[0].url).toBe('https://api.test/api/admin/hidden-gems/pending');
   });
 
   it('guide applications: malformed is ok:false', async () => {
@@ -72,11 +95,48 @@ describe('reads never turn a failure into an empty queue', () => {
   });
 
   it("a person's stamps come from the admin per-user route, and a refusal is ok:false", async () => {
-    respond(200, { stamps: [{ id: 's1' }], total: 1 });
-    await expect(listUserStamps('u-1')).resolves.toEqual({ ok: true, data: { stamps: [{ id: 's1' }], total: 1 } });
-    expect(calls[0].url).toBe('http://api.test/api/admin/stamps/users/u-1/stamps');
+    respond(200, { stamps: [stamp], total: 1 });
+    await expect(listUserStamps(person)).resolves.toEqual({ ok: true, data: { stamps: [stamp], total: 1 } });
+    expect(calls[0].url).toBe(`https://api.test/api/admin/stamps/users/${person}/stamps`);
     respond(403, { error: 'forbidden', message: 'Admin role required' });
-    await expect(listUserStamps('u-1')).resolves.toEqual({ ok: false, error: 'Admin role required' });
+    await expect(listUserStamps(person)).resolves.toMatchObject({ ok: false, denied: true, error: 'Admin role required' });
+  });
+
+  it.each([
+    { stamps: [{ ...stamp, user_id: stamp.id }], total: 1 },
+    { stamps: [null], total: 1 },
+    { stamps: [{ ...stamp, is_revoked: null }], total: 1 },
+    { stamps: [stamp, stamp], total: 2 },
+    { stamps: [], total: 3 },
+  ])('refuses unusable stamp results %j', async value => {
+    respond(200, value);
+    expect((await listUserStamps(person)).ok).toBe(false);
+  });
+
+  it('drops stale actions and refuses another operator session during token refresh', async () => {
+    respond(200, { restored: true });
+    expect((await revokeUserStamp(stamp.id, 'reason', () => false)).ok).toBe(false);
+    const token = require('../apiToken.ts').freshToken;
+    token.mockImplementationOnce(async () => {
+      seedObservedOwnerSession('operator', 'replacement');
+      return observedOwnerAccessToken('operator', 'replacement');
+    });
+    expect((await restoreUserStamp(stamp.id, 'reason', () => true)).ok).toBe(false);
+    expect(calls.length).toBe(0);
+  });
+
+  it('binds each stamp request to the selected record and sends the reviewed fields', async () => {
+    respond(201, { awarded: true, userStampId: stamp.id, reason: 'awarded' });
+    expect((await awardStamp(person, ' lisbon ', ' test ', () => true)).ok).toBe(true);
+    expect(bodyOf(0)).toEqual({ userId: person, definitionSlug: 'lisbon', reason: 'test' });
+    respond(200, { revoked: true, reason: 'revoked' });
+    expect((await revokeUserStamp(stamp.id, ' test ', () => true)).ok).toBe(true);
+    expect(calls[1].url).toBe(`https://api.test/api/admin/stamps/${stamp.id}/revoke`);
+    expect(bodyOf(1)).toEqual({ reason: 'test' });
+    respond(200, { restored: true, reason: 'restored' });
+    expect((await restoreUserStamp(stamp.id, ' restore ', () => true)).ok).toBe(true);
+    expect(calls[2].url).toBe(`https://api.test/api/admin/stamps/${stamp.id}/restore`);
+    expect(bodyOf(2)).toEqual({ reason: 'restore' });
   });
 });
 
@@ -85,14 +145,14 @@ describe('writes carry exactly what the server contract names', () => {
     respond(200, { ok: true });
     await verifyGem('g1', 'approved', '  looks right ');
     expect(calls[0].init.method).toBe('POST');
-    expect(calls[0].url).toBe('http://api.test/api/admin/hidden-gems/g1/verify');
+    expect(calls[0].url).toBe('https://api.test/api/admin/hidden-gems/g1/verify');
     expect(bodyOf(0)).toEqual({ result: 'approved', notes: 'looks right' });
   });
 
   it('guide approval sets status=active on the admin route', async () => {
     respond(200, { ok: true });
     await setGuideStatus('u1', 'active');
-    expect(calls[0].url).toBe('http://api.test/api/admin/local-guides/u1/status');
+    expect(calls[0].url).toBe('https://api.test/api/admin/local-guides/u1/status');
     expect(bodyOf(0)).toEqual({ status: 'active' });
   });
 

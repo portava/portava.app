@@ -11,8 +11,8 @@
  * with an admin JWT are in docs/ops/testing-mode-flows.md. They are listed here
  * so their absence reads as a decision and not as a missing screen.
  */
-import React, { useEffect } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import React from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
@@ -44,12 +44,10 @@ const API_ONLY = [
 
 export default function AdminConsoleScreen() {
   const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
-
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) router.replace('/(auth)/sign-in' as any);
-  }, [isAuthed, sessionLoading]);
+  const { isAuthed, role } = useSession();
+  const pending = useRequireAdmin();
+  if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (!isAuthed || role !== 'admin') return null;
 
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
