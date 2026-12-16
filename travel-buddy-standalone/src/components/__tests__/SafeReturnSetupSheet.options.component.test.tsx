@@ -179,3 +179,94 @@ test('a pending start is single and a response after a plan change is ignored', 
   expect(started).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
 });
+
+function planSheet(end:number) {
+  return <SafeReturnSetupSheet visible onClose={close} onStarted={started} planItemId="plan" tripId="trip"
+    planEndsAt={new Date(end).toISOString()} />;
+}
+
+test('a matching preset and plan end never report two selected timers', async () => {
+  const now=Date.now();
+  jest.spyOn(Date,'now').mockReturnValue(now);
+  const view=await render(planSheet(now+30*60000));
+  await view.findByText('Until plan ends');
+  expect(view.getByRole('radio',{name:'30 minutes',checked:true})).toBeTruthy();
+  expect(view.getByRole('radio',{name:'Until plan ends',checked:false})).toBeTruthy();
+  await press('Until plan ends');
+  expect(view.getByRole('radio',{name:'30 minutes',checked:false})).toBeTruthy();
+  expect(view.getByRole('radio',{name:'Until plan ends',checked:true})).toBeTruthy();
+  await press('30 minutes');
+  expect(view.getByRole('radio',{name:'Until plan ends',checked:false})).toBeTruthy();
+  expect(view.getByRole('radio',{name:'30 minutes',checked:true})).toBeTruthy();
+});
+
+test('time spent reviewing contacts reduces only the plan-based timer',async()=>{
+  const now=Date.now();
+  const clock=jest.spyOn(Date,'now').mockReturnValue(now);
+  const view=await render(planSheet(now+36*60000));
+  await press('Until plan ends');
+  clock.mockReturnValue(now+7*60000);
+  await press('Alert Trusted Circle');
+  await press('Trusted friend');
+  expect(view.getByRole('radio',{name:'Until plan ends',checked:true})).toBeTruthy();
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({timerMinutes:29,tripId:'trip',planItemId:'plan'});
+  expect(started).toHaveBeenCalledWith('timer-a');
+});
+
+test('selecting a preset after the plan ends option returns to a relative duration',async()=>{
+  const now=Date.now();
+  const clock=jest.spyOn(Date,'now').mockReturnValue(now);
+  await render(planSheet(now+30*60000));
+  await press('Until plan ends');
+  await press('30 minutes');
+  clock.mockReturnValue(now+12*60000);
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({timerMinutes:30});
+});
+
+test.each([4,0,-1])('a reviewed plan with %i minutes remaining requires a fresh timer choice',async minutes=>{
+  const now=Date.now();
+  const clock=jest.spyOn(Date,'now').mockReturnValue(now);
+  await render(planSheet(now+30*60000));
+  await press('Until plan ends');
+  clock.mockReturnValue(now+(30-minutes)*60000);
+  await press('Start Safe Return');
+  expect(drafts).toEqual([]);
+  expect(starts).toEqual([]);
+  expect(started).not.toHaveBeenCalled();
+  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('Choose another timer');
+  await press('15 minutes');
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({timerMinutes:15});
+});
+
+test.each([5,480])('the permitted boundary of %i whole minutes is selectable',async minutes=>{
+  const now=Date.now();
+  jest.spyOn(Date,'now').mockReturnValue(now);
+  await render(planSheet(now+minutes*60000));
+  await press('Until plan ends');
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({timerMinutes:minutes});
+});
+
+test.each([4,481])('a plan end %i minutes away cannot become a different timer',async minutes=>{
+  const now=Date.now();
+  jest.spyOn(Date,'now').mockReturnValue(now);
+  const view=await render(planSheet(now+minutes*60000));
+  await view.findByText('Start Safe Return');
+  expect(view.queryByText('Until plan ends')).toBeNull();
+  expect(view.getByRole('radio',{name:'30 minutes',checked:true})).toBeTruthy();
+});
+
+test('an edited plan end discards the previous choice and the private draft',async()=>{
+  const now=Date.now();
+  const view=await render(planSheet(now+33*60000));
+  await press('Until plan ends');
+  await chooseFull();
+  await view.rerender(planSheet(now+40*60000));
+  await view.findByText('Until plan ends');
+  expect(view.getByRole('radio',{name:'30 minutes',checked:true})).toBeTruthy();
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({...privateOnly,timerMinutes:30});
+});

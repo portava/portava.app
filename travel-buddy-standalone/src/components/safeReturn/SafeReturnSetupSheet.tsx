@@ -58,6 +58,16 @@ interface Props {
 
 // ── Timer options ─────────────────────────────────────────────────────────────
 
+// Fixed presets run from creation. A plan choice remains attached to the
+// reviewed end even if its current duration equals a preset. The API accepts
+// whole minutes only. Never round up past the end or extend a short window.
+function remainingPlanMinutes(end?: string | null) {
+  if (!end) return null;
+  const remaining = Date.parse(end) - Date.now();
+  if (!Number.isFinite(remaining) || remaining < 5 * 60_000 || remaining > 480 * 60_000) return null;
+  return { end, minutes: Math.floor(remaining / 60_000) };
+}
+
 const TIMER_OPTIONS: Array<{ label: string; minutes: number | null }> = [
   { label: '15 minutes', minutes: 15 },
   { label: '30 minutes', minutes: 30 },
@@ -92,7 +102,9 @@ function SetupForViewer(props: Props) {
 
 function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggestionReason, onCheckingChange, onSlowCheck, layoverSessionId, certifiedDeadline }: Props) {
   const insets = useSafeAreaInsets();
-  const [timerMinutes, setTimerMinutes] = useState<number | null>(30);
+  const [timerMinutes, setTimerMinutes] = useState<number | null | ReturnType<typeof remainingPlanMinutes>>(30);
+  const planEndMinutes = remainingPlanMinutes(planEndsAt);
+  const byPlanEnd = timerMinutes !== null && typeof timerMinutes === 'object';
   const [escalationLevel, setEscalationLevel] = useState<0 | 1 | 2 | 3>(0);
   const trustedCircleEnabled = escalationLevel >= 1;
   const [owner] = useState(captureMessagingOwnerRequest);
@@ -204,6 +216,12 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
   async function handleStart() {
     if (startLock.current || !owner || !isCurrent()) return;
+    const remaining = byPlanEnd ? remainingPlanMinutes(timerMinutes.end) : null;
+    if (!layoverSessionId && byPlanEnd && !remaining) {
+      Alert.alert('Choose another timer', 'The plan end is outside the available timer range. Select a different check-in time.');
+      return;
+    }
+    const duration = byPlanEnd ? remaining?.minutes : timerMinutes ?? undefined;
     startLock.current = true;
     setSaving(true);
     try {
@@ -232,7 +250,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
       const outcome = await runHandleStart({
         createSession: () => createSession({
-          timerMinutes: layoverSessionId ? undefined : timerMinutes ?? undefined, layoverSessionId,
+          timerMinutes: layoverSessionId ? undefined : duration, layoverSessionId,
           escalationLevel,
           trustedCircleEnabled,
           liveShareEnabled: shareArea,
@@ -330,20 +348,20 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                 </Text>
               </Pressable>
             ))}
-            {planEndsAt && new Date(planEndsAt) > new Date() ? (() => {
-              const planEndMinutes = Math.max(5, Math.round((new Date(planEndsAt).getTime() - Date.now()) / 60_000));
-              return (
-                <Pressable
-                  key="plan-ends"
-                  style={[styles.chip, timerMinutes === planEndMinutes && styles.chipActive]}
-                  disabled={saving} onPress={() => setTimerMinutes(planEndMinutes)}
-                >
-                  <Text style={[styles.chipText, timerMinutes === planEndMinutes && styles.chipTextActive]}>
-                    Until plan ends
-                  </Text>
-                </Pressable>
-              );
-            })() : null}
+            {planEndMinutes && (
+              <Pressable
+                key="plan-ends"
+                style={[styles.chip, byPlanEnd && styles.chipActive]}
+                accessibilityRole="radio" accessibilityLabel="Until plan ends"
+                accessibilityHint={`About ${planEndMinutes.minutes} minutes. Recalculated when you start.`}
+                accessibilityState={{checked:byPlanEnd,disabled:saving}}
+                disabled={saving} onPress={() => setTimerMinutes(planEndMinutes)}
+              >
+                <Text style={[styles.chipText, byPlanEnd && styles.chipTextActive]}>
+                  Until plan ends
+                </Text>
+              </Pressable>
+            )}
           </View>
 
           }{/* Escalation level */}

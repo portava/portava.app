@@ -17,7 +17,7 @@
  * state and the server state disagreed, and only rendering shows that.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 const mockRequestFare = jest.fn().mockResolvedValue(undefined);
 let mockQuoteEnabled = false;
@@ -74,7 +74,10 @@ jest.mock('../../src/components/RouteMinimapView', () => ({ RouteMinimapView: ()
 // NOTE: exhaustive by design — modal pulls in the full map stack.
 jest.mock('../../src/components/RouteFullMapModal', () => ({ RouteFullMapModal: () => null }));
 // NOTE: exhaustive by design — sheet pulls in the safe-return service chain.
-jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({ SafeReturnSetupSheet: () => null }));
+let mockTimerProps: { visible:boolean; planEndsAt:string|null; onCheckingChange:(checking:boolean)=>void; onClose:()=>void };
+jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({
+  SafeReturnSetupSheet: (props:typeof mockTimerProps) => { mockTimerProps=props; return null; },
+}));
 // NOTE: exhaustive by design — network call unrelated to the acceptance boundary.
 jest.mock('../../src/services/compass', () => ({ postCompassAsk: async () => ({}) }));
 // NOTE: exhaustive by design — auth state is a precondition, not the subject.
@@ -125,6 +128,27 @@ describe('Start Route must reach the server before the UI shows a started route'
       await fireEvent.press(screen.getByText('Request round-trip fare from Stop One'));
       expect(mockRequestFare).toHaveBeenCalledWith('plan-1','s1','s2');
     } finally { mockQuoteEnabled = false; }
+  });
+
+  it('keeps the estimated return stable through the setup check and recalculates when reopened', async () => {
+    const now=Date.now();
+    const clock=jest.spyOn(Date,'now').mockReturnValue(now);
+    try {
+      await render(<RouteScreen />);
+      await fireEvent.press(screen.getByText('Start Route'));
+      await fireEvent.press(await screen.findByText('Safe Return'));
+      expect(mockTimerProps.visible).toBe(true);
+      const end=mockTimerProps.planEndsAt;
+      expect(end).toBe(new Date(now+15*60000).toISOString());
+      clock.mockReturnValue(now+1500);
+      await act(async()=>mockTimerProps.onCheckingChange(true));
+      expect(mockTimerProps.planEndsAt).toBe(end);
+      await act(async()=>mockTimerProps.onCheckingChange(false));
+      expect(mockTimerProps.planEndsAt).toBe(end);
+      await act(async()=>mockTimerProps.onClose());
+      await fireEvent.press(screen.getByText('Safe Return'));
+      expect(mockTimerProps.planEndsAt).toBe(new Date(now+15*60000+1500).toISOString());
+    } finally {clock.mockRestore();}
   });
 
   it('calls the canonical acceptance endpoint when Start Route is pressed', async () => {
