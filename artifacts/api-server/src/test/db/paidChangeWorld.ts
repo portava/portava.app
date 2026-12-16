@@ -150,6 +150,7 @@ export async function paidChangeWorld() {
   const operations: Array<{ method: string; key: string; intent: string | null; outcome: string }> = [];
   const MONEY = new Set(["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "cancelPaymentIntent", "refundPayment"]);
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
+  let distorted: ((method: string, real: any) => any) | null = null;
   let lost: { method: string; when: "before" | "after" } | null = null;
   const desk = { bookings: new Map<string, Json>(), credits: new Map<string, Json>(), cancellations: new Map<string, Json>() };
   const keyOf = (ref: Json) => JSON.stringify([ref.trip, ref.request, ref.quote, ref.line, ref.receipt]);
@@ -165,7 +166,7 @@ export async function paidChangeWorld() {
     const interrupt = lost?.method === method ? lost : null;
     if (interrupt) lost = null;
     if (interrupt?.when === "before") { child.kill("SIGKILL"); return null; }
-    const result = await (processor as any)[method](...args);
+    const real = await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
     if (MONEY.has(method)) operations.push({ method, key: args[0].idempotencyKey, intent: args[0].intent?.intentRef ?? result.value?.intentRef ?? null, outcome: result.status === "ok" ? `ok:${result.value.state}` : `${result.status}:${result.reason ?? ""}` });
     if (interrupt) { child.kill("SIGKILL"); return null; }
     return result;
@@ -214,7 +215,7 @@ export async function paidChangeWorld() {
     }
 
     /** Price, request, quote and split one selection, replacing the day's current one. Nobody has approved anything yet. */
-    async function offer(p: { shares: Shares; crew?: readonly Person[]; hour?: number; start?: number; currency?: string; budget?: number; occurrence?: string }) {
+    async function offer(p: { shares: Shares; crew?: readonly Person[]; hour?: number; start?: number; currency?: string; budget?: number; occurrence?: string; ride?: { who: Person; shares: Shares } }) {
       const members = p.crew ?? opts.crew, price = Object.values(p.shares).reduce((n, v) => n + v, 0);
       if (p.hour !== undefined) { ready = t0 + p.hour * 3600; deadline = ready + 4 * 3600; start = ready + 1800; }
       start = p.start ?? start; currency = p.currency ?? currency; budget = p.budget ?? budget;
@@ -226,11 +227,15 @@ export async function paidChangeWorld() {
       }
       revision++;
       const service = { kind: "activity", issuer: DESK, occurrence: p.occurrence ?? `${title}-occurrence` };
+      // A personal ride: after the activity one traveler goes home alone, on a leg with its own price and receipt.
+      const ride = p.ride, staying = members.filter((m) => m !== ride?.who);
       const sourceReceipt = await visit(0, { price, party: members.length, service });
-      await visit(1, { price: 0, party: members.length });
-      const uuids = members.map((m) => id[m]), payers = (Object.keys(p.shares) as Person[]).map((m) => id[m]);
+      await visit(1, { price: 0, party: staying.length });
+      const uuids = members.map((m) => id[m]), payers = [...new Set([...Object.keys(p.shares), ...Object.keys(ride?.shares ?? {})] as Person[])].map((m) => id[m]);
+      const ids = (who: readonly Person[]) => who.map((m) => id[m]).sort();
+      const split = ride ? { stop_attendees: [ids(members), ids(staying)], leg_passengers: [ids(members), ids(staying), ids(staying)] } : {};
       const next = randomUUID(), sourceRevision = revision;
-      await must("open_trail_itinerary($1,$2,$3,$4)", [id.ana, device, trip, { id: next, replaces: request, context, layout, plan, attendees: uuids, payers }]);
+      await must("open_trail_itinerary($1,$2,$3,$4)", [id.ana, device, trip, { id: next, replaces: request, context, layout, plan, attendees: uuids, payers, ...split }]);
       const replaced = request;
       request = next;
       return quoted(null);
@@ -239,12 +244,17 @@ export async function paidChangeWorld() {
       async function quoted(previous: string | null) {
       const money = currency, until = deadline, from = ready, allowance = budget, begins = start;
       const quote = randomUUID(), version = randomUUID();
-      const legs = [[0, 1, ready, start - WALK], [1, 2, start + 3600, second() - WALK], [2, 3, second() + 900, deadline - WALK]].map(([from, to, lo, hi]) => ({
-        from_stop: stops[from!], to_stop: stops[to!], party: members.length, currency, fare: 0, mode: "walk", provider: "synthetic-router", receipt: `leg-${from}-${quote.slice(0, 8)}`,
-        seconds: WALK, walking: WALK, observed: clock(), until: deadline, depart_from: lo, depart_until: hi, access: {} }));
+      const leg = (from: number, to: number, lo: number, hi: number, riders: readonly Person[], own: Json) => ({
+        from_stop: stops[from], to_stop: stops[to], party: riders.length, currency, fare: 0, mode: "walk", provider: "synthetic-router", receipt: `leg-${from}-${to}-${quote.slice(0, 8)}`,
+        seconds: WALK, walking: WALK, observed: clock(), until: deadline, depart_from: lo, depart_until: hi, access: {},
+        ...(ride ? { passengers: ids(riders), capacity: riders.length } : {}), ...own });
+      const legs: Json[] = [leg(0, 1, ready, start - WALK, members, {}), leg(1, 2, start + 3600, second() - WALK, staying, {}), leg(2, 3, second() + 900, deadline - WALK, staying, {})];
+      const rideLine = legs.length;
+      if (ride) legs.push(leg(1, 3, start + 3600, deadline - WALK, [ride.who], { fare: Object.values(ride.shares).reduce((n, v) => n + v, 0), mode: "rideshare", provider: DESK, walking: 0 }));
       await must("publish_trail_fares($1,$2)", [plan, { id: quote, replaces: previous, request: next, legs }]);
-      const shares = Object.fromEntries((Object.entries(p.shares) as Array<[Person, number]>).map(([m, v]) => [id[m], v]));
-      await must("trail_review_action($1,$2,$3,$4,'allocate',$5)", [id.ana, device, trip, next, { id: version, quote, replaces: null, allocations: [shares, {}, {}, {}, {}] }]);
+      const named = (split: Shares) => Object.fromEntries((Object.entries(split) as Array<[Person, number]>).map(([m, v]) => [id[m], v]));
+      const shares = named(p.shares);
+      await must("trail_review_action($1,$2,$3,$4,'allocate',$5)", [id.ana, device, trip, next, { id: version, quote, replaces: null, allocations: [shares, {}, {}, {}, {}, ...(ride ? [named(ride.shares)] : [])] }]);
 
       const read = (who: Person) => must("trail_review_action($1,NULL,$2,$3,'read','{}')", [id[who], trip, next]);
       const locator = { trip, request: next, quote, line: legs.length, receipt: sourceReceipt };
@@ -253,11 +263,11 @@ export async function paidChangeWorld() {
         read,
         /** Each person states their own limits. A payer with no stated limit may spend the day's budget. */
         async share(limits: Partial<Record<Person, Limit>> = {}) {
-          for (const who of new Set([...members, ...(Object.keys(p.shares) as Person[])])) {
+          for (const who of new Set([...members, ...(Object.keys({ ...p.shares, ...ride?.shares }) as Person[])])) {
             const mine = await read(who), said = limits[who] ?? allowance, limit = typeof said === "number" ? { budget: said, reserve: 0 } : said;
             await must("trail_review_action($1,NULL,$2,$3,'share',$4)", [id[who], trip, next, { version, expected: mine.revision, facts: {
               calendar_complete: true, recurrence_complete: true, commitments: [], origin_confirmed: true, ready_at: from, deadline: until, endpoint_prep: 0, endpoint_access: {},
-              budget_minor: limit.budget, reserve_minor: limit.reserve, walk_limit: 7200, modes: ["walk"], requirements: [], goals: { food: { target: 1, weight: 1 } },
+              budget_minor: limit.budget, reserve_minor: limit.reserve, walk_limit: 7200, modes: ride ? ["walk", "rideshare"] : ["walk"], requirements: [], goals: { food: { target: 1, weight: 1 } },
               use_group_route: true, stop_coverage: [{ food: 1 }, { food: 1 }] } }]);
           }
         },
@@ -270,7 +280,9 @@ export async function paidChangeWorld() {
         /** Everyone attends and every payer names their exact share. */
         async agree() {
           for (const who of members) assert.ok(!(await booking.attend(who)).error);
-          for (const [who, v] of Object.entries(p.shares) as Array<[Person, number]>) { const r = await booking.pay(who, v); assert.ok(!r.error, JSON.stringify(r)); }
+          const owed: Shares = { ...p.shares };
+          for (const [who, v] of Object.entries(ride?.shares ?? {}) as Array<[Person, number]>) owed[who] = (owed[who] ?? 0) + v;
+          for (const [who, v] of Object.entries(owed) as Array<[Person, number]>) { const r = await booking.pay(who, v); assert.ok(!r.error, JSON.stringify(r)); }
         },
         /** The desk confirms the booking it was asked for. `over` makes it confirm something else. */
         confirm(ref: string, over: Json = {}) {
@@ -278,6 +290,15 @@ export async function paidChangeWorld() {
             terms: { service, stop: stops[1], place: stopPlaces[0], start: begins, end: begins + 3600, currency: money, price, passengers: [...uuids].sort(), source_revision: sourceRevision, source_receipt: sourceReceipt },
             settlement: { processor: "fake", chargeModel: "platform", recipientRef: null, recipientCountry: null },
             billing: { currency: money, amount_minor: price, shares }, ...over });
+        },
+        /** The desk confirms the personal ride, which is booked and paid for on its own. */
+        confirmRide(ref: string) {
+          const l = legs[rideLine]!, at = { trip, request: next, quote, line: rideLine, receipt: l.receipt };
+          desk.bookings.set(keyOf(at), { locator: at, issuer: DESK, booking: `${ref}-booking`, receipt: `${ref}-receipt`, state: "confirmed", valid_until: until,
+            terms: { leg: l, passengers: l.passengers, origin_stop: stops[0], return_stop: stops[3], origin: home, from_place: stopPlaces[0], to_place: home },
+            settlement: { processor: "fake", chargeModel: "platform", recipientRef: null, recipientCountry: null },
+            billing: { currency: money, amount_minor: l.fare, shares: named(ride!.shares) } });
+          return rideLine;
         },
         /** The desk states one credit it authorized for one payer. */
         credit(ref: string, who: Person, minor: number) {
@@ -298,15 +319,15 @@ export async function paidChangeWorld() {
   type Booking = Awaited<ReturnType<Awaited<ReturnType<typeof day>>["offer"]>>;
 
   /** Review, authorize and hold one payer's share through a worker. */
-  async function hold(w: Worker, b: Booking, who: Person) {
-    const scope = b.scope(who), offer = (await w.call("review", scope)).offers[0];
+  async function hold(w: Worker, b: Booking, who: Person, line = b.locator.line) {
+    const scope = b.scope(who), offer = (await w.call("review", scope)).offers.find((o: Json) => o.line === line);
     const { instruction } = await w.call("decide", scope, { action: "authorize", line: offer.line, token: offer.token });
     assert.deepEqual(await w.call("decide", scope, { action: "place_hold", instruction }), { state: "held" });
     return instruction as string;
   }
   /** Hold, capture and book one payer's share. */
-  async function buy(w: Worker, b: Booking, who: Person) {
-    const instruction = await hold(w, b, who);
+  async function buy(w: Worker, b: Booking, who: Person, line?: number) {
+    const instruction = await hold(w, b, who, line);
     assert.deepEqual(await w.call("decide", b.scope(who), { action: "capture", instruction }), { state: "captured" });
     await deliver(w);
     return instruction;
@@ -425,6 +446,8 @@ export async function paidChangeWorld() {
   }
 
   return { id, trip: shared, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+    /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
+    distort: (f: typeof distorted) => { distorted = f; },
     loseReply: (method: string, when: "before" | "after") => { lost = { method, when }; },
     async close() {
       for (const w of workers) if (w.child.exitCode === null && w.child.signalCode === null) await w.stop();
