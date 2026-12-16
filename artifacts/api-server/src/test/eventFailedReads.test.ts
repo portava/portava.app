@@ -1499,6 +1499,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       };
       if (wholeRpcs[fn]) {
         const keys=wholeRpcs[fn];
+        if (fn==='trail_fare_instruction' || fn==='trail_fare_context') {
+          // The database gateway resolves these overloads by the exact named arguments.
+          assert.deepEqual(Object.keys(args).sort(),[...keys].sort(),fn);
+        }
         const values=keys.map(k=>['p','handle','observed'].includes(k)?JSON.stringify(args[k]):args[k]);
         const result=await db.query<{value:unknown}>(`SELECT ${fn}(${keys.map((_,j)=>'$'+(j+1)).join(',')}) value`,values);
         if (fn==='ready_whole_trail' && args.version_id && result.rows[0]) {
