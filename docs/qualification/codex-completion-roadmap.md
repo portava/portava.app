@@ -2,7 +2,7 @@
 
 December 15, 2026 · PR #832 · Original app and v2 upgrades · Local baseline `a94ecb87d`
 
-**Active goal · Local work in progress.** Optional stop comparison runs in shadow with fixture funding. The latest checks cover private recommendations, corrections to shared references and event access. Next, extend the coordinator restart and rollback rehearsal while the funding and venue readers remain pending.
+**Active goal · Local work in progress.** Optional stop comparison runs in shadow with fixture funding. Roam now rechecks coordinator approval through lock waits. Restart and rollback passed on local copies. Next, verify replacement approval after departure and rejoining while the funding and venue readers remain pending.
 
 Use this list alongside the [master contract crosswalk](master-v2-coverage.md#contract-crosswalk) and [original app inventory](master-v2-coverage.md#retained-surface-families). A verification task starts with the existing implementation and evidence. Change code only for a demonstrated gap. Each checkbox needs a revision, test or replay command, result and remaining limitation.
 
@@ -12,7 +12,7 @@ Use this list alongside the [master contract crosswalk](master-v2-coverage.md#co
 | --- | --- |
 | Codex | Trips/Plan, Compass, Core coordination, Roam, Pulse/Discovery, non-payment app journeys, performance and integrated qualification. Consume authorized financial facts and service receipts. |
 | Claude | All RAB work and its eight gates. All Payments work across products, including payer approval, mixed-currency reservations, release, capture, settlement, refunds, recovery, processor and ledger. |
-| Integration boundary | Claude supplies a read-only example of current exposure, reserves and creditable receipt lines by payer and currency. Codex tests selection, consent and departure against that contract. Use fixtures while the interface is pending. Coordinate shared edits and migration numbers. Trips owns 4319. Leave 4320 and 4321 to Claude pending his collision check. |
+| Integration boundary | Claude supplies a read-only example of current exposure, reserves and creditable receipt lines by payer and currency. Codex tests selection, consent and departure against that contract. Use fixtures while the interface is pending. Coordinate shared edits and migration numbers. Trips owns 4319 and Roam owns 4323. Leave 4320–4322 to Claude. Preserve both sets of migration requirements at integration. |
 
 ## 1. Trips/Plan — optional choices and reliable venue hours
 
@@ -54,7 +54,8 @@ December 15 · `447970f9d` and `7b1bf2efe` · [Local evidence](/Users/areyouok/b
 
 - [x] Exercise opposite publication outages across five service types. Preserve successful siblings, require matching original receipts and repeat cancellation without duplicating credits.
 - [x] Verify the earlier Live Plan cutoff, interrupted reads, stale named offers, changed rosters, exact coordinator expiry and corrected recap targets. All 36 mobile tests passed locally. Existing server grants and admission checks remain authoritative.
-- [ ] Extend the [coordinator](../../artifacts/api-server/src/server/trips/roamCoordinator.ts) tests across independent service and carrier publication failures. Pause workers before and after dispatch, lose an acknowledgement, revoke authority, restart, repeat cancellation and roll back with work pending. Reconcile a successful sibling from its original receipt. Check one booking, capacity change and calendar obligation per occurrence.
+- [x] Verify Roam worker takeover before reservation and execution, withdrawal followed by restored consent, restart after a lost response, and rollback with a pending reservation. [Recovery results and migration 4323](roam/coordinator-recovery.md) · `6335ea9fb`. Late execution had created one request after expiry. Both deadline races now leave zero new receipts.
+- [ ] Extend the [coordinator](../../artifacts/api-server/src/server/trips/roamCoordinator.ts) tests across independent service and carrier publication failures. Repeat the Roam interruption and cancellation cases for the independent owners that support execution. Reconcile a successful sibling from its original receipt. Check one booking, capacity change and calendar obligation per occurrence.
 - [ ] Prove late execution is fenced wherever a local owner controls dispatch. Label a fixture that only reads a booking as read-only evidence. Hand financial discrepancies to Claude with the failing input.
 - [ ] Retain [Roam admission and seats](roam/seat-allocation.md), [restart and recovery](roam/restart-and-integrations.md) and [discovery](roam/discovery-catalog.md) as regressions. Test changed grants during public Live Plans, Following, backup and last-call offers, host meeting moves after check-in, outing end and recap. Check stale actions after reopening.
 
@@ -110,7 +111,7 @@ December 15 · `98c2aa655` · [Correction evidence](discovery-surface-evidence.m
 
 | Dependency | What closes it |
 | --- | --- |
-| Shared CI and target schema | Release engineering resolves shared media retention and checks the candidate against current migration receipts, including Trips 4319, grants and dependent views. Require a completed green run. Preserve historical tests and retention controls. |
+| Shared CI and target schema | Release engineering resolves shared media retention and checks the candidate against current migration receipts, including Roam 4309 and 4323, Trips 4319, grants and dependent views. Require a completed green run. Preserve historical tests and retention controls. |
 | Physical devices | Release builds on iOS and Android with measured scrolling, network loss, restart, offline conflict resolution, accessibility and cross-device changes. Startup evidence alone covers launch. |
 | Owners and pilots | Obtain actual source, venue, coordinator and delivery evidence for the applicable products. Keep all RAB and Payments qualifications with Claude. Existing owner decisions stand. |
 | Rollout | Keep ranking in shadow mode, live rescue unconfigured and all RAB gates open. No deployment, policy activation or promotion follows from a local pass. |
