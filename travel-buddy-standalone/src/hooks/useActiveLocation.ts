@@ -13,6 +13,9 @@
  * Does NOT run watchPosition (that belongs to Safe Return / active tracking).
  */
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { getCurrentGps, reverseGeocodeToPlace, checkLocationPermission } from '../services/location.ts';
 import type { Place } from '../lib/location/placeTypes.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
@@ -124,12 +127,6 @@ async function apiBase(): Promise<string> {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-async function fetchToken(): Promise<string | null> {
-  const { freshToken } = await import('../services/apiToken');
-  return freshToken();
-}
-
-
 /**
  * This device's registered id, or null.
  *
@@ -149,33 +146,47 @@ async function deviceIdHeaders(): Promise<Record<string, string>> {
   }
 }
 
-async function saveLocationToApi(patch: object): Promise<void> {
-  if (!isSupabaseConfigured) return;
+interface SavedLocation {
+  manualCity?: string | null;
+  manualCountry?: string | null;
+  place?: Parameters<typeof savedPlaceFromApi>[0] | null;
+  coords?: LocationCoords | null;
+  coordsPrecision?: unknown;
+  permissionStatus?: PermissionStatus;
+  updatedAt?: string | null;
+  lastKnownAt?: string | null;
+  manualSelectedAt?: string | null;
+}
+
+interface LocationRead {
+  owner: MessagingOwnerRequest | null;
+  isCurrent: () => boolean;
+}
+
+async function saveLocationToApi(patch: object, read: LocationRead): Promise<void> {
+  if (!isSupabaseConfigured || !read.owner || !read.isCurrent()) return;
   try {
-    const [base, token, deviceHeaders] = await Promise.all([apiBase(), fetchToken(), deviceIdHeaders()]);
-    if (!token) return;
-    await fetch(`${base}/api/me/location-state`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...deviceHeaders },
-      body: JSON.stringify(patch),
+    await fetchOwnedApi('/api/me/location-state', {
+      method: 'POST', owner: read.owner, isCurrent: read.isCurrent, headers: await deviceIdHeaders(), body: patch,
     });
   } catch {
-    // non-fatal: local state is still updated
+    // Local choice remains usable offline. Never replay this write as another account.
   }
 }
 
-async function loadLocationFromApi(): Promise<ActiveLocationState | null> {
-  if (!isSupabaseConfigured) return null;
+async function loadLocationFromApi(read: LocationRead): Promise<ActiveLocationState | null> {
+  if (!isSupabaseConfigured || !read.owner || !read.isCurrent()) return null;
   try {
-    const [base, token, deviceHeaders] = await Promise.all([apiBase(), fetchToken(), deviceIdHeaders()]);
-    if (!token) return null;
-    const res = await fetch(`${base}/api/me/location-state`, {
-      headers: { Authorization: `Bearer ${token}`, ...deviceHeaders },
+    const res = await fetchOwnedApi('/api/me/location-state', {
+      owner: read.owner, isCurrent: read.isCurrent, headers: await deviceIdHeaders(),
     });
     if (!res.ok) return null;
-    const json = await res.json();
+    const json = await res.json() as { locationState?: SavedLocation };
     const d = json.locationState;
     if (!d) return null;
+    if (!d.manualCity && d.coords && (!Number.isFinite(d.coords.lat) || !Number.isFinite(d.coords.lng)
+        || Math.abs(d.coords.lat) > 90 || Math.abs(d.coords.lng) > 180)) return null;
+    const observedAt = (d.manualCity ? d.manualSelectedAt : d.lastKnownAt) ?? d.updatedAt ?? null;
 
     const source: LocationSource = d.manualCity
       ? 'manual_city'
@@ -186,8 +197,8 @@ async function loadLocationFromApi(): Promise<ActiveLocationState | null> {
     // Build a Place from the persisted state
     let place: Place;
     if (d.manualCity) {
-      const city = d.manualCity as string;
-      const country = d.manualCountry as string | null ?? null;
+      const city = d.manualCity;
+      const country = d.manualCountry ?? null;
       place = {
         id: `manual-${city.toLowerCase().replace(/\s+/g, '-')}`,
         type: 'city',
@@ -198,8 +209,9 @@ async function loadLocationFromApi(): Promise<ActiveLocationState | null> {
         region: null,
         city,
         district: null,
-        lat: d.coords?.lat ?? null,
-        lng: d.coords?.lng ?? null,
+        // The server stores the prior GPS measurement separately from the city label.
+        lat: null,
+        lng: null,
         timezone: null,
         source: 'manual',
       };
@@ -214,18 +226,18 @@ async function loadLocationFromApi(): Promise<ActiveLocationState | null> {
       place = EMPTY_PLACE;
     }
 
-    const coordsPrecision = coordsPrecisionOf(d.coordsPrecision);
+    const coordsPrecision = d.manualCity ? null : coordsPrecisionOf(d.coordsPrecision);
 
     return {
       ok: !!(d.coords || d.manualCity),
-      permissionStatus: (d.permissionStatus as PermissionStatus) ?? 'unknown',
+      permissionStatus: d.permissionStatus ?? 'unknown',
       coordsPrecision,
       source,
       // A coarse point is never 'live' — see clampFreshnessForPrecision.
-      freshness: clampFreshnessForPrecision(computeFreshness(d.updatedAt), coordsPrecision),
-      coords: d.coords ?? null,
+      freshness: clampFreshnessForPrecision(computeFreshness(observedAt), coordsPrecision),
+      coords: d.manualCity ? null : d.coords ?? null,
       place,
-      lastUpdatedAt: d.updatedAt ?? null,
+      lastUpdatedAt: observedAt,
       userMessage: null,
     };
   } catch {
@@ -240,143 +252,155 @@ export function useActiveLocation(): UseActiveLocationResult {
   const [isLoading, setIsLoading] = useState(false);
   const mountedRef = useRef(true);
 
-  const accountRef = useRef<string | null | undefined>(undefined);
+  // A newer login, manual choice or permission change retires older work, even
+  // if the same user signs in again before an in-flight geocoder responds.
+  const revision = useRef(0);
+  const acquiring = useRef(false);
+  const currentState = useRef(locationState);
+  currentState.current = locationState;
+
+  const begin = useCallback((): LocationRead => {
+    const ticket = ++revision.current;
+    const owner = captureMessagingOwnerRequest();
+    return { owner, isCurrent: () => mountedRef.current && ticket === revision.current && (!owner || owner.isCurrent()) };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
+    let previous: { userId: string | null; sessionId?: string } | undefined;
+    const unsubscribe = onAuthChange((userId, sessionId) => {
+      if (!mountedRef.current) return;
+      if (previous && !accountChanged(previous.userId, userId) && previous.sessionId === sessionId) return;
+      if (previous) setLocationState(buildAccountChangeState);
+      previous = { userId, sessionId };
+      const login = ++revision.current;
+      acquiring.current = false;
+      setIsLoading(false);
 
-  // §17.8 / §30A.7 — ACCOUNT ISOLATION.
-  //
-  // A precise position belongs to a device AND to the account that published
-  // it. The server refuses to serve a precise fix to a device that did not
-  // publish it; this is the client half, and it is the same shape the Input
-  // Intelligence lane used for its policy snapshot
-  // (`platform/input-assistance/services/policyStore.ts#setActiveAccount` drops
-  // the snapshot, `installInputPolicySync.ts#applyAccountChange` erases the
-  // caches with it): on an account CHANGE, drop what is held rather than let
-  // the next account read the previous one's location.
-  //
-  // The first notification only records who is signed in — the mount cascade is
-  // already loading for them, and clearing here would race it. Every subsequent
-  // CHANGE clears.
-  useEffect(() => {
-    let alive = true;
-    const unsubscribe = onAuthChange((userId) => {
-      if (!alive) return;
-      const held = accountRef.current;
-      accountRef.current = userId;
-      if (held === undefined) return; // first observation, not a change
-      if (!accountChanged(held, userId)) return;
-      setLocationState((prev) => buildAccountChangeState(prev));
-    });
-    return () => { alive = false; unsubscribe(); };
-  }, []);
-
-  // On mount: 3-tier cascade:
-  //   tier 1 — GPS live/cached (requestLocation, called by the user or auto)
-  //   tier 2 — server-persisted last-active (loadLocationFromApi)
-  //   tier 3 — profile home city (loadHomeFromProfile)
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const [permStatus, savedState] = await Promise.all([
-        checkLocationPermission(),
-        loadLocationFromApi(),
-      ]);
-      if (!alive) return;
-
-      if (savedState?.ok && shouldRestorePersistedState(permStatus, savedState)) {
-        // Tier 2: server-persisted last-active or manual city.
-        // shouldRestorePersistedState guards against re-applying stale GPS
-        // coords when permission is currently denied (the user revoked GPS
-        // after the state was last saved to the server).
-        setLocationState({
-          ...savedState,
-          permissionStatus: permStatus,
-          freshness: clampFreshnessForPrecision(
-            computeFreshness(savedState.lastUpdatedAt),
-            savedState.coordsPrecision ?? null,
-          ),
-        });
-      } else {
-        // Tier 3: try profile home city as last resort
-        const homeState = await _loadHomeFromProfile(permStatus, {
-          isConfigured: isSupabaseConfigured,
-          getToken: fetchToken,
-          getBase: apiBase,
-        });
-        if (!alive) return;
-        if (homeState) {
-          setLocationState(homeState);
-        } else {
-          // No location at all — just update permission status
-          setLocationState((prev) => ({ ...prev, permissionStatus: permStatus }));
+      // Wait for the other session listeners to publish the matching viewer.
+      void Promise.resolve().then(async () => {
+        if (!mountedRef.current || revision.current !== login) return;
+        const read = begin();
+        const owned = read.owner && read.owner.ownerId === userId && read.owner.sessionId === sessionId;
+        const [permission, saved] = await Promise.all([
+          checkLocationPermission(),
+          owned ? loadLocationFromApi(read) : null,
+        ]);
+        if (!read.isCurrent()) return;
+        if (saved?.ok && shouldRestorePersistedState(permission, saved)
+            && (saved.source !== 'last_known' || permission === 'granted')) {
+          setLocationState({
+            ...saved,
+            permissionStatus: permission,
+            freshness: clampFreshnessForPrecision(computeFreshness(saved.lastUpdatedAt), saved.coordsPrecision ?? null),
+          });
+          return;
         }
-      }
-    })();
-    return () => { alive = false; };
+        const home = owned && read.owner ? await _loadHomeFromProfile(permission, {
+          isConfigured: isSupabaseConfigured,
+          getToken: () => messagingOwnerToken(read.owner!),
+          getBase: apiBase,
+        }) : null;
+        if (!read.isCurrent()) return;
+        if (home) setLocationState(home);
+        else setLocationState(prev => ({ ...prev, permissionStatus: permission }));
+      });
+    });
+    return () => {
+      mountedRef.current = false;
+      revision.current++;
+      acquiring.current = false;
+      unsubscribe();
+    };
+  }, [begin]);
+
+  const revoke = useCallback(async (permission: PermissionStatus, read: LocationRead) => {
+    if (!read.isCurrent()) return;
+    setLocationState(prev => buildGpsRevokedState(prev, permission));
+    if (permission === 'denied') {
+      await saveLocationToApi({ permissionStatus: permission, source: 'none', coords: null }, read);
+    }
   }, []);
 
-  const requestLocation = useCallback(async () => {
-    if (isLoading) return;
+  useEffect(() => {
+    let away = false;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background') away = true;
+      if (!away || state !== 'active') return;
+      away = false;
+      // Returning from the background can revoke permission. This is only a
+      // status check. Acquiring a fix requires a separate deliberate action.
+      if (currentState.current.permissionStatus !== 'granted') return;
+      const ticket = revision.current;
+      void checkLocationPermission().then(permission => {
+        if (permission === 'granted' || !mountedRef.current || ticket !== revision.current) return;
+        acquiring.current = false;
+        setIsLoading(false);
+        void revoke(permission, begin());
+      });
+    });
+    return () => subscription.remove();
+  }, [begin, revoke]);
+
+  const acquire = useCallback(async (prompt: boolean) => {
+    if (!mountedRef.current || acquiring.current) return;
+    acquiring.current = true;
+    const read = begin();
+    const ticket = revision.current;
     setIsLoading(true);
     try {
-      const gps = await getCurrentGps();
-
-      if (!gps.granted) {
-        const permStatus: PermissionStatus = gps.error === 'permission_denied' ? 'denied' : 'unavailable';
-        if (!mountedRef.current) return;
-        setLocationState((prev) => buildGpsRevokedState(prev, permStatus));
-        // Persist the cleared state so that on the next app launch the
-        // server-persisted coords are gone and the mount cascade cannot
-        // restore a location the user has actively blocked.
-        await saveLocationToApi({ permissionStatus: permStatus, source: 'none', coords: null });
-        return;
+      if (!prompt) {
+        const permission = await checkLocationPermission();
+        if (!read.isCurrent()) return;
+        if (permission !== 'granted') return await revoke(permission, read);
       }
-
-      const place = await reverseGeocodeToPlace(gps.lat!, gps.lng!);
-      const now = new Date().toISOString();
-      const isCached = gps.cached === true;
-      const next: ActiveLocationState = buildGpsState(
-        gps.lat!, gps.lng!, gps.accuracyMeters, isCached, place, now,
-      );
-
-      if (!mountedRef.current) return;
+      const gps = await getCurrentGps({ prompt });
+      if (!read.isCurrent()) return;
+      if (!gps.granted || gps.lat == null || gps.lng == null || !Number.isFinite(gps.lat) || !Number.isFinite(gps.lng)
+          || Math.abs(gps.lat) > 90 || Math.abs(gps.lng) > 180) {
+        return await revoke(gps.error === 'permission_denied' ? 'denied' : 'unavailable', read);
+      }
+      const place = await reverseGeocodeToPlace(gps.lat, gps.lng);
+      if (!read.isCurrent()) return;
+      const permission = await checkLocationPermission();
+      if (!read.isCurrent()) return;
+      if (permission !== 'granted') return await revoke(permission, read);
+      // The server orders observations across devices by measurement time.
+      // Keep the legacy payload when the native provider supplied no timestamp.
+      const measured = gps.observedAtMs;
+      const observedAt = measured != null && Number.isFinite(measured) && measured > 0 && measured <= Date.now() + 300_000
+        ? new Date(measured).toISOString() : undefined;
+      const next = buildGpsState(gps.lat, gps.lng, gps.accuracyMeters, gps.cached === true, place, observedAt ?? new Date().toISOString());
       setLocationState(next);
-
-      await saveLocationToApi(buildGpsSavePayload(next, gps));
+      await saveLocationToApi(buildGpsSavePayload(next, gps, observedAt), read);
     } finally {
-      if (mountedRef.current) setIsLoading(false);
+      if (mountedRef.current && ticket === revision.current) {
+        acquiring.current = false;
+        setIsLoading(false);
+      }
     }
-  }, [isLoading]);
-
-  const refreshLocation = useCallback(async () => {
-    const perm = await checkLocationPermission();
-    if (perm !== 'granted') {
-      setLocationState((prev) => ({ ...prev, permissionStatus: perm }));
-      return;
-    }
-    await requestLocation();
-  }, [requestLocation]);
+  }, [begin, revoke]);
+  const requestLocation = useCallback(() => acquire(true), [acquire]);
+  const refreshLocation = useCallback(() => acquire(false), [acquire]);
 
   const setManualCity = useCallback(async (place: Place) => {
-    // Pure transition + payload builders are unit-tested in
-    // src/hooks/__tests__/universalLocation.setLocation.test.ts.
-    const next = buildManualCityState(locationState, place, new Date().toISOString());
-    setLocationState(next);
-    await saveLocationToApi(buildManualCityPayload(place));
-  }, [locationState]);
+    const read = begin();
+    acquiring.current = false;
+    setIsLoading(false);
+    // Keep the existing pure transition. A coordinate-less selection cannot
+    // inherit the latitude and longitude of the previous city or GPS fix.
+    const now = new Date().toISOString();
+    setLocationState(prev => buildManualCityState({ ...prev, coords: null, coordsPrecision: null }, place, now));
+    await saveLocationToApi(buildManualCityPayload(place), read);
+  }, [begin]);
 
   const clearManualCity = useCallback(async () => {
-    setLocationState((prev) => ({
-      ...prev,
-      source: prev.coords ? 'gps_cached' : 'none',
-      place: prev.coords ? prev.place : EMPTY_PLACE,
-    }));
-    await saveLocationToApi({ manualCity: null, manualCountry: null });
-  }, []);
+    const read = begin();
+    acquiring.current = false;
+    setIsLoading(false);
+    setLocationState(prev => prev.source === 'manual_city' ? buildAccountChangeState(prev) : prev);
+    await saveLocationToApi({ manualCity: null, manualCountry: null }, read);
+  }, [begin]);
 
   const getLocationForFeature = useCallback(
     (_feature: string): ActiveLocationState => locationState,

@@ -10491,7 +10491,7 @@ Lead ruling L164 (2026-10-07): *"stays N — the import-graph guard's exceptions
 ### §70.2 What changed
 
 - **A read-only half of the location context.** `src/context/locationContextValue.ts` holds `ResolvedLocation`, a context whose value is that object and nothing else (`travel-buddy-standalone/src/context/locationContextValue.ts:54#export const ResolvedLocationContext = createContext`), and `useResolvedLocation()` (`travel-buddy-standalone/src/context/locationContextValue.ts:63#export function useResolvedLocation(): ResolvedLocation {`). The module imports `react` and types only.
-  - The root provider supplies it with the same object `useLocationContext().resolvedLocation` returns (`travel-buddy-standalone/src/context/LocationContext.tsx:167#<ResolvedLocationContext.Provider value={resolvedLocation}>`).
+  - The root provider supplies it with the same object `useLocationContext().resolvedLocation` returns (`travel-buddy-standalone/src/context/LocationContext.tsx:180#<ResolvedLocationContext.Provider value={resolvedLocation}>`).
   - `PlaceDetailSheet` reads it (`travel-buddy-standalone/src/components/discovery/PlaceDetailSheet.tsx:84#const resolvedLocation = useResolvedLocation();`).
   - The full context and every other screen are unchanged.
   - Three plain types moved, line for line, into `src/hooks/activeLocation.types.ts` (`travel-buddy-standalone/src/hooks/activeLocation.types.ts:22#export type LocationSource =`). The hook re-exports them, so the read-only module names them without importing the hook. The line numbers cited below them in `useActiveLocation.ts` do not move.

@@ -186,7 +186,13 @@ jest.mock('../../../src/context/SessionContext', () => ({
   useSession: () => ({ userId: knobs.userId, isAuthed: knobs.userId != null, loading: false }),
 }));
 
-// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/features/trips/crew/tripCrewLocation.ts', () => ({
+  ...jest.requireActual('../../../src/features/trips/crew/tripCrewLocation.ts'),
+  // This trip is readable without any grant to see other members' locations.
+  getCrewMap: async () => ({ ok: false, error: 'unavailable' }),
+}));
+
+// NOTE: intentional stub — location acquisition is exercised separately.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },

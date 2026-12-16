@@ -79,6 +79,8 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   fallbackLat?: number | null;
   fallbackLng?: number | null;
   fallbackZoom?: number;
+  /** Full-screen browsing can begin without a destination, GPS or pins. */
+  allowWorldView?: boolean;
   places: DiscoveryPlace[];
   /** The basemap mounts independently of the place request. */
   placesLoading?: boolean;
@@ -282,6 +284,7 @@ export function DiscoveryMapView({
   fallbackLat,
   fallbackLng,
   fallbackZoom,
+  allowWorldView = false,
   userLat,
   userLng,
   topInset = 0,
@@ -389,6 +392,9 @@ export function DiscoveryMapView({
     ? { center: [userLng as number, userLat as number] as [number, number], zoom: 14 }
     : null;
   const vp = viewport ?? fallback ?? selfViewport;
+  // Give only the native camera a world overview. No artificial search origin,
+  // traveler query, protected point or camera report until a real move.
+  const initialView = vp ?? (allowWorldView ? { center: [0, 0] as [number, number], zoom: 1 } : null);
 
   const travelerCount = useMemo(() => mappable.filter((p) => isDbPlace(p.id)).length, [mappable]);
   const mapFrame = useRef<View>(null);
@@ -421,7 +427,7 @@ export function DiscoveryMapView({
     lat: mapCenter ? mapCenter[1] : vp ? vp.center[1] : null,
     lng: mapCenter ? mapCenter[0] : vp ? vp.center[0] : null,
     radiusKm: 50,
-    enabled: travelersOn,
+    enabled: travelersOn && !!(mapCenter || vp),
   });
 
   const setTravelersOn = (on: boolean) => {
@@ -463,6 +469,13 @@ export function DiscoveryMapView({
     // it is not worth throttling. Only a real user gesture qualifies; a
     // programmatic move carries userInteraction: false and is ignored.
     if (e?.nativeEvent?.userInteraction === true) onUserPan?.();
+    if (!vp && !mapCenter && allowWorldView) {
+      const center = e?.nativeEvent?.center;
+      if (!Array.isArray(center) || !Number.isFinite(center[0]) || !Number.isFinite(center[1])
+          || Math.abs(center[0]) > 180 || Math.abs(center[1]) > 90
+          || !Number.isFinite(e.nativeEvent.zoom)
+          || (Math.abs(center[0]) < 0.005 && Math.abs(center[1]) < 0.005)) return;
+    }
 
     const now = Date.now();
     // A throttled final event could leave a picker pointing at the prior area.
@@ -555,7 +568,7 @@ export function DiscoveryMapView({
     }
   };
 
-  if (!vp) {
+  if (!initialView) {
     return (
       <View style={s.empty}>
         <View style={s.emptyIcon}><MapPin size={28} color={color.faint} /></View>
@@ -584,10 +597,7 @@ export function DiscoveryMapView({
       >
         <Camera
           ref={cameraRef}
-          initialViewState={{
-            center: vp.center,
-            zoom: vp.zoom,
-          }}
+          initialViewState={initialView}
         />
         {/* §6 zones and §10 flows — drawn BEFORE the markers so geography and
             aggregate state recede behind the individual objects (§5's level
@@ -669,7 +679,7 @@ export function DiscoveryMapView({
           <EntityMapLayers
             entities={entities}
             enabledLayers={enabledEntityLayers ?? []}
-            zoom={zoom ?? vp.zoom}
+            zoom={zoom ?? initialView.zoom}
             onSelectEntity={onSelectEntity}
             selectedEntityId={selectedEntityId}
             onLongPressEntity={
@@ -689,12 +699,12 @@ export function DiscoveryMapView({
         {travelersOn && travelers.length > 0 && (
           <TravelerClusterMarkers
             travelers={travelers}
-            zoom={zoom ?? vp.zoom}
+            zoom={zoom ?? initialView.zoom}
             onPressTraveler={setSelectedTraveler}
             onPressCluster={(c) => {
               cameraRef.current?.setCamera({
                 centerCoordinate: [c.lng, c.lat],
-                zoomLevel: Math.min((zoom ?? vp.zoom) + 1.8, 17),
+                zoomLevel: Math.min((zoom ?? initialView.zoom) + 1.8, 17),
                 animationDuration: 450,
               });
             }}

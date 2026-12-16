@@ -70,7 +70,7 @@ const LocationContext = createContext<LocationContextValue | null>(null);
 const DISMISSED_KEY = 'location_prompt_dismissed';
 
 export function LocationProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthed } = useSession();
+  const { isAuthed, userId, sessionRevision } = useSession();
   const locationHook = useActiveLocation();
   const { locationState, requestLocation, setManualCity } = locationHook;
   const { prefs: locationPrefs, isLoading: locationPrefsLoading, refresh: refreshLocationPrefs } = useLocationPreferences();
@@ -81,15 +81,28 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   const [dismissed, setDismissed] = useState(false);
 
   // ── Session location override (in-memory, never persisted) ────────────────
-  const [sessionLocation, setSessionLocationState] = useState<Place | null>(null);
+  const [override, setSessionLocationState] = useState<{ place: Place; userId: typeof userId; sessionRevision: number } | null>(null);
+  const sessionLocation = override && override.userId === userId && override.sessionRevision === sessionRevision
+    ? override.place : null;
 
+  const login = useMemo(() => ({ userId, sessionRevision }), [userId, sessionRevision]);
+  const currentLogin = React.useRef(login);
   const setSessionLocation = useCallback((place: Place) => {
-    setSessionLocationState(place);
-  }, []);
+    if (login === currentLogin.current) setSessionLocationState({ place, ...login });
+  }, [login]);
+
+  React.useLayoutEffect(() => {
+    if (login === currentLogin.current) return;
+    currentLogin.current = login;
+    setSessionLocationState(null);
+    setShowCityPicker(false);
+    setShowPermissionPrompt(false);
+    setDismissed(false);
+  }, [login]);
 
   const clearSessionLocation = useCallback(() => {
-    setSessionLocationState(null);
-  }, []);
+    if (login === currentLogin.current) setSessionLocationState(null);
+  }, [login]);
 
   // ── Resolved location (single source of truth) ────────────────────────────
   const resolvedLocation = useMemo<ResolvedLocation>(() => {
@@ -99,7 +112,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         coords:
           sessionLocation.lat != null && sessionLocation.lng != null
             ? { lat: sessionLocation.lat, lng: sessionLocation.lng, accuracyMeters: null }
-            : locationState.coords,
+            : null,
         source: 'manual_city',
         freshness: 'live',
       };

@@ -22,7 +22,7 @@ import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import {
   View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, AppState, BackHandler,
-  useWindowDimensions, Share, Alert,
+  useWindowDimensions, Share, Alert, Linking,
 } from 'react-native';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { router } from 'expo-router';
@@ -287,9 +287,14 @@ function zoomForEntity(type: MapEntity['type']): number {
 /** Parse a query param string to a finite number, or return null. */
 function parseCoord(v: string | string[] | undefined): number | null {
   const raw = Array.isArray(v) ? v[0] : v;
-  if (!raw) return null;
-  const n = parseFloat(raw);
+  if (!raw || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim())) return null;
+  const n = Number(raw);
   return Number.isFinite(n) ? n : null;
+}
+
+function mapPoint(lat?: number | null, lng?: number | null) {
+  return lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)
+    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
 function parseZoom(v: string | string[] | undefined): number {
@@ -608,22 +613,72 @@ const p = StyleSheet.create({
 
 // ── Permission prompt ─────────────────────────────────────────────────────────
 
-function PermissionPrompt({ onRequest }: { onRequest: () => void }) {
+function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
+  const { refreshLocation, isLoading } = useLocationContext();
+  const focused = useIsFocused();
+  const pending = useRef<{ left: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const generation = useRef(0);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  React.useLayoutEffect(() => {
+    if (!focused) return;
+    setOpening(false);
+    const subscription = AppState.addEventListener('change', state => {
+      const attempt = pending.current;
+      if (!attempt) return;
+      if (state === 'background') {
+        attempt.left = true;
+        clearTimeout(attempt.timer);
+      }
+      if (state !== 'active' || !attempt.left) return;
+      pending.current = null;
+      setOpening(false);
+      const current = generation.current;
+      void refreshLocation().catch(() => {
+        if (current !== generation.current) return;
+        setError('Could not refresh your location. Try again or browse without location.');
+      });
+    });
+    return () => {
+      generation.current++;
+      if (pending.current) clearTimeout(pending.current.timer);
+      pending.current = null;
+      subscription.remove();
+    };
+  }, [focused, refreshLocation]);
+
+  async function openSettings() {
+    if (pending.current || !focused || isLoading) return;
+    const current = ++generation.current;
+    // If Settings never opens, an unrelated later resume must not acquire GPS.
+    function failed() {
+      if (current !== generation.current || !pending.current || pending.current.left) return;
+      clearTimeout(pending.current.timer);
+      pending.current = null;
+      setOpening(false);
+      setError('Could not open Settings. Try again or browse without location.');
+    }
+    pending.current = { left: false, timer: setTimeout(failed, 5000) };
+    setOpening(true);
+    setError(null);
+    try { await Linking.openSettings(); } catch { failed(); }
+  }
+
   return (
     <View style={pp.root}>
       <View style={pp.iconCircle}>
         <MapPin size={28} color={color.signal} />
       </View>
-      <Text style={pp.title}>Location access needed</Text>
-      <Text style={pp.body}>
-        Allow location access so the map can center on where you are.
-        You can still browse the map without it.
-      </Text>
-      <Pressable style={pp.btn} onPress={onRequest}>
-        <Text style={pp.btnText}>Allow location</Text>
+      <Text style={pp.title} accessibilityRole="header">Explore the map</Text>
+      <Text style={pp.body}>To see your position, allow location access in Settings. You can also browse and search without it.</Text>
+      {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={pp.body}>{error}</Text>}
+      <Pressable style={pp.btn} onPress={openSettings} accessibilityRole="button"
+        accessibilityState={{ busy: opening || !!isLoading }} disabled={opening || isLoading}>
+        <Text style={pp.btnText}>Open location settings</Text>
       </Pressable>
-      <Pressable style={pp.skip} onPress={() => router.back()} hitSlop={8}>
-        <Text style={pp.skipText}>Not now</Text>
+      <Pressable style={pp.skip} onPress={onBrowse} accessibilityRole="button" hitSlop={8}>
+        <Text style={pp.skipText}>Browse without location</Text>
       </Pressable>
     </View>
   );
@@ -702,6 +757,9 @@ function parseCategory(v: string | string[] | undefined): DiscoveryCategory {
  */
 export default function FullScreenMapScreen() {
   const ownerEpoch = useInputAccountEpoch();
+  const { sessionRevision } = useSession();
+  // A retained camera and its projections may be derived from a revoked fix.
+  const { locationState: { permissionStatus } } = useLocationContext();
   const params = useLocalSearchParams<{ mode?: string }>();
   const mode = firstParam(params.mode);
 
@@ -710,7 +768,7 @@ export default function FullScreenMapScreen() {
   const initialLayers = mode === 'circle' ? (['friends'] as const) : undefined;
 
   return (
-    <MapStoreProvider key={ownerEpoch} initialEnabledLayers={initialLayers as any}>
+    <MapStoreProvider key={`${ownerEpoch}:${sessionRevision}:${permissionStatus === 'granted'}`} initialEnabledLayers={initialLayers as any}>
       <FullScreenMapScreenInner />
     </MapStoreProvider>
   );
@@ -849,10 +907,12 @@ function FullScreenMapScreenInner() {
   // inside is the same ref that MapTopControls calls easeTo on.
   // Typed as CameraRef (maplibre-react-native v11 imperative handle); null until Camera mounts.
   const cameraRef = useRef<CameraRef | null>(null);
-  const { locationState, requireLocation, resolvedLocation } = useLocationContext();
-  // Parse query params — invalid / missing values are silently ignored.
-  const paramLat = parseCoord(params.lat);
-  const paramLng = parseCoord(params.lng);
+  const { locationState, resolvedLocation } = useLocationContext();
+  const [browseWithoutLocation, setBrowseWithoutLocation] = useState(false);
+  // A single axis from a link must never be combined with a private coordinate.
+  const destinationPoint = mapPoint(parseCoord(params.lat), parseCoord(params.lng));
+  const paramLat = destinationPoint?.lat ?? null;
+  const paramLng = destinationPoint?.lng ?? null;
   const paramZoom = parseZoom(params.zoom);
   const title = firstParam(params.title);
   const entityTypes = firstParam(params.entityTypes) ?? '';
@@ -882,11 +942,18 @@ function FullScreenMapScreenInner() {
 
   // Resolved camera position: prefer explicit params, then fall back through the
   // full 3-tier cascade (GPS → last-known session → profile home) via resolvedLocation.
-  const fallbackLat = paramLat ?? (resolvedLocation.coords?.lat ?? null);
-  const fallbackLng = paramLng ?? (resolvedLocation.coords?.lng ?? null);
-  // userLat/userLng = actual live GPS position (for proximity sorting only).
-  const userLat = locationState.coords?.lat ?? null;
-  const userLng = locationState.coords?.lng ?? null;
+  const granted = locationState.permissionStatus === 'granted';
+  const canUsePlace = granted || ['home', 'manual_city', 'trip_context', 'post_tag'].includes(resolvedLocation.source);
+  const origin = destinationPoint ?? (canUsePlace
+    ? mapPoint(resolvedLocation.coords?.lat, resolvedLocation.coords?.lng) : null);
+  const fallbackLat = origin?.lat ?? null;
+  const fallbackLng = origin?.lng ?? null;
+  // A destination, home, approximate grid or previous session is not a device fix.
+  const position = granted && ['gps', 'gps_fresh', 'gps_cached'].includes(locationState.source)
+    && locationState.coordsPrecision !== 'approximate'
+    ? mapPoint(locationState.coords?.lat, locationState.coords?.lng) : null;
+  const userLat = position?.lat ?? null;
+  const userLng = position?.lng ?? null;
 
 
   // ── Passport stamp entities ────────────────────────────────────────────────
@@ -1631,7 +1698,8 @@ function FullScreenMapScreenInner() {
   // written when the screen COMMANDS a camera move (a carousel swipe, a marker
   // tap) and describe where the camera was SENT. When the two disagree the
   // camera is the authority.
-  const activeZoom = liveCamera?.zoom ?? cameraZoom ?? paramZoom;
+  const worldView = browseWithoutLocation && !origin && !position;
+  const activeZoom = liveCamera?.zoom ?? cameraZoom ?? (worldView ? 1 : paramZoom);
   const zoomBand = zoomRenderBand(activeZoom);
 
   const layerContext = useMemo(
@@ -2639,10 +2707,10 @@ function FullScreenMapScreenInner() {
   }
 
   // Permission denied with no coords at all: show prompt card.
-  const permDenied = locationState.permissionStatus === 'denied';
-  const hasNoCoords = fallbackLat == null && fallbackLng == null;
-  if (permDenied && hasNoCoords) {
-    return <PermissionPrompt onRequest={() => requireLocation('map')} />;
+  const permDenied = locationState.permissionStatus === 'denied' || locationState.permissionStatus === 'unavailable';
+  const hasNoCoords = !origin && !position;
+  if (permDenied && hasNoCoords && !browseWithoutLocation) {
+    return <PermissionPrompt onBrowse={() => setBrowseWithoutLocation(true)} />;
   }
 
   // Permission denied but we have city/destination coords — show an inline banner
@@ -2663,6 +2731,7 @@ function FullScreenMapScreenInner() {
         fallbackLat={cameraCenter?.lat ?? fallbackLat}
         fallbackLng={cameraCenter?.lng ?? fallbackLng}
         fallbackZoom={cameraZoom ?? paramZoom}
+        allowWorldView={worldView}
         userLat={userLat}
         userLng={userLng}
         externalCameraRef={cameraRef}

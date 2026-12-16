@@ -59,6 +59,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     locationState: {
       coords: mockViewerCoords,
+      source: mockViewerCoords ? 'gps_fresh' : 'none',
       place: null,
       permissionStatus: 'granted',
     },
@@ -217,7 +218,7 @@ describe('FullScreenMapScreen — venue/place pin tap', () => {
     });
 
     // Call onSelectPlace — this triggers handleSelectPlace → handleSelectEntity.
-    act(() => { capturedOnSelectPlace!(TEST_PLACE); });
+    await act(async () => { capturedOnSelectPlace!(TEST_PLACE); });
 
     // Carousel entity remains visible (entity list unchanged by selection).
     expect(screen.getByTestId('carousel-entity-place:osm-123')).toBeTruthy();

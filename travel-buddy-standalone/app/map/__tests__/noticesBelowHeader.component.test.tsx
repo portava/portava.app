@@ -13,19 +13,28 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * own controls hang under the card (filter row and legend at 14pt, travelers button at 58pt, 36pt tall); the notices start a space.sm under the lowest and keep their 26pt ladder.
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState, Linking, StyleSheet, type AppStateStatus } from 'react-native';
+import { router } from 'expo-router';
 import FullScreenMapScreen from '../index.tsx';
 import { mapHeaderStackOffset } from '../../../src/components/map/MapHeader.tsx';
 import { MAP_FILTER_CHIPS_HEIGHT } from '../../../src/components/map/MapFilterChips.tsx';
 import { avatar, space } from '../../../src/theme/tokens.ts';
+
+const mockQuery: Record<string, string> = {};
+const mockRefreshLocation = jest.fn(async () => {});
+let mockFix: { lat: number; lng: number } | null = null;
+let mockSource = 'home';
+let mockPermission = 'denied';
+const mockMapRead = jest.fn();
+const mockMapRender = jest.fn();
 
 // Passport mode (the mode pill) with the legacy places layer armed (the partial notice) — Discovery's arming.
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
   useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
-  useLocalSearchParams: () => ({ mode: 'passport', entityTypes: 'places', title: 'Da Nang' }),
+  useLocalSearchParams: () => ({ mode: 'passport', entityTypes: 'places', title: 'Da Nang', ...mockQuery }),
   usePathname: () => '/',
   useSegments: () => [],
   useFocusEffect: (cb: () => (() => void) | void) => {
@@ -53,11 +62,12 @@ jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     setSessionLocation: jest.fn(),
     clearSessionLocation: jest.fn(),
-    locationState: { coords: null, place: null, permissionStatus: 'denied' },
+    locationState: { coords: mockFix, place: null, permissionStatus: mockPermission, source: mockSource },
+    refreshLocation: mockRefreshLocation,
     resolvedLocation: {
       place: { city: 'Da Nang', country: 'Vietnam' },
-      coords: { lat: 16.0544, lng: 108.2022 },
-      source: 'home',
+      coords: mockSource === 'home' ? { lat: 16.0544, lng: 108.2022 } : mockFix,
+      source: mockSource,
       freshness: 'live',
     },
     requireLocation: jest.fn(),
@@ -66,7 +76,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
 
 // NOTE: intentionally exhaustive — the legacy source, settled: the legacy places fetch runs.
 jest.mock('../../../src/hooks/useMapEntities', () => ({
-  useMapEntities: () => ({
+  useMapEntities: (params: unknown) => (mockMapRead(params), {
     entities: [], objects: [], liveEnrichment: null, loading: false, error: null, refresh: () => {},
     source: 'legacy', stage: 'canonical', staleness: null, unreadLayers: [],
   }),
@@ -102,7 +112,11 @@ jest.mock('../../../src/services/discovery', () => ({
 // NOTE: intentionally exhaustive — MapLibre native modules are not available under Jest.
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const { View } = require('react-native');
-  return { DiscoveryMapView: ({ filterRowOffset, topInset }: { filterRowOffset?: number; topInset?: number }) => <View testID="map-view" {...{ filterRowOffset, topInset }} /> };
+  return { DiscoveryMapView: (props: { filterRowOffset?: number; topInset?: number }) => {
+    mockMapRender(props);
+    const { filterRowOffset, topInset } = props;
+    return <View testID="map-view" {...{ filterRowOffset, topInset }} />;
+  } };
 });
 // NOTE: intentionally exhaustive — UI chrome that imports Reanimated / native camera internals.
 jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
@@ -145,4 +159,130 @@ it('city banner, partial notice and mode pill all start under the header stack, 
   expect(screen.getByTestId('map-view').props.filterRowOffset).toBe(stackBottom); expect(screen.getByTestId('map-view').props.topInset).toBe(stackBottom); expect(city).toBe(stackBottom + 58 + 36 + space.sm); // the map's own controls hang under the card (the filter row sat behind it at 180pt; legend / travelers at 14 / 58pt behind the status bar and header), the notices under the lowest (travelers, 58 + 36)
   expect(partial).toBe(city + 26);
   expect(mode).toBe(city + 52);
+});
+
+describe('return from location settings', () => {
+  let listeners: Set<(state: AppStateStatus) => void>;
+  const transition = (state: AppStateStatus) => act(async () => {
+    for (const callback of [...listeners]) callback(state);
+  });
+  const settings = () => screen.getByRole('button', { name: 'Open location settings' });
+  const browse = () => screen.getByRole('button', { name: 'Browse without location' });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSource = 'none';
+    listeners = new Set();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((event, change) => {
+      const callback = change as (state: AppStateStatus) => void;
+      if (event === 'change') listeners.add(callback);
+      return { remove: () => { listeners.delete(callback); } };
+    });
+    jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    mockSource = 'home';
+    mockFix = null;
+    mockPermission = 'denied';
+    Object.keys(mockQuery).forEach(key => { delete mockQuery[key]; });
+  });
+
+  it('opens Settings on request, checks once on return and uses the granted device fix', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    await transition('background');
+    await transition('active');
+    expect(mockRefreshLocation).not.toHaveBeenCalled();
+    await fireEvent.press(settings());
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+    await transition('active');
+    expect(mockRefreshLocation).not.toHaveBeenCalled();
+    await transition('background');
+    await transition('active');
+    await transition('active');
+    expect(mockRefreshLocation).toHaveBeenCalledTimes(1);
+    mockSource = 'gps_fresh';
+    mockPermission = 'granted';
+    mockFix = { lat: 14, lng: 121 };
+    await view.rerender(<FullScreenMapScreen />);
+    expect(mockMapRender).toHaveBeenLastCalledWith(expect.objectContaining({
+      userLat: 14, userLng: 121, fallbackLat: 14, fallbackLng: 121,
+    }));
+  });
+
+  it('keeps settings available after denial and checks only once per trip away', async () => {
+    await render(<FullScreenMapScreen />);
+    await fireEvent.press(settings());
+    await fireEvent.press(settings());
+    expect(Linking.openSettings).toHaveBeenCalledTimes(1);
+    await transition('background');
+    await transition('active');
+    expect(mockRefreshLocation).toHaveBeenCalledTimes(1);
+    mockRefreshLocation.mockRejectedValueOnce(new Error('private gps failure'));
+    await fireEvent.press(settings());
+    await transition('background');
+    await transition('active');
+    expect(await screen.findByText(/could not refresh/i)).toBeTruthy();
+    expect(screen.queryByText(/private gps failure/)).toBeNull();
+    expect(browse()).toBeTruthy();
+  });
+
+  it('keeps retry and browsing available when Settings fails and drops pending work on dismissal', async () => {
+    jest.mocked(Linking.openSettings).mockRejectedValueOnce(new Error('internal settings error'));
+    await render(<FullScreenMapScreen />);
+    await fireEvent.press(settings());
+    expect(await screen.findByText(/could not open settings/i)).toBeTruthy();
+    expect(screen.queryByText(/internal settings error/)).toBeNull();
+    await fireEvent.press(settings());
+    await fireEvent.press(browse());
+    expect(screen.getByTestId('map-view')).toBeTruthy();
+    expect(router.back).not.toHaveBeenCalled();
+    expect(mockMapRender).toHaveBeenLastCalledWith(expect.objectContaining({
+      allowWorldView: true, userLat: null, userLng: null, fallbackLat: null, fallbackLng: null,
+    }));
+    await transition('background');
+    await transition('active');
+    expect(mockRefreshLocation).not.toHaveBeenCalled();
+  });
+
+  it.each(['manual_city', 'home', 'last_known'])('uses %s for browsing only even with permission', async source => {
+    mockSource = source;
+    mockPermission = 'granted';
+    mockFix = { lat: 24, lng: 118 };
+    await render(<FullScreenMapScreen />);
+    expect(mockMapRender).toHaveBeenLastCalledWith(expect.objectContaining({
+      fallbackLat: source === 'home' ? 16.0544 : 24, userLat: null, userLng: null,
+    }));
+  });
+
+  it.each(['gps_fresh', 'gps_cached', 'last_known', 'gps'])('denied %s cannot seed a map, request or blue dot', async source => {
+    mockSource = source;
+    mockFix = { lat: 24, lng: 118 };
+    await render(<FullScreenMapScreen />);
+    expect(screen.queryByTestId('map-view')).toBeNull();
+    expect(browse()).toBeTruthy();
+    expect(mockMapRead).toHaveBeenCalled();
+    for (const [params] of mockMapRead.mock.calls) expect(params).toMatchObject({ lat: null, lng: null });
+  });
+
+  it.each([{ lat: '2' }, { lng: '12' }, { lat: '7junk', lng: '1' }, { lat: '91', lng: '4' }, { lat: '0', lng: '-181' }])(
+    'ignores an incomplete or invalid destination as a pair %j', async query => {
+      Object.assign(mockQuery, query);
+      mockSource = 'home';
+      await render(<FullScreenMapScreen />);
+      expect(mockMapRender).toHaveBeenLastCalledWith(expect.objectContaining({
+        fallbackLat: 16.0544, fallbackLng: 108.2022, userLat: null, userLng: null,
+      }));
+    },
+  );
+
+  it('opens an explicit destination without using a previous GPS fix for proximity', async () => {
+    mockSource = 'last_known';
+    mockFix = { lat: 47, lng: -88 };
+    Object.assign(mockQuery, { lat: '0', lng: '12.5' });
+    await render(<FullScreenMapScreen />);
+    expect(mockMapRender).toHaveBeenLastCalledWith(expect.objectContaining({
+      fallbackLat: 0, fallbackLng: 12.5, userLat: null, userLng: null,
+    }));
+    expect(Linking.openSettings).not.toHaveBeenCalled();
+  });
 });

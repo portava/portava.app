@@ -118,7 +118,7 @@ served by `router.post("/v1/intel/observations/:id/claims:action")`
 76 `/api/...` mentions in the client sit in comments. Excluding them cuts the legacy list
 from 114 to 39. The canonical case, verified at the call site:
 
-- `app/map/index.tsx:1096` and `app/map/__tests__/projectedPlaces.component.test.tsx:7`
+- `app/map/index.tsx:1163` and `app/map/__tests__/projectedPlaces.component.test.tsx:7`
   both name `GET /api/discovery/places`. **No such route exists on the server.**
 - The real call is `getDiscoveryPlaces()` at `src/services/discovery.ts:474`, which fetches
   `` `${base}/api/discovery?${params}` `` at **`src/services/discovery.ts:521`**.
@@ -136,7 +136,7 @@ Seven comment-only mentions name no route that exists:
 | `/api/threads/:threadId/telegraph` | `src/services/telegraphChat.ts:3` |
 | `/api/admin/trust` | `src/services/trustAdmin.ts:4` |
 | `/api/visuals` | `src/services/visuals.ts:2` |
-| `/api/discovery/places` | `app/map/index.tsx:1096` |
+| `/api/discovery/places` | `app/map/index.tsx:1163` |
 
 ### Reading a chain in the JSON
 
@@ -223,7 +223,7 @@ auth behaviour, and there is no route to wire it to.
 `POST /api/map/compass-command` (`mapSearch.ts:230`) genuinely have no client caller.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
-mounted at `app/map/index.tsx:3248` - and it already searches, via `searchUnified()`
+mounted at `app/map/index.tsx:3317` - and it already searches, via `searchUnified()`
 (`src/services/discovery.ts:793`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 

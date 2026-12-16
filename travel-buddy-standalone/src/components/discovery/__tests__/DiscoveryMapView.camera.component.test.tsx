@@ -42,7 +42,7 @@ jest.mock('@maplibre/maplibre-react-native', () => {
     holder.onRegionDidChange = props.onRegionDidChange;
     return <RN.View testID="map-container">{props.children}</RN.View>;
   };
-  const Camera = (_props: unknown) => <RN.View testID="map-camera" />;
+  const Camera = ({ initialViewState }: { initialViewState: unknown }) => <RN.View testID="map-camera" {...{ initialViewState }} />;
   const Marker = ({ children }: { children?: React.ReactNode }) => (
     <RN.View testID="map-marker">{children}</RN.View>
   );
@@ -52,8 +52,9 @@ jest.mock('@maplibre/maplibre-react-native', () => {
 // NOTE: intentionally exhaustive — the real hook pulls Supabase and geolocation
 // native modules that are unavailable under jest; a requireActual spread would
 // crash before any test runs.
+const mockTravelers = jest.fn();
 jest.mock('../../../hooks/useMapTravelers', () => ({
-  useMapTravelers: () => ({ travelers: [], loading: false }),
+  useMapTravelers: (args: unknown) => (mockTravelers(args), { travelers: [], loading: false }),
 }));
 
 // NOTE: intentionally exhaustive — TravelerClusterMarkers depends on native
@@ -223,4 +224,20 @@ describe('DiscoveryMapView — onCameraChange', () => {
 
     expect(seen).toHaveLength(before);
   });
+});
+
+it('draws the world only when requested and keeps the neutral camera out of data reads until movement', async () => {
+  mockTravelers.mockClear();
+  const report = jest.fn();
+  const view = await render(<DiscoveryMapView places={[]} onSelectPlace={noop} allowWorldView onCameraChange={report} />);
+  expect(view.getByTestId('map-camera').props.initialViewState).toMatchObject({ zoom: 1 });
+  advancePastThrottle();
+  await regionDidChange(1, 0, 0);
+  expect(report).not.toHaveBeenCalled();
+  expect(mockTravelers).toHaveBeenCalled();
+  for (const [args] of mockTravelers.mock.calls) expect(args).toMatchObject({ lat: null, lng: null, enabled: false });
+  advancePastThrottle();
+  await regionDidChange(11, 120.5, 14.25);
+  expect(report).toHaveBeenCalledWith({ zoom: 11, center: { lat: 14.25, lng: 120.5 } });
+  expect(mockTravelers).toHaveBeenLastCalledWith(expect.objectContaining({ lat: 14.25, lng: 120.5, enabled: true }));
 });
