@@ -1,30 +1,13 @@
 /**
  * Admin Reports — API service layer.
- * Thin wrappers over GET /api/admin/reports.
+ * Session-bound reads and decisions for both report queues.
  * Requires an authenticated admin user.
  */
-import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { z } from 'zod';
 import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-
-async function freshToken(): Promise<string | null> {
-  return freshApiToken();
-}
-
-async function authedFetch(url: string, opts: RequestInit = {}): Promise<Response> {
-  const token = await freshToken();
-  return fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...((opts.headers as Record<string, string>) ?? {}),
-    },
-  });
-}
 
 export interface ContentReport {
   id: string;
@@ -45,34 +28,52 @@ export interface AdminReportsResult {
 
 const ALL_STATUSES = ['open', 'in_review', 'resolved', 'dismissed'] as const;
 
+const snapshotState = z.enum(['ok', 'not_found', 'unsupported', 'unavailable']);
+const displayFacts = z.object({
+  category: z.string(), subject_type: z.string(), subject_id: z.string().nullable(), details: z.string().nullish(),
+  subject_snapshot: z.object({ state: snapshotState }),
+  captured_content: z.union([
+    z.object({ state: z.enum(['none', 'unavailable', 'not_deployed']) }),
+    z.object({ state: z.literal('captured'), capture: z.object({ capture_state: snapshotState, snapshot: z.object({}) }) }),
+  ]).optional(),
+});
+const legacyFacts = z.object({
+  reason_code: z.string(), target_type: z.string(), target_id: z.string().nullable(),
+  reporter_id: z.string().nullable(), severity: z.string(), reason_detail: z.string().nullish(),
+});
+const queuePage = z.object({
+  page: z.number().int().positive(), total: z.number().int().nonnegative(),
+  reports: z.array(z.object({ id: z.string().min(1), status: z.string(), created_at: z.string() }).passthrough()),
+  snapshotsUnavailableFor: z.array(z.string()).optional(), capturedContentUnavailable: z.boolean().optional(),
+  view: z.string().optional(),
+});
+
+async function readPage<T>(path: string, page: number, limit: number, statuses: readonly string[],
+  context: OwnedApiContext, facts: typeof displayFacts | typeof legacyFacts, allView = false): Promise<T> {
+  const response = await fetchOwnedApi(path, context);
+  if (!response.ok) throw new Error('Unable to load reports. Check your access and retry.');
+  const body: unknown = await response.json().catch(() => null);
+  const parsed = queuePage.safeParse(body);
+  // Older servers ignore view=all and silently return only open reports.
+  if (!parsed.success || parsed.data.page !== page || !Number.isSafeInteger(parsed.data.total)
+    || (allView && parsed.data.view !== 'all')
+    || parsed.data.reports.length !== Math.min(limit, Math.max(0, parsed.data.total - (page - 1) * limit))
+    || parsed.data.reports.some(row => !statuses.includes(row.status) || !facts.safeParse(row).success)
+    || new Set(parsed.data.reports.map(row => row.id)).size !== parsed.data.reports.length) {
+    throw new Error('The report page was incomplete. Reload before reviewing.');
+  }
+  return body as T;
+}
+
 export async function fetchAdminReports(opts: {
   page?: number;
   limit?: number;
   status?: string;
-} = {}): Promise<AdminReportsResult> {
+} = {}, context: OwnedApiContext = {}): Promise<AdminReportsResult> {
   const { page = 1, limit = 50, status = 'open' } = opts;
-
-  // The server (GET /api/admin/reports) paginates with page/limit and filters
-  // by a single status, defaulting to 'open'. It has no 'all' value, so
-  // emulate it client-side by fetching each status in parallel and merging.
-  if (status === 'all') {
-    const results = await Promise.all(
-      ALL_STATUSES.map((s) => fetchAdminReports({ page, limit, status: s })),
-    );
-    const reports = results
-      .flatMap((r) => r.reports)
-      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-    return { reports, total: results.reduce((n, r) => n + r.total, 0) };
-  }
-
-  const params = new URLSearchParams({
-    page: String(page),
-    limit: String(limit),
-    status,
-  });
-  const res = await authedFetch(`${apiBase()}/api/admin/reports?${params}`);
-  if (!res.ok) throw new Error(`Failed to load reports: ${res.status}`);
-  return res.json() as Promise<AdminReportsResult>;
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  params.set(status === 'all' ? 'view' : 'status', status);
+  return readPage(`/api/admin/reports?${params}`, page, limit, ALL_STATUSES, context, legacyFacts, status === 'all');
 }
 
 export interface ResolvedReport {
@@ -82,37 +83,33 @@ export interface ResolvedReport {
   reviewed_at?: string | null;
 }
 
-/** POST /api/admin/reports/:id/resolve */
-export async function resolveReport(
-  id: string,
-  action: string,
-  notes?: string | null,
-): Promise<{ report: ResolvedReport; audit: unknown }> {
-  const res = await authedFetch(`${apiBase()}/api/admin/reports/${id}/resolve`, {
-    method: 'POST',
-    body: JSON.stringify({ action, notes: notes ?? null }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? `Failed to resolve report: ${res.status}`);
+const skippedAudits = ['skipped_no_owner', 'skipped_owner_lookup_failed'] as const;
+
+async function submitDecision<S extends string>(id: string, expected: S, path: string, body: object,
+  context: OwnedApiContext, legacy = false) {
+  if (!removalId.safeParse(id).success) throw new Error('Invalid report identifier.');
+  const response = await fetchOwnedApi(path, { ...context, method: 'POST', body });
+  if (response.status !== 200 || !response.ok) {
+    const message = response.status === 409
+      ? 'This report changed while you were reviewing it. Refresh the queue.'
+      : 'The decision could not be confirmed. Reload before reviewing.';
+    throw new ModerationReviewError(message, response.status);
   }
-  return res.json();
+  const receipt = z.object({
+    report: z.object({ id: z.literal(id), status: z.literal(expected) }).passthrough(),
+    audit: expected === 'reviewing' ? z.null() :
+      legacy ? z.enum(['recorded', ...skippedAudits]) : z.literal('recorded'),
+  }).safeParse(await response.json());
+  if (!receipt.success) throw new Error('The report decision receipt did not match.');
+  return receipt.data;
 }
 
-/** POST /api/admin/reports/:id/dismiss */
-export async function dismissReport(
-  id: string,
-  notes?: string | null,
-): Promise<{ report: ResolvedReport; audit: unknown }> {
-  const res = await authedFetch(`${apiBase()}/api/admin/reports/${id}/dismiss`, {
-    method: 'POST',
-    body: JSON.stringify({ notes: notes ?? null }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? `Failed to dismiss report: ${res.status}`);
-  }
-  return res.json();
+export function resolveReport(id: string, action: string, notes?: string | null, context: OwnedApiContext = {}) {
+  return submitDecision(id, 'resolved', `/api/admin/reports/${id}/resolve`, { action, notes: notes ?? null }, context, true);
+}
+
+export function dismissReport(id: string, notes?: string | null, context: OwnedApiContext = {}) {
+  return submitDecision(id, 'dismissed', `/api/admin/reports/${id}/dismiss`, { notes: notes ?? null }, context, true);
 }
 
 // ── The moderation_reports queue (what the in-app Report button writes) ─────
@@ -178,15 +175,10 @@ export async function fetchModerationReports(opts: {
   limit?: number;
   status?: ModerationReportStatus | 'all';
   category?: string;
-} = {}): Promise<ModerationReportsResult> {
+} = {}, context: OwnedApiContext = {}): Promise<ModerationReportsResult> {
   const { page = 1, limit = 30, status = 'open', category = 'all' } = opts;
   const params = new URLSearchParams({ page: String(page), limit: String(limit), status, category });
-  const res = await authedFetch(`${apiBase()}/api/admin/moderation/reports?${params}`);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as any)?.message ?? `Failed to load the moderation queue: ${res.status}`);
-  }
-  return res.json() as Promise<ModerationReportsResult>;
+  return readPage(`/api/admin/moderation/reports?${params}`, page, limit, ['open', 'reviewing', 'actioned', 'dismissed'], context, displayFacts);
 }
 
 /** Why a review was not applied, as the server says it. */
@@ -202,20 +194,14 @@ export class ModerationReviewError extends Error {
 }
 
 /** POST /api/admin/moderation/reports/:id/review — the server writes the audit row; the note never reaches the reporter. */
-export async function reviewModerationReport(
+export function reviewModerationReport(
   id: string,
   decision: ModerationReviewDecision,
   note?: string | null,
-): Promise<{ report: { id: string; status: ModerationReportStatus } }> {
-  const res = await authedFetch(`${apiBase()}/api/admin/moderation/reports/${id}/review`, {
-    method: 'POST',
-    body: JSON.stringify(note && note.trim() ? { decision, note: note.trim() } : { decision }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new ModerationReviewError((body as any)?.message ?? `Review failed: ${res.status}`, res.status);
-  }
-  return res.json();
+  context: OwnedApiContext = {},
+) {
+  return submitDecision(id, decision, `/api/admin/moderation/reports/${id}/review`,
+    note?.trim() ? { decision, note: note.trim() } : { decision }, context);
 }
 
 const removalId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).transform(value => value.toLowerCase());

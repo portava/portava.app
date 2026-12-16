@@ -321,7 +321,7 @@ All in Trust-owned files. Nothing a user sees changes; no flag was flipped or ad
 | C27 — settings bounds | `routes/trust-admin.ts:43-94, 414-415` | §5 | R5 (bounds bypassed): **16/18, fail 2** |
 | A3 — evidence behind the score (migration 2371) | `services/trust/TrustScoreService.ts:233-258, 299, 326-341, 348-349, 390-401`; `migrations/2371_trust_profiles_evidence.sql`; `db/rollback/2026-09-07-2371-trust-profiles-evidence-rollback.sql` | §6 | R6a (evidence not persisted): **16/18, fail 2**. R6b (not exposed): **17/18, fail 1**. |
 | A8 — trust tables service-role-only (migration 2370) | `migrations/2370_trust_tables_privileges.sql`; `db/rollback/2026-09-07-2370-trust-tables-privileges-rollback.sql` | §7 | R7 (TRUNCATE re-granted): **17/18, fail 1** |
-| Cross-emitter double-charge (second pass, classification lane) — one report reaching both `hide-content` and `resolve {upheld}`, either order; two reports on one post; a message report hidden then upheld | `src/test/trustEmitterWiring.test.ts` §6 (4 tests; suite 24 → 28) | `trustEmitterWiring.test.ts` §6 | R1 (resolve emits for post targets too — the shape of a naive `pulse_post_reported` wiring, one-line edit to `routes/admin.ts:2272#if (parsed.data.upheld === true && targetType === "message" && auditR.audit === "recorded"`, restored): **25/28, fail 3**. R3 (`isDuplicate` always `"new"`, Trust-owned): **23/28, fail 5**. Baseline and final 28/28, exit 0. |
+| Cross-emitter double-charge (second pass, classification lane) — one report reaching both `hide-content` and `resolve {upheld}`, either order; two reports on one post; a message report hidden then upheld | `src/test/trustEmitterWiring.test.ts` §6 (4 tests; suite 24 → 28) | `trustEmitterWiring.test.ts` §6 | R1 (resolve emits for post targets too — the shape of a naive `pulse_post_reported` wiring, one-line edit to `routes/admin.ts:2285#if (parsed.data.upheld === true && targetType === "message" && auditR.audit === "recorded"`, restored): **25/28, fail 3**. R3 (`isDuplicate` always `"new"`, Trust-owned): **23/28, fail 5**. Baseline and final 28/28, exit 0. |
 
 Every revert was made against a pristine copy, the suite run under `timeout 300`, the file
 restored and the restore verified with `diff -q` (all seven files: "restored"). Baseline and
@@ -731,7 +731,7 @@ not exist anywhere in this repository.
 | TV-3b | Report sheet: category picker matching `moderation_reports.category`, optional details, confirmation; writes via a server route so the server can attach `subject_user_id` | **C** | `src/components/ReportSheet.tsx:2-10#* ReportSheet — unified 3-step report+block bottom sheet.` is a 3-step report+block sheet; the category union at `src/services/moderation.ts:30-38#export type ModerationCategory =` is exactly the eight values of the live CHECK (`artifacts/api-server/src/migrations/0176_moderation_reports.sql:22-24`); details are optional (`routes/moderation.ts:51#details:     z.string().max(500).optional().nullable(),`); step 3 is the confirmation. The write goes through `POST /api/moderation/report`, and `subject_user_id` is derived server-side at `routes/moderation.ts:162-163#const subjectOwner = await resolveSubjectOwner(sc, subjectType, subjectId);` via the shared resolver — never client-supplied (the schema at `routes/moderation.ts:47-56#const ReportSchema = z.object({` has no field for it). |
 | TV-3c | Block flow already exists platform-wide — each report entry point also offers Block, reusing the existing block service | **C** | The block is inside the same sheet every entry point mounts, so the coverage is structural rather than six separate wirings: `src/components/ReportSheet.tsx:6#* Step 3: Confirmation + optional "Also block" CTA` ("Step 3: Confirmation + optional 'Also block' CTA"), `src/components/ReportSheet.tsx:26#import { blockUser, unblockUser } from '../services/blocks.ts';` imports `blockUser`/`unblockUser` from the existing `services/blocks.ts`, `travel-buddy-standalone/src/components/ReportSheet.tsx:78-79#const { blockedIds, addBlock, removeBlock } = useBlockedIds();` reads `BlockedIdsContext` so an already-blocked subject shows "Unblock", `travel-buddy-standalone/src/components/ReportSheet.tsx:138-157#async function handleBlock() {` performs it. Gated on `subjectUserId` being known (`travel-buddy-standalone/src/components/ReportSheet.tsx:9#* "Block" is only available when subjectUserId is provided.`), which is correct: a place report has no user to block. |
 | TV-3d | Reporter sees "we received it"; no visibility into outcomes beyond a generic notification if actioned *(SPLIT: the reporter-facing direction; A7/C20 keep the do-not-expose-to-others direction)* | **C** | Both directions of the acknowledgement return the same string and nothing else: `routes/moderation.ts:140-142#reportId: (existing as any).id,` (duplicate collapse) and `routes/moderation.ts:269-272#reportId: (report as any).id as string,` (new report) answer `{ reportId, message: "Thanks — our team will review this." }`. `GET /moderation/reports/mine:265-272` selects `id, subject_type, category, status, created_at` — no `resolver_id`, no `resolver_note`, no `subject_user_id`, so the reporter learns that a report exists and its coarse state and nothing about the adjudication or the subject. |
-| TV-4a | Admin-only queue: list open reports, filter by category/status, view subject content snapshot, act (warn / remove content / suspend with expiry / ban / dismiss), every action writing `moderation_actions` | **W** | Five criteria, one and a half pass. **List ✓** `routes/admin.ts:2108#router.get("/admin/moderation/reports", async (req, res) => {`, `requireAdmin` first at `routes/admin.ts:2109#requireAdmin(req, res, { withDisplayName: true })`, with a client at `travel-buddy-standalone/app/admin/content-reports.tsx`. **Filter ✗ (half)** — the route filters `subject_type` and `status` (`routes/admin.ts:2137#query = query.eq("subject_type", subjectType);` — *repointed 2026-10-05 by lane L, whose TV-4a change put the filter on one line and added the category filter beside it*); there is **no category filter**, which is the axis the plan names and the axis a moderator triages on. **Subject content snapshot ✗** — only `place` reports are enriched, with name and address (the place-only enrichment this cited is gone — *superseded 2026-10-05, lane L: every subject type now carries a snapshot, place rows keep their two fields at* `routes/admin.ts:2153#place_name:    snap.state === "ok"`); a reported post, comment, message, event, review or buddy listing arrives as a bare UUID. **Act ✗** — no route acts on a `moderation_reports` row at all: `POST /admin/reports/:id/resolve` and `/dismiss` operate on the separate legacy `reports` table, and nothing updates `moderation_reports.status`, so the queue can only grow. **Every action writing `moderation_actions` ✓ at user level, ✗ as specified** — `/admin/users/:userId/{warn,restrict,suspend,ban,restore}` each call `logModerationAction` (`routes/admin.ts:1685#const auditR = await logModerationAction(sc, userId, adminUserId, "warn", reason, {` (warn), `routes/admin.ts:1714#const auditR = await logModerationAction(sc, userId, adminUserId, "message_limit", reason` (restrict), `routes/admin.ts:1735#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason` (suspend), `routes/admin.ts:1781#const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason` (ban) *(the restrict, suspend and ban anchors were each shortened by one `);` on 2026-10-14, lane w-trust-modlink: each call now also passes the report it answers, §41)*, `routes/admin.ts:1827#const auditR = await logModerationAction(sc, userId, adminUserId, "account_restored", reason);` (restore)`), but they are reached from a user, not from a report, and the row cannot name the report because the column does not exist (TV-0a). "Suspend with expiry" is likewise unrecordable: `routes/admin.ts:1731#null = (req.body as any)?.expires_at ?? null;` accepts `expires_at` and stores it in `user_account_states`, while `moderation_actions` has no `expires_at` at all. |
+| TV-4a | Admin-only queue: list open reports, filter by category/status, view subject content snapshot, act (warn / remove content / suspend with expiry / ban / dismiss), every action writing `moderation_actions` | **W** | Five criteria, one and a half pass. **List ✓** `routes/admin.ts:2113#router.get("/admin/moderation/reports", async (req, res) => {`, `requireAdmin` first at `routes/admin.ts:2114#requireAdmin(req, res, { withDisplayName: true })`, with a client at `travel-buddy-standalone/app/admin/content-reports.tsx`. **Filter ✗ (half)** — the route filters `subject_type` and `status` (`routes/admin.ts:2144#query = query.eq("subject_type", subjectType);` — *repointed 2026-10-05 by lane L, whose TV-4a change put the filter on one line and added the category filter beside it*); there is **no category filter**, which is the axis the plan names and the axis a moderator triages on. **Subject content snapshot ✗** — only `place` reports are enriched, with name and address (the place-only enrichment this cited is gone — *superseded 2026-10-05, lane L: every subject type now carries a snapshot, place rows keep their two fields at* `routes/admin.ts:2160#place_name:    snap.state === "ok"`); a reported post, comment, message, event, review or buddy listing arrives as a bare UUID. **Act ✗** — no route acts on a `moderation_reports` row at all: `POST /admin/reports/:id/resolve` and `/dismiss` operate on the separate legacy `reports` table, and nothing updates `moderation_reports.status`, so the queue can only grow. **Every action writing `moderation_actions` ✓ at user level, ✗ as specified** — `/admin/users/:userId/{warn,restrict,suspend,ban,restore}` each call `logModerationAction` (`routes/admin.ts:1685#const auditR = await logModerationAction(sc, userId, adminUserId, "warn", reason, {` (warn), `routes/admin.ts:1714#const auditR = await logModerationAction(sc, userId, adminUserId, "message_limit", reason` (restrict), `routes/admin.ts:1735#const auditR = await logModerationAction(sc, userId, adminUserId, "temporary_suspension", reason` (suspend), `routes/admin.ts:1781#const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason` (ban) *(the restrict, suspend and ban anchors were each shortened by one `);` on 2026-10-14, lane w-trust-modlink: each call now also passes the report it answers, §41)*, `routes/admin.ts:1827#const auditR = await logModerationAction(sc, userId, adminUserId, "account_restored", reason);` (restore)`), but they are reached from a user, not from a report, and the row cannot name the report because the column does not exist (TV-0a). "Suspend with expiry" is likewise unrecordable: `routes/admin.ts:1731#null = (req.body as any)?.expires_at ?? null;` accepts `expires_at` and stores it in `user_account_states`, while `moderation_actions` has no `expires_at` at all. |
 | TV-4b | Suspension enforcement middleware on auth: suspended users get a read-only state with an appeal contact; banned users are signed out | **W** | Three criteria, one passes. **Middleware on auth ✓** — `artifacts/api-server/src/lib/http.ts:370-375#if (accountStatus === "banned") {`, inside `requireUser`, so it covers every authenticated route, and `artifacts/api-server/src/lib/http.ts:352-364#if (statusRead.state === "unavailable") {` refuses outright when `account_status` is unreadable rather than serving an unchecked request. **Read-only state with an appeal contact ✗** — a suspended user gets a blanket 403 `"Your account is temporarily suspended"` on every authenticated request: not read-only, and naming no appeal contact, although `routes/appeals.ts` and `travel-buddy-standalone/app/appeals.tsx` both exist and nothing points at them from here. **Banned users signed out ✗** — also a 403 (`artifacts/api-server/src/lib/http.ts:371#sendError(res, "forbidden", "Your account has been banned");`); `src/components/AccountStatusGate.tsx` has branches for `deactivated` and pending deletion and none for suspended or banned, so the client has no state to render either. Owner decision **D-SUSPENSION-UX**. |
 | TV-4c | `verification_revoked` action clears `profiles.verification_level` | **C** | **Built this pass.** `POST /admin/users/:userId/unverify` is the platform's revoke action and cleared `verified`, `verification_status` and `verified_at` — the exact inverse of what `/verify` sets, which is why it looked complete. A fourth column carries the same claim and is written by a different path: `profiles.verification_level` has exactly ONE writer in the server (`routes/verification.ts:71#verification_level: level,`), and `lib/travelerVerification.ts:85-88#(typeof row["verification_level"] === "string" && row["verification_level"] !== "none")` reads it as a **sufficient** id-verified signal, ORed with the other two rather than ANDed. Clearing two of three disjuncts revoked nothing: an admin unverifying a user after a disputed document left them passing every gate that calls `loadTravelerIdentity`, including the Rent-a-Buddy MVP booking gate. And nothing else could clear it — the single writer only ever sets a verified level — so no code path in the product could take ID-verified standing away. Now cleared at `routes/admin.ts:1657#verification_level: "none",`. RED 5 tests/3 pass/2 fail → GREEN 5/5 (`test/adminUnverifyRevokesIdLevel.test.ts`); reverting the single added field returns it to 3/2. The test asserts the OUTCOME — it applies the patch the route actually sent and asks `travelerIdentityFromProfile` — plus a premise test, an audit assertion and a control. Reversing derived TRUST effects is deliberately not done here: that is **D-REVERSAL** and is `TRV2-10`'s CANNOT-VERIFY. |
 | TV-5a | Safety Center screen: links to Safe Return, SOS, verification status, blocked-users list, community guidelines, report history | **W** | Four of six. The hub exists at `travel-buddy-standalone/app/profile/edit/safety.tsx` ("Safety & Verification"): verification status ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:83-94#<SettingsSection title="Identity Verification">` (read-only cards from `getMyProfile`), blocked-users ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:124-126#title="Blocked Users"`, report history ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:148-150#title="Your Reports"` → `/profile/edit/reports`, Safe Return ✓ `travel-buddy-standalone/app/profile/edit/safety.tsx:189-191#title="Safe Return"` (linked to Location & Availability rather than duplicated). **SOS ✗** and **community guidelines ✗** — neither appears on the screen, and a repository-wide search for a community-guidelines surface returns none. |
@@ -1674,7 +1674,7 @@ See §17.4 for what that does and does not entitle anyone to say.
 | id | Was | Now | Evidence at this tree |
 |---|---|---|---|
 | TV-1a | W | **C** | The fourth criterion is met and the other three were re-executed, not quoted. The session insert now writes the status the plan names: `routes/verification.ts:257#status:`. `created` is not an arbitrary pick between two legal values — it is the column default AND the first state of the lifecycle the schema documents in a comment directly above the CHECK (`db/migrations/0161_identity_verification.sql:28#status text not null default 'created'`, `db/migrations/0161_identity_verification.sql:29#check (status in ('created','pending','processing','verified','failed','expired','canceled'))`). Writing `pending` meant no row in the table was ever in the state the schema calls the beginning, so anything later asking how many sessions were opened but never started would measure zero of them forever — including §17.1's own TV-6c metric. **Behaviour is unchanged and this row does not pretend otherwise:** all three of `created`/`pending`/`processing` are live to `uq_identity_verifications_active`, to this route's own 23505 recovery read, to `retention.ts` (which purges neither), and to the client poll. What moves the row is that the stated criterion is now met. **RED 3 tests / 2 pass / 1 fail → GREEN 3/3** (`test/verificationSessionCreatedStatus.test.ts`); reverting the one literal returns it to **2/1**. The suite asserts the value the route actually SENT, read out of the recorded insert rather than out of the source, plus a control requiring that value to be one the route's own active-session recovery looks for — so a status outside the live set fails even though it is not `pending` — plus a no-regression control on the 201 and its `redirectUrl`. |
-| TV-6c | NB | **C** | Built. V-6 states two obligations in one sentence and only the control existed; this is the measurement. `services/identityVerification/attemptMetrics.ts:145#export async function computeAttemptsPerVerifiedUser(` computes attempts per verified user, with the plan's figure exported rather than re-typed (`services/identityVerification/attemptMetrics.ts:57#export const ATTEMPT_FRICTION_THRESHOLD = 2.0;`), and it has a **reachable caller** — `routes/admin.ts:3587#router.get("/admin/verification/attempt-metrics", async (req, res) => {`, behind `requireAdmin`. A module with no caller would be the exact defect TV-7a was, so the route is part of the row rather than a follow-up. **The definition is stated because it is a choice:** numerator and denominator are both scoped to users who reached `verified`. The plan calls >2.0 "UX friction worth fixing", and friction is what a user pushes through on the way to a result — including users who never verified would let abandonment (one session, then gone) pull the figure toward 1.0 and make a painful flow read as healthy, which is the wrong direction for a threshold meant to raise an alarm. **Both non-answers are distinguishable from "healthy", which is the whole of the fail-closed work here:** an unreadable table throws (`services/identityVerification/attemptMetrics.ts:124#REFUSING to report an attempts-per-verified-user figure`) and the route answers 503, because supabase-js resolves on a read error and an unbound one would render as `0 attempts, no friction` for as long as the fault lasted; and zero verified users is its own state with `average: null` and `exceedsThreshold: null` (`services/identityVerification/attemptMetrics.ts:167#state: "no_verified_users",`), **not** `0.0`/`false` — which matters on the first reading rather than in theory, because production holds 0 verification rows today (§17.3). **RED 9 tests / 6 pass / 3 fail → GREEN 9/9** (`test/verificationAttemptMetrics.test.ts`). Five mutations: M1 un-mount the route **6/3**; M2 drop the read-error throw **7/2**; M3 report `0.0`/`false` for an empty denominator **8/1**; M4 widen the denominator to all users **7/2**; M5 `>=` for `>` at the threshold **8/1**. |
+| TV-6c | NB | **C** | Built. V-6 states two obligations in one sentence and only the control existed; this is the measurement. `services/identityVerification/attemptMetrics.ts:145#export async function computeAttemptsPerVerifiedUser(` computes attempts per verified user, with the plan's figure exported rather than re-typed (`services/identityVerification/attemptMetrics.ts:57#export const ATTEMPT_FRICTION_THRESHOLD = 2.0;`), and it has a **reachable caller** — `routes/admin.ts:3600#router.get("/admin/verification/attempt-metrics", async (req, res) => {`, behind `requireAdmin`. A module with no caller would be the exact defect TV-7a was, so the route is part of the row rather than a follow-up. **The definition is stated because it is a choice:** numerator and denominator are both scoped to users who reached `verified`. The plan calls >2.0 "UX friction worth fixing", and friction is what a user pushes through on the way to a result — including users who never verified would let abandonment (one session, then gone) pull the figure toward 1.0 and make a painful flow read as healthy, which is the wrong direction for a threshold meant to raise an alarm. **Both non-answers are distinguishable from "healthy", which is the whole of the fail-closed work here:** an unreadable table throws (`services/identityVerification/attemptMetrics.ts:124#REFUSING to report an attempts-per-verified-user figure`) and the route answers 503, because supabase-js resolves on a read error and an unbound one would render as `0 attempts, no friction` for as long as the fault lasted; and zero verified users is its own state with `average: null` and `exceedsThreshold: null` (`services/identityVerification/attemptMetrics.ts:167#state: "no_verified_users",`), **not** `0.0`/`false` — which matters on the first reading rather than in theory, because production holds 0 verification rows today (§17.3). **RED 9 tests / 6 pass / 3 fail → GREEN 9/9** (`test/verificationAttemptMetrics.test.ts`). Five mutations: M1 un-mount the route **6/3**; M2 drop the read-error throw **7/2**; M3 report `0.0`/`false` for an empty denominator **8/1**; M4 widen the denominator to all users **7/2**; M5 `>=` for `>` at the threshold **8/1**. |
 
 ### 17.2 Headline
 
@@ -1822,7 +1822,7 @@ the first attempt was not: a new import line and a mid-file route insertion in `
 shifted 44 anchors in this census and 9 more in `11_API_Specification.md`, `census-sensing.md`,
 `trust-unproduced-vocabulary.md` and `compliance-v1.md` — three of which this lane may not edit.
 The import was folded onto an existing line and the route appended after the last cited line
-(`routes/admin.ts:3587#router.get("/admin/verification/attempt-metrics", async (req, res) => {`), which is why it sits at the end of the file rather than beside the
+(`routes/admin.ts:3600#router.get("/admin/verification/attempt-metrics", async (req, res) => {`), which is why it sits at the end of the file rather than beside the
 other moderation routes.
 
 ### 17.8 Checks, with exit codes
@@ -3858,22 +3858,22 @@ comment, message, event, review or listing **arrives as a bare UUID**, and that 
 `moderation_reports` row**. On this branch:
 
 - **Filter** — `category` is a filter, and an unknown category or status is refused by name rather than
-  answered with an empty page (`artifacts/api-server/src/routes/admin.ts:2139#if (category !== "all") query = query.eq("category", category);`).
+  answered with an empty page (`artifacts/api-server/src/routes/admin.ts:2146#if (category !== "all") query = query.eq("category", category);`).
 - **Subject snapshot** — every row carries a `subject_snapshot` for nine subject types, read in one
   error-checked query per type: `ok`, `not_found`, `unavailable` (a failed read — never shown as missing
   content) or `unsupported` (`artifacts/api-server/src/lib/moderationReportSnapshots.ts:141#export async function loadModerationSubjectSnapshots(`,
-  `artifacts/api-server/src/routes/admin.ts:2152#subject_snapshot: snap,`).
+  `artifacts/api-server/src/routes/admin.ts:2159#subject_snapshot: snap,`).
 - **Act** — `POST /admin/moderation/reports/:id/review` moves a report open → reviewing → actioned |
-  dismissed (`artifacts/api-server/src/routes/admin.ts:3657#router.post("/admin/moderation/reports/:id/review", async (req, res) => {`).
+  dismissed (`artifacts/api-server/src/routes/admin.ts:3670#router.post("/admin/moderation/reports/:id/review", async (req, res) => {`).
   For a closing decision the accountable user is resolved before any write (a lookup that cannot run
-  is a 503, `artifacts/api-server/src/routes/admin.ts:3701#if (resolution.outcome === "lookup_failed") {`),
+  is a 503, `artifacts/api-server/src/routes/admin.ts:3714#if (resolution.outcome === "lookup_failed") {`),
   the report is claimed by an update that must affect exactly one row
-  (`artifacts/api-server/src/routes/admin.ts:3724#if (rows.length !== 1) {`), and only then is the
+  (`artifacts/api-server/src/routes/admin.ts:3737#if (rows.length !== 1) {`), and only then is the
   `moderation_actions` row written — a failed audit reverses the claim. The moderator's id and note go
   only into `moderation_actions` (service-role only), never onto the report row the reporter can read.
 - **Correction to the cell:** its *"with a client at `travel-buddy-standalone/app/admin/content-reports.tsx`"*
   is false. That screen calls the LEGACY `GET /api/admin/reports` (the `reports` table), through
-  `travel-buddy-standalone/src/services/reportsAdmin.ts:48#export async function fetchAdminReports(opts: {`.
+  `travel-buddy-standalone/src/services/reportsAdmin.ts:68#export async function fetchAdminReports(opts: {`.
   **No admin screen reads `/admin/moderation/reports` or calls the new review route yet.**
 
 Proof: `adminModerationReportReview.test.ts`, 17 / 17, over a fake whose writes persist
@@ -3906,13 +3906,13 @@ moderator id/note on the report row; unowned subject closed unattributed.
 ### 35.4 Later the same day (lane L, wave 5): a client for the queue, and the reporter's read closed in the database
 
 - **A client.** §35.1's correction ("no admin screen reads `/admin/moderation/reports`") is no longer
-  true. `travel-buddy-standalone/src/services/reportsAdmin.ts:176#export async function fetchModerationReports(opts: {`
-  and `travel-buddy-standalone/src/services/reportsAdmin.ts:205#export async function reviewModerationReport(`
+  true. `travel-buddy-standalone/src/services/reportsAdmin.ts:173#export async function fetchModerationReports(opts: {`
+  and `travel-buddy-standalone/src/services/reportsAdmin.ts:197#export function reviewModerationReport(`
   call the two routes, and the new "User Reports" screen
   (`travel-buddy-standalone/app/admin/moderation-reports.tsx:173#export default function ModerationReportsScreen() {`,
   linked from Content Reports) lists the queue with each subject snapshot and acts through the review
   route: a refusal changes nothing and says why
-  (`travel-buddy-standalone/app/admin/__tests__/ModerationReports.component.test.tsx:147#it('a refusal (409, closed by someone else first) leaves the row unchanged and says why'`),
+  (`travel-buddy-standalone/app/admin/__tests__/ModerationReports.component.test.tsx:196#it('a refusal (409, closed by someone else first) leaves the row unchanged and says why'`),
   8 / 8, four mutations red. *(Corrected the same day after independent verification: as first
   written the screen read preview keys the server never sends — `text`/`body` instead of the
   server's `excerpt` (post, comment, message, review) and `displayName` (buddy listing) — and its
@@ -4218,7 +4218,7 @@ here.
 the User Reports screen renders "When reported: …" beside the live snapshot, with the same per-subject-type keys,
 says so when the capture could not be read, and shows nothing for `none` / `not_deployed`
 (`travel-buddy-standalone/app/admin/moderation-reports.tsx:145#export function capturedLine(`;
-`travel-buddy-standalone/app/admin/__tests__/ModerationReports.component.test.tsx:196#it('the copy taken WHEN IT WAS REPORTED is shown beside the live view`).
+`travel-buddy-standalone/app/admin/__tests__/ModerationReports.component.test.tsx:245#it('the copy taken WHEN IT WAS REPORTED is shown beside the live view`).
 TV-4a still stays **W** for §39.2's other reasons (3705 unapplied; the flag OFF until D-38b/D-39; warn / suspend /
 ban take no report id).
 
@@ -4341,7 +4341,7 @@ No database was read or written, no flag was touched, and 3705 is used as writte
   `PATCH /admin/events/:eventId/moderate` check the report against the content's owner (an event's host), resolved
   before the content is touched
   (`artifacts/api-server/src/lib/moderationAudit.ts:309#export async function checkContentReportLink(`,
-  `artifacts/api-server/src/routes/admin.ts:2994#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, "event", eventId);`,
+  `artifacts/api-server/src/routes/admin.ts:3007#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, "event", eventId);`,
   `artifacts/api-server/src/routes/adminMedia.ts:679#const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id);`).
   Acting does not close the report. The review route still does that, and its own row is linked too, so a report's
   trail reads "suspended (report R)" and then "report_actioned (report R)". Every `routes/admin.ts` and
@@ -4699,9 +4699,9 @@ Client recovery preserves the same operation/body after an uncertain result.
 Transient authentication failure does not destroy that intent; obsolete session,
 focus or request work cannot dispatch a later action or adopt a late result.
 The bounded request deadline covers authentication, response and body decoding
-(`travel-buddy-standalone/src/services/reportsAdmin.ts:273#async function removalFetch(`).
+(`travel-buddy-standalone/src/services/reportsAdmin.ts:259#async function removalFetch(`).
 Leaving the route invalidates current request ownership
-(`travel-buddy-standalone/app/admin/moderation-reports.tsx:219#useFocusEffect(useCallback(() => {`).
+(`travel-buddy-standalone/app/admin/moderation-reports.tsx:215#usePrivateFocusEffect(useCallback(() => {`).
 This is not cancellation of an already-dispatched server operation or durable
 recovery across a process restart.
 
@@ -4964,7 +4964,7 @@ answered `resolvedCount: 0` for every trip, and hiding an event closed none of i
 **The decision: one vocabulary, no new state.**
 `artifacts/api-server/src/lib/moderationCounts.ts:85#export const LEGACY_REPORT_STATUSES = ["open", "in_review", "resolved", "dismissed"] as const;`
 These are the four words the admin client already speaks
-(`travel-buddy-standalone/src/services/reportsAdmin.ts:46#const ALL_STATUSES = ['open', 'in_review', 'resolved', 'dismissed'] as const;`).
+(`travel-buddy-standalone/src/services/reportsAdmin.ts:29#const ALL_STATUSES = ['open', 'in_review', 'resolved', 'dismissed'] as const;`).
 `open` is what production stores by default and what every intake writes. `in_review` is what hide-content wrote and
 what the admin client lists and acts on. `'pending'` was a stray synonym of `open`: no definition of the live table
 names it, and the admin client never lists it. So reviews now file `'open'`
@@ -4977,32 +4977,32 @@ on another database.
 
 **What changed, with no migration.** Every routes/admin.ts edit is line-neutral, so no citation into the file moved.
 - Every reader that means "unresolved" reads that list: the trip queue
-  (`artifacts/api-server/src/routes/admin.ts:2641#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review (lib/moderationCounts.ts)`),
-  trip report-resolve (`artifacts/api-server/src/routes/admin.ts:2767#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
-  the events queue (`artifacts/api-server/src/routes/admin.ts:2881#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
-  the event moderate close (`artifacts/api-server/src/routes/admin.ts:3033#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
+  (`artifacts/api-server/src/routes/admin.ts:2654#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review (lib/moderationCounts.ts)`),
+  trip report-resolve (`artifacts/api-server/src/routes/admin.ts:2780#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
+  the events queue (`artifacts/api-server/src/routes/admin.ts:2894#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
+  the event moderate close (`artifacts/api-server/src/routes/admin.ts:3046#.in("status", UNRESOLVED_REPORT_STATUSES) // was eq 'pending'`),
   the user detail's openReports (`artifacts/api-server/src/lib/moderationCounts.ts:42#.in("status", UNRESOLVED_REPORT_STATUSES)`)
   and Telegraph's send tier (`artifacts/api-server/src/domain/telegraph/policies/sendRateLimit.ts:195#.in("status", UNRESOLVED_REPORT_STATUSES)`).
 - Every transition moves only an unresolved report, checked at the read and again at the write: resolve
-  (`artifacts/api-server/src/routes/admin.ts:2233#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
-  dismiss (`artifacts/api-server/src/routes/admin.ts:2312#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
-  hide-content (`artifacts/api-server/src/routes/admin.ts:2500#.eq("id", req.params.id).in("status", UNRESOLVED_REPORT_STATUSES).select("id");`),
+  (`artifacts/api-server/src/routes/admin.ts:2246#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
+  dismiss (`artifacts/api-server/src/routes/admin.ts:2325#.in("status", UNRESOLVED_REPORT_STATUSES) // open or in_review`),
+  hide-content (`artifacts/api-server/src/routes/admin.ts:2513#.eq("id", req.params.id).in("status", UNRESOLVED_REPORT_STATUSES).select("id");`),
   the moderation-action side effect (`artifacts/api-server/src/routes/admin.ts:1294#.eq("id", target_ref_id).in("status", UNRESOLVED_REPORT_STATUSES)`)
   and adminMedia (`artifacts/api-server/src/routes/adminMedia.ts:943#if (!(UNRESOLVED_REPORT_STATUSES as readonly string[]).includes(currentStatus)) {`).
   A report closed between the read and the write is a 409, not an overwrite. hide-content answers the status the row
   holds, and the side effect answers `already_closed`.
 - Counts are measured. trip report-resolve refuses a write that answers no rows to count
-  (`artifacts/api-server/src/routes/admin.ts:2772#resolvedCount: updated.length`). The event moderate route returns
+  (`artifacts/api-server/src/routes/admin.ts:2785#resolvedCount: updated.length`). The event moderate route returns
   `reportsResolved`, which is null when the close failed, instead of swallowing the failure. Both legacy list routes
   refuse a page whose total is not an exact count
   (`artifacts/api-server/src/lib/moderationCounts.ts:95#export function exactListCount(`,
-  `artifacts/api-server/src/routes/admin.ts:2142#const total = exactListCount(count, data);`,
-  `artifacts/api-server/src/routes/admin.ts:2196#const total = exactListCount(count, data);`). GET /admin/reports
+  `artifacts/api-server/src/routes/admin.ts:2149#const total = exactListCount(count, data);`,
+  `artifacts/api-server/src/routes/admin.ts:2209#const total = exactListCount(count, data);`). GET /admin/reports
   refuses, by name, a status outside the vocabulary
-  (`artifacts/api-server/src/routes/admin.ts:2185#if (!(LEGACY_REPORT_STATUSES as readonly string[]).includes(status))`).
+  (`artifacts/api-server/src/routes/admin.ts:2198#if (!(LEGACY_REPORT_STATUSES as readonly string[]).includes(status))`).
 - The two ignored reads now refuse: the events queue
-  (`artifacts/api-server/src/routes/admin.ts:2893#if (evErr || !Array.isArray(events))`) and, the same class, the trips
-  queue (`artifacts/api-server/src/routes/admin.ts:2658#if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }`).
+  (`artifacts/api-server/src/routes/admin.ts:2906#if (evErr || !Array.isArray(events))`) and, the same class, the trips
+  queue (`artifacts/api-server/src/routes/admin.ts:2671#if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }`).
 
 **Tests.** `artifacts/api-server/src/test/legacyReportStatusLifecycle.test.ts:212#describe("a trip report filed through POST /reports reaches the trip queue and trip report-resolve"`
 has 34 cases on schemaStrictSupabase. The double is given the live column defaults of `reports`, because the default
@@ -5079,22 +5079,22 @@ the vocabulary is a 400 that names it. Nothing falls open on moderation or safet
   (`artifacts/api-server/src/routes/admin.ts:1558#.filter(([, r]) => !r || Boolean((r as { error?: unknown }).error) ||`).
   A failed profile read is db_error (`artifacts/api-server/src/routes/admin.ts:1502#if ((profileRes as { error?: { message?: string } | null }).error)`).
 - The queues show a report on a deleted parent, marked missing
-  (`artifacts/api-server/src/routes/admin.ts:2667#tripId: id, tripMissing: !tripMap[id],`,
-  `artifacts/api-server/src/routes/admin.ts:2905#eventMissing: !ev`). The trips queue pages like /admin/reports and states
-  its total (`artifacts/api-server/src/routes/admin.ts:2636#const page = Math.max(1, Number(req.query.page) || 1);`).
+  (`artifacts/api-server/src/routes/admin.ts:2680#tripId: id, tripMissing: !tripMap[id],`,
+  `artifacts/api-server/src/routes/admin.ts:2918#eventMissing: !ev`). The trips queue pages like /admin/reports and states
+  its total (`artifacts/api-server/src/routes/admin.ts:2649#const page = Math.max(1, Number(req.query.page) || 1);`).
 - Every route that moves a legacy report now CLAIMS it first, then audits it, and undoes the claim if the audit fails
   (`artifacts/api-server/src/lib/legacyReportClose.ts:90#export async function moveLegacyReport(`). The claim is
   guarded on the status read (`artifacts/api-server/src/lib/legacyReportClose.ts:106#.eq("status", from)`). The undo is
   guarded on this request's own stamp (`artifacts/api-server/src/lib/legacyReportClose.ts:150#.eq("reviewed_at", now)`).
-  A failed undo is named. The callers are resolve (`artifacts/api-server/src/routes/admin.ts:2251#const moveR = await moveLegacyReport(sc, req, reportRow as LegacyReportRow, {`),
-  dismiss (`artifacts/api-server/src/routes/admin.ts:2330#const moveR = await moveLegacyReport(`), adminMedia
+  A failed undo is named. The callers are resolve (`artifacts/api-server/src/routes/admin.ts:2264#const moveR = await moveLegacyReport(sc, req, reportRow as LegacyReportRow, {`),
+  dismiss (`artifacts/api-server/src/routes/admin.ts:2343#const moveR = await moveLegacyReport(`), adminMedia
   (`artifacts/api-server/src/routes/adminMedia.ts:962#const moveR = await moveLegacyReport(`), trip report-resolve,
-  which now writes its `reason` (`artifacts/api-server/src/routes/admin.ts:2770#const moved = await moveLegacyReports(`),
-  and the event close (`artifacts/api-server/src/routes/admin.ts:3034#const closed = openErr`).
-- Trip hide checks its read, its write and its audit row (`artifacts/api-server/src/routes/admin.ts:2699#if (tripReadErr)`,
-  `artifacts/api-server/src/routes/admin.ts:2727#const legacyHide = kernelHidden`,
-  `artifacts/api-server/src/routes/admin.ts:2735#if (hideAuditErr)`). The audit row names the trip. The event route's
-  failed read is a 503 (`artifacts/api-server/src/routes/admin.ts:2963#if (evReadErr)`).
+  which now writes its `reason` (`artifacts/api-server/src/routes/admin.ts:2783#const moved = await moveLegacyReports(`),
+  and the event close (`artifacts/api-server/src/routes/admin.ts:3047#const closed = openErr`).
+- Trip hide checks its read, its write and its audit row (`artifacts/api-server/src/routes/admin.ts:2712#if (tripReadErr)`,
+  `artifacts/api-server/src/routes/admin.ts:2740#const legacyHide = kernelHidden`,
+  `artifacts/api-server/src/routes/admin.ts:2748#if (hideAuditErr)`). The audit row names the trip. The event route's
+  failed read is a 503 (`artifacts/api-server/src/routes/admin.ts:2976#if (evReadErr)`).
 
 **Tests.** `artifacts/api-server/src/test/adminListHonesty.test.ts:252#describe("adminMedia: the Reported and Wrong Place tabs list every UNRESOLVED report`
 (59 cases) and `artifacts/api-server/src/test/legacyReportClaimThenAudit.test.ts:164#describe("the single-report routes CLAIM the report first, then audit it"`
@@ -5191,9 +5191,9 @@ its prose.
   on this request's own stamp (`artifacts/api-server/src/lib/eventModerationClaim.ts:125#.eq("updated_at", opts.now)`),
   and it removes the activity row this request wrote
   (`artifacts/api-server/src/lib/eventModerationClaim.ts:140#.from("event_activity_log").delete()`). The route still
-  writes both audit rows with literal bodies (`artifacts/api-server/src/routes/admin.ts:3016#writeAudit: () => sc.from("moderation_actions").insert({`).
-  It answers 409 or a named 500 (`artifacts/api-server/src/routes/admin.ts:3024#if (moveE.outcome === "conflict")`,
-  `artifacts/api-server/src/routes/admin.ts:3025#if (moveE.outcome === "failed")`).
+  writes both audit rows with literal bodies (`artifacts/api-server/src/routes/admin.ts:3029#writeAudit: () => sc.from("moderation_actions").insert({`).
+  It answers 409 or a named 500 (`artifacts/api-server/src/routes/admin.ts:3037#if (moveE.outcome === "conflict")`,
+  `artifacts/api-server/src/routes/admin.ts:3038#if (moveE.outcome === "failed")`).
 - Place-mismatch resolve claims the report first, guarded on the status it read
   (`artifacts/api-server/src/routes/adminPlaceMismatch.ts:137#.eq("status", (report as any).status)`). Zero rows is a
   409 with the post untouched (`artifacts/api-server/src/routes/adminPlaceMismatch.ts:141#if (claimed.length === 0)`).
@@ -5275,8 +5275,8 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
   as is a decision taken from another state (`artifacts/api-server/src/lib/eventModerationClaim.ts:214#d.from !== String(ev.state ?? "")`).
   The claim stays conditional on that state, as writeEventState's UPDATE is.
 - The route hands an intent to the authority and patches no state
-  (`artifacts/api-server/src/routes/admin.ts:3011#const decidedE = await decideModeratedEventState(sc, ev as ModeratedEventRow, stateIntent);`).
-  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3037#state: { from: decidedE.decision.from, to: decidedE.decision.to }`).
+  (`artifacts/api-server/src/routes/admin.ts:3024#const decidedE = await decideModeratedEventState(sc, ev as ModeratedEventRow, stateIntent);`).
+  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3050#state: { from: decidedE.decision.from, to: decidedE.decision.to }`).
 - The appeal goes through the same reversal
   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:425#const r = await reverseModeratedEventOnAppeal(sc,`).
   With no recorded moderation to reverse, the restoration is deferred to a person
@@ -5392,10 +5392,10 @@ resolveAppeal.ts are line-neutral.
   (`artifacts/api-server/src/lib/eventModerationClaim.ts:221#...visibilityRecordOf(changes, prior)`).
   The column is jsonb.
 - The route's restore no longer writes a literal
-  (`artifacts/api-server/src/routes/admin.ts:2980#// visibility: back ONLY to what the recorded hide / remove found`).
+  (`artifacts/api-server/src/routes/admin.ts:2993#// visibility: back ONLY to what the recorded hide / remove found`).
   It asks `decideRestoredEventVisibility` and writes only its decision
-  (`artifacts/api-server/src/routes/admin.ts:3012#if (decidedV?.decision) changes.visibility = decidedV.decision.to;`).
-  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3037#visibility: { from: decidedV.decision.from, to: decidedV.decision.to }`).
+  (`artifacts/api-server/src/routes/admin.ts:3025#if (decidedV?.decision) changes.visibility = decidedV.decision.to;`).
+  The answer names the change (`artifacts/api-server/src/routes/admin.ts:3050#visibility: { from: decidedV.decision.from, to: decidedV.decision.to }`).
 - The reversal. The newest visibility moderation decides, read paged and newest first; a row that changed nothing is
   passed over (`artifacts/api-server/src/lib/eventModerationClaim.ts:481#if (m.from_visibility !== m.to_visibility)`).
   - A recorded hide or remove whose value the event still holds goes back to exactly the value it found
@@ -5528,7 +5528,7 @@ cited lines are unchanged. lib/http.ts adds one code on its existing lines.
   This closes the case the correction above stated: a host who moved a hidden event away from `invite_only` and back.
 - The report's hide. hide-content's event branch is now the moderate route's hide. It is claimed, recorded
   (`admin_hide`, from and to, `via: "report"`), and undone if the record cannot be written
-  (`artifacts/api-server/src/routes/admin.ts:2455#applyEventModeration(sc, req, hEv as ModeratedEventRow`).
+  (`artifacts/api-server/src/routes/admin.ts:2468#applyEventModeration(sc, req, hEv as ModeratedEventRow`).
 - Failed reads. getEventRole now throws EventAccessUnavailableError. The global error handler answers it 503
   `degraded_unavailable`, the device TripAccessUnavailableError uses
   (`artifacts/api-server/src/routes/events.ts:257#throw new EventAccessUnavailableError("events", evErr)`,

@@ -2105,13 +2105,20 @@ router.delete("/admin/users/:userId/cover", async (req, res) => {
 // never dressed as missing content — and place rows keep `place_name` /
 // `place_address` for existing readers.
 /** GET /admin/moderation/reports — paginated moderation_reports with filters and subject snapshots */
+const reportPage = z.object({
+  page: z.string().regex(/^[1-9]\d*$/).default("1").transform(Number),
+  limit: z.string().regex(/^[1-9]\d*$/).default("50").transform(value => Math.min(Number(value), 100)),
+}).refine(({ page, limit }) => Number.isSafeInteger(page * limit));
+
 router.get("/admin/moderation/reports", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc } = admin;
 
-  const page        = Math.max(1, Number(req.query.page)  || 1);
-  const limit       = Math.min(100, Number(req.query.limit) || 50);
+  const parsed = reportPage.safeParse(req.query);
+  if (!parsed.success) { sendError(res, "invalid_payload", "Invalid report page or limit."); return; }
+  const { page, limit } = parsed.data;
+  res.set("Cache-Control", "private, no-store");
   const subjectType = (req.query.subject_type as string | undefined) || "all";
   const status      = (req.query.status as string | undefined) || null;
   const category    = (req.query.category as string | undefined) || "all";
@@ -2131,7 +2138,7 @@ router.get("/admin/moderation/reports", async (req, res) => {
       "id, reporter_id, subject_type, subject_id, subject_user_id, category, details, status, created_at, resolved_at",
       { count: "exact" },
     )
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false }).order("id", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
 
   if (subjectType && subjectType !== "all") query = query.eq("subject_type", subjectType);
@@ -2178,24 +2185,30 @@ router.get("/admin/reports", async (req, res) => {
   if (!admin) return;
   const { sc } = admin;
 
-  const page   = Math.max(1, Number(req.query.page)  || 1);
-  const limit  = Math.min(100, Number(req.query.limit) || 50);
+  const parsed = reportPage.safeParse(req.query);
+  if (!parsed.success) { sendError(res, "invalid_payload", "Invalid report page or limit."); return; }
+  const { page, limit } = parsed.data;
+  res.set("Cache-Control", "private, no-store");
   const type   = (req.query.type   as string | undefined) || null;
+  const all = req.query.view === "all";
+  if (req.query.view !== undefined && (!all || req.query.status !== undefined)) {
+    sendError(res, "invalid_payload", "Use view=all without a status, or filter by a single status."); return;
+  }
   const status = (req.query.status as string | undefined) || "open";
   if (!(LEGACY_REPORT_STATUSES as readonly string[]).includes(status)) { sendError(res, "invalid_payload", `Unknown status '${status}'. One of: ${LEGACY_REPORT_STATUSES.join(", ")}`); return; } // a word no report carries is refused by name, never answered with an empty page
   let query = sc
     .from("reports")
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, severity, status, created_at, reviewed_at, reviewed_by, moderation_notes", { count: "exact" })
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false }).order("id", { ascending: false })
     .range((page - 1) * limit, page * limit - 1);
 
   if (type)   query = query.eq("target_type", type);
-  if (status) query = query.eq("status", status);
+  if (!all) query = query.eq("status", status);
 
   const { data, error, count } = await query;
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data); // never `count ?? 0`: the client paginates on it
   if (total === null) { sendError(res, "db_error", "The report list answered without an exact total. A queue page with no total is not served: it would hide every report past it. Retry.", { exposeDetail: true }); return; } void logAdminAccess(sc, admin.userId, "profile", "list", "view", accessReason(req));
-  res.json({ reports: data, total, page });
+  res.json({ reports: data, total, page, ...(all ? { view: "all" } : {}) });
 });
 
 const resolveReportSchema = z.object({

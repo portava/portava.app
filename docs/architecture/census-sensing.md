@@ -6090,9 +6090,9 @@ or written to any database.
 
 SEN-F06's admin half ("admin promotes the test city scope … withdraw the scope and the label
 disappears") had routes and a runbook (`docs/architecture/intel-live-scope-promotion-runbook.md`)
-but no screen: `artifacts/api-server/src/routes/admin.ts:3434#router.get("/admin/intel/live-scopes"`,
-`artifacts/api-server/src/routes/admin.ts:3488#router.post("/admin/intel/live-scopes/promote"` and
-`artifacts/api-server/src/routes/admin.ts:3533#router.post("/admin/intel/live-scopes/withdraw"`.
+but no screen: `artifacts/api-server/src/routes/admin.ts:3447#router.get("/admin/intel/live-scopes"`,
+`artifacts/api-server/src/routes/admin.ts:3501#router.post("/admin/intel/live-scopes/promote"` and
+`artifacts/api-server/src/routes/admin.ts:3546#router.post("/admin/intel/live-scopes/withdraw"`.
 They are unchanged by this lane: admin-only (`requireAdmin`), gated on
 `intel_live_scope_admin_surface_enabled` and, for writes, `intel_live_scope_promotion_enabled`, and
 each write is logged with the admin's id and name.

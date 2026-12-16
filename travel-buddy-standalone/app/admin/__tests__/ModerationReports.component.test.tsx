@@ -17,9 +17,22 @@
  *     row and tells the moderator why.
  */
 import React from 'react';
-import { Alert } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, AppState } from 'react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+// Retain the actual callback supplied to the native control across unmounts.
+const mockPressHandlers = new Map<string, () => void>();
+jest.mock('react-native', () => {
+  const actual = jest.requireActual('react-native');
+  const react = jest.requireActual<typeof import('react')>('react');
+  function RecordedPressable(props: { testID?: string; onPress?: () => void }) {
+    if (props.testID && props.onPress) mockPressHandlers.set(props.testID, props.onPress);
+    return react.createElement(actual.Pressable, props);
+  }
+  return new Proxy(actual, {get(target, name, receiver) {
+    return name === 'Pressable' ? RecordedPressable : Reflect.get(target, name, receiver);
+  }});
+});
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -28,15 +41,34 @@ jest.mock('../../../src/hooks/useRequireAdmin', () => ({
   ...jest.requireActual('../../../src/hooks/useRequireAdmin'),
   useRequireAdmin: jest.fn(),
 }));
+let mockRole: 'admin' | 'user' | null = 'admin';
 jest.mock('../../../src/context/SessionContext', () => ({
   ...jest.requireActual('../../../src/context/SessionContext'),
-  useSession: () => ({ isAuthed: true, loading: false }),
+  useSession: () => ({ isAuthed: true, loading: false, userId: 'admin-one', roleLoaded: mockRole !== null, role: mockRole }),
 }));
 jest.mock('../../../src/services/apiToken', () => ({
   ...jest.requireActual('../../../src/services/apiToken'),
-  freshToken: jest.fn(async () => 'admin-token'),
+  freshToken: jest.fn(async () => require('../../../src/services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken('admin-one','initial')),
 }));
 
+// Only the SDK transport is synthetic. Exercise the app's sign-in observer.
+jest.mock('../../../src/lib/supabase.ts', () => {
+  const actual = jest.requireActual('../../../src/lib/supabase.ts');
+  const listeners = new Set();
+  return { ...actual, isSupabaseConfigured: true, supabase: { ...actual.supabase, auth: {
+    ...actual.supabase.auth, listeners,
+    onAuthStateChange: (listener: unknown) => {
+      listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+    },
+  } } };
+});
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+
+import { emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { freshToken } from '../../../src/services/apiToken';
+import ContentReportsScreen from '../content-reports';
 import ModerationReportsScreen, { capturedLine, snapshotLine, snapshotState } from '../moderation-reports';
 // GENERATED from the server's snapshot readers and pinned on the server side by
 // adminModerationReportReview.test.ts ("the committed fixture IS what
@@ -58,7 +90,10 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
 
 type Call = { url: string; init?: RequestInit };
 let calls: Call[] = [];
-let responder: (c: Call) => { status: number; body: unknown };
+type Reply = { status: number; body: unknown };
+let responder: (c: Call) => Reply | Promise<Reply>;
+const originalFetch = globalThis.fetch;
+const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 
 const json = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -68,15 +103,29 @@ const json = (status: number, body: unknown) => ({
 
 beforeEach(() => {
   calls = [];
+  mockPressHandlers.clear();
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+  mockRole = 'admin';
+  setDiscoveryViewerFromSession('admin-one');
+  seedObservedOwnerSession('admin-one','initial');
+  jest.mocked(freshToken).mockReset().mockResolvedValue(observedOwnerAccessToken('admin-one','initial'));
   (global as any).fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const c = { url: String(url), init };
     calls.push(c);
-    const r = responder(c);
+    const r = await responder(c);
     return json(r.status, r.body);
   });
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(async () => {
+  await cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  globalThis.fetch = originalFetch;
+  if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+  else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
+  jest.restoreAllMocks();
+});
 
 const gets = () => calls.filter((c) => !c.init?.method || c.init.method === 'GET');
 const posts = () => calls.filter((c) => c.init?.method === 'POST');
@@ -268,4 +317,246 @@ describe('User reports — the moderation_reports queue reaches a client', () =>
     expect(snapshotLine('post', undefined)).toMatch(/No preview/);
     expect(snapshotLine('trip', { state: 'ok' })).toMatch(/present/);
   });
+});
+
+function deferredReply<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+const legacy = (id: string, status = 'open') => ({
+  id, status, severity: 'low', reporter_id: 'reporter-one', reason_code: 'legacy',
+  reason_detail: 'Private legacy detail', created_at: '2026-10-05T10:00:00Z',
+  target_type: 'post', target_id: 'post-one',
+});
+const list = (item: unknown) => ({status: 200, body: { reports: [item], page: 1, total: 1 }});
+
+for (const type of ['moderation', 'legacy'] as const) {
+  const modern = type === 'moderation';
+  const Queue = modern ? ModerationReportsScreen : ContentReportsScreen;
+  const initial = list(modern ? row(R1) : legacy(R1));
+  const button = modern ? 'modq-actioned-' + R1 : 'resolve-report-' + R1;
+  async function confirm() {
+    await fireEvent.press(await screen.findByTestId(button));
+    await fireEvent.changeText(await screen.findByTestId('reason-input'), 'admin note');
+    await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
+  }
+  describe(type + ' report ownership', () => {
+    it('keeps the queue private until the admin role is loaded', async () => {
+      mockRole = null;
+      responder = () => initial;
+      const view = await render(<Queue />);
+      expect(calls).toHaveLength(0);
+      mockRole = 'admin';
+      await view.rerender(<Queue />);
+      await fireEvent.press(await screen.findByTestId(button));
+      mockRole = 'user';
+      await view.rerender(<Queue />);
+      expect(screen.queryByTestId(button)).toBeNull();
+      expect(screen.queryByTestId('reason-input')).toBeNull();
+    });
+    it('discards a late page on same-account sign-in replacement', async () => {
+      const pending = deferredReply<Reply>();
+      responder = () => pending.promise;
+      await render(<Queue />);
+      await waitFor(() => expect(gets()).toHaveLength(1));
+      await act(async () => {
+        emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('admin-one','later'));
+        pending.resolve(initial);
+      });
+      expect(screen.queryByTestId(button)).toBeNull();
+      expect(gets()).toHaveLength(1);
+    });
+    it('never sends a submitted reason using the next session token', async () => {
+      responder = () => initial;
+      await render(<Queue />);
+      await screen.findByTestId(button);
+      const pending = deferredReply<string>();
+      jest.mocked(freshToken).mockReturnValueOnce(pending.promise);
+      await confirm();
+      await act(async () => {
+        emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('admin-two','new'));
+        setDiscoveryViewerFromSession('admin-two');
+        pending.resolve(observedOwnerAccessToken('admin-two','new'));
+      });
+      expect(posts()).toHaveLength(0);
+      expect(screen.queryByTestId(button)).toBeNull();
+      expect(screen.queryByTestId('reason-input')).toBeNull();
+    });
+    it('keeps the reason and action during same-session refresh and accepts one matching receipt', async () => {
+      const reply = deferredReply<Reply>();
+      responder = call => call.init?.method === 'POST' ? reply.promise : initial;
+      await render(<Queue />);
+      await fireEvent.press(await screen.findByTestId(button));
+      await fireEvent.changeText(await screen.findByTestId('reason-input'), 'audit reason');
+      await act(async () => { emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('admin-one','initial')); });
+      await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(posts()[0].init?.body).toContain('audit reason');
+      expect(screen.queryByText(modern ? 'actioned' : /resolved · reporter/)).toBeNull();
+      await act(async () => { reply.resolve({status:200,body:{report:{id:R1,status:modern?'actioned':'resolved'},audit:'recorded'}}); });
+      await screen.findByText(modern ? 'actioned' : /resolved · reporter/);
+      expect(posts()).toHaveLength(1);
+    });
+    it.each(['lost','wrong report','wrong status','missing receipt','missing audit','revoked','pending'])(
+      'requires fresh inspection after a %s reply, without a second write', async problem => {
+        responder = call => {
+          if (call.init?.method !== 'POST') return initial;
+          if (problem === 'lost') throw new Error('simulated lost reply');
+          if (problem === 'revoked') return {status:403,body:{}};
+          if (problem === 'missing receipt') return {status:200,body:{}};
+          return {status:problem==='pending'?202:200,body:{report:{id:problem==='wrong report'?R2:R1,
+            status:problem==='wrong status'?'open':modern?'actioned':'resolved'},
+            audit:problem==='missing audit'?undefined:'recorded'}};
+        };
+        await render(<Queue />);
+        await confirm();
+        await screen.findByTestId(modern ? 'modq-error' : 'content-reports-error');
+        expect(screen.queryByTestId(button)).toBeNull();
+        expect(screen.queryByText(modern ? 'actioned' : /resolved · reporter/)).toBeNull();
+        expect(screen.queryByText(/Private legacy detail|they keep posting this/)).toBeNull();
+        expect(posts()).toHaveLength(1);
+        if (problem!=='revoked') {
+          await fireEvent.press(screen.getByText('Retry'));
+          await screen.findByTestId(button);
+          expect(gets()).toHaveLength(2);
+          expect(posts()).toHaveLength(1);
+        }
+      });
+  });
+}
+it('keeps the last filter when an earlier response finishes late',async()=>{
+  const first = deferredReply<Reply>();
+  responder = call => call.url.includes('status=open') ? first.promise : list(row(R2,{status:'reviewing'}));
+  await render(<ModerationReportsScreen />);
+  await waitFor(()=>expect(gets()).toHaveLength(1));
+  await fireEvent.press(screen.getByTestId('modq-filter-reviewing'));
+  await screen.findByTestId('modq-row-'+R2);
+  await act(async()=>{ first.resolve(list(row(R1))); });
+  expect(screen.queryByTestId('modq-row-'+R1)).toBeNull();
+  expect(screen.getByTestId('modq-row-'+R2)).toBeTruthy();
+});
+it('requests a single ordered page for the legacy All view, without merging four independent pages',async()=>{
+  responder=call=>call.url.includes('view=all') ? {status:200,body:{...list(legacy(R2)).body,view:'all'}} : list(legacy(R1));
+  await render(<ContentReportsScreen />);
+  await screen.findByTestId('resolve-report-'+R1);
+  await fireEvent.press(screen.getByText('All'));
+  await waitFor(()=>expect(gets().length).toBeGreaterThan(1));
+  expect(gets()).toHaveLength(2);
+  expect(gets()[1].url).toContain('view=all');
+  await screen.findByTestId('resolve-report-'+R2);
+});
+
+function pressHandler(id: string): () => void {
+  const handler = mockPressHandlers.get(id);
+  if (!handler) throw new Error('Missing press handler for ' + id);
+  return handler;
+}
+
+it('rejects a retained confirmation after cancel, including with the same report open again', async () => {
+  responder = () => list(row(R1));
+  await render(<ModerationReportsScreen />);
+  await fireEvent.press(await screen.findByTestId('modq-dismissed-' + R1));
+  await fireEvent.changeText(screen.getByTestId('reason-input'), 'private');
+  const confirm = pressHandler('reason-confirm-btn');
+  await fireEvent.press(screen.getByTestId('reason-cancel-btn'));
+  await fireEvent.press(screen.getByTestId('modq-dismissed-' + R1));
+  await act(async () => { confirm(); });
+  expect(screen.getByTestId('reason-input').props.value).toBe('');
+  expect(posts()).toHaveLength(0);
+});
+
+it('serializes repeated taps and allows the same decision for a different report', async () => {
+  const result = deferredReply<Reply>();
+  responder = call => {
+    if (call.init?.method !== 'POST') return {status:200, body:{page:1,total:2,reports:[row(R1),row(R2)]}};
+    if (call.url.includes(R1)) return result.promise;
+    return {status:200, body:{report:{id:R2,status:'reviewing'},audit:null}};
+  };
+  await render(<ModerationReportsScreen />);
+  await screen.findByTestId('modq-reviewing-'+R1);
+  const tap = pressHandler('modq-reviewing-'+R1);
+  await act(async () => { tap(); tap(); });
+  expect(posts()).toHaveLength(1);
+  await act(async () => { result.resolve({status:200,body:{report:{id:R1,status:'reviewing'},audit:null}}); });
+  await act(async () => { tap(); });
+  expect(posts()).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId('modq-reviewing-'+R2));
+  await waitFor(() => expect(screen.getByTestId('modq-status-'+R2).props.children).toBe('reviewing'));
+  expect(posts()).toHaveLength(2);
+});
+
+it.each(['moderation','legacy'])('clears %s reasons in background and rechecks access on return', async kind => {
+  const listener = jest.spyOn(AppState, 'addEventListener');
+  const active = (state: 'active' | 'background') => act(async () => {
+    for (const [type, handle] of listener.mock.calls) if (type === 'change') handle(state);
+  });
+  let allowed = true;
+  const modern = kind === 'moderation';
+  responder = () => allowed ? list(modern ? row(R1) : legacy(R1)) : {status:403,body:{}};
+  await render(modern ? <ModerationReportsScreen /> : <ContentReportsScreen />);
+  const button = (modern ? 'modq-actioned-' : 'resolve-report-') + R1;
+  await fireEvent.press(await screen.findByTestId(button));
+  await fireEvent.changeText(screen.getByTestId('reason-input'), 'sensitive');
+  const submit = pressHandler('reason-confirm-btn');
+  await active('background');
+  expect(screen.queryByTestId(button)).toBeNull();
+  expect(screen.queryByTestId('reason-input')).toBeNull();
+  allowed = false;
+  await active('active');
+  await screen.findByTestId(modern ? 'modq-error' : 'content-reports-error');
+  await act(async () => { submit(); });
+  expect(gets()).toHaveLength(2);
+  expect(posts()).toHaveLength(0);
+});
+
+it.each(['skipped_no_owner','skipped_owner_lookup_failed'])('retains legacy closure and announces %s', async audit => {
+  responder = call => call.init?.method === 'POST'
+    ? {status:200,body:{report:{id:R1,status:'dismissed'},audit}}
+    : list(legacy(R1));
+  await render(<ContentReportsScreen />);
+  await fireEvent.press(await screen.findByTestId('dismiss-report-'+R1));
+  await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
+  await screen.findByText(/dismissed · reporter/);
+  expect(Alert.alert).toHaveBeenCalledWith('Report closed without a user audit', expect.any(String));
+  expect(posts()).toHaveLength(1);
+});
+
+it('never labels an older server’s open-only response as All', async () => {
+  responder = () => list(legacy(R1));
+  await render(<ContentReportsScreen />);
+  await screen.findByTestId('resolve-report-'+R1);
+  await fireEvent.press(screen.getByText('All'));
+  await screen.findByTestId('content-reports-error');
+  expect(screen.queryByTestId('resolve-report-'+R1)).toBeNull();
+});
+
+it.each(['valid','overlap','wrong page','shifted total'])('checks page continuity and carries incomplete warnings on a %s second page', async kind => {
+  const reports = Array.from({length:30}, (_, i) => row('report-' + i));
+  const result = deferredReply<Reply>();
+  responder = call => call.url.includes('page=2') ? result.promise :
+    {status:200,body:{reports,page:1,total:31,snapshotsUnavailableFor:['post']}};
+  await render(<ModerationReportsScreen />);
+  const next = (await screen.findByTestId('modq-list')).props.onEndReached;
+  await act(async () => { next(); next(); });
+  expect(gets()).toHaveLength(2);
+  await act(async () => { result.resolve({status:200,body:{
+    reports: kind === 'shifted total' ? [] : [kind === 'overlap' ? reports[0] : row(R1)], page:kind === 'wrong page' ? 3 : 2,
+    total:kind === 'shifted total' ? 30 : 31,capturedContentUnavailable:true,
+  }}); });
+  if (kind === 'valid') {
+    expect(screen.getByTestId('modq-list').props.data).toHaveLength(31);
+    expect(screen.getByText(/post, captured content/)).toBeTruthy();
+  } else {
+    await screen.findByTestId('modq-error');
+    expect(screen.queryByTestId('modq-list')).toBeNull();
+  }
+});
+
+it('rejects an unreadable capture before rendering or acting on a partial report', async () => {
+  responder = () => list(row(R1, { captured_content: { state: 'captured', capture: null } }));
+  await render(<ModerationReportsScreen />);
+  await screen.findByTestId('modq-error');
+  expect(screen.queryByTestId('modq-row-' + R1)).toBeNull();
+  expect(posts()).toHaveLength(0);
 });

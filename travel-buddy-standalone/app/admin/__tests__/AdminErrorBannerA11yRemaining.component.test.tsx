@@ -14,7 +14,7 @@
  */
 
 import React from 'react';
-import { render, waitFor, screen, fireEvent } from '@testing-library/react-native';
+import { cleanup, render, waitFor, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
@@ -35,7 +35,7 @@ jest.mock('../../../src/hooks/useRequireAdmin', () => ({
 
 jest.mock('../../../src/context/SessionContext', () => ({
   ...jest.requireActual('../../../src/context/SessionContext'),
-  useSession: () => ({ isAuthed: true, loading: false }),
+  useSession: () => ({ isAuthed: true, loading: false, userId: 'admin-test', roleLoaded: true, role: 'admin' }),
 }));
 
 jest.mock('../../../src/services/reportsAdmin', () => ({
@@ -62,6 +62,21 @@ jest.mock('../../../src/services/trustAdmin', () => ({
   fetchUserTrustDetail: jest.fn(),
 }));
 
+// Only the SDK transport is synthetic. Exercise the app's sign-in observer.
+jest.mock('../../../src/lib/supabase.ts', () => {
+  const actual = jest.requireActual('../../../src/lib/supabase.ts');
+  const listeners = new Set();
+  return { ...actual, isSupabaseConfigured: true, supabase: { ...actual.supabase, auth: {
+    ...actual.supabase.auth, listeners,
+    onAuthStateChange: (listener: unknown) => {
+      listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
+    },
+  } } };
+});
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+
 import { fetchAdminReports } from '../../../src/services/reportsAdmin';
 import { adminGet } from '../../../src/services/adminApi';
 import { getGeocodeCacheRows } from '../../../src/services/adminGeocode';
@@ -86,10 +101,13 @@ function expectAlertBanner(testID: string) {
 
 describe('remaining admin error banners are announced to screen readers', () => {
   beforeEach(() => jest.clearAllMocks());
+  afterEach(async () => { await cleanup(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
 
   it('content reports: load-failure banner has alert role + assertive live region', async () => {
+    setDiscoveryViewerFromSession('admin-test');
+    seedObservedOwnerSession('admin-test', 'session-one');
     mockFetchReports.mockRejectedValue(new Error('reports down'));
-    render(<ContentReportsScreen />);
+    await render(<ContentReportsScreen />);
     await waitFor(() => expect(screen.getByTestId('content-reports-error')).toBeTruthy(), { timeout: 5000 });
     expectAlertBanner('content-reports-error');
     expect(screen.getByText('reports down')).toBeTruthy();
