@@ -10,7 +10,8 @@
  * Accessible from: Compass Preferences → "Compass Remembers".
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Alert, Pressable, SafeAreaView } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Alert, Pressable } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { color, space, type as t } from '../src/theme/tokens';
@@ -23,6 +24,7 @@ import { CompassRemembers, type CompassCircleOption } from '../src/components/co
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
 
 export default function CompassMemoriesScreen() {
+  const insets = useSafeAreaInsets();
   const [memories, setMemories] = useState<CompassMemory[]>([]);
   const [loading, setLoading]   = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -112,7 +114,9 @@ export default function CompassMemoriesScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View testID="compass-memories-screen" style={[styles.safe, {
+      paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
+    }]}>
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} style={styles.backBtn} testID="back-button">
           <ArrowLeft size={22} color={color.ink} />
@@ -137,7 +141,7 @@ export default function CompassMemoriesScreen() {
         />
         <PlainBottomFiller />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

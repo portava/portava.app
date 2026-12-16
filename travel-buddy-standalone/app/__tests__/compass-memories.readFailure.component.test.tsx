@@ -30,6 +30,11 @@ jest.mock('../../src/services/circles', () => ({ getMyCircles: async () => [] })
 // NOTE: intentional stub — the bottom filler reads safe-area insets.
 jest.mock('../../src/hooks/useBottomInset', () => ({ PlainBottomFiller: () => null }));
 
+// NOTE: Simulate the phone's asymmetric safe area without a native provider.
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 37, bottom: 22, left: 9, right: 16 }),
+}));
+
 import CompassMemoriesScreen from '../compass-memories.tsx';
 
 const MEM = {
@@ -45,6 +50,9 @@ describe('Compass Remembers — read failures', () => {
     await render(<CompassMemoriesScreen />);
     await act(async () => {});
     expect(screen.getByTestId('memories-error')).toBeTruthy();
+    const root = screen.getByTestId('compass-memories-screen');
+    expect(root).toHaveStyle({ paddingTop: 37, paddingLeft: 9, paddingRight: 16 });
+    expect(root).not.toHaveStyle({ paddingBottom: 22 }); // The scroll filler owns the lower inset.
     expect(screen.queryByTestId('memories-empty')).toBeNull();
   });
 
