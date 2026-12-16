@@ -39,7 +39,7 @@ for needle in "Independent Buddy acceptance survived" "Native PostgreSQL: two co
   grep -qF "$needle" "$OUT_OWNERS" || { echo "::error::race-db: the PostgreSQL-only section did not run: $needle" >&2; exit 1; }
 done
 for kind in flight stay activity transport other; do
-  for proof in "Roam waited for the independent $kind receipt" "Two paid services and four carrier legs required current receipts and posted captures for departure: $kind"; do
+  for proof in "Departure and prior approvals stayed closed after traveler or payer rejoined: $kind" "Roam waited for the independent $kind receipt" "Two paid services and four carrier legs required current receipts and posted captures for departure: $kind"; do
     grep -qF "$proof" "$OUT_OWNERS" || { echo "::error::race-db: missing $proof" >&2; exit 1; }
   done
 done

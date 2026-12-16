@@ -3069,7 +3069,22 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               firstService.unavailable=true;
               assert.equal((await incomplete()).departure_ready,false);
               firstService.unavailable=false;
+              const historyRows=async()=>{
+                await db.exec('RESET ROLE');
+                try {
+                  return (await db.query(`SELECT
+                    (SELECT jsonb_agg(d ORDER BY person,revision) FROM trail_itinerary_decisions d WHERE version=$1) decisions,
+                    (SELECT jsonb_agg(o ORDER BY stop) FROM trail_service_observations o WHERE version=$1) receipts`,
+                    [currentApproval.version])).rows[0]!;
+                } finally {await db.exec('SET ROLE service_role');}
+              };
+              const preservedReview=await historyRows();
+              assert.ok(Array.isArray(preservedReview.receipts) && preservedReview.receipts.length===2);
+              assert.ok(Array.isArray(preservedReview.decisions) && preservedReview.decisions.length>0);
               for(const conflicting of [
+                {...accepted,booking:'different-booking'},
+                {...accepted,terms:{...accepted.terms,start:accepted.terms.start+86400,end:accepted.terms.end+86400}},
+                {...accepted,terms:{...accepted.terms,source_revision:3}},
                 {...accepted,receipt:'corrected-service'},
                 {...accepted,valid_until:clock},
                 {...accepted,terms:{...accepted.terms,passengers:[HOST]}},
@@ -3077,9 +3092,31 @@ it('publishes from the four HTTP owners and reads both event menus through the s
               ]) {
                 await secondService.revise(conflicting);
                 assert.equal((await incomplete()).departure_ready,false);
+                assert.deepEqual(await historyRows(),preservedReview);
               }
               await secondService.revise(accepted);
               assert.equal((await incomplete()).departure_ready,true);
+              // A change to the roster must retire the entire approval even if
+              // the same identity, status and role are restored afterwards.
+              for(const [person,token,action] of [[HOST,'host','approve_attendance'],[ADMIN,'admin','approve_payment']] as const) {
+                const mine=(await call('GET',mixedPath,token)).body;
+                const previous={action,version:mine.version,quote:mine.quote,generation:mine.generation,expected:mine.revision,
+                  ...(action==='approve_payment'?{amount:mine.my_amount,currency:'USD'}:{})};
+                assert.equal(action==='approve_payment'?mine.payment_approved:mine.attendance_approved,true);
+                await db.exec('SAVEPOINT membership_change; RESET ROLE');
+                await db.query("UPDATE trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2",[TRIP,person]);
+                await db.exec('SET ROLE service_role');
+                assert.equal((await call('GET',compassPath+'?'+headParams,scopedViewer)).status,409);
+                await db.exec('RESET ROLE');
+                await db.query("UPDATE trip_members SET status='accepted' WHERE trip_id=$1 AND user_id=$2",[TRIP,person]);
+                await db.exec('SET ROLE service_role');
+                assert.equal((await call('GET',compassPath+'?'+headParams,scopedViewer)).status,409);
+                await post(mixedPath+'/responses',token,previous,409);
+                assert.deepEqual(await historyRows(),preservedReview);
+                await db.exec('ROLLBACK TO SAVEPOINT membership_change; RELEASE SAVEPOINT membership_change');
+                assert.equal((await incomplete()).departure_ready,true);
+              }
+              t.diagnostic('Departure and prior approvals stayed closed after traveler or payer rejoined: '+serviceKind);
             }
             credit={locator,issuer:accepted.issuer,booking:accepted.booking,native_receipt:accepted.receipt,payer:ADMIN,currency:'USD',
               amount_minor:30,credit:'one-adjustment',state:'refund_authorized'};

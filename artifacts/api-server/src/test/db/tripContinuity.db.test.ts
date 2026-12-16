@@ -78,7 +78,8 @@ it('uses accepted succession and exports or copies only selected public place fa
           device uuid:=gen_random_uuid(); req uuid:=gen_random_uuid(); q uuid:=gen_random_uuid();
           ver uuid:=gen_random_uuid(); cmd uuid:=gen_random_uuid(); pay uuid:=gen_random_uuid();
           book text:=gen_random_uuid()::text; original jsonb; dest uuid; v bigint; t bigint:=extract(epoch from now())::bigint;
-          decision text; terms jsonb;
+          replaced boolean; decision text; terms jsonb; next_req uuid:=gen_random_uuid(); next_quote uuid:=gen_random_uuid();
+          next_ver uuid:=gen_random_uuid(); next_book text:=gen_random_uuid()::text; next_terms jsonb;
         BEGIN
           SELECT version INTO v FROM trips WHERE id=source_trip;
           INSERT INTO route_plans(id,owner_user_id) VALUES(plan_id,person_id);
@@ -108,23 +109,46 @@ it('uses accepted succession and exports or copies only selected public place fa
             VALUES(pay,req,source_trip,ver,q,0,person_id,'fixture',book,'original-service','{"currency":"USD","amount_minor":150}',t+600);
           original:=trail_fare_instruction(person_id,source_trip,req,'history','{}');
           IF original#>>'{instructions,0,id}' IS DISTINCT FROM pay::text THEN RAISE EXCEPTION 'missing source history'; END IF;
-          dest:=(trip_place_snapshot(person_id,source_trip,v,ARRAY[item_id],cmd)->>'trip')::uuid;
-          IF dest IS NULL OR dest=source_trip OR
-             trip_place_snapshot(person_id,source_trip,v,ARRAY[item_id],cmd) IS DISTINCT FROM jsonb_build_object('trip',dest,'replayed',true)
-             OR NOT EXISTS(SELECT FROM trip_plan_items WHERE trip_id=dest AND source_id='${trail}' AND id<>item_id
-               AND notes IS NULL AND starts_at IS NULL AND status='tentative')
-             OR EXISTS(SELECT FROM trail_itinerary_requests WHERE trip=dest)
-             OR EXISTS(SELECT FROM trail_service_observations WHERE trip=dest)
-             OR EXISTS(SELECT FROM trip_reservations WHERE trip_id=dest)
-             OR EXISTS(SELECT FROM trail_fare_bookings WHERE trip_id=dest)
-             OR trail_fare_instruction(person_id,dest,NULL,'history','{}')->'instructions' IS DISTINCT FROM '[]'::jsonb
-          THEN RAISE EXCEPTION 'copy inherited private state for ${kind}'; END IF;
-          terms:=jsonb_build_object('version',ver,'quote',q,'generation',1,'expected',2,'amount',150,'currency','USD');
-          FOREACH decision IN ARRAY ARRAY['approve_attendance','approve_payment','withdraw_attendance','withdraw_payment'] LOOP
-            IF trail_review_action(person_id,device,dest,req,decision,terms)->>'error' IS DISTINCT FROM 'forbidden'
-              THEN RAISE EXCEPTION 'copy inherited % for ${kind}',decision; END IF;
+          -- Keep the first copy check on the original version. Then repeat it
+          -- with both generations present and a different booking and receipt.
+          FOREACH replaced IN ARRAY ARRAY[false,true] LOOP
+            IF replaced THEN
+              UPDATE trail_itinerary_requests SET active=false WHERE id=req;
+              INSERT INTO trail_itinerary_requests(id,layout,context_id,plan,trip,viewer,attendees,payers,binding,previous)
+                SELECT next_req,r.layout,r.context_id,r.plan,r.trip,r.viewer,r.attendees,r.payers,
+                  jsonb_set(r.binding,'{stops,0,booking_service,occurrence}',to_jsonb(next_book)),req
+                FROM trail_itinerary_requests r WHERE r.id=req;
+              INSERT INTO trail_itinerary_quotes(id,request,legs) VALUES(next_quote,next_req,'[]');
+              INSERT INTO trail_itinerary_versions(id,quote,allocations,generation)
+                VALUES(next_ver,next_quote,jsonb_build_array(jsonb_build_object(person_id::text,150)),1);
+              INSERT INTO trail_service_observations(trip,request,version,quote,stop,issuer,occurrence,booking,receipt)
+                VALUES(source_trip,next_req,next_ver,next_quote,item_id,'fixture',next_book,next_book,'replacement-service');
+              next_terms:=terms||jsonb_build_object('version',next_ver,'quote',next_quote,'expected',0);
+              cmd:=gen_random_uuid();
+            END IF;
+            dest:=(trip_place_snapshot(person_id,source_trip,v,ARRAY[item_id],cmd)->>'trip')::uuid;
+            IF dest IS NULL OR dest=source_trip OR
+               trip_place_snapshot(person_id,source_trip,v,ARRAY[item_id],cmd) IS DISTINCT FROM jsonb_build_object('trip',dest,'replayed',true)
+               OR NOT EXISTS(SELECT FROM trip_plan_items WHERE trip_id=dest AND source_id='${trail}' AND id<>item_id
+                 AND notes IS NULL AND starts_at IS NULL AND status='tentative')
+               OR EXISTS(SELECT FROM trail_itinerary_requests WHERE trip=dest)
+               OR EXISTS(SELECT FROM trail_service_observations WHERE trip=dest)
+               OR EXISTS(SELECT FROM trip_reservations WHERE trip_id=dest)
+               OR EXISTS(SELECT FROM trail_fare_bookings WHERE trip_id=dest)
+               OR trail_fare_instruction(person_id,dest,NULL,'history','{}')->'instructions' IS DISTINCT FROM '[]'::jsonb
+               OR trail_fare_instruction(person_id,dest,req,'withdraw',jsonb_build_object('instruction',pay))->>'error' IS DISTINCT FROM 'forbidden'
+            THEN RAISE EXCEPTION 'copy inherited private state for ${kind}'; END IF;
+            terms:=jsonb_build_object('version',ver,'quote',q,'generation',1,'expected',2,'amount',150,'currency','USD');
+            FOREACH decision IN ARRAY ARRAY['approve_attendance','approve_payment','withdraw_attendance','withdraw_payment'] LOOP
+              IF trail_review_action(person_id,device,dest,req,decision,terms)->>'error' IS DISTINCT FROM 'forbidden'
+                OR (replaced AND trail_review_action(person_id,device,dest,next_req,decision,next_terms)->>'error' IS DISTINCT FROM 'forbidden')
+                THEN RAISE EXCEPTION 'copy inherited % for ${kind}',decision; END IF;
+            END LOOP;
           END LOOP;
-          IF trail_fare_instruction(person_id,dest,req,'withdraw',jsonb_build_object('instruction',pay))->>'error' IS DISTINCT FROM 'forbidden'
+          IF EXISTS(SELECT FROM trail_itinerary_decisions WHERE version=next_ver)
+             OR EXISTS(SELECT FROM trail_itinerary_contributions WHERE version=next_ver)
+             OR NOT EXISTS(SELECT FROM trip_reservations r WHERE id='${reservation}' AND trip_id=source_trip)
+            OR NOT EXISTS(SELECT FROM trail_service_observations WHERE version=next_ver AND booking=next_book AND receipt='replacement-service')
             OR trail_fare_instruction(person_id,source_trip,req,'history','{}') IS DISTINCT FROM original
             OR (SELECT count(*) FROM trail_itinerary_decisions WHERE version=ver)<>2
             OR NOT EXISTS(SELECT FROM trail_service_observations WHERE version=ver AND booking=book AND receipt='original-service')
@@ -132,10 +156,20 @@ it('uses accepted succession and exports or copies only selected public place fa
           THEN RAISE EXCEPTION 'original history changed for ${kind}'; END IF;
         END $test$;
         ROLLBACK;`);
-      t.diagnostic(kind+' copy and replay preserved the original service, review and payer history');
+      t.diagnostic(kind+' copies before and after replacement preserved both receipts, review and payer history');
     }
     const trailCopy=snapshot(successor,ver(),[trailItem],randomUUID());
     assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE trip_id='${trailCopy.trip}' AND source_type='trail' AND source_id='${trail}' AND status='tentative'`),'1');
+    const draftMove=change(successor,'CREATE_PROPOSAL',{proposal_type:'move_plan',decision_rule:'unanimous',
+      payload_json:{source:'replan',reviewToken:randomUUID(),plan_id:trailItem,day_date:'2031-05-04',starts_at:'2031-05-04T12:00:00Z'}}).result.id;
+    change(successor,'VOTE_ON_PROPOSAL',{proposal_id:draftMove,vote:'yes'});
+    for(const type of ['VOTE_ON_PROPOSAL','ACCEPT_PROPOSAL']){
+      const replay=kernel(command({actor_user_id:successor,trip_id:trailCopy.trip,type,
+        payload:{proposal_id:draftMove,...(type==='VOTE_ON_PROPOSAL'?{vote:'yes'}:{})}}));
+      assert.equal(replay.reason,'TRIP_PROPOSAL_NOT_FOUND',JSON.stringify(replay));
+    }
+    assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE trip_id='${trailCopy.trip}' AND source_id='${trail}' AND starts_at IS NULL AND notes IS NULL`),'1');
+    assert.equal(scalar(`SELECT to_jsonb(r)::text FROM trip_reservations r WHERE id='${reservation}'`),original);
     exec(`UPDATE trails SET review_state='pending' WHERE id='${trail}'`);
     assert.equal(snapshot(successor,ver(),[trailItem],null).error,'conflict');
     const copyId=randomUUID(),version=ver();
@@ -281,6 +315,23 @@ it('applies the reviewed date only after explicit current votes, and requires a 
     assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE trip_id='${trip}' AND title='Gallery'`),'1');
     assert.equal(scalar(`SELECT p.plan_scope||':'||a.user_id FROM trip_plan_items p JOIN trip_plan_participants a ON a.plan_id=p.id
       WHERE p.trip_id='${trip}' AND p.title='Gallery'`),'optional:'+member);
+    // The same account can return to a trip. Its old vote must never become
+    // current again, even if the active electorate has the same people.
+    const prior=replacement([member]);
+    assert.ok(vote(owner,prior,'yes').ok);assert.ok(vote(member,prior,'yes').ok);
+    assert.ok(run(owner,'REMOVE_PARTICIPANT',{user_id:member}).ok);
+    assert.equal(accept(prior).reason,'TRIP_PROPOSAL_VOTE_NOT_MET');
+    assert.equal(vote(member,prior,'yes').ok,false);
+    assert.ok(run(owner,'INVITE_PARTICIPANT',{user_id:member}).ok);
+    assert.ok(run(member,'ACCEPT_INVITE',{}).ok);
+    assert.equal(accept(prior).reason,'TRIP_PROPOSAL_VOTE_NOT_MET');
+    assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE trip_id='${trip}' AND title='Gallery'`),'1');
+    const current=replacement([member]);
+    assert.ok(vote(owner,current,'yes').ok);
+    assert.equal(accept(current).reason,'TRIP_PROPOSAL_VOTE_NOT_MET');
+    assert.ok(vote(member,current,'yes').ok);
+    assert.ok(accept(current).ok);
+    assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE trip_id='${trip}' AND title='Gallery'`),'2');
     const stale=propose('2031-05-03').result.id;
     assert.ok(vote(owner,stale,'yes').ok);assert.ok(vote(member,stale,'yes').ok);
     assert.ok(run(member,'ADD_PLAN',{title:'New obligation',day_date:'2031-05-03'}).ok);

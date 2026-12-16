@@ -16,7 +16,10 @@ cli.add_argument('--require-personal-routes', action='store_true', help='require
 cli.add_argument('--check-replan',action='store_true',help='compare the shadow replan with the reference and an independent full search')
 cli.add_argument('--replacement-cases', action='store_true', help='check the mounted mixed replacement and personal recurring conflict')
 cli.add_argument('--three-stop-cases',action='store_true',help='check three-stop Compass departure and an imported personal overlap')
+cli.add_argument('--require-moving-day',action='store_true',help='require three-stop movement, rejoin, overnight and private return cases')
 options = cli.parse_args()
+if options.require_moving_day and not options.three_stop_cases:
+    cli.error('--require-moving-day requires --three-stop-cases')
 reference = options.itinerary.resolve()
 api = Path(__file__).resolve().parents[3] / 'artifacts/api-server'
 runtime = (api / 'dist' if options.packaged else api) / 'runtime/trips-handoff'
@@ -122,10 +125,14 @@ expected = ({('pulse','recovery-reviewed-route'),('pulse','one-person-overlap')}
             {(s,l) for s in ('pulse','trip_planning') for l in labels})
 if options.three_stop_cases:
     expected={('trip_planning','three-stop-return'),('trip_planning','third-stop-personal-overlap')}
-    if any(row['label']=='mixed-limits-exact' for row in rows):
-        expected.update(('trip_planning',label) for label in ['mixed-limits-exact','sponsor-one-yen-short','missing-personal-euro-limit'])
-    if any(row['label']=='private-overnight-return' for row in rows):
-        expected.update(('trip_planning',label) for label in ['private-overnight-return','companion-misses-private-return'])
+    # Historical exports can omit later cohorts. Never accept a partial cohort.
+    for cohort in [
+        {'mixed-limits-exact','sponsor-one-yen-short','missing-personal-euro-limit'},
+        {'private-overnight-return','companion-misses-private-return'},
+        {'moving-rejoin-overnight','moving-return-one-second-short','moving-wrong-pickup'},
+    ]:
+        if options.require_moving_day or any(row['label'] in cohort for row in rows):
+            expected.update(('trip_planning',label) for label in cohort)
 assert len(rows)==len(expected) and {(r['surface'],r['label']) for r in rows}==expected
 results=[]
 for row in rows:

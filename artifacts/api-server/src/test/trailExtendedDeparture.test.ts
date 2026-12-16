@@ -11,6 +11,13 @@ it('checks the entire three-stop route and the traveler’s imported obligation 
   const {now,job}=JSON.parse(readFileSync(new URL('./fixtures/trailThreeStopDeparture.json',import.meta.url),'utf8'));
   const client=createClient('http://127.0.0.1:1','fixture',{auth:{persistSession:false,autoRefreshToken:false},
     global:{fetch:async(url,init)=>{
+      if(String(url).endsWith('/rpc/trail_observe_service')) {
+        const {p}=JSON.parse(String(init?.body));
+        const stop=job.binding.stops.find((row:{stop:string})=>row.stop===p.stop);
+        assert.deepEqual(p.service,stop.booking_service);
+        assert.equal(p.receipt,'confirmed-'+stop.stop);
+        return Response.json(true);
+      }
       assert.ok(String(url).endsWith('/rpc/trail_departure_facts'));
       assert.deepEqual(JSON.parse(String(init?.body)),{actor:job.attendees[0],target:job.trip,request_id:job.request,version_id:job.version});
       return Response.json({plan:job,booked:true,funded:true,fares:[]});
@@ -48,6 +55,56 @@ it('checks the entire three-stop route and the traveler’s imported obligation 
   await check('private-overnight-return',true,'FEASIBLE');
   companion.facts.deadline=nextDay+1799;
   await check('companion-misses-private-return',false,'NEEDS_INFORMATION');
+  // Combine moving services and a separate rejoin with the same two private
+  // calendars. Quote order is unchanged; only the companion takes the direct leg.
+  companion.facts.deadline=nextDay+1860;
+  companion.facts.endpoint_prep=60;
+  const [first,second]=job.binding.stops;
+  const airport='90000000-0000-4000-8000-000000000988';
+  const station='90000000-0000-4000-8000-000000000989';
+  const solo=[traveler.id];
+  job.binding.stop_attendees=[job.attendees,solo,job.attendees];
+  job.binding.leg_passengers=[job.attendees,solo,solo,job.attendees];
+  for(const [i,leg] of job.legs.entries()){
+    leg.passengers=job.binding.leg_passengers[i];
+    leg.party=leg.passengers.length;
+  }
+  job.legs.push({...job.legs[1],receipt:'direct-after-arrival',passengers:[companion.id],to_stop:last.stop});
+  job.allocations.push({});
+  const carriers=new Map<string,{lookup(ref:unknown):Promise<unknown>}>();
+  for(const [index,kind] of ['flight','transport','stay'].entries()){
+    const stop=job.binding.stops[index];
+    const issuer='fixture-'+kind;
+    const service={kind,issuer,occurrence:'service-'+index,...(index===2?{}:{movement:{
+      end_place:index===0?airport:station,end_revision:stop.place_version,mode:'transit',travel_seconds:180,walking:25}})};
+    stop.booking_service=service;
+    const locator={trip:job.trip,request:job.request,quote:job.quote,line:job.legs.length+index,receipt:stop.source_receipt};
+    const terms={service,stop:stop.stop,place:stop.place,start:stop.start,end:stop.start+stop.duration,
+      currency:'USD',price:0,passengers:job.binding.stop_attendees[index],source_revision:stop.source_revision,source_receipt:stop.source_receipt};
+    const receipt=structuredClone({locator,terms,issuer,booking:'booking-'+kind,receipt:'confirmed-'+stop.stop,
+      settlement:{processor:'fixture',chargeModel:'platform',recipientRef:null,recipientCountry:null},
+      billing:{currency:'USD',amount_minor:0,shares:{}},valid_until:stop.until,state:'confirmed'});
+    carriers.set(issuer,{lookup:async(ref:unknown)=>{assert.deepEqual(ref,locator);return receipt;}});
+  }
+  const afterFlight=first.start+first.duration;
+  companion.calendar.commitments.push({id:'personal-pickup',place:airport,start:afterFlight,end:afterFlight+60});
+  const moving=async(label:string,status:string)=>{
+    const result=await evaluateReviewedTrip({whole_trail:job,now});
+    assert.equal('status' in result && result.status,status,label+' '+JSON.stringify(result));
+    const verdict=await trailDeparture(scope,job.version,true,{carriers});
+    assert.equal(verdict.commitment,'confirmed',label);
+    assert.equal(verdict.departure_ready,status==='FEASIBLE',label);
+    inputs.push({surface:'trip_planning',label,job:structuredClone(job),now,status});
+  };
+  await moving('moving-rejoin-overnight','FEASIBLE');
+  companion.facts.deadline--;
+  await moving('moving-return-one-second-short','NEEDS_INFORMATION');
+  companion.facts.deadline++;
+  companion.calendar.commitments.at(-1).place=first.place;
+  await moving('moving-wrong-pickup','NEEDS_INFORMATION');
+  companion.calendar.commitments.at(-1).place=airport;
+  second.booking_service.movement.end_place=first.place;
+  assert.equal((await trailDeparture(scope,job.version,true,{carriers})).departure_ready,false);
   const mixed=JSON.parse(readFileSync(new URL('./fixtures/trailThreeStopDeparture.json',import.meta.url),'utf8')).job;
   const sponsor=mixed.people.find((p:{id:string})=>!mixed.attendees.includes(p.id));
   const attendee=mixed.people.find((p:{id:string})=>p.id===mixed.attendees[0]);
