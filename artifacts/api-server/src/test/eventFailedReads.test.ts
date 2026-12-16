@@ -1685,6 +1685,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
       await db.exec(publisher ? sql.replaceAll('statement_timestamp()', 'to_timestamp('+clock+')') : sql);
     }
     await db.exec(migration('4319_trip_opportunity_access'));
+    await db.exec(migration('4320_trail_fare_disputes'));
     await db.exec(migration('4335_trip_reviewed_hours'));
     await db.exec(migration('4336_event_menu_audience'));
     const reviewedOptionsSql=migration('4340_trip_reviewed_options');

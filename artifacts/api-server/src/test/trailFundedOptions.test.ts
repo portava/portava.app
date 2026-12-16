@@ -188,11 +188,35 @@ it('combines reviewed choices with read-only owner balances on both planning sur
       assert.deepEqual(snapshot.credits,[{...sample.snapshot.credits[0],quote:owner.terms.reviews[0]!.visit.quote}]);
       assert.equal('withheld' in snapshot || 'commitments' in snapshot,false);
       assert.equal(owner.calls.filter(fn=>fn==='reviewed_trail_option_bookings').length,2);
-      assert.equal(owner.calls.filter(fn=>fn==='trail_fare_instruction').length,job.people.length*2);
+      // Before and after search, each stable snapshot needs two equal
+      // owner passes. A pass reads balances once per payer, never per option.
+      assert.equal(owner.calls.filter(fn=>fn==='trail_fare_plan').length,4);
+      assert.equal(owner.calls.filter(fn=>fn==='trail_fare_instruction').length,job.people.length*4);
       records.push({job,now,snapshot,result});
     }
   }
   if(process.env.TRIPS_OWNER_OPTIONS_EXPORT) writeFileSync(process.env.TRIPS_OWNER_OPTIONS_EXPORT,JSON.stringify(records));
+});
+
+it('keeps balance reads bounded when the review grows from one to eight options',async t=>{
+  t.after(()=>_setTestServiceClient(null));
+  for(const count of [1,2,8]) {
+    const sample=example();
+    const {terms,calls,read}=reviewedOptions(sample);
+    if(count===1) terms.reviews.pop();
+    while(terms.reviews.length<count) {
+      const original=terms.reviews[1]!, i=terms.reviews.length;
+      const key=(n:number)=>'b2222222-2222-4222-8222-'+String(n+i).padStart(12,'0');
+      terms.reviews.push({...original,id:key(10),owner_request:key(20),
+        visit:{...original.visit,id:'extra-'+i,source_key:'src-'+i,source_receipt:'doc-'+i,quote:key(30)}});
+    }
+    assert.equal((await read())?.visits.length,count);
+    assert.equal(calls.filter(fn=>fn==='reviewed_trail_option_bookings').length,1);
+    assert.equal(calls.filter(fn=>fn==='trail_fare_plan').length,2);
+    assert.equal(calls.filter(fn=>fn==='trail_fare_instruction').length,2*sample.job.people.length);
+    assert.equal(calls.filter(fn=>fn==='trail_other_reservations').length,2*sample.job.people.length);
+    assert.equal(calls.filter(fn=>fn==='trail_service_evidence').length,2*sample.job.people.length);
+  }
 });
 
 it('never uses a matching route UUID as a booking and refuses an unbound service line',async t=>{

@@ -1021,6 +1021,7 @@ export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
   trail_itinerary_requests: { classification: "unapplied", note: "Created by 4269_whole_trail_reviews.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trail_itinerary_versions: { classification: "unapplied", note: "Created by 4269_whole_trail_reviews.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   rab_slot_watches: { classification: "unapplied", note: "Created by 4272_rab_exact_slot_alerts.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
+  trail_fare_disputes: { classification: "unapplied", note: "4320_trail_fare_disputes.sql follows the November 4021 snapshot. The fare instruction and dispute RPCs require its receipt. Verified locally only. Confirm installation and service grants on the intended target." },
   trail_fare_bookings: { classification: "unapplied", note: "Created by 4278_trail_fare_authority.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trail_fare_instructions: { classification: "unapplied", note: "Created by 4278_trail_fare_authority.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },
   trail_fare_intent_links: { classification: "unapplied", note: "Created by 4278_trail_fare_authority.sql (Master v2, PR #832); on portava-ci only, awaiting the production release press." },

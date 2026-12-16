@@ -266,6 +266,21 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("gates disputed fare reads and recording independently of group review withdrawal",async()=>{
+    for(const mode of ["missing","mismatch","present"]) {
+      const guarded=withV2SchemaCapability(base,async input=>{
+        if(String(input).includes("schema_migration_ledger")) return Response.json(ledger.flatMap(row=>
+          row.filename.startsWith("4320_") && mode!=="present"
+            ? mode==="missing"?[]:[{...row,checksum:"wrong"}]:[row]));
+        return Response.json({});
+      });
+      const rpc=(name:string)=>guarded(url+"rpc/"+name,{method:"POST",body:"{}"});
+      for(const op of ["trail_fare_instruction","trail_record_fare_dispute"]) {
+        assert.equal((await rpc(op)).status,mode==="present"?200:503);
+      }
+      assert.equal((await rpc("trip_group_review_action")).status,200);
+    }
+  });
   it("requires checked event evidence for both shadow readers and opt-ins while retaining ordinary reviews and withdrawal",async()=>{
     for(const prefix of ["4336_","4341_"]) for (const mode of ["missing","mismatch","present"]) {
       const sent:string[]=[];
