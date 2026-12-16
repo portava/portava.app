@@ -49,7 +49,12 @@ export function projectPersonalTrailReview(data: unknown, actor: string) {
   legs.sort((a,b)=>sequence.get(a.from_stop)!-sequence.get(b.from_stop)! || sequence.get(a.to_stop)!-sequence.get(b.to_stop)!);
   const personalWalks = (r.private_walk_options ?? []).filter(w => r.my_facts?.private_walks?.includes(w.key));
   const startingWalk = r.my_facts?.private_origin_walk;
+  // A previously chosen connection can disappear independently of the Trail
+  // version. Signal only that person's missing choice, without disclosing its key.
+  const unavailable = r.my_facts?.private_walks?.some(key=>!personalWalks.some(w=>w.key===key))
+    || Boolean(startingWalk && !personalWalks.some(w=>w.key===startingWalk));
   return { private_start:startingWalk ? (personalWalks.find(w=>w.key===startingWalk)?.from_name ?? null) : undefined,
+    ...(unavailable ? {private_connection_unavailable:true} : {}),
     ...(r.my_facts?.private_walks ? {private_walks:personalWalks.map(({key,...route})=>route)} : {}),
     scope:'private_trail_proposal',request:r.request,version:r.version,quote:r.quote,generation:r.generation,
     revision:r.revision,ready_at:Math.max(r.ready,r.my_facts?.ready_at ?? r.ready),

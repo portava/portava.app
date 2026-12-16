@@ -376,12 +376,23 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       if (selected) {
         const result = detail.parse(body);
         if (result.request !== selected) throw new Error();
-        setReview(result);
+        setReview({...result,private_walk_options:result.private_walk_options?.filter(route=>route.until*1000>Date.now())});
       } else setRequests(list.parse(body).requests.filter(r => r.current));
     })().catch(() => { if (owner.isCurrent()) setMessage('Current Trail reviews could not be read.'); })
       .finally(() => { if (owner.isCurrent()) setLoading(false); });
     return () => { owner.invalidate(); current.current = null; };
   }, [base, selected, refresh]);
+  // A personal quote may expire while the review is on screen. Keep the
+  // traveler's draft and withdrawal controls, but retire expired options.
+  useEffect(()=>{
+    const routes=review?.private_walk_options;
+    if (!review || !routes?.length) return;
+    const until=Math.min(...routes.map(w=>w.until))*1000;
+    const timeout=setTimeout(()=>setReview(old=>old===review ? {
+      ...review,private_walk_options:routes.filter(w=>w.until*1000>Date.now()),
+    } : old),Math.max(0,Math.min(until-Date.now(),2_000_000_000)));
+    return ()=>clearTimeout(timeout);
+  },[review]);
   async function post(endpoint: string, body: object) {
     const owner = current.current;
     if (!owner?.isCurrent() || writing.current || !review) return;
@@ -389,7 +400,11 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
     setReview(null); setEditing(false); setLoading(true); setOutcome('');
     try {
       const response = await fetchOwnedApi(base + '/' + review.request + endpoint, { owner, method: 'POST', body });
-      if (owner.isCurrent() && response.ok && endpoint === '/funding') setOutcome('Funds reserved for the whole party.');
+      if (owner.isCurrent() && response.ok && endpoint === '/funding') {
+        const confirmed = z.object({reserved:z.literal(true)}).safeParse(await response.json());
+        if (owner.isCurrent()) setOutcome(confirmed.success ? 'Funds reserved for the whole party.' :
+          'Could not confirm the reservation. Check your current fare payments before retrying.');
+      }
       if (owner.isCurrent() && !response.ok) setOutcome('The change was refused. Review the latest terms before deciding again.');
     } catch {
       if (owner.isCurrent()) setOutcome('The reply was interrupted. Check your current approval below.');
@@ -404,6 +419,13 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       generation: review.generation, ...(action === 'approve_payment' ? { amount: review.my_amount, currency: review.currency } : {}) });
   }
   const labels = new Map(review?.members?.map(p => [p.id, p.name || p.id]));
+  const missingConnection = !!review && personalRoutes(review).some(({route})=>!route || route.until*1000<=Date.now());
+  const canApprove = !!review?.can_approve && !missingConnection;
+  function clearStaleReview(missing=false) {
+    setReview(null); setEditing(false); setOutcome('');
+    setMessage(missing ? 'Your personal connection is no longer available. Reload the review to check your private constraints.' :
+      'This Trail review is no longer current. Reload it or go back to see your available reviews.');
+  }
   function partyAt(i: number) {
     if (!review) return '';
     const party = (i < review.stops.length ? review.stop_attendees?.[i] : review.leg_passengers?.[i - review.stops.length]) ?? review.attendees;
@@ -447,31 +469,34 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         action: 'share', version: review.version, expected: review.revision, facts,
       })}/>}
       {!!review.version && <PersonalRoutines key={review.version+'/'+review.request} url={base+'/'+review.request+'/routines'} version={review.version} save={post}/>}
-      {!!review.version && !review.can_approve && <Text style={ds.detail}>Approvals open once everyone has shared current planning constraints.</Text>}
+      {!!review.version && missingConnection && <Text style={ds.notice}>Check your private constraints to remove the unavailable connection or select a current quote.</Text>}
+      {!!review.version && !missingConnection && !review.can_approve && <Text style={ds.detail}>Approvals open once everyone has shared current planning constraints.</Text>}
       {!!review.version && review.facts_shared && <Button title="Withdraw my shared constraints and approval"
         run={() => void post('/responses', { action: 'withdraw', version: review.version, expected: review.revision })}/>}
       {!!review.version && review.attending && <>
         <Text style={ds.detail}>{review.attendance_approved ? 'Attendance approved' : review.attendance_decision === 'decline_attendance' ? 'Attendance declined' :
           review.attendance_decision === 'withdraw_attendance' ? 'Attendance approval withdrawn' : 'Attendance awaiting approval'}</Text>
-        {review.reapprove_attendance && review.attendance_approved && <Button title="Approve replacement attendance" run={() => decide('approve_attendance')}/>}
+        {canApprove && review.reapprove_attendance && review.attendance_approved && <Button title="Approve replacement attendance" run={() => decide('approve_attendance')}/>}
         {review.attendance_approved ? <Button title="Withdraw attendance approval" run={() => decide('withdraw_attendance')}/> :
-          <><Button title="Approve my attendance" disabled={!review.can_approve} run={() => decide('approve_attendance')}/>
+          <><Button title="Approve my attendance" disabled={!canApprove} run={() => decide('approve_attendance')}/>
             <Button title="Decline attendance" run={() => decide('decline_attendance')}/></>}
       </>}
       {!!review.version && review.paying && <>
         <Text style={ds.detail}>{review.payment_approved ? 'Proposed share approved' : review.payment_decision === 'decline_payment' ? 'Proposed share declined' :
           review.payment_decision === 'withdraw_payment' ? 'Share approval withdrawn' : 'Proposed share awaiting approval'}</Text>
-        {review.payment_approved && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
-        {review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
+        {review.payment_approved && canApprove && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
+        {canApprove && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
         {review.payment_approved ? <Button title="Withdraw share approval" run={() => decide('withdraw_payment')}/> :
-          <><Button title="Approve my proposed share" disabled={!review.can_approve} run={() => decide('approve_payment')}/>
+          <><Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>
             <Button title="Decline proposed share" run={() => decide('decline_payment')}/></>}
       </>}
-      {review.paying && review.version && review.quote && review.revision != null && review.generation != null &&
+      {!missingConnection && review.paying && review.version && review.quote && review.revision != null && review.generation != null &&
         <TrailFarePayments key={review.request+'/'+review.version+'/'+review.generation+'/'+review.revision} base={base}
           names={new Map(review.stops.map(s=>[s.stop,s.name]))} head={{request:review.request,version:review.version,quote:review.quote,
             generation:review.generation,revision:review.revision}}/>}
       {review.version && review.quote && review.revision != null && review.generation != null && <CompassTrailPreview
+        departures={new Map(review.stops.map(s=>[s.stop,s.end_name ?? s.name]))} missingConnection={missingConnection}
+        zone={zone} paying={review.paying} attending={review.attending} onStale={clearStaleReview}
         key={review.version+'/'+review.generation+'/'+review.revision} names={new Map(review.stops.map(s=>[s.stop,s.name]))}
         head={{tripId,request:review.request,version:review.version,quote:review.quote,generation:review.generation,revision:review.revision}}/>}
       <Text style={ds.detail}>Withdrawing approval pauses this proposal. Existing bookings and payments keep their own receipts.</Text>

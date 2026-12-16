@@ -56,6 +56,7 @@ import { fileURLToPath } from "node:url";
 import { _setTestClient } from "../lib/http.js";
 import { createMemoryLedger, createMemoryStore } from './helpers/memoryBookingPayments.js';
 import { processPaymentWebhook } from '../services/payments/bookingPayments/webhookProcessor.js';
+import { bookedTrailDay } from './helpers/bookedTrailDay.js';
 import { buildCharge, fakeTax, LOCAL_ENV } from './helpers/paymentFixtures.js';
 import { createFakePaymentProvider } from '../services/payments/FakePaymentProvider.js';
 import { intentHandle, type PaymentIntentSnapshot } from '../services/payments/PaymentProvider.js';
@@ -2713,6 +2714,27 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                     if(token==='admin') {
                       assert.equal(view.body.stops.length,1);
                       assert.equal(view.body.legs.length,0);
+                    }
+                  }
+                  if(!serviceKind) {
+                    await db.exec('SAVEPOINT booked_day');
+                    const previousOwners=app.locals.trailFareOwners;
+                    try {
+                      await bookedTrailDay({db,key,clock,returnBy,stamp,ids,origin,place,second,plan,layout,context,
+                        previous:nextRequest,layoutPath,base,visit,headers,personal,trip:TRIP,viewer:VIEWER,companion:HOST,
+                        sponsor:ADMIN,organizer:scopedViewer,privateKey,personalPlan:ownPlan,post,
+                        get:(path,token)=>call('GET',path,token),compass:compassReviewPath,
+                        useOwners:owners=>{app.locals.trailFareOwners=owners;},
+                        compare:async(head,label,status)=>{
+                          const before=logs.length;
+                          await post(selectionPath,scopedViewer,head);
+                          assert.ok(logs.slice(before).some(row=>row.msg==='whole '+status),label+' '+JSON.stringify(logs.slice(before)));
+                          wholeCases.push({surface,label,job:wholeJob,now:evaluation,status});
+                        }});
+                      t.diagnostic(surface+' verified three bookings, four posted charges, a private rejoin and withdrawn access');
+                    } finally {
+                      app.locals.trailFareOwners=previousOwners;
+                      await db.exec('ROLLBACK TO SAVEPOINT booked_day; RELEASE SAVEPOINT booked_day');
                     }
                   }
                   for(const boundary of [

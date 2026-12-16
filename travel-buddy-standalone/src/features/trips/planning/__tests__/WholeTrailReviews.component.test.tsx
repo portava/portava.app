@@ -367,3 +367,115 @@ it('keeps both occurrences of 01:30 distinguishable on a linked booking in the d
   expect(await screen.findByText('2026-11-01 01:30 America/New_York (GMT-4) – 2026-11-01 01:30 America/New_York (GMT-5)')).toBeTruthy();
   expect(screen.getByText('Gate B')).toBeTruthy();
 });
+
+function bookedPreview() {
+  const now=Math.floor(Date.now()/1000);
+  return {scope:'private_trail_proposal',version,quote,request,generation:3,revision:1,
+    departure_ready:true,commitment:'confirmed',funding:'confirmed',currency:'USD',proposed_total:101,
+    personal_window_reviewed:true,attendance_approved:true,payment_approved:true,
+    valid_until:now+120,ready_at:now+180,return_by:now+1800,endpoint_prep:60,
+    stops:[{stop:uid(7),name:'Market',end_name:'Harbor',start:now+200,end:now+800,attending:true,share:101},
+      {stop:uid(8),name:'Garden',start:now+1200,end:now+1600,attending:true,share:0}],
+    legs:[{from_stop:uid(7),to_stop:uid(8),mode:'transit',depart_from:now+800,depart_until:now+1000,seconds:120,riding:true,share:0}]};
+}
+it('starts the Compass connection at the actual arrival venue and shows the trip time zone',async()=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,attendance_approved:true,payment_approved:true}))
+    .mockResolvedValueOnce(ok(bookedPreview()));
+  await render(<WholeTrailReviews tripId={trip} zone="Asia/Tokyo"/>);
+  await tap('Review Food walk'); await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Ready to depart/)).toBeTruthy();
+  expect(screen.getByText(/Harbor → Garden · transit/)).toBeTruthy();
+  expect(screen.queryByText(/Market → Garden · transit/)).toBeNull();
+  expect(screen.getByText(/Proposed total USD .*Return by .*Asia\/Tokyo/)).toBeTruthy();
+});
+it.each([403,409])('clears private details and stale decisions when a Compass read returns %d',async status=>{
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,attendance_approved:true,payment_approved:true}))
+    .mockResolvedValueOnce(ok(bookedPreview())).mockResolvedValueOnce({...ok({}),ok:false,status})
+    .mockResolvedValueOnce(ok({requests:[]}));
+  await open(); await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Ready to depart/)).toBeTruthy();
+  await tap('View my Trail in Compass');
+  expect(await screen.findByText(/This Trail review is no longer current/)).toBeTruthy();
+  expect(screen.queryByText(/Ready to depart|Harbor|Proposed total|Your proposed total|Reserve funds/)).toBeNull();
+  await tap('Back to Trail reviews');
+  expect(await screen.findByText(/No current reviews/)).toBeTruthy();
+  expect(write()).toHaveLength(0);
+});
+it.each([{commitment:'unverified'},{funding:'unverified'},{attendance_approved:false},{payment_approved:false},{personal_window_reviewed:false}])(
+  'rejects inconsistent positive departure evidence %j',async changed=>{
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,attendance_approved:true,payment_approved:true}))
+      .mockResolvedValueOnce(ok({...bookedPreview(),...changed}));
+    await open(); await tap('View my Trail in Compass');
+    expect(await screen.findByText(/Could not verify this Compass view/)).toBeTruthy();
+    expect(screen.queryByText(/Ready to depart/)).toBeNull();
+  });
+it('lets the traveler recover a withdrawn personal connection without acting on old approval',async()=>{
+  const key=uid(88)+':outbound';
+  const review={...head,payment_approved:true,attendance_approved:true,can_approve:false,
+    my_facts:{private_walks:[key],private_origin_walk:key},private_walk_options:[]};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(review))
+    .mockResolvedValueOnce(ok({...bookedPreview(),private_walks:[],private_start:null,departure_ready:false,
+      private_connection_unavailable:true,funding:'unverified'}));
+  await open();
+  expect(screen.queryByText(/Reserve funds for the whole party/)).toBeNull();
+  await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Your personal connection is no longer available/)).toBeTruthy();
+  await tap('Review my private constraints');
+  await tap('Remove unavailable route quotes');
+  expect(screen.queryByText('Remove unavailable route quotes')).toBeNull();
+  expect(screen.queryByText(/Ready to depart/)).toBeNull();
+  expect(write()).toHaveLength(0);
+});
+
+it('retires an open review when Compass first learns of a lost route and reads the updated options',async()=>{
+  const key=uid(88)+':outbound', approved={...head,payment_approved:true,attendance_approved:true,
+    my_facts:{private_walks:[key]},private_walk_options:[{key,from_name:'Clinic',to_name:'Hotel',seconds:90,until:Math.floor(Date.now()/1000)+300}]};
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(approved))
+    .mockResolvedValueOnce(ok({...bookedPreview(),private_connection_unavailable:true,departure_ready:false}))
+    .mockResolvedValueOnce(ok({...approved,private_walk_options:[],can_approve:false}));
+  await open();
+  expect(await screen.findByText(/Reserve funds for the whole party/)).toBeTruthy();
+  await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Your personal connection is no longer available/)).toBeTruthy();
+  expect(screen.queryByText(/Ready to depart|Reserve funds|Approve my|Review my fare payments/)).toBeNull();
+  await tap('Reload reviews');
+  await tap('Review my private constraints');
+  expect(await screen.findByText('Remove unavailable route quotes')).toBeTruthy();
+  expect(screen.getByText('Withdraw share approval')).toBeTruthy();
+  expect(write()).toHaveLength(0);
+});
+it.each([{}, {reserved:false}, {reserved:'true'}])('withholds success without a reservation acknowledgement %j',async reply=>{
+  const approved=ok({...head,payment_approved:true});
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(approved).mockResolvedValueOnce(ok(reply)).mockResolvedValueOnce(approved);
+  await open(); await tap('Reserve funds for the whole party');
+  expect(await screen.findByText('Proposed share approved')).toBeTruthy();
+  expect(screen.queryByText('Funds reserved for the whole party.')).toBeNull();
+  expect(screen.getByText(/Could not confirm the reservation/)).toBeTruthy();
+  expect(write()).toHaveLength(1);
+});
+it('uses the arrival venue from the review when sponsoring only the onward fare',async()=>{
+  const view=bookedPreview();
+  call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok({...head,attending:false,payment_approved:true,
+    stops:[{...head.stops[0],end_name:'Harbor'},head.stops[1]]}))
+    .mockResolvedValueOnce(ok({...view,stops:[],legs:[{...view.legs[0],riding:false}],departure_ready:false}));
+  await open(); await tap('View my Trail in Compass');
+  expect(await screen.findByText(/Harbor → Garden · Sponsoring fare/)).toBeTruthy();
+  expect(screen.queryByText(/Ready to depart/)).toBeNull();
+});
+
+it('retires an expired private connection while the review stays open and preserves withdrawal',async()=>{
+  jest.useFakeTimers();
+  try {
+    const key=uid(91)+':outbound';
+    const approved={...head,payment_approved:true,attendance_approved:true,my_facts:{private_walks:[key]},
+      private_walk_options:[{key,from_name:'Clinic',to_name:'Hotel',seconds:90,until:Math.floor(Date.now()/1000)+5}]};
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(approved));
+    await open(); await tap('Review my private constraints');
+    expect(screen.getByText('Reserve funds for the whole party')).toBeTruthy();
+    await act(async()=>{jest.advanceTimersByTime(5000);});
+    expect(screen.queryByText(/Reserve funds|Clinic|Review my fare payments/)).toBeNull();
+    expect(screen.getByText('Remove unavailable route quotes')).toBeTruthy();
+    expect(screen.getByText('Withdraw share approval')).toBeTruthy();
+    expect(write()).toHaveLength(0);
+  } finally {jest.useRealTimers();}
+});

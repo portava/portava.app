@@ -274,12 +274,13 @@ export const readCompassTrailReview = asyncHandler(async (req, res) => {
   if (data.error || data.version!==expected.data.version || data.quote!==expected.data.quote ||
     data.generation!==expected.data.generation || data.revision!==expected.data.revision) return sendError(res,'conflict');
   const exposure=await personalFareExposure({actor:auth.user.id,target:ids.data.tripId,request_id:ids.data.request},data,req.app.locals.trailFareOwners);
+  const personal=projectPersonalTrailReview(data,auth.user.id);
   const departure=await trailDeparture({actor:auth.user.id,target:ids.data.tripId,request_id:ids.data.request},data.version,
-    data.attendees.includes(auth.user.id),req.app.locals.trailFareOwners);
+    !personal.private_connection_unavailable && data.attendees.includes(auth.user.id),req.app.locals.trailFareOwners);
   // A live owner read can span a change of grant, source or membership.
   const current=await read('trail_review_detail',args);
   if(!isDeepStrictEqual(current,data)) return sendError(res,'conflict');
-  res.json({...projectPersonalTrailReview(data,auth.user.id),...exposure,...departure});
+  res.json({...personal,...exposure,...departure});
 });
 
 const optionalReview = z.object({

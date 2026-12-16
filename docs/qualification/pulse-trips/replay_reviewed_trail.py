@@ -18,7 +18,10 @@ cli.add_argument('--replacement-cases', action='store_true', help='check the mou
 cli.add_argument('--three-stop-cases',action='store_true',help='check three-stop Compass departure and an imported personal overlap')
 cli.add_argument('--require-moving-detour',action='store_true',help='require the paid moving-day and both limit cases on Pulse and Trips')
 cli.add_argument('--require-moving-day',action='store_true',help='require three-stop movement, rejoin, overnight and private return cases')
+cli.add_argument('--require-booked-day',action='store_true',help='require booked flight, transport, stay and private fare on both surfaces')
 options = cli.parse_args()
+if options.require_booked_day and (options.three_stop_cases or options.replacement_cases):
+    cli.error('--require-booked-day requires a full mounted review export')
 if options.require_moving_detour and (options.three_stop_cases or options.replacement_cases):
     cli.error('--require-moving-detour requires a full mounted review export')
 if options.require_moving_day and not options.three_stop_cases:
@@ -117,6 +120,9 @@ if options.require_personal_routes or any(r['label']=='early-return-exact' for r
 detours={'moving-paid-detour','moving-detour-fare-short','moving-detour-return-short'}
 if options.require_moving_detour or any(row['label'] in detours for row in rows):
     labels.update(detours)
+booked={'booked-private-day','booked-verified-return','booked-private-fare-short','booked-private-return-short'}
+if options.require_booked_day or any(row['label'] in booked for row in rows):
+    labels.update(booked)
 if any(row['label']=='paid-private-connection' for row in rows):
     labels.add('paid-private-connection')
 if options.require_private_walks or any(row['label']=='authorized-private-walk' for row in rows):
@@ -161,6 +167,23 @@ print(json.dumps(trips_module().evaluate(scenario, selected)))
 """
     applied=json.loads(subprocess.check_output([sys.executable,'-I','-B','-c',replay,str(runtime)],input=json.dumps([job,now]).encode()))
     assert applied==master, row['label']
+    if row['label'] in booked:
+        binding=job['binding']
+        assert [s['booking_service']['kind'] for s in binding['stops']]==['flight','transport','stay']
+        first,middle,last=map(set,binding['stop_attendees'])
+        assert first==last==set(job['attendees']) and len(first)==2 and len(middle)==1 and middle<first
+        rider,=first-middle
+        traveler,=middle
+        sponsor,={p['id'] for p in job['people']}-first
+        person,=[p for p in job['people'] if p['id']==rider]
+        route,=person['calendar']['private_walks']
+        assert route['fare']==45 and route['seconds']==25 and route['key'] in person['facts']['private_walks']
+        if row['label'] in ('booked-private-day','booked-verified-return'):
+            assert master['feasible'] and master['costs']=={
+                rider:{'USD':145},traveler:{'USD':400},sponsor:{'USD':250}}
+        else:
+            reason='RESOURCE_LIMIT' if row['label']=='booked-private-fare-short' else 'ROUTE_UNVERIFIED'
+            assert master['unknown'] and master['reasons']==[reason+':'+rider],row['label']
     if row['label'] in detours:
         # A private calendar with incomplete route coverage can withhold a
         # schedule for different reasons. Verify the affected person as well.
