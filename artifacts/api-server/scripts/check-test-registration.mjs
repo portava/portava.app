@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { requiredCiTestFiles } from "./required-ci-test-registration.mjs";
+import { requiredCiTestFiles, requiredDatabaseTestFiles } from "./required-ci-test-registration.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, "..");
@@ -48,6 +48,12 @@ const requiredCiRegistered = requiredCiTestFiles(
   pkg.scripts ?? {},
   readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),
 );
+for (const file of requiredDatabaseTestFiles(
+  pkg.scripts ?? {},
+  readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),
+  readFileSync(path.join(__dirname, "local-db/run-tests.sh"), "utf8"),
+  readFileSync(path.join(__dirname, "local-db/run-race-tests.sh"), "utf8"),
+)) requiredCiRegistered.add(file);
 for (const file of requiredCiRegistered) registered.add(file);
 
 const allowlistPath = path.join(__dirname, "UNREGISTERED_TESTS_ALLOWLIST.json");
