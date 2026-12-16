@@ -347,6 +347,37 @@ describe("v2 migration checks on the service client", () => {
     assert.deepEqual(requests,[]);
     assert.equal((await guarded(url+"rpc/trail_mixed_status")).status,200);
   });
+  it("avoids repeated failed probes on automatic reads and preserves real service backoff", async () => {
+    let probes = 0;
+    let requests = 0;
+    const path = url + "trip_opportunity_place_reviews?select=opening_hours";
+    const guarded = withV2SchemaCapability(base, async input => {
+      if (String(input).includes("schema_migration_ledger")) {
+        if (++probes === 1) throw Error("offline");
+        return Response.json(ledger);
+      }
+      requests++;
+      return Response.json({ code: "UPSTREAM" }, { status: 503, headers: { "Retry-After": "9" } });
+    });
+    for (const attempt of [0, 1, 2, 3]) {
+      const res = await guarded(path, attempt ? { headers: { "X-Retry-Count": String(attempt) } } : {});
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "0");
+      assert.deepEqual(await res.json(), { code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." });
+    }
+    assert.equal(probes, 1);
+    assert.equal(requests, 0);
+    const fresh = await guarded(path);
+    assert.equal(probes, 2);
+    assert.equal(requests, 1);
+    assert.equal(fresh.status, 503);
+    assert.equal(fresh.headers.get("retry-after"), "9");
+    assert.deepEqual(await fresh.json(), { code: "UPSTREAM" });
+    const missing = await withV2SchemaCapability(base, async () => Response.json([]))(path);
+    assert.equal(missing.status, 503);
+    assert.equal(missing.headers.get("retry-after"), "0");
+    assert.deepEqual(await missing.json(), { code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." });
+  });
   it("keeps legacy traffic independent, retries transient failures and isolates project clients", async () => {
     let reads = 0;
     const calls: string[] = [];

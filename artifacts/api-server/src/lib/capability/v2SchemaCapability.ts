@@ -89,6 +89,14 @@ function required(url: URL, path: string, body?: RequestInit["body"]) {
   return files;
 }
 
+// Only local refusals can skip the SDK's 1+2+4 second read backoff. Never
+// alter a response or retry instruction received from the actual service.
+function unavailable(code: "SCHEMA_MISSING" | "SCHEMA_UNKNOWN") {
+  const message = code === "SCHEMA_MISSING"
+    ? "This feature is awaiting its database upgrade." : "Database readiness unavailable.";
+  return Response.json({ code, message }, { status: 503, headers: { "Retry-After": "0" } });
+}
+
 // One bounded read of migration metadata per service client, coalesced across
 // concurrent requests. No cached response bodies, users, grants or booking facts.
 export function withV2SchemaCapability(base: string, send: typeof fetch): typeof fetch {
@@ -98,6 +106,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
   const end = Math.max(...prefixes) + 1;
   const ledger = new URL(`schema_migration_ledger?select=filename,checksum&and=(filename.gte.${first},filename.lt.${end})&limit=${end - first}`, rest);
   let expires = 0;
+  let suppressRetriesUntil = 0;
   let pending: Promise<Set<string>> | undefined;
   const read = async (source: Headers) => {
     const headers = new Headers({ "Cache-Control": "no-store" });
@@ -121,18 +130,26 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     const body = init?.body ?? (request?.body && inspectBody ? await request.clone().text() : undefined);
     const files = required(url, path, body);
     if (files.size) {
+      if (!pending || Date.now() >= expires) {
+        const headers = new Headers(init?.headers ?? request?.headers);
+        // Coalesce automatic PostgREST retries after a failed probe. The first
+        // attempt of a new operation can always retry immediately.
+        if (!pending && Date.now() < suppressRetriesUntil && Number(headers.get("x-retry-count")) > 0) {
+          return unavailable("SCHEMA_UNKNOWN");
+        }
+        expires = Date.now() + 30_000;
+        pending = read(headers);
+      }
+      const probe = pending;
       try {
-        if (!pending || Date.now() >= expires) {
-          expires = Date.now() + 30_000;
-          pending = read(new Headers(init?.headers ?? request?.headers));
-        }
-        const applied = await pending;
-        if ([...files].some(file => !applied.has(file))) {
-          return Response.json({ code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." }, { status: 503 });
-        }
+        const applied = await probe;
+        if ([...files].some(file => !applied.has(file))) return unavailable("SCHEMA_MISSING");
       } catch {
-        pending = undefined;
-        return Response.json({ code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." }, { status: 503 });
+        if (pending === probe) {
+          pending = undefined;
+          suppressRetriesUntil = Date.now() + 2_000;
+        }
+        return unavailable("SCHEMA_UNKNOWN");
       }
     }
     return send(input, init);
