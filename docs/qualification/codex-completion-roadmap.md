@@ -1,0 +1,102 @@
+# Rumazi completion roadmap for Codex
+
+December 15, 2026 · PR #832 · Original app and v2 upgrades · Local baseline `a94ecb87d`
+
+**First deliverable — Trips will compare combinations of optional stops without spending the same money twice.** Next, verify the resulting plan against every traveler's schedule, permissions and current booking receipts. The later work covers recovery, discovery, the original app and release evidence.
+
+Use this list alongside the [master contract crosswalk](master-v2-coverage.md#contract-crosswalk) and [original app inventory](master-v2-coverage.md#retained-surface-families). A verification task starts with the existing implementation and evidence. Change code only for a demonstrated gap. Each checkbox needs a revision, test or replay command, result and remaining limitation.
+
+## Who owns what
+
+| Owner | Scope |
+| --- | --- |
+| Codex | Trips/Plan, Compass, Core coordination, Roam, Pulse/Discovery, non-payment app journeys, performance and integrated qualification. Consume authorized financial facts and service receipts. |
+| Claude | All RAB work and its eight gates. All Payments work across products, including payer approval, mixed-currency reservations, release, capture, settlement, refunds, recovery, processor and ledger. |
+| Integration boundary | Claude supplies a read-only example of current exposure, reserves and creditable receipt lines by payer and currency. Codex tests selection, consent and departure against that contract. Use fixtures while the interface is pending. Coordinate shared edits and migration numbers. Trips owns 4319. Leave 4320 and 4321 to Claude pending his collision check. |
+
+## 1. Trips/Plan — optional choices and reliable venue hours
+
+**Local shadow search verified · TRIP-01/02, PDE-03, DESIGN-03**
+
+December 15 · `999f38b09` and `714c77b20` · [Evidence and replay instructions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/funded-options/README.md)
+
+The local comparison supports up to eight fixed-start optional visits and 512 search nodes. The reviewed stops and named routes remain required. Ten comparisons matched forty exact v2 evaluations. The mounted tests used a fixture reader. The packaged worker matched all ten cases. No comparison data was served.
+
+- [ ] Connect Claude’s read-only exposure contract and current reviewed optional offers to `readTrailFundedOptions`. Verify the same cases with that reader. Until configured, the existing schedule comparison runs without extra visits. Partial receipt lines, variable start times and alternative paid connections require separate evidence.
+- [ ] Obtain venue-specific reviewed opening intervals. The current place review attests visit availability and group access. Nearby venue hours cannot establish the identity or revision of a saved place. The existing compiler passed the overnight and repeated-hour checks.
+
+- [x] Extend the [existing evaluator](../../artifacts/api-server/runtime/trips-handoff/whole_trail.py) at the optional-choice boundary. Keep approved whole Trails and their required legs intact. Only compare options explicitly available for review. Search must never reserve money, cancel a booking or infer a refund.
+- [x] For each proposed combination and each payer/currency, require cost plus reserve to fit the limit less existing exposure plus exact selected credit. Count a matching line once. Preserve negative balances, unrelated holds and omitted obligations. Reject substituted or stale evidence. Revalidate the chosen combination using the existing exact evaluator.
+- [x] Use small exhaustively enumerated cases as an independent check. Include selection A alone, B alone, both, neither, duplicate receipts, changed quote or payer, mixed currencies, one-unit shortage, missing limits and a search cutoff. At a limit of 100 with 60 already committed and 20 protected, keeping the same 60 leaves 20. Substituting a new 40 while the original remains held leaves a shortage of 20.
+- [x] Replay identical inputs through Pulse and Trips/Plan in shadow mode. Compare each concrete choice against the master. Its reference adapter refuses funded optional search, so report the search comparison separately. Surface unsupported or incomplete searches honestly. Never claim an optimum from a partial search.
+- [ ] Trace reviewed hours into the [saved-place projection](../../artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts) and [compiler](../../artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts). Bind hours to the right venue, revision, local day and full visit. Test overnight openings, closures, stale hours, time changes and revoked access. If an authoritative schedule is unavailable, retain unknown hours and identify the missing source. A bookable slot alone cannot certify opening hours.
+
+**Done when** the suggested selection, shortfall or uncertainty is reproducible from the same facts, and private constraints stay private. Production ranking remains unchanged.
+
+## 2. Trips and Compass — replacements, copies and departure
+
+**Extend verification and fix failures · AUTH-01–03, ITIN-01/02, CHANGE-01–03, CMP-01/02**
+
+- [ ] Run the combined replacement and independent-copy tests for non-RAB bookings. Vary service identity, date, traveler, payer, source revision and membership. Check exactly which approvals carry, expire or require a new vote. Refuse old or cross-trip commands, including after leaving and rejoining. Keep unrelated reservations, private notes and original receipts.
+- [ ] Extend [departure checks](../../artifacts/api-server/src/domain/trips/projections/TripCompassTrailReview.ts) beyond the tested activity and other-service pair. Exercise flight, stay and transport combinations with moving endpoints, personal detours, rejoining, overnight obligations, preparation time and separate currency limits. Verify the actual preceding location and each person's firm return.
+- [ ] Exercise current versus expired evidence, a one-second deadline miss, unavailable owners, changed passenger, revoked approval and corrected receipts. Compare participant, organizer, sponsor and outsider views. Show only the authorized reason or action.
+
+**Done when** the private day remains feasible for every affected person, or the app withholds departure and shows a safe next step. A copied itinerary cannot inherit booking or payment authority.
+
+## 3. Core and Roam — recovery across owners
+
+**Verify additional combinations · CORE-01, CHANGE-04–06, ROAM-01, PROD-02**
+
+- [ ] Extend the [coordinator](../../artifacts/api-server/src/server/trips/roamCoordinator.ts) tests across independent service and carrier publication failures. Pause workers before and after dispatch, lose an acknowledgement, revoke authority, restart, repeat cancellation and roll back with work pending. Reconcile a successful sibling from its original receipt. Check one booking, capacity change and calendar obligation per occurrence.
+- [ ] Prove late execution is fenced wherever a local owner controls dispatch. Label a fixture that only reads a booking as read-only evidence. Hand financial discrepancies to Claude with the failing input.
+- [ ] Retain [Roam admission and seats](roam/seat-allocation.md), [restart and recovery](roam/restart-and-integrations.md) and [discovery](roam/discovery-catalog.md) as regressions. Test changed grants during public Live Plans, Following, backup and last-call offers, host meeting moves after check-in, outing end and recap. Check stale actions after reopening.
+
+**Done when** independent workers converge after interruption, successful reservations survive and stale actions cannot create extra seats, duplicate Trips entries or unauthorized disclosure.
+
+## 4. Pulse and Discovery — trace every remaining recommendation surface
+
+**Verify first · SRC-01/02, PDE-01–03, PRIV-01, DESIGN-02**
+
+- [ ] Inventory actual callers for Pulse, Trips/Plan, Map, places, nearby Gems, search, suggestions, categories, creator/Trail cards and Roam feeds. Record the source owner, issued item ID, viewer, session, cache, visibility event and downstream correction for each. Separate unused endpoints from mounted screens.
+- [ ] Test cold and cached reads, paging, conflicting IDs, withdrawal, unfollow/block mid-read, consent changes and account switching. Verify only visible items generate impressions. Bind saves, trip adds and private hides to the issued item. Check that revoked content cannot return from images, offline fallback or delayed responses.
+- [ ] Recheck trend denominators, location/time windows, social graph changes and creator attribution through edits, refunds and disputes. Claude owns monetary adjustments. Verify the consumer sees the correct private result. Keep indoor guidance, sponsorship and new creator payout rules separate where owner decisions are missing.
+- [ ] Keep the eight-of-48 portfolio and 16 shared-input cases as regressions. Check ordering, source freshness and unchanged user-visible results with ranking off versus shadow in local tests.
+
+**Done when** each active surface has an evidence row or a named blocker, and no revoked or unseen item earns an impression or credit.
+
+## 5. Original app — follow corrections from source to screen
+
+**Verify first · PRIV-01, DESIGN-01/03**
+
+- [ ] Follow one authorized correction from Places or Intel through Map, guides, shared cards and saved views. Compare the author, an allowed viewer, a removed member and an outsider before and after refresh.
+- [ ] Check sign-in recovery, original destination, admin correction authority, reminders and profile settings after account changes. Follow withdrawal into Passport, Memory, Trust, Safety and notifications without exposing private details in shared reads or logs.
+- [ ] Exercise Telegraph calls, translations and cards, Wall and story upload retries, Events admission and Layover disruption. Verify accessible labels, pending states, focus, retry, back navigation and restoration after interruption. Preserve the existing navigation and tab decisions.
+
+**Done when** each journey has an observed outcome, old data disappears where required and retry cannot duplicate a write. Reuse passing family tests and add only the missing cross-screen checks.
+
+## 6. Performance and final qualification
+
+**Measure and consolidate · QUAL-01, PROD-02, DESIGN-01**
+
+- [ ] Reuse the [six-journey baseline](performance-4140.md). Compare Discovery, Buddy search, Trail details, Trips, booking and payer approval under matched conditions. Coordinate Claude-owned fixes. Record screen and API latency, query/request counts, image bytes, fast-scroll gaps, frame time and memory where observable. Justify any new index with an actual slow plan and write cost.
+- [ ] Integrate reviewed changes on one frozen candidate. Verify migration order, grants, permissions and rollback on a disposable database. Run API, mobile and mounted tests, PostgreSQL and worker races, type and security checks, docs and schema checks. Preserve skip thresholds. Record hashes, logs and residual failures by revision.
+- [ ] Repeat reserved request-to-booking journeys with independent expected results. Distinguish earlier consumed cases from fresh held-out cases. Keep regression results separate from independent scores. For a numerical Roam grade, compare two independently extracted Linux runs.
+
+**Done locally when** every scoped contract has passing evidence or an explicit unresolved dependency. A blocked contract remains open. Report local completion, shared CI, devices and deployment separately.
+
+## Evidence to retain
+
+| Baseline | Reuse |
+| --- | --- |
+| `8ed92cf69` | [Earlier repairs and replay evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/verified/README.md), including independent service recovery, mixed departure, private obligations and deferred image cancellation. |
+| `016eb843c` | [Local follow-up](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/followup/README.md). Group access opt-in, private comparisons, trip-local display and durable offline conflicts. API main suite 43,071 passed. Mobile 8,995 passed. Separate database job 14 passed. |
+| `a94ecb87d` | [Focused comparison evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-comparison/README.md). Exact quote, payer and receipt checks. Ten balances matched the reference. The full suite predates this commit. |
+
+## Release evidence tracked separately
+
+| Dependency | What closes it |
+| --- | --- |
+| Shared CI and target schema | Release engineering resolves shared media retention and checks the candidate against current migration receipts, including Trips 4319, grants and dependent views. Require a completed green run. Preserve historical tests and retention controls. |
+| Physical devices | Release builds on iOS and Android with measured scrolling, network loss, restart, offline conflict resolution, accessibility and cross-device changes. Startup evidence alone covers launch. |
+| Owners and pilots | Obtain actual source, venue, coordinator and delivery evidence for the applicable products. Keep all RAB and Payments qualifications with Claude. Existing owner decisions stand. |
+| Rollout | Keep ranking in shadow mode, live rescue unconfigured and all RAB gates open. No deployment, policy activation or promotion follows from a local pass. |

@@ -1,5 +1,7 @@
 # Pulse, Roam and RAB completion roadmap
 
+**December 15 ownership update.** Use the [Codex completion roadmap](codex-completion-roadmap.md) for remaining work outside RAB and Payments. Claude owns both of those areas. The dated entries below preserve earlier evidence and decisions.
+
 December 12, 2026 · Application baseline `51ce65ff2` · Scope includes Trips/Plan wherever it owns a decision or write for these three products.
 
 ## Current local backlog across the original and v2 masters
