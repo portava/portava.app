@@ -14,7 +14,8 @@ import {
 } from '../reminders.ts';
 
 const [phase, root, layout] = process.argv.slice(2);
-if (phase?.startsWith('fixture-')) {
+// The suite loads this file through tsx as CommonJS. Child phases also run directly under Node.
+async function runFixture(phase: string, root: string, layout: string) {
   const alerts = join(root, 'schedules.json');
   const rowFile = (key: string) => join(root, encodeURIComponent(key));
   const queue = (): [string, string][] => existsSync(alerts) ? JSON.parse(readFileSync(alerts, 'utf8')) : [];
@@ -64,6 +65,13 @@ if (phase?.startsWith('fixture-')) {
       assert.match(entries[0].notificationId!, phase === 'fixture-again' ? /^fixture-return-/ : new RegExp('^' + phase + '-'));
     }
   }
+}
+
+if (phase?.startsWith('fixture-')) {
+  void runFixture(phase, root, layout).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 } else {
   for (const mode of ['shared', 'scoped']) {
     test('interrupted snooze, recovery, account change and second restart in ' + mode + ' layout', () => {
