@@ -143,6 +143,16 @@ At `96ba054c4`, a direct request to add a refused stop now gets HTTP 409 even wi
 
 The [local rerun](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/layover-unsafe/README.md) also exercised the existing overnight curation flow against published airside options and an uncurated control airport. A changed departure produced a stored snapshot, invalidated plans and created a notification in the local database. No external notification delivery was exercised. The [certification table](../architecture/layover-certification.md) now has 29 full proofs and two partial proofs. Only 22 entries have dependencies satisfied on the recorded production inventory. This inventory is separate from a current target capture.
 
+## Recommendation actions across sign-ins
+
+December 16 · `a36453ea8` and `663fefe30` · [Raw results and matched inputs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/rank-owner/README.md)
+
+The [outcome hook](../../travel-buddy-standalone/src/hooks/useRankOutcome.ts) and the existing service sender reuse the app's observed sign-in and token checks. Previously a refreshed token could send another login's save. A delayed successful dismissal could invalidate the next viewer's cache. Six regressions reproduced these and related problems before the fix. A retained callback now checks the original account and login. A successful dismissal requires a current acknowledgment. A retry keeps its key only for the same surface, feed session, item and served recommendation. A second impression can receive a fresh tap. Duplicate taps on the first still count once.
+
+The mobile suite exercised switched accounts, a second login for the same user, a token that changed before the sign-in notification, delayed responses and failed requests. The [tests](../../travel-buddy-standalone/src/hooks/__tests__/useRankOutcome.clientEventId.component.test.ts) use the existing auth observer fixture. The four timing-sensitive suites now wait for the actual search, map or picker updates they exercise. The final 144 suites passed without the 22 original React warnings.
+
+All 226 shared ranking inputs matched in shadow mode, including 12 saved owner cases. Eight saved HTTP receipts matched. The local replay reuses the previous synthetic exports. It does not establish live attribution or device behavior.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
