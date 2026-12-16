@@ -40,6 +40,7 @@ const DELETION_REQ_ID = "dddddddd-0000-0000-0000-000000000004";
 
 let server: http.Server;
 let base: string;
+const errorFields: unknown[] = [];
 
 function req(
   method: string,
@@ -193,7 +194,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((r: any, _res: any, next: any) => {
-    r.log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    r.log = { info: () => {}, warn: () => {}, error: (fields: unknown) => errorFields.push(fields), debug: () => {} };
     next();
   });
   app.use(adminRouter);
@@ -365,6 +366,22 @@ describe("POST /admin/users/:userId/restore", () => {
 // ── Tests: admin media deletion ───────────────────────────────────────────────
 
 describe("DELETE /admin/users/:userId/avatar", () => {
+  it("keeps the broken reference without copying its contents to logs or the response", async () => {
+    const updates: any[] = [];
+    const broken = "broken/PRIVATE_STORED_VALUE?token=secret";
+    errorFields.length = 0;
+    setClient([], updates, {profiles:[
+      {id:ADMIN_USER_ID, role:"admin"},
+      {id:TARGET_USER_ID, role:"user", avatar_url:broken},
+    ]});
+    const { status, body } = await req("DELETE", `/admin/users/${TARGET_USER_ID}/avatar`);
+    assert.equal(status,500);
+    assert.equal(updates.some(u => u.table === "profiles"),false);
+    assert.match(JSON.stringify(body), /Refusing to clear/);
+    assert.match(JSON.stringify(errorFields), /"field":"avatar"/);
+    assert.doesNotMatch(JSON.stringify({errorFields,body}), /PRIVATE_STORED_VALUE|token=secret/);
+  });
+
   it("nulls avatar_url and returns ok", async () => {
     const updates: any[] = [];
     setClient([], updates);

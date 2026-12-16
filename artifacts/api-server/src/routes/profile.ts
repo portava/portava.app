@@ -792,7 +792,7 @@ router.patch("/me/profile", async (req, res) => {
 
         if (ref.kind === "unresolvable") {
           req.log?.error?.(
-            { field, userId: user.id, storedValue: ref.value },
+            { field, userId: user.id, storedLength: ref.value.length },
             "profile media cleanup: cannot derive a storage path from the replaced value — " +
               "object orphaned, needs manual removal",
           );

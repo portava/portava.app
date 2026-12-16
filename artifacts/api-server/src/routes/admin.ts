@@ -1967,14 +1967,14 @@ async function removeProfileMediaObject(
 
     case "unresolvable":
       req?.log?.error?.(
-        { field, targetUserId, storedValue: ref.value },
+        { field, targetUserId, storedLength: ref.value.length },
         "admin media delete: cannot derive a storage path from the stored value",
       );
       return {
         ok: false,
         error:
-          `Cannot derive a storage path for ${field} from the stored value ` +
-          `(${ref.value}). Refusing to clear the column, because doing so would ` +
+          `Cannot derive a storage path for ${field} from the stored value. ` +
+          `Refusing to clear the column, because doing so would ` +
           `orphan the object with nothing left pointing at it. Fix the stored ` +
           `value or delete the object manually.`,
       };

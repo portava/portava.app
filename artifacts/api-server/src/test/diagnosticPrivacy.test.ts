@@ -31,6 +31,8 @@ function capture() {
     logger.warn({err: {code:'ETIMEDOUT', status:503, retryable:true, message:secret}}, 'retry');
     logger.info({req:{headers:{authorization:secret},body:{code:secret}}}, 'legacy redactions');
     if (!row.details.includes(secret) || local.details !== row.details) throw Error('changed the original error');
+    const { currentWorldReading } = await import('./src/services/memory/historicalTruth.ts');
+    if (currentWorldReading(secret, 'historical').available) throw Error('invalid source accepted');
     const { sendPushNotification, _setTestFetch } = await import('./src/lib/push.ts');
     const token = 'ExponentPushToken[' + secret + ']';
     _setTestFetch(async () => new Response(JSON.stringify({ data: [
@@ -81,6 +83,13 @@ for (const [i, name] of [
     assert.equal(JSON.stringify(entries[i]).includes("SYNTHETIC_ROW_CONTENT"), false);
   });
 }
+
+test("a refused memory claim keeps the source class without the personal statement", () => {
+  const rows = entries.filter(e => e.mod === "memoryHistoricalTruth");
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].sourceClass,"historical");
+  assert.equal(JSON.stringify(rows).includes("SYNTHETIC_ROW_CONTENT"),false);
+});
 
 test("refused push tickets still return the cleanup token but never log provider text or arbitrary codes", () => {
   const tickets = entries.filter(e => e.msg === "expo push: per-token error");
