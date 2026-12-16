@@ -12255,7 +12255,7 @@ The post level has four; the §6.1 attachment override has all six (`docs/specs/
 **MD385. May a person make a Memory from a media item, and whose?** §44 names
 the signal (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:385#Memory / Postcard created`).
 §31 names a kind of Memory it could be (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:286#Saved visual inspiration`).
-No action makes one. A Memory item is added by URL (`travel-buddy-standalone/src/services/memories.ts:578#export async function addMemoryItemFromUrl(`).
+No action makes one. A Memory item is added by URL (`travel-buddy-standalone/src/services/memories.ts:609#export async function addMemoryItemFromUrl(`).
 - *(a) From the viewer's own media.*
   - **To a real person:** "Save to a Memory" on one's own posts.
   - **Cost, medium:**
@@ -17344,7 +17344,7 @@ verdict does not move: the migration it needs is written and applied nowhere, so
   The flag is seeded FALSE
   (`artifacts/api-server/src/migrations/3999_memory_items_source_post.sql:150#('memory_from_own_media_enabled', false,`).
 - **The action.** `POST /memories/:id/items/from-post`
-  (`artifacts/api-server/src/routes/memories.ts:3850#router.post("/memories/:id/items/from-post"`). The server checks,
+  (`artifacts/api-server/src/routes/memories.ts:3880#router.post("/memories/:id/items/from-post"`). The server checks,
   in order: the flag, then the column by name (the schema-marker probe), so absent storage is refused and never
   written around (`artifacts/api-server/src/services/memory/memoryFromOwnMedia.ts:49#export async function gateMemoryFromOwnMedia(`);
   that the Memory is the caller's; and that the post is the caller's own live post. Someone else's post, a missing
@@ -17353,7 +17353,7 @@ verdict does not move: the migration it needs is written and applied nowhere, so
   The media is picked by index from the post's own `media_urls`. The client never supplies a URL, and the body is
   `.strict()`. With the Memory kernel on, 2711's ADD_MEDIA writes no link, so the route links the item after the
   write, or removes it and refuses. An unlinked copy is never left behind
-  (`artifacts/api-server/src/routes/memories.ts:3928#if (row?.source_post_id !== postId) {`).
+  (`artifacts/api-server/src/routes/memories.ts:3958#if (row?.source_post_id !== postId) {`).
 - **The §44 producer.** `memory_create` is recorded at the moment the item is written, keyed by the post id, as
   `postcard_create` is (`artifacts/api-server/src/lib/mediaAnalytics.ts:428#export function recordMemoryCreatedFromMediaSignal(`).
   It is server-only, on `MEDIA_SERVER_OUTCOME_SIGNAL_TYPES`, and carries no Memory id, title or place.

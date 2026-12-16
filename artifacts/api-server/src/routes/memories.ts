@@ -213,7 +213,7 @@ import {
   VISIBILITY_VALUES,
   canReadMemory,
   canPublishMemory,
-  acceptedCrewOfTrip,
+  acceptedCrewOfTrip, blockedAmong, isAcceptedMembershipRow,
   isBlocked,
   type MemoryReadSurface,
 } from "../services/memory/memoryReadPolicy.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
@@ -1144,6 +1144,7 @@ router.post("/memories/search", async (req, res) => {
 });
 
 router.get("/memories/graph", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -1269,7 +1270,6 @@ router.get("/memories/graph", async (req, res) => {
       memoryCount: n.memory_count,
     });
 
-    res.set("Cache-Control", "private, no-store");
     res.json({
       graph: {
         levels: {
@@ -2717,6 +2717,7 @@ router.post("/memories/:id/share", async (req, res) => {
 // ── POST /trips/:tripId/memory — create-from-trip ─────────────────────────────
 
 router.post("/trips/:tripId/memory", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -2770,17 +2771,26 @@ router.post("/trips/:tripId/memory", async (req, res) => {
 
   const { data: members, error: membersErr } = await sc
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, role, status")
     .eq("trip_id", tripId)
     .in("role", ["owner", "member"]);
 
-  if (membersErr) {
+  if (membersErr || !Array.isArray(members)) {
     req.log.error({ err: membersErr, tripId }, "create-from-trip: trip_members read failed — refusing BEFORE the write");
     sendError(res, "degraded_unavailable", "Could not read the trip crew. Please try again.");
     return;
   }
 
-  const crewIds = ((members ?? []) as any[]).map((m) => m.user_id as string).filter((uid) => uid !== user.id);
+  // Preserve the original member-only tagging scope. A former member or a
+  // blocked traveler must not receive a new tag or its notification.
+  const eligible = [...new Set(members.filter(isAcceptedMembershipRow)
+    .map(m => m.user_id as string).filter(id => id && id !== user.id))];
+  const excluded = await blockedAmong(sc, user.id, eligible);
+  if (!excluded.ok) {
+    sendError(res, "degraded_unavailable", "Could not verify the trip crew. Please try again.");
+    return;
+  }
+  const crewIds = eligible.filter(id => !excluded.blocked.has(id));
   // One live trip Memory per trip — a retry or second tap answers it, never a second row (answerExistingTripMemory, at the foot).
   if (await answerExistingTripMemory(req, res, sc, tripId, user.id)) return; const tripCanonGates = await readCanonicalGates(sc); // §4 (3803): a Memory of a whole trip is a TRIP, written wherever the column exists
 
@@ -2864,6 +2874,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
 // ── GET /trips/:tripId/memory — fetch memory linked to a trip ─────────────────
 
 router.get("/trips/:tripId/memory", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -2909,7 +2920,13 @@ router.get("/trips/:tripId/memory", async (req, res) => {
     .maybeSingle();
 
   if (error) { req.log.error({ err: error }, "trip-memory: query failed"); sendError(res, "db_error", error.message); return; }
-  if (!memory) { sendError(res, "not_found", "No memory for this trip"); return; }
+  if (memory && (memory as any).state === "removed" && tripOwnerId === user.id) {
+    sendError(res, "forbidden", "This trip Memory is unavailable."); return;
+  }
+  if (!memory || (memory as any).state === "removed") {
+    sendError(res, "not_found", "No memory for this trip", tripOwnerId === user.id ? { reason: "trip_memory_absent" } : undefined);
+    return;
+  }
 
   if ((memory as any).owner_id !== user.id) {
     const blocked = await isBlocked(sc, user.id, (memory as any).owner_id);
@@ -3018,6 +3035,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
 const TRIP_RECAP_LIMIT = 500;
 
 router.get("/trips/:tripId/memories/recap", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -3060,6 +3078,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     .eq("trip_id", tripId)
     .eq("owner_id", tripOwnerId)
     .neq("state", "deleted")
+    .neq("state", "removed")
     .limit(TRIP_RECAP_LIMIT);
   if (error) {
     req.log.error({ err: error, tripId }, "trip-recap: memories read failed — refusing rather than serving an empty trip");
@@ -3070,8 +3089,9 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
   // §23, per row, BEFORE the builder. `canReadMemory` is async, so this is a
   // filter over resolved verdicts rather than an `Array.prototype.filter`.
   const candidates = (rows ?? []) as any[];
+  const relationships = new Map<string, Promise<boolean>>();
   const verdicts = await Promise.all(
-    candidates.map((m) => (m.owner_id === user.id ? Promise.resolve(true) : canReadMemory(sc, m, user.id, "trip"))),
+    candidates.map((m) => canReadMemory(sc, m, user.id, "trip", relationships, { tripId, ids: crew.ids })),
   );
   const readable = candidates.filter((_m, i) => verdicts[i]);
   const memoryIds = readable.map((m) => m.id as string);
@@ -3105,8 +3125,14 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     sc,
     { owner_id: tripOwnerId, visibility: null, trip_id: tripId },
     user.id,
-    participantIds,
+    [...participantIds, tripOwnerId],
   );
+  // This second membership read belongs to the participant projection. It
+  // must also retire the entire response if access changed while reading tags.
+  if (!baseCtx.viewerIsCrew || baseCtx.blockedIds.has(tripOwnerId)) {
+    sendError(res, "not_found", "No recap for this trip");
+    return;
+  }
   const disclosedTags: Array<{ memory_id: string; tagged_user_id: string; status: string }> = [];
   for (const m of readable) {
     const mine = tags.filter((t) => t.memory_id === m.id);
@@ -3653,6 +3679,10 @@ async function answerExistingTripMemory(req: any, res: any, sc: any, tripId: str
   }
   const existing = ((rows ?? []) as any[])[0];
   if (!existing) return false;
+  if (existing.state === "removed") {
+    sendError(res, "forbidden", "This trip Memory is unavailable.");
+    return true;
+  }
   res.status(200).json({ memory: mapMemory(existing, ownerId), taggedCount: 0, existing: true });
   return true;
 }

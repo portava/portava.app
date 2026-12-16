@@ -496,42 +496,73 @@ export async function getMemoryFeed(
 
 // ── Create from trip ──────────────────────────────────────────────────────────
 
+function verifiedTripMemory(value: Memory | null | undefined, trip: string, viewer: string, expectedOwner?: string): value is Memory {
+  return !!value && value.tripId === trip && typeof value.id === 'string' && memoryUuid.test(value.id)
+    && typeof value.ownerId === 'string' && memoryUuid.test(value.ownerId)
+    && (expectedOwner === undefined || value.ownerId === expectedOwner)
+    && (!value.owner || value.owner.id === value.ownerId)
+    && (value.state === 'published' || (value.ownerId === viewer && ['draft','archived'].includes(value.state)))
+    && (value.title == null || typeof value.title === 'string') && (value.caption == null || typeof value.caption === 'string')
+    && (!value.cover || typeof value.cover.mediaUrl === 'string');
+}
+
 export async function createTripMemory(
-  tripId: string, operationId?: string | null, // §19: a blind retry of this call reuses one key (operationIdFor); the server also answers an existing trip Memory
+  tripId: string, operationId?: string | null, access?: MemoryDetailAccess,
 ): Promise<MemoryWriteResult<{ memory: Memory; existing?: boolean }>> {
-  const opId = operationIdFor(operationId, 'CREATE_MEMORY_FROM_TRIP', tripId, { tripId });
+  const owner = captureMessagingOwnerRequest();
+  // Use the same key while resolving an uncertain write within this sign-in.
+  const opId = operationIdFor(operationId, 'CREATE_MEMORY_FROM_TRIP', tripId,
+    { tripId, viewer:owner?.ownerId, session:owner?.sessionId });
+  const unavailable = 'Could not confirm this trip’s Memory. Please try again.';
   try {
-    const headers = { ...(await authHeader()), 'Content-Type': 'application/json', [IDEMPOTENCY_KEY_HEADER]: opId };
-    const res = await fetch(`${apiBase()}/api/trips/${tripId}/memory`, {
-      method: 'POST',
-      headers,
-    });
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      return { ok: false, message: (j as any).message ?? `HTTP ${res.status}`, kind: writeErrorKind(res.status, j), operationId: opId };
+    if (!owner || !memoryUuid.test(tripId) || (access && access.viewerId !== owner.ownerId)) {
+      return { ok:false, kind:'unauthenticated', message:unavailable, operationId:opId };
     }
-    const json = await res.json(); return { ok: true, memory: json.memory, existing: json.existing === true, operationId: opId };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e), operationId: opId };
+    const res = await fetchOwnedApi(`/api/trips/${tripId}/memory`, {
+      owner, signal:access?.signal, isCurrent:access?.isCurrent, method:'POST',
+      headers:{ 'Content-Type':'application/json', [IDEMPOTENCY_KEY_HEADER]:opId },
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      return { ok:false, message:unavailable, kind:writeErrorKind(res.status,json), operationId:opId };
+    }
+    if (!verifiedTripMemory(json?.memory, tripId, owner.ownerId, owner.ownerId)) {
+      return { ok:false, message:unavailable, kind:'db_error', operationId:opId };
+    }
+    return { ok:true, memory:json.memory, existing:json.existing === true, operationId:opId };
+  } catch (e) {
+    return { ok:false, message:unavailable, kind:thrownKind(e), operationId:opId };
   }
 }
 
 // ── Get trip memory ───────────────────────────────────────────────────────────
 
-export async function getTripMemory( // `kind` separates "this trip has no Memory" (not_found) from "could not find out"
-  tripId: string,
+export async function getTripMemory(
+  tripId: string, access?: MemoryDetailAccess, expectedOwner?: string,
 ): Promise<{ ok: true; memory: Memory } | { ok: false; message: string; kind: MemoryWriteErrorKind }> {
+  const unavailable = 'Could not load this trip’s Memory. Please try again.';
   try {
-    const headers = await authHeader();
-    const res = await fetch(`${apiBase()}/api/trips/${tripId}/memory`, { headers });
+    const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+    if (!owner || !memoryUuid.test(tripId)) return { ok:false, message:unavailable, kind:'unauthenticated' };
+    const res = await fetchOwnedApi(`/api/trips/${tripId}/memory`, {
+      owner, signal:access?.signal, isCurrent:access?.isCurrent,
+    });
+    const json = await res.json().catch(() => null);
     if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      return { ok: false, message: (j as any).message ?? `HTTP ${res.status}`, kind: writeErrorKind(res.status, j) };
+      // Crew and older callers can display an empty state. A screen that
+      // might offer creation needs the current owner's explicit absence code.
+      const absent = res.status === 404 && json?.error === 'not_found'
+        && (json.reason === 'trip_memory_absent' || (json.reason == null && (!access || (expectedOwner && expectedOwner !== owner.ownerId)) && json.message === 'No memory for this trip'));
+      const kind = writeErrorKind(res.status,json);
+      return { ok:false, message:!access && typeof json?.message === 'string' ? json.message : unavailable,
+        kind:kind === 'not_found' && !absent ? 'db_error' : kind };
     }
-    const json = await res.json();
-    return { ok: true, memory: json.memory };
-  } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error', kind: thrownKind(e) };
+    if (!verifiedTripMemory(json?.memory,tripId,owner.ownerId,expectedOwner)) {
+      return { ok:false, message:unavailable, kind:'db_error' };
+    }
+    return { ok:true, memory:json.memory };
+  } catch (e) {
+    return { ok:false, message:unavailable, kind:thrownKind(e) };
   }
 }
 

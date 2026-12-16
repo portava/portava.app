@@ -93,6 +93,7 @@ export async function canReadMemory(
   viewerId: string | null,
   surface: MemoryReadSurface,
   pageRelationships?: Map<string, Promise<boolean>>,
+  recapCrew?: { tripId: string; ids: ReadonlySet<string> },
 ): Promise<boolean> {
   if (viewerId === memory.owner_id) return true;
   if (memory.state !== "published") return false;
@@ -128,12 +129,12 @@ export async function canReadMemory(
   }
 
   // The row-specific state, explicit grants and hides above are always evaluated.
-  // Only the common relationship lookup belongs to a single profile request.
-  if (surface === "profile" && pageRelationships) {
+  // Only common relationship facts are shared within one profile or recap request.
+  if ((surface === "profile" || surface === "trip") && pageRelationships) {
     const key = JSON.stringify([viewerId, memory.owner_id, vis, vis === "trip_crew" ? memory.trip_id : null]);
     const prior = pageRelationships.get(key);
     if (prior) return prior;
-    const checked = readMemoryRelationship(sc, memory, viewerId, surface, vis);
+    const checked = readMemoryRelationship(sc, memory, viewerId, surface, vis, recapCrew);
     pageRelationships.set(key, checked);
     return checked;
   }
@@ -142,6 +143,7 @@ export async function canReadMemory(
 
 async function readMemoryRelationship(
   sc: any, memory: any, viewerId: string, surface: MemoryReadSurface, vis: MemoryVisibility,
+  recapCrew?: { tripId: string; ids: ReadonlySet<string> },
 ): Promise<boolean> {
   // EVERY GATE READ BELOW BINDS AND INSPECTS `.error`.
   //
@@ -196,7 +198,8 @@ async function readMemoryRelationship(
     // repaired the identical shape in the RLS policy behind highlights;
     // routes/highlights.ts and routes/stories.ts carry the app-side rule. This
     // is the third copy, and it was the loosest of the three.
-    const crew = await acceptedCrewOfTrip(sc, memory.trip_id);
+    const crew = surface === "trip" && recapCrew && recapCrew.tripId === memory.trip_id
+      ? { ok: true as const, ids: recapCrew.ids } : await acceptedCrewOfTrip(sc, memory.trip_id);
     if (!crew.ok) return denyUnreadable("trip_members", crew.error);
     return crew.ids.has(viewerId) && crew.ids.has(memory.owner_id as string);
   }
@@ -228,7 +231,7 @@ async function readMemoryRelationship(
  * ============================================================================ */
 const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
-function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
+export function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
   if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
   return r.status == null || r.status === "accepted";
 }

@@ -866,7 +866,7 @@ function TripDetailScreen() {
         {live && trip.id ? <TripPostsSection tripId={trip.id} /> : null}
         {live && trip.id ? (
           <TripMemorySection
-            tripId={trip.id}
+            tripId={trip.id} ownerId={realTrip.ownerId}
             isOwner={realTrip ? userId === realTrip.ownerId : false}
             tripStatus={realTrip?.status}
           />

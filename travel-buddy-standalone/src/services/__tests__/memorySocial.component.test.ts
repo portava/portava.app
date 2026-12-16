@@ -210,3 +210,15 @@ describe('share gate (HM-F13)', () => {
     expect(r.ok).toBe(false);
   });
 });
+
+it('rejects wrong-trip, duplicate and malformed Trip recap rows before display', async () => {
+  const row = { memory_id:MID, occurred_at:'2026-09-01T00:00:00Z', people:[UID], media_count:1 };
+  for(const recap of [
+    {tripId:MID,rows:[row]},{tripId:UID,rows:[row,row]},
+    ...[{memory_id:'../new'},{title:{}},{occurred_at:'no date'},{people:[UID,UID]},{media_count:-1},{state:'removed'}]
+      .map(change=>({tripId:UID,rows:[{...row,...change}]})),
+  ]) {
+    responses.push({status:200,json:{recap}});
+    expect((await getTripMemoryRecap(UID)).ok).toBe(false);
+  }
+});

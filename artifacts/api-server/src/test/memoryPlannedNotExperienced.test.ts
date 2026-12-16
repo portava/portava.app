@@ -543,3 +543,19 @@ describe("§25 H239 — a planned meetup earns nothing without attendance", () =
     assert.deepEqual(gfWrites("passport_memories"), []);
   });
 });
+
+describe("Layover canonical location alias lookup", () => {
+  it("requires every alias and checks the referenced column", async () => {
+    const locations = makeSchemaStrictClient({ canonical_locations: [
+      { id: "both", aliases: ["cebu", "ceb"] },
+      { id: "one", aliases: ["cebu"] },
+      { id: "none", aliases: null },
+    ] });
+    const found = await locations.from("canonical_locations").select("id").contains("aliases", ["ceb", "cebu"]);
+    assert.equal(found.error, null);
+    assert.deepEqual(found.data, [{ id: "both" }]);
+    const invalid = await locations.from("canonical_locations").select("id").contains("missing_aliases", ["ceb"]);
+    assert.equal(invalid.error?.code, "42703");
+    assert.equal(locations.deadColumnErrors.length, 1);
+  });
+});

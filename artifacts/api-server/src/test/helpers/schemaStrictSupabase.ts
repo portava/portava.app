@@ -424,6 +424,19 @@ export function makeSchemaStrictClient(
         note([col], `in("${col}")`);
         filters.push((r) => vals.includes(r[col] as never)); return b;
       },
+      // Layover's canonical location lookup uses text[] containment. Refuse
+      // other operators (e.g. JSON object containment) outside this fixture.
+      contains: (col: string, values: unknown) => {
+        note([col], `contains("${col}")`);
+        if (!Array.isArray(values) || !values.every(value => typeof value === "string")) {
+          throw new TypeError("The schema fixture only supports text[] containment");
+        }
+        filters.push(row => {
+          const entries = row[col];
+          return Array.isArray(entries) && values.every(value => entries.includes(value));
+        });
+        return b;
+      },
       gt:  (col: string, v: any) => { note([col], `gt("${col}")`);  filters.push((r) => String(r[col]) >  String(v)); return b; },
       gte: (col: string, v: any) => { note([col], `gte("${col}")`); filters.push((r) => String(r[col]) >= String(v)); return b; },
       lt:  (col: string, v: any) => { note([col], `lt("${col}")`);  filters.push((r) => String(r[col]) <  String(v)); return b; },

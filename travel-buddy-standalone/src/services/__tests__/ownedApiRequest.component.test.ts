@@ -535,3 +535,41 @@ it('negotiates connection-aware departure for both group room entry paths', asyn
     expect(JSON.parse(String(request?.body))).toMatchObject({joinVersion:1});
   }
 });
+
+import { getLifeChapters } from '../memoryChapters.ts';
+import { getTripMemoryRecap } from '../memorySocial.ts';
+
+for (const surface of ['chapters', 'recap'] as const) {
+  const tripId = '11111111-1111-4111-8111-111111111111';
+  const request = () => {
+    const access = { viewerId: 'owner-a', signal: new AbortController().signal, isCurrent: () => true };
+    return surface === 'chapters' ? getLifeChapters(access.signal, access) : getTripMemoryRecap(tripId, access);
+  };
+  const body = surface === 'chapters'
+    ? { graph: { levels: { LIFE_CHAPTER: [] }, truncated: false, momentCount: 0, momentsOnRecordedTime: 0 } }
+    : { recap: { tripId, rows: [], audience: 'TRIP_RECAP', projectionId: 'TripMemoryProjection' } };
+  it(`loads ${surface} privately for the active session`, async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => body });
+    expect((await request()).ok).toBe(true);
+    expect(fetchMock.mock.calls[0][1].cache).toBe('no-store');
+  });
+  it(`does not request ${surface} under a later login of the same owner`, async () => {
+    const pending = deferred<unknown>();
+    sdk(() => pending.promise);
+    const result = request();
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-b'));
+    pending.resolve(tokenReply());
+    expect((await result).ok).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it(`withholds ${surface} when the same owner signs in again during decoding`, async () => {
+    const pending = deferred<unknown>();
+    const started = deferred<boolean>();
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: () => { started.resolve(true); return pending.promise; } });
+    const result = request();
+    await started.promise;
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-b'));
+    pending.resolve(body);
+    expect((await result).ok).toBe(false);
+  });
+}

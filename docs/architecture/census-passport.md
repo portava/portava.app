@@ -2888,7 +2888,7 @@ The existing runtime cases still cover awarding, deduplication, fail-closed poli
 ### 37.3 P77 is a source-link contract gap, not permission to copy a participant list
 
 The older §17.5/§26.1 description needs narrowing: the canonical Memory participant ladder now exists
-at `artifacts/api-server/src/services/memory/memoryParticipantVisibility.ts:304#export function projectParticipants(`.
+at `artifacts/api-server/src/services/memory/memoryParticipantVisibility.ts:305#export function projectParticipants(`.
 It uses tag consent, bidirectional blocks, crew membership and name visibility. Reuse that policy;
 do not create a Passport-specific substitute.
 

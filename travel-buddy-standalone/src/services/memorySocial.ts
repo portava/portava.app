@@ -269,9 +269,25 @@ export function getMemoryPeopleHistory(personId: string, access?: MemoryDetailAc
 
 // ── Trip recap (HM-F15) ───────────────────────────────────────────────────────
 
-export function getTripMemoryRecap(tripId: string): Promise<MemorySocialResult<{ rows: TripRecapRow[] }>> {
-  return call('GET', `/api/trips/${enc(tripId)}/memories/recap`,
-    (b) => (b?.recap && Array.isArray(b.recap.rows) ? { rows: b.recap.rows as TripRecapRow[] } : null));
+export function getTripMemoryRecap(tripId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ rows: TripRecapRow[] }>> {
+  return call('GET', `/api/trips/${enc(tripId)}/memories/recap`, (body) => {
+    const recap = body?.recap;
+    if (recap?.tripId !== tripId || !Array.isArray(recap.rows)
+      || (recap.projectionId != null && recap.projectionId !== 'TripMemoryProjection')
+      || (recap.audience != null && recap.audience !== 'TRIP_RECAP')) return null;
+    const seen = new Set<string>();
+    for (const row of recap.rows) {
+      if (!validRowId(row?.memory_id) || seen.has(row.memory_id)
+        || typeof row.occurred_at !== 'string' || !Number.isFinite(Date.parse(row.occurred_at))
+        || row.state === 'removed' || row.state === 'deleted'
+        || [row.title, row.location_city, row.location_country].some(v => v != null && typeof v !== 'string')
+        || (row.media_count != null && (!Number.isSafeInteger(row.media_count) || row.media_count < 0))
+        || (row.people != null && (!Array.isArray(row.people) || !row.people.every(validRowId)
+          || new Set(row.people).size !== row.people.length))) return null;
+      seen.add(row.memory_id);
+    }
+    return { rows:recap.rows as TripRecapRow[] };
+  }, { access });
 }
 
 /** `GET /memories/:id` also carries the participants disclosed to this viewer. */
