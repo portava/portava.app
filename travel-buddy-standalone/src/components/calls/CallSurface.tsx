@@ -63,11 +63,16 @@ export function CallSurface() {
   const callId = state.session?.id ?? null;
   const canModerate = state.myRole === 'host' || state.myRole === 'cohost';
 
+  const incoming = useRef(state.incoming);
+  incoming.current = state.incoming;
+  useEffect(() => () => { incoming.current = null; }, []);
+
   async function acceptWith(asVideo: boolean) {
     const inc = state.incoming;
     if (!inc) return;
     const wanted = asVideo && inc.callType === 'video' ? 'video' : 'voice';
-    const allowed = await ensureCallMediaPermissions(wanted);
+    const allowed = await ensureCallMediaPermissions(wanted, () => incoming.current === inc);
+    if (incoming.current !== inc) return;
     if (allowed === null) return; // mic denied — keep ringing so they can retry/decline
     await actions.accept(allowed === 'video');
   }

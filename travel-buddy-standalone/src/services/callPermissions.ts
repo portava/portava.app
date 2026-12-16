@@ -58,14 +58,18 @@ export function showMicDeniedAlert(): void {
  */
 export async function ensureCallMediaPermissions(
   requested: 'voice' | 'video',
+  current: () => boolean = () => true,
 ): Promise<'voice' | 'video' | null> {
+  if (!current()) return null;
   const mic = await requestMicPermission();
+  if (!current()) return null;
   if (!mic.granted) {
     showMicDeniedAlert();
     return null;
   }
   if (requested === 'voice') return 'voice';
   const cam = await requestCameraPermission();
+  if (!current()) return null;
   if (cam.granted) return 'video';
   // Camera denied → voice-only is still allowed (spec §21).
   return await new Promise<'voice' | null>((resolve) => {
@@ -74,7 +78,7 @@ export async function ensureCallMediaPermissions(
       'Camera permission is off, so video isn\u2019t available. You can still make a voice call.',
       [
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-        { text: 'Call without video', onPress: () => resolve('voice') },
+        { text: 'Call without video', onPress: () => resolve(current() ? 'voice' : null) },
       ],
       { cancelable: true, onDismiss: () => resolve(null) },
     );

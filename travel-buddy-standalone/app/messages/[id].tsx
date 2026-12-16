@@ -120,7 +120,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
@@ -1488,41 +1488,41 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     rabStayConnectedBuddy: rabStayConnected.buddy,
   });
 
-  const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
-    if (!id || !otherUserId) return;
-    // Multiple-call prevention (§23) — never silently terminate a call.
-    if (callState.phase !== 'idle') {
-      Alert.alert(
-        "You're already in a call.",
-        'What would you like to do?',
-        [
-          { text: 'Return to current call', onPress: () => callActions.setMinimized(false) },
-          {
-            text: 'Leave and join new call',
-            style: 'destructive',
-            onPress: async () => {
-              await callActions.hangUp();
-              const allowed = await ensureCallMediaPermissions(requested);
-              if (allowed === null) return;
-              await callActions.startDirectCall({
-                threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
-                peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
-              });
-            },
-          },
-          { text: 'Cancel', style: 'cancel' },
-        ],
-      );
-      return;
-    }
-    const allowed = await ensureCallMediaPermissions(requested);
-    if (allowed === null) return; // mic denied — explained by the permission alert
-    await callActions.startDirectCall({
-      threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
-      peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
-    });
-  }, [id, otherUserId, callState.phase, callActions, callContextType, dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle]);
+  // Permission sheets and leave confirmations can outlive this conversation.
+  const callPrompt = useRef(0);
+  useFocusEffect(useCallback(() => () => { callPrompt.current++; },
+    [id, userId, otherUserId, callContextType, canShowCallButtons]));
 
+  const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
+    const owner = captureMessagingOwnerRequest();
+    if (!id || !otherUserId || !owner || owner.ownerId !== userId || !canShowCallButtons) return;
+    const prompt = ++callPrompt.current;
+    const current = () => callPrompt.current === prompt && owner.isCurrent();
+    const start = async () => {
+      if (!current()) return;
+      const allowed = await ensureCallMediaPermissions(requested, current);
+      if (!allowed || !current()) return;
+      await callActions.startDirectCall({
+        threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
+        peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
+      });
+    };
+    if (callState.phase === 'idle') return start();
+
+    Alert.alert("You're already in a call.", 'What would you like to do?', [
+      { text: 'Return to current call', onPress: () => { if (current()) callActions.setMinimized(false); } },
+      {
+        text: 'Leave and join new call', style: 'destructive',
+        onPress: async () => {
+          if (!current()) return;
+          await callActions.hangUp();
+          await start();
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [id, userId, otherUserId, callState.phase, callActions, callContextType, canShowCallButtons,
+    dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle]);
 
   // Build list items with day separators interspersed. Consecutive messages
   // from the same sender (within the same day) are visually grouped:

@@ -90,7 +90,7 @@ test('incoming video call: accept paths are permission-gated; decline routes thr
   expect(view.getByText('Alex Rivera')).toBeTruthy();
 
   // — Accept as voice: never requests/enables the camera —
-  fireEvent.press(view.getByLabelText('Accept as voice'));
+  await fireEvent.press(view.getByLabelText('Accept as voice'));
   await act(async () => {});
   expect(mockEnsurePerms).toHaveBeenCalledWith('voice');
   expect(mockActions.accept).toHaveBeenCalledWith(false);
@@ -98,7 +98,7 @@ test('incoming video call: accept paths are permission-gated; decline routes thr
   // — Accept with video: requests camera, accepts as video —
   jest.clearAllMocks();
   mockEnsurePerms.mockImplementation(async (req) => req);
-  fireEvent.press(view.getByLabelText('Accept with video'));
+  await fireEvent.press(view.getByLabelText('Accept with video'));
   await act(async () => {});
   expect(mockEnsurePerms).toHaveBeenCalledWith('video');
   expect(mockActions.accept).toHaveBeenCalledWith(true);
@@ -106,19 +106,32 @@ test('incoming video call: accept paths are permission-gated; decline routes thr
   // — Camera denied: accept-with-video downgrades to voice —
   jest.clearAllMocks();
   mockEnsurePerms.mockImplementation(async () => 'voice');
-  fireEvent.press(view.getByLabelText('Accept with video'));
+  await fireEvent.press(view.getByLabelText('Accept with video'));
   await act(async () => {});
   expect(mockActions.accept).toHaveBeenCalledWith(false);
 
   // — Mic denied: accepting is blocked, call keeps ringing —
   jest.clearAllMocks();
   mockEnsurePerms.mockImplementation(async () => null);
-  fireEvent.press(view.getByLabelText('Accept as voice'));
+  await fireEvent.press(view.getByLabelText('Accept as voice'));
   await act(async () => {});
   expect(mockActions.accept).not.toHaveBeenCalled();
 
   // — Decline —
-  fireEvent.press(view.getByLabelText('Decline'));
+  await fireEvent.press(view.getByLabelText('Decline'));
   await act(async () => {});
   expect(mockActions.decline).toHaveBeenCalledTimes(1);
+});
+
+test('a delayed permission answer never accepts a different ringing call', async () => {
+  let finish!: (allowed: 'video') => void;
+  mockEnsurePerms.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const view = await render(<CallSurface />);
+  await fireEvent.press(view.getByLabelText('Accept with video'));
+  mockState = { ...mockState, incoming: { ...mockState.incoming, callId: 'c2' } };
+  await view.rerender(<CallSurface />);
+  await act(async () => { finish('video'); });
+  expect(mockActions.accept).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByLabelText('Accept as voice'));
+  expect(mockActions.accept).toHaveBeenCalledWith(false);
 });
