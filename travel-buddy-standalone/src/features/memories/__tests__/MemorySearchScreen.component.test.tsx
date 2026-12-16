@@ -17,6 +17,7 @@ import { render, waitFor, fireEvent } from '@testing-library/react-native';
 import { MemorySearchScreen } from '../MemorySearchScreen.tsx';
 import type { MemorySearchResult, MemorySearchPage } from '../memorySearchApi.ts';
 
+const access = { viewerId: 'viewer', isCurrent: () => true, signal: new AbortController().signal };
 const M1 = 'dddddddd-dddd-dddd-dddd-dddddddddd01';
 
 function page(over: Partial<MemorySearchPage> = {}): MemorySearchPage {
@@ -61,21 +62,21 @@ const searcher = (r: MemorySearchResult) => jest.fn(async () => r);
 describe('MemorySearchScreen', () => {
   it('runs the search and lists the hits the server ranked', async () => {
     const search = searcher({ state: 'ok', page: page() });
-    const { findByTestId, getByText } = await render(<MemorySearchScreen search={search} />);
+    const { findByTestId, getByText } = await render(<MemorySearchScreen access={access} search={search} />);
     fireEvent.changeText(await findByTestId('memory-search-input'), 'noodle');
     fireEvent.press(await findByTestId('memory-search-submit'));
 
     await findByTestId(`memory-search-hit-${M1}`);
     expect(getByText('Hanoi noodle stall')).toBeTruthy();
     expect(getByText('Hanoi, VN')).toBeTruthy();
-    expect(search).toHaveBeenCalledWith({ intent: { kind: 'mine' }, query: 'noodle', limit: 50 });
+    expect(search).toHaveBeenCalledWith({ intent: { kind: 'mine' }, query: 'noodle', limit: 50 }, expect.objectContaining({ viewerId: 'viewer', signal: expect.anything() }));
   });
 
   it('says WHY a hit ranked where it did, using the dimension that contributed most', async () => {
     // §15 asks for named ranking dimensions. A list with no derivation is a
     // list, not a ranking — and the fixture's top contributor is temporal.
     const { findByTestId, getByText } = await render(
-      <MemorySearchScreen search={searcher({ state: 'ok', page: page() })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'ok', page: page() })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     await findByTestId(`memory-search-why-${M1}`);
@@ -88,7 +89,7 @@ describe('MemorySearchScreen', () => {
     // about every result, that it is there because it is shareable. This is the
     // bug this assertion exists for; it was real and this suite caught it.
     const { findByTestId, queryByText } = await render(
-      <MemorySearchScreen search={searcher({ state: 'ok', page: page() })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'ok', page: page() })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     await findByTestId(`memory-search-why-${M1}`);
@@ -99,7 +100,7 @@ describe('MemorySearchScreen', () => {
   it('reports how many the DETERMINISTIC filters selected, not just how many are shown', async () => {
     // H111: a semantic query may only reorder what the filters selected.
     const { findByTestId, getByText } = await render(
-      <MemorySearchScreen search={searcher({ state: 'ok', page: page() })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'ok', page: page() })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     await findByTestId('memory-search-meta');
@@ -109,7 +110,7 @@ describe('MemorySearchScreen', () => {
   it('does not imply an understanding the engine does not have', async () => {
     // H111: the scorer is token overlap and no model is called on this path.
     const { findByTestId } = await render(
-      <MemorySearchScreen search={searcher({ state: 'ok', page: page() })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'ok', page: page() })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     expect(await findByTestId('memory-search-engine-note')).toBeTruthy();
@@ -117,7 +118,7 @@ describe('MemorySearchScreen', () => {
 
   it('an EMPTY result says nothing matched', async () => {
     const { findByTestId } = await render(
-      <MemorySearchScreen search={searcher({ state: 'ok', page: page({ hits: [], deterministicMatchCount: 0, semanticRerankApplied: false }) })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'ok', page: page({ hits: [], deterministicMatchCount: 0, semanticRerankApplied: false }) })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     expect(await findByTestId('memory-search-empty')).toBeTruthy();
@@ -128,7 +129,7 @@ describe('MemorySearchScreen', () => {
     // deletion and are not coming back; a retry button would be a lie, and
     // "nothing matched" would be a different lie.
     const { findByTestId, queryByTestId, getByText } = await render(
-      <MemorySearchScreen search={searcher({ state: 'revoked', detail: 'Those memories are no longer searchable.' })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'revoked', detail: 'Those memories are no longer searchable.' })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     await findByTestId('memory-search-revoked');
@@ -139,7 +140,7 @@ describe('MemorySearchScreen', () => {
 
   it('an OUTAGE is not an empty page, and it does offer a retry', async () => {
     const search = jest.fn(async () => ({ state: 'unavailable' as const, detail: 'You appear to be offline.' }));
-    const { findByTestId, queryByTestId } = await render(<MemorySearchScreen search={search} />);
+    const { findByTestId, queryByTestId } = await render(<MemorySearchScreen access={access} search={search} />);
     fireEvent.press(await findByTestId('memory-search-submit'));
     await findByTestId('memory-search-unavailable');
     expect(queryByTestId('memory-search-empty')).toBeNull();
@@ -150,7 +151,7 @@ describe('MemorySearchScreen', () => {
 
   it('a REFUSAL is shown as a refusal', async () => {
     const { findByTestId, queryByTestId } = await render(
-      <MemorySearchScreen search={searcher({ state: 'refused', detail: 'PublicMemoryProjection cannot answer: trip' })} />,
+      <MemorySearchScreen access={access} search={searcher({ state: 'refused', detail: 'PublicMemoryProjection cannot answer: trip' })} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     await findByTestId('memory-search-refused');
@@ -161,7 +162,7 @@ describe('MemorySearchScreen', () => {
     const OWNER = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
     const search = searcher({ state: 'ok', page: page() });
     const { findByTestId } = await render(
-      <MemorySearchScreen intent={{ kind: 'public', ownerId: OWNER }} search={search} />,
+      <MemorySearchScreen access={access} intent={{ kind: 'public', ownerId: OWNER }} search={search} />,
     );
     fireEvent.press(await findByTestId('memory-search-submit'));
     await waitFor(() => expect(search).toHaveBeenCalled());

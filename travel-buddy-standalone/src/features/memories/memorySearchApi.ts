@@ -31,109 +31,13 @@
  * empty history without structured error state."
  */
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
-import { freshToken as freshApiToken } from '../../services/apiToken.ts';
-
-export type MemorySearchIntent =
-  | { kind: 'mine' }
-  | { kind: 'mine_place'; placeId: string }
-  | { kind: 'public'; ownerId: string }
-  /**
-   * SHARED_CREW: the crew's Memories of one trip, served as a UNION of the
-   * trip's current accepted crew members' per-owner derivatives.
-   *
-   * This is the one intent whose answer can come back PARTIAL, which is why its
-   * page is its own type below rather than more optional fields on the shared
-   * one.
-   */
-  | { kind: 'crew_trip'; tripId: string };
-
-export interface MemorySearchHit {
-  memoryId: string;
-  score: number;
-  /** §15's seven ranking dimensions, per hit. A rank with no derivation is not a rank. */
-  dimensions: Record<string, number>;
-  /** The projected row — only the fields the derivative's whitelist allows. */
-  row: Record<string, unknown>;
-}
-
-export interface MemorySearchCapabilities {
-  intents: string[];
-  namespaces: string[];
-  unreachableNamespaces: Record<string, string>;
-  rankingDimensions: string[];
-  /** §15's weights. `privacy_eligibility` is 0 — it is a gate, not a contributor. */
-  rankingWeights: Record<string, number>;
-  engineVersion: string;
-  /** H111: `none`. The scorer is token overlap; no model is called. */
-  semanticIndex: 'none';
-  projectionsByNamespace: Record<string, string[]>;
-  /**
-   * SHARED_CREW's ceilings, arriving with the page for the same reason
-   * `semanticIndex` does: so a client can render what the answer does NOT cover.
-   * `memberBound` is the crew size past which a union is certainly partial.
-   */
-  crewUnion?: { partialPolicy: string; memberBound: number };
-}
-
-/** Why a crew member is not in the union. Never absent on a withheld member. */
-export type CrewWithholdReason = 'derivative_revoked' | 'derivative_unavailable' | 'over_member_bound';
-
-/**
- * One crew member's line in a crew union.
- *
- * `matchCount` is NULL for a withheld member and never 0. 0 would be a claim
- * about the world — "this person has no memories of the trip" — and we do not
- * know it: we either did not look or looked and failed. Rendering a withheld
- * member as an empty one is the §28.11 failure in a single field.
- */
-export interface CrewMemberDisclosure {
-  memberId: string;
-  state: 'served' | 'withheld';
-  reason: CrewWithholdReason | null;
-  detail: string | null;
-  matchCount: number | null;
-}
-
-export interface MemorySearchPage {
-  hits: MemorySearchHit[];
-  /**
-   * How many rows the DETERMINISTIC filters selected, before ranking or limit.
-   * §15 / H111: a semantic query may only reorder what the filters selected, so
-   * this can never be smaller than the number of hits.
-   */
-  deterministicMatchCount: number;
-  semanticRerankApplied: boolean;
-  namespace: string;
-  projectionId: string;
-  engineVersion: string;
-  capabilities: MemorySearchCapabilities;
-}
-
-/**
- * The answer to a `crew_trip` search.
- *
- * `members`, `withheldMembers` and `unionComplete` are REQUIRED, not optional,
- * and that is the point of having a separate type: a crew union can succeed for
- * four of six people and still be a 200, so a surface must not be able to render
- * `hits` without also being handed the gap beside them. The server does not
- * refuse the whole search when one member's derivative is revoked — that would
- * let one person's privacy decision blank the crew's shared memory for everyone,
- * and the refusal itself would announce that somebody revoked something.
- */
-export interface MemoryCrewSearchPage extends MemorySearchPage {
-  tripId: string;
-  /** Every current accepted crew member, served or withheld. */
-  members: CrewMemberDisclosure[];
-  /** Just the withheld ones, so they cannot be missed by not filtering. */
-  withheldMembers: CrewMemberDisclosure[];
-  /** FALSE whenever any member or any row was withheld. Read it before `hits`. */
-  unionComplete: boolean;
-  crewSize: number;
-  /** Rows the §23 audience ladder removed. A short page is not a complete one. */
-  audienceWithheldCount: number;
-  memberBound: number;
-  partialPolicy: string;
-}
+import { detailSession, type MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
+import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
+import { matchesSearchPage, type MemorySearchHit, type MemorySearchIntent, type MemorySearchPage } from './memorySearchPage.ts';
+export type {
+  MemorySearchIntent, MemorySearchHit, MemorySearchCapabilities, CrewWithholdReason,
+  CrewMemberDisclosure, MemorySearchPage, MemoryCrewSearchPage,
+} from './memorySearchPage.ts';
 
 export type MemorySearchResult =
   | { state: 'ok'; page: MemorySearchPage }
@@ -175,32 +79,23 @@ function isNetworkError(e: unknown): boolean {
  * §18's revocation reaching a person. Folding it into "something went wrong"
  * would put a retry button on a decision that is final.
  */
-export async function searchMemories(q: MemorySearchQuery): Promise<MemorySearchResult> {
+export async function searchMemories(q: MemorySearchQuery, access: MemoryDetailAccess): Promise<MemorySearchResult> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { state: 'unavailable', detail: 'Backend not configured' };
   }
-  const token = await freshApiToken();
-  if (!token) return { state: 'unavailable', detail: 'Not signed in' };
+  const unavailable = { state: 'unavailable', detail: 'Could not verify these results. Please try again.' } as const;
   try {
-    const res = await fetch(`${apiBase()}/api/memories/search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(q),
+    const res = await fetchOwnedApi('/api/memories/search', {
+      owner: detailSession(access), signal: access.signal, isCurrent: access.isCurrent, method: 'POST', body: q,
     });
-    const body = await res.json().catch(() => ({}));
-    if (res.status === 410) {
-      return { state: 'revoked', detail: body?.message ?? 'Those memories are no longer searchable.' };
-    }
-    if (res.status === 400 || res.status === 403) {
-      return { state: 'refused', detail: body?.message ?? 'That search is not permitted.' };
-    }
-    if (!res.ok) {
-      return { state: 'unavailable', detail: body?.message ?? `API ${res.status}` };
-    }
-    return { state: 'ok', page: body as MemorySearchPage };
+    if (res.status === 410) return { state: 'revoked', detail: 'Those memories are no longer searchable.' };
+    if ([400, 401, 403].includes(res.status)) return { state: 'refused', detail: 'That search is not permitted.' };
+    if (!res.ok) return unavailable;
+    const body: unknown = await res.json();
+    if (!access.isCurrent() || !matchesSearchPage(body, q.intent, q.limit ?? 100)) return unavailable;
+    return { state: 'ok', page: body };
   } catch (e) {
-    if (isNetworkError(e)) return { state: 'unavailable', detail: 'You appear to be offline.' };
-    return { state: 'unavailable', detail: e instanceof Error ? e.message : 'Unknown error' };
+    return isNetworkError(e) ? { state: 'unavailable', detail: 'You appear to be offline.' } : unavailable;
   }
 }
 

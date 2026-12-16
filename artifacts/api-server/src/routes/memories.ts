@@ -1021,10 +1021,10 @@ async function serveCrewSearch(
  * GET /memories/people/:personId applies one screen over.
  * ============================================================================ */
 router.post("/memories/search", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
