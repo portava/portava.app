@@ -68,8 +68,8 @@ class Worker {
       done();
     }));
   }
-  static async start(databaseUrl: string, answer: (target: string, method: string, args: any[], child: ChildProcess) => Promise<unknown>): Promise<Worker> {
-    const child = fork(WORKER, [databaseUrl, DESK], { execArgv: ["--import", "tsx/esm"], stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  static async start(databaseUrl: string, answer: (target: string, method: string, args: any[], child: ChildProcess) => Promise<unknown>, script: string): Promise<Worker> {
+    const child = fork(script, [databaseUrl, DESK], { execArgv: ["--import", "tsx/esm"], stdio: ["ignore", "ignore", "pipe", "ipc"] });
     const w = new Worker(child);
     await new Promise<void>((ready, failed) => {
       void w.exited.then(() => failed(new WorkerGone(`the worker did not start\n${w.stderr}`)));
@@ -150,6 +150,7 @@ export async function paidChangeWorld() {
   const operations: Array<{ method: string; key: string; intent: string | null; outcome: string }> = [];
   const MONEY = new Set(["createPaymentIntent", "confirmPaymentIntent", "capturePaymentIntent", "cancelPaymentIntent", "refundPayment"]);
   /** The reply to the next `method` is lost: the worker is killed before the operation, or after it took effect. */
+  let stalled: { method: string; arrived: () => void; released: Promise<void> } | null = null;
   let distorted: ((method: string, real: any) => any) | null = null;
   let lost: { method: string; when: "before" | "after" } | null = null;
   const desk = { bookings: new Map<string, Json>(), credits: new Map<string, Json>(), cancellations: new Map<string, Json>() };
@@ -165,6 +166,8 @@ export async function paidChangeWorld() {
     }
     const interrupt = lost?.method === method ? lost : null;
     if (interrupt) lost = null;
+    const wait = stalled?.method === method ? stalled : null;
+    if (wait) { stalled = null; wait.arrived(); await wait.released; }
     if (interrupt?.when === "before") { child.kill("SIGKILL"); return null; }
     const real = await (processor as any)[method](...args), result = distorted ? distorted(method, real) : real;
     if (MONEY.has(method)) operations.push({ method, key: args[0].idempotencyKey, intent: args[0].intent?.intentRef ?? result.value?.intentRef ?? null, outcome: result.status === "ok" ? `ok:${result.value.state}` : `${result.status}:${result.reason ?? ""}` });
@@ -172,7 +175,7 @@ export async function paidChangeWorld() {
     return result;
   };
   const workers: Worker[] = [];
-  const worker = async () => { const w = await Worker.start(urlFor(name), answer); workers.push(w); return w; };
+  const worker = async (script = WORKER) => { const w = await Worker.start(urlFor(name), answer, script); workers.push(w); return w; };
 
   // ── itineraries ──────────────────────────────────────────────────────────
   /** One day: its own trail, places, route and device session. `offer` replaces whatever is current on it. */
@@ -215,7 +218,7 @@ export async function paidChangeWorld() {
     }
 
     /** Price, request, quote and split one selection, replacing the day's current one. Nobody has approved anything yet. */
-    async function offer(p: { shares: Shares; crew?: readonly Person[]; hour?: number; start?: number; currency?: string; budget?: number; occurrence?: string; ride?: { who: Person; shares: Shares } }) {
+    async function offer(p: { shares: Shares; crew?: readonly Person[]; hour?: number; start?: number; currency?: string; budget?: number; occurrence?: string; ride?: { who: Person; shares: Shares }; booked?: boolean }) {
       const members = p.crew ?? opts.crew, price = Object.values(p.shares).reduce((n, v) => n + v, 0);
       if (p.hour !== undefined) { ready = t0 + p.hour * 3600; deadline = ready + 4 * 3600; start = ready + 1800; }
       start = p.start ?? start; currency = p.currency ?? currency; budget = p.budget ?? budget;
@@ -230,7 +233,9 @@ export async function paidChangeWorld() {
       // A personal ride: after the activity one traveler goes home alone, on a leg with its own price and receipt.
       const ride = p.ride, staying = members.filter((m) => m !== ride?.who);
       const sourceReceipt = await visit(0, { price, party: members.length, service });
-      await visit(1, { price: 0, party: staying.length });
+      // The second stop is free. `booked` makes it a reservation as well, which a departure needs of every stop.
+      const free = { kind: "activity", issuer: DESK, occurrence: `${title}-viewpoint` };
+      const freeReceipt = await visit(1, { price: 0, party: staying.length, ...(p.booked ? { service: free } : {}) });
       const uuids = members.map((m) => id[m]), payers = [...new Set([...Object.keys(p.shares), ...Object.keys(ride?.shares ?? {})] as Person[])].map((m) => id[m]);
       const ids = (who: readonly Person[]) => who.map((m) => id[m]).sort();
       const split = ride ? { stop_attendees: [ids(members), ids(staying)], leg_passengers: [ids(members), ids(staying), ids(staying)] } : {};
@@ -299,6 +304,18 @@ export async function paidChangeWorld() {
             settlement: { processor: "fake", chargeModel: "platform", recipientRef: null, recipientCountry: null },
             billing: { currency: money, amount_minor: l.fare, shares: named(ride!.shares) } });
           return rideLine;
+        },
+        /** The desk confirms the free second stop. */
+        confirmFree(ref: string) {
+          const at = { trip, request: next, quote, line: legs.length + 1, receipt: freeReceipt }, opens = begins + 3600 + 1800;
+          desk.bookings.set(keyOf(at), { locator: at, issuer: DESK, booking: `${ref}-booking`, receipt: `${ref}-receipt`, state: "confirmed", valid_until: until,
+            terms: { service: free, stop: stops[2], place: stopPlaces[1], start: opens, end: opens + 900, currency: money, price: 0, passengers: ids(staying), source_revision: sourceRevision, source_receipt: freeReceipt },
+            settlement: { processor: "fake", chargeModel: "platform", recipientRef: null, recipientCountry: null }, billing: { currency: money, amount_minor: 0, shares: {} } });
+        },
+        /** The desk lets the personal ride go, unpaid. */
+        cancelRide(ref: string) {
+          const at = { trip, request: next, quote, line: rideLine, receipt: legs[rideLine]!.receipt }, b = desk.bookings.get(keyOf(at))!;
+          desk.cancellations.set(keyOf(at), { locator: at, issuer: DESK, booking: b.booking, native_receipt: b.receipt, void_receipt: ref, state: "canceled", billing: "void_uncaptured", retained_minor: 0 });
         },
         /** The desk states one credit it authorized for one payer. */
         credit(ref: string, who: Person, minor: number) {
@@ -448,6 +465,13 @@ export async function paidChangeWorld() {
   return { id, trip: shared, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
+    /** The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left. */
+    stall(method: string) {
+      let arrived!: () => void, release!: () => void;
+      const left = new Promise<void>((r) => { arrived = r; });
+      stalled = { method, arrived, released: new Promise<void>((r) => { release = r; }) };
+      return { arrived: left, release };
+    },
     loseReply: (method: string, when: "before" | "after") => { lost = { method, when }; },
     async close() {
       for (const w of workers) if (w.child.exitCode === null && w.child.signalCode === null) await w.stop();
