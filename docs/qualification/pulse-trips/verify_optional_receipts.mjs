@@ -35,9 +35,26 @@ _setTestServiceClient(createClient('http://127.0.0.1:1','fixture',{auth:{persist
     unexpected.push(fn);
     throw new Error('Unexpected operation');
   }}}));
-let failures=0;
-for(const [label,change] of [
-  ['unchanged',()=>{}],
+// Keep the original nine-case replay independently reproducible. The extra
+// controls change a single field of the same response, never the reviewed facts.
+const identity=process.argv.includes('--identity');
+const cases=identity?[
+  ['unchanged',()=>{},60],
+  ['same people in reverse order',r=>r.terms.passengers.reverse(),60],
+  ['duplicate passenger',r=>r.terms.passengers.push(actor)],
+  ['substituted passenger',r=>r.terms.passengers[1]=key(888)],
+  ['different issuer inside service terms',r=>r.terms.service.issuer='another-issuer'],
+  ['another billed payer above the full amount',r=>r.billing.shares[job.attendees[1]]=1],
+  ['different settlement recipient',r=>r.settlement.recipientRef='other-destination'],
+  ['different issuer on receipt',r=>r.issuer='another-issuer'],
+  ['different booking',r=>r.booking='other-booking'],
+  ['different native receipt',r=>r.receipt='other-receipt'],
+  ['different quote on locator',r=>r.locator.quote=key(887)],
+  ['different line on locator',r=>r.locator.line++],
+  ['unconfirmed',r=>r.state='pending'],
+  ['expires exactly now',r=>r.valid_until=now],
+]:[
+  ['unchanged',()=>{},60],
   ['different venue',r=>r.terms.place=key(888)],
   ['missing attendee',r=>r.terms.passengers=[actor]],
   ['different end',r=>r.terms.end++],
@@ -46,12 +63,14 @@ for(const [label,change] of [
   ['different billing total',r=>r.billing.amount_minor++],
   ['different settlement',r=>r.settlement.processor='other'],
   ['different source receipt',r=>r.terms.source_receipt='other'],
-]) {
+];
+let failures=0;
+for(const [label,change,expected=0] of cases) {
   const receipt=structuredClone(original); change(receipt);
   const owners={carriers:new Map([['museum',{lookup:async()=>receipt}]])};
   const result=await readTrailFundingSnapshot(scope,[visit],owners,()=>now);
   const credited=result?.complete?result.credits.reduce((n,l)=>n+l.amount,0):0;
-  const ok=credited===(label==='unchanged'?60:0) && (!result?.complete || result.exposure[actor].USD===60);
+  const ok=credited===expected && (!result?.complete || result.exposure[actor].USD===60);
   console.log(ok?'PASS':'FAIL',label,JSON.stringify({credited,exposure:result?.exposure[actor].USD,complete:result?.complete}));
   if(!ok) failures++;
 }
