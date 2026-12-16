@@ -2179,6 +2179,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           const personal={ready_at:f.ready_at,deadline:f.deadline,budget_minor:f.budget_minor,reserve_minor:f.reserve_minor,
             commitments:[],calendar_complete:true,recurrence_complete:true,origin_confirmed:true,endpoint_prep:0,endpoint_access:{},
             modes:['transit'],requirements:[],goals:f.goals,walk_limit:1000,use_group_route:true,stop_coverage:[{food:1},{food:1}]};
+          const sessionTerms=terms;
+          const compassReviewPath=(id:string,review:{version:string;quote:string;generation:number;revision:number})=>
+            '/compass/trips/'+TRIP+'/trail-reviews/'+id+'?'+new URLSearchParams({version:review.version,quote:review.quote,
+              generation:String(review.generation),revision:String(review.revision)});
           await db.exec('SAVEPOINT moving_service');
           try {
             const movingRequest=key(9701), movingQuote=key(9702), movingVersion=key(9703);
@@ -2261,7 +2265,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             const history=()=>db.query('SELECT to_jsonb(d) AS receipt FROM trail_itinerary_decisions d WHERE version=$1 ORDER BY person,revision',[movingVersion]);
             const originalHistory=(await history()).rows;
             assert.ok(originalHistory.length>=6);
-            for(const change of ['attendee','payer','occurrence','day']) {
+            for(const change of ['attendee','payer','occurrence','day','detour']) {
               await db.exec('SAVEPOINT amended_scope');
               try {
                 const nextRequest=key(9710), nextQuote=key(9711), nextVersion=key(9712);
@@ -2281,7 +2285,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                   await post(visitPath('place',place),'admin',{...visit,revision:99,command:key(9714),
                     receipt:'next-day first stop',available_from_s:visit.available_from_s+day,available_until_s:visit.available_until_s+day});
                 }
-                await post(base,scopedViewer,{...requestBody,id:nextRequest,replaces:movingRequest,attendees:[VIEWER,attendee],payers:[VIEWER,sponsor]});
+                await post(base,scopedViewer,{...requestBody,id:nextRequest,replaces:movingRequest,attendees:[VIEWER,attendee],payers:change==='detour'?[VIEWER,HOST,ADMIN]:[VIEWER,sponsor]});
                 await post(quotes,scopedViewer,{...quote,id:nextQuote,request:nextRequest,legs:legs.map(l=>({...l,
                   depart_from:l.depart_from+day,depart_until:l.depart_until+day,receipt:change+'-'+l.receipt}))},200,headers);
                 const amended=base+'/'+nextRequest;
@@ -2292,10 +2296,129 @@ it('publishes from the four HTTP owners and reads both event menus through the s
                   assert.equal(reviewed.attendance_approved,false,change);
                   assert.equal(reviewed.payment_approved,false,change);
                   assert.equal(reviewed.my_facts,null,change);
+                  const endpoint=compassReviewPath(nextRequest,reviewed);
+                  const fresh=await call('GET',endpoint,token);
+                  assert.equal(fresh.status,200);
+                  assert.equal(fresh.body.attendance_approved,false);
+                  assert.equal(fresh.body.payment_approved,false);
+                  assert.equal(fresh.body.personal_window_reviewed,false);
+                  assert.equal(fresh.body.departure_ready,false);
+                  assert.equal((await call('GET',endpoint,'wl')).status,403);
                 }
                 await post(amended+'/responses',scopedViewer,{action:'approve_payment',version:movingVersion,quote:movingQuote,
                   expected:mine.revision,generation:mine.generation,currency:'USD',amount:mine.my_amount},409);
                 assert.deepEqual((await history()).rows,originalHistory,change);
+                if(change==='detour') {
+                  // A personal connection after the moving stop returns home, before
+                  // the same person's overnight reservations. Publish through Route Plans.
+                  const ownPlan=key(9730), pickup=key(9731), dropoff=key(9732), command=key(9733);
+                  const session='fixture.'+Buffer.from(JSON.stringify({session_id:key(9734)})).toString('base64url')+'.fixture';
+                  TOKENS[session]=HOST;
+                  try {
+                    await db.exec('RESET ROLE');
+                    await db.query("INSERT INTO route_plans VALUES($1,$2,$3,'active',false,$4)",[ownPlan,HOST,TRIP,stamp]);
+                    await db.query("INSERT INTO route_stops(id,route_plan_id,source_type,source_id,updated_at) VALUES($1,$2,'place',$3,$4),($5,$2,'place',$6,$4)",
+                      [pickup,ownPlan,second,stamp,dropoff,origin]);
+                    await db.exec('SET ROLE service_role');
+                    await post('/trips/'+TRIP+'/plan/event-menu/session',session,
+                      {...sessionTerms,session:key(9735),command:key(9736),origin:second,party:1,until_s:clock+2100});
+                    const route='/route-plans/'+ownPlan;
+                    const request=(await post(route+'/quote-requests',session,{origin_stop:pickup,visit_stop:dropoff})).request;
+                    const edge={mode:'transit',provider:'fixture-transit',party:1,currency:'USD',is_approximated:false,
+                      observed_s:clock-1,until_s:clock+2050,seconds:25,walking_meters:0,depart_from:clock,depart_until:clock+2000,access:{}};
+                    await post(route+'/quotes',session,{command,request,receipt:'moving-private-quote',
+                      outbound:{...edge,from_stop:pickup,to_stop:dropoff,fare_minor:45,receipt:'private-return-only'},
+                      inbound:{...edge,from_stop:dropoff,to_stop:pickup,fare_minor:0,receipt:'unused-inbound'}},200,headers);
+                  } finally { delete TOKENS[session]; }
+                  const privateKey=command+':outbound';
+                  const roles=[{token:scopedViewer,total:170,limit:5200},{token:'host',total:45,limit:3700},{token:'admin',total:150,limit:4200}];
+                  const ride={budget_minor:145,reserve_minor:100,private_walks:[privateKey],commitments:[
+                    {id:'personal-errand',place:origin,end_place:second,start:clock+1840,end:clock+1900,travel_seconds:60},
+                    {id:'personal-return',place:origin,start:clock+1925,end:clock+1940}]};
+                  for(const {token,limit} of roles) {
+                    await post(amended+'/responses',token,{action:'share',version:nextVersion,expected:0,facts:{
+                      ...personal,deadline:returnBy,currency_limits:{EUR:{budget_minor:limit,reserve_minor:50}},...(token==='host'?ride:{})}});
+                  }
+                  const approveRoles=async()=>{
+                    for(const {token,total} of roles) {
+                      const detail=(await call('GET',amended,token)).body;
+                      assert.equal(detail.my_amount,total);
+                      const head={version:nextVersion,quote:nextQuote,generation:detail.generation};
+                      let expected=detail.revision;
+                      if(detail.attending) await post(amended+'/responses',token,{...head,expected:expected++,action:'approve_attendance'});
+                      await post(amended+'/responses',token,{...head,expected,action:'approve_payment',amount:total,currency:'USD'});
+                    }
+                  };
+                  await approveRoles();
+                  const current=(await call('GET',amended,scopedViewer)).body;
+                  const head={version:nextVersion,quote:nextQuote,generation:current.generation};
+                  const fromLog=logs.length;
+                  await post(selectionPath,scopedViewer,head);
+                  assert.ok(logs.slice(fromLog).some(l=>l.msg==='whole FEASIBLE'),JSON.stringify(logs.slice(fromLog)));
+                  wholeCases.push({surface,label:'moving-paid-detour',job:wholeJob,now:evaluation,status:'FEASIBLE'});
+                  for(const {token,total,limit} of roles) {
+                    const account=await call('GET',amended+'?accounting=selection',token);
+                    assert.equal(account.status,200);
+                    const compass=compassReviewPath(nextRequest,account.body);
+                    const view=await call('GET',compass,token);
+                    assert.equal(view.status,200);
+                    assert.equal(view.body.proposed_total,total);
+                    assert.equal(view.body.payment_approved,true);
+                    assert.equal(view.body.attendance_approved,token!=='admin');
+                    assert.equal(view.body.departure_ready,false);
+                    assert.deepEqual(view.body.additional_fare_budgets,[{currency:'EUR',remaining_minor:String(limit-50)}]);
+                    assert.deepEqual(account.body.additional_fare_budgets,view.body.additional_fare_budgets);
+                    assert.equal(view.cacheControl,'private, no-store');
+                    assert.equal(account.cacheControl,'private, no-store');
+                    if(token==='host') {
+                      assert.equal(view.body.private_walks[0].fare,45);
+                      assert.deepEqual(view.body.fare_budget,{currency:'USD',remaining_minor:'0',reserve_minor:100,
+                        selected_credit_minor:'0',known_exposure_minor:'0',party_reserved_minor:'0'});
+                      assert.equal(view.body.valid_until<=clock+2050,true);
+                    } else {
+                      assert.doesNotMatch(account.raw,/personal-errand|private-return-only|personal-return/);
+                      assert.equal(account.raw.includes(privateKey),false);
+                      assert.equal(view.body.private_walks,undefined);
+                    }
+                    assert.doesNotMatch(view.raw,/personal-errand|private-return-only|personal-return/);
+                    if(token==='admin') {
+                      assert.equal(view.body.stops.length,1);
+                      assert.equal(view.body.legs.length,0);
+                    }
+                  }
+                  for(const boundary of [
+                    // The v2 planner cannot rule out unknown routes for this private day.
+                    {label:'moving-detour-fare-short',budget:144,deadline:returnBy,status:'NEEDS_INFORMATION'},
+                    {label:'moving-detour-return-short',budget:145,deadline:returnBy-1,status:'NEEDS_INFORMATION'},
+                  ]) {
+                    await db.exec('SAVEPOINT private_limit');
+                    try {
+                      const owner=(await call('GET',amended,'host')).body;
+                      await post(amended+'/responses','host',{action:'share',expected:owner.revision,version:nextVersion,
+                        facts:{...owner.my_facts,budget_minor:boundary.budget,deadline:boundary.deadline}});
+                      await post(selectionPath,scopedViewer,head,409);
+                      await approveRoles();
+                      const changed=(await call('GET',amended,scopedViewer)).body;
+                      const logStart=logs.length;
+                      await post(selectionPath,scopedViewer,{...head,generation:changed.generation});
+                      assert.ok(logs.slice(logStart).some(l=>l.msg==='whole '+boundary.status),
+                        boundary.label+' '+JSON.stringify(logs.slice(logStart)));
+                      wholeCases.push({surface,label:boundary.label,job:wholeJob,now:evaluation,status:boundary.status});
+                    } finally { await db.exec('ROLLBACK TO SAVEPOINT private_limit'); }
+                  }
+                  await db.exec('RESET ROLE');
+                  await db.query("UPDATE route_plans SET updated_at=updated_at+interval '1 second' WHERE id=$1",[ownPlan]);
+                  await db.exec('SET ROLE service_role');
+                  await post(selectionPath,scopedViewer,head,409);
+                  const staleOwner=(await call('GET',amended,'host')).body;
+                  assert.equal(staleOwner.can_approve,false);
+                  const stalePreview=await call('GET',compassReviewPath(nextRequest,staleOwner),'host');
+                  assert.equal(stalePreview.status,200);
+                  assert.equal(stalePreview.body.departure_ready,false);
+                  assert.deepEqual(stalePreview.body.private_walks,[]);
+                  assert.deepEqual((await history()).rows,originalHistory);
+                  t.diagnostic(surface+' moving service, private fare, overnight return and four role boundaries verified');
+                }
               } finally {
                 await db.exec('ROLLBACK TO SAVEPOINT amended_scope');
               }
@@ -2356,8 +2479,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           const compassPath='/compass/trips/'+TRIP+'/trail-reviews/'+mixed.id;
           const compassFor=async(token:string)=>{
             const personal=(await call('GET',mixedPath,token)).body;
-            return call('GET',compassPath+'?'+new URLSearchParams({version:mixedVersion,quote:mixedQuote.id,
-              generation:String(personal.generation),revision:String(personal.revision)}),token);
+            return call('GET',compassReviewPath(mixed.id,personal),token);
           };
           const hostPreview=await compassFor('host');
           assert.equal(hostPreview.status,200,JSON.stringify(hostPreview.body));

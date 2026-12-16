@@ -16,8 +16,11 @@ cli.add_argument('--require-personal-routes', action='store_true', help='require
 cli.add_argument('--check-replan',action='store_true',help='compare the shadow replan with the reference and an independent full search')
 cli.add_argument('--replacement-cases', action='store_true', help='check the mounted mixed replacement and personal recurring conflict')
 cli.add_argument('--three-stop-cases',action='store_true',help='check three-stop Compass departure and an imported personal overlap')
+cli.add_argument('--require-moving-detour',action='store_true',help='require the paid moving-day and both limit cases on Pulse and Trips')
 cli.add_argument('--require-moving-day',action='store_true',help='require three-stop movement, rejoin, overnight and private return cases')
 options = cli.parse_args()
+if options.require_moving_detour and (options.three_stop_cases or options.replacement_cases):
+    cli.error('--require-moving-detour requires a full mounted review export')
 if options.require_moving_day and not options.three_stop_cases:
     cli.error('--require-moving-day requires --three-stop-cases')
 reference = options.itinerary.resolve()
@@ -109,10 +112,11 @@ if any(row['label']=='moving-service-return' for row in rows):
     labels.add('moving-service-return')
 if options.require_personal_routes or any(r['label']=='mixed-missing-return' for r in rows):
     labels.add('mixed-missing-return')
-if any(row['label']=='moving-service-return' for row in rows):
-    labels.add('moving-service-return')
 if options.require_personal_routes or any(r['label']=='early-return-exact' for r in rows):
     labels.update(['early-return-exact','early-return-one-second-late','rejoin-shared-anchor','rejoin-missed-return','separate-starts-rejoin','private-location-unquoted'])
+detours={'moving-paid-detour','moving-detour-fare-short','moving-detour-return-short'}
+if options.require_moving_detour or any(row['label'] in detours for row in rows):
+    labels.update(detours)
 if any(row['label']=='paid-private-connection' for row in rows):
     labels.add('paid-private-connection')
 if options.require_private_walks or any(row['label']=='authorized-private-walk' for row in rows):
@@ -157,6 +161,18 @@ print(json.dumps(trips_module().evaluate(scenario, selected)))
 """
     applied=json.loads(subprocess.check_output([sys.executable,'-I','-B','-c',replay,str(runtime)],input=json.dumps([job,now]).encode()))
     assert applied==master, row['label']
+    if row['label'] in detours:
+        # A private calendar with incomplete route coverage can withhold a
+        # schedule for different reasons. Verify the affected person as well.
+        riders=[p['id'] for p in scenario['participants']
+                if any(c['id']=='personal-errand' for c in p['commitments'])]
+        assert len(riders)==1
+        rider=riders[0]
+        if row['label']=='moving-paid-detour':
+            assert master['costs'][rider]=={'USD':145,'EUR':50}
+        else:
+            reason='RESOURCE_LIMIT' if row['label']=='moving-detour-fare-short' else 'ROUTE_UNVERIFIED'
+            assert master['reasons']==[reason+':'+rider], row['label']
     if options.check_replan:
         from itinerary.planning import replan
         assert (reference/'itinerary/planning.py').read_bytes() == (runtime/'itinerary/planning.py').read_bytes()
