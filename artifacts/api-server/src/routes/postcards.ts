@@ -14,7 +14,8 @@
  *  - TODO: wire a video transcoding / compression pipeline after upload completion.
  *  - TODO: server-side thumbnail generation (currently the client uploads a thumbnail frame).
  */
-import { Router } from 'express';
+import { Router, type Request, type Response as ExpressResponse } from 'express';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
@@ -246,7 +247,10 @@ const createPostcardSchema = z.object({
   eventId: z.string().uuid().optional(), layoverSessionId: z.string().uuid().optional(), // census-layover L275: a postcard of the caller's COMPLETED layover; the place then comes from the layover (resolveLayoverPostcardPlace, at the tail)
 });
 
-router.post('/postcards', async (req, res) => {
+// The keyed path must fail closed on an older server that ignores unknown body fields.
+router.post('/postcards', createPostcard);
+router.post('/postcards/drafts/:requestId', createPostcard);
+async function createPostcard(req: Request, res: ExpressResponse) {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -263,6 +267,11 @@ router.post('/postcards', async (req, res) => {
     return;
   }
 
+  const key = req.params.requestId;
+  if (key !== undefined && (typeof key !== 'string' || !/^[A-Za-z0-9_-]{8,96}$/.test(key))) {
+    sendError(res, 'invalid_payload', 'Invalid postcard request.');
+    return;
+  }
   const parsed = createPostcardSchema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, 'invalid_payload', parsed.error.issues[0]?.message ?? 'Invalid payload');
@@ -317,28 +326,48 @@ router.post('/postcards', async (req, res) => {
   // the same staleness that let the old nonexistent event_id/place_id writes
   // compile. Regenerating the types removes this cast; until then keep baseRow
   // itself strictly checked and widen only here.
-  let ins = await sc
-    .from('posts')
-    .insert((p.canonicalLocationId
-      ? { ...baseRow, canonical_location_id: p.canonicalLocationId }
-      : baseRow) as typeof baseRow)
-    .select('id')
-    .single();
+  async function insertPost(db: NonNullable<typeof sc>) {
+    if (key !== undefined) {
+      // Use the parsed schema order and defaults, including the event and layover
+      // bindings that are not columns on posts. Never store another caption copy.
+      const fingerprint = createHash('sha256').update(JSON.stringify([p, baseRow.location_city, baseRow.location_country])).digest('hex');
+      const {data, error} = await (db as any).rpc('create_postcard_once', {
+        p_key: key, p_fingerprint: fingerprint,
+        p_post: { ...baseRow, canonical_location_id: p.canonicalLocationId ?? null },
+      });
+      if (error || !isValidUuid(data?.id) || typeof data.replayed !== 'boolean') {
+        return { data: null, error: error ?? { code: 'invalid_receipt' } };
+      }
+      return { data, error: null };
+    }
+    let ins = await db
+      .from('posts')
+      .insert((p.canonicalLocationId
+        ? { ...baseRow, canonical_location_id: p.canonicalLocationId }
+        : baseRow) as typeof baseRow)
+      .select('id')
+      .single();
 
-  // Graceful fallback: the canonical reference is optional. If the column is
-  // missing in this environment (migration 0128 not applied), retry without it
-  // — an optional location link must never block posting.
-  if (
-    ins.error && p.canonicalLocationId &&
-    (ins.error as any).code === 'PGRST204' &&
-    typeof ins.error.message === 'string' &&
-    ins.error.message.includes('canonical_location_id')
-  ) {
-    req.log.warn({ err: ins.error }, 'postcards: canonical_location_id column missing — posting without it (apply migration 0128)');
-    ins = await sc.from('posts').insert(baseRow).select('id').single();
+    // Graceful fallback: the canonical reference is optional. If the column is
+    // missing in this environment (migration 0128 not applied), retry without it
+    // — an optional location link must never block posting.
+    if (
+      ins.error && p.canonicalLocationId &&
+      (ins.error as any).code === 'PGRST204' &&
+      typeof ins.error.message === 'string' &&
+      ins.error.message.includes('canonical_location_id')
+    ) {
+      req.log.warn({ err: ins.error }, 'postcards: canonical_location_id column missing — posting without it (apply migration 0128)');
+      ins = await db.from('posts').insert(baseRow).select('id').single();
+    }
+
+    return ins;
   }
-
-  const { data: post, error: postErr } = ins;
+  const { data: post, error: postErr } = await insertPost(sc);
+  if (postErr?.code === 'P4338') {
+    sendError(res, 'conflict', 'This draft has changed or is no longer available. Check your postcards.');
+    return;
+  }
 
   if (postErr) {
     // Full technical detail stays server-side; the client gets a readable
@@ -349,6 +378,8 @@ router.post('/postcards', async (req, res) => {
   }
 
   const postId = (post as any).id as string;
+
+  if (post.replayed === true) { res.status(201).json({ id: postId }); return; }
 
   // Fire-and-forget: link post to a Portava Event if eventId was provided.
   // Errors here (e.g. unknown event_id, migration not yet applied) must never
@@ -379,7 +410,7 @@ router.post('/postcards', async (req, res) => {
   }
 
   res.status(201).json({ id: postId });
-});
+}
 
 /* ============================================================================
  * POST /api/postcards/:id/media/upload-url — signed upload URL for one item

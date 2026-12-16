@@ -103,7 +103,9 @@ let failNextPostsInsert: { code: string; message: string } | null = null;
 // missing stamp_overlay column → PGRST204). Consumed by builder.then().
 let failNextMediaUpdate: { code: string; message: string } | null = null;
 
+const shellReceipts = new Map<string, { fingerprint: string; id: string }>();
 function resetDb() {
+  shellReceipts.clear();
   posts = {
     [POST_ID]: {
       id: POST_ID, author_id: OWNER_ID, status: 'active', visibility: 'public',
@@ -269,6 +271,18 @@ function buildFakeClient(tokenToId: Record<string, string>) {
   }
 
   return {
+    async rpc(name: string, { p_key, p_fingerprint, p_post }: any) {
+      assert.equal(name, 'create_postcard_once');
+      assert.match(p_fingerprint, /^[0-9a-f]{64}$/);
+      const slot = JSON.stringify([p_post.author_id, p_key]);
+      const prior = shellReceipts.get(slot);
+      if (prior && (prior.fingerprint !== p_fingerprint || !posts[prior.id])) return { data: null, error: { code: 'P4338' } };
+      if (prior) return { data: { id: prior.id, replayed: true }, error: null };
+      const id = globalThis.crypto.randomUUID();
+      posts[id] = { ...p_post, id };
+      shellReceipts.set(slot, { id, fingerprint: p_fingerprint });
+      return { data: { id, replayed: false }, error: null };
+    },
     auth: {
       async getUser(token: string) {
         const id = tokenToId[token];
@@ -403,6 +417,38 @@ beforeEach(() => {
 });
 
 // ── POST /api/postcards ───────────────────────────────────────────────────────
+
+describe('postcard shell receipt', () => {
+  const path = '/postcards/drafts/pu_same_12345';
+  const input = { visibility: 'private', caption: 'First post', placeId: 'place-1' };
+  it('replays the same original id after losing the first reply, isolated by author', async () => {
+    const first = await apiReq('POST', path, input, TOKEN_OWNER);
+    assert.equal(first.status, 201);
+    const retry = await apiReq('POST', path, { placeId: 'place-1', ...{ caption: 'First post', visibility: 'private' }, addToPassport: true }, TOKEN_OWNER);
+    assert.equal(retry.status, 201);
+    assert.deepEqual(retry.body, first.body);
+    assert.equal(Object.values(posts).filter(p => p.content === input.caption).length, 1);
+    const other = await apiReq('POST', path, input, TOKEN_OTHER);
+    assert.equal(other.status, 201);
+    assert.notEqual(first.body.id, other.body.id);
+    assert.equal(posts[other.body.id].author_id, OTHER_ID);
+  });
+  it('refuses changed audience, event, location, caption and a removed original', async () => {
+    const first = await apiReq('POST', path, input, TOKEN_OWNER);
+    assert.equal(first.status, 201);
+    for (const change of [{visibility: 'public'}, { eventId: '57c07db8-66ab-4c28-a036-bad304bfa624' }, {placeId:'other'}, {caption:'changed'}]) {
+      assert.equal((await apiReq('POST', path, {...input,...change}, TOKEN_OWNER)).status, 409);
+    }
+    delete posts[first.body.id];
+    assert.equal((await apiReq('POST', path, input, TOKEN_OWNER)).status, 409);
+    assert.equal(Object.values(posts).filter(p => p.content === input.caption).length, 0);
+  });
+  it('rejects untrusted keys and unsigned requests before a write', async () => {
+    assert.equal((await apiReq('POST', '/postcards/drafts/bad', input, TOKEN_OWNER)).status, 400);
+    assert.equal((await apiReq('POST', path, input)).status, 401);
+    assert.equal(shellReceipts.size, 0);
+  });
+});
 
 describe('POST /api/postcards', () => {
   it('creates a post and returns its id', async () => {
