@@ -15,10 +15,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {it,type TestContext} from 'node:test';
+import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {createClient} from '@supabase/supabase-js';
 import {_setTestServiceClient} from '../lib/supabase.js';
 import {shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
-import {personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
+import {FUNDING_SNAPSHOT_PASSES,personalFareExposure,readTrailFundingSnapshot,type FundingVisit,type TrailFareOwners,
   type TrailFundingSnapshot} from '../services/payments/trailFareAuthority.js';
 import type {PaymentProvider} from '../services/payments/PaymentProvider.js';
 
@@ -29,7 +31,9 @@ const exampleFile=new URL('./fixtures/trailFundingSnapshot.example.json',import.
 // Receipts bought under another request of the same trip, one quote per visit.
 const OTHER_REQUEST='b2222222-2222-4222-8222-222222222201', OTHER_VERSION='b2222222-2222-4222-8222-222222222202';
 const QUOTE={A:'b2222222-2222-4222-8222-2222222222a1',B:'b2222222-2222-4222-8222-2222222222b1',
-  J:'b2222222-2222-4222-8222-2222222222c1',F:'b2222222-2222-4222-8222-2222222222f1'};
+  J:'b2222222-2222-4222-8222-2222222222c1',F:'b2222222-2222-4222-8222-2222222222f1',R:'b2222222-2222-4222-8222-2222222222e1'};
+// Another review of the same trip whose fare A claims during a read.
+const REVIEW_2={id:'R2',source_key:'review-2',source_revision:1,source_receipt:'review-2-fare',quote:QUOTE.R,starts:[now+900],costs:{}};
 const settlement={processor:'fake',chargeModel:'platform',recipientRef:null,recipientCountry:null};
 const READS=['trail_fare_plan','trail_fare_instruction','trail_fare_context','trail_other_reservations','trail_service_evidence'];
 
@@ -42,7 +46,23 @@ interface World {
   held:Record<string,Record<string,string>>; services:Record<string,Record<string,{known:string;selected:string}>>;
   receipts:Map<string,Record<string,any>>; canceled:Set<string>; intents:Map<string,Record<string,unknown>>;
   contexts:Record<string,unknown>; calls:string[]; writes:string[]; planReads:number;
+  /** Payers named on the reviewed request. Anyone else cannot read the plan. */
+  payers:string[];
+  /** Processor and carrier calls, by method. */
+  external:string[];
   onPlanRead?:(n:number,plan:any)=>void;
+  /** Runs before every store read is answered. */
+  onRead?:(fn:string,args:Record<string,unknown>)=>void;
+  /** A one-shot barrier: the nth matching store, processor or carrier read waits for onPause before it is answered. */
+  pauseAt?:(fn:string,args:Record<string,unknown>)=>boolean;
+  pauseOn?:number;
+  onPause?:()=>Promise<void>;
+}
+async function gate(w:World,fn:string,args:Record<string,unknown>) {
+  if(!w.onPause || !w.pauseAt?.(fn,args) || --w.pauseOn!>0) return;
+  const pause=w.onPause;
+  w.onPause=undefined;
+  await pause();
 }
 
 function world() {
@@ -52,7 +72,8 @@ function world() {
   job.people[2].facts.currency_limits={JPY:{budget_minor:5000,reserve_minor:500}};
   for(const p of job.people) p.facts.goals.food.target=5;
   const w:World={job,rows:{},native:{},held:{[A]:{USD:'15'},[C]:{JPY:'300'}},services:{},
-    receipts:new Map(),canceled:new Set(),intents:new Map(),contexts:{},calls:[],writes:[],planReads:0};
+    receipts:new Map(),canceled:new Set(),intents:new Map(),contexts:{},calls:[],writes:[],planReads:0,
+    payers:[A,C],external:[]};
   const first=job.binding.stops[0];
   const visit=(id:'A'|'B'|'J',start:number,price:Record<string,number>,payer=A):Visit=>({
     id,source_key:'source-'+id,source_revision:1,source_receipt:'visit-'+id,quote:QUOTE[id],
@@ -106,6 +127,8 @@ function install(t:TestContext,w:World) {
     global:{fetch:async(url,init)=>{
       const fn=String(url).split('/').pop()!, args=JSON.parse(String(init?.body));
       w.calls.push(fn);
+      w.onRead?.(fn,args);
+      await gate(w,fn,args);
       if(!READS.includes(fn)) {
         w.writes.push(fn);
         // The dispatch reader records what it observed. The snapshot never may.
@@ -116,7 +139,8 @@ function install(t:TestContext,w:World) {
         return Response.json(null);
       }
       if(fn==='trail_fare_plan') {
-        assert.deepEqual(args,{actor:A,target:w.job.trip,request_id:w.job.request,version_id:w.job.version});
+        assert.deepEqual(args,{actor:args.actor,target:w.job.trip,request_id:w.job.request,version_id:w.job.version});
+        if(!w.payers.includes(args.actor)) return Response.json(null);
         const plan=structuredClone(w.job);
         w.onPlanRead?.(++w.planReads,plan);
         return Response.json(plan);
@@ -136,20 +160,35 @@ function install(t:TestContext,w:World) {
 
 function owners(w:World):TrailFareOwners {
   const museum={
-    lookup:async(ref:Locator)=>structuredClone(w.receipts.get(key(ref))??null),
+    lookup:async(ref:Locator)=>{
+      w.external.push('carrier.lookup');
+      await gate(w,'carrier.lookup',ref);
+      return structuredClone(w.receipts.get(key(ref))??null);
+    },
     readCancellation:async(ref:Locator)=>{
+      w.external.push('carrier.readCancellation');
+      await gate(w,'carrier.readCancellation',ref);
       const r=w.receipts.get(key(ref));
       return w.canceled.has(key(ref)) && r ? {locator:ref,issuer:'museum',booking:r.booking,native_receipt:r.receipt,
         void_receipt:'void-'+r.receipt,state:'canceled',billing:'void_uncaptured',retained_minor:0} : null;
     }};
-  const payments={id:'fake',getPaymentIntent:async(h:{intentRef:string})=>{
+  const read=async(h:{intentRef:string})=>{
+    w.external.push('processor.getPaymentIntent');
+    await gate(w,'processor.getPaymentIntent',h);
     const s=w.intents.get(h.intentRef);
     return s ? {status:'ok',provider:'fake',value:structuredClone(s)} : {status:'unavailable',provider:'fake'};
-  }} as unknown as PaymentProvider;
+  };
+  // Every other processor method (create, confirm, capture, cancel, refund) is recorded and unavailable.
+  const payments=new Proxy({},{get:(_,name)=>{
+    if(name==='id') return 'fake';
+    if(name==='getPaymentIntent') return read;
+    w.external.push('processor.'+String(name));
+    return undefined;
+  }}) as PaymentProvider;
   return {carriers:new Map([['museum',museum]]),payments};
 }
 
-async function snapshot(w:World,visits:readonly FundingVisit[],scope:Partial<Record<'generation'|'surface',unknown>>={}) {
+async function snapshot(w:World,visits:readonly FundingVisit[],scope:Partial<Record<'generation'|'surface'|'actor',unknown>>={}) {
   const j=w.job;
   const result=await readTrailFundingSnapshot({actor:A,trip:j.trip,version:j.version,generation:j.generation,request:j.request,
     quote:j.quote,surface:j.binding.surface,...scope} as Parameters<typeof readTrailFundingSnapshot>[0],visits,owners(w),()=>now);
@@ -368,5 +407,212 @@ it('states its scope and completeness, and refuses a changed or mismatched revie
     assert.equal(s!.commitments[A]!.USD,90);
     assert.deepEqual(reasons(s),[['A','paid-A','released'],['B','paid-B','refunded']]);
     assert.ok(w.calls.every(fn=>READS.includes(fn)));
+  }
+});
+
+// ── Consistency while the review stays identical ─────────────────────────────
+// Review, generation, quote and clock are fixed. Only funding records change.
+// One snapshot pass is 12 store reads here: the plan, three budget snapshots,
+// and a hold and a service read for each of A·USD, B·USD, C·JPY and C·USD.
+const PASS=12;
+const rowOf=(w:World,payer:string,receipt:string)=>w.rows[payer]!.find(r=>r.binding.native_receipt===receipt)!;
+const receiptOf=(w:World,payer:string,receipt:string)=>w.receipts.get(key(rowOf(w,payer,receipt).binding.locator))!;
+/** A confirmed refund: the store credits it and the processor reports it. */
+function refund(w:World,payer:string,receipt:string,amount:number) {
+  const row=rowOf(w,payer,receipt);
+  row.refund_credited_minor=amount;
+  const intent=w.intents.get(row.intent.intentRef)!;
+  intent.amountRefundedMinor=amount;
+}
+/** Pause the reader at one store read, apply one atomic change, then let it continue. */
+/** Where a read pauses: a predicate over the store, processor or carrier call about to be answered. */
+type Barrier=(w:World)=>(fn:string,args:Record<string,unknown>)=>boolean;
+async function across(w:World,visits:readonly FundingVisit[],at:Barrier,change:(w:World)=>void,pass=1) {
+  let reached!:()=>void, resume!:()=>void;
+  const paused=new Promise<void>(r=>{reached=r;}), held=new Promise<void>(r=>{resume=r;});
+  w.pauseAt=at(w);
+  w.pauseOn=pass;
+  w.onPause=async()=>{reached();await held;};
+  const pending=snapshot(w,visits);
+  await Promise.race([paused,pending.then(()=>{throw new Error('the barrier was never reached');})]);
+  change(w);
+  resume();
+  return pending;
+}
+// A is fully read; B's budget is next.
+const afterA:Barrier=()=>(fn,args)=>fn==='trail_fare_instruction' && args.actor===B;
+// A's budget is read; A's holds are next.
+const insideA:Barrier=()=>(fn,args)=>fn==='trail_other_reservations' && args.actor===A;
+// A's first charge is confirmed; the processor is asked about the second.
+const betweenCharges:Barrier=w=>(fn,args)=>fn==='processor.getPaymentIntent' && args.intentRef===rowOf(w,A,'paid-B').intent.intentRef;
+// A's obligations are counted; the issuer is asked for the receipt that would fund visit A.
+const atReceiptProof:Barrier=()=>(fn,args)=>fn==='carrier.lookup' && args.receipt==='visit-A';
+const scenarios:{name:string;at:Barrier;change:(w:World)=>void}[]=[
+  {name:'unchanged control',at:afterA,change:()=>{}},
+  {name:'another review reserves A·USD 25 and C·JPY 400',at:afterA,
+    change:w=>{w.held[A]!.USD='40';w.held[C]!.JPY='700';}},
+  {name:'the other review releases A·USD 15 and C·JPY 300',at:afterA,
+    change:w=>{w.held[A]!.USD='0';w.held[C]!.JPY='0';}},
+  {name:'A·USD 15 moves from a hold to a claimed fare',at:insideA,
+    change:w=>{w.held[A]!.USD='0';paid(w,{payer:A,visit:REVIEW_2,amount:15,receipt:'paid-R2',captured:15});}},
+  {name:'A·USD 30 moves from a refunded fare to a new hold',at:insideA,
+    change:w=>{refund(w,A,'paid-B',40);w.held[A]!.USD='45';}},
+  {name:'the credited line is refunded',at:afterA,change:w=>refund(w,A,'paid-A',60)},
+  {name:'the processor can no longer confirm A’s charges',at:afterA,change:w=>w.intents.clear()},
+  {name:'the carrier releases the credited booking',at:afterA,
+    change:w=>{w.canceled.add(key(rowOf(w,A,'paid-A').binding.locator));}},
+  {name:'the processor stops answering between A’s two charges',at:betweenCharges,change:w=>w.intents.clear()},
+  {name:'the carrier releases the credited booking before its receipt is proved',at:atReceiptProof,
+    change:w=>{w.canceled.add(key(rowOf(w,A,'paid-A').binding.locator));}},
+];
+for(const scenario of scenarios) {
+  it('returns one coherent observation when '+scenario.name,async t=>{
+    // The two coherent results: the state before the change, and after it.
+    const before=world(), after=world();
+    scenario.change(after.w);
+    install(t,before.w);
+    const old=await snapshot(before.w,before.visits);
+    install(t,after.w);
+    const fresh=await snapshot(after.w,after.visits);
+    // The change lands during the first pass: the reader settles on the new state.
+    const {w,visits}=world();
+    install(t,w);
+    const result=await across(w,visits,scenario.at,scenario.change);
+    assert.deepEqual(result,fresh);
+    // A transfer never shows up as an omission or a double count.
+    if(scenario.name.includes('moves')) assert.equal(result!.exposure[A]!.USD,105);
+    if(scenario.name.includes('credited')) assert.deepEqual(result!.credits,[]);
+    const passes=w.calls.length/PASS;
+    assert.equal(passes,scenario.name==='unchanged control'?2:3,'store reads '+w.calls.length);
+    // The change lands during the pass that would confirm the first: never a mix of the two.
+    const late=world();
+    install(t,late.w);
+    const settled=await across(late.w,late.visits,scenario.at,scenario.change,2);
+    assert.ok(isDeepStrictEqual(settled,old) || isDeepStrictEqual(settled,fresh),JSON.stringify(settled));
+    const latePasses=late.w.calls.length/PASS;
+    assert.ok(latePasses<=FUNDING_SNAPSHOT_PASSES);
+    t.diagnostic(`first pass: ${w.calls.length} store reads (${passes} passes), ${w.external.length} processor/carrier reads; `+
+      `second pass: ${latePasses} passes, settled on the ${isDeepStrictEqual(settled,fresh)?'new':'old'} state`);
+  });
+}
+
+it('declines after bounded retries when funding changes during every pass',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  let held=15;
+  w.onRead=(fn,args)=>{if(fn==='trail_fare_instruction' && args.actor===B) w.held[A]!.USD=String(++held);};
+  // Unavailable: no mixed amounts and no credit leave the reader.
+  assert.equal(await snapshot(w,visits),null);
+  assert.equal(FUNDING_SNAPSHOT_PASSES,4);
+  assert.equal(w.calls.length,4*PASS,'four passes at most');
+  assert.deepEqual(w.writes,[]);
+});
+
+it('honours the exact expiry boundary of receipts, authorizations, the review and the comparison',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  const credit=async()=>{const s=(await snapshot(w,visits))!;return [credited(s).length,reasons(s)[0]?.[2],s.until];};
+  receiptOf(w,A,'paid-A').valid_until=now+1;
+  assert.deepEqual(await credit(),[1,'refunded',now+1]);
+  receiptOf(w,A,'paid-A').valid_until=now;
+  assert.deepEqual(await credit(),[0,'expired',now+60]);
+  receiptOf(w,A,'paid-A').valid_until=now+300;
+  rowOf(w,A,'paid-A').until=now+1;
+  assert.deepEqual(await credit(),[1,'refunded',now+1]);
+  rowOf(w,A,'paid-A').until=now;
+  assert.deepEqual(await credit(),[0,'expired',now+60]);
+  rowOf(w,A,'paid-A').until=now+600;
+  const review=w.job.binding.until;
+  w.job.binding.until=now+1;
+  assert.equal((await snapshot(w,visits))!.until,now+1);
+  w.job.binding.until=now;
+  assert.equal(await snapshot(w,visits),null);
+  w.job.binding.until=review;
+  // Trips may use the snapshot while observed <= now < until, and not at until.
+  const s=(await snapshot(w,visits))!;
+  const at=(clock:number)=>shadowReplanReviewedTrip(w.job,clock,{read:async()=>({...s,visits}),refresh:async()=>w.job,clock:()=>clock});
+  const last=await at(s.until-1);
+  assert.ok('status' in last && last.status==='OPTIMAL',JSON.stringify(last));
+  assert.deepEqual(await at(s.until),{error:'FRESH_OPTION_EVIDENCE_REQUIRED'});
+});
+
+it('funds an optional visit at the exact limit and refuses it one minor unit short',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  const s=(await snapshot(w,visits))!;
+  // A: exposure 105 and reserve 20. Visit A is paid; visit B costs 40.
+  const choose=async(limit:number)=>{
+    w.job.people[0].facts.budget_minor=limit;
+    const r=await shadowReplanReviewedTrip(w.job,now,{read:async()=>({...s,visits}),refresh:async()=>w.job,clock:()=>now});
+    assert.ok('optional' in r,JSON.stringify(r));
+    return r.optional;
+  };
+  assert.deepEqual(await choose(105+20+40),['A','B']);
+  assert.deepEqual(await choose(105+20+40-1),['A']);
+});
+
+it('reads nothing private for an actor who cannot read the review',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  for(const actor of [B,randomUUID()]) {
+    w.calls.length=0;
+    assert.equal(await snapshot(w,visits,{actor}),null);
+    assert.deepEqual(w.calls,['trail_fare_plan']);
+  }
+  assert.deepEqual(w.external,[]);
+});
+
+it('makes no financial write and logs nothing',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  const logged:unknown[]=[];
+  for(const level of ['log','info','warn','error','debug'] as const) t.mock.method(console,level,(...line:unknown[])=>{logged.push(line);});
+  assert.ok(await snapshot(w,visits));
+  assert.deepEqual(logged,[]);
+  assert.deepEqual(w.writes,[]);
+  assert.deepEqual([...new Set(w.external)].sort(),['carrier.lookup','carrier.readCancellation','processor.getPaymentIntent']);
+  t.diagnostic(`store reads ${w.calls.length}, external ${w.external.length}`);
+});
+
+it('declines, without retrying, a reviewed plan that changes under the same generation',async t=>{
+  const {w,visits}=world();
+  install(t,w);
+  // Another payer narrows the review window between the two passes.
+  w.onPlanRead=(n,plan)=>{if(n>=2) plan.binding.until=now+30;};
+  assert.equal(await snapshot(w,visits),null);
+  assert.equal(w.planReads,2);
+});
+
+it('never mixes a plan line withdrawn while the review context is read',async t=>{
+  // A's line for the first planned stop is already priced by the review, so it is netted once.
+  const priced=()=>{
+    const {w,visits,visit}=world();
+    const stop=w.job.binding.stops[0];
+    const same=visit('A',stop.start,{USD:60});
+    const row=paid(w,{payer:A,visit:Object.assign(same,{id:'A-again',quote:w.job.quote,source_receipt:stop.source_receipt}),
+      amount:60,receipt:'paid-stop',request:w.job.request,version:w.job.version,captured:60});
+    const b=row.binding;
+    w.contexts[A]={request:w.job.request,version:w.job.version,quote:w.job.quote,generation:w.job.generation,revision:1,
+      valid_until:now+300,can_authorize:true,lines:[{line:0,provider:'museum',locator:b.locator,terms:w.receipts.get(key(b.locator))!.terms,
+      allocation:{trip_id:b.trip_id,revision_digest:b.revision_digest,quote_digest:b.quote_digest,payer:A,currency:'USD',amount_minor:60},
+      shares:{[A]:60}}]};
+    return {w,visits};
+  };
+  // A withdraws the line, and the review's authorization window closes. The
+  // carrier is still asked about the line, so only the context itself shows the change.
+  const change=(w:World)=>{rowOf(w,A,'paid-stop').withdrawn=true;(w.contexts[A] as {valid_until:number}).valid_until=now;};
+  const before=priced(), after=priced();
+  change(after.w);
+  install(t,before.w);
+  const old=(await snapshot(before.w,before.visits))!;
+  install(t,after.w);
+  const fresh=(await snapshot(after.w,after.visits))!;
+  assert.deepEqual([old.commitments[A]!.USD,old.complete],[90,true]);
+  assert.deepEqual([fresh.commitments[A]!.USD,fresh.complete],[150,true]);
+  for(const pass of [1,2]) {
+    const {w,visits}=priced();
+    install(t,w);
+    const s=await across(w,visits,()=>(fn,args)=>fn==='trail_fare_context' && args.actor===A,change,pass);
+    assert.deepEqual(s,fresh,`a change in pass ${pass}`);
   }
 });
