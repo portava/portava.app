@@ -4053,7 +4053,7 @@ either reads or is asked, on a path the app mounts.
    pass measured against `6d4fd1a06`. The integrating branch had already closed
    the same real-clock defect in `53615fd72`, by freezing the clock for that
    describe block
-   (`artifacts/api-server/src/test/tripOpportunityProjection.test.ts:221#before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });`).
+   (`artifacts/api-server/src/test/tripOpportunityProjection.test.ts:252#before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });`).
    The merged tree runs **20,216 tests, 20,216 passed, 0 failed, 0 cancelled, 0
    skipped, 0 todo**, exit 0. So item 7's figures are right for the commit they
    were taken at and are NOT the merged numbers; this pass's attribution — four
@@ -10576,10 +10576,10 @@ it N: "`rec_type` is a nine-value CHECK (`0127:109-115`) with none of the ten be
 - A layover card carried `rec_type` and none of the ten members. A served card was the sanitised card plus its §13
   band (`artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:451#export type CertifiedRecommendation = SafeRecommendation`).
 - The same primitive was already built, in Trips:
-  - the thirteen types (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:37#export const ACTIVITY_PRIMITIVES = [`);
-  - a default for every member, per type (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:101#export const PRIMITIVE_DEFAULTS`);
-  - the place-type table (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:58#export function primitiveFor(`);
-  - the rain rule (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:440#rainToday && OPEN_AIR_PRIMITIVES.includes(primitive)`).
+  - the thirteen types (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:38#export const ACTIVITY_PRIMITIVES = [`);
+  - a default for every member, per type (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:102#export const PRIMITIVE_DEFAULTS`);
+  - the place-type table (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:59#export function primitiveFor(`);
+  - the rain rule (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:451#rainToday && OPEN_AIR_PRIMITIVES.includes(primitive)`).
   census-trips §43 grades them C (TR233, TR234–TR243). Spec §2.1 forbids a second copy of a rule.
 - §27.7 put L75 in the bucket "blocked on a migration no database has". That is true only of a STORED primitive. A
   descriptor computed from the served card needs no storage, so H24 does not reach it.
