@@ -7,32 +7,35 @@
  *   Ana  paid  EUR  700 for an unrelated booking on the same trip
  *   Ben  pays  USD 1200 for the replacement, and only after his own approval
  */
-import { after, before, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type World } from "./paidChangeWorld.ts";
 
 describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
-  let w: World, worker: Awaited<ReturnType<World["worker"]>>;
-  let original: Awaited<ReturnType<Awaited<ReturnType<World["day"]>>["offer"]>>, first: string, euros: string;
-  let kept: { original: unknown; sibling: unknown };
-  before(async () => { w = await paidChangeWorld(); });
-  after(async () => { await w?.close(); });
+  let w: World;
+  beforeEach(async () => { w = await paidChangeWorld(); });
+  afterEach(async () => { await w?.close(); });
 
-  it("R1 charges the new payer once, across a lost capture reply and a restart, and leaves the sibling alone", async () => {
-    worker = await w.worker();
+  /** What both cases start from: Ana has paid for the original and for an unrelated booking. Each case has its own world. */
+  async function paid() {
+    const worker = await w.worker();
     const museum = await w.day("Museum", { currency: "USD", hour: 1, budget: 5000, crew: ["ana", "ben"] });
     const dinner = await w.day("Dinner", { currency: "EUR", hour: 6, budget: 5000, crew: ["ana", "ben"] });
-
-    original = await museum.offer({ shares: { ana: 1000 } });
+    const original = await museum.offer({ shares: { ana: 1000 } });
     await original.share(); await original.agree(); original.confirm("original");
-    first = await w.buy(worker, original, "ana");
+    const first = await w.buy(worker, original, "ana");
     const sibling = await dinner.offer({ shares: { ana: 700 } });
     await sibling.share(); await sibling.agree(); sibling.confirm("sibling");
-    euros = await w.buy(worker, sibling, "ana");
+    const euros = await w.buy(worker, sibling, "ana");
     assert.deepEqual(await w.balances(), { "ana USD": 1000, "ana EUR": 700 });
-    kept = { original: await w.receipts(first), sibling: await w.receipts(euros) };
+    return { worker, museum, original, first, euros, kept: { original: await w.receipts(first), sibling: await w.receipts(euros) } };
+  }
+
+  it("R1 charges the new payer once, across a lost capture reply and a restart, and leaves the sibling alone", async () => {
+    const { museum, first, euros, kept, ...start } = await paid();
+    let worker = start.worker;
     const charged = () => w.operations.length;
     const before = charged();
 
@@ -108,6 +111,9 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
   });
 
   it("R2 keeps an authorized refund of the original charge pending until it is confirmed, then counts it once, to the original payer", async () => {
+    const { museum, original, first, euros, kept, ...start } = await paid();
+    let worker = start.worker;
+    await museum.offer({ shares: { ben: 1200 } }); // the refund concerns a booking that is no longer the current one
     original.credit("original-credit", "ana", 300);
     const ana = original.scope("ana");
     const row = async () => (await worker.call("history", w.id.ana, w.trip)).find((r: { id: string }) => r.id === first);
@@ -118,7 +124,7 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
     w.processor.control.script.failNextOperation("refundPayment", "provider_unreachable");
     assert.deepEqual(await request(), { state: "refund_pending" });
     assert.deepEqual(await standing(), { state: "captured", pending: 300, credited: 0 });
-    assert.deepEqual(await w.balances(), { "ana USD": 1000, "ana EUR": 700, "ben USD": 1200 });
+    assert.deepEqual(await w.balances(), { "ana USD": 1000, "ana EUR": 700 });
 
     // The retry reaches the processor, and its reply is lost too.
     w.loseReply("refundPayment", "after");
@@ -130,8 +136,8 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
     for (const reply of await w.deliver(worker, { duplicates: 1 })) assert.equal(reply.httpStatus, 200, JSON.stringify(reply));
     await request();
     assert.deepEqual(await standing(), { state: "partially_refunded", pending: 0, credited: 300 });
-    assert.deepEqual(await w.processed(), { "ana USD": { captured: 1000, refunded: 300, captures: 1 }, "ana EUR": { captured: 700, refunded: 0, captures: 1 }, "ben USD": { captured: 1200, refunded: 0, captures: 1 } });
-    assert.deepEqual(await w.balances(), { "ana USD": 700, "ana EUR": 700, "ben USD": 1200 });
+    assert.deepEqual(await w.processed(), { "ana USD": { captured: 1000, refunded: 300, captures: 1 }, "ana EUR": { captured: 700, refunded: 0, captures: 1 } });
+    assert.deepEqual(await w.balances(), { "ana USD": 700, "ana EUR": 700 });
     assert.deepEqual(await w.receipts(euros), kept.sibling);
     w.evidence("R2", { before: unconfirmed, after: await w.books(), operations: w.operations });
   });
