@@ -347,6 +347,49 @@ export async function paidChangeWorld() {
   }
   type Booking = Awaited<ReturnType<Awaited<ReturnType<typeof day>>["offer"]>>;
 
+  /**
+   * A Buddy with a payable account, and a booking they have accepted. The booking row is seeded: how it was
+   * agreed is not under test. Everything about its money goes through the commands the routes call.
+   */
+  async function buddyBooking(w: Worker, name: string, traveler: Person, p: { service: number; trip?: string }) {
+    const user = randomUUID();
+    await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [user, `${name}.${user.slice(0, 8)}@local.test`]);
+    await db.query("INSERT INTO public.profiles(id,handle,name,role) VALUES($1,$2,$3,'user')", [user, `${name}_${user.slice(0, 8)}`, name]);
+    const buddy = await one<string>("INSERT INTO public.rent_buddy_profiles(user_id,city) VALUES($1,'Lisbon') RETURNING id", [user]);
+    const booking = await one<string>(`INSERT INTO public.rent_buddy_bookings(buddy_id,traveler_id,trip_id,city,country_code,category,booking_date,start_time,duration_h,total_usd,status,payment_mode)
+      VALUES($1,$2,$3,'Lisbon','US','synthetic-service',(now()+interval '2 days')::date,'10:00',2,$4::numeric/100,'confirmed','full_in_app') RETURNING id`, [buddy, id[traveler], p.trip ?? shared, p.service]);
+    const onboarding = await w.call("buddy", "onboard", [{ userId: user, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" }]);
+    assert.equal(onboarding.httpStatus, 200, JSON.stringify(onboarding));
+    const recipient = String(onboarding.body.recipientRef);
+    processor.control.setRecipientOnboarding(recipient, "verified");
+    await deliver(w);
+    const as = { bookingId: booking, actorUserId: id[traveler] };
+    return {
+      booking, user, recipient, as,
+      checkout: (by: Worker, expectedTotalMinor: number) => by.call("buddy", "checkout", [{ ...as, expectedTotalMinor }]),
+      confirm: (by: Worker) => by.call("buddy", "confirm", [{ ...as, paymentMethodRef: "fake_pm_card", returnUrl: null }]),
+      refund: (by: Worker, request: Json) => by.call("buddy", "refund", [{ ...as, actorIsAdmin: false, ...request }]),
+      /** The booking and every payment attempt on it, as stored. */
+      stored: async () => ({
+        booking: (await all("SELECT status::text, payment_status::text FROM public.rent_buddy_bookings WHERE id=$1", [booking]))[0],
+        payments: await all("SELECT attempt_no, state, currency, amount_captured_minor::int AS captured, amount_refunded_minor::int AS refunded, platform_fee_collected_minor::int AS fee, platform_fee_refunded_minor::int AS fee_refunded FROM public.rent_buddy_booking_payments WHERE booking_id=$1 ORDER BY attempt_no", [booking]),
+      }),
+    };
+  }
+  /** Net per account, owner and currency of the Buddy books. Zero-sum per transaction is asserted on the way. */
+  async function buddyBooks() {
+    const net: Record<string, number> = {};
+    for (const t of await all<{ currency: string; entries: Array<{ account: string; owner: string; minor: number }> }>(`
+      SELECT t.currency::text AS currency, json_agg(json_build_object('account',a.account_type,'owner',coalesce(pr.name,pp.label),'minor',e.amount_minor::int)) AS entries
+      FROM public.payment_transactions t JOIN public.payment_ledger_entries e ON e.transaction_id=t.id JOIN public.payment_accounts a ON a.id=e.account_id
+      LEFT JOIN public.payment_parties pp ON pp.id=a.owner_id LEFT JOIN public.profiles pr ON pr.id=pp.profile_id
+      WHERE t.scope='rab_payments' AND t.cause_kind='booking' AND t.cause_id IN (SELECT id::text FROM public.rent_buddy_bookings WHERE trip_id=ANY($1::uuid[])) GROUP BY t.id`, [[shared, ...trips]])) {
+      assert.equal(t.entries.reduce((n, e) => n + e.minor, 0), 0, "every transaction balances");
+      for (const e of t.entries) { const k = `${e.account} ${e.owner} ${t.currency}`; net[k] = (net[k] ?? 0) + e.minor; }
+    }
+    return net;
+  }
+
   /** Review, authorize and hold one payer's share through a worker. */
   async function hold(w: Worker, b: Booking, who: Person, line = b.locator.line) {
     const scope = b.scope(who), offer = (await w.call("review", scope)).offers.find((o: Json) => o.line === line);
@@ -474,7 +517,7 @@ export async function paidChangeWorld() {
     writeFileSync(`${dir}/${label}.json`, JSON.stringify(data, null, 2) + "\n");
   }
 
-  return { id, trip: shared, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
+  return { id, trip: shared, db, all, one, command, kernel, place, person, day, worker, race, reservations, deliver, buddyBooking, buddyBooks, hold, buy, standing, choice, processor, operations, processed, journal, balances, books, evidence, receipts, desk,
     /** What a worker is told by the processor, when that is not what the processor did. `null` ends it. */
     distort: (f: typeof distorted) => { distorted = f; },
     /** The next `method` leaves the worker but reaches the processor only after `release()`. `arrived` says it has left. */

@@ -7,15 +7,22 @@
  * process is therefore a genuine restart: only committed rows and the
  * processor's own records survive it.
  */
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 
 import { fakePaymentProviderPermitted } from "../../lib/paymentsMode.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
-import { FAKE_CAPABILITIES } from "../../services/payments/FakePaymentProvider.ts";
-import type { PaymentProvider, WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
+import { createFakePaymentProvider, FAKE_CAPABILITIES } from "../../services/payments/FakePaymentProvider.ts";
+import { guardPaymentProvider, type PaymentProvider, type WebhookDelivery } from "../../services/payments/PaymentProvider.ts";
+import { enforcePaymentPolicy } from "../../services/payments/providerRegistry.ts";
+import { createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
 import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/deps.ts";
 import { paymentLedgerAdapter } from "../../services/payments/bookingPayments/ledgerAdapter.ts";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.ts";
+import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../../services/payments/bookingPayments/checkout.ts";
+import { executePlannedPayouts, planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.ts";
+import { startRecipientOnboarding } from "../../services/payments/bookingPayments/recipients.ts";
+import { requestBookingRefund } from "../../services/payments/bookingPayments/refunds.ts";
 import { processPaymentWebhook } from "../../services/payments/bookingPayments/webhookProcessor.ts";
 import * as fares from "../../services/payments/trailFareAuthority.ts";
 import type { FareOwner, TrailFareOwners } from "../../services/payments/trailFareAuthority.ts";
@@ -33,7 +40,8 @@ const ask = (target: string, method: string, args: unknown[]) => new Promise<any
   process.send!({ ask: asked, target, method, args });
 });
 const remote = (method: string) => (...args: unknown[]) => ask("processor", method, args);
-const payments = new Proxy({ id: "fake", capabilities: () => FAKE_CAPABILITIES } as Record<string, unknown>, {
+// Which markets the processor serves is a table, not a record: it is the one answer read here.
+const payments = new Proxy({ id: "fake", capabilities: () => FAKE_CAPABILITIES, marketSupport: createFakePaymentProvider().marketSupport } as Record<string, unknown>, {
   get: (known, key) => typeof key !== "string" || key in known ? known[key as string] : key === "then" ? undefined : remote(key),
 }) as unknown as PaymentProvider;
 const owners: TrailFareOwners = {
@@ -69,6 +77,19 @@ _setTestServiceClient(bridge.client);
 const ledger = paymentLedgerAdapter(bridge.client);
 const deps = { provider: payments, store: supabaseBookingPaymentStore(bridge.client), ledger, now: () => new Date() } as unknown as PaymentSliceDeps;
 
+// ── a Buddy booking's payment, as the routes run it ──────────────────────────
+// Who the two people are is decided elsewhere and is not under test: everybody here is verified.
+const tax = createFakeTaxProvider();
+const buddyDeps: PaymentSliceDeps = {
+  provider: enforcePaymentPolicy(guardPaymentProvider(payments, () => null), { enabledMarkets: () => ["US"], taxProvider: () => tax }),
+  tax, store: deps.store, ledger, paymentsOperational: () => ({ operational: true, reason: "ok" }),
+  bookingParties: async () => ({ allowed: true }), personVerified: async () => "verified", newId: randomUUID, now: () => new Date(),
+};
+const buddy: Record<string, (d: PaymentSliceDeps, ...args: any[]) => Promise<unknown>> = {
+  onboard: startRecipientOnboarding, quote: quoteBookingPayment, checkout: startBookingCheckout, confirm: confirmBookingPayment,
+  refund: requestBookingRefund, plan: planMonthlyPayouts, execute: executePlannedPayouts,
+};
+
 const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   review: (scope) => fares.readFareReview(scope, owners),
   decide: (scope, command) => fares.decideFare(scope, fares.fareDecision.parse(command), owners),
@@ -77,6 +98,8 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
   departure: (scope, version) => fares.trailDeparture(scope, version, true, owners),
   webhook: (delivery: WebhookDelivery) => processPaymentWebhook(deps, delivery),
+  /** `at` is the time this worker believes it is, in ISO form. */
+  buddy: (operation: string, args: any[], at?: string) => buddy[operation]!(at ? { ...buddyDeps, now: () => new Date(at) } : buddyDeps, ...args),
   recover: (apply: boolean) => fares.recoverFareChargebacks(ledger, apply),
   // A webhook delivered twice meets its own receipt (pwe_pk); every other refused statement is a surprise.
   bridge: async () => ({ unmodelled: bridge.unmodelled, failed: bridge.failed.filter((f) => !/23505 .*"pwe_pk"/.test(f)) }),
