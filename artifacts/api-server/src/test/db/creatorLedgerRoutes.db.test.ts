@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { HAVE_DB, creatorLedgerPurgeSql, exec, rows, scalar, seedUser } from "./localDb.js";
 import { creatorPsqlClient, lit } from "./creatorLedgerPsqlClient.js";
 import { _setTestClient } from "../../lib/http.js";
@@ -63,7 +64,18 @@ function install() {
 }
 
 describe("the creator-economy routes over a real database (census-discovery §52)", { skip: !HAVE_DB }, () => {
-  let attributionA = "";
+  let attributionA = "", attributionB = "";
+  // Only the synthetic account responses are shared with the component replay.
+  const screens: Record<string, unknown> = {};
+  function remember(name:string, result:Awaited<ReturnType<typeof call>>) {
+    assert.equal(result.cache, 'private, no-store');
+    assert.equal(result.status, 200);
+    const raw = JSON.stringify(result.body);
+    for (const secret of [...users, attributionA, attributionB, 'private-dispute-note']) {
+      assert.ok(secret && !raw.includes(secret), 'private earnings must omit account IDs and reviewer notes');
+    }
+    screens[name] = result.body;
+  }
   before(async () => {
     creatorA = seedUser("p10rtA"); creatorB = seedUser("p10rtB"); admin = seedUser("p10rtAdmin");
     users.push(creatorA, creatorB, admin);
@@ -82,6 +94,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
       assert.equal(a.ok, true, JSON.stringify(a));
       if (!a.ok) return;
       if (creator === creatorA) attributionA = a.value.id;
+      else attributionB = a.value.id;
       assert.equal((await bookCreatorEarningUnderRule(sc, a.value.id)).ok, true);
     }
     const app = express();
@@ -110,8 +123,10 @@ describe("the creator-economy routes over a real database (census-discovery §52
     assert.equal(a.cache, "private, no-store");
     const cee = a.body.earnings.find((b: any) => b.sourceLedger === "creator_earning_entries");
     assert.equal(cee.provisional, 7000);
+    remember('original', a);
     const sneaky = await call("GET", `/creator-economy/me/earnings?creatorId=${creatorA}&beneficiary_user_id=${creatorA}`, "tok-b");
     assert.equal(sneaky.status, 200);
+    remember('other', sneaky);
     const bCee = sneaky.body.earnings.find((b: any) => b.sourceLedger === "creator_earning_entries");
     assert.equal(bCee.provisional, 2800, "B's own figure, whatever the query string says");
     const conv = await call("GET", "/creator-economy/me/attributions", "tok-b");
@@ -149,6 +164,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
     const again = await call("POST", `/admin/creator-ledger/attributions/${attributionA}/hold`, "tok-admin", { reason: "again" });
     assert.deepEqual([again.status, again.body.reason], [409, "already_held"]);
     const mine = await call("GET", "/creator-economy/me/earnings", "tok-a");
+    remember('held', mine);
     const cee = mine.body.earnings.find((b: any) => b.sourceLedger === "creator_earning_entries");
     assert.deepEqual([cee.provisional, cee.held, cee.available], [0, 7000, 0], "the creator sees it HELD, never payable");
   });
@@ -156,6 +172,7 @@ describe("the creator-economy routes over a real database (census-discovery §52
   test("RT5. release and reversal over HTTP, each audited; a repeat reversal is a conflict; the trail reads back whole", async () => {
     const rel = await call("POST", `/admin/creator-ledger/attributions/${attributionA}/release`, "tok-admin", { reason: "support verified the bookings" });
     assert.equal(rel.status, 201, JSON.stringify(rel.body));
+    remember('released', await call('GET', '/creator-economy/me/earnings', 'tok-a'));
     const trail = await call("GET", `/admin/creator-ledger/attributions/${attributionA}/audit`, "tok-admin");
     assert.equal(trail.status, 200);
     const tk = trail.body.entries.find((e: any) => e.entry_reason === "revenue_share").transaction_key;
@@ -186,5 +203,25 @@ describe("the creator-economy routes over a real database (census-discovery §52
     const cee = r.body.earnings.find((b: any) => b.sourceLedger === "creator_earning_entries");
     assert.equal(cee.provisional, 0, "the reversed revenue share is no longer provisional");
     assert.equal(cee.reversedNet, 0, "the reversal pair nets to zero");
+    remember('reversed', r);
+  });
+
+  test("RT7. a private dispute hold changes only the other creator's own view", async () => {
+    const path = '/admin/creator-ledger/attributions/' + attributionB;
+    const hold = await call('POST',path+'/hold','tok-admin',{reason:'private-dispute-note'});
+    assert.equal(hold.status,201);
+    const held = await call('GET','/creator-economy/me/earnings','tok-b');
+    remember('disputed',held);
+    const bucket = held.body.earnings.find((b:any)=>b.sourceLedger==='creator_earning_entries');
+    assert.deepEqual([bucket.provisional,bucket.held,bucket.available],[0,2800,0]);
+    const own = await call('GET','/creator-economy/me/earnings','tok-a');
+    assert.deepEqual(own.body,screens.reversed);
+    const release = await call('POST',path+'/release','tok-admin',{reason:'dispute withdrawn'});
+    assert.equal(release.status,201);
+    const restored = await call('GET','/creator-economy/me/earnings','tok-b');
+    remember('restored',restored);
+    assert.deepEqual(restored.body,screens.other);
+    const out = process.env.CREATOR_REVIEW_EXPORT;
+    if (out) writeFileSync(out,JSON.stringify(screens)+'\n',{mode:0o600});
   });
 });

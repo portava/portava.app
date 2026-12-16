@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { displayAmount } from '../../src/features/eventMenu/api';
-import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { fetchOwnedApi } from '../../src/services/ownedApiRequest';
 import { PP } from '../../src/theme/passportTokens';
@@ -35,21 +35,26 @@ function amount(value: number, group: z.infer<typeof unit>) {
 
 export default function EarningsScreen() {
   const viewer = usePrivateSurfaceKey();
-  return <PrivateLedger key={viewer}/>;
+  const [attempt,retry] = useState(0);
+  return <PrivateLedger key={viewer+':'+attempt} refresh={()=>retry(n=>n+1)}/>;
 }
 
-function PrivateLedger() {
+function PrivateLedger({refresh}:{refresh:()=>void}) {
   const [data,setData] = useState<z.infer<typeof ledger>>();
   const [message,setMessage] = useState('Loading earnings…');
   const [eligibility,setEligibility] = useState('');
-  const [attempt,retry] = useState(0);
   const [limit,setLimit] = useState(25);
-  useEffect(() => {
+  usePrivateFocusEffect(useCallback(() => {
     const controller = new AbortController();
     const owner = captureMessagingOwnerRequest();
     const current = () => !controller.signal.aborted && !!owner?.isCurrent();
     setData(undefined); setEligibility(''); setLimit(25);
-    if (!owner) { setMessage('Sign in to view your earnings.'); return; }
+    const retire = () => {
+      controller.abort();
+      owner?.invalidate();
+      setData(undefined); setEligibility(''); setMessage('');
+    };
+    if (!owner) { setMessage('Sign in to view your earnings.'); return retire; }
     setMessage('Loading earnings…');
     const options = {owner, signal:controller.signal};
     void (async () => {
@@ -72,8 +77,8 @@ function PrivateLedger() {
         } catch { if (current()) setEligibility('Payout eligibility is unavailable.'); }
       } catch { if (current()) setMessage('Your earnings could not be loaded.'); }
     })();
-    return () => controller.abort();
-  },[attempt]);
+    return retire;
+  },[]));
 
   return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
     <Pressable accessibilityRole="button" onPress={() => router.back()}><Text style={styles.link}>Back</Text></Pressable>
@@ -92,7 +97,7 @@ function PrivateLedger() {
     </View>)}
     {data && limit < data.entries.length && <Pressable accessibilityRole="button" onPress={() => setLimit(limit+25)}>
       <Text style={styles.link}>More entries</Text></Pressable>}
-    <Pressable accessibilityRole="button" onPress={() => retry(n => n+1)}><Text style={styles.link}>Refresh earnings</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={refresh}><Text style={styles.link}>Refresh earnings</Text></Pressable>
   </ScrollView></SafeAreaView>;
 }
 const styles = StyleSheet.create({
