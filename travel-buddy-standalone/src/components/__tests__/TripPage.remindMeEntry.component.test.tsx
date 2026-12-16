@@ -24,6 +24,7 @@ const mockRemove = jest.fn();
 jest.mock('../../hooks/useTripSavedPlaces', () => ({
   useTripSavedPlaces: () => ({
     places: [
+      { id: 'g1', name: 'Hill', type: 'hidden_gem', category: 'Outdoors' },
       { id: 'place-1', name: 'Time Out Market', category: 'Food hall', address: 'Av. 24 de Julho, Lisbon' },
     ],
     loading: false,
@@ -37,6 +38,12 @@ import { TripSavedPlacesSection } from '../TripPage.tsx';
 describe('TripSavedPlacesSection — "Remind me" entry point', () => {
   beforeEach(() => {
     mockPush.mockClear();
+  });
+
+  it('preserves a Hidden Gem ID and destination on the reminder', async () => {
+    await render(<TripSavedPlacesSection tripId="trip-abc" />);
+    await fireEvent.press(screen.getByTestId('saved-place-remind-g1'));
+    expect(mockPush).toHaveBeenCalledWith(expect.stringContaining('targetId=g1&savedPlaceKind=hidden_gem'));
   });
 
   it('pushes /reminders/new with a preset saved_place target when tapped', async () => {

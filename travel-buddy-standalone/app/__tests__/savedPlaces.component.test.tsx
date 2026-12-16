@@ -28,15 +28,32 @@ it('labels a successful empty library, and shows Retry instead of empty when the
  await fireEvent.press(screen.getByLabelText('Retry'));
  expect(await screen.findByText('No saved places yet')).toBeTruthy();
 });
-it('keeps cached rows on an offline read and opens their actual place with both coordinates', async () => {
+it('keeps offline rows and opens a saved reference without copying private fields into the URL', async () => {
  jest.mocked(loadSavedPlaces).mockResolvedValue({ state: 'offline', places: [cafe], unavailableSources: ['community'] });
  await render(<SavedPlacesScreen />);
  expect(await screen.findByText('Could not connect. Showing places saved on this device.')).toBeTruthy();
  expect(screen.getByText('Cebu, Philippines')).toBeTruthy();
  expect(screen.getByText('Waiting to sync')).toBeTruthy();
  await fireEvent.press(screen.getByLabelText('Open Harbor Café'));
- expect(router.push).toHaveBeenCalledWith({ pathname: '/place/[id]', params: { id: cafe.placeId, name: cafe.title, lat: '0', lng: '123.9' } });
+ expect(router.push).toHaveBeenCalledWith('/place/canonical-id?savedPlaceId=canonical-id');
+ expect(JSON.stringify(jest.mocked(router.push).mock.calls)).not.toContain(cafe.title);
 });
+it.each([
+  ['db/p1', 'db/p1', undefined, '/place/p1?savedPlaceId=db%2Fp1'],
+  ['node/23', 'node/23', undefined, '/place/node%2F23?savedPlaceId=node%2F23'],
+  ['node/23', '99999999-9999-4999-8999-999999999999', undefined, '/place/99999999-9999-4999-8999-999999999999'],
+  ['gem-9', 'gem-9', 'hidden_gem', '/gems/gem-9'],
+  ['osm:node/35', 'osm:node/35', undefined, '/place/osm%3Anode%2F35?savedPlaceId=osm%3Anode%2F35'],
+  ['db/../../wrong', 'no-key', undefined, null],
+] as const)('resolves the library identifier %s with its current key %s', async (placeId, key, savedPlaceKind, expected) => {
+  const place = { ...cafe, placeId, key, savedPlaceKind };
+  jest.mocked(loadSavedPlaces).mockResolvedValue({ state: 'offline', places: [place], unavailableSources: ['wishlist'] });
+  const view = await render(<SavedPlacesScreen />);
+  await fireEvent.press(await view.findByText(cafe.title));
+  if (expected) expect(router.push).toHaveBeenCalledWith(expected);
+  else expect(router.push).not.toHaveBeenCalled();
+});
+
 it('uses the real collection picker to file a saved place into a newly created collection', async () => {
  jest.mocked(loadSavedPlaces).mockResolvedValue({ state: 'ready', places: [cafe], unavailableSources: [] });
  jest.mocked(readCollections).mockResolvedValue({ ok: true, data: [collection('old', 'Favorites')] });

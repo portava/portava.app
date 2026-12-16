@@ -64,6 +64,7 @@ async function getNotifier(): Promise<NotifierLike> {
 export type ReminderTargetType = 'trip' | 'plan_item' | 'saved_place' | 'custom';
 
 export interface Reminder {
+  savedPlaceKind?: 'place' | 'hidden_gem';
   id: string;
   title: string;
   note: string | null;
@@ -88,6 +89,7 @@ export interface Reminder {
 }
 
 export interface CreateReminderInput {
+  savedPlaceKind?: 'place' | 'hidden_gem';
   title: string;
   note?: string | null;
   remindAt: string;
@@ -268,6 +270,7 @@ export async function createReminder(input: CreateReminderInput, storage: Storag
       targetType: input.targetType, targetId: input.targetId ?? null,
       tripId: input.targetType === 'plan_item' ? (input.tripId ?? null) : null,
       targetLabel: input.targetLabel ?? null,
+      ...(input.targetType === 'saved_place' && input.savedPlaceKind ? { savedPlaceKind: input.savedPlaceKind } : {}),
       status: 'upcoming', notificationId: null, createdAt: now, updatedAt: now,
     };
     return (await commit(storage, owner, destination, null, reminder, true))!;

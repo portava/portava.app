@@ -13,17 +13,23 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
+import { loadSavedPlaces } from '../../../src/services/savedPlaces.ts';
+jest.mock('../../../src/services/savedPlaces.ts', () => ({
+  ...jest.requireActual('../../../src/services/savedPlaces.ts'), loadSavedPlaces: jest.fn(),
+}));
 import PlaceDetailScreen from '../[id].tsx';
 import type { CanonicalPlace } from '../../../src/types/canonicalPlace.ts';
 import type { PlaceLivingResponse } from '../../../src/types/placeLiving.ts';
 import type { DiscoveryPlace } from '../../../src/services/discovery.ts';
+import { checkSaved } from '../../../src/services/collections.ts';
 import { getPlaceLiveStatus } from '../../../src/services/discovery.ts';
 
 // ── Controllable mock state (must be `mock`-prefixed for jest hoisting) ────────
 
 const mockGetCanonicalPlace = jest.fn<Promise<CanonicalPlace | null>, [string]>();
 // The route params the screen receives; the discovery-fallback case swaps them.
+let mockViewer = 'user-test-1';
 let mockParams: Record<string, string> = { id: 'place-uuid-1' };
 const mockGetPlaceLiving    = jest.fn<Promise<PlaceLivingResponse | null>, [string]>();
 
@@ -51,7 +57,7 @@ jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({
 
 jest.mock('../../../src/context/SessionContext.tsx', () => ({
   ...jest.requireActual('../../../src/context/SessionContext.tsx'),
-  useSession: () => ({ isAuthed: true, userId: 'user-test-1' }),
+  useSession: () => ({ isAuthed: !!mockViewer, userId: mockViewer }),
 }));
 
 // NOTE: intentionally exhaustive — react-native-safe-area-context pulls native
@@ -209,9 +215,71 @@ function makeLiving(): PlaceLivingResponse {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
+  mockViewer = 'user-test-1';
   mockGetCanonicalPlace.mockReset();
   mockGetPlaceLiving.mockReset();
   mockParams = { id: 'place-uuid-1' };
+});
+
+it('opens an unsynced map save with the current signed-in library and no invented canonical request', async () => {
+  mockParams = { id: 'node/42', savedPlaceId: 'node/42' };
+  jest.mocked(getPlaceLiveStatus).mockClear();
+  jest.mocked(checkSaved).mockClear();
+  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: 'offline', unavailableSources: ['wishlist'],
+    places: [{ key: 'node/42', placeId: 'node/42', collectionEntityId: null, title: 'Pier market', pending: true,
+      city: 'Lima', country: 'Peru', latitude: 0, longitude: -77, savedAt: null, sources: ['wishlist'],
+      listIds: ['global'], collectionIds: [] }] });
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByText('Pier market')).toBeTruthy();
+  expect(view.getByText('0.0000, -77.0000')).toBeTruthy();
+  expect(getPlaceLiveStatus).not.toHaveBeenCalled();
+  expect(checkSaved).not.toHaveBeenCalled();
+  expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
+  expect(mockGetPlaceLiving).not.toHaveBeenCalled();
+});
+
+it.each(['mismatch', 'duplicate', 'gem', 'signed out'])('refuses a saved preview for %s', async scenario => {
+  const id = 'node/42';
+  mockParams = { id, savedPlaceId: scenario === 'mismatch' ? 'node/43' : id };
+  const row = { key: id, placeId: id, collectionEntityId: null, title: 'Private title', pending: true,
+    city: null, country: null, latitude: null, longitude: null, savedAt: null, sources: ['wishlist'] as ['wishlist'],
+    listIds: ['global'], collectionIds: [], savedPlaceKind: scenario === 'gem' ? 'hidden_gem' as const : undefined };
+  jest.mocked(loadSavedPlaces).mockReset().mockResolvedValue({ state: 'ready', unavailableSources: [],
+    places: scenario === 'duplicate' ? [row, row] : [row] });
+  if (scenario === 'signed out') mockViewer = '';
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByText('Place not available')).toBeTruthy();
+  expect(view.queryByText('Private title')).toBeNull();
+  if (scenario === 'signed out') expect(loadSavedPlaces).not.toHaveBeenCalled();
+});
+
+it('discards a late library response after switching accounts', async () => {
+  mockParams = { id: 'node/42', savedPlaceId: 'node/42' };
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  jest.mocked(loadSavedPlaces).mockImplementationOnce(async () => {
+    await pending;
+    return { state: 'ready', unavailableSources: [], places: [{ key: 'node/42', placeId: 'node/42',
+      title: 'Previous owner', pending: false, city: null, country: null, latitude: 1, longitude: 2,
+      collectionEntityId: null, savedAt: null, sources: ['wishlist'], listIds: [], collectionIds: [] }] };
+  }).mockResolvedValueOnce({ state: 'ready', places: [], unavailableSources: [] });
+  const view = await render(<PlaceDetailScreen />);
+  mockViewer = 'other';
+  await view.rerender(<PlaceDetailScreen />);
+  await act(async () => { finish(); });
+  expect(await view.findByText('Place not available')).toBeTruthy();
+  expect(view.queryByText('Previous owner')).toBeNull();
+});
+
+it('does not replace a refused library read with a place supplied in the link', async () => {
+  mockParams = { id: 'node/42', savedPlaceId: 'node/42',
+    placeJson: encodeURIComponent(JSON.stringify({ id: 'node/42', name: 'Stale title' })) };
+  mockGetCanonicalPlace.mockResolvedValue(null);
+  mockGetPlaceLiving.mockResolvedValue(null);
+  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: 'unavailable', unavailableSources: ['wishlist'], places: [] });
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByText('Place not available')).toBeTruthy();
+  expect(view.queryByText('Stale title')).toBeNull();
 });
 
 describe('PlaceDetailScreen — living endpoint unavailable (null)', () => {

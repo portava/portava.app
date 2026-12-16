@@ -50,7 +50,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   const insets = useSafeAreaInsets();
   const { isAuthed, configured } = useSession();
   const params = useLocalSearchParams<{
-    targetType?: string; targetId?: string; tripId?: string; targetLabel?: string;
+    targetType?: string; targetId?: string; tripId?: string; targetLabel?: string; savedPlaceKind?: string;
   }>();
 
   const presetTargetType = (params.targetType as ReminderTargetType | undefined) ?? null;
@@ -58,6 +58,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   const [targetType, setTargetType] = useState<ReminderTargetType>(presetTargetType ?? 'custom');
   const [targetId, setTargetId] = useState<string | null>(params.targetId ?? null);
   const [tripId, setTripId] = useState<string | null>(params.tripId ?? null);
+  const [savedPlaceKind, setSavedPlaceKind] = useState<'hidden_gem' | 'place' | undefined>(
+    params.savedPlaceKind === 'hidden_gem' || params.savedPlaceKind === 'place' ? params.savedPlaceKind : undefined);
   const [targetLabel, setTargetLabel] = useState<string | null>(params.targetLabel ?? null);
 
   const [title, setTitle] = useState(params.targetLabel ?? '');
@@ -101,6 +103,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     setTargetId(null);
     setTripId(null);
     setTargetLabel(null);
+    setSavedPlaceKind(undefined);
     setPlanItems([]);
   }
 
@@ -125,6 +128,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
 
   function selectPlace(place: BookmarkedPlace) {
     setTargetId(place.id);
+    setSavedPlaceKind(place.type === 'hidden_gem' ? 'hidden_gem' : 'place');
     setTargetLabel(place.name);
     if (!title) setTitle(place.name);
   }
@@ -165,6 +169,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         targetId,
         tripId: targetType === 'plan_item' ? tripId : null,
         targetLabel,
+        ...(savedPlaceKind ? { savedPlaceKind } : {}),
       });
       if (!current()) return;
       if (!saved.notificationId) {

@@ -394,7 +394,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                 hitSlop={8}
                 onPress={() => {
                   router.push(
-                    `/reminders/new?targetType=saved_place&targetId=${encodeURIComponent(place.id)}&targetLabel=${encodeURIComponent(place.name)}` as any,
+                    `/reminders/new?targetType=saved_place&targetId=${encodeURIComponent(place.id)}${place.type === 'hidden_gem' ? '&savedPlaceKind=hidden_gem' : place.type ? '&savedPlaceKind=place' : ''}&targetLabel=${encodeURIComponent(place.name)}` as any,
                   );
                 }}
                 accessibilityLabel={`Remind me about ${place.name}`}

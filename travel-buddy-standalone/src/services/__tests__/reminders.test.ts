@@ -79,6 +79,16 @@ describe('reminders service', () => {
     assert.equal(all[0].id, r.id);
   });
 
+  it('keeps the saved target kind across edits and reopening without tagging other targets', async () => {
+    const gem = await createReminder({ title: 'Hill', targetId: 'g1', remindAt: FUTURE,
+      targetType: 'saved_place', savedPlaceKind: 'hidden_gem' }, storage);
+    await editReminder(gem.id, { title: 'Hill at sunset' }, storage);
+    assert.equal((await getReminder(gem.id, storage))?.savedPlaceKind, 'hidden_gem');
+    const trip = await createReminder({ title: 'Flight', targetId: 't1', remindAt: FUTURE,
+      targetType: 'trip', savedPlaceKind: 'hidden_gem' }, storage);
+    assert.equal((await getReminder(trip.id, storage))?.savedPlaceKind, undefined);
+  });
+
   it('rejects a plan_item reminder without a tripId — TripPlanItem has no standalone lookup', async () => {
     await assert.rejects(
       () => createReminder({ title: 'x', remindAt: FUTURE, targetType: 'plan_item', targetId: 'item1' }, storage),

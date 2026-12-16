@@ -49,6 +49,10 @@ jest.mock('../../../src/services/reminders.ts', () => ({
   getReminder: (...args: Parameters<typeof mockGetReminder>) => mockGetReminder(...args),
 }));
 
+import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
+jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
+  ...jest.requireActual('../../../src/services/ownedApiRequest.ts'), fetchOwnedApi: jest.fn(),
+}));
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -105,6 +109,72 @@ describe('ReminderDetailScreen — target row navigation', () => {
 
     expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/place/place-9');
+  });
+
+  it.each([
+    ['db/abc-9', undefined, '/place/abc-9'],
+    ['g-9', 'hidden_gem', '/gems/g-9'],
+    ['node/42', undefined, '/place/node%2F42?savedPlaceId=node%2F42'],
+    ['osm/way/123', undefined, '/place/osm%2Fway%2F123?savedPlaceId=osm%2Fway%2F123'],
+    ['db/../wrong', undefined, null],
+    ['unknown/abc', undefined, null],
+    [null, undefined, null],
+  ])('routes the saved source %s without guessing an unsupported target', async (targetId, savedPlaceKind, path) => {
+    mockReminder = makeReminder({ targetType: 'saved_place', targetId, savedPlaceKind, targetLabel: 'Market' });
+    const view = await render(<ReminderDetailScreen />);
+    await fireEvent.press(await view.findByText('Market'));
+    if (path) expect(mockPush).toHaveBeenCalledWith(path);
+    else expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['hidden_gem', '/gems/'], ['place', '/place/'], [null, '/place/'], ['ambiguous', null],
+  ] as const)('looks up a legacy UUID once and honors only the matching source kind %s', async (kind, prefix) => {
+    const targetId = '01234567-89ab-4cde-89ab-0123456789ab';
+    mockReminder = makeReminder({ targetType: 'saved_place', targetId, targetLabel: 'Market' });
+    jest.mocked(fetchOwnedApi).mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ targetId, kind }) });
+    const view = await render(<ReminderDetailScreen />);
+    await fireEvent.press(await view.findByText('Market'));
+    expect(fetchOwnedApi).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(fetchOwnedApi).mock.calls[0]?.[0]).toBe('/api/wishlist?reminderTarget=' + targetId);
+    if (prefix) expect(mockPush).toHaveBeenCalledWith(prefix + targetId);
+    else expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed lookup and handles the older owner-filtered wishlist response', async () => {
+    const targetId = '01234567-89ab-4cde-89ab-0123456789ab';
+    mockReminder = makeReminder({ targetType: 'saved_place', targetId, targetLabel: 'Market' });
+    jest.mocked(fetchOwnedApi).mockReset()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({
+        places: [{ id: 'other' }, { id: targetId, type: 'hidden_gem', name: 'Never send this' }],
+      }) });
+    const view = await render(<ReminderDetailScreen />);
+    await fireEvent.press(await view.findByText('Market'));
+    expect(await view.findByText(/Tap the name to retry/)).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByText('Market'));
+    expect(mockPush).toHaveBeenCalledWith('/gems/' + targetId);
+    expect(view.queryByText(/Tap the name to retry/)).toBeNull();
+  });
+
+  it('retires a pending lookup on unmount and ignores a late result', async () => {
+    const targetId = '01234567-89ab-4cde-89ab-0123456789ab';
+    mockReminder = makeReminder({ targetType: 'saved_place', targetId, targetLabel: 'Market' });
+    let finish!: () => void;
+    const response = new Promise<void>(resolve => { finish = resolve; });
+    jest.mocked(fetchOwnedApi).mockReset().mockImplementation(async () => {
+      await response;
+      return { ok: true, status: 200, json: async () => ({ targetId, kind: 'hidden_gem' }) };
+    });
+    const view = await render(<ReminderDetailScreen />);
+    const row = await view.findByText('Market');
+    await fireEvent.press(row);
+    await fireEvent.press(row);
+    expect(fetchOwnedApi).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    await act(async () => { finish(); });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it('custom reminder: no target row is rendered at all (no targetLabel), nothing to navigate', async () => {

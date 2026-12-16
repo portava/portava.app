@@ -18,6 +18,9 @@ import {
   View, Text, ScrollView, StyleSheet, ActivityIndicator, Pressable, Linking,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
+import { savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, ListPlus, Bell } from 'lucide-react-native';
@@ -84,7 +87,7 @@ function parsePlaceJson(raw: string | string[] | undefined): DiscoveryPlace | nu
 
 // ── Discovery-place fallback view ─────────────────────────────────────────────
 
-function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
+function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPlace; savedPreview?: boolean }) {
   const [saved, setSaved] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus] = useState<PlaceLiveStatus | null>(null);
@@ -92,20 +95,24 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
   useEffect(() => {
     let cancelled = false;
     setSaved(false);
+    if (savedPreview) return;
     checkSaved('place', place.id)
       .then(({ saved: s, ok }) => { if (!cancelled && ok !== false) setSaved(s); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id]);
+  }, [place.id, savedPreview]);
 
   useEffect(() => {
     setLiveStatus(null);
+    // A private device save is not a public map result. Do not automatically
+    // send its label or coordinates to the live-status endpoint.
+    if (savedPreview) return;
     let cancelled = false;
     getPlaceLiveStatus(place.name, { lat: place.lat, lng: place.lng }) // lead ruling D-67: the place's own coordinates
       .then((ls) => { if (!cancelled) setLiveStatus(ls); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id, place.lat, place.lng]);
+  }, [place.id, place.lat, place.lng, savedPreview]);
 
   const liveOpenNow: boolean | null =
     liveStatus?.available && typeof liveStatus.openNow === 'boolean'
@@ -144,6 +151,7 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
         <View style={fb.headerRow}>
           <View style={[fb.accentDot, { backgroundColor: accent }]} />
           <View style={{ flex: 1 }}>
+            {savedPreview ? <Text accessibilityRole="header" style={t.bodyStrong}>{place.name}</Text> : null}
             {place.type ? (
               <Text style={[fb.type, { color: accent }]}>{capitalize(place.type)}</Text>
             ) : null}
@@ -160,7 +168,7 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
               </Text>
             ) : null}
           </View>
-          <Pressable
+          {!savedPreview && <Pressable
             style={[fb.saveBtn, saved && fb.saveBtnActive]}
             onPress={() => {
               const next = !saved;
@@ -172,7 +180,7 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
             hitSlop={8}
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          </Pressable>
+          </Pressable>}
         </View>
 
         {/* Address */}
@@ -304,7 +312,44 @@ function capitalize(s: string) {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function PlaceDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string }>();
+  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string; savedPlaceId?: string }>();
+  if (params.savedPlaceId !== undefined) {
+    // A library link conveys identifiers only. Never fall back to map JSON
+    // after a failed or refused read, even if the link supplies both.
+    const { id, savedPlaceId } = params;
+    if (typeof id !== 'string' || typeof savedPlaceId !== 'string' || !id || !savedPlaceId) return <PlaceUnavailable />;
+    return <SavedPlaceDetail id={id} raw={savedPlaceId} />;
+  }
+  return <PlacePage params={params} />;
+}
+
+function SavedPlaceDetail(props: { id: string; raw: string }) {
+  const scope = usePrivateSurfaceKey();
+  const { isAuthed, userId } = useSession();
+  if (!isAuthed || !userId) return <PlaceUnavailable />;
+  return <SavedPlaceRead key={JSON.stringify([scope, userId, props.id, props.raw])} {...props} />;
+}
+
+function SavedPlaceRead({ id, raw }: { id: string; raw: string }) {
+  const [place, setPlace] = useState<DiscoveryPlace | null>();
+  usePrivateFocusEffect(useCallback(() => {
+    let current = true;
+    setPlace(undefined);
+    void loadSavedPlaces().then(result => {
+      if (current) setPlace(savedPlacePreview(id, raw, result.places));
+    }).catch(() => { if (current) setPlace(null); });
+    return () => { current = false; setPlace(undefined); };
+  }, [id, raw]));
+  if (place === null) return <PlaceUnavailable />;
+  return (
+    <>
+      <Stack.Screen options={{ title: 'Saved place' }} />
+      {place ? <DiscoveryFallback place={place} savedPreview /> : <View style={ps.centered}><ActivityIndicator /></View>}
+    </>
+  );
+}
+
+function PlacePage({ params }: { params: { id: string; placeJson?: string; city?: string } }) {
   const id = firstParam(params.id);
   const city = firstParam(params.city);
 
@@ -475,7 +520,10 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  // ── Nothing available ───────────────────────────────────────────────────────
+  return <PlaceUnavailable />;
+}
+
+function PlaceUnavailable() {
   return (
     <>
       <Stack.Screen options={{ title: 'Place' }} />

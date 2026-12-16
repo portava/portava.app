@@ -16,6 +16,9 @@ import {
 } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
+import { lookupSavedPlaceKind } from '../../src/services/savedPlaces.ts';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { needsSavedPlaceKind, savedPlacePath } from '../../src/lib/savedPlaceDestination.ts';
 import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
@@ -31,10 +34,10 @@ const TARGET_ICON: Record<ReminderTargetType, typeof Sparkles> = {
   saved_place: Bookmark,
 };
 
-const TARGET_ROUTE: Record<Exclude<ReminderTargetType, 'custom'>, (r: Reminder) => string> = {
+const TARGET_ROUTE: Record<Exclude<ReminderTargetType, 'custom'>, (r: Reminder) => string | null> = {
   trip: (r) => `/trip/${r.targetId}`,
   plan_item: (r) => `/plan/${r.tripId}`,
-  saved_place: (r) => `/place/${r.targetId}`,
+  saved_place: (r) => savedPlacePath(r.targetId, r.savedPlaceKind),
 };
 
 const SNOOZE_OPTIONS: Array<{ label: string; minutes: number }> = [
@@ -61,6 +64,18 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const lookup = React.useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [targetError, setTargetError] = useState('');
+
+  usePrivateFocusEffect(useCallback(() => {
+    setChecking(false);
+    setTargetError('');
+    return () => {
+      lookup.current?.abort();
+      lookup.current = null;
+    };
+  }, [id]));
 
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
@@ -157,6 +172,32 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     ]);
   }
 
+  async function openTarget(item: Reminder, path: string) {
+    if (!current() || lookup.current) return;
+    if (item.targetType !== 'saved_place' || !needsSavedPlaceKind(item.targetId, item.savedPlaceKind)) {
+      router.push(path as never);
+      return;
+    }
+    const controller = new AbortController();
+    lookup.current = controller;
+    setChecking(true);
+    setTargetError('');
+    try {
+      const kind = await lookupSavedPlaceKind(item.targetId, controller.signal);
+      if (!current() || controller.signal.aborted) return;
+      const destination = kind === 'ambiguous' ? null : savedPlacePath(item.targetId, kind);
+      if (destination) router.push(destination as never);
+      else setTargetError('More than one match. Open Saved Places to choose.');
+    } catch {
+      if (current() && !controller.signal.aborted) setTargetError('Could not check this place. Tap the name to retry.');
+    } finally {
+      if (lookup.current === controller) {
+        lookup.current = null;
+        if (current()) setChecking(false);
+      }
+    }
+  }
+
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
@@ -188,7 +229,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   }
 
   const Icon = TARGET_ICON[reminder.targetType];
-  const targetRouteFn = reminder.targetType !== 'custom' ? TARGET_ROUTE[reminder.targetType] : null;
+  const targetRoute = reminder.targetType !== 'custom' ? TARGET_ROUTE[reminder.targetType]?.(reminder) : null;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -206,13 +247,17 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         {reminder.targetLabel && (
           <Pressable
             style={styles.targetRow}
-            disabled={!targetRouteFn}
-            onPress={() => { if (current() && targetRouteFn) router.push(targetRouteFn(reminder) as any); }}
+            disabled={!targetRoute || checking}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !targetRoute || checking, busy: checking }}
+            onPress={() => { if (targetRoute) void openTarget(reminder, targetRoute); }}
           >
-            <Icon size={16} color={color.signal} />
+            {checking ? <ActivityIndicator /> : <Icon size={16} color={color.signal} />}
             <Text style={styles.targetText} numberOfLines={1}>{reminder.targetLabel}</Text>
           </Pressable>
         )}
+
+        {targetError ? <Text accessibilityRole="alert" style={styles.targetText}>{targetError}</Text> : null}
 
         {reminder.status === 'completed' && (
           <View style={styles.completedBanner}>

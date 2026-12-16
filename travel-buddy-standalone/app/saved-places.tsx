@@ -6,6 +6,7 @@ import { AppHeader } from '../src/components/ui/AppHeader';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { SaveToCollectionSheet } from '../src/components/SaveToCollectionSheet';
+import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { loadSavedPlaces, fileSavedPlace, type SavedPlaceSummary } from '../src/services/savedPlaces';
 import { color, space, type as t } from '../src/theme/tokens';
@@ -52,10 +53,11 @@ function SavedPlacesList() {
         contentContainerStyle={s.list}
         ListHeaderComponent={notice ? <ErrorState message={notice} onRetry={reload} /> : null}
         ListEmptyComponent={result.state === 'ready' ? <EmptyState icon={Bookmark} title="No saved places yet" description="Bookmark a place on Discovery or the map to find it here." /> : null}
-        renderItem={({item}) => <View style={s.row}>
+        renderItem={({item}) => {
+          const path = savedPlacePath(item.placeId, item.savedPlaceKind, item);
+          return <View style={s.row}>
           <Pressable style={s.place} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`}
-            onPress={() => router.push({pathname:'/place/[id]',params:{id:item.placeId, name:item.title,
-              ...(item.latitude != null && item.longitude != null ? {lat:String(item.latitude), lng:String(item.longitude)} : {})}} as never)}>
+            disabled={!path} onPress={() => { if (path) router.push(path as never); }}>
             <MapPin color={color.deep} size={20} />
             <View style={s.label}><Text style={s.title}>{item.title}</Text>
               {[item.city,item.country].filter(Boolean).length > 0 && <Text style={s.detail}>{[item.city,item.country].filter(Boolean).join(', ')}</Text>}
@@ -65,7 +67,8 @@ function SavedPlacesList() {
           <Pressable style={s.file} accessibilityRole="button" accessibilityLabel={`Organize ${item.title}`} onPress={() => setSelected(item)}>
             <FolderPlus color={color.deep} size={20} />
           </Pressable>
-        </View>} />}
+        </View>;
+        }} />}
     {selected && placeFiling && <SaveToCollectionSheet key={selected.key} visible entityType="place" entityId={selected.placeId}
       isSaved savedPlace={placeFiling} onClose={close} onSaved={() => { close(); void reload(); }} />}
   </View>;
