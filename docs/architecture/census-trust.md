@@ -4400,7 +4400,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
   Under `hosting`, a group-trip change is refused at every shared-plan door, and a solo trip goes through. The
   shared-plan doors are add, edit, remove, delete and reorder, plus add-to-plan from places, meetups, gems,
   reservations, events, the layover plan and Telegraph suggestions; the first is
-  `artifacts/api-server/src/routes/trips.ts:1851#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
+  `artifacts/api-server/src/routes/trips.ts:1833#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
   CREATE_PROPOSAL and `/replan`) refuse under `hosting` or `messaging`. Each refusal uses the restriction's own
   sentence.
 - **Compass.** The tools' create_proposal and add_to_trip, and both confirms (plan proposal and Autopilot), go through

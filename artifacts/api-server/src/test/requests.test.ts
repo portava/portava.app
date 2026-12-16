@@ -15,6 +15,7 @@
  *
  * Run: node --import tsx/esm --test src/test/requests.test.ts
  */
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -182,6 +183,7 @@ function makeFakeClient(state: State) {
 
   return {
     from,
+    rpc: legacyInvitationFixture(state),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -918,7 +920,7 @@ describe("Trip invitations across Requests and Trips", () => {
     [action("accept"),"alice-tok"], [action("decline"),"alice-tok"], [action("cancel"),"carol-tok"],
     ["/api/trips/"+TRIP_ID+"/accept-invite","alice-tok"], ["/api/trips/"+TRIP_ID+"/decline-invite","alice-tok"],
   ]) {
-    for (const race of ["accepted","replaced","withdrawn","deleted"]) {
+    for (const race of ["accepted","replaced","withdrawn","deleted","transferred"]) {
       it(path+" does not change a concurrently "+race+" invitation",async () => {
         const s = handover();
         s.beforeWrite = () => {
@@ -927,6 +929,7 @@ describe("Trip invitations across Requests and Trips", () => {
           if (race==="replaced") first.created_at=T2;
           if (race==="withdrawn") first.status="removed";
           if (race==="deleted") s.trip_members.shift();
+          if (race==="transferred") s.trips[0].owner_id=BOB_ID;
         };
         await check(s,async port => {
           const r=await post(port,path,token,{inviteeId:ALICE_ID});

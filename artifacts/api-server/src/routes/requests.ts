@@ -1,4 +1,4 @@
-import { reviewedInvitation, matchPendingInvite, confirmInviteWrite, declineHost, recordTripDecline } from "../domain/trips/commands/tripInviteResponse.js";
+import { reviewedInvitation, respondLegacyInvitation, declineHost } from "../domain/trips/commands/tripInviteResponse.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readBlockExclusions, isExcluded } from "../lib/exclusionSet.js";
 import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
@@ -47,7 +47,7 @@ const router = Router();
  * Trip Kernel gate (Trips spec §4; domain/trips/commands/tripKernel.ts; migrations 2420/2450).
  * `sc` is auth.client — the service-role client — which is what the kernel
  * function requires. Returns it when `trip_kernel_enabled` is TRUE, else null;
- * null means the pre-kernel direct write runs exactly as before. The flag read
+ * null uses the legacy invitation transaction without a kernel event. The flag read
  * is fail-closed. Same shape as routes/trips.ts.
  */
 async function tripKernel(sc: any): Promise<any | null> {
@@ -670,10 +670,9 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
   if (!host) return;
 
   // Trip Kernel path (ACCEPT_INVITE, contract v2). The invitee is the actor;
-  // the kernel requires exactly an 'invited' row for them. Off => the direct
-  // update below verifies the same invitation is still pending.
+  // the kernel requires exactly an 'invited' row for them. The legacy RPC
+  // verifies the same invitation is still pending.
   const kernelAccept = await tripKernel(sc);
-  let kernelAccepted = false;
   if (kernelAccept) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -688,15 +687,8 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelAccepted = true;
-  }
-
-  if (!kernelAccepted) {
-    // trip-kernel:legacy-path — the flag-off twin of ACCEPT_INVITE above.
-    const write = sc.from("trip_members").update({ role: "member", status: "accepted" }).eq("trip_id", tripId).eq("user_id", user.id);
-    const changed = await matchPendingInvite(write, tm).select("user_id");
-    if (!confirmInviteWrite(res, changed, user.id)) return;
-  }
+  } else if (!await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id,
+      reviewedInvitation(tm, host))) return;
   res.status(200).json({ status: "member", tripId });
 });
 
@@ -719,11 +711,10 @@ router.post("/me/requests/trip_invite/:tripId/decline", async (req, res) => {
   if (tm.role !== "invited") { sendError(res, "invalid_payload", `Trip membership is already '${tm.role}'`); return; }
 
   // Trip Kernel path (DECLINE_INVITE, contract v2). Deletes the row exactly as
-  // legacy does; the event is the durable record. Off => the direct delete below.
+  // legacy does; the event is the durable record. The legacy RPC commits the same waiting period.
   const host = await declineHost(sc, res, tripId);
   if (!host) return;
   const kernelDecline = await tripKernel(sc);
-  let kernelDeclined = false;
   if (kernelDecline) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -738,17 +729,8 @@ router.post("/me/requests/trip_invite/:tripId/decline", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelDeclined = true;
-  }
-
-  if (!kernelDeclined) {
-    // trip-kernel:legacy-path — the flag-off twin of DECLINE_INVITE above.
-    const write = sc.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", user.id);
-    const changed = await matchPendingInvite(write, tm).select("user_id");
-    if (!confirmInviteWrite(res, changed, user.id)) return;
-  }
-  // Migration 4325 records a kernel decline and its cooldown together.
-  if (!kernelDeclined && !await recordTripDecline(sc, res, host, user.id)) return;
+  } else if (!await respondLegacyInvitation(sc, res, "decline", tripId, user.id, user.id,
+      reviewedInvitation(tm, host))) return;
   res.status(200).json({ status: "declined", tripId });
 });
 
@@ -785,7 +767,6 @@ router.post("/me/requests/trip_invite/:tripId/cancel", async (req, res) => {
   // The kernel records role_at_removal, distinguishing cancellation from
   // removal. The legacy delete must still match the pending invitation.
   const kernelCancel = await tripKernel(sc);
-  let kernelCancelled = false;
   if (kernelCancel) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -800,15 +781,8 @@ router.post("/me/requests/trip_invite/:tripId/cancel", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelCancelled = true;
-  }
-
-  if (!kernelCancelled) {
-    // trip-kernel:legacy-path — the flag-off twin of REMOVE_PARTICIPANT above.
-    const write = sc.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", inviteeId);
-    const changed = await matchPendingInvite(write, inviteRow).select("user_id");
-    if (!confirmInviteWrite(res, changed, inviteeId)) return;
-  }
+  } else if (!await respondLegacyInvitation(sc, res, "cancel", tripId, user.id, inviteeId,
+      reviewedInvitation(inviteRow, user.id))) return;
   res.status(200).json({ status: "cancelled", tripId, inviteeId });
 });
 

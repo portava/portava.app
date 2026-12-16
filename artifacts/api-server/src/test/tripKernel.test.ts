@@ -23,6 +23,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripKernel.test.ts
  */
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -225,6 +226,7 @@ function makeFakeClient(state: State) {
   // In-memory model of public.trip_kernel_execute (2420). See file header.
   async function rpc(name: string, args: any) {
     state.rpcCalls.push({ name, args });
+    if (name==="trip_legacy_invitation_response") return legacyInvitationFixture(state)(name,args);
     if (state.rpcFail) return { data: null, error: { message: "simulated database error" } };
     if (name !== "trip_kernel_execute") return { data: null, error: { message: `unknown rpc ${name}` } };
     const c = args.p_command;
@@ -811,7 +813,7 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.deepEqual(s.grew, []);
     assert.deepEqual(s.shrank.map((r) => [r.file, r.ungated]), [["routes/a.ts", 1]]);
   });
-  it("the committed baseline matches the tree: 45 direct, 40 kernel-gated, 5 declared non-aggregate, 0 ungated", () => {
+  it("the committed baseline matches the tree: 40 direct, 35 kernel-gated, 5 declared non-aggregate, 0 ungated", () => {
     const rows = surveyTree();
     const v = judge(rows, TRIP_KERNEL_DIRECT_WRITERS);
     assert.deepEqual(v.newWriters, [], "a new direct writer appeared");
@@ -819,12 +821,10 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.deepEqual(v.falseMarkers, []);
     assert.deepEqual(v.refusedExemptions, [], "a trip-kernel:non-aggregate declaration does not match the columns its statement writes");
     assert.deepEqual(v.shrank, [], "the baseline is stale: a file now writes less than it records — lower the entry");
-    // 46, not 47, and 40 gated, not 41, since census-compass CT-01 DELETED
-    // compass/CompassAutopilotEngine.ts's legacy twin rather than merely gating
-    // it: that writer is the first to reach direct 0. With the flag off its
-    // confirm now refuses and leaves the proposal pending.
-    assert.equal(rows.reduce((n, r) => n + r.count, 0), 45); // 45 since census-trips §91 removed resolveAppeal's trip_membership UPDATE outright
-    assert.equal(rows.reduce((n, r) => n + (r.importsKernel ? r.gated : 0), 0), 40, "kernel-gated writes");
+    // 4326 moves five legacy invitation writes into one transaction.
+    // The endpoint tests pin its call and check that the kernel stays off.
+    assert.equal(rows.reduce((n, r) => n + r.count, 0), 40);
+    assert.equal(rows.reduce((n, r) => n + (r.importsKernel ? r.gated : 0), 0), 35, "kernel-gated writes");
     assert.equal(rows.reduce((n, r) => n + r.nonAggregate, 0), 5, "writes declared out of the aggregate, per column");
     // 4672f7ac routed routes/events.ts add-event-to-trip through ADD_PLAN, which
     // moved it from ungated to gated (2 -> 1, 40 -> 41). It updated
@@ -839,14 +839,13 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     // not "fixed by deleting the write").
     assert.equal(rows.reduce((n, r) => n + ungatedOf(r), 0), 0, "neither gated nor declared: none left");
     const trips = rows.find((r) => r.file === "routes/trips.ts")!;
-    assert.equal(trips.count, 14);
+    assert.equal(trips.count, 12);
     assert.equal(ungatedOf(trips), 0, "every direct write in routes/trips.ts has a kernel path");
     const expansion = rows.find((r) => r.file === "routes/trips-expansion.ts")!;
     assert.equal(expansion.count, 7, "the legacy twins are still there for the flag-off path");
     assert.equal(ungatedOf(expansion), 0, "every direct write in routes/trips-expansion.ts has a kernel path");
-    const requests = rows.find((r) => r.file === "routes/requests.ts")!;
-    assert.equal(requests.count, 3);
-    assert.equal(ungatedOf(requests), 0, "every direct write in routes/requests.ts has a kernel path");
+    assert.equal(rows.find((r) => r.file === "routes/requests.ts"), undefined,
+      "a direct invitation write bypassed the transaction in migration 4326");
     // Fourth pass: the satellite plan-item writers keep their legacy twin and gain a kernel path.
     for (const [file, direct] of [["routes/plan.ts", 2], ["routes/tripReservations.ts", 1], ["routes/telegraphChat.ts", 1], ["routes/hiddenGems.ts", 1], ["routes/compass.ts", 1], ["lib/visuals/service.ts", 1], ["routes/airport.ts", 3], ["services/hiddenGems/HiddenGemService.ts", 1]] as const) {
       const row = rows.find((r) => r.file === file)!;
@@ -984,7 +983,9 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
     const rm = await call(port, "DELETE", `/api/trips/${TRIP_ID}/members/${CAROL_ID}`, "alice-tok");
     assert.equal(rm.status, 200);
 
-    assert.equal(state.rpcCalls.length, 0, "the kernel function was never called");
+    assert.deepEqual(state.rpcCalls.map(c=>[c.name,c.args.p_action]), [
+      ["trip_legacy_invitation_response","accept"], ["trip_legacy_invitation_response","decline"],
+    ]);
     assert.equal(state.trips.find((t) => t.id === TRIP_ID)!.version, 0, "trips.version untouched");
     assert.equal(state.trip_events.length, 0);
     assert.equal(state.trip_outbox.length, 0);

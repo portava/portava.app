@@ -32,6 +32,10 @@ the same commit. That is the freeze — not a freeze on change, a freeze on
   handler body does: `kernel` (issues a command), `direct` (writes a trip table
   itself), `both` (a legacy path with a kernel path behind a flag), `none`
   (writes something else, or nothing). `read` is a GET.
+  The invitation routes still use both paths. With the flag off, Trips and
+  Requests use `trip_legacy_invitation_response` from migration 4326. This
+  transaction writes membership and the decline wait together. The direct
+  table list above counts only literal client writes.
 - **Services** are the trip service and library modules.
 
 **Limits, stated.** A write through `.from(variable)` is invisible to this
@@ -162,7 +166,7 @@ below, reviewed as such, one at a time.
 | `src/services/appeals/resolveAppeal.ts` | executeTripCommand | `UPDATE_TRIP` |
 | `src/services/hiddenGems/HiddenGemService.ts` | executeTripCommand | `ADD_PLAN` |
 
-### Direct write paths around the kernel — 81
+### Direct write paths around the kernel — 79
 
 | file | table | verb |
 | --- | --- | --- |
@@ -191,8 +195,6 @@ below, reviewed as such, one at a time.
 | `src/routes/hiddenGems.ts` | `trip_plan_items` | insert |
 | `src/routes/neighborhoods.ts` | `trip_area_preferences` | upsert |
 | `src/routes/plan.ts` | `trip_plan_items` | insert |
-| `src/routes/requests.ts` | `trip_members` | update |
-| `src/routes/requests.ts` | `trip_members` | delete |
 | `src/routes/routePlan.ts` | `trip_plan_items` | update |
 | `src/routes/telegraphChat.ts` | `trip_plan_items` | insert |
 | `src/routes/tripAnchorShares.ts` | `trip_private_anchor_shares` | upsert |
@@ -239,10 +241,10 @@ below, reviewed as such, one at a time.
 | `src/routes/trips.ts` | `trips` | insert |
 | `src/routes/trips.ts` | `trips` | update |
 | `src/routes/trips.ts` | `trip_members` | insert |
-| `src/routes/trips.ts` | `trip_members` | update |
-| `src/routes/trips.ts` | `trip_members` | delete |
 | `src/routes/trips.ts` | `trip_plan_items` | insert |
 | `src/routes/trips.ts` | `trip_plan_items` | update |
+| `src/routes/trips.ts` | `trip_members` | update |
+| `src/routes/trips.ts` | `trip_members` | delete |
 | `src/server/trips/privateAnchorShares.ts` | `trip_private_anchor_shares` | delete |
 | `src/server/trips/projectionWorkers/tripReminderScheduler.ts` | `trips` | update |
 | `src/services/appeals/resolveAppeal.ts` | `trips` | update |

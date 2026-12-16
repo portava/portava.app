@@ -51,6 +51,8 @@
  *
  * WHICH OF THESE GO THROUGH THE KERNEL
  * ====================================
+ * Migration 4326 moves the five flag-off invitation responses (Requests and
+ * Trips) to one locked RPC. They still use the kernel with the flag enabled.
  * Fourteen files consult the kernel at all, and only when trip_kernel_enabled
  * is TRUE; with the flag FALSE (its seeded value) every `direct` count below
  * is live:
@@ -65,13 +67,12 @@
  *   routes/requests.ts   ALL 3 kernel-gated: accept (ACCEPT_INVITE), decline
  *                        (DECLINE_INVITE), cancel (REMOVE_PARTICIPANT).
  *
- *   routes/trips.ts      ALL 14 of its writes are kernel-gated (contract v2,
+ *   routes/trips.ts      All 12 direct writes are kernel-gated (contract v2,
  *                        migration 2450): 6 plan-item writes (ADD_PLAN,
  *                        UPDATE_PLAN/MOVE_PLAN/CONFIRM_PLAN/CANCEL_PLAN/
  *                        COMPLETE_ACTIVITY, REMOVE_PLAN x2, REORDER_PLAN x2),
  *                        trip create (CREATE_TRIP), trip patch (UPDATE_TRIP),
- *                        invite (INVITE_PARTICIPANT), accept (ACCEPT_INVITE),
- *                        decline (DECLINE_INVITE), add member
+ *                        invite (INVITE_PARTICIPANT), add member
  *                        (ADD_PARTICIPANT / SET_PARTICIPANT_ROLE), remove
  *                        member (REMOVE_PARTICIPANT).
  *   routes/routePlan.ts  its 1 write (route_stop_id link on accept) is
@@ -256,12 +257,12 @@ export const TRIP_KERNEL_DIRECT_WRITERS: Record<string, WriterBaseline> = {
   "routes/events.ts":                      { direct: 1, ungated: 0 }, // KERNEL-GATED (sixth pass): add-event-to-trip trip_plan_items INSERT -> ADD_PLAN (crew, actor = caller, idempotency key event-to-trip:<trip>:<event> so a double-tap replays)
   "routes/hiddenGems.ts":                  { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): -> ADD_PLAN (crew); needs 2590 for added_by/description/city/country
   "routes/plan.ts":                        { direct: 2, ungated: 0 }, // BOTH KERNEL-GATED (fourth pass): meetup / place add-to-trip-plan -> ADD_PLAN (crew)
-  "routes/requests.ts":                    { direct: 3, ungated: 0 }, // ALL KERNEL-GATED (contract v2): accept -> ACCEPT_INVITE; decline -> DECLINE_INVITE; cancel -> REMOVE_PARTICIPANT
+  "routes/requests.ts":                    { direct: 0, ungated: 0 }, // ALL KERNEL-GATED (contract v2): accept -> ACCEPT_INVITE; decline -> DECLINE_INVITE; cancel -> REMOVE_PARTICIPANT
   "routes/routePlan.ts":                   { direct: 1, ungated: 0 }, // KERNEL-GATED (legacy path kept for flag-off / detached plans)
   "routes/telegraphChat.ts":               { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): suggestion add-to-plan -> ADD_PLAN (crew)
   "routes/tripReservations.ts":            { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): confirm + addToPlan -> ADD_PLAN (crew)
   "routes/trips-expansion.ts":             { direct: 7, ungated: 0 }, // ALL KERNEL-GATED: settings -> UPDATE_TRIP; cancel/complete/archive/delete -> CANCEL_TRIP/COMPLETE_TRIP/ARCHIVE_TRIP x2; join approve -> ADD_PARTICIPANT / SET_PARTICIPANT_ROLE (host, 2500); invite-link join -> JOIN_VIA_LINK (link_holder, 2500)
-  "routes/trips.ts":                       { direct: 14, ungated: 0 }, // ALL KERNEL-GATED (contract v2)
+  "routes/trips.ts":                       { direct: 12, ungated: 0 }, // ALL KERNEL-GATED (contract v2)
   "services/appeals/resolveAppeal.ts":     { direct: 1, ungated: 0 }, // 'trip' KERNEL-GATED (fifth pass) -> UPDATE_TRIP { status: planning } (owner = the appellant, key appeal:<id>:trip); 'trip_membership' has NO direct write since census-trips §91 (was direct: 2, ungated: 1 until then): ADMIN_RESTORE_PARTICIPANT only (see header)
   "services/contentTranslation.ts":        { direct: 1, ungated: 0, nonAggregate: 1 }, // single-quoted .from('trips') — DECLARED NON-AGGREGATE per column (fifth pass): original_language
   "services/hiddenGems/HiddenGemService.ts": { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): submitGem trip attach -> ADD_PLAN (crew); needs 2590

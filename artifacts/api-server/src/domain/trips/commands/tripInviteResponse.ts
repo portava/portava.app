@@ -10,28 +10,26 @@ export function reviewedInvitation(row: InvitationRow, host: string) {
   return {host, created_at: row.created_at ?? null, status: row.status ?? null};
 }
 
-interface Filter<T> {
-  eq(column: string, value: string): T;
-  is(column: string, value: null): T;
-}
-
-/** Scope an existing legacy write to the observed generation of the invite.
- * A fresh invite can have the same composite membership key after a decline. */
-export function matchPendingInvite<T extends Filter<T>>(
-  query: T, row: InvitationRow,
-): T {
-  let pending = query.eq("role", "invited");
-  pending = row.status == null ? pending.is("status", null) : pending.eq("status", row.status);
-  return row.created_at == null ? pending.is("created_at", null) : pending.eq("created_at", row.created_at);
-}
-
-export function confirmInviteWrite(res: Response, result: {error: unknown; data: Array<{user_id: string}> | null}, target: string) {
-  if (result.error || !result.data) {
-    sendError(res, "db_error", "Could not confirm the invitation update.");
+/** The flag-off path must not advance the trip version. Migration 4326
+ * locks the trip and pending membership together and commits a decline
+ * only if the same transaction records its waiting period. */
+export async function respondLegacyInvitation(
+  sc: SupabaseClient, res: Response, action: "accept" | "decline" | "cancel",
+  tripId: string, actor: string, target: string, review: ReturnType<typeof reviewedInvitation>,
+): Promise<boolean> {
+  const {data, error} = await sc.rpc("trip_legacy_invitation_response", {
+    p_trip: tripId, p_actor: actor, p_target: target, p_action: action, p_review: review,
+  });
+  if (error?.code === "P4326") {
+    sendError(res, "degraded_unavailable", "We could not save your decline. Please try again.");
     return false;
   }
-  if (result.data.length !== 1 || result.data[0].user_id !== target) {
+  if (!error && data?.ok === false && data.reason === "invitation_changed") {
     res.status(409).json({error:"invitation_changed",message:"The invitation changed. Refresh the guest list."});
+    return false;
+  }
+  if (error || data?.ok !== true || data.trip_id !== tripId.toLowerCase() || data.user_id !== target.toLowerCase() || data.action !== action) {
+    sendError(res, "db_error", "Could not confirm the invitation update.");
     return false;
   }
   return true;
@@ -46,18 +44,6 @@ export async function declineHost(sc: SupabaseClient, res: Response, tripId: str
     return null;
   }
   return data.owner_id;
-}
-
-export async function recordTripDecline(sc: SupabaseClient, res: Response, host: string, viewer: string) {
-  const {error} = await sc.from("user_interaction_cooldowns").upsert({
-    user_id: host, target_user_id: viewer, cooldown_type: "trip_invite",
-    expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
-  }, {onConflict:"user_id,target_user_id,cooldown_type"});
-  if (error) {
-    sendError(res, "degraded_unavailable", "The invitation was declined. The waiting period could not be confirmed.");
-    return false;
-  }
-  return true;
 }
 
 export async function canSendTripInviteNow(sc: SupabaseClient, res: Response, host: string, viewer: string) {

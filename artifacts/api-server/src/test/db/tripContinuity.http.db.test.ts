@@ -155,6 +155,29 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal((await invite()).status,201);
       await requestsAs(successor,request+'cancel',cancel);
       assert.equal((await invite()).status,201);
+      const pending=()=>scalar(`SELECT md5(to_jsonb(m)::text) FROM trip_members m WHERE trip_id='${trip}' AND user_id='${outsider}'`);
+      const wait=()=>scalar(`SELECT expires_at FROM user_interaction_cooldowns WHERE user_id='${successor}' AND target_user_id='${outsider}' AND cooldown_type='trip_invite'`);
+      const original=pending(), previous=wait();
+      assert.ok(original && previous);
+      const constraint="fail_wait_"+randomUUID().replaceAll("-","");
+      exec(`ALTER TABLE public.user_interaction_cooldowns ADD CONSTRAINT ${constraint}
+        CHECK (target_user_id <> '${outsider}' OR cooldown_type <> 'trip_invite') NOT VALID`);
+      try {
+        const failure=await requestsAs(outsider,request+'decline',{},503);
+        assert.doesNotMatch(JSON.stringify(failure),/declined|constraint|P4326|fail_wait/);
+        assert.equal(pending(),original);
+        assert.equal(wait(),previous);
+      } finally {
+        exec(`ALTER TABLE public.user_interaction_cooldowns DROP CONSTRAINT ${constraint}`);
+      }
+      const start=Date.parse(scalar("SELECT clock_timestamp()")!);
+      assert.deepEqual(await requestsAs(outsider,request+'decline',{}),{status:"declined",tripId:trip});
+      assert.equal(pending(),null);
+      assert.ok(Date.parse(wait()!)>=start+48*3600000);
+      assert.equal((await invite()).status,403);
+      exec(`UPDATE user_interaction_cooldowns SET expires_at=now() WHERE user_id='${successor}' AND target_user_id='${outsider}'`);
+      assert.equal((await invite()).status,201);
+      t.diagnostic("Legacy decline rolled back on a forced cooldown failure. Retry committed a 48-hour wait and refused a new invitation.");
       exec(`UPDATE trip_members SET status='invited' WHERE trip_id='${trip}' AND user_id='${outsider}'`);
       await requestsAs(outsider,request+'accept',{});
       assert.equal(scalar(`SELECT role::text||'/'||status FROM trip_members WHERE trip_id='${trip}' AND user_id='${outsider}'`),'member/accepted');

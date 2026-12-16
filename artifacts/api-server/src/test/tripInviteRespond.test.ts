@@ -23,6 +23,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripInviteRespond.test.ts
  */
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -145,6 +146,7 @@ function makeFakeClient(state: State) {
 
   return {
     from,
+    rpc: legacyInvitationFixture(state),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];

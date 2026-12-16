@@ -8,6 +8,7 @@
  *
  * Run: node --import tsx/esm --test src/test/inviteUpdateFailure.test.ts
  */
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -137,6 +138,7 @@ function makeFakeClient(state: State) {
 
   return {
     from,
+    rpc: legacyInvitationFixture(state),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -310,7 +312,7 @@ describe("trip_invite update failure surfaces db_error", () => {
     } finally { await srv.close(); }
   });
 
-  it("reports partial completion if the legacy cooldown cannot be confirmed", async () => {
+  it("leaves the invitation pending if the legacy cooldown fails", async () => {
     const state = baseState();
     state.trip_members.push(invitedTripMember());
     state.failUpsertTables.add("user_interaction_cooldowns");
@@ -320,8 +322,8 @@ describe("trip_invite update failure surfaces db_error", () => {
       assert.equal(r.status, 503);
       assert.ok(r.body && typeof r.body === "object" && "error" in r.body);
       assert.equal(r.body.error, "degraded_unavailable");
-      assert.match(JSON.stringify(r.body), /invitation was declined/);
-      assert.equal(state.trip_members.length, 0);
+      assert.match(JSON.stringify(r.body), /could not save your decline/);
+      assert.deepEqual(state.trip_members, [invitedTripMember()]);
       assert.equal(state.user_interaction_cooldowns.length, 0);
     } finally { await srv.close(); }
   });

@@ -1,4 +1,4 @@
-import { reviewedInvitation, matchPendingInvite, confirmInviteWrite, declineHost, recordTripDecline, canSendTripInviteNow } from "../domain/trips/commands/tripInviteResponse.js";
+import { reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow } from "../domain/trips/commands/tripInviteResponse.js";
 import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
 import { isAcceptedStatus, isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
@@ -1360,9 +1360,8 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
 
   // Trip Kernel path (ACCEPT_INVITE, contract v2). The invitee is NOT accepted
   // crew, so the v1 crew re-check could never admit this command; v2 requires
-  // exactly an 'invited' row for the actor. Off => the direct update below.
+  // exactly an 'invited' row for the actor. The legacy RPC verifies the same review.
   const kernelAccept = await tripKernel();
-  let kernelAccepted = false;
   if (kernelAccept) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -1377,15 +1376,8 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelAccepted = true;
-  }
-
-  if (!kernelAccepted) {
-    // trip-kernel:legacy-path — the flag-off twin of ACCEPT_INVITE above.
-    const write = client.from("trip_members").update({ role: "member", status: "accepted" }).eq("trip_id", tripId).eq("user_id", user.id);
-    const changed = await matchPendingInvite(write, membership).select("user_id");
-    if (!confirmInviteWrite(res, changed, user.id)) return;
-  }
+  } else if (!await respondLegacyInvitation(client, res, "accept", tripId, user.id, user.id,
+      reviewedInvitation(membership, host))) return;
 
   // Fire-and-forget: sync group chat membership for this trip.
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
@@ -1396,7 +1388,7 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
       const sc2 = getServiceClient();
       if (!sc2) return;
       const { data: tripRow } = await sc2.from("trips").select("title, owner_id").eq("id", tripId).maybeSingle();
-      if (!tripRow || isTripOwner(tripRow as { owner_id: string }, { userId: user.id })) return; // skip if caller IS owner
+      if (tripRow?.owner_id !== host || isTripOwner(tripRow as { owner_id: string }, { userId: user.id })) return; // skip if caller IS owner
       const [{ data: ownerRow }, { data: acceptorRow }] = await Promise.all([
         sc2.from("profiles").select("expo_push_token").eq("id", (tripRow as any).owner_id).maybeSingle(),
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
@@ -1443,7 +1435,6 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
   const host = await declineHost(client, res, tripId);
   if (!host) return;
   const kernelDecline = await tripKernel();
-  let kernelDeclined = false;
   if (kernelDecline) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -1458,17 +1449,8 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelDeclined = true;
-  }
-
-  if (!kernelDeclined) {
-    // trip-kernel:legacy-path — the flag-off twin of DECLINE_INVITE above.
-    const write = client.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", user.id);
-    const changed = await matchPendingInvite(write, membership).select("user_id");
-    if (!confirmInviteWrite(res, changed, user.id)) return;
-  }
-  // Migration 4325 records a kernel decline and its cooldown together.
-  if (!kernelDeclined && !await recordTripDecline(client, res, host, user.id)) return;
+  } else if (!await respondLegacyInvitation(client, res, "decline", tripId, user.id, user.id,
+      reviewedInvitation(membership, host))) return;
 
   // Fire-and-forget: notify trip owner that their invitation was declined.
   (async () => {
@@ -1480,7 +1462,7 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
       ]);
       const ownerId = (tripRow as any)?.owner_id as string | undefined;
-      if (!ownerId || ownerId === user.id) return;
+      if (ownerId !== host || ownerId === user.id) return;
       const { data: ownerRow } = await sc2.from("profiles").select("expo_push_token").eq("id", ownerId).maybeSingle();
       const declinerNameAllowed = await nameVisibleFor(sc2, user.id);
       const declinerName = truncateDisplayName(declinerNameAllowed

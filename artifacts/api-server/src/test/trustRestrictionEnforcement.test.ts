@@ -82,7 +82,7 @@ describe("every declared restriction type has an enforcement point", () => {
       const gate = route.indexOf("const host = await readTripAcceptanceHost(");
       const refusal = route.indexOf("if (!host) return;", gate);
       assert.ok(gate >= 0 && refusal > gate && refusal < route.indexOf("executeTripCommand("),file);
-      assert.ok(gate < route.indexOf(".update("),file);
+      assert.ok(refusal < route.indexOf("respondLegacyInvitation("),file);
     }
     const h = handler(read("../lib/tripTrustGate.ts"), "export async function readTripAcceptanceHost(");
     assert.match(h, /canJoinPrivatePlans/, "the accept-invite handler must consult the restriction");
