@@ -40,6 +40,7 @@ const QUOTE={A:'b2222222-2222-4222-8222-2222222222a1',B:'b2222222-2222-4222-8222
   J:'b2222222-2222-4222-8222-2222222222c1',F:'b2222222-2222-4222-8222-2222222222f1',R:'b2222222-2222-4222-8222-2222222222e1'};
 // Another review of the same trip whose fare A claims during a read.
 const REVIEW_2={id:'R2',source_key:'review-2',source_revision:1,source_receipt:'review-2-fare',quote:QUOTE.R,starts:[now+900],costs:{}};
+const BOOKED_STOP='d4444444-4444-4444-8444-444444444401';
 const settlement={processor:'fake',chargeModel:'platform',recipientRef:null,recipientCountry:null};
 const READS=['trail_fare_plan','trail_fare_instruction','trail_fare_context','trail_other_reservations','trail_service_evidence'];
 
@@ -102,7 +103,8 @@ function world() {
   return {w,visits,visit};
 }
 
-/** One payer instruction for a visit, its carrier receipt and (when charged) its processor intent. */
+/** One payer instruction for a visit, its carrier receipt and (when charged) its processor intent.
+ * The receipt states the visit it was bought for: its place, times, travelers and the whole bill. */
 function paid(w:World,o:{payer:string;visit:FundingVisit;amount:number;receipt:string;currency?:string;line?:number;
   captured?:number;refunded?:number;credited?:number;pending?:number;until?:number;valid_until?:number;
   shares?:Record<string,number>;request?:string;version?:string}) {
@@ -118,12 +120,13 @@ function paid(w:World,o:{payer:string;visit:FundingVisit;amount:number;receipt:s
     binding:{trip_id:w.job.trip,revision_digest:'a'.repeat(64),quote_digest:'b'.repeat(64),payer:o.payer,currency,amount_minor:o.amount,
       locator,native_amount_minor:o.amount,issuer:'museum',booking:'booking-'+o.receipt,native_receipt:o.receipt,settlement}};
   (w.rows[o.payer]??=[]).push(row);
-  const start=o.visit.starts[0]!;
-  w.receipts.set(key(locator),{locator,issuer:'museum',booking:row.binding.booking,receipt:o.receipt,settlement,state:'confirmed',
-    terms:{service:{kind:'activity',issuer:'museum',occurrence:'slot-'+o.visit.id},stop:'d4444444-4444-4444-8444-444444444401',
-      place:'d4444444-4444-4444-8444-444444444402',start,end:start+1800,currency,price:o.amount,passengers:[o.payer],
+  const start=o.visit.starts[0]!, shares=o.shares??{[o.payer]:o.amount};
+  const price=Object.values(shares).reduce((sum,v)=>sum+v,0);
+  w.receipts.set(key(locator),{locator:{...locator},issuer:'museum',booking:row.binding.booking,receipt:o.receipt,settlement:{...settlement},state:'confirmed',
+    terms:{service:{kind:'activity',issuer:'museum',occurrence:'slot-'+o.visit.id},stop:BOOKED_STOP,
+      place:o.visit.place,start,end:start+(o.visit.duration??0),currency,price,passengers:[...(o.visit.attendees??[])],
       source_revision:o.visit.source_revision,source_receipt:o.visit.source_receipt},
-    billing:{currency,amount_minor:o.amount,shares:o.shares??{[o.payer]:o.amount}},valid_until:o.valid_until??now+300});
+    billing:{currency,amount_minor:price,shares},valid_until:o.valid_until??now+300});
   if(claimed) w.intents.set('pi-'+id,{intentRef:'pi-'+id,chargeModel:'platform',recipientRef:null,
     reference:{kind:'trail_fare',id},state:'succeeded',amount:{currency,amountMinor:o.amount},capture:'manual',
     amountCapturableMinor:0,amountCapturedMinor:o.captured,amountRefundedMinor:refunded,
@@ -429,6 +432,155 @@ it('states its scope and completeness, and refuses a changed or mismatched revie
     assert.ok(w.calls.every(fn=>READS.includes(fn)));
   }
 });
+
+// ── The receipt must state the visit that was reviewed ───────────────────────
+// Every case changes one fact. The obligation is 60 throughout, whoever holds the
+// record: a payment instruction, or the carrier's own booking share with no charge.
+type Receipt=Record<string,any>;
+const RECORDS=['payment instruction','native booking'] as const;
+const OTHER='b2222222-2222-4222-8222-2222222222d1';
+/** A's paid line for one visit, alone, held as one kind of record. */
+function oneLine(record:typeof RECORDS[number],linked=false) {
+  const {w,visits}=world();
+  const visit=visits[0]!;
+  w.held={}; w.native={}; w.rows={};
+  hold(w,record,paid(w,{payer:A,visit,amount:60,receipt:'paid-A',captured:60}));
+  if(linked) Object.assign(visit,proofOf(w,visit));
+  return {w,visit,receipt:w.receipts.get([w.job.trip,OTHER_REQUEST,visit.quote,0,visit.source_receipt].join('|'))!};
+}
+/** Keep the instruction, or replace it with the same share booked natively. */
+function hold(w:World,record:typeof RECORDS[number],row:Row) {
+  if(record==='payment instruction') return;
+  const {payer,currency,locator,booking,native_receipt,quote_digest,revision_digest}=row.binding;
+  w.rows[payer]=w.rows[payer]!.filter(r=>r!==row);
+  (w.native[payer]??=[]).push({canceled:false,provider:row.provider,booking,native_receipt,settlement:{...settlement},locator,
+    version:row.version,currency,amount:row.amount,quote_digest,revision_digest});
+}
+/** What Trips adds to a visit it linked to its original booking (4342). */
+function proofOf(w:World,visit:FundingVisit) {
+  const receipt=[...w.receipts.values()].find(r=>r.locator.receipt===visit.source_receipt)!;
+  const service=structuredClone(receipt.terms.service);
+  return {stop:BOOKED_STOP,booking_service:service,prior:{request:OTHER_REQUEST,version:OTHER_VERSION,quote:visit.quote,line:0,
+    receipt:receipt.receipt,booking:receipt.booking,stop:BOOKED_STOP,service:structuredClone(service)}};
+}
+const MOVE={end_place:OTHER,end_revision:'2026-08-01T00:00:00.000Z',mode:'walk',travel_seconds:10,walking:10};
+type ReceiptCase=[string,(r:Receipt)=>void,string?];
+const RECEIPT_CASES:ReceiptCase[]=[
+  ['unchanged',()=>{}],
+  ['different venue',r=>{r.terms.place=OTHER;},'unverified'],
+  ['missing traveler',r=>{r.terms.passengers=[A];},'unverified'],
+  ['ends one second later',r=>{r.terms.end++;},'unverified'],
+  ['ends one second earlier',r=>{r.terms.end--;},'unverified'],
+  ['starts one second later',r=>{r.terms.start++;r.terms.end++;},'unverified'],
+  ['higher full price',r=>{r.terms.price++;},'unverified'],
+  ['new source revision',r=>{r.terms.source_revision++;},'unverified'],
+  ['higher billed total',r=>{r.billing.amount_minor++;},'unverified'],
+  ['higher price and billed total',r=>{r.terms.price++;r.billing.amount_minor++;},'unverified'],
+  ['different settlement processor',r=>{r.settlement.processor='other';},'unverified'],
+  ['different source receipt',r=>{r.terms.source_receipt='other';},'unverified'],
+];
+const IDENTITY_CASES:ReceiptCase[]=[
+  ['same travelers in reverse order',r=>{r.terms.passengers.reverse();}],
+  ['duplicate traveler',r=>{r.terms.passengers.push(A);},'unverified'],
+  ['duplicate in place of a traveler',r=>{r.terms.passengers=[A,A];},'unverified'],
+  ['substituted traveler',r=>{r.terms.passengers[1]=OTHER;},'unverified'],
+  ['different issuer inside the service',r=>{r.terms.service.issuer='another-issuer';},'unverified'],
+  ['second payer billed above the full price',r=>{r.billing.shares[B]=1;},'unverified'],
+  ['second payer billed and added to the price',r=>{r.billing.shares[B]=1;r.billing.amount_minor++;r.terms.price++;},'unverified'],
+  ['different settlement recipient',r=>{r.settlement.recipientRef='other-destination';},'unverified'],
+  ['different settlement model',r=>{r.settlement.chargeModel='direct';},'unverified'],
+  ['different settlement country',r=>{r.settlement.recipientCountry='TH';},'unverified'],
+  ['different issuer on the receipt',r=>{r.issuer='another-issuer';},'unverified'],
+  ['different booking',r=>{r.booking='other-booking';},'unverified'],
+  ['different native receipt',r=>{r.receipt='other-receipt';},'unverified'],
+  ['different quote on the locator',r=>{r.locator.quote=OTHER;},'unverified'],
+  ['different line on the locator',r=>{r.locator.line++;},'unverified'],
+  ['not confirmed',r=>{r.state='pending';},'unverified'],
+  ['an unreviewed service fact',r=>{r.terms.service.seat='1A';},'unverified'],
+  ['an unreviewed movement to another place',r=>{r.terms.service.movement=MOVE;},'unverified'],
+  ['expires exactly now',r=>{r.valid_until=now;},'expired'],
+];
+const LINKED_CASES:ReceiptCase[]=[
+  ['linked booking',()=>{}],
+  ['different occurrence',r=>{r.terms.service.occurrence='slot-B';},'unverified'],
+  ['different service type',r=>{r.terms.service.kind='transport';},'unverified'],
+  ['different booked stop',r=>{r.terms.stop=OTHER;},'unverified'],
+  ['an unreviewed movement',r=>{r.terms.service.movement=MOVE;},'unverified'],
+  ['other booking',r=>{r.booking='booking-B';},'unverified'],
+  ['other native receipt',r=>{r.receipt='paid-B';},'unverified'],
+];
+for(const record of RECORDS) {
+  for(const [group,cases,linked] of [['receipt',RECEIPT_CASES,false],['identity',IDENTITY_CASES,false],['linked',LINKED_CASES,true]] as const) {
+    it(`credits a ${record} only for the visit its receipt states: ${group} cases`,async t=>{
+      for(const [name,change,reason] of cases) {
+        const {w,visit,receipt}=oneLine(record,linked);
+        change(receipt);
+        install(t,w);
+        const s=(await snapshot(w,[visit]))!;
+        assert.deepEqual(credited(s),reason ? [] : [['A',A,'USD',60,'paid-A',0]],name);
+        assert.deepEqual(reasons(s),reason ? [['A','paid-A',reason]] : [],name);
+        // The issuer's contradiction never releases what is owed.
+        assert.deepEqual([s.commitments[A]!.USD,s.exposure[A]!.USD,s.complete],[60,60,true],name);
+        assert.deepEqual(await snapshot(w,[visit]),s,'the same receipt gives the same answer: '+name);
+        assert.ok(w.external.filter(c=>c==='carrier.lookup').length===4,'one receipt read per pass: '+name);
+      }
+    });
+  }
+  it(`rejects a partial or contradictory booking proof for a ${record}`,async t=>{
+    const refuse=async(name:string,change:(v:Record<string,any>)=>void)=>{
+      const {w,visit}=oneLine(record,true);
+      change(visit);
+      install(t,w);
+      const s=(await snapshot(w,[visit]))!;
+      assert.deepEqual([credited(s),reasons(s),s.exposure[A]!.USD],[[],[['A','paid-A','unverified']],60],name);
+    };
+    for(const part of ['prior','stop','booking_service']) {
+      await refuse('without '+part,v=>{delete v[part];});
+      await refuse('only '+part,v=>{for(const other of ['prior','stop','booking_service']) if(other!==part) delete v[other];});
+    }
+    for(const [field,value] of Object.entries({request:OTHER,version:OTHER,quote:OTHER,line:1,receipt:'paid-B',booking:'booking-B',stop:OTHER,
+      service:{kind:'activity',issuer:'museum',occurrence:'slot-B'}})) {
+      await refuse('another '+field+' in the proof',v=>{v.prior[field]=value;});
+      await refuse('no '+field+' in the proof',v=>{delete v.prior[field];});
+    }
+    await refuse('another stop on the visit',v=>{v.stop=OTHER;});
+    await refuse('another service on the visit',v=>{v.booking_service.occurrence='slot-B';});
+  });
+  it(`credits nothing for a ${record} when the review omits or garbles what it compared`,async t=>{
+    for(const [field,bad] of Object.entries({place:'the museum',duration:0,attendees:[],price:{USD:60,JPY:1}})) {
+      for(const value of [undefined,bad]) {
+        const {w,visit}=oneLine(record);
+        Object.assign(visit,{[field]:value});
+        install(t,w);
+        const s=(await snapshot(w,[visit]))!;
+        assert.deepEqual([credited(s),reasons(s),s.exposure[A]!.USD],[[],[['A','paid-A','unverified']],60],`${field} ${JSON.stringify(value)}`);
+      }
+    }
+  });
+  it(`credits each payer of one split ${record} once, and neither when the split differs`,async t=>{
+    // C pays 40 of the 100 without traveling.
+    const split=(shares:Record<string,number>={[A]:60,[C]:40})=>{
+      const {w,visits}=world();
+      const visit=visits[0]!;
+      w.held={}; w.native={}; w.rows={};
+      Object.assign(visit,{price:{USD:100},costs:{[A]:{USD:60},[C]:{USD:40}}});
+      for(const [payer,amount] of [[A,60],[C,40]] as const) hold(w,record,paid(w,{payer,visit,amount,receipt:'paid-A',captured:amount,shares}));
+      assert.ok(!visit.attendees!.includes(C),'a payer need not travel');
+      return {w,visit};
+    };
+    const {w,visit}=split();
+    install(t,w);
+    const s=(await snapshot(w,[visit]))!;
+    assert.deepEqual(credited(s),[['A',A,'USD',60,'paid-A',0],['A',C,'USD',40,'paid-A',0]]);
+    assert.deepEqual([reasons(s),s.exposure[A]!.USD,s.exposure[C]!.USD],[[],60,40]);
+    // The issuer bills B for C's part: A's own share is unchanged, the bill is not the reviewed one.
+    const moved=split({[A]:60,[B]:40});
+    install(t,moved.w);
+    const m=(await snapshot(moved.w,[moved.visit]))!;
+    assert.deepEqual(credited(m),[]);
+    assert.deepEqual([reasons(m),m.exposure[A]!.USD,m.exposure[C]!.USD],[[['A','paid-A','unverified'],['A','paid-A','payer_changed']].sort((a,b)=>a[2]!<b[2]!?-1:1),60,40]);
+  });
+}
 
 // ── Consistency while the review stays identical ─────────────────────────────
 // Review, generation, quote and clock are fixed. Only funding records change.
