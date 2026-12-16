@@ -110,35 +110,42 @@ describe("a paid booking replaced by another payer", { skip: !HAVE_DB }, () => {
     w.evidence("R1", { ...books, after: await w.books(), operations: w.operations });
   });
 
-  it("R2 keeps an authorized refund of the original charge pending until it is confirmed, then counts it once, to the original payer", async () => {
-    const { museum, original, first, euros, kept, ...start } = await paid();
-    let worker = start.worker;
-    await museum.offer({ shares: { ben: 1200 } }); // the refund concerns a booking that is no longer the current one
-    original.credit("original-credit", "ana", 300);
-    const ana = original.scope("ana");
-    const row = async () => (await worker.call("history", w.id.ana, w.trip)).find((r: { id: string }) => r.id === first);
-    const refund = (await row()).refund_offer;
-    assert.equal(refund.amount_minor, 300);
-    const request = () => worker.call("decide", ana, { action: "request_refund", instruction: first, token: refund.token });
-    const standing = async () => { const r = await row(); return { state: r.state, pending: r.refund_pending_minor, credited: r.refund_credited_minor }; };
-    w.processor.control.script.failNextOperation("refundPayment", "provider_unreachable");
-    assert.deepEqual(await request(), { state: "refund_pending" });
-    assert.deepEqual(await standing(), { state: "captured", pending: 300, credited: 0 });
-    assert.deepEqual(await w.balances(), { "ana USD": 1000, "ana EUR": 700 });
+  for (const [name, paidFor] of [["R2", false], ["R3", true]] as const) {
+    it(`${name} keeps an authorized refund of the original charge pending until it is confirmed, then counts it once, to the original payer${paidFor ? ", after Ben has paid for the replacement" : ""}`, async () => {
+      const { museum, original, first, euros, kept, ...start } = await paid();
+      let worker = start.worker;
+      const replacement = await museum.offer({ shares: { ben: 1200 } }); // the refund concerns a booking that is no longer the current one
+      let second: string | null = null;
+      if (paidFor) { await replacement.share({ ben: 1200 }); await replacement.agree(); replacement.confirm("replacement"); second = await w.buy(worker, replacement, "ben"); }
+      const ben = second && await w.receipts(second);
+      const others = { "ana EUR": 700, ...(paidFor ? { "ben USD": 1200 } : {}) };
+      const captured = (n: number) => ({ captured: n, refunded: 0, captures: 1 });
+      original.credit("original-credit", "ana", 300);
+      const ana = original.scope("ana");
+      const row = async () => (await worker.call("history", w.id.ana, w.trip)).find((r: { id: string }) => r.id === first);
+      const refund = (await row()).refund_offer;
+      assert.equal(refund.amount_minor, 300);
+      const request = () => worker.call("decide", ana, { action: "request_refund", instruction: first, token: refund.token });
+      const standing = async () => { const r = await row(); return { state: r.state, pending: r.refund_pending_minor, credited: r.refund_credited_minor }; };
+      w.processor.control.script.failNextOperation("refundPayment", "provider_unreachable");
+      assert.deepEqual(await request(), { state: "refund_pending" });
+      assert.deepEqual(await standing(), { state: "captured", pending: 300, credited: 0 });
+      assert.deepEqual(await w.balances(), { "ana USD": 1000, ...others });
 
-    // The retry reaches the processor, and its reply is lost too.
-    w.loseReply("refundPayment", "after");
-    await assert.rejects(request(), WorkerGone);
-    worker = await w.worker();
-    assert.deepEqual(await standing(), { state: "partially_refunded", pending: 300, credited: 0 }, "paid back, but not yet confirmed in our books");
-    const unconfirmed = await w.books();
-    await request();
-    for (const reply of await w.deliver(worker, { duplicates: 1 })) assert.equal(reply.httpStatus, 200, JSON.stringify(reply));
-    await request();
-    assert.deepEqual(await standing(), { state: "partially_refunded", pending: 0, credited: 300 });
-    assert.deepEqual(await w.processed(), { "ana USD": { captured: 1000, refunded: 300, captures: 1 }, "ana EUR": { captured: 700, refunded: 0, captures: 1 } });
-    assert.deepEqual(await w.balances(), { "ana USD": 700, "ana EUR": 700 });
-    assert.deepEqual(await w.receipts(euros), kept.sibling);
-    w.evidence("R2", { before: unconfirmed, after: await w.books(), operations: w.operations });
-  });
+      // The retry reaches the processor, and its reply is lost too.
+      w.loseReply("refundPayment", "after");
+      await assert.rejects(request(), WorkerGone);
+      worker = await w.worker();
+      assert.deepEqual(await standing(), { state: "partially_refunded", pending: 300, credited: 0 }, "paid back, but not yet confirmed in our books");
+      const unconfirmed = await w.books();
+      await request();
+      for (const reply of await w.deliver(worker, { duplicates: 1 })) assert.equal(reply.httpStatus, 200, JSON.stringify(reply));
+      await request();
+      assert.deepEqual(await standing(), { state: "partially_refunded", pending: 0, credited: 300 });
+      assert.deepEqual(await w.processed(), { "ana USD": { captured: 1000, refunded: 300, captures: 1 }, "ana EUR": captured(700), ...(paidFor ? { "ben USD": captured(1200) } : {}) });
+      assert.deepEqual(await w.balances(), { "ana USD": 700, ...others });
+      assert.deepEqual({ sibling: await w.receipts(euros), ben: second && await w.receipts(second) }, { sibling: kept.sibling, ben }, "Ana's euros and Ben's payment are untouched, row for row");
+      w.evidence(name, { before: unconfirmed, after: await w.books(), operations: w.operations });
+    });
+  }
 });

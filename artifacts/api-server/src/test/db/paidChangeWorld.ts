@@ -271,6 +271,12 @@ export async function paidChangeWorld() {
       const locator = { trip, request: next, quote, line: legs.length, receipt: sourceReceipt };
       const booking = { request: next, replaced, requote: () => quoted(quote), version, quote, locator, price, start, hour: (ready - t0) / 3600, service, sourceReceipt, sourceRevision, crew: members,
         scope: (who: Person): Scope => ({ actor: id[who], target: trip, request_id: next }),
+        /** The whole visit as Trips reviewed it and linked it to this booking, for `who` to pay `minor` of it. */
+        visit: (name: string, ref: string, who: Person, minor: number) => ({
+          id: name, source_key: name, source_revision: sourceRevision, source_receipt: sourceReceipt, quote, starts: [begins], costs: { [id[who]]: { [money]: minor } },
+          place: stopPlaces[0]!, duration: 3600, attendees: [...uuids], price: { [money]: price }, stop: stops[1]!, booking_service: service,
+          prior: { request: next, version, quote, line: locator.line, booking: `${ref}-booking`, receipt: `${ref}-receipt`, stop: stops[1]!, service },
+        }),
         read,
         /** Each person states their own limits. A payer with no stated limit may spend the day's budget. */
         async share(limits: Partial<Record<Person, Limit>> = {}) {

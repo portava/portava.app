@@ -135,7 +135,7 @@ describe("two selections, one limit", { skip: !HAVE_DB }, () => {
 
     // The funding snapshot names the paid line as Ben's, once. It is a reading: it reserves and spends nothing.
     const open = await w.reservations(), terms = await replacement.terms("ben");
-    const visit = { id: "tower", source_key: "tower", source_revision: alternative.sourceRevision, source_receipt: alternative.sourceReceipt, quote: alternative.quote, starts: [alternative.start], costs: { [w.id.ben]: { USD: 1200 } } };
+    const visit = alternative.visit("tower", "alternative", "ben", 1200);
     const request = { actor: w.id.ben, trip: w.trip, request: replacement.request, version: terms.version, quote: terms.quote, generation: terms.generation, surface: "trip_planning" };
     const snapshot = await one.call("snapshot", request, [visit]);
     assert.equal(snapshot.complete, true, JSON.stringify(snapshot.incomplete));
