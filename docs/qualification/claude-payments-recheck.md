@@ -24,3 +24,5 @@ If recovery runs separately from webhook processing, keep the strict redelivery 
 The integrated checkout already has a different checksum for 4320. Rehearse both starting states locally and preserve the original migration history. Check both branches for a free forward migration number. Codex uses 4345 for Compass. There is no live migration approval in this handoff.
 
 Return separate local commits, commands, logs, migration and rollback evidence, plus any remaining failure. Leave integration to Codex. Keep live rescue off, ranking in shadow mode and all RAB release gates open.
+
+After the dispute changes, rehearse the [committed rollback and recovery of 4344](claude-4344-recovery.md) on disposable local data. Keep the six original groups and the new recovery result separate.
