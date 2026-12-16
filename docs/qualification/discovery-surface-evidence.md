@@ -67,6 +67,12 @@ The screen now uses the existing private surface key, focus lifecycle and owned 
 
 The privacy fix can add requests on return and reset the scroll position. Device scrolling, location permission dialogs, process death and time to first authorized content still need release measurements. The separate publish path creates the event before removing the draft. Its interrupted cleanup and replay remain to be tested. The first saved page alone cannot establish the state of every bookmark.
 
+## Bookmarks beyond the first page
+
+The saved row still previews page one. A complete first page establishes all bookmark states. On a full, permission-filtered or older page, every returned bookmark is known but missing IDs remain unknown. The existing Events owner checks up to 50 distinct displayed IDs at a time through `POST /events/saved/status`. The request uses the account and session of the list. It carries IDs in the body and the server returns only permitted IDs and bookmark status. A successful response withholding a card removes it across rows. An unavailable check keeps the affected controls hidden and offers retry. The general list's collection flag remains separate.
+
+[Local checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-bookmark-pages/README.md) covered a viewer with 51 saves, a different viewer's save, a withdrawn card, denied access and failed reads. The mounted screen sent one extra request for two distinct IDs repeated across sections, none on a complete page. A canceled nearby check can run again after location access returns. Deploy the API before the client. Older APIs without status support leave unconfirmed controls unavailable. Device latency and cross-device changes after the last successful check remain open.
+
 ## Interrupted private hides
 
 December 16 · `2cf2822b1` · [Local inputs, reruns and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/interrupted-menu-hides/README.md)
