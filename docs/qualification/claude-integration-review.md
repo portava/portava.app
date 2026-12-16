@@ -1,5 +1,26 @@
 # Claude review · December 16, 2026
 
+## Updated review of the two Payments drafts
+
+**Hold the merge.** The latest local comparison is against the selected files recorded in the [review evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/README.md). The earlier failures below remain regression cases. The fixes for those cases passed on the saved inputs. Neither owner checkout was changed by this review.
+
+| Checked locally | Result |
+| --- | --- |
+| Optional visit credit at `38aa29e20` | [All 29 comparisons passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-credits.log), including all 14 altered receipts. Both Trips/Plan and Pulse passed with the revised reader. |
+| Buddy payment migration 4344, digest starting `52f470f8` | [18 database cases and four independent old-worker histories passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-review-recovery.log). The old worker received a retryable refusal. The current worker preserved earlier outcomes and held contradictions. The committed rollback retained evidence. Recovery survived activity by the old worker and a second rollback. |
+| Trail fare migration 4347, digest starting `f41b1542` | The draft restored the integrated 4320 bytes. The [paired database run](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-review-joint3.log) passed 26 tests and six additional races. A conflicting win, changed loss or loss over the fare ceiling before first posting led to zero new charges in both the webhook and recovery paths, including retry. |
+| Selected code combined in a disposable copy of `4d6adf7d1` | [234 tests passed again from the saved inputs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-review-replay.log). An earlier fixture reused an acknowledged webhook. The original worker correctly returned a duplicate. The updated fixture used separate events. Test sets overlap. |
+
+### Integration still requires the following work
+
+1. **Claude should finish and commit both drafts.** The [branch preview](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-review-status2.log) shows separate working changes. Keep the optional credit check, the first-post transaction and the Buddy rollback changes together. Include tests, fixtures, migration records and CI registration. Retain the integrated Trail 4320 checksum. The local test copy combined selected source files only.
+2. **Verify 4344 against its final SQL.** The [migration check](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-review-frozen.log) failed with the registered digest starting `8959f405`. Substituting the actual digest in an isolated copy passed 24 checks. The SQL changed again during the review. The [state transition probe](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/admit-review-state.log) refused an unsupported dispute when state and snapshot changed together in the tested version. An intermediate edit disabled that part of the check and accepted the update with empty evidence. The condition was restored during review. Keep this case in the final run. Preserve applied migrations and use a forward change if any prior version reached the target.
+3. **Resolve migration ownership and conflicts before integration.** The separate RAB release branch `93d122b07` and the integrated Trail worker both claim 4320 for different work. The preview against `f8ede8667` lists ten conflicting files. Check the intended target's migration receipts, allocate a distinct number for unapplied work and preserve the existing Trips reader, registry and running tests. Recheck all migration names, digests, rollback, role access and worker combinations on one committed candidate.
+
+All results use synthetic accounts and local servers. No deployment or merge was performed. Live rescue remains off, ranking stays in shadow mode and the RAB gates remain open.
+
+## Earlier review
+
 **Hold integration.** Payments `3a6f4bc27` [matches all 15 tested files](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/claude-now-committed.log). The combined run on that commit repeated the failures seen before commit. RAB review release was at `93d122b07`. The integration base advanced from `fb8d7ea2b` to `c5aa22263` during verification. [Source hashes, reproduction, raw logs and exit codes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-current-review/README.md). No live changes or merge.
 
 ## Follow-up on the 4347 draft
