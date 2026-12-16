@@ -288,6 +288,11 @@ const optionalReview = z.object({
   complete:z.literal(true),
   reviews:z.array(z.object({
     id,owner_request:id,generation:n,observed_s:epoch,expires_s:epoch,
+    prior:z.object({
+      quote:id,request:id,version:id,line:n,receipt:z.string().min(1).max(256),booking:z.string().min(1).max(256),
+      stop:id,service:z.object({kind:z.enum(['flight','stay','activity','transport','other']),
+        issuer:title,occurrence:title}).strict(),
+    }).strict().nullable(),
     visit:z.object({
       id:title,source_key:title,source_revision:n.positive(),source_receipt:title,quote:id,
       starts:z.array(epoch).length(1),valid_until:epoch,
@@ -302,7 +307,7 @@ type OptionInput={actor:string;device:string;item:string;version:string;now:numb
 export async function readTrailFundedOptions(input:OptionInput,owners?:TrailFareOwners,
   clock:()=>number=()=>Math.floor(Date.now()/1000)) {
   const {actor,device,item,version,now}=input;
-  const result=optionalReview.safeParse(await read('reviewed_trail_options',{actor,device,item,version_id:version,t:now}));
+  const result=optionalReview.safeParse(await read('reviewed_trail_option_bookings',{actor,device,item,version_id:version,t:now}));
   if (!result.success || result.data.scope.version!==version || clock()!==now) return null;
   const {scope,reviews}=result.data;
   if (!reviews.length) return undefined;
@@ -310,15 +315,28 @@ export async function readTrailFundedOptions(input:OptionInput,owners?:TrailFare
   if ([reviews.map(r=>r.id),reviews.map(r=>r.owner_request),visits.map(v=>v.id),visits.map(v=>v.source_key)]
         .some(keys=>new Set(keys).size!==reviews.length) ||
       reviews.some(r=>r.observed_s>now || now>=r.expires_s || now>=r.visit.valid_until)) return null;
-  const funding=await readTrailFundingSnapshot({...scope,actor},visits,owners,clock);
+  // Only an independently bound service can offset exposure. A group route
+  // command is never a payment locator, even when the UUIDs happen to match.
+  const linked=reviews.flatMap(({visit,prior})=>prior?[{...visit,quote:prior.quote,
+    booking_service:prior.service,stop:prior.stop,prior}]:[]);
+  const funding=await readTrailFundingSnapshot({...scope,actor},linked,owners,clock);
   if (!funding?.complete || funding.observed!==now || clock()!==now) return null;
   // An ambiguous or partial match cannot support a definitive affordability verdict.
   if (funding.withheld.some(line=>['duplicate','partial','expired','unverified'].includes(line.reason))) return null;
+  // Keep the route quote in planner inputs. Only translate a line back after
+  // Payments independently verified this exact invoice under its original quote.
+  const credits=[];
+  for (const line of funding.credits) {
+    const match=reviews.find(r=>r.visit.id===line.id);
+    if(!match?.prior || match.prior.quote!==line.quote || match.prior.line!==line.line ||
+      match.prior.receipt!==line.receipt) return null;
+    credits.push({...line,quote:match.visit.quote});
+  }
   // Recheck the review identities as well as the terms. Replacing a withdrawn
   // review with identical amounts must still invalidate an in-flight comparison.
   return {scope,complete:true,observed:funding.observed,
     until:Math.min(funding.until,...reviews.map(r=>Math.min(r.expires_s,r.visit.valid_until))),
-    visits,exposure:funding.exposure,credits:funding.credits,review_digest:rankingDigest(reviews)};
+    visits,exposure:funding.exposure,credits,review_digest:rankingDigest(reviews)};
 }
 
 export const selectWholeTrail = asyncHandler(async (req, res) => {

@@ -45,6 +45,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import {linkedOptionalBooking} from './helpers/linkedOptionalBooking.js';
 import { readTrailFundedOptions } from "../lib/masterRanking/wholeTrail.js";
 import { checkSelectedTrip, type TripsJob } from "../lib/masterRanking/tripsHandoff.js";
 import { rankMasterMenu, scoreMasterCandidates, rankingDigest } from "../lib/masterRanking/rank.js";
@@ -1693,6 +1694,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const removed=await db.query("SELECT to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') AS reader");
     assert.equal(removed.rows[0]!.reader,null);
     await db.exec(reviewedOptionsSql);
+    const bookingSql=migration('4342_trail_option_bookings');
+    await db.exec(bookingSql);
+    await db.exec(readFileSync(join(SRC,'../../../db/rollback/2026-12-16-4342-trail-option-bookings-rollback.sql'),'utf8'));
+    assert.deepEqual((await db.query(`SELECT to_regprocedure('public.reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)') IS NULL gone,
+      to_regprocedure('public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)') IS NOT NULL original`)).rows,[{gone:true,original:true}]);
+    await db.exec(bookingSql);
     await db.exec(`
       INSERT INTO profiles VALUES ('${VIEWER}','user'),('${HOST}','user'),('${ADMIN}','admin');
       INSERT INTO event_menu_evidence_actors VALUES ('${VIEWER}',true);
@@ -1771,7 +1778,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     const clientAsOf=()=>Math.max(clock+60,Math.floor(Date.now()/1000));
     install(seed,{rpc:async (fn,args) => {
       const wholeRpcs:Record<string,string[]>={
-        reviewed_trail_options:['actor','device','item','version_id','t'],
+        reviewed_trail_option_bookings:['actor','device','item','version_id','t'],
         publish_trail_layout:['actor','item','p'],read_trail_layout:['actor','item'],search_trail_layout_stops:['actor','item','term'],open_trail_itinerary:['actor','device','target','p'],
         pending_trail_fares:['after_id'],publish_trail_fares:['plan_id','p'],list_trail_reviews:['actor','target'],trail_review_choices:['actor','device','target'],
         trail_observe_service:['actor','target','request_id','version_id','p'],trail_service_evidence:['actor','target','version_id','generation_id','c'],trail_other_reservations:['actor','target','version_id','generation_id','c'],trail_departure_facts:['actor','target','request_id','version_id'],trail_fare_posted:['instruction_id','processor_id','handle','p'],trail_mixed_status:['actor','target','request_id'],trail_mixed_register:['actor','target','request_id','p'],
@@ -4338,6 +4345,17 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           await respondWhole('admin',{action:'approve',generation:3,quote:quoteId,currency:'USD',amount:150},409);
           const initial=(await call('GET',own,scopedViewer)).body;
           const scopeTerms={quote:quoteId,generation:initial.generation};
+          if (!serviceKind) {
+            await db.exec('SAVEPOINT linked_optional');
+            try {
+              await linkedOptionalBooking({db,key,clock,now:evaluation,stamp,viewer:VIEWER,host:HOST,device:FIXTURE_SESSION,
+                trip:TRIP,session:context,trail,origin,place,second,ids,token:scopedViewer,people,base,layoutPath,ownerPath,farePath,
+                headers,visit,facts:f,personal,request:requestBody,legs,allocations,post,get:(path,token)=>call('GET',path,token)});
+              t.diagnostic(surface+' linked the booked visit at the exact limit, refused one unit over and retained the invoice after withdrawal');
+            } finally {
+              await db.exec('ROLLBACK TO SAVEPOINT linked_optional; RELEASE SAVEPOINT linked_optional');
+            }
+          }
           if (native) {
             // Publish this disposable fixture so two independent connections see the same revision.
             await db.exec('COMMIT; BEGIN; SAVEPOINT whole_trail');
@@ -4480,6 +4498,8 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           const rights=await db.query<{ok:boolean}>(`SELECT bool_and(NOT has_table_privilege(role,'trail_itinerary_contributions','SELECT')
             AND NOT has_function_privilege(role,'ready_whole_trail(uuid,uuid,uuid,uuid,bigint)','EXECUTE')
             AND NOT has_function_privilege(role,'ready_whole_trail(uuid,uuid,uuid,uuid,bigint,boolean,boolean)','EXECUTE')
+            AND NOT has_function_privilege(role,'reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)','EXECUTE')
+            AND NOT has_table_privilege(role,'trail_fare_bookings','SELECT')
             AND NOT has_function_privilege(role,'reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)','EXECUTE')
             AND NOT has_function_privilege(role,'trail_review_detours(jsonb)','EXECUTE')
             AND NOT has_function_privilege(role,'trail_adjacent_routes(jsonb)','EXECUTE')) ok

@@ -243,7 +243,7 @@ describe("v2 migration checks on the service client", () => {
     }
   });
   it("checks the optional reader and its group, catalog and Trail owners before reading private options", async () => {
-    for (const prefix of ["4265_", "4267_", "4268_", "4269_", "4275_", "4277_", "4288_", "4340_"]) {
+    for (const prefix of ["4265_", "4267_", "4268_", "4269_", "4275_", "4277_", "4288_", "4340_", "4278_", "4296_", "4308_", "4342_"]) {
       for (const mode of ["missing","mismatch","present"]) {
         const forwarded:string[]=[];
         const guarded=withV2SchemaCapability(base,async input=>{
@@ -255,9 +255,11 @@ describe("v2 migration checks on the service client", () => {
         });
         const status=mode==="present"?200:503;
         const rpc=(name:string)=>guarded(url+"rpc/"+name,{method:"POST",body:"{}"});
-        assert.equal((await rpc("reviewed_trail_options")).status,status,prefix+mode);
+        assert.equal((await rpc("reviewed_trail_option_bookings")).status,status,prefix+mode);
         assert.equal(forwarded.length,status===200?1:0);
-        if(prefix==="4340_") {
+        const linkedOnly=["4278_","4296_","4308_","4342_"].includes(prefix);
+        assert.equal((await rpc("reviewed_trail_options")).status,linkedOnly?200:status,prefix+mode);
+        if(prefix==="4340_" || prefix==="4342_") {
           assert.equal((await rpc("ready_whole_trail")).status,200);
           assert.equal((await rpc("trip_group_review_action")).status,200);
         }

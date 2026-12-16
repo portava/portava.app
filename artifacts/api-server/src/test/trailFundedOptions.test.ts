@@ -127,10 +127,12 @@ function reviewedOptions(sample:Case) {
   const reviews=snapshot.visits.map((visit,i)=>({
     id:key(10+i),owner_request:key(20+i),generation:3,observed_s:now-1,expires_s:now+90,
     visit:{...visit,quote:key(30+i)},
+    prior:i===0?{request:key(40),version:key(41),quote:key(43),line:0,receipt:'paid-A',booking:'booking-A',
+      stop:key(42),service:{kind:'activity',issuer:'museum',occurrence:'slot-A'}}:null,
   }));
   const terms={scope:snapshot.scope,complete:true,reviews};
   const first=reviews[0]!.visit,start=first.starts[0]!;
-  const locator={trip:job.trip,request:key(40),quote:first.quote,line:0,receipt:first.source_receipt};
+  const locator={trip:job.trip,request:key(40),quote:key(43),line:0,receipt:first.source_receipt};
   const settlement={processor:'fake',chargeModel:'platform',recipientRef:null,recipientCountry:null};
   const share={canceled:false,provider:'museum',booking:'booking-A',native_receipt:'paid-A',settlement,
     locator,version:key(41),currency:'USD',amount:60,quote_digest:'a'.repeat(64),revision_digest:'b'.repeat(64)};
@@ -145,7 +147,7 @@ function reviewedOptions(sample:Case) {
       const fn=String(url).split('/').pop()!,args=JSON.parse(String(init?.body));
       calls.push(fn);
       switch(fn) {
-        case 'reviewed_trail_options':
+        case 'reviewed_trail_option_bookings':
           assert.deepEqual(args,{actor,device,item,version_id:job.version,t:now});
           return Response.json(terms);
         case 'trail_fare_plan':
@@ -160,7 +162,7 @@ function reviewedOptions(sample:Case) {
       }
     }}});
   _setTestServiceClient(client);
-  return {terms,calls,receipt,read:()=>readTrailFundedOptions(input,owners,()=>now)};
+  return {terms,calls,receipt,share,read:()=>readTrailFundedOptions(input,owners,()=>now)};
 }
 
 it('combines reviewed choices with read-only owner balances on both planning surfaces',async t=>{
@@ -185,12 +187,43 @@ it('combines reviewed choices with read-only owner balances on both planning sur
       assert.deepEqual(snapshot.exposure,sample.snapshot.exposure);
       assert.deepEqual(snapshot.credits,[{...sample.snapshot.credits[0],quote:owner.terms.reviews[0]!.visit.quote}]);
       assert.equal('withheld' in snapshot || 'commitments' in snapshot,false);
-      assert.equal(owner.calls.filter(fn=>fn==='reviewed_trail_options').length,2);
+      assert.equal(owner.calls.filter(fn=>fn==='reviewed_trail_option_bookings').length,2);
       assert.equal(owner.calls.filter(fn=>fn==='trail_fare_instruction').length,job.people.length*2);
       records.push({job,now,snapshot,result});
     }
   }
   if(process.env.TRIPS_OWNER_OPTIONS_EXPORT) writeFileSync(process.env.TRIPS_OWNER_OPTIONS_EXPORT,JSON.stringify(records));
+});
+
+it('never uses a matching route UUID as a booking and refuses an unbound service line',async t=>{
+  t.after(()=>_setTestServiceClient(null));
+  for(const surface of ['pulse','trip_planning']) {
+    const sample=example(surface);
+    const {read,terms,receipt,share}=reviewedOptions(sample);
+    const first=terms.reviews[0]!, proof=first.prior!;
+    assert.notEqual(proof.quote,first.visit.quote);
+    const funded=await read();
+    assert.equal(funded?.credits.length,1);
+    assert.equal(JSON.stringify(funded).includes(proof.booking),false);
+    assert.equal(JSON.stringify(funded).includes(proof.quote),false);
+    first.prior=null;
+    first.visit.quote=share.locator.quote;
+    const unlinked=await read();
+    assert.deepEqual(unlinked?.credits,[]);
+    assert.deepEqual(unlinked?.exposure,funded?.exposure);
+    first.prior={...proof,line:1};
+    assert.equal(await read(),null);
+    first.prior={...proof,receipt:'stale'};
+    assert.equal(await read(),null);
+    first.prior=proof;
+    receipt.terms.passengers=[...receipt.terms.passengers].reverse();
+    assert.equal((await read())?.credits.length,1);
+    const {job,now}=sample;
+    let reads=0;
+    assert.deepEqual(await shadowReplanReviewedTrip(job,now,{
+      read:async()=>{if(++reads===2) first.prior=null;return read();},refresh:async()=>job,clock:()=>now,
+    }),{error:'FRESH_OPTION_EVIDENCE_REQUIRED'});
+  }
 });
 
 it('rejects expired, duplicate, incomplete or replaced reviews without borrowing another approval',async t=>{
@@ -207,7 +240,7 @@ it('rejects expired, duplicate, incomplete or replaced reviews without borrowing
   first.expires_s=now;
   assert.equal(await read(),null);
   first.expires_s=now+1;
-  assert.ok(calls.every(fn=>fn==='reviewed_trail_options'));
+  assert.ok(calls.every(fn=>fn==='reviewed_trail_option_bookings'));
   assert.equal((await read())?.until,now+1);
   let count=0;
   assert.deepEqual(await shadowReplanReviewedTrip(job,now,{
