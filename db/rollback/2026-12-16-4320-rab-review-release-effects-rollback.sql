@@ -1,9 +1,11 @@
--- Rollback for the DRAFT rab_review_release_effects.sql. Removes only what the
--- draft created. trust_events and stamp rows written while it was live remain:
+-- Rollback for 4320_rab_review_release_effects.sql. Removes only what the
+-- migration created. trust_events and stamp rows written while it was live remain:
 -- they are credit the existing owners recorded, not part of this receipt.
 -- Deploy the API without the receipt worker first, or the sweeper will log
 -- "RAB review effects await retry" on every tick until it is redeployed.
 BEGIN;
+DROP TRIGGER IF EXISTS trust_events_rab_review_credit_guard ON public.trust_events;
+DROP FUNCTION IF EXISTS public.rab_review_credit_guard();
 DROP FUNCTION IF EXISTS public.rab_review_effects_backlog();
 DROP FUNCTION IF EXISTS public.rab_review_effect_due(uuid);
 DROP FUNCTION IF EXISTS public.rab_settle_review_effect(uuid,text,text);

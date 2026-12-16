@@ -154,6 +154,34 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
       FROM owed GROUP BY 1) g), '{}'::jsonb))
 $$;
 
+-- The credit itself re-verifies, under the review's row lock: a trust row for a
+-- released RAB review is written only by its reviewer's delivery and only while
+-- the review is still creditable. FOR SHARE makes the insert and a concurrent
+-- moderation update take turns, so a withdrawal that commits after the worker's
+-- last read cannot be credited (the insert fails, the worker retries, and its
+-- next eligibility read records trust_withdrawn). Rows written before this
+-- trigger existed are untouched; it never fires on UPDATE or DELETE.
+CREATE FUNCTION public.rab_review_credit_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE r public.rent_buddy_reviews;
+BEGIN
+  IF NEW.event_type <> 'rent_buddy_positive_review' OR NEW.source_type IS DISTINCT FROM 'review' THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.source_id IS NULL OR NEW.source_id !~ '^[0-9a-fA-F-]{36}$' THEN
+    RAISE EXCEPTION 'rab_review_not_creditable' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT * INTO r FROM public.rent_buddy_reviews WHERE id = NEW.source_id::uuid FOR SHARE;
+  IF NOT FOUND OR r.reviewer_id IS DISTINCT FROM NEW.user_id OR NOT public.rab_review_effect_eligible(r) THEN
+    RAISE EXCEPTION 'rab_review_not_creditable' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.rab_review_credit_guard() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER trust_events_rab_review_credit_guard BEFORE INSERT ON public.trust_events
+  FOR EACH ROW WHEN (NEW.event_type = 'rent_buddy_positive_review')
+  EXECUTE FUNCTION public.rab_review_credit_guard();
+
 REVOKE ALL ON FUNCTION public.rab_review_effect_eligible(public.rent_buddy_reviews),
   public.rab_claim_review_effects(uuid), public.rab_settle_review_effect(uuid,text,text),
   public.rab_review_effect_due(uuid), public.rab_review_effects_backlog() FROM PUBLIC, anon, authenticated;

@@ -6598,10 +6598,13 @@ export async function deliverReleasedReviewEffect(
       await settle("passport", outcome);
     }
     return "settled";
-  } catch {
+  } catch (err) {
     // The lease (or this backoff, if it can be recorded) returns the review to
     // the queue; the next claim re-reads eligibility and the completed stages.
-    await settle("retry", "effect_unavailable").catch(() => undefined);
+    // 4320's insert guard refusing the credit is a policy outcome (the review
+    // stopped being creditable after the last read), not an outage.
+    const withdrawn = /rab_review_not_creditable/.test(String((err as Error)?.message ?? ""));
+    await settle("retry", withdrawn ? "trust_withdrawn" : "effect_unavailable").catch(() => undefined);
     return "deferred";
   }
 }

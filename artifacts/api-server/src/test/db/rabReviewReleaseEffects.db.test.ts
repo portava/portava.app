@@ -284,6 +284,46 @@ describe("RAB released review effects", { skip }, () => {
     assert.equal(trust(x.travelerReview).length, 1);
   });
 
+  it("does not credit a review withdrawn after the last eligibility read, at the trust insert itself", async () => {
+    const w = world();
+    const x = served(w, { travelerRating: 5 });
+    due(x.travelerReview);
+    exec(`SELECT rab_release_due_reviews()`);
+    const base = client();
+    // Moderation commits the withdrawal after rab_review_effect_due said "due"
+    // and before the trust row is written: the one-statement window.
+    let raced = false;
+    const db = Object.assign(Object.create(base), {
+      rpc: base.rpc,
+      from: (table: string) => {
+        const q = base.from(table);
+        if (table !== "trust_events" || raced) return q;
+        const insert = q.insert.bind(q);
+        return Object.assign(q, { insert: (row: any) => {
+          raced = true;
+          exec(`UPDATE rent_buddy_reviews SET is_public=false,moderation_status='rejected' WHERE id='${x.travelerReview}'`);
+          return insert(row);
+        } });
+      },
+    });
+    const claim = await db.rpc("rab_claim_review_effects", { p_booking: x.booking });
+    assert.equal(claim.data?.reviewId, x.travelerReview);
+    assert.equal(await (await routes()).deliverReleasedReviewEffect(db, claim.data), "deferred");
+    assert.ok(raced, "the withdrawal ran inside the window");
+    assert.deepEqual(trust(x.travelerReview), []);
+    // The database refused the credit as a policy outcome, not an outage; the
+    // review is no longer claimable, so it stays owed until disclosed again.
+    assert.equal(scalar(`SELECT last_outcome FROM rab_review_effects WHERE review_id='${x.travelerReview}'`), "trust_withdrawn");
+    leaseExpired(x.travelerReview);
+    await tick(base);
+    assert.deepEqual(trust(x.travelerReview), []);
+    exec(`UPDATE rent_buddy_reviews SET moderation_status='approved' WHERE id='${x.travelerReview}'`);
+    assert.equal(isPublic(x.travelerReview), true);
+    leaseExpired(x.travelerReview);
+    await tick(base); await tick(base);
+    assert.equal(trust(x.travelerReview).length, 1);
+  });
+
   it("notifies the buddy once, only for the newly awarded stamp, across concurrent and stale deliveries", async () => {
     const w = world();
     const r = [served(w, { travelerRating: 5 }), served(w, { travelerRating: 5 }), served(w, { travelerRating: 5 })];
