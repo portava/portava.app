@@ -1,4 +1,5 @@
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
@@ -242,4 +243,28 @@ it('does not keep a reset grant after the user leaves and later reopens the scre
   const reopened = await render(<UpdatePassword />);
   expect(reopened.queryByLabelText('New password')).toBeNull();
   expect(update).not.toHaveBeenCalled();
+});
+
+describe('Accessible password update feedback', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  it('announces each repeated local mismatch and each unconfirmed update without speaking the password', async () => {
+    const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const ui = await filledForm();
+    const press = () => fireEvent.press(ui.getByRole('button', { name: 'Update password' }));
+    await fireEvent.changeText(ui.getByLabelText('Confirm new password'), 'different-input');
+    await press();
+    await press();
+    expect(ui.getByRole('alert').props.accessibilityLiveRegion).toBe('assertive');
+    expect(update).not.toHaveBeenCalled();
+    await fireEvent.changeText(ui.getByLabelText('Confirm new password'), 'synthetic-input');
+    update.mockResolvedValue({ data: { user: null }, error: null });
+    await press();
+    await press();
+    expect(say.mock.calls.map(([message]) => message)).toEqual([
+      'Passwords do not match.', 'Passwords do not match.',
+      'The password update was not confirmed. Please try again.',
+      'The password update was not confirmed. Please try again.',
+    ]);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
 });

@@ -11,6 +11,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -104,9 +105,11 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
   const [validation, setValidation] = useState<string | null>(null);
   const busy = state.phase === 'submitting';
   const error = validation ?? state.error;
+  const { attempt, beginAttempt } = useAuthAnnouncement(error);
 
   async function handleUpdate() {
     if (busy || !state.grant) return;
+    beginAttempt();
     if (password.length < MIN_PASSWORD_LENGTH) {
       setValidation(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
@@ -184,7 +187,8 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
         </Pressable>
       </View>
 
-      {error && <Text style={styles.errorText}>{error}</Text>}
+      {error && <Text key={attempt} style={styles.errorText}
+        accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Text>}
 
       <Pressable
         style={[styles.btn, busy && { opacity: 0.7 }]}

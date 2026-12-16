@@ -212,10 +212,10 @@ The rail supplies the refresh callback at
 
 ### UI ACTION WITH NO BACKEND
 
-`app/(auth)/sign-in.tsx:184` - the "Remember me" checkbox renders and toggles
-(`sign-in.tsx:622-625`) but `rememberMe` is never read: no persistence, no effect on the
-session. The file says so itself at line 183. Left alone deliberately - session lifetime is
-auth behaviour, and there is no route to wire it to.
+The "Remember me" checkbox (`app/(auth)/sign-in.tsx:217#const [rememberMe, setRememberMe]`)
+toggles local state (`sign-in.tsx:730#accessibilityState={{ checked: rememberMe }}`).
+It has no effect on the session. The authentication service still has no route
+for choosing a session lifetime.
 
 ### The two map leads
 

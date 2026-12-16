@@ -10,7 +10,8 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Router ────────────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — test only exercises push/replace navigation; spreading
@@ -350,9 +351,12 @@ describe('SignIn screen — a Google browser session that closes without returni
   it('Personal Team build: the notice names the browser result and the return address, not an error', async () => {
     google.mockResolvedValue(closed);
     closedLine.mockReturnValue(line);
+    const spoken = jest.mocked(AccessibilityInfo.announceForAccessibility);
+    spoken.mockClear();
     await render(<SignIn />);
     await fireEvent.press(await screen.findByLabelText('Continue with Google'));
     expect(await screen.findByText(line)).toBeTruthy();
+    expect(spoken).not.toHaveBeenCalled();
     expect(screen.queryByText(/failed/)).toBeNull();
   });
 
@@ -362,5 +366,109 @@ describe('SignIn screen — a Google browser session that closes without returni
     await fireEvent.press(await screen.findByLabelText('Continue with Google'));
     expect(await screen.findByLabelText('Continue with Google')).toBeTruthy();
     expect(closedLine).toHaveBeenCalledWith('Google', 'cancel', 'travelbuddy://auth/callback');
+  });
+});
+
+describe('Accessible authentication feedback', () => {
+  const api = jest.requireMock('../../../src/services/auth') as {
+    signIn: jest.Mock; signUp: jest.Mock; requestPasswordReset: jest.Mock; getSignupStatus: jest.Mock;
+  };
+  const action = (name: string) => screen.getByRole('button', { name });
+  const speech = () => jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockClear().mockImplementation(() => {});
+  const enter = async () => {
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'synthetic-input');
+  };
+  const os = Platform.OS;
+  afterEach(() => {
+    Platform.OS = os;
+    jest.restoreAllMocks();
+  });
+
+  it('announces each identical rejection and each repeated validation error only once on iOS', async () => {
+    const say = speech();
+    await render(<SignIn />);
+    for (let i = 0; i < 2; i++) await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe('Enter your email and password.');
+    await enter();
+    for (let i = 0; i < 2; i++) {
+      api.signIn.mockResolvedValueOnce({ error: 'Invalid login credentials' });
+      await fireEvent.press(action('Sign In'));
+    }
+    expect(say.mock.calls.map(([message]) => message)).toEqual([
+      'Enter your email and password.', 'Enter your email and password.',
+      'Invalid login credentials', 'Invalid login credentials',
+    ]);
+    expect(screen.getByRole('alert').props.children).toBe('Invalid login credentials');
+  });
+
+  it('uses an assertive Android alert for each new failure without a second speech call', async () => {
+    Platform.OS = 'android';
+    const say = speech();
+    await render(<SignIn />);
+    await fireEvent.press(action('Sign In'));
+    const first = screen.getByRole('alert');
+    expect(first.props.accessibilityLiveRegion).toBe('assertive');
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert')).not.toBe(first);
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it.each(['Sign In', 'Create Account', 'Send reset email'])('keeps %s named and busy until acknowledgement', async name => {
+    const say = speech();
+    const signup = name === 'Create Account';
+    const reset = name === 'Send reset email';
+    const submit = signup ? api.signUp : reset ? api.requestPasswordReset : api.signIn;
+    api.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+    submit.mockClear();
+    let finish!: () => void;
+    submit.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ error: signup || reset ? null : 'Invalid login credentials', userId: null });
+    }));
+    await render(<SignIn />);
+    if (signup) await fireEvent.press(action('Create your Passport'));
+    if (reset) await fireEvent.press(action('Forgot password?'));
+    if (reset) await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    else await enter();
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(action(name)); });
+    expect(action(name).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    await fireEvent.press(action(name));
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(say).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { finish(); await pending; });
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(say).toHaveBeenCalledWith(screen.getByRole('alert').props.children);
+    expect(say.mock.calls[0]?.[0]).toMatch(signup ? /confirm your account/ : reset ? /check your inbox/ : /Invalid login/);
+  });
+
+  it('never reads out unexpected credential details from the provider', async () => {
+    const say = speech();
+    await render(<SignIn />);
+    await enter();
+    api.signIn.mockResolvedValueOnce({ error: 'Provider error test@example.invalid synthetic-input' });
+    await fireEvent.press(action('Sign In'));
+    expect(say).toHaveBeenCalledTimes(1);
+    expect(say.mock.calls[0]?.[0]).not.toMatch(/synthetic|@/);
+    expect(screen.getByRole('alert').props.children).not.toMatch(/synthetic|@/);
+  });
+
+  it('discards a late reset notice after returning to the sign-in form', async () => {
+    let finish!: () => void;
+    api.requestPasswordReset.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ error: null });
+    }));
+    const say = speech();
+    await render(<SignIn />);
+    await fireEvent.press(action('Forgot password?'));
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    let pending!: Promise<unknown>;
+    await act(async () => { pending = fireEvent.press(action('Send reset email')); });
+    await fireEvent.press(action('Back to sign in'));
+    await act(async () => { finish(); await pending; });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(action('Sign In').props.accessibilityState.disabled).toBe(false);
+    expect(say).not.toHaveBeenCalled();
   });
 });
