@@ -7,13 +7,17 @@ import { MemoryItemMedia } from '../../src/features/memories/MemoryItemMedia.tsx
  * view. Owners see a delete-item button on each photo and a delete-memory
  * option in the header.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { currentSocialVersion, useSocialVersion } from '../../src/hooks/useSocialVersion.ts';
+import { captureObservedOwnerSnapshot } from '../../src/services/observedOwnerSnapshot.ts';
+import type { MemoryDetailAccess } from '../../src/services/memoryOwnerRequest.ts';
 import {
   View, Text, ScrollView, Pressable,
   StyleSheet, ActivityIndicator, Alert, Dimensions,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Trash2, Globe, Users, Lock, Eye,
@@ -62,50 +66,108 @@ function formatDate(iso: string): string {
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function MemoryDetailScreen() {
+  const { id, action } = useLocalSearchParams<{ id: string; action?: string }>();
+  const { userId } = useSession();
+  const scope = usePrivateSurfaceKey();
+  // A route can survive foregrounding or a new sign-in. Its automatic
+  // suggestion belongs only to the original visit and runs at most once.
+  const visit = useRef({ id, action, scope, used: false });
+  if (visit.current.id !== id || visit.current.action !== action) visit.current = { id, action, scope, used: false };
+  const social = useSocialVersion();
+  return <MemoryDetail key={JSON.stringify([id, userId, scope, social])}
+    id={typeof id === 'string' ? id : ''} userId={userId ?? null} social={social} requestedAction={action}
+    claimAction={() => {
+      if (visit.current.used || visit.current.scope !== scope || visit.current.id !== id) return false;
+      visit.current.used = true;
+      return true;
+    }} />;
+}
+
+function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
+  id: string; userId: string | null; social: number; requestedAction?: string; claimAction: () => boolean;
+}) {
   const { pickMedia } = useMediaPicker();
   const insets = useSafeAreaInsets();
-  const { id, action: requestedAction } = useLocalSearchParams<{ id: string; action?: string }>();
-  const { userId } = useSession();
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const [memory, setMemory] = useState<Memory | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [addingMedia, setAddingMedia] = useState(false);
+  const [selection, setSelection] = useState<{
+    id: string; updatedAt: Memory['updatedAt']; count: number;
+    assets: NonNullable<Awaited<ReturnType<typeof pickMedia>>>;
+  }>();
+  const picking = useRef(false);
   const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
 
   const isOwner = memory?.ownerId === userId;
 
   // ── Load ────────────────────────────────────────────────────────────────────
 
+  const currentRequest = useRef<AbortController | null>(null);
+  const [access, setAccess] = useState<MemoryDetailAccess>();
+  const [tagLookup, setTagLookup] = useState(false);
+  const focused = useRef(false);
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!focused.current) return;
+    currentRequest.current?.abort();
+    setMemory(null);
+    setTagLookup(false);
+    setAccess(undefined);
+    if (!id || !userId) {
+      setError(!id ? 'Memory not found' : 'Sign in to view this Memory.');
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    currentRequest.current = controller;
+    const viewer = captureObservedOwnerSnapshot();
+    const read = { viewerId: userId, signal: controller.signal, isCurrent: () =>
+      focused.current && !controller.signal.aborted && currentSocialVersion() === social && (!viewer || viewer.isCurrent()) };
     setLoading(true);
     setError('');
-    const result = await getMemory(id);
+    const result = await getMemory(id, undefined, read);
+    if (!read.isCurrent()) return;
     setLoading(false);
-    if (!result.ok) { setError(result.message); return; }
+    setAccess(read);
+    if (!result.ok) {
+      setTagLookup(result.tagLookup === true);
+      setError(result.message);
+      return;
+    }
     setMemory(result.memory);
-  }, [id]);
+  }, [id, userId, social]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePrivateFocusEffect(useCallback(() => {
+    focused.current = true;
+    void load();
+    return () => {
+      focused.current = false;
+      currentRequest.current?.abort();
+      setMemory(null);
+      setAccess(undefined);
+      setLoading(true);
+      setAddingMedia(false);
+    };
+  }, [load]));
 
-  // §32 memory_viewed — once per memory, once it has actually loaded (every
-  // entry path to a memory lands on this screen, so this is the single count).
-  useMemoryViewedTelemetry(id ?? null, memory != null && memory.id === id);
+  // Only the server-resolved survivor is counted for a merged Memory.
+  useMemoryViewedTelemetry(memory?.id ?? null, !!memory);
 
   // ── Owner actions menu ──────────────────────────────────────────────────────
 
   const handleOwnerMenu = useCallback(() => {
-    if (!memory) return;
+    if (!memory || !access?.isCurrent() || !isOwner) return;
     Alert.alert('Memory options', undefined, [
       {
         text: 'Edit',
-        onPress: () => router.push({ pathname: '/memory/edit' as any, params: { id: memory.id } }),
+        onPress: () => access.isCurrent() && router.push({ pathname: '/memory/edit' as any, params: { id: memory.id } }),
       },
       {
         text: 'Delete', style: 'destructive',
         onPress: () => {
+          if (!access.isCurrent()) return;
           Alert.alert(
             'Delete memory?',
             'This will permanently remove the memory and all its photos.',
@@ -114,7 +176,9 @@ export default function MemoryDetailScreen() {
               {
                 text: 'Delete', style: 'destructive',
                 onPress: async () => {
-                  const del = await deleteMemory(memory.id); // HM-F09: a refused delete is said, not hidden behind router.back()
+                  if (!access.isCurrent()) return;
+                  const del = await deleteMemory(memory.id, { access }); // HM-F09: a refused delete is said, not hidden behind router.back()
+                  if (!access.isCurrent()) return;
                   if (del.ok) router.back(); else Alert.alert('Could not delete', 'The memory was not deleted. Please try again.');
                 },
               },
@@ -124,19 +188,21 @@ export default function MemoryDetailScreen() {
       },
       { text: 'Cancel', style: 'cancel' },
     ]);
-  }, [memory]);
+  }, [memory, access, isOwner]);
 
   // ── Delete item ─────────────────────────────────────────────────────────────
 
   const handleDeleteItem = useCallback((item: MemoryItem) => {
-    if (!memory) return;
+    if (!memory || !access?.isCurrent() || !isOwner) return;
     Alert.alert('Remove photo?', undefined, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive',
         onPress: async () => {
+          if (!access.isCurrent()) return;
           setDeletingItemId(item.id);
-          const res = await deleteMemoryItem(memory.id, item.id);
+          const res = await deleteMemoryItem(memory.id, item.id, { access });
+          if (!access.isCurrent()) return;
           setDeletingItemId(null);
           if (res.ok) {
             setMemory((prev) => {
@@ -149,52 +215,70 @@ export default function MemoryDetailScreen() {
         },
       },
     ]);
-  }, [memory]);
+  }, [memory, access, isOwner]);
 
   // ── Add media ───────────────────────────────────────────────────────────────
 
   const handleAddMedia = useCallback(async () => {
-    if (!memory) return;
+    if (!memory || !access?.isCurrent() || !isOwner) return;
 
-    const assets = await pickMedia({
-      title: 'Add to memory',
-      mediaTypes: ['images', 'videos'],
-      allowsMultipleSelection: true,
-      quality: 0.85,
-      selectionLimit: Math.max(1, 10 - (memory.items?.length ?? 0)),
-    });
+    if (picking.current) return;
+    picking.current = true;
+    const count = memory.items?.length ?? 0;
+    try {
+      const assets = await pickMedia({
+        title: 'Add to memory',
+        mediaTypes: ['images', 'videos'],
+        allowsMultipleSelection: true,
+        quality: 0.85,
+        selectionLimit: Math.max(1, 10 - count),
+      });
+      if (assets?.length) setSelection({ id: memory.id, updatedAt: memory.updatedAt, count, assets });
+    } finally {
+      picking.current = false;
+    }
+  }, [memory, access, isOwner, pickMedia]);
 
-    if (!assets || assets.length === 0) return;
-
+  // A native photo picker can temporarily background the app. Hold just the
+  // selection in this keyed screen until the same owner and revision return.
+  React.useEffect(() => {
+    if (!selection || loading) return;
+    setSelection(undefined);
+    const currentCount = memory?.items?.length ?? 0;
+    if (!memory || !access?.isCurrent() || !isOwner || memory.id !== selection.id) return;
+    if (selection.updatedAt !== memory.updatedAt || selection.count !== currentCount || currentCount + selection.assets.length > 10) {
+      Alert.alert('Memory changed', 'Check the current photos and choose again.');
+      return;
+    }
     setAddingMedia(true);
-    const currentCount = memory.items?.length ?? 0;
-
-    const results = await Promise.allSettled(
+    const { assets } = selection;
+    void Promise.allSettled(
       assets.map((asset, i) => {
         const mediaType = asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg');
-        return addMemoryItem(memory.id, asset.uri, mediaType, null, currentCount + i);
+        return addMemoryItem(memory.id, asset.uri, mediaType, null, currentCount + i, { access });
       }),
-    );
+    ).then(results => {
+      if (!access.isCurrent()) return;
+      const newItems: MemoryItem[] = results
+        .filter((r): r is PromiseFulfilledResult<{ ok: true; item: MemoryItem }> =>
+          r.status === 'fulfilled' && r.value.ok)
+        .map((r) => r.value.item);
 
-    const newItems: MemoryItem[] = results
-      .filter((r): r is PromiseFulfilledResult<{ ok: true; item: MemoryItem }> =>
-        r.status === 'fulfilled' && r.value.ok)
-      .map((r) => r.value.item);
+      if (newItems.length > 0) {
+        setMemory((prev) => {
+          if (!prev) return prev;
+          return { ...prev, items: [...(prev.items ?? []), ...newItems] };
+        });
+      }
 
-    if (newItems.length > 0) {
-      setMemory((prev) => {
-        if (!prev) return prev;
-        return { ...prev, items: [...(prev.items ?? []), ...newItems] };
-      });
-    }
+      const failures = results.length - newItems.length;
+      if (failures > 0) {
+        Alert.alert('Upload issue', `${failures} photo(s) failed to upload. Please try again.`);
+      }
 
-    const failures = results.length - newItems.length;
-    if (failures > 0) {
-      Alert.alert('Upload issue', `${failures} photo(s) failed to upload. Please try again.`);
-    }
-
-    setAddingMedia(false);
-  }, [memory, pickMedia]);
+      setAddingMedia(false);
+    });
+  }, [selection, loading, memory, access, isOwner]);
 
 
   // ── Render ──────────────────────────────────────────────────────────────────
@@ -207,10 +291,14 @@ export default function MemoryDetailScreen() {
     );
   }
 
-  if (error || !memory) {
+  if (error || !memory || !access) {
     return (
       <View style={[s.centered, { paddingTop: insets.top }]}>
-        <Text style={s.errorText}>{error || 'Memory not found'}</Text>{id ? <MemoryTagConsentFallback memoryId={id} viewerId={userId ?? null} /> : null}
+        <Text style={s.errorText}>{error || 'Memory not found'}</Text>
+        {tagLookup && access ? <MemoryTagConsentFallback memoryId={id} viewerId={userId} access={access} /> : null}
+        {id && userId ? <Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={load} style={s.backLink}>
+          <Text style={s.backLinkText}>Retry</Text>
+        </Pressable> : null}
         <Pressable onPress={() => router.back()} style={s.backLink}>
           <Text style={s.backLinkText}>Go back</Text>
         </Pressable>
@@ -370,15 +458,16 @@ export default function MemoryDetailScreen() {
           </View>
 
           {/* Like / save / share (HM-F09, HM-F13), people (HM-F12), own history (HM-F11) */}
-          {userId && isOwner && memory.id === id ? <MemoryResurfacingControl ownerId={userId} memoryId={id} /> : null}{userId && memory.id === id ? <RememberTogetherPanel memoryId={id} viewerId={userId} /> : null}
+          {userId && isOwner ? <MemoryResurfacingControl ownerId={userId} memoryId={memory.id} /> : null}
+          {userId ? <RememberTogetherPanel memoryId={memory.id} viewerId={userId} /> : null}
           <MemorySocialBar memory={memory} isOwner={isOwner} />
           {/* §14 Executable Memories: Do this again / Add to trip / Take me back, compiled against the world now */}
-          <MemoryActionBar memoryId={memory.id} autoAction={isAutoAction(requestedAction) ? requestedAction : null} />
+          <MemoryActionBar memoryId={memory.id} access={access} claimAction={claimAction} autoAction={isAutoAction(requestedAction) ? requestedAction : null} />
           <MemoryParticipantsSection
             memoryId={memory.id}
             participants={(memory as MemoryWithParticipants).tags ?? []}
             anonymousCount={(memory as MemoryWithParticipants).anonymousParticipants ?? 0}
-            viewerId={userId ?? null} isOwner={isOwner} onChanged={load}
+            viewerId={userId} isOwner={isOwner} onChanged={load} access={access}
           />
           <MemoryBrowseLinks memory={memory} isOwner={isOwner} />
           {/* The like writes memory_likes through useMemoryLike — see MemorySocialBar. */}

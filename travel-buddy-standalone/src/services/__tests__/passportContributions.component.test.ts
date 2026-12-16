@@ -18,16 +18,17 @@ import {
   contributionsFromCredentials,
   getPassportContributions,
   CONTRIBUTION_FIELDS,
-  _setTestAuthToken,
   type ContributionProjection,
 } from '../passportContributions.ts';
 
-// NOTE: intentionally exhaustive — apiToken imports the Supabase client at module
-// load; the auth path is bypassed here via _setTestAuthToken, so freshToken is
-// never actually called.
+// NOTE: intentionally exhaustive — separate the SDK from the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
 jest.mock('../apiToken', () => ({
-  freshToken: jest.fn(async () => null),
+  ...jest.requireActual('../apiToken'), freshToken: jest.fn(async () => mockToken),
 }));
+import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from './observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+let mockToken = '';
 
 describe('normalizeContributions — closed allow-list', () => {
   it('reads only the six TABLE-21 fields (snake or camel case)', () => {
@@ -148,13 +149,23 @@ describe('contributionsFromCredentials — projection fallback', () => {
 
 describe('getPassportContributions', () => {
   const realFetch = global.fetch;
+  const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+  const viewer = '11111111-1111-4111-8111-111111111111';
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+    setDiscoveryViewerFromSession(viewer);
+    seedObservedOwnerSession(viewer, 'first');
+    mockToken = observedOwnerAccessToken(viewer, 'first');
+  });
   afterEach(() => {
-    _setTestAuthToken(null);
+    disposeObservedOwnerSession();
+    setDiscoveryViewerFromSession(null);
+    if (base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
+    else process.env.EXPO_PUBLIC_API_BASE_URL = base;
     global.fetch = realFetch;
   });
 
   it('normalises the reputation payload on success', async () => {
-    _setTestAuthToken('token');
     global.fetch = jest.fn(async () => ({
       ok: true,
       json: async () => ({ contributions: { level: 'Local Expert', accepted_reports: 4, top_expertise: ['Food'] } }),
@@ -170,7 +181,6 @@ describe('getPassportContributions', () => {
   });
 
   it('returns ok:null when the server has no contribution record', async () => {
-    _setTestAuthToken('token');
     global.fetch = jest.fn(async () => ({ ok: true, json: async () => null })) as unknown as typeof fetch;
 
     const res = await getPassportContributions('me');
@@ -178,7 +188,6 @@ describe('getPassportContributions', () => {
   });
 
   it('fails soft on an HTTP error so the caller can fall back to the projection', async () => {
-    _setTestAuthToken('token');
     global.fetch = jest.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })) as unknown as typeof fetch;
 
     const res = await getPassportContributions('me');
@@ -186,7 +195,7 @@ describe('getPassportContributions', () => {
   });
 
   it('fails when unauthenticated (no token)', async () => {
-    _setTestAuthToken(''); // '' is a non-null seam value → treated as no token
+    mockToken = '';
     const res = await getPassportContributions('me');
     expect(res.ok).toBe(false);
   });

@@ -545,7 +545,7 @@ export interface PassportTrustView {
   label: string;
   publicLevel: string;
   score: number | null;
-  confidence: 'low' | 'medium' | 'high';
+  confidence: 'low' | 'medium' | 'high' | null;
 }
 
 /** Minimal identity slice the client needs (Plans header + QR projection). */
@@ -723,14 +723,14 @@ function mapAvailability(r: any): PassportAvailabilityView | null {
   };
 }
 
-function mapTrust(r: any): PassportTrustView | null {
+function mapTrust(r: any, self: boolean): PassportTrustView | null {
   if (!r || typeof r !== 'object') return null;
   const conf = asString(r.confidence);
   return {
     label: asString(r.label) ?? 'Trust',
     publicLevel: asString(r.publicLevel ?? r.public_level) ?? '',
-    score: typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
-    confidence: (conf === 'low' || conf === 'medium' || conf === 'high' ? conf : 'low'),
+    score: self && typeof r.score === 'number' && Number.isFinite(r.score) ? r.score : null,
+    confidence: (conf === 'low' || conf === 'medium' || conf === 'high' ? conf : null),
   };
 }
 
@@ -778,7 +778,7 @@ export function mapProjection(raw: any): PassportProjectionView {
     viewerContext: (p.viewerContext ?? 'public') as PassportViewerContext,
     travelerState: mapTravelerState(p.travelerState ?? p.traveler_state),
     availability: mapAvailability(p.availability),
-    trust: mapTrust(p.trust),
+    trust: !p.restricted && actions.can_view_trust === true ? mapTrust(p.trust, p.viewerContext === 'self') : null,
     hasTravelIdentity: p.travelIdentity != null && typeof p.travelIdentity === 'object',
     stats: mapStats(p.stats),
     recentStamps: stamps.map(mapStamp),
@@ -800,7 +800,12 @@ type ProjectionResult =
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const unverified = { ok: false, message: 'Could not verify this Passport. Try again.' } as const;
 
-export async function getPassportProjection(userId: string): Promise<ProjectionResult> {
+// Resolve the viewer and target once for both Passport Home and Trust.
+// The selector keeps the full wire payload out of the preview cache.
+export async function readPassportProjection<T>(
+  userId: string,
+  select: (raw: any, overlap: SharedContextProjection | null) => T,
+): Promise<ApiResult<T>> {
   const owner = captureMessagingOwnerRequest();
   const target = userId.trim().toLowerCase();
   if (!owner || !/^@?[a-z0-9_]+$/.test(target) && !uuid.test(target)) return unverified;
@@ -815,8 +820,13 @@ export async function getPassportProjection(userId: string): Promise<ProjectionR
       || (raw.viewerContext === 'self') !== (owner.ownerId === raw.userId)) return unverified;
     const overlap = raw.sharedContext ?? raw.shared_context ?? null;
     if (overlap !== null && !validOverlap(overlap, owner.ownerId, raw.userId)) return unverified;
-    return { ok: true, data: mapProjection(json), overlap };
+    return { ok: true, data: select(raw, overlap) };
   } catch {
     return unverified;
   }
+}
+
+export async function getPassportProjection(userId: string): Promise<ProjectionResult> {
+  const result = await readPassportProjection(userId, (raw, overlap) => ({ data: mapProjection(raw), overlap }));
+  return result.ok ? { ok: true, ...result.data } : result;
 }

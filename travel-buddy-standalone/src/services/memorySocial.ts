@@ -15,6 +15,8 @@
  * Kept apart from `memories.ts` so that file's cited lines do not move; the one
  * helper it shares (`newMemoryOperationId`) is imported, not copied.
  */
+import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { freshToken } from './apiToken.ts';
 import { newMemoryOperationId, type Memory, type MemoryWriteErrorKind } from './memories.ts';
 
@@ -70,20 +72,16 @@ async function call<T extends object>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   pick: (body: any) => T | null,
-  opts?: { body?: unknown; headers?: Record<string, string> },
+  opts?: { body?: object; headers?: Record<string, string>; access?: MemoryDetailAccess },
 ): Promise<MemorySocialResult<T>> {
   try {
-    const token = await freshToken();
-    const headers: Record<string, string> = {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(opts?.headers ?? {}),
-    };
-    const res = await fetch(`${apiBase()}${path}`, {
-      method,
-      headers,
-      ...(opts?.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-    });
+    const access = opts?.access;
+    const res = access
+      ? await fetchOwnedApi(path, {
+        owner: detailSession(access), signal: access.signal, isCurrent: access.isCurrent,
+        method, headers: opts.headers, body: opts.body,
+      })
+      : await send(method, path, opts);
     const json = await res.json().catch(() => null);
     if (!res.ok) return fail(kindOf(res.status, json), (json as { message?: unknown } | null)?.message);
     const picked = json === null ? null : pick(json);
@@ -95,6 +93,19 @@ async function call<T extends object>(
       || m.includes('networkerror') || m.includes('load failed');
     return fail(offline ? 'network_unreachable' : 'db_error');
   }
+}
+
+async function send(method: string, path: string, opts?: { body?: object; headers?: Record<string, string> }) {
+  const token = await freshToken();
+  return fetch(`${apiBase()}${path}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...opts?.headers,
+    },
+    ...(opts?.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+  });
 }
 
 const enc = encodeURIComponent;
@@ -150,10 +161,10 @@ export interface MemoryParticipant {
   handle: string | null;
 }
 
-export function getMemoryTags(memoryId: string): Promise<MemorySocialResult<{ tags: MemoryParticipant[]; anonymousParticipants: number }>> {
+export function getMemoryTags(memoryId: string, access?: MemoryDetailAccess): Promise<MemorySocialResult<{ tags: MemoryParticipant[]; anonymousParticipants: number }>> {
   return call('GET', `/api/memories/${enc(memoryId)}/tags`, (b) => (Array.isArray(b.tags)
     ? { tags: b.tags as MemoryParticipant[], anonymousParticipants: typeof b.anonymousParticipants === 'number' ? b.anonymousParticipants : 0 }
-    : null));
+    : null), { access });
 }
 
 /**
@@ -165,12 +176,13 @@ export function respondToMemoryTag(
   memoryId: string,
   userId: string,
   action: 'approve' | 'remove',
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<MemorySocialResult<{ status: MemoryTagStatus }>> {
+  if (opts?.access && action === 'approve' && opts.access.viewerId !== userId) return Promise.resolve(fail('forbidden'));
   const operationId = opts?.operationId || newMemoryOperationId('tag');
   return call('PATCH', `/api/memories/${enc(memoryId)}/tags/${enc(userId)}`,
-    (b) => (typeof b.status === 'string' ? { status: b.status } : null),
-    { body: { action }, headers: { 'Idempotency-Key': operationId } });
+    (b) => (b.status === (action === 'approve' ? 'approved' : 'removed') ? { status: b.status } : null),
+    { access: opts?.access, body: { action }, headers: { 'Idempotency-Key': operationId } });
 }
 
 // ── Owner-private browse projections (HM-F11) ─────────────────────────────────

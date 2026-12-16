@@ -332,19 +332,23 @@ export default function TrustScreen({
   // §32 trust_summary_viewed — fire once the trust summary is actually shown.
   // Ids/enums only: the viewed user's id (when not self) and whether a numeric
   // score was exposed — never the score itself or any report/moderation data.
-  const viewedRef = useRef(false);
+  const viewedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (viewedRef.current || !view || !view.hasTrust) return;
-    viewedRef.current = true;
-    trackTrustSummaryViewed({ ...(userId ? { subjectId: userId } : {}), hasScore: view.hasScore });
-  }, [view, userId]);
+    if (!projection || !view?.hasTrust || viewedRef.current === projection.userId) return;
+    viewedRef.current = projection.userId;
+    trackTrustSummaryViewed({
+      ...(projection.viewerContext !== 'self' ? { subjectId: projection.userId } : {}),
+      hasScore: view.hasScore,
+    });
+  }, [view, projection]);
 
   // §20 contribution reputation. Prefer the dedicated reputation route; fall
   // back to the contribution-relevant credentials the projection already
   // carries. The fetch is disabled whenever a test seam is supplied so
   // override-driven renders stay fully inert (no network, no async setState).
-  const contribHook = useContributions(userId, {
-    enabled: !projectionOverride && contributionsOverride === undefined,
+  const contribHook = useContributions(projection?.userId, {
+    enabled: !!view?.hasTrust && !projectionOverride && contributionsOverride === undefined,
+    projection,
   });
   const contributions: ContributionProjection | null =
     contributionsOverride !== undefined
@@ -380,8 +384,8 @@ export default function TrustScreen({
       >
         {loading ? (
           <LoadingView />
-        ) : error ? (
-          <ErrorView message={error} onRetry={hook.reload} />
+        ) : error || contribHook.restricted ? (
+          <ErrorView message={error ?? 'Access changed. Check this Passport again.'} onRetry={hook.reload} />
         ) : !view || !view.hasTrust ? (
           <UnavailableView />
         ) : (

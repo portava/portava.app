@@ -21,6 +21,7 @@
  * never an empty bar. A place the catalog says has closed, or could not be
  * checked, is SAID (testID memory-actions-note), not silently dropped.
  */
+import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Linking, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
@@ -83,7 +84,12 @@ export function isAutoAction(v: unknown): v is AutoAction {
   return v === 'DO_AGAIN' || v === 'ADD_TO_TRIP';
 }
 
-export function MemoryActionBar({ memoryId, autoAction = null }: { memoryId: string; autoAction?: AutoAction | null }) {
+export function MemoryActionBar({ memoryId, autoAction = null, access, claimAction }: {
+  memoryId: string; autoAction?: AutoAction | null; access?: MemoryDetailAccess; claimAction?: () => boolean;
+}) {
+  const mounted = useRef(true);
+  React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const current = useCallback(() => mounted.current && (!access || access.isCurrent()), [access]);
   const [menu, setMenu] = useState<MenuState>({ state: 'loading' });
   const [busy, setBusy] = useState<MemoryActionName | null>(null);
   const [plan, setPlan] = useState<DoAgainPlan | null>(null);
@@ -92,9 +98,10 @@ export function MemoryActionBar({ memoryId, autoAction = null }: { memoryId: str
 
   const load = useCallback(async () => {
     setMenu({ state: 'loading' });
-    const res = await getMemoryActions(memoryId);
+    const res = await getMemoryActions(memoryId, access);
+    if (!current()) return;
     setMenu(res.ok ? { state: 'ok', menu: res.menu } : { state: 'error', message: res.message });
-  }, [memoryId]);
+  }, [memoryId, access, current]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -107,47 +114,52 @@ export function MemoryActionBar({ memoryId, autoAction = null }: { memoryId: str
 
   const runDoAgain = useCallback(async (tripId?: string) => {
     setBusy('DO_AGAIN');
-    const res = await compileDoAgain(memoryId, tripId ?? null);
+    const res = await compileDoAgain(memoryId, tripId ?? null, access);
+    if (!current()) return;
     setBusy(null);
     if (!res.ok) { fail(res.message); return; }
     setPlan(res.plan);
-  }, [memoryId]);
+  }, [memoryId, access, current]);
 
   const onPress = useCallback(async (d: ActionDescriptor, m: ActionMenu) => {
+    if (!current()) return;
     if (d.action === 'DO_AGAIN') { await runDoAgain(); return; }
     if (d.action === 'VIEW_PLACE') { if (m.place) router.push(`/place/${m.place.id}` as never); return; }
     setBusy(d.action);
     if (d.action === 'ADD_TO_TRIP') {
-      const res = await compileAddToTrip(memoryId);
+      const res = await compileAddToTrip(memoryId, access);
+      if (!current()) return;
       setBusy(null);
       if (!res.ok) { fail(res.message); return; }
       setPickerPlace(res.addToTrip);
       return;
     }
     if (d.action === 'TAKE_ME_BACK') {
-      const res = await compileTakeMeBack(memoryId);
+      const res = await compileTakeMeBack(memoryId, access);
+      if (!current()) return;
       setBusy(null);
       if (!res.ok) { fail(res.message); return; }
       Linking.openURL(directionsUrl(res.navigation)).catch(() => fail('Your maps app could not be opened.'));
       return;
     }
     if (d.action === 'BRING_FORWARD_SAVED') {
-      const res = await compileBringForward(memoryId);
+      const res = await compileBringForward(memoryId, access);
+      if (!current()) return;
       setBusy(null);
       if (!res.ok) { fail(res.message); return; }
       setForward({ items: res.items, leftBehind: res.leftBehind });
       return;
     }
     setBusy(null);
-  }, [memoryId, runDoAgain]);
+  }, [memoryId, runDoAgain, current, access]);
 
   useEffect(() => {
     if (menu.state !== 'ok' || !autoAction || autoRan.current) return;
     const d = menu.menu.actions.find((a) => a.action === autoAction);
-    if (!d?.available) return;
+    if (!d?.available || !current() || (claimAction && !claimAction())) return;
     autoRan.current = true;
     void onPress(d, menu.menu);
-  }, [menu, autoAction, onPress]);
+  }, [menu, autoAction, onPress, current, claimAction]);
 
   if (menu.state === 'loading') {
     return <View style={s.wrap} testID="memory-actions-loading"><ActivityIndicator size="small" color={color.signal} /></View>;
@@ -231,7 +243,7 @@ export function MemoryActionBar({ memoryId, autoAction = null }: { memoryId: str
                 style={s.chip}
                 testID="do-again-directions"
                 accessibilityRole="button"
-                onPress={() => { Linking.openURL(directionsUrl(plan.navigation)).catch(() => fail('Your maps app could not be opened.')); }}
+                onPress={() => { if (current()) Linking.openURL(directionsUrl(plan.navigation)).catch(() => fail('Your maps app could not be opened.')); }}
               >
                 <Navigation size={15} color={color.deep} /><Text style={s.chipText}>Directions</Text>
               </Pressable>

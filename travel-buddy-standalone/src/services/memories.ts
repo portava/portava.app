@@ -2,14 +2,16 @@
  * Memories service — wraps /api/memories endpoints.
  */
 import { freshToken as freshApiToken } from './apiToken.ts'; import type { MemoryType } from '../features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
-import { assertMemoryOwnerRequest, assertMemoryOwnerResponse, memoryOwnerHeaders, type MemoryOwnerRequest } from './memoryOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { detailSession, detailToken, type MemoryDetailAccess, assertMemoryOwnerRequest, assertMemoryOwnerResponse, memoryOwnerHeaders, type MemoryOwnerRequest } from './memoryOwnerRequest.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-async function authHeader(): Promise<Record<string, string>> {
-  const token = await freshApiToken();
+async function authHeader(access?: MemoryDetailAccess): Promise<Record<string, string>> {
+  const token = access ? await detailToken(access) : await freshApiToken();
   if (!token) return {};
   return { Authorization: `Bearer ${token}` };
 }
@@ -247,6 +249,8 @@ export interface MemoryOwner {
 }
 
 export interface Memory {
+  /** A merged ID can be followed only when the server identifies the original. */
+  redirectedFrom?: string;
   /** Owner-only link to a current private chat source; never published with the Memory. */
   telegraphSource?: boolean | null;
   id: string;
@@ -295,14 +299,16 @@ export interface Memory {
 export async function uploadMemoryMedia(
   localUri: string,
   mediaType: string,
+  access?: MemoryDetailAccess,
 ): Promise<string | null> {
   try {
-    const token = await freshApiToken();
+    const token = access ? await detailToken(access) : await freshApiToken();
     if (!token) return null;
 
     const response = await fetch(await videoUriForUpload(localUri, mediaType.startsWith('video/'))); // §37 MD282: localUri itself unless a compressor module is in the binary and switched on
     const blob = await response.blob();
 
+    if (access && !access.isCurrent()) return null;
     const uploadRes = await fetch(`${apiBase()}/api/media/upload`, {
       method: 'POST',
       headers: {
@@ -310,10 +316,13 @@ export async function uploadMemoryMedia(
         Authorization: `Bearer ${token}`,
       },
       body: blob,
+      ...(access ? { signal: access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
 
-    if (!uploadRes.ok) return null;
-    const json = await uploadRes.json(); if (mediaType.startsWith('video/')) void attachPosterInBackground(json?.path, localUri, token); // §37 poster
+    if (!uploadRes.ok || (access && !access.isCurrent())) return null;
+    const json = await uploadRes.json();
+    if (access && !access.isCurrent()) return null;
+    if (mediaType.startsWith('video/')) void attachPosterInBackground(json?.path, localUri, token); // §37 poster
     return typeof json?.url === 'string' ? json.url : null;
   } catch {
     return null;
@@ -416,28 +425,43 @@ export async function createMemory(
 
 // ── Get single memory ─────────────────────────────────────────────────────────
 
+const memoryUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function getMemory(
   id: string,
   request?: MemoryOwnerRequest,
-): Promise<{ ok: true; memory: Memory } | { ok: false; message: string }> {
+  access?: MemoryDetailAccess,
+): Promise<{ ok: true; memory: Memory } | { ok: false; message: string; tagLookup?: boolean }> {
+  const unavailable = { ok: false, message: 'Could not verify this Memory. Please try again.' } as const;
   try {
-    const headers = request ? await memoryOwnerHeaders(id, request) : await authHeader();
-    if (request) assertMemoryOwnerRequest(id, request);
-    const res = await fetch(`${apiBase()}/api/memories/${id}`, { headers, ...(request ? { signal: request.signal, cache: 'no-store' as const } : {}) });
-    if (request) assertMemoryOwnerRequest(id, request);
+    if (!request) {
+      if (!memoryUuid.test(id)) return unavailable;
+      const owner = access ? detailSession(access) : captureMessagingOwnerRequest();
+      if (!owner) return unavailable;
+      const res = await fetchOwnedApi(`/api/memories/${id}`, { owner, signal: access?.signal, isCurrent: access?.isCurrent });
+      if (!res.ok) return res.status === 404
+        ? { ok: false, message: 'Memory not found', tagLookup: true } : unavailable;
+      const memory = (await res.json())?.memory;
+      if (typeof memory?.id !== 'string' || typeof memory.ownerId !== 'string'
+          || !memoryUuid.test(memory.id) || !memoryUuid.test(memory.ownerId)
+          || memory.state === 'deleted' || (memory.owner && memory.owner.id !== memory.ownerId)
+          || (memory.id !== id ? memory.redirectedFrom !== id : memory.redirectedFrom != null)) return unavailable;
+      return { ok: true, memory };
+    }
+    const headers = await memoryOwnerHeaders(id, request);
+    assertMemoryOwnerRequest(id, request);
+    const res = await fetch(`${apiBase()}/api/memories/${id}`, { headers, signal: request.signal, cache: 'no-store' });
+    assertMemoryOwnerRequest(id, request);
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      if (request) assertMemoryOwnerRequest(id, request);
+      assertMemoryOwnerRequest(id, request);
       return { ok: false, message: j.message ?? `HTTP ${res.status}` };
     }
     const json = await res.json();
-    if (request) {
-      assertMemoryOwnerRequest(id, request);
-      assertMemoryOwnerResponse(json?.memory, request);
-    }
+    assertMemoryOwnerRequest(id, request);
+    assertMemoryOwnerResponse(json?.memory, request);
     return { ok: true, memory: json.memory };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? 'Network error' };
+    return request ? { ok: false, message: e?.message ?? 'Network error' } : unavailable;
   }
 }
 
@@ -543,7 +567,7 @@ export async function addMemoryItemFromUrl(
   mediaType: string,
   caption?: string | null,
   position?: number,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<MemoryWriteResult<{ item: MemoryItem }>> {
   const body = {
     mediaUrl,
@@ -556,13 +580,15 @@ export async function addMemoryItemFromUrl(
   const operationId = operationIdFor(opts?.operationId, 'ADD_MEDIA', memoryId, body);
   try {
     const headers = {
-      ...(await authHeader()),
+      ...(await authHeader(opts?.access)),
       'Content-Type': 'application/json',
       [IDEMPOTENCY_KEY_HEADER]: operationId,
     };
+    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
     const res = await fetch(`${apiBase()}/api/memories/${memoryId}/items`, {
       method: 'POST',
       headers,
+      ...(opts?.access ? { signal: opts.access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
       body: JSON.stringify(body),
     });
     if (!res.ok) {
@@ -587,9 +613,9 @@ export async function addMemoryItem(
   mediaType: string,
   caption?: string | null,
   position?: number,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<MemoryWriteResult<{ item: MemoryItem }>> {
-  const mediaUrl = await uploadMemoryMedia(localUri, mediaType);
+  const mediaUrl = await uploadMemoryMedia(localUri, mediaType, opts?.access);
   if (!mediaUrl) {
     // The upload never produced a URL, so no command was ever formed. The
     // operation id is minted anyway so the failure has the same shape as every
@@ -609,16 +635,18 @@ export async function addMemoryItem(
 export async function deleteMemoryItem(
   memoryId: string,
   itemId: string,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<{ ok: boolean; message?: string; kind?: MemoryWriteErrorKind; operationId: string }> {
   // §17 REMOVE_MEDIA. The item id is the subject: removing item A and item B
   // from the same Memory are two operations, not one repeated.
   const operationId = operationIdFor(opts?.operationId, 'REMOVE_MEDIA', `${memoryId}/${itemId}`, null);
   try {
-    const headers = { ...(await authHeader()), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    const headers = { ...(await authHeader(opts?.access)), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
     const res = await fetch(`${apiBase()}/api/memories/${memoryId}/items/${itemId}`, {
       method: 'DELETE',
       headers,
+      ...(opts?.access ? { signal: opts.access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
     if (res.status === 204) return { ok: true, operationId };
     const j = await res.json().catch(() => ({}));
@@ -701,14 +729,16 @@ export async function updateMemory(
 
 export async function deleteMemory(
   id: string,
-  opts?: { operationId?: string | null },
+  opts?: { operationId?: string | null; access?: MemoryDetailAccess },
 ): Promise<{ ok: boolean; kind?: MemoryWriteErrorKind; operationId: string }> {
   const operationId = operationIdFor(opts?.operationId, 'DELETE_MEMORY', id, null);
   try {
-    const headers = { ...(await authHeader()), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    const headers = { ...(await authHeader(opts?.access)), [IDEMPOTENCY_KEY_HEADER]: operationId };
+    if (opts?.access && !opts.access.isCurrent()) throw new Error('Reopen this Memory.');
     const res = await fetch(`${apiBase()}/api/memories/${id}`, {
       method: 'DELETE',
       headers,
+      ...(opts?.access ? { signal: opts.access.signal, redirect: 'error' as const, credentials: 'omit' as const } : {}),
     });
     if (res.status === 204) return { ok: true, operationId };
     const j = await res.json().catch(() => ({}));
