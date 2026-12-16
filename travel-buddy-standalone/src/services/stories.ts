@@ -207,14 +207,19 @@ export async function createStory(input: CreateStoryInput, owner = captureMessag
 /** Read only. A missing, truncated or ambiguous result never authorizes a second POST. */
 export async function confirmStoryPublication(input: CreateStoryInput, owner: MessagingOwnerRequest): Promise<Story | null> {
   if (!owner.isCurrent()) return null;
-  const prefix = 'post-media/' + owner.ownerId + '/';
-  if (!input.mediaUrl.startsWith(prefix)) return null;
-  const upload = input.mediaUrl.slice(prefix.length);
-  if (!/^(?:capture-stamps\/)?[A-Za-z0-9_-]{1,128}\.[A-Za-z0-9]{1,10}$/.test(upload)) return null;
+  const upload = storyUploadRef(input, owner);
+  if (!upload) return null;
   const mine = await getMyStories(owner, upload);
   if (!owner.isCurrent() || !mine.ok || mine.user.userId !== owner.ownerId || mine.user.stories.length >= 100) return null;
   const candidates = mine.user.stories.filter(row => row?.media_url === input.mediaUrl);
   return candidates.length === 1 && matchesPublication(candidates[0], input, owner) ? candidates[0]! : null;
+}
+
+export function storyUploadRef(input: CreateStoryInput, owner: MessagingOwnerRequest) {
+  const prefix = 'post-media/' + owner.ownerId + '/';
+  if (typeof input.mediaUrl !== 'string' || !input.mediaUrl.startsWith(prefix)) return null;
+  const upload = input.mediaUrl.slice(prefix.length);
+  return /^(?:capture-stamps\/)?[A-Za-z0-9_-]{1,128}\.[A-Za-z0-9]{1,10}$/.test(upload) ? upload : null;
 }
 
 // ── Delete story ──────────────────────────────────────────────────────────────

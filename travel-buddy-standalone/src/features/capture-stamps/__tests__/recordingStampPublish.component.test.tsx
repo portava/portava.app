@@ -1,8 +1,9 @@
+import { keychain } from '../../../components/__tests__/postcardStorageFixture.ts';
 import React from 'react';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { StoryComposer } from '../../../components/StoryComposer.tsx';
 import { UnifiedPostComposer } from '../../../components/PulseCreate.tsx';
-import { bindCameraRecording, issueRecordingStamp } from '../recordingStamp.ts';
+import { bindCameraRecording, issueRecordingStamp, readRecordingStamp, retryUploadedStoryStamp } from '../recordingStamp.ts';
 import { uploadMedia } from '../../../services/media.ts';
 import { createStory, uploadStoryMedia, confirmStoryPublication } from '../../../services/stories.ts';
 
@@ -25,13 +26,13 @@ jest.mock('../../../components/ui/MediaPickerButton.tsx', () => ({
 jest.mock('../../../components/ui/SharedVideoPlayer.tsx', () => ({ ...jest.requireActual('../../../components/ui/SharedVideoPlayer.tsx'), SharedVideoPlayer: () => null }));
 jest.mock('../../../services/media.ts', () => ({ ...jest.requireActual('../../../services/media.ts'), uploadMedia: jest.fn() }));
 jest.mock('../../../services/stories.ts', () => ({ ...jest.requireActual('../../../services/stories.ts'), createStory: jest.fn(), uploadStoryMedia: jest.fn(), confirmStoryPublication: jest.fn() }));
-jest.mock('../recordingStamp.ts', () => ({ ...jest.requireActual('../recordingStamp.ts'), issueRecordingStamp: jest.fn() }));
+jest.mock('../recordingStamp.ts', () => ({ ...jest.requireActual('../recordingStamp.ts'), issueRecordingStamp: jest.fn(), readRecordingStamp: jest.fn(), retryUploadedStoryStamp: jest.fn() }));
 jest.mock('../../../services/storyRetentionPolicy.ts', () => ({ ...jest.requireActual('../../../services/storyRetentionPolicy.ts'),
   fetchStoryRetentionPolicy: async () => ({ status: 'ok', policy: {} }), composerRetentionLine: () => 'Story retention available' }));
 jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 const stamp = { kind: 'portava_recording' as const, code: 'PV-UNIQUE', id: 'stamp', issuedAt: new Date().toISOString(), targetType: 'post' as const, targetId: 'post' };
 beforeEach(() => {
-  jest.clearAllMocks(); mockOwner.isCurrent = () => true; mockAsset = { uri: 'file:///clip.mov', type: 'video', mimeType: 'video/quicktime', duration: 4000, fileSize: 400 };
+  jest.clearAllMocks(); mockOwner.sessionId = 's'; mockOwner.isCurrent = () => true; mockAsset = { uri: 'file:///clip.mov', type: 'video', mimeType: 'video/quicktime', duration: 4000, fileSize: 400 };
   jest.mocked(uploadMedia).mockResolvedValue({ ok: true, url: 'post-media/creator/clip.mov', mediaType: 'video/quicktime', captureAccepted: true });
   mockPostCreate.mockResolvedValue({ ok: true, data: { id: 'post' } });
   jest.mocked(createStory).mockResolvedValue({ ok: true, story: { id: 'story' } as any });
@@ -133,4 +134,183 @@ it('uses the explicitly selected crew after a failed trip read, with the same dr
   expect(screen.getByText('Second trip · 2026-12-31')).toBeTruthy();
   await fireEvent.press(screen.getByText('Share'));
   expect(createStory).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'trip_crew', tripId: 'second' }), mockOwner);
+});
+
+describe('Story confirmation after reopening', () => {
+  async function interrupt(camera = false) {
+    if (camera) tagCameraResult();
+    else jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
+    jest.mocked(createStory).mockResolvedValueOnce({ok:false,uncertain:true,message:'lost'});
+    const view = await render(<StoryComposer visible onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('test-device-picker'));
+    if (camera) await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByText('Share'));
+    expect(screen.getByText('Check status')).toBeTruthy();
+    await view.unmount();
+  }
+
+  it('can finish a sealed upload after interruption with explicit consent and recover a lost stamp reply', async () => {
+    const id = 'c52da031-10c9-445d-866c-e5daa4d38ae0';
+    const proof = id + '.' + 'x'.repeat(43);
+    const url = 'post-media/creator/capture-stamps/' + id + '.mov';
+    bindCameraRecording({captureToken: proof, expiresAt: new Date(Date.now()+60000).toISOString(), owner: mockOwner}, mockAsset, mockAsset);
+    jest.mocked(uploadMedia).mockResolvedValueOnce({ok:true, url, mediaType:'video/quicktime', captureAccepted:true});
+    jest.mocked(createStory).mockResolvedValueOnce({ok:false, uncertain:true, message:'lost'});
+    const first = await render(<StoryComposer visible onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('test-device-picker'));
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByText('Share'));
+    await first.unmount();
+    const posted = jest.fn();
+    const second = await render(<StoryComposer visible onClose={jest.fn()} onPosted={posted} />);
+    jest.mocked(confirmStoryPublication).mockResolvedValue({id:'story'} as any);
+    jest.mocked(readRecordingStamp).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({...stamp,targetType:'story',targetId:'story'});
+    jest.mocked(retryUploadedStoryStamp).mockRejectedValueOnce(new Error('offline'));
+    await fireEvent.press(await screen.findByText('Check status'));
+    expect(retryUploadedStoryStamp).not.toHaveBeenCalled();
+    await fireEvent.press(await screen.findByText('Retry stamp'));
+    expect(retryUploadedStoryStamp).toHaveBeenCalledWith(mockOwner,url,'story',proof);
+    expect(posted).not.toHaveBeenCalled();
+    await second.unmount();
+    await render(<StoryComposer visible onClose={jest.fn()} onPosted={posted} />);
+    await fireEvent.press(await screen.findByText('Check status'));
+    expect(retryUploadedStoryStamp).toHaveBeenCalledTimes(1);
+    expect(issueRecordingStamp).not.toHaveBeenCalled();
+    expect(uploadMedia).toHaveBeenCalledTimes(1);
+    expect(createStory).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveBeenCalledTimes(1);
+    expect(keychain.values.size).toBe(0);
+  });
+
+  it('keeps the original checkpoint if the session ends during a status read', async () => {
+    await interrupt();
+    const posted = jest.fn();
+    await render(<StoryComposer visible onClose={jest.fn()} onPosted={posted} />);
+    jest.mocked(confirmStoryPublication).mockImplementationOnce(async () => {
+      mockOwner.isCurrent = () => false;
+      return {id:'original'} as any;
+    });
+    await fireEvent.press(await screen.findByText('Check status'));
+    expect(posted).not.toHaveBeenCalled();
+    expect(keychain.values.size).toBe(1);
+  });
+
+  it('a second open editor checks the first uncertain share before uploading anything else', async () => {
+    jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
+    jest.mocked(createStory).mockResolvedValueOnce({ok:false, uncertain:true, message:'lost'});
+    await render(<><StoryComposer visible onClose={jest.fn()} /><StoryComposer visible onClose={jest.fn()} /></>);
+    const [one,two] = screen.getAllByTestId('test-device-picker');
+    await fireEvent.press(one!);
+    await fireEvent.press(two!);
+    await fireEvent.press(screen.getAllByText('Share')[0]!);
+    await fireEvent.press(screen.getByText('Share'));
+    expect(screen.getAllByText('Check status')).toHaveLength(2);
+    expect(uploadStoryMedia).toHaveBeenCalledTimes(1);
+    expect(createStory).toHaveBeenCalledTimes(1);
+    expect(keychain.values.size).toBe(1);
+  });
+
+  it('restores editing after an authoritative refusal and clears the check', async () => {
+    jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
+    jest.mocked(createStory).mockResolvedValueOnce({ok:false, message:'refused'});
+    await render(<StoryComposer visible onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('test-device-picker'));
+    await fireEvent.press(screen.getByText('Share'));
+    expect(createStory).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Share')).toBeTruthy();
+    expect(keychain.values.size).toBe(0);
+  });
+
+  it('writes the original audience before submitting and only reads after a remount', async () => {
+    jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
+    let stored = false;
+    jest.mocked(createStory).mockImplementationOnce(async () => {
+      stored = keychain.values.size === 1;
+      return {ok:false,uncertain:true,message:'offline'};
+    });
+    const first = await render(<StoryComposer visible onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('test-device-picker'));
+    await fireEvent.press(screen.getByText('Public'));
+    await fireEvent.press(screen.getByText('Close Friends'));
+    await fireEvent.press(screen.getByText('Hide viewer list'));
+    await fireEvent.press(screen.getByText('Share'));
+    expect(stored).toBe(true);
+    const original = jest.mocked(createStory).mock.calls[0][0];
+    expect(original).toMatchObject({closeFriendsOnly:true,hideViewerList:true});
+    expect([...keychain.values.values()][0]).not.toMatch(/file:|https?:|access_token|captureToken/);
+    await first.unmount();
+    const posted = jest.fn();
+    await render(<StoryComposer visible onPosted={posted} onClose={jest.fn()} />);
+    expect(screen.queryByText('Share')).toBeNull();
+    expect(screen.queryByTestId('test-device-picker')).toBeNull();
+    expect(confirmStoryPublication).not.toHaveBeenCalled();
+    jest.mocked(confirmStoryPublication).mockResolvedValueOnce(null).mockResolvedValueOnce({id:'original'} as any);
+    await fireEvent.press(await screen.findByText('Check status'));
+    expect(posted).not.toHaveBeenCalled();
+    expect(keychain.values.size).toBe(1);
+    await fireEvent.press(screen.getByText('Check status'));
+    expect(confirmStoryPublication).toHaveBeenCalledWith(original,mockOwner);
+    expect(uploadStoryMedia).toHaveBeenCalledTimes(1);
+    expect(createStory).toHaveBeenCalledTimes(1);
+    expect(posted).toHaveBeenCalledTimes(1);
+    expect(keychain.values.size).toBe(0);
+  });
+
+  it('preserves uncertainty across a new login and never reads the old publication there', async () => {
+    await interrupt();
+    mockOwner.sessionId = 'next';
+    const next = await render(<StoryComposer visible onClose={jest.fn()} />);
+    expect(await screen.findByText('Share')).toBeTruthy();
+    expect(screen.queryByText('Check status')).toBeNull();
+    expect(confirmStoryPublication).not.toHaveBeenCalled();
+    await next.unmount();
+    mockOwner.sessionId = 's';
+    await render(<StoryComposer visible onClose={jest.fn()} />);
+    expect(await screen.findByText('Check status')).toBeTruthy();
+  });
+
+  it('retains unreadable progress and offers a read retry before allowing a new publication', async () => {
+    await interrupt();
+    keychain.getItemAsync.mockRejectedValueOnce(new Error('locked'));
+    await render(<StoryComposer visible onClose={jest.fn()} />);
+    expect(screen.queryByText('Share')).toBeNull();
+    await fireEvent.press(await screen.findByText('Retry saved check'));
+    expect(await screen.findByText('Check status')).toBeTruthy();
+    expect(createStory).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not submit if saving the pending check fails', async () => {
+    keychain.setItemAsync.mockRejectedValueOnce(new Error('locked'));
+    jest.mocked(uploadStoryMedia).mockResolvedValueOnce('post-media/creator/gallery.mov');
+    await render(<StoryComposer visible onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('test-device-picker'));
+    await fireEvent.press(screen.getByText('Share'));
+    expect(createStory).not.toHaveBeenCalled();
+    expect(screen.getByText('Share')).toBeTruthy();
+  });
+
+  it('after an unconfirmed stamp, rechecks only the original story and reads the issued stamp before retry', async () => {
+    tagCameraResult();
+    jest.mocked(issueRecordingStamp).mockRejectedValueOnce(new Error('offline'));
+    const view = await render(<StoryComposer visible onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('test-device-picker'));
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await fireEvent.press(screen.getByText('Share'));
+    expect(screen.getByText('Retry stamp')).toBeTruthy();
+    await view.unmount();
+    const posted = jest.fn();
+    await render(<StoryComposer visible onPosted={posted} onClose={jest.fn()} />);
+    jest.mocked(confirmStoryPublication).mockResolvedValueOnce({id:'wrong'} as any).mockResolvedValueOnce({id:'story'} as any);
+    jest.mocked(readRecordingStamp).mockResolvedValueOnce({...stamp,targetType:'story',targetId:'story'});
+    await fireEvent.press(await screen.findByText('Check status'));
+    expect(readRecordingStamp).not.toHaveBeenCalled();
+    expect(posted).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Check status'));
+    expect(readRecordingStamp).toHaveBeenCalledWith(mockOwner,'story','story');
+    expect(retryUploadedStoryStamp).not.toHaveBeenCalled();
+    expect(posted).toHaveBeenCalledTimes(1);
+    expect(issueRecordingStamp).toHaveBeenCalledTimes(1);
+    expect(createStory).toHaveBeenCalledTimes(1);
+  });
 });
