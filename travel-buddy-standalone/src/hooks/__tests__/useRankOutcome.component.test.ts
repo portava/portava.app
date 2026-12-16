@@ -25,10 +25,15 @@
 
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 
+// NOTE: intentionally exhaustive — the auth stub drives the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+
 // NOTE: intentionally exhaustive — apiToken imports the Supabase client; only
 // freshToken is needed and a fixed token is all these tests require.
 jest.mock('../../services/apiToken.ts', () => ({
-  freshToken: jest.fn(async () => 'test-token'),
+  freshToken: jest.fn(async () => require('../../services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken('viewer-a', 'login-a')),
 }));
 
 import { useRankOutcome } from '../useRankOutcome.ts';
@@ -45,10 +50,13 @@ const ORIGINAL_BASE  = process.env.EXPO_PUBLIC_API_BASE_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   global.fetch = fetchMock as unknown as typeof fetch;
+  setDiscoveryViewerFromSession('viewer-a');
+  seedObservedOwnerSession('viewer-a', 'login-a');
   fetchMock.mockClear();
   mockFreshToken.mockClear();
 });
 
+afterEach(disposeObservedOwnerSession);
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   process.env.EXPO_PUBLIC_API_BASE_URL = ORIGINAL_BASE;
@@ -98,7 +106,7 @@ it("surface 'discovery' ⇒ posts { item_id, surface: 'discovery', outcome } to 
   const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe('https://api.test/api/rank-events/outcome');
   expect(init.method).toBe('POST');
-  expect((init.headers as Record<string, string>).Authorization).toBe('Bearer test-token');
+  expect((init.headers as Record<string, string>).Authorization).toBe('Bearer ' + observedOwnerAccessToken('viewer-a', 'login-a'));
   expect(postedBody()).toEqual({ item_id: 'node/12345', surface: 'discovery', outcome: 'tap', client_event_id: KEY });
 });
 

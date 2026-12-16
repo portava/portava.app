@@ -30,6 +30,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderHook, act } from '@testing-library/react-native';
 
+// NOTE: intentionally exhaustive — the auth stub drives the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { emitObservedAuthEvent, observedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession, currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
+
 // NOTE: intentionally exhaustive — apiToken imports the Supabase client; only
 // freshToken is needed and a controllable token is all these tests require.
 const mockFreshToken = jest.fn<Promise<string | null>, []>(async () => 'test-token');
@@ -60,12 +65,15 @@ const ORIGINAL_BASE = process.env.EXPO_PUBLIC_API_BASE_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   global.fetch = fetchMock as unknown as typeof fetch;
+  _resetDiscoveryViewerScopeForTests();
+  setDiscoveryViewerFromSession('viewer-a');
+  seedObservedOwnerSession('viewer-a', 'login-a');
   fetchMock.mockReset();
   fetchMock.mockImplementation(() => Promise.resolve(reply({ ok: true, status: 200 })));
   mockFreshToken.mockReset();
-  mockFreshToken.mockImplementation(async () => 'test-token');
-  _resetDiscoveryViewerScopeForTests();
+  mockFreshToken.mockImplementation(async () => observedOwnerAccessToken('viewer-a', 'login-a'));
 });
+afterEach(disposeObservedOwnerSession);
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   process.env.EXPO_PUBLIC_API_BASE_URL = ORIGINAL_BASE;
@@ -190,5 +198,79 @@ describe('"Not interested" — the key survives a failure and is cleared by a su
     await act(async () => { await result.current.reportDismiss('node/9'); });
     await act(async () => { await result.current.reportDismiss('node/9'); });
     expect(keyOf(1)).toBe(keyOf(0));
+  });
+});
+
+describe('ownership across token refresh, responses and retained callbacks', () => {
+  function changeLogin(viewer: string, login: string) {
+    const session = observedOwnerSession(viewer, login);
+    emitObservedAuthEvent('SIGNED_IN', session);
+    setDiscoveryViewerFromSession(viewer);
+    mockFreshToken.mockResolvedValue(session.access_token);
+    return session.access_token;
+  }
+
+  it.each([['viewer-b', 'login-b'], ['viewer-a', 'login-new']])('discards a save across a switch to %s / %s while refreshing', async (viewer, login) => {
+    mockFreshToken.mockImplementationOnce(async () => changeLogin(viewer, login));
+    fireRankOutcome('place', 'pulse', 'save', 'feed-a');
+    await settle();
+    expect(mockFreshToken).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a refreshed token for another login even before its auth event', async () => {
+    const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    mockFreshToken.mockResolvedValueOnce(observedOwnerAccessToken('viewer-a', 'login-new'));
+    expect(await result.current.reportDismiss('place', RID)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a late successful dismissal cannot hide or clear the next viewer’s cards', async () => {
+    const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    let nextScope;
+    fetchMock.mockImplementationOnce(async () => {
+      changeLogin('viewer-b', 'login-b');
+      nextScope = currentDiscoveryScope();
+      return reply({ ok: true, status: 200 });
+    });
+    expect(await result.current.reportDismiss('place', RID)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(currentDiscoveryScope()).toEqual(nextScope);
+  });
+
+  it('does not carry old callbacks, retry IDs or tap suppression into a new login', async () => {
+    const hook = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    const previous = hook.result.current;
+    previous.reportTap('place', RID);
+    await settle();
+    serverAnswers('network');
+    expect(await previous.reportDismiss('place', RID)).toBe(false);
+    changeLogin('viewer-b', 'login-b');
+    await hook.rerender({});
+    previous.reportSave('place', RID);
+    expect(await previous.reportDismiss('place', RID)).toBe(false);
+    hook.result.current.reportTap('place', RID);
+    await settle();
+    expect(await hook.result.current.reportDismiss('place', RID)).toBe(true);
+    expect(fetchMock.mock.calls.map((_, i) => sentBody(i).outcome)).toEqual(['tap', 'dismiss', 'tap', 'dismiss']);
+    expect(keyOf(1)).not.toBe(keyOf(3));
+  });
+
+  it('keeps a retry on its original exposure and reports a new impression independently', async () => {
+    const { result, rerender } = await renderHook(({ feed }: { feed: string }) =>
+      useRankOutcome({ surface: 'discovery', sessionId: feed }), { initialProps: { feed: 'feed-a' } });
+    const second = 'X' + RID.slice(1);
+    result.current.reportTap('place', RID);
+    result.current.reportTap('place', RID);
+    result.current.reportTap('place', second);
+    await settle();
+    await rerender({ feed: 'feed-b' });
+    result.current.reportTap('place', second);
+    await settle();
+    expect(fetchMock.mock.calls.map((_, i) => sentBody(i).session_id)).toEqual(['feed-a', 'feed-a', 'feed-b']);
+    serverAnswers('network', 'network', 'network');
+    for (const id of [RID, second, RID]) await result.current.reportDismiss('place', id);
+    expect(keyOf(3)).not.toBe(keyOf(4));
+    expect(keyOf(3)).toBe(keyOf(5));
   });
 });
