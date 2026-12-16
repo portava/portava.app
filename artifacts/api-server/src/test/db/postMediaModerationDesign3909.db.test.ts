@@ -181,7 +181,7 @@ describe("3909 — production's 2098 post_media moderation design, codified", { 
       `SELECT verdict, key_role, subject_user_id FROM public.post_media_moderation_ledger WHERE storage_path = '${REJECTED_KEY}'`);
     assert.deepEqual(ledger, [{ verdict: "rejected", key_role: "original", subject_user_id: OWNER }]);
 
-    // Test 3909's row policy independently of 4026's stricter direct-write boundary.
+    // Test 3909's row policy independently of 4047's stricter direct-write boundary.
     // The descriptor grant lasts only for the rolled-back historical probe.
     const insert = (key: string, historical = false) =>
       psql(`BEGIN;\n${historical ? "GRANT INSERT(post_id,user_id,media_type,mime_type,storage_path) ON public.post_media TO authenticated;" : ""}\n${as(OWNER)}INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)

@@ -151,7 +151,7 @@ BEGIN
      OR has_table_privilege('anon','public.recommendations_visible','SELECT')
      OR has_table_privilege('authenticated','public.recommendations_visible','SELECT')
      OR has_function_privilege('service_role','public.purge_discovery_requests_by_creation_time(integer)','EXECUTE')
-  THEN RAISE EXCEPTION 'POSTCONDITION FAILED (4038): raw reads, filtered reads or purge privileges are incorrect'; END IF;
+  THEN RAISE EXCEPTION 'POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect'; END IF;
   IF (SELECT count(*) FROM pg_index WHERE indrelid='public.recommendations'::regclass AND indisunique) <> 1
-  THEN RAISE EXCEPTION 'POSTCONDITION FAILED (4038): request ID must be the sole unique arbiter'; END IF;
+  THEN RAISE EXCEPTION 'POSTCONDITION FAILED (4059): request ID must be the sole unique arbiter'; END IF;
 END $post$;

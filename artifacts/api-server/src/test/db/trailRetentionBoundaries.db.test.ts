@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import { exec, HAVE_DB } from "./localDb.js";
 
-it("4045 applies the display, decision and audit cutoffs before a purge and preserves held evidence", { skip: !HAVE_DB }, () => {
+it("4066 applies the display, decision and audit cutoffs before a purge and preserves held evidence", { skip: !HAVE_DB }, () => {
   exec(`BEGIN;
     SET LOCAL plpgsql.check_asserts = on;
     SET LOCAL timezone = 'Pacific/Auckland';

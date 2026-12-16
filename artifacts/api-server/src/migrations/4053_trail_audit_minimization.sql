@@ -1,8 +1,8 @@
 BEGIN;
 
--- 4027 protects held originals and controls expiry. Serialize with its purge
+-- 4048 protects held originals and controls expiry. Serialize with its purge
 -- and with incoming holds so conversion never changes a held row.
-SELECT pg_advisory_xact_lock(4027,2);
+SELECT pg_advisory_xact_lock(4048,2);
 LOCK TABLE public.discovery_admin_audit_holds IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE public.discovery_admin_audit_events IN ACCESS EXCLUSIVE MODE;
 

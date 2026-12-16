@@ -51,8 +51,8 @@ describe("Discovery daily aggregates and Trail retention", { skip: !HAVE_DB }, (
   it("expires by display day, resolution and action time; retains unresolved suggestions and documented audit holds", () => {
     exec(`BEGIN; SET LOCAL plpgsql.check_asserts=on; SET LOCAL timezone='UTC';
       UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_trail_record_retention_enabled';
-      INSERT INTO public.trails(id,slug,title) VALUES ('30222222-2222-4000-8000-000000000001','qa-4027-retention','QA history');
-      -- Model pre-4045 history, including a day the current writer now refuses.
+      INSERT INTO public.trails(id,slug,title) VALUES ('30222222-2222-4000-8000-000000000001','qa-4048-retention','QA history');
+      -- Model pre-4066 history, including a day the current writer now refuses.
       ALTER TABLE public.trail_member_exposures DISABLE TRIGGER check_trail_exposure_day;
       INSERT INTO public.trail_member_exposures(trail_id,source_type,source_id,served_on,impressions,updated_at)
       SELECT '30222222-2222-4000-8000-000000000001','place',gen_random_uuid(),current_date-d,1,now() FROM (VALUES(30),(31)) dates(d);
@@ -61,10 +61,10 @@ describe("Discovery daily aggregates and Trail retention", { skip: !HAVE_DB }, (
       SELECT '30222222-2222-4000-8000-000000000001','place',gen_random_uuid(),'supporting',state,decided
       FROM (VALUES ('pending',NULL::timestamptz),('accepted',now()-interval '91 days'),('declined',now()-interval '89 days')) events(state,decided);
       INSERT INTO public.discovery_admin_audit_events(action,subject_kind,subject_id,reason,idempotency_key,created_at)
-      SELECT 'trail_curate','trail','qa-history','qa-4027-'||label,'qa-4027-'||label,stamp FROM (VALUES
+      SELECT 'trail_curate','trail','qa-history','qa-4048-'||label,'qa-4048-'||label,stamp FROM (VALUES
         ('expired',now()-interval '12 months 1 day'),('new',now()-interval '12 months'+interval '1 day'),('held',now()-interval '13 months')) events(label,stamp);
       INSERT INTO public.discovery_admin_audit_holds(audit_id,document_ref)
-        SELECT id,'QA case 4027' FROM public.discovery_admin_audit_events WHERE reason='qa-4027-held';
+        SELECT id,'QA case 4048' FROM public.discovery_admin_audit_events WHERE reason='qa-4048-held';
       SET LOCAL ROLE service_role;
       SELECT public.prune_discovery_trail_records();
       RESET ROLE;
@@ -72,47 +72,47 @@ describe("Discovery daily aggregates and Trail retention", { skip: !HAVE_DB }, (
         ASSERT (SELECT count(*) FROM public.trail_member_exposures WHERE trail_id='30222222-2222-4000-8000-000000000001')=1;
         ASSERT EXISTS(SELECT FROM public.trail_member_exposures WHERE trail_id='30222222-2222-4000-8000-000000000001' AND served_on=current_date-30);
         ASSERT (SELECT array_agg(state ORDER BY state) FROM public.trail_content_suggestions WHERE trail_id='30222222-2222-4000-8000-000000000001')=ARRAY['declined','pending'];
-        ASSERT (SELECT array_agg(reason ORDER BY reason) FROM public.discovery_admin_audit_events WHERE reason LIKE 'qa-4027-%')=ARRAY['qa-4027-held','qa-4027-new'];
-        BEGIN UPDATE public.discovery_admin_audit_events SET reason='changed' WHERE reason='qa-4027-new'; RAISE EXCEPTION 'audit accepted a mutation'; EXCEPTION WHEN check_violation THEN NULL; END;
-        BEGIN DELETE FROM public.discovery_admin_audit_events WHERE reason='qa-4027-new'; RAISE EXCEPTION 'deleted unexpired audit'; EXCEPTION WHEN check_violation THEN NULL; END;
+        ASSERT (SELECT array_agg(reason ORDER BY reason) FROM public.discovery_admin_audit_events WHERE reason LIKE 'qa-4048-%')=ARRAY['qa-4048-held','qa-4048-new'];
+        BEGIN UPDATE public.discovery_admin_audit_events SET reason='changed' WHERE reason='qa-4048-new'; RAISE EXCEPTION 'audit accepted a mutation'; EXCEPTION WHEN check_violation THEN NULL; END;
+        BEGIN DELETE FROM public.discovery_admin_audit_events WHERE reason='qa-4048-new'; RAISE EXCEPTION 'deleted unexpired audit'; EXCEPTION WHEN check_violation THEN NULL; END;
       END $$;
-      DELETE FROM public.discovery_admin_audit_holds WHERE document_ref='QA case 4027';
+      DELETE FROM public.discovery_admin_audit_holds WHERE document_ref='QA case 4048';
       SELECT public.prune_discovery_trail_records();
-      DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM public.discovery_admin_audit_events WHERE reason='qa-4027-held'); END $$;
+      DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM public.discovery_admin_audit_events WHERE reason='qa-4048-held'); END $$;
       ROLLBACK;`);
   });
 });
 
-describe("4032 migration of earlier audit rows", { skip: !HAVE_DB }, () => {
+describe("4053 migration of earlier audit rows", { skip: !HAVE_DB }, () => {
   it("minimizes earlier unheld data, preserves held originals, recognizes old retries, and removes receipts on expiry", () => {
-    const upgrade = readFileSync(new URL("../../migrations/4032_trail_audit_minimization.sql",import.meta.url),"utf8")
+    const upgrade = readFileSync(new URL("../../migrations/4053_trail_audit_minimization.sql",import.meta.url),"utf8")
       .replace(/^BEGIN;\s*/, "").replace(/COMMIT;\s*$/, "");
     exec(`BEGIN; SET LOCAL plpgsql.check_asserts=on;
-      -- Recreate the pre-4032 write interface with two synthetic historical rows.
+      -- Recreate the pre-4053 write interface with two synthetic historical rows.
       ALTER TABLE public.discovery_admin_audit_events DISABLE TRIGGER daae_minimize_insert;
       INSERT INTO public.discovery_admin_audit_events(id,action,subject_kind,subject_id,reason,detail,idempotency_key,created_at)
       VALUES ('40320000-0000-4000-8000-000000000001','trend_integrity_review','trail','40320000-0000-4000-8000-000000000003','legacy fixture',
-        '{"request":{"subject_kind":"trail","verdict":"confirmed"},"evidence":{"raw":"private fixture"}}','legacy-4032-open',now()),
+        '{"request":{"subject_kind":"trail","verdict":"confirmed"},"evidence":{"raw":"private fixture"}}','legacy-4053-open',now()),
         ('40320000-0000-4000-8000-000000000002','trend_integrity_review','trail','40320000-0000-4000-8000-000000000003','legacy fixture',
-        '{"request":{"subject_kind":"trail","verdict":"confirmed"},"evidence":{"raw":"private fixture"}}','legacy-4032-held',now()-interval '13 months');
+        '{"request":{"subject_kind":"trail","verdict":"confirmed"},"evidence":{"raw":"private fixture"}}','legacy-4053-held',now()-interval '13 months');
       ALTER TABLE public.discovery_admin_audit_events ENABLE TRIGGER daae_minimize_insert;
-      INSERT INTO public.discovery_admin_audit_holds(audit_id,document_ref) VALUES('40320000-0000-4000-8000-000000000002','4032 fixture hold');
+      INSERT INTO public.discovery_admin_audit_holds(audit_id,document_ref) VALUES('40320000-0000-4000-8000-000000000002','4053 fixture hold');
       ${upgrade}
-      INSERT INTO auth.users(id,email) VALUES ('40320000-0000-4000-8000-000000000004','4032-fixture@local.test');
-      INSERT INTO public.profiles(id,handle,name,role) VALUES ('40320000-0000-4000-8000-000000000004','audit4032fixture','QA Staff','admin');
+      INSERT INTO auth.users(id,email) VALUES ('40320000-0000-4000-8000-000000000004','4053-fixture@local.test');
+      INSERT INTO public.profiles(id,handle,name,role) VALUES ('40320000-0000-4000-8000-000000000004','audit4053fixture','QA Staff','admin');
       INSERT INTO public.trail_audit_staff_assignments(trail_id,staff_id,expires_at)
         VALUES ('40320000-0000-4000-8000-000000000003','40320000-0000-4000-8000-000000000004',now()+interval '1 hour');
       DO $$ DECLARE held record; projected jsonb; BEGIN
         BEGIN TRUNCATE public.discovery_admin_audit_holds; RAISE EXCEPTION 'bulk hold release bypassed redaction'; EXCEPTION WHEN check_violation THEN NULL; END;
         projected := public.read_trail_admin_audit('40320000-0000-4000-8000-000000000004','40320000-0000-4000-8000-000000000003');
-        ASSERT jsonb_array_length(projected->'events')=2 AND projected::text NOT LIKE '%private fixture%' AND projected::text NOT LIKE '%legacy-4032-held%';
+        ASSERT jsonb_array_length(projected->'events')=2 AND projected::text NOT LIKE '%private fixture%' AND projected::text NOT LIKE '%legacy-4053-held%';
         SELECT * INTO held FROM public.discovery_admin_audit_events WHERE id='40320000-0000-4000-8000-000000000002';
-        ASSERT held.detail#>>'{evidence,raw}'='private fixture' AND held.idempotency_key='legacy-4032-held';
+        ASSERT held.detail#>>'{evidence,raw}'='private fixture' AND held.idempotency_key='legacy-4053-held';
         ASSERT EXISTS(SELECT FROM public.discovery_admin_audit_events WHERE id='40320000-0000-4000-8000-000000000001'
           AND detail='{"outcome":"confirmed"}'::jsonb AND idempotency_key IS NULL);
-        ASSERT public.discovery_admin_replay('legacy-4032-held','trend_integrity_review','40320000-0000-4000-8000-000000000003','{"subject_kind":"trail","verdict":"confirmed"}')='{"outcome":"replayed"}'::jsonb;
-        ASSERT public.discovery_admin_replay('legacy-4032-open','trend_integrity_review','40320000-0000-4000-8000-000000000003','{"verdict":"confirmed","subject_kind":"trail"}')='{"outcome":"replayed"}'::jsonb;
-        ASSERT public.discovery_admin_replay('legacy-4032-open','trend_integrity_review','40320000-0000-4000-8000-000000000003','{"subject_kind":"trail","verdict":"suspect"}')->>'reason'='idempotency_key_reused';
+        ASSERT public.discovery_admin_replay('legacy-4053-held','trend_integrity_review','40320000-0000-4000-8000-000000000003','{"subject_kind":"trail","verdict":"confirmed"}')='{"outcome":"replayed"}'::jsonb;
+        ASSERT public.discovery_admin_replay('legacy-4053-open','trend_integrity_review','40320000-0000-4000-8000-000000000003','{"verdict":"confirmed","subject_kind":"trail"}')='{"outcome":"replayed"}'::jsonb;
+        ASSERT public.discovery_admin_replay('legacy-4053-open','trend_integrity_review','40320000-0000-4000-8000-000000000003','{"subject_kind":"trail","verdict":"suspect"}')->>'reason'='idempotency_key_reused';
       END $$;
       UPDATE public.feature_flags SET enabled=true WHERE flag='discovery_trail_record_retention_enabled';
       SELECT public.prune_discovery_trail_records();

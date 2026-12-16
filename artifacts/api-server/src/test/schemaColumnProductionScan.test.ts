@@ -146,7 +146,7 @@ const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
   "src/lib/memoryCommandBus.ts": 1,
   "src/lib/moderationReportSnapshots.ts": 2, "src/lib/personalDataExport.ts": 1, // the "Download your data" export reads each table its registry names; personalDataExport.test.ts X9 checks every table and column against the production baseline
   "src/lib/postCounters.ts": 2,
-  "src/lib/rentBuddyLaunchControls.ts": 1, "src/services/media/PendingUploadSweep.ts": 1, "src/lib/liveClaimRead.ts": 2, // PendingUploadSweep.ts:313 is the or() from availableCompletionAttempt(now): completion_attempt_id is null or updated_at is older than a computed cutoff (4071), with only the timestamp varying. liveClaimRead.ts (PR #827): :364 and :663 page intel_state_snapshots and intel_live_promoted_scopes with column lists the module passes in, SNAPSHOT_COLUMNS / PROMOTED_SCOPE_COLUMNS and their pre-2279 / pre-2430 fallbacks.
+  "src/lib/rentBuddyLaunchControls.ts": 1, "src/services/media/PendingUploadSweep.ts": 1, "src/lib/liveClaimRead.ts": 2, // PendingUploadSweep.ts:313 is the or() from availableCompletionAttempt(now): completion_attempt_id is null or updated_at is older than a computed cutoff (4092), with only the timestamp varying. liveClaimRead.ts (PR #827): :364 and :663 page intel_state_snapshots and intel_live_promoted_scopes with column lists the module passes in, SNAPSHOT_COLUMNS / PROMOTED_SCOPE_COLUMNS and their pre-2279 / pre-2430 fallbacks.
   "src/lib/schemaDriftCheck.ts": 2,
   "src/lib/sensingAnonStore.ts": 1,
   "src/lib/sensingDifferencingGate.ts": 1,

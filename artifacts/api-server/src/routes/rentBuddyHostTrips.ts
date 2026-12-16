@@ -28,7 +28,7 @@ interface Trip {
 type Db = NonNullable<ReturnType<typeof getServiceClient>>;
 const unavailable = (res: Response) => sendError(res, "degraded_unavailable", "Host trip sharing is unavailable on this server.");
 
-/** Migration 4025 installs its procedures, share rows and request origin in one
+/** Migration 4046 installs its procedures, share rows and request origin in one
  * transaction. Probe the schema without reading a traveler's data or executing
  * a write procedure. The individual RPC calls also fail closed on a missing function. */
 async function hostTripSchemaReady(db: Db, res: Response) {

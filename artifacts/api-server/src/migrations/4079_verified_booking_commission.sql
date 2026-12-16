@@ -59,7 +59,7 @@ ALTER TABLE public.rent_buddy_commission_entries ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rent_buddy_commission_proofs,public.rent_buddy_commission_entries FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON SEQUENCE public.rent_buddy_commission_proofs_seq_seq FROM PUBLIC,anon,authenticated,service_role;
 
--- Fail closed if a pre-4058 server tries to recognize a held booking directly
+-- Fail closed if a pre-4079 server tries to recognize a held booking directly
 -- at capture. Individual booked revenue legs must match a pending instruction.
 CREATE FUNCTION public.guard_verified_booking_revenue() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE t public.payment_transactions%ROWTYPE;

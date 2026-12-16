@@ -1,4 +1,4 @@
-/** Before 4038 the reports queried 3376's base table. An incomplete 4038
+/** Before 4059 the reports queried 3376's base table. An incomplete 4059
  * installation must never select that fallback. */
 export const REQUEST_LOG_SCHEMA_SQL = `SELECT CASE
   WHEN to_regclass('public.recommendations_visible') IS NOT NULL THEN 't'

@@ -41,7 +41,7 @@
  * LOCAL EXPERT
  * The separate Intel confirmation route issues a noncash credit for one
  * consented factual contribution after an independent server-verified visit.
- * See LocalExpertRecognition.ts and migration 4048. The existing served-
+ * See LocalExpertRecognition.ts and migration 4069. The existing served-
  * observation reward follows its own rule. A confirmation in either direction
  * earns the same credit, and duplicate agreements share one receipt.
  * The Intel reward ledger records its beneficiary and opaque receipt.

@@ -491,7 +491,7 @@ function makeOsmFakeClient(opts: {
       return tableChain([]);
     },
     rpc(fn: string, args: Record<string, any>) {
-      // This fixture represents the schema preceding migration 4065.
+      // This fixture represents the schema preceding migration 4086.
       if (fn === "sync_discovery_osm_bookmark") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Missing sync_discovery_osm_bookmark" } });
       if (fn === "decrement_discovery_place_saved_count") {
         // Mirrors GREATEST(0, saved_count - 1) evaluated against the current

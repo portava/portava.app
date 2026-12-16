@@ -375,7 +375,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     bookingAllocationVersion: async (bookingId) => {
       const { data, error } = await scopedSchemaQuery<{ ledger_allocation_version: number }>("bookingAllocation", () =>
         sc.from("rent_buddy_bookings").select("ledger_allocation_version").eq("id", bookingId).maybeSingle());
-      // Before migration 4053 every booking uses v1. With a stale PostgREST
+      // Before migration 4074 every booking uses v1. With a stale PostgREST
       // schema the database independently refuses v1 money on any v2 booking.
       if (error?.unavailableSchema === "bookingAllocation" && (error.code === "42703" || error.code === "PGRST204")) return readOk(1);
       const version = data?.ledger_allocation_version;
@@ -387,7 +387,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
         let { data, error } = await scopedSchemaQuery<Record<string, unknown>>("creatorBookingRates",
           () => sc.from("rent_buddy_bookings").select(BOOKING_COLUMNS + ",booking_rate_terms").eq("id", bookingId).maybeSingle());
         // A verified old schema has no signed editions. Other errors must never
-        // reprice an existing booking. 4055 also refuses stale payment writers.
+        // reprice an existing booking. 4076 also refuses stale payment writers.
         if (error?.unavailableSchema === "creatorBookingRates" && ["42703", "PGRST204"].includes(error.code ?? "")
             && /\bbooking_rate_terms\b/i.test(error.message ?? "")) {
           legacyRateSchema = true;
@@ -503,7 +503,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
     async claimPayoutDispatch(id, expectedUpdatedAt) {
       const { data, error } = await scopedSchemaQuery<string>("payoutDispatch", () =>
         sc.rpc("claim_rent_buddy_payout_dispatch", { p_payout: id, p_expected_updated_at: expectedUpdatedAt }));
-      if (error?.unavailableSchema === "payoutDispatch") return readFail("payout dispatch requires migration 4061");
+      if (error?.unavailableSchema === "payoutDispatch") return readFail("payout dispatch requires migration 4082");
       if (error || (data !== "first" && data !== "retry" && data !== "changed_concurrently" && data !== "dispatch_window_expired")) {
         return readFail("payout dispatch could not be authorized");
       }

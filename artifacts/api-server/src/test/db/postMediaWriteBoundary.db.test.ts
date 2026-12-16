@@ -134,7 +134,7 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
     for (const u of [A, V]) if (u) deleteUser(u);
   });
 
-  it("G5-0 — 4026 reserves attachment creation for the service and only grants author-description edits", () => {
+  it("G5-0 — 4047 reserves attachment creation for the service and only grants author-description edits", () => {
     const [now] = snaps(exec(SNAPSHOT));
     assert.deepEqual(now.writes.anon, { insert: [], update: [], table: [] }, "anon writes nothing");
     assert.deepEqual(now.writes.authenticated.table, [], "authenticated holds no table-level write");
@@ -191,7 +191,7 @@ describe("census-media §44.18.3 — 3365: post_media's client writes, 2158's en
   it("G5-4 — SELECT and the policies are untouched on both shapes", () => {
     const [treeNow, treeRolled] = snaps(exec(`BEGIN;\n${SNAPSHOT}\n${unwrapped(ROLLBACK)}\n${SNAPSHOT}\nROLLBACK;`));
     assert.deepEqual(treeRolled.select, treeNow.select);
-    assert.deepEqual(treeNow.select, { anon: 23, authenticated: 25 }, "3363 grants 23 columns; 4026 adds two authenticated descriptions");
+    assert.deepEqual(treeNow.select, { anon: 23, authenticated: 25 }, "3363 grants 23 columns; 4047 adds two authenticated descriptions");
     assert.deepEqual(treeRolled.policies, treeNow.policies);
     const [pre, post] = snaps(exec(`BEGIN;\n${TO_PRODUCTION_SHAPE()}\n${SNAPSHOT}\n${unwrapped(MIGRATION)}\n${SNAPSHOT}\nROLLBACK;`));
     assert.deepEqual(post.select, pre.select, "production shape: 3365 changes no SELECT");

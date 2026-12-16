@@ -23,7 +23,7 @@ test("mention notification upgrade and lifecycle keep each inbox bound to a live
   const role = (id: string) => `SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${id}',true);`;
   const probe = (name: string, expression: string) => `SELECT json_build_object('${name}',${expression});`;
   const exists = (id: string) => `EXISTS(SELECT FROM public.notifications WHERE id='${id}')`;
-  const upgrade = readFileSync(new URL("../../migrations/4050_mention_notification_consent.sql", import.meta.url), "utf8")
+  const upgrade = readFileSync(new URL("../../migrations/4071_mention_notification_consent.sql", import.meta.url), "utf8")
     .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
   // This transaction models records already on disk when the migration arrives.
   // Only fixture seeding bypasses triggers. Every assertion uses the installed rules.

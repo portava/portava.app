@@ -272,7 +272,7 @@ const READ_ONLY_AUDIT_ENTRY_POINTS = [
   {
     file: 'src/scripts/reportCreatorTypeCoverage.ts',
     reason:
-      'One RPC, creator_type_coverage_snapshot() from 4063: a STABLE SECURITY INVOKER SQL function that counts ' +
+      'One RPC, creator_type_coverage_snapshot() from 4084: a STABLE SECURITY INVOKER SQL function that counts ' +
       'creator_attributions and creator_earning_entries per creator type and reads the rule version in force. ' +
       'It writes nothing and prints JSON for a human (pnpm report:creator-type-coverage).',
   },

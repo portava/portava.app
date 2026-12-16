@@ -95,7 +95,7 @@ permanently.
 
 ### Structured mentions after a handle change
 
-An inline tag written with migration 4037 records a source- and recipient-specific digest of the
+An inline tag written with migration 4058 records a source- and recipient-specific digest of the
 matched handle. Post, comment and message readers can then withhold the original spelling after a
 rename without retaining another plaintext alias. They preserve independent text, hashtags, and
 email addresses. The retired spelling stays hidden even before opt-out so it cannot link to a new
@@ -108,4 +108,4 @@ sources remain readable. Within that same source, a verified neighboring tag can
 when its spelling could have belonged to the private legacy recipient. With a verified original
 that is absent after an edit, the reader preserves other tokens and their verified spans.
 Ambiguous historical text cannot reliably distinguish a past handle from
-an independently typed token. A database running before 4037 uses this conservative behavior.
+an independently typed token. A database running before 4058 uses this conservative behavior.

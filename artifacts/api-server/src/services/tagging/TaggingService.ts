@@ -376,7 +376,7 @@ async function processMentions(
     // approving here defeated a privacy setting the rest of the system honours.
 
     // Preserve which literal actually matched before a future profile rename.
-    // 4037 verifies it against the locked profile and rejects a racing rename.
+    // 4058 verifies it against the locked profile and rejects a racing rename.
     const tag = { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status };
     const options = { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true };
     let { error: insErr } = await scopedSchemaQuery('tagBinding', () => db.from('tags').upsert({ ...tag, mention_token_digest: binding }, options));

@@ -241,7 +241,7 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
   });
 });
 
-describe("4033 incident authority and seven-day expiry", {skip: !HAVE_DB}, () => {
+describe("4054 incident authority and seven-day expiry", {skip: !HAVE_DB}, () => {
   test("operator-only grants, masked audited reads, bounded capture, replay, close, expiry and audit outage", () => {
     const [subject, engineer, reviewer, outsider, id, other] = Array.from({ length: 6 }, () => randomUUID());
     const args = `'${id}','test-${id}','discovery',ARRAY['${subject}'::uuid],now()+interval '1 hour','${engineer}',now()+interval '2 hours','${reviewer}',now()+interval '90 minutes'`;

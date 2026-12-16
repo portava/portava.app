@@ -19,7 +19,7 @@ export const sqlCapabilityReaders: SqlCapabilityReader[] = [
     gating: ["SELECT enabled INTO STRICT active FROM public.feature_flags WHERE flag='discovery_shadow_retention_enabled' FOR SHARE",
       "IF NOT active THEN RETURN jsonb_build_object('status','disabled'", "DELETE FROM public.discovery_shadow_serves"] },
   { flag: "creator_booking_rate_publication", routine: "lock_creator_booking_rate", bookingTrigger: "lock_creator_booking_rate",
-    gating: [`IF ${enabled("creator_booking_rate_publication")} THEN PERFORM pg_advisory_xact_lock_shared(4055,14)`,
+    gating: [`IF ${enabled("creator_booking_rate_publication")} THEN PERFORM pg_advisory_xact_lock_shared(4076,14)`,
       "INTO NEW.booking_rate_terms FROM public.creator_booking_rate_editions"] },
   { flag: "discovery_booking_referral_pilot", routine: "bind_booking_referral_on_creation", bookingTrigger: "bind_booking_referral_on_creation",
     gating: [`IF NOT ${enabled("discovery_booking_referral_pilot")} OR NEW.created_at IS NULL OR NEW.created_at>statement_timestamp() THEN RETURN NEW; END IF; INSERT INTO public.discovery_booking_referral_attributions`] },

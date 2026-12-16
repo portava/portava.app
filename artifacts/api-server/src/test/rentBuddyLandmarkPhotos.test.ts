@@ -51,7 +51,7 @@ it("keeps attached photos, expires removed photos, and refuses another host's or
       CREATE TABLE storage.objects (bucket_id text);
       CREATE TABLE rent_buddy_profiles (id uuid PRIMARY KEY, user_id uuid);
       CREATE TABLE rent_buddy_packages (id uuid PRIMARY KEY, buddy_id uuid REFERENCES rent_buddy_profiles(id));`);
-    for (const file of ["4023_rent_buddy_package_itineraries", "4024_rent_buddy_landmark_photos"]) {
+    for (const file of ["4044_rent_buddy_package_itineraries", "4045_rent_buddy_landmark_photos"]) {
       await db.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
     }
     const settings = await db.query("SELECT id,public,file_size_limit,allowed_mime_types FROM storage.buckets ORDER BY id");
@@ -124,12 +124,12 @@ it("identifies only the host who saved the current itinerary revision, and clear
       CREATE TABLE rent_buddy_profiles(id uuid PRIMARY KEY, user_id uuid REFERENCES profiles(id), status text NOT NULL);
       CREATE TABLE rent_buddy_packages(id uuid PRIMARY KEY, buddy_id uuid REFERENCES rent_buddy_profiles(id));`);
     const migration = (name: string) => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8");
-    await db.exec(migration("4023_rent_buddy_package_itineraries"));
+    await db.exec(migration("4044_rent_buddy_package_itineraries"));
     await db.query("INSERT INTO profiles VALUES ($1,'active'), ($2,'active')", [author, successor]);
     await db.query("INSERT INTO rent_buddy_profiles VALUES ($1,$2,'active'), ($3,$4,'active')", [host, author, nextHost, successor]);
     await db.query("INSERT INTO rent_buddy_packages VALUES ($1,$2)", [pkg, host]);
     await db.query("INSERT INTO rent_buddy_package_itineraries(package_id,stops) VALUES ($1,'[]')", [pkg]);
-    await db.exec(migration("4066_rent_buddy_itinerary_revision_authorship"));
+    await db.exec(migration("4087_rent_buddy_itinerary_revision_authorship"));
     const unproven = (revision: number) => ({ revision, author_user_id: null, author_revision: null });
     assert.deepEqual(await loadProof(), unproven(1));
     const sign = (user: string) => db.query(`UPDATE rent_buddy_package_itineraries

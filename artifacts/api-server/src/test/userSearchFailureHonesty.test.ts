@@ -286,7 +286,7 @@ describe("GET /users/search — the emergency stop refuses, it does not pose as 
   });
 });
 
-it("withholds an exact visible name with a named refusal on a pre-4028 database", async () => {
+it("withholds an exact visible name with a named refusal on a pre-4049 database", async () => {
   use(healthyState(), { missingNameSearch: true });
   const { status, body } = await search("Alice");
   assert.equal(status, 200);

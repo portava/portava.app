@@ -49,7 +49,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.feature_flags WHERE flag='discovery_daily_trend_history_enabled' AND enabled) THEN
     RETURN jsonb_build_object('status','disabled');
   END IF;
-  PERFORM pg_advisory_xact_lock(4027, 1);
+  PERFORM pg_advisory_xact_lock(4048, 1);
   DELETE FROM public.discovery_daily_trend_counts WHERE day < first_day;
   DELETE FROM public.discovery_daily_trend_days WHERE day < first_day;
   SELECT array_agg(d ORDER BY d) INTO missing
@@ -97,7 +97,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION public.invalidate_discovery_daily_trend_zones()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 BEGIN
-  PERFORM pg_advisory_xact_lock(4027,1);
+  PERFORM pg_advisory_xact_lock(4048,1);
   DELETE FROM public.discovery_daily_trend_counts;
   DELETE FROM public.discovery_daily_trend_days;
   RETURN NULL;
@@ -131,7 +131,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.feature_flags WHERE flag='discovery_trail_record_retention_enabled' AND enabled) THEN
     RETURN jsonb_build_object('status','disabled');
   END IF;
-  PERFORM pg_advisory_xact_lock(4027,2);
+  PERFORM pg_advisory_xact_lock(4048,2);
   -- Exposure counters have one row per UTC display date. The current and
   -- preceding 30 display dates survive, independent of updated_at.
   DELETE FROM public.trail_member_exposures WHERE served_on < cutoff::date-30;

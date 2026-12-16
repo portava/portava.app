@@ -251,7 +251,7 @@ app.listen({ port, host: process.env["API_BIND_HOST"] || undefined }, (err) => {
   // and the tick records the failure. Reordering those two calls would let the
   // engagement purge delete viewers, reactions and replies on a database with
   // no purge ledger behind it. Keep enqueue first.
-  startStoryRetentionScheduler(); startDiscoveryServeLogRetentionScheduler(); startRankingDebugSamplePurgeScheduler(); // census-discovery §133 (DV-52): seven-day incident sample retention, checked every minute (4033); census-discovery §120 (3501): hourly purge of public.recommendations rows past the owner's 30-day TESTING retention (created_at), bounded batches, reported at /healthz/schedulers
+  startStoryRetentionScheduler(); startDiscoveryServeLogRetentionScheduler(); startRankingDebugSamplePurgeScheduler(); // census-discovery §133 (DV-52): seven-day incident sample retention, checked every minute (4054); census-discovery §120 (3501): hourly purge of public.recommendations rows past the owner's 30-day TESTING retention (created_at), bounded batches, reported at /healthz/schedulers
   startInviteSlotReconciler();
   startInviteSlotSweeper();
   // Reload coordinate-learned city timezones so a restart doesn't reset

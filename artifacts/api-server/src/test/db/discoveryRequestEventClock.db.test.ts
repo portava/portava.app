@@ -12,19 +12,19 @@ const clock = (name: string, enabled: boolean) => `UPDATE public.feature_flags S
     'retention_scope','testing','applies_to','public.recommendations') WHERE flag='${flag}';`;
 const fixture = (id: string, served: string, created = "statement_timestamp()") => `INSERT INTO public.recommendations
   (id,viewer_class,session_id,surface,serve_point,model_version,served_count,item_ids,item_kinds,served_at,created_at)
-  VALUES (rpad('clk4038${id}',22,'x'),'anonymous',gen_random_uuid(),'discovery',1,'clk4038',1,
+  VALUES (rpad('clk4059${id}',22,'x'),'anonymous',gen_random_uuid(),'discovery',1,'clk4059',1,
     ARRAY['db/test'],ARRAY['place'],${served},${created});`;
 const rpc = (id: string, served: string) => `public.record_discovery_serve_request(jsonb_build_object(
-  'id',rpad('clk4038${id}',22,'x'),'viewer_class','anonymous','session_id',gen_random_uuid(),
-  'surface','discovery','serve_point',1,'model_version','clk4038','served_count',0,'served_at',${served}))`;
+  'id',rpad('clk4059${id}',22,'x'),'viewer_class','anonymous','session_id',gen_random_uuid(),
+  'surface','discovery','serve_point',1,'model_version','clk4059','served_count',0,'served_at',${served}))`;
 const cutoff = "statement_timestamp() - interval '720 hours'";
 const purge = "public.purge_expired_discovery_recommendations(1)";
-const ownRows = "WHERE model_version='clk4038'";
+const ownRows = "WHERE model_version='clk4059'";
 // This suite invokes the actual purge. Refuse to include any existing expired
 // request in the rehearsal, even though every fixture transaction rolls back.
 const safe = `LOCK TABLE public.recommendations IN SHARE ROW EXCLUSIVE MODE;
  DO $$ BEGIN IF EXISTS (SELECT FROM public.recommendations WHERE least(served_at,created_at) <= ${cutoff})
- THEN RAISE EXCEPTION 'Use an isolated local database without expired requests for 4038'; END IF; END $$;`;
+ THEN RAISE EXCEPTION 'Use an isolated local database without expired requests for 4059'; END IF; END $$;`;
 const run = (s: string) => exec(`BEGIN; ${safe} ${s} ROLLBACK;`);
 
 describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => {
@@ -41,7 +41,7 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
           THEN RAISE EXCEPTION 'Fixture must distinguish fixed hours from calendar days across DST'; END IF;
         IF extract(epoch FROM (statement_timestamp() - public.discovery_request_event_cutoff())) <> 2592000 THEN
           RAISE EXCEPTION 'Retention horizon must be exactly 720 hours'; END IF;
-        IF (SELECT array_agg(id) FROM public.recommendations_visible ${ownRows}) <> ARRAY[rpad('clk4038inside',22,'x')]
+        IF (SELECT array_agg(id) FROM public.recommendations_visible ${ownRows}) <> ARRAY[rpad('clk4059inside',22,'x')]
           OR (SELECT count(*) FROM public.recommendations_visible ${ownRows}) <> 1
           THEN RAISE EXCEPTION 'Wrong event-time boundary'; END IF;
         IF (${purge}->>'deleted')::int <> 1 OR (${purge}->>'more')::boolean IS NOT TRUE
@@ -49,7 +49,7 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
         IF (${purge}->>'more')::boolean IS NOT FALSE OR (${purge}->>'deleted')::int <> 0
           THEN RAISE EXCEPTION 'Expected drain and idempotent rerun'; END IF;
         IF (SELECT count(*) FROM public.recommendations ${ownRows}) <> 1
-          OR NOT EXISTS (SELECT FROM public.recommendations WHERE id=rpad('clk4038inside',22,'x'))
+          OR NOT EXISTS (SELECT FROM public.recommendations WHERE id=rpad('clk4059inside',22,'x'))
           THEN RAISE EXCEPTION 'Newest valid row lost'; END IF;
       END $$;`);
     assert.deepEqual(result, []);
@@ -94,7 +94,7 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
         EXCEPTION WHEN check_violation THEN NULL;
         END;
         BEGIN
-          UPDATE public.feature_flags SET flag='local_replaced_4062' WHERE flag='${flag}';
+          UPDATE public.feature_flags SET flag='local_replaced_4083' WHERE flag='${flag}';
           RAISE EXCEPTION 'flag rename unexpectedly succeeded';
         EXCEPTION WHEN check_violation THEN NULL;
         END;
@@ -126,9 +126,9 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
         INSERT INTO auth.users(id,email) VALUES ('${owner}','${owner}@local.test');
         SET LOCAL ROLE service_role;
         SELECT ${rpc("blank", "now()")}; SELECT ${rpc("late", `${cutoff}-interval '1 hour'`)};
-        SELECT public.record_discovery_serve_request(jsonb_build_object('id',rpad('clk4038signed',22,'x'),
+        SELECT public.record_discovery_serve_request(jsonb_build_object('id',rpad('clk4059signed',22,'x'),
           'user_id','${owner}', 'viewer_class','signed_in','session_id',gen_random_uuid(),
-          'surface','discovery','serve_point',1,'model_version','clk4038','served_count',1,'item_ids',ARRAY['s'],
+          'surface','discovery','serve_point',1,'model_version','clk4059','served_count',1,'item_ids',ARRAY['s'],
           'item_kinds',ARRAY['place'],'served_at',now()));
         SELECT ${purge}->>'deleted';
         SELECT count(*) FROM public.recommendations_visible ${ownRows};`);
@@ -159,7 +159,7 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
         const reading = readDuplicateSaturation({ ok: true, value: pages }, { ok:false, absent:"unavailable" });
         assert.equal(reading.state, "input_absent");
       } else {
-        assert.ok(traces.some((r: { model_version: string }) => r.model_version === "clk4038"));
+        assert.ok(traces.some((r: { model_version: string }) => r.model_version === "clk4059"));
         assert.ok(pages.pages >= 1);
       }
     }
@@ -173,9 +173,9 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
       const since = `SELECT (now() - interval '1 minute')::text AS since \\gset`;
       const result = run(`${clock(legacy ? "created_at" : state, false)}
         ${fixture("current", "statement_timestamp()")}
-        ${legacy ? `ALTER VIEW public.recommendations_visible RENAME TO disabled_4038_view;
+        ${legacy ? `ALTER VIEW public.recommendations_visible RENAME TO disabled_4059_view;
           ${REQUEST_LOG_SCHEMA_SQL}
-          ALTER FUNCTION public.discovery_request_event_cutoff() RENAME TO disabled_4038_helper;
+          ALTER FUNCTION public.discovery_request_event_cutoff() RENAME TO disabled_4059_helper;
           GRANT SELECT ON public.recommendations TO service_role;` : ""}
         SET LOCAL ROLE service_role;
         ${REQUEST_LOG_SCHEMA_SQL}
@@ -184,11 +184,11 @@ describe("Discovery request-log testing event clock", { skip: !HAVE_DB }, () => 
         ${traceServeRequestsSql(legacy)}
         SELECT 'end-rows';
         ${ecosystemPagesSql(legacy)}`);
-      if (legacy) assert.equal(result.shift(), "f", "missing bounded view cannot reopen raw reads after 4038");
+      if (legacy) assert.equal(result.shift(), "f", "missing bounded view cannot reopen raw reads after 4059");
       assert.equal(result.shift(), legacy ? "legacy" : "t");
       const split = result.indexOf("end-rows");
       const traces = JSON.parse(result.slice(0,split).join("\n"));
-      assert.ok(traces.some((row: {model_version:string}) => row.model_version === "clk4038"));
+      assert.ok(traces.some((row: {model_version:string}) => row.model_version === "clk4059"));
       const pages = JSON.parse(result.slice(split+1).join("\n"));
       assert.ok(pages.pages > 0);
     }

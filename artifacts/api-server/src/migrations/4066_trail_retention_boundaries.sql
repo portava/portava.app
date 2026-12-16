@@ -1,4 +1,4 @@
--- Match the UTC retention windows used by 4027, including between purge runs.
+-- Match the UTC retention windows used by 4048, including between purge runs.
 BEGIN;
 
 -- Counters have a UTC day rather than a timestamp. An expired retry must

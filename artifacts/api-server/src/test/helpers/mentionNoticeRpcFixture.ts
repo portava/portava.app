@@ -1,4 +1,4 @@
-/** 4050's create check runs against stored rows independently of a producer's
+/** 4071's create check runs against stored rows independently of a producer's
  * display-name lookup. Missing or mismatched evidence cannot authorize a notice. */
 export function mentionNoticeAllowedByFixture(tables: Record<string, Record<string, any>[]>, args: Record<string, unknown>) {
   const { p_recipient: recipient, p_actor: actor, p_source_id: source, p_source_type: kind } = args;

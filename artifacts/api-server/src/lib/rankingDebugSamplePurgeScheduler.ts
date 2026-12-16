@@ -77,7 +77,7 @@ export async function runDebugSamplePurgeTick(db?: any, now: Date = new Date()):
       const count = typeof data === "string" && /^\d+$/.test(data) ? Number(data) : data;
       if (error) {
         outcome = "failed"; failure = `${PURGE_RPC}: ${error.code ?? "database error"}`;
-        // A missing RPC on a fresh pre-4033 installation is different from a
+        // A missing RPC on a fresh pre-4054 installation is different from a
         // broken retention worker. Never consult the capture switch to skip a purge.
         const missing = error.code === "PGRST202" ||
           (error.code === "42883" && String(error.message).includes(PURGE_RPC));

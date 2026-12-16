@@ -364,10 +364,10 @@ describe("§17: a Memory's participants, type, occurrence text and source post a
     }
   });
 
-  test("4046 upgrade withdraws already-stored Nobody notifications, redacts old digests and keeps the private tag", () => {
+  test("4067 upgrade withdraws already-stored Nobody notifications, redacts old digests and keeps the private tag", () => {
     const ids = Array.from({ length: 6 }, () => randomUUID());
     const [memory, oldNotice, unrelated, digest, lateNotice, activeMemory] = ids;
-    const upgrade = readFileSync(resolve(HERE, "../../migrations/4046_memory_participant_tag_consent.sql"), "utf8")
+    const upgrade = readFileSync(resolve(HERE, "../../migrations/4067_memory_participant_tag_consent.sql"), "utf8")
       .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
     // Seed pre-upgrade facts without running the current lifecycle triggers. All
     // DDL, fixtures, and backfilled records roll back together in this test.

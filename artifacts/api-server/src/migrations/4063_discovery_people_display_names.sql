@@ -57,7 +57,7 @@ AS $$
       OR public.discovery_fold_people_name(p.username) LIKE pattern.needle ESCAPE '!')
   ORDER BY match_rank, match_label, p.id
 $$;
--- Preserve the service-only RPC restriction from 4028 on every application.
+-- Preserve the service-only RPC restriction from 4049 on every application.
 REVOKE ALL ON FUNCTION public.discovery_people_name_matches(text,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.discovery_people_name_matches(text,uuid) TO service_role;
 

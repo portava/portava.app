@@ -65,7 +65,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $fn$
 $fn$;
 REVOKE ALL ON FUNCTION public.read_discovery_trail_open_history(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.read_discovery_trail_open_history(uuid) TO service_role;
--- A database rehearsed with the earlier 4028 proposal may still hold PUBLIC
+-- A database rehearsed with the earlier 4049 proposal may still hold PUBLIC
 -- execution on the folded-name expression. Preserve the signed-in writer.
 REVOKE ALL ON FUNCTION public.discovery_fold_people_name(text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.discovery_fold_people_name(text) TO authenticated,service_role;

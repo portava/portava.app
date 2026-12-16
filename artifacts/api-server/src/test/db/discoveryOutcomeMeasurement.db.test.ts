@@ -3,7 +3,7 @@
  *
  *   B1  3395 seeds the dwell flag FALSE, re-applies as a no-op, and its rollback
  *       refuses while the flag is TRUE and removes the row while it is FALSE
- *   B2  4034 blocks new place-view duration records while approval is pending
+ *   B2  4055 blocks new place-view duration records while approval is pending
  *   B3  the reports' read runs on the real schema and returns what was written,
  *       including an outcome event whose exposure it had to reach by id
  *   B4  the read-only door is enforced by the DATABASE: a write through it is

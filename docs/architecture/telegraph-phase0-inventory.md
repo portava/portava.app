@@ -99,7 +99,7 @@ touch no messaging table.
 - `src/migrations/4016_telegraph_attachment_forwards.sql`
 - `src/migrations/4017_telegraph_outcome_feedback.sql`
 - `src/migrations/4022_telegraph_receipt_and_window_compatibility.sql`
-- `src/migrations/4029_discovery_tag_consent.sql`
+- `src/migrations/4050_discovery_tag_consent.sql`
 
 ### 3. Server routes that read or write a messaging table
 

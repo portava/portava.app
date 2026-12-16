@@ -468,7 +468,7 @@ export function beneficiaryState(row: { beneficiary_user_id?: unknown }): Benefi
   return "unreadable";
 }
 
-/** Count intact 4048 awards in the signed creator's already statused ledger.
+/** Count intact 4069 awards in the signed creator's already statused ledger.
  * Each source award projects a credit and a QIU row. Pair those here without
  * disclosing the ledger ID or reconstructing the claim, visitor or place. */
 export function confirmedFactualContributions(entries: readonly StatusedCanonicalRow[]): number {

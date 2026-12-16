@@ -28,7 +28,7 @@ export function recipientRecord(partyId: string, provider: string, snap: Recipie
   };
 }
 
-// Migration 4030 also enforces this under the row lock. A conflicting observation
+// Migration 4051 also enforces this under the row lock. A conflicting observation
 // at exactly the same instant must never reopen a recipient after a restriction.
 export function olderRecipientProof(candidate: RecipientRecord, held: RecipientRecord): boolean {
   if (!held.providerUpdatedAt) return false;

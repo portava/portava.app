@@ -116,7 +116,7 @@ BEGIN
 END
 $fn$;
 
--- Only the service may request this post-4047 contract. An older deployment
+-- Only the service may request this post-4068 contract. An older deployment
 -- cannot silently fulfill a tag-based write using its pre-withdrawal rules.
 CREATE OR REPLACE FUNCTION public.memory_shared_tag_invite(p_host_id uuid, p_memory_id uuid, p_invitee_id uuid)
 RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$

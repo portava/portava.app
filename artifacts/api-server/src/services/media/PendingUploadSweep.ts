@@ -296,7 +296,7 @@ export async function renewPendingSlot(
   return { ok: true };
 }
 
-// A pre-4071 database can still process uploads while the new worker cannot
+// A pre-4092 database can still process uploads while the new worker cannot
 // acquire a cleanup claim. Only fall back for this specific missing column.
 function missingCompletionAttempt(error: { message?: string } | null) {
   return isMissingColumnError(error) && error?.message?.includes("completion_attempt_id");

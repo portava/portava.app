@@ -453,7 +453,7 @@ Covered in D5. One 501 route, no execution route, zero refund calls to anything.
 
 ### 3.6 Nothing inserts a payout row — still true
 
-The application has no producer for individual booking payout rows. Migration 4069 locks an existing row, rechecks the administrator’s role and records a hold or release together with its audit entry. A failed audit insert rolls the change back. The monthly payout planner uses a separate table.
+The application has no producer for individual booking payout rows. Migration 4090 locks an existing row, rechecks the administrator’s role and records a hold or release together with its audit entry. A failed audit insert rolls the change back. The monthly payout planner uses a separate table.
 
 ### 3.7 `payment_status` — still no reader and no writer
 
@@ -468,7 +468,7 @@ about §1 and §11's framing, not new defects:
 
 1. **Payout hold/release are no longer unguarded transitions.** Both are now compare-and-swap with
    a row lock held through the state change and audit insert
-   (`artifacts/api-server/src/migrations/4069_audited_booking_payout.sql:16#SELECT * INTO payout`), answering
+   (`artifacts/api-server/src/migrations/4090_audited_booking_payout.sql:16#SELECT * INTO payout`), answering
    404/409 on zero rows and writing the audit row only when a transition happened. The predicates
    are a denylist rather than an allowlist because `status` is still free text.
 2. **The tip path is no longer three non-transactional writes with an overwriting upsert.** It is
@@ -636,10 +636,10 @@ webhook over HTTP).
 
 ### 7.4 Local rehearsal for verified booking commission
 
-Migration 4058 seeds `rab_verified_booking_commission` off. On a newly stamped booking, the local rehearsal posts the signed capture to the cash ledger and reserves the commission. Recognition also requires the traveler's affirmative service confirmation, the original locked booking terms and matching posted cash. The booking has one original earning. Each confirmed gross refund requires its own authenticated provider refund ID and matching aggregate cash before it can reverse its share. An early refund retains the provider event time. Its journal reversal is dated at or after recognition of the original earning.
+Migration 4079 seeds `rab_verified_booking_commission` off. On a newly stamped booking, the local rehearsal posts the signed capture to the cash ledger and reserves the commission. Recognition also requires the traveler's affirmative service confirmation, the original locked booking terms and matching posted cash. The booking has one original earning. Each confirmed gross refund requires its own authenticated provider refund ID and matching aggregate cash before it can reverse its share. An early refund retains the provider event time. Its journal reversal is dated at or after recognition of the original earning.
 
 A signed dispute keeps the booking on hold, including when older and newer dispute states arrive out of order. Editions with a positive referral or other cash share also stay on hold. These bookings are excluded from the monthly payout plan. The rehearsal covers the internal ledger only. Provider settlement timing and release of disputed or shared commission require separate verification.
 
-In the local 4061 rehearsal, a legacy $46 payout against a $54 capture stayed reserved during an open dispute and a temporary database read failure. Following the verified win and restored read, the provider received one request. The signed acknowledgment applied once. The executor compares the reserved payments, current funds, beneficiary and processor dispute records before dispatch. The database records the first dispatch time and stops automatic retries after 23 hours. Older planned or held payouts use their creation time as the earliest possible attempt during the upgrade. Provider acceptance and the preceding database checks occur in separate systems.
+In the local 4082 rehearsal, a legacy $46 payout against a $54 capture stayed reserved during an open dispute and a temporary database read failure. Following the verified win and restored read, the provider received one request. The signed acknowledgment applied once. The executor compares the reserved payments, current funds, beneficiary and processor dispute records before dispatch. The database records the first dispatch time and stops automatic retries after 23 hours. Older planned or held payouts use their creation time as the earliest possible attempt during the upgrade. Provider acceptance and the preceding database checks occur in separate systems.
 
-Before any separately authorized activation, upgrade or drain every webhook consumer. An older worker can mark a named refund event processed without saving the proof required by 4058. An authenticated redelivery of that same event to the upgraded handler can recover its proof even when the inbox already lists the event as processed. Until then, the aggregate cash remains recorded and reconciliation waits. The synchronous refund response, cumulative refund amount and inbox metadata cannot establish the missing individual refund.
+Before any separately authorized activation, upgrade or drain every webhook consumer. An older worker can mark a named refund event processed without saving the proof required by 4079. An authenticated redelivery of that same event to the upgraded handler can recover its proof even when the inbox already lists the event as processed. Until then, the aggregate cash remains recorded and reconciliation waits. The synchronous refund response, cumulative refund amount and inbox metadata cannot establish the missing individual refund.

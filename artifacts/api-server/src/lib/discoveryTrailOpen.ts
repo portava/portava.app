@@ -1,6 +1,6 @@
 /** Signed-in, intentional Trail opens. Both release switches, the account's
  * current consent generation, visibility, and retry deduplication are enforced
- * again under database locks in migration 4034. */
+ * again under database locks in migration 4055. */
 import { z } from "zod";
 import { isFlagEnabled } from "./featureFlags.js";
 import { sendError } from "./http.js";

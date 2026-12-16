@@ -257,13 +257,13 @@ const isTestPath = (rel) => rel.includes('__tests__/') || /(^|\/)test\//.test(re
 // happens to a caller when the read fails?
 // ─────────────────────────────────────────────────────────────────────────────
 const CLASSIFIED = [
-  { flag: 'rab_verified_booking_commission', kind: 'CAPABILITY', reason: '4058 opts a new v2 booking with pinned commercial terms into verified commission accounting. The immutable booking stamp controls later processing even if the gate changes.' },
-  { flag: 'rab_cumulative_booking_allocation', kind: 'CAPABILITY', reason: '4053 selects cumulative accounting for newly admitted bookings only when enabled. Its disabled branch locks legacy accounting.' },
-  { flag: 'creator_booking_rate_publication', kind: 'CAPABILITY', reason: '4055 permits publication and pins dated terms on new bookings only when enabled. Existing signed terms survive the switch.' },
-  { flag: 'discovery_booking_referral_pilot', kind: 'CAPABILITY', reason: '4051/4056 allow issuance, qualification and booking attribution only when enabled. Expiry continues independently.' },
+  { flag: 'rab_verified_booking_commission', kind: 'CAPABILITY', reason: '4079 opts a new v2 booking with pinned commercial terms into verified commission accounting. The immutable booking stamp controls later processing even if the gate changes.' },
+  { flag: 'rab_cumulative_booking_allocation', kind: 'CAPABILITY', reason: '4074 selects cumulative accounting for newly admitted bookings only when enabled. Its disabled branch locks legacy accounting.' },
+  { flag: 'creator_booking_rate_publication', kind: 'CAPABILITY', reason: '4076 permits publication and pins dated terms on new bookings only when enabled. Existing signed terms survive the switch.' },
+  { flag: 'discovery_booking_referral_pilot', kind: 'CAPABILITY', reason: '4072/4077 allow issuance, qualification and booking attribution only when enabled. Expiry continues independently.' },
   {
     flag: 'discovery_place_dwell_privacy_approved', kind: 'CAPABILITY',
-    reason: 'The place-dwell API checks this independent approval with the legacy rollout flag and fails closed. Migration 4034 keeps this capability off while its own traveler consent is pending.',
+    reason: 'The place-dwell API checks this independent approval with the legacy rollout flag and fails closed. Migration 4055 keeps this capability off while its own traveler consent is pending.',
   },
   {
     flag: 'discovery_trail_open_privacy_approved', kind: 'CAPABILITY',
@@ -704,19 +704,19 @@ const DISPOSITIONS = new Set([
 
 const INERT_SEEDED_FLAGS = [
   {
-    flag: 'discovery_confirmed_tour_use', seededIn: '4068_confirmed_tour_use.sql:3', kind: 'CAPABILITY',
+    flag: 'discovery_confirmed_tour_use', seededIn: '4089_confirmed_tour_use.sql:3', kind: 'CAPABILITY',
     disposition: 'owner-decision',
-    reason: 'Not inert in the database: the confirmed-tour-use function in 4068 joins on this flag being enabled, and 4072 reports confirmed itinerary uses in creator coverage only while it is on (tests: test/db/verifiedTourUse.db.test.ts, test/db/creatorLedgerRoutes.db.test.ts). No TypeScript under src/ reads it, which is all this scan sees. Seeded FALSE; turning it on is the owner\'s launch call for confirmed tour use.',
+    reason: 'Not inert in the database: the confirmed-tour-use function in 4089 joins on this flag being enabled, and 4093 reports confirmed itinerary uses in creator coverage only while it is on (tests: test/db/verifiedTourUse.db.test.ts, test/db/creatorLedgerRoutes.db.test.ts). No TypeScript under src/ reads it, which is all this scan sees. Seeded FALSE; turning it on is the owner\'s launch call for confirmed tour use.',
   },
   {
     flag: 'tag_permission_consent_copy_enabled', seededIn: '3468_tag_permission_approval_required.sql:55', kind: 'CAPABILITY',
     disposition: 'remove-from-seed',
-    reason: 'Owner decisions 10 and 11 made tag relationship rules and retroactive Nobody consent unconditional. Migration 4036 retires the historical switch; admin readers and writers exclude it even before that migration runs.',
+    reason: 'Owner decisions 10 and 11 made tag relationship rules and retroactive Nobody consent unconditional. Migration 4057 retires the historical switch; admin readers and writers exclude it even before that migration runs.',
   },
   {
     flag: 'ranking_debug_samples_purge_enabled', seededIn: '3922_ranking_debug_samples_purge_flag.sql:36', kind: 'CAPABILITY',
     disposition: 'remove-from-seed',
-    reason: 'Owner decision 4 makes the seven-day retention unconditional. Migration 4033 removes the legacy flag, and the shared hidden flag list prevents generic admin routes from recreating it.',
+    reason: 'Owner decision 4 makes the seven-day retention unconditional. Migration 4054 removes the legacy flag, and the shared hidden flag list prevents generic admin routes from recreating it.',
   },
   {
     flag: 'rent_buddy_allow_bookings_without_kyc', seededIn: '2074_rent_buddy_kyc_gate_flag.sql:37', kind: 'CAPABILITY',
@@ -1321,7 +1321,7 @@ const UNRESOLVABLE = [
 // ─────────────────────────────────────────────────────────────────────────────
 const V = 'verified by hand at c89f09a77';
 const DIRECT_READS = [
-  { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_incident_capture_enabled', reason: 'Migration 4033 marker read after a missing cleanup RPC. An unreadable marker leaves the purge failed. A successful missing-row read distinguishes an older installation only before the first successful cleanup. The enabled value never controls expiry.' },
+  { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_incident_capture_enabled', reason: 'Migration 4054 marker read after a missing cleanup RPC. An unreadable marker leaves the purge failed. A successful missing-row read distinguishes an older installation only before the first successful cleanup. The enabled value never controls expiry.' },
   { file: 'routes/tripNearby.ts', flag: 'trip_nearby_checkpoints_enabled', reason: 'Reviewed at bfda35d22 (2026-11-05): this availability read returns degraded_unavailable when the flag or membership query errors; a throw reaches asyncHandler. Missing/FALSE is unavailable, and only enabled===true with eligible membership makes it available. No error enables collection; commands enforce their own gate in 4013.' },
   { file: 'services/airport/LayoverRecommendationService.ts', flag: 'layover_live_intersection_enabled', reason: 'readLiveIntersectionFlag returns LayoverRead<boolean>. Database error or throw logs the reason and returns degraded(false, live_flag_unreadable); the recommendation read preserves explicit liveDisclosure and applies the typed conservative fallback. Missing/FALSE is a deliberate disabled read. layoverLiveRead tests pin error, throw, disabled and enabled paths.' },
   { file: 'lib/layoverServiceAudit.ts', flag: 'layover_service_write_audit_enabled', reason: '3890 schema sentinel selects flag, never enabled. A present migration marker runs bounded expiry even after auditing is disabled; only null means absent. Read error, throw, malformed marker or failed/invalid RPC result reports failed and increments the existing retention job failure state. Atomic audit tests A7 prove disabled-flag expiry on the migrated database.' },

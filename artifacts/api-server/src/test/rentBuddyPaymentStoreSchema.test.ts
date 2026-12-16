@@ -26,7 +26,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const migration = readFileSync(join(here, "../migrations/3931_rent_buddy_payments.sql"), "utf8");
 const baseline = readFileSync(join(here, "../../baseline/20260819_baseline_structure.sql"), "utf8");
-const m4030 = readFileSync(join(here, "../migrations/4030_rent_buddy_recipient_capability_proof.sql"), "utf8");
+const m4051 = readFileSync(join(here, "../migrations/4051_rent_buddy_recipient_capability_proof.sql"), "utf8");
 const m2212 = readFileSync(join(here, "../migrations/2212_rent_buddy_country_snapshot.sql"), "utf8");
 
 /** Column names of `CREATE TABLE [IF NOT EXISTS] public.<table> ( … );` in `sql`. */
@@ -42,7 +42,7 @@ function columnsOf(sql: string, table: string): Set<string> {
     if (name) cols.add(name);
   }
   if (sql === migration && table === T_RECIPIENTS) {
-    for (const added of m4030.matchAll(/ADD COLUMN IF NOT EXISTS (\w+) boolean/g)) cols.add(added[1]!);
+    for (const added of m4051.matchAll(/ADD COLUMN IF NOT EXISTS (\w+) boolean/g)) cols.add(added[1]!);
   }
   return cols;
 }
@@ -231,14 +231,14 @@ describe("booking-rate admission evidence across rollout", () => {
   });
 });
 
-it("withholds dispatch on a pre-4061 PostgREST schema even if the error carries stale data", async () => {
+it("withholds dispatch on a pre-4082 PostgREST schema even if the error carries stale data", async () => {
   const store = supabaseBookingPaymentStore({ rpc(name: string) {
     assert.equal(name, "claim_rent_buddy_payout_dispatch");
     return Promise.resolve({ data: "first", error: { code: "PGRST202", message: "Could not find the function public.claim_rent_buddy_payout_dispatch in the schema cache" } });
   } });
   const claim = await store.claimPayoutDispatch("fixture-payout", "2026-12-01T00:00:00Z", new Date());
   assert.equal(claim.ok, false);
-  if (!claim.ok) assert.equal(claim.detail, "payout dispatch requires migration 4061");
+  if (!claim.ok) assert.equal(claim.detail, "payout dispatch requires migration 4082");
 });
 
 describe("complete reads of booking attempts, payout candidates, reservations and refunds", () => {

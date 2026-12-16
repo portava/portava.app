@@ -314,7 +314,7 @@ describe("W9 — DC-20: a stranger's suggestion waits for the owner and spends n
     assert.equal(dec.status, 200);
     assert.equal(scalar(`SELECT state || '|' || (decided_at IS NOT NULL) FROM public.trail_content_suggestions WHERE id = '${id}';`), "declined|true");
   });
-  test("missing 4041 refuses only suggestion decisions; ordinary Trail reads remain available", async () => {
+  test("missing 4062 refuses only suggestion decisions; ordinary Trail reads remain available", async () => {
     const owner = user("rollout-owner"), stranger = user("rollout-viewer"), t = trail("active"), p = post(owner);
     const label = { labels: [{ sourceType: "post", sourceId: p, relationship: "supporting" }] };
     const unavailable = makeTrailBridge({ failTables: { "rpc/trail_decide_suggestion": {
@@ -406,9 +406,9 @@ describe("W10 — DV-21: Local Picks has its writer — an audited curate", { sk
   });
 });
 
-describe("4032 Trail audit access and replay receipts", { skip: !HAVE_DB }, () => {
+describe("4053 Trail audit access and replay receipts", { skip: !HAVE_DB }, () => {
   test("an assigned admin reads only the Trail's minimal account of the action over HTTP; direct table access and self-assignment are denied", async () => {
-    const staff=user("4032staff"), otherStaff=user("4032other"), nonStaff=user("4032user");
+    const staff=user("4053staff"), otherStaff=user("4053other"), nonStaff=user("4053user");
     const subject=trail(), unrelated=trail(), k=key();
     exec(`UPDATE public.profiles SET role='admin' WHERE id IN ('${staff}','${otherStaff}');
       INSERT INTO public.trail_audit_staff_assignments(trail_id,staff_id,expires_at) VALUES

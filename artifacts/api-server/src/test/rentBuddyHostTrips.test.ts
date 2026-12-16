@@ -34,7 +34,7 @@ describe("Rent-a-Buddy host trip sharing", () => {
           INSERT INTO trip_members VALUES((cmd->>'trip_id')::uuid,(cmd->'payload'->>'user_id')::uuid,'member','accepted',now());
           RETURN '{"ok":true,"version":7}'::jsonb;
         END; $$;`);
-    await db.exec(readFileSync(new URL("../migrations/4025_rent_buddy_host_trip_sharing.sql", import.meta.url), "utf8"));
+    await db.exec(readFileSync(new URL("../migrations/4046_rent_buddy_host_trip_sharing.sql", import.meta.url), "utf8"));
   });
   after(async () => { await db.close(); });
   beforeEach(async () => {

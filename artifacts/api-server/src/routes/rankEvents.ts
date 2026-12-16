@@ -1771,7 +1771,7 @@ router.post("/rank-events/undo-dismiss", asyncHandler(async (req, res) => {
 // census-discovery §133 — DV-78: `04` §4 trail_open, POST /rank-events/trail-open
 // ═══════════════════════════════════════════════════════════════════════════════
 //
-// Migration 4034 owns both release gates, account-scoped consent, Trail visibility,
+// Migration 4055 owns both release gates, account-scoped consent, Trail visibility,
 // expiry and retry deduplication. Browsing a Trail uses a separate read route.
 import { acceptTrailOpen, trailOpenPrivacy } from "../lib/discoveryTrailOpen.js";
 

@@ -218,9 +218,9 @@ export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
     blockLine: 298,
     blockSha256: "768aec4c2a222077",
     kind: "superseded",
-    drops: [{ lines: [319, 322], failsWith: `${P} (3376): service_role cannot INSERT and SELECT recommendations.`, supersededBy: "4038_discovery_request_event_retention.sql" }],
-    reassertedBy: ["4038_discovery_request_event_retention.sql"],
-    why: "4038 retains INSERT on recommendations and grants SELECT only on its bounded read view. Its postcondition checks both sides of this boundary.",
+    drops: [{ lines: [319, 322], failsWith: `${P} (3376): service_role cannot INSERT and SELECT recommendations.`, supersededBy: "4059_discovery_request_event_retention.sql" }],
+    reassertedBy: ["4059_discovery_request_event_retention.sql"],
+    why: "4059 retains INSERT on recommendations and grants SELECT only on its bounded read view. Its postcondition checks both sides of this boundary.",
   },
   {
     file: "3363_place_copies_client_column_grants.sql",
@@ -228,10 +228,10 @@ export const POSTCONDITION_AMENDMENTS: readonly PostconditionAmendment[] = [
     blockSha256: "57719d9398231f9c",
     kind: "superseded",
     drops: [
-      { lines: [221, 228], failsWith: `${P} (3363): a client role can read a withheld column of post_media:`, supersededBy: "4026_post_media_owner_descriptions.sql" },
+      { lines: [221, 228], failsWith: `${P} (3363): a client role can read a withheld column of post_media:`, supersededBy: "4047_post_media_owner_descriptions.sql" },
     ],
     reassert: PLACE_COPY_SELECT_REASSERT,
-    why: "4026 grants authenticated readers access to caption and alt_text on post_media. All other client column ceilings from 3363 still apply.",
+    why: "4047 grants authenticated readers access to caption and alt_text on post_media. All other client column ceilings from 3363 still apply.",
   },
   {
     file: "2151_passport_postcards_write_boundary.sql",
@@ -557,9 +557,9 @@ $reassert$;`,
     drops: [{
       lines: [218, 225],
       failsWith: `${P} (3365): authenticated can write server-owned post_media column(s):`,
-      supersededBy: "4026_post_media_owner_descriptions.sql",
+      supersededBy: "4047_post_media_owner_descriptions.sql",
     }],
-    why: "4026 grants attachment authors caption and alt_text updates under row security. Its postcondition checks "
+    why: "4047 grants attachment authors caption and alt_text updates under row security. Its postcondition checks "
       + "the two allowed updates, the narrowed insert ceiling and the original prohibition on client references.",
   },
   {

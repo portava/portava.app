@@ -45,7 +45,7 @@ BEGIN
 
   -- Serialize publication with respect to other publications; a booking takes
   -- a shared lock while admitting a new version. Locked historical rows never change.
-  PERFORM pg_advisory_xact_lock(4055,14);
+  PERFORM pg_advisory_xact_lock(4076,14);
   stamp:=clock_timestamp();
   SELECT * INTO edition FROM public.creator_booking_rate_editions WHERE id=p_id FOR UPDATE;
   IF p_action='approve' THEN
@@ -119,7 +119,7 @@ BEGIN
   END IF;
   NEW.booking_rate_terms:=NULL;
   IF EXISTS(SELECT FROM public.feature_flags WHERE flag='creator_booking_rate_publication' AND enabled) THEN
-    PERFORM pg_advisory_xact_lock_shared(4055,14);
+    PERFORM pg_advisory_xact_lock_shared(4076,14);
     SELECT jsonb_build_object('version',e.id,'effectiveFrom',e.effective_from,'buddyCommissionBps',e.buddy_commission_bps,
       'launchCashShareBps',e.launch_cash_share_bps,'referralNetCommissionBps',e.referral_net_commission_bps)
       INTO NEW.booking_rate_terms FROM public.creator_booking_rate_editions e
@@ -155,7 +155,7 @@ REVOKE ALL ON FUNCTION public.check_booked_commission() FROM PUBLIC,anon,authent
 DROP TRIGGER IF EXISTS check_booked_commission ON public.rent_buddy_booking_payments;
 CREATE TRIGGER check_booked_commission BEFORE INSERT OR UPDATE OF booking_id,commission_rule_version,commission_bps,commission_minor,service_minor
 ON public.rent_buddy_booking_payments FOR EACH ROW EXECUTE FUNCTION public.check_booked_commission();
--- 4051 proves the recipient, captured payment and traveler-confirmed service.
+-- 4072 proves the recipient, captured payment and traveler-confirmed service.
 -- An unqualified booking cannot acquire referral terms by quoting its edition.
 -- The rate is conditional on net commission after refunds; this read cannot
 -- book, settle, or create a payment or a recipient.

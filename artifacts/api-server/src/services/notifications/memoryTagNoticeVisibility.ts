@@ -8,7 +8,7 @@ interface NoticeClient {
   rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
-/** Migration 4046 dismisses removed tags and guards both new and historical
+/** Migration 4067 dismisses removed tags and guards both new and historical
  * notices. A null Memory cannot authorize a notice, even for an eligible viewer. */
 export async function canReadMemoryTagNotices(sc: NoticeClient, viewerId: string): Promise<boolean> {
   if (!(await publicTagRecipientIds(sc, [viewerId])).has(viewerId)) return false;

@@ -1518,7 +1518,7 @@ export async function recordNegativeDistributionSignal(
 // ═══════════════════════════════════════════════════════════════════════════════
 //
 // Historical §62 implementation, superseded for account-linked records by
-// 4033. The current writer uses a scoped RPC and omits all raw identifiers.
+// 4054. The current writer uses a scoped RPC and omits all raw identifiers.
 //
 // WHAT WAS WRONG (§59.1, pinned by db/discoveryVerifyExplain X1/X5). Production's
 // `ranking_debug_samples` (baseline 20260819) carries `content_type text NOT

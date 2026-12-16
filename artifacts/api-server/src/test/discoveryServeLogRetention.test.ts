@@ -336,7 +336,7 @@ describe("DV-52 — seven-day incident retention runs independently of capture",
       assert.deepEqual(f.flagReads,[]); assert.deepEqual(f.rpcs,[DEBUG_PURGE_RPC]);
     }
   });
-  it("distinguishes a pre-4033 schema from a broken incident purge without invoking legacy deletion", async () => {
+  it("distinguishes a pre-4054 schema from a broken incident purge without invoking legacy deletion", async () => {
     const absent = {data:null,error:{code:"PGRST202",message:"RPC not found"}};
     const pre = purgeFake({flag:null,answer:absent});
     const status = await runDebugSamplePurgeTick(pre.client);
@@ -389,7 +389,7 @@ describe("DV-52 — seven-day incident retention runs independently of capture",
     assert.match(sql, new RegExp(`'ranking_debug_samples_purge_enabled',\\s*false,`));
     assert.match(sql, /ON CONFLICT \(flag\) DO NOTHING/);
     assert.doesNotMatch(sql.replace(/--[^\n]*/g, ""), /\bUPDATE\s+public\.|\bDELETE\s+FROM\b/i, "3922 changes no existing row");
-    const incident = readFileSync(new URL("../migrations/4033_discovery_ranking_debug_incidents.sql", import.meta.url), "utf8");
+    const incident = readFileSync(new URL("../migrations/4054_discovery_ranking_debug_incidents.sql", import.meta.url), "utf8");
     assert.match(incident, /'ranking_debug_incident_capture_enabled', false/);
   });
 });

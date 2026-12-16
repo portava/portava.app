@@ -344,7 +344,7 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
        WHERE g.table_schema = 'public' AND g.table_name = ANY (${TABLE_ARRAY}) AND g.grantee = 'service_role'
          AND g.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE')`);
     const holds = (t: string, op: string) => writable.some((w) => w.tbl === t && w.priv === op);
-    // 2093 grants direct INSERT/SELECT. 4054 keeps raw INSERT and moves SELECT to
+    // 2093 grants direct INSERT/SELECT. 4075 keeps raw INSERT and moves SELECT to
     // the report view. Use its independent writer column to identify the installed contract.
     const [shadow] = rows<{ sourceClock: boolean; reportView: boolean; rawColumnRead: boolean }>(`
       SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.discovery_shadow_serves'::regclass
@@ -352,8 +352,8 @@ describe("census-discovery DV-71 — 3390: every Discovery table defines all fou
         to_regclass('public.discovery_shadow_serves_visible') IS NOT NULL AS "reportView",
         has_any_column_privilege('service_role','public.discovery_shadow_serves','SELECT') AS "rawColumnRead"`);
     assert.ok(shadow);
-    assert.equal(shadow.reportView, shadow.sourceClock, "the 4054 writer and bounded report must exist together");
-    assert.equal(shadow.rawColumnRead, !shadow.sourceClock, "4054 forbids even column-level raw service reads");
+    assert.equal(shadow.reportView, shadow.sourceClock, "the 4075 writer and bounded report must exist together");
+    assert.equal(shadow.rawColumnRead, !shadow.sourceClock, "4075 forbids even column-level raw service reads");
     for (const t of TABLES) {
       assert.ok(holds(t, "INSERT"), `${t}: service_role must insert`);
       const boundedRead = t === "recommendations" || (t === "discovery_shadow_serves" && shadow.sourceClock);

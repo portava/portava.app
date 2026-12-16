@@ -183,7 +183,7 @@ describe("H53 / H33 — migration 3997 executed in PGlite, and the shared-experi
       GRANT SELECT ON public.memories TO authenticated;
     `);
     await db.exec(migration);
-    await db.exec(readFileSync(new URL("../migrations/4047_memory_shared_invitation_tag_visibility.sql", import.meta.url), "utf8"));
+    await db.exec(readFileSync(new URL("../migrations/4068_memory_shared_invitation_tag_visibility.sql", import.meta.url), "utf8"));
     _setTestClient(pgClient(db) as any, true);
     const app = express();
     app.use(express.json());
@@ -418,7 +418,7 @@ describe("H53 / H33 — migration 3997 executed in PGlite, and the shared-experi
       assert.equal(await count("memory_shared_experiences"), 0);
       assert.equal((await respond(prior.invitation_id, ANA, false)).outcome, "declined");
     } finally {
-      await db.exec(readFileSync(new URL("../migrations/4047_memory_shared_invitation_tag_visibility.sql", import.meta.url), "utf8"));
+      await db.exec(readFileSync(new URL("../migrations/4068_memory_shared_invitation_tag_visibility.sql", import.meta.url), "utf8"));
     }
   });
 

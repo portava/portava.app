@@ -403,7 +403,7 @@ beforeEach(() => {
 
 // ── POST /api/postcards ───────────────────────────────────────────────────────
 
-describe("PATCH media description across migration 4026", () => {
+describe("PATCH media description across migration 4047", () => {
   it("returns 503 without issuing an owner write when the description columns are absent", async () => {
     const client = buildFakeClient({ [TOKEN_OWNER]: OWNER_ID });
     const from = client.from.bind(client);

@@ -8,7 +8,7 @@ function missingRelation(error: { code: string; message: string } | null, relati
     && new RegExp("\\b" + relation + "\\b", "i").test(error.message);
 }
 
-/** Both new relations are absent on pre-4054 databases. A missing view
+/** Both new relations are absent on pre-4075 databases. A missing view
  * alone cannot open raw reads on an installation with the selected policy. */
 export async function readShadowDivergence(sc: SupabaseClient, window: Pick<ReportWindow,"since"|"until">) {
   const policy = await sc.from("discovery_shadow_retention_policy").select("cutoff").single();

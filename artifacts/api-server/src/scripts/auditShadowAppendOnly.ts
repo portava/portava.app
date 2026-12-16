@@ -179,7 +179,7 @@ async function main(): Promise<void> {
     console.log(`    ${role.padEnd(16)} ${[...privs].sort().join(", ")}`);
   }
 
-  // Either installed half of 4054 requires its constrained read path.
+  // Either installed half of 4075 requires its constrained read path.
   const [policy] = await liveQuery<{ helper: boolean; view: boolean; control_view: boolean; raw_read: boolean; safe_view: boolean }>(`
     SELECT to_regprocedure('public.discovery_shadow_event_cutoff()') IS NOT NULL AS helper,
       to_regclass('public.discovery_shadow_serves_visible') IS NOT NULL AS view,

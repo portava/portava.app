@@ -17,7 +17,7 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 const MIG_3923 = resolve(__dir, "../../migrations/3923_discovery_trail_open_telemetry_flag.sql");
 const RB_3923 = resolve(__dir, "../../../../../db/rollback/2026-10-23-3923-discovery-trail-open-telemetry-flag-rollback.sql");
 
-describe("4034 private intentional Trail opens", {skip:!HAVE_DB},()=>{
+describe("4055 private intentional Trail opens", {skip:!HAVE_DB},()=>{
   let viewer="",other="";
   const trail=randomUUID(),hidden=randomUUID(),event=randomUUID();
   before(()=>{viewer=seedUser("trailopen");other=seedUser("trailother");});

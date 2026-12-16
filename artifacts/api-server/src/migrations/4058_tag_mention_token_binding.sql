@@ -32,7 +32,7 @@ REVOKE ALL ON FUNCTION public.guard_tag_mention_token_binding() FROM PUBLIC, ano
 DROP TRIGGER IF EXISTS tags_mention_token_binding ON public.tags;
 CREATE TRIGGER tags_mention_token_binding BEFORE INSERT OR UPDATE OF source_type,source_id,tagged_user_id,mention_token_digest
   ON public.tags FOR EACH ROW EXECUTE FUNCTION public.guard_tag_mention_token_binding();
--- Existing mobile displays hold the 4035 opaque revision while displaying
+-- Existing mobile displays hold the 4056 opaque revision while displaying
 -- a verified mention. Invalidate them on a rename as well as an opt-out.
 DROP TRIGGER IF EXISTS tag_display_handle_changed ON public.profiles;
 CREATE TRIGGER tag_display_handle_changed AFTER UPDATE OF handle ON public.profiles

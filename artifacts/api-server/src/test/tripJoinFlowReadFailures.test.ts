@@ -301,7 +301,7 @@ describe("GET /trips/join-requests: the co-host's review queue (TRIP-F06)", () =
   });
 });
 
-describe("Rent-a-Buddy trip sharing on a database without migration 4025", () => {
+describe("Rent-a-Buddy trip sharing on a database without migration 4046", () => {
   const request = "d38ae8e4-3957-4ee9-be39-4dcadace022e";
   const host = "10247a7a-57be-4471-a2b4-3b4ae742dd75";
   for (const failedRead of ["rent_buddy_trip_shares:list", "trip_join_requests:list"]) {
@@ -335,7 +335,7 @@ describe("Rent-a-Buddy trip sharing on a database without migration 4025", () =>
       return { data: { status:"pending", requestId:request, created:true }, error:null };
     });
   });
-  it("leaves an ordinary approval available while 4025 is absent and Rent-a-Buddy and push are off", async () => {
+  it("leaves an ordinary approval available while 4046 is absent and Rent-a-Buddy and push are off", async () => {
     const s = baseState();
     s.feature_flags = [{ flag: "rent_buddy_enabled", enabled: false }, { flag: "push_notifications_enabled", enabled: false }];
     s.trip_join_requests = [{ id: request, trip_id: TRIP, user_id: BOB, status: "pending" }];

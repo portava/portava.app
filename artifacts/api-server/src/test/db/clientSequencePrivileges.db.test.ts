@@ -37,7 +37,7 @@
  *   SQ5  3503's postcondition is not decorative: a client grant left behind
  *        makes it raise.
  *   SQ6  3503 is idempotent: its body runs twice in one transaction.
- *   SQ9  4051/4058 private writers own their sequences; clients and service_role have no direct access.
+ *   SQ9  4072/4079 private writers own their sequences; clients and service_role have no direct access.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";

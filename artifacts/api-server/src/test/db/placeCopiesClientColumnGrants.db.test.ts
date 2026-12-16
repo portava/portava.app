@@ -68,7 +68,7 @@ const GRANTED: Record<Table, readonly string[]> = {
     "updated_at", "phash", "dedup_processed", "feed_storage_path", "feed_url",
   ],
 };
-const MEDIA_DESCRIPTIONS = ["caption", "alt_text"]; const MEDIA_SERVER_ONLY = ["completion_attempt_id"]; // 4071: server-side completion claim; no client role is granted it
+const MEDIA_DESCRIPTIONS = ["caption", "alt_text"]; const MEDIA_SERVER_ONLY = ["completion_attempt_id"]; // 4092: server-side completion claim; no client role is granted it
 const WITHHELD: Record<Table, readonly string[]> = {
   pulse_geo_tags: [
     "venue_name", "display_label", "district", "city", "country",
@@ -310,7 +310,7 @@ describe("census-media §44.11 — 3363: the place columns of pulse_geo_tags, pa
       ...([] as string[]),
     ].sort();
     const clientWrites = nonSelect(now.privs).filter((p: string) => ["anon", "authenticated", "PUBLIC"].includes(p.split("|")[2]!));
-    assert.deepEqual([...clientWrites].sort(), expectedWrites, "the client roles retain postcard writes and precisely the two media description updates from 4026");
+    assert.deepEqual([...clientWrites].sort(), expectedWrites, "the client roles retain postcard writes and precisely the two media description updates from 4047");
     // The owner updates their own postcard's note (column UPDATE from 2151) …
     asOk({ role: "authenticated", uid: A }, `UPDATE public.passport_postcards SET note = 'g3 owner note' WHERE id = '${CARD}';`);
     assert.equal(scalar(`SELECT note FROM public.passport_postcards WHERE id = '${CARD}'`), "g3 owner note");

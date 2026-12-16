@@ -1,4 +1,4 @@
--- Preserve the restrictive 4031 source-audience policy. A public post row
+-- Preserve the restrictive 4052 source-audience policy. A public post row
 -- from a private author cannot expose a source ID or affect public Trail counts.
 BEGIN;
 CREATE OR REPLACE FUNCTION authz.trail_member_source_visible(p_member_id uuid)

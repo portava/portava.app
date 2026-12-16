@@ -29,7 +29,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
       ORDER BY v.created_at DESC, v.id DESC LIMIT 1),
     'approvedTrail', EXISTS (SELECT FROM public.trails t WHERE t.created_by=u.id AND t.review_state='approved'),
     'acceptedContributions', (SELECT count(*) FROM (
-      -- A suggestion's recorded acceptance is the proof of authorship; 4045's
+      -- A suggestion's recorded acceptance is the proof of authorship; 4066's
       -- resulting membership credits its accepting owner. Retention can leave a lower bound.
       SELECT 1 FROM (SELECT DISTINCT trail_id, source_type, source_id FROM public.trail_content_suggestions
         WHERE suggested_by=u.id AND owner_id<>u.id AND state='accepted' LIMIT 3) suggestions

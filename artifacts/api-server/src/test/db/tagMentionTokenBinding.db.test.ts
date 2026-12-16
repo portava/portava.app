@@ -6,7 +6,7 @@ import { makeTrailBridge } from './trailPostgrestBridge.js';
 import { enrichSpans } from '../../lib/enrichSpans.js';
 import { mentionTokenDigest } from '../../lib/mentionTokenDigest.js';
 
-describe('4037 inline mention provenance', { skip: !HAVE_DB }, () => {
+describe('4058 inline mention provenance', { skip: !HAVE_DB }, () => {
   let author: string, recipient: string, replacement: string;
   const source = randomUUID();
   const former = 'original_' + source.slice(0,8);

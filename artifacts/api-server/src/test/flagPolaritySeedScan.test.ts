@@ -318,11 +318,11 @@ import { splitSqlStatements, stripSqlComments as stripRoutineComments } from "..
 
 describe("installed SQL capability-reader evidence", () => {
   const flag = "rab_cumulative_booking_allocation", routine = "lock_booking_allocation_version";
-  const source = readFileSync(join(MIGRATIONS_DIR, "4053_booking_allocation_contract.sql"), "utf8");
+  const source = readFileSync(join(MIGRATIONS_DIR, "4074_booking_allocation_contract.sql"), "utf8");
   function inspect(replacement?: string) {
     const scan = sqlFlagReaderEvidence(text => splitSqlStatements(stripRoutineComments(text)),
       [{ flag, routine, bookingTrigger: routine, gating: [`NEW.ledger_allocation_version := CASE WHEN EXISTS(SELECT FROM public.feature_flags WHERE flag='${flag}' AND enabled) THEN 2 ELSE 1 END`] }]);
-    scan.visit("4053.sql", source);
+    scan.visit("4074.sql", source);
     if (replacement) scan.visit("later.sql", replacement);
     return scan.inspect();
   }

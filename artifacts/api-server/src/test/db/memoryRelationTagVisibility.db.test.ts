@@ -49,7 +49,7 @@ test("a Memory owner's graph honors tag revocation while preserving independent 
   ]);
 });
 
-test("4049 verifies existing approved sources, keeps orphan edges private, and repairs them only on real approval", { skip: !HAVE_DB }, () => {
+test("4070 verifies existing approved sources, keeps orphan edges private, and repairs them only on real approval", { skip: !HAVE_DB }, () => {
   const owner = randomUUID(), approved = randomUUID(), pending = randomUUID(), orphan = randomUUID(), memory = randomUUID();
   const people = [owner, approved, pending, orphan];
   const mirror = (person: string) => `INSERT INTO public.memory_relations
@@ -58,7 +58,7 @@ test("4049 verifies existing approved sources, keeps orphan edges private, and r
   const ownerRead = (label: string) => `SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${owner}',true);
     SELECT json_build_object('${label}',coalesce(jsonb_agg(target_id ORDER BY target_id),'[]'))
       FROM public.memory_relations WHERE source_id='${memory}' AND source_mode='LEGACY_IMPORTED'; RESET ROLE;`;
-  const upgrade = readFileSync(new URL("../../migrations/4049_memory_relation_tag_visibility.sql", import.meta.url), "utf8")
+  const upgrade = readFileSync(new URL("../../migrations/4070_memory_relation_tag_visibility.sql", import.meta.url), "utf8")
     .replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, "");
   const result = psql(`BEGIN;
     INSERT INTO auth.users(id) VALUES ${people.map(id => `('${id}')`).join(",")};

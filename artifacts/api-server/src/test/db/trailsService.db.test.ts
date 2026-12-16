@@ -329,7 +329,7 @@ describe("H5 — DC-20 over HTTP on the real schema", { skip: !HAVE_DB }, () => 
   });
 });
 
-describe("4044 — report retry and rollout", { skip: !HAVE_DB }, () => {
+describe("4065 — report retry and rollout", { skip: !HAVE_DB }, () => {
   test("simultaneous reports create one open case and preserve prior opened and resolved history", async () => {
     const who = user("rep-race"), t = trail();
     const endpoint = `/v1/discovery/trails/${t}/reports`;
@@ -398,7 +398,7 @@ describe("4044 — report retry and rollout", { skip: !HAVE_DB }, () => {
     }
   });
 
-  test("missing 4044 refuses report creation and leaves ordinary reads available", async () => {
+  test("missing 4065 refuses report creation and leaves ordinary reads available", async () => {
     const who = user("rep-gap"), t = trail();
     const withoutRpc = makeTrailBridge({ failTables: { "rpc/trail_file_report": {
       code: "PGRST202", message: "Could not find the function public.trail_file_report in the schema cache",

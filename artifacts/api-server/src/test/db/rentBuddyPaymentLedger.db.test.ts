@@ -87,7 +87,7 @@ describe("Rent-a-Buddy payment postings on the real ledger (3821-3823 via ledger
     }));
   });
 
-  test("4061 bounds a reserved payout retry, preserves original terms and admits one version", () => {
+  test("4082 bounds a reserved payout retry, preserves original terms and admits one version", () => {
     const id = randomUUID();
     const oldId = randomUUID();
     const cols = "id,recipient_party_id,provider,recipient_ref,period,currency,amount_minor,state,idempotency_key,created_at,updated_at,first_dispatch_attempted_at";

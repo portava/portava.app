@@ -1,5 +1,5 @@
 -- A booking may be read only under the caller's privileges (3820). Raw referral
--- activity remains private even from the service role (4056).
+-- activity remains private even from the service role (4077).
 BEGIN;
 
 CREATE FUNCTION authz.verified_referral_host_attributions(p_booking uuid)
