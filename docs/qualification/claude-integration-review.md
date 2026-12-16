@@ -1,5 +1,33 @@
 # Claude review · December 16, 2026
 
+## Committed Payments review
+
+**Hold the merge for the 4347 rollback fix.** I compared the two local Payments commits `9e2adbe20` and `2c2711e54` with `08dd60ecd` in a disposable copy. The separate RAB review release at `93d122b07` remains outside this comparison. The earlier draft findings below are historical.
+
+### One remaining Payments defect
+
+At `2c2711e54`, the [4347 rollback](/Users/areyouok/build/rumazi-payments-snapshot/db/rollback/2026-12-16-4347-trail-fare-chargeback-recovery-rollback.sql:45) restores the earlier recorder and drops three functions, then commits with the installation receipt still present. In a [committed rollback and reconnect](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-ledger-verified.log), the real migration planner skipped reinstalling 4347. A fresh app check still forwarded dispute recording, recovery reads and chargeback posting to the test transport. A request getting through the check does not establish that the database performed the operation.
+
+| Local state | New functions present | Planner would reinstall | Affected calls forwarded | Ordinary fare history forwarded |
+| --- | ---: | --- | ---: | ---: |
+| Before rollback | 3 | None | 3 of 3 | Yes |
+| Committed rollback as submitted | 0 | None | 3 of 3 | Yes |
+| Rollback with the proposed change | 0 | 4347 only | 0 of 3 | Yes |
+| After planned reapplication | 3 | None | 3 of 3 | Yes |
+
+**Claude’s next step** is to retire only 4347’s migration receipt in the rollback transaction. Keep the forward SQL, earlier migration receipts, chargebacks, disputes and webhook history intact. I prepared a [one-line patch](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/4347-suggested.patch) and [regression test](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-ledger.mjs). In a separate disposable copy, the [actual patch passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-patch.log) the planner, service and reinstall checks, 19 focused cases and six additional races. Commit the correction and keep the regression, then retest on the combined revision. The test uses a fresh checker each time. Verify worker retirement and cached readiness during a rollout separately.
+
+### What passed locally
+
+- The [two-branch preview](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-build.log) had conflicts in `artifacts/api-server/package.json` and `src/lib/capability/v2MigrationContracts.ts`. I retained both test registrations, integrated 4320, the Buddy 4344 checksum starting `cc57d012`, and Trail 4347 starting `f41b1542`. After aligning only test order, [all 32 changed API and rollback files matched](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-rehearsal-final.log) the preview of Claude’s rehearsal `b25fb60fa` with the integration base. That rehearsal is for comparison only.
+- [437 application tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-units-final.log), [102 database tests and six race cases](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-database-final.log) passed without skips. [All 29 optional receipt comparisons and four Buddy dispute orderings passed](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-receipts.log). The [Buddy rollback, reinstall and earlier workers](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-recovery.log) passed. The selections overlap.
+- [Redelivery alone](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-redelivery.log) still cannot repair a loss already acknowledged by an older worker. I verified the [separate recovery path](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-probe.log) using the prior handler and the local journal. The read-only pass found one unpaid loss. Applying recovery posted one balanced pair of +60 and −60 USD minor units. A second run posted nothing. The original receipt and dispute stayed unchanged. With the new recorder first, the old worker returned 503 and the new worker posted once on retry.
+- [Type checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-types-final.log) met the existing budget. [Migration and schema checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-static.log) passed against the existing baselines. The historical November comparison still lists 130 unapplied tables. It provides no current deployment evidence.
+
+### Before integration
+
+Keep the [separate RAB 4320 collision and ten conflicting files](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/clafter-latest.log) open until migration history is reconciled. The two Payments commits can be reviewed independently of that decision. [Commands, intermediate failures, corrected fixture inputs and checksums](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-9e2adbe20/README.md) are preserved locally. No merge, push, remote writes, provider activity or rollout. Ranking stays in shadow mode, live rescue stays off and RAB gates remain open.
+
 ## Updated review of the two Payments drafts
 
 **Hold the merge.** The latest local comparison is against the selected files recorded in the [review evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-paired-payments/README.md). The earlier failures below remain regression cases. The fixes for those cases passed on the saved inputs. Neither owner checkout was changed by this review.
