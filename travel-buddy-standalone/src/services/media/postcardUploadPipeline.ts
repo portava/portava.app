@@ -98,7 +98,7 @@ export interface PipelineDeps {
   isCancelled?(): boolean;
   cancel?(): void;
   dispose?(): void;
-  createShell(input: PostcardUploadInput): Promise<ApiResult<{ id: string }>>;
+  createShell(input: PostcardUploadInput, requestId: string): Promise<ApiResult<{ id: string }>>;
   reserveSlot(postId: string, params: { mimeType: string; fileSizeBytes: number }): Promise<ApiResult<{ mediaId: string; uploadUrl: string }>>;
   readFile(uri: string): Promise<FileLike>;
   resumable: { enabled: boolean; transport: ResumableTransport };
@@ -185,7 +185,7 @@ export async function runPostcardUpload(
   if (job.stage === 'queued') {
     if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
     if (cancelled()) { await cancel(); return job; }
-    const shell = await deps.createShell(job.input);
+    const shell = await deps.createShell(job.input, job.id);
     if (!shell.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : shell.retryable ? pause(shell.message) : fail(shell.message)); return job; }
     await save({ stage: 'shell', postId: shell.data.id });
   }

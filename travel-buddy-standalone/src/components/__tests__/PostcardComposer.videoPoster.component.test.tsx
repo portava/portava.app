@@ -10,6 +10,7 @@
  * Drives the real composer through pick → Post with the transport flag at its
  * shipped default (off), i.e. the path production takes today.
  */
+import { keychain } from './postcardStorageFixture.ts';
 import React from 'react';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
 import { changeSession } from '../../context/__tests__/callOwnerFixture.ts';
@@ -339,4 +340,106 @@ it('clears a retained preview on account switching without waiting for a tap', a
   await act(async () => { changeSession('someone-else'); });
   expect(view.queryByText('Change')).toBeNull();
   expect(view.getByText('Library')).toBeTruthy();
+});
+
+describe('Reopening the regular composer over the original stored bytes', () => {
+  const api = jest.requireMock('../../services/postcards.ts') as Record<string, jest.Mock>;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCompleteUpload.mockReset().mockResolvedValue({ ok: true, data: { ok: true, mediaCount: 1, hasVideo: true } });
+    resolvePick = null;
+  });
+
+  it('offers the same create after losing the id and requires an explicit resume', async () => {
+    api.createPostcard.mockResolvedValueOnce({ ok: false, uncertain: true, message: 'offline' });
+    const { view } = await pickAndPost('image', undefined, false);
+    expect(api.createPostcard).toHaveBeenCalledTimes(1);
+    const key = api.createPostcard.mock.calls[0][1];
+    expect(key).toMatch(/^[a-zA-Z0-9_-]{8,96}$/);
+    expect(view.getByText('Resume postcard')).toBeTruthy();
+    await view.unmount();
+    const posted = jest.fn();
+    const second = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={posted} />);
+    expect(api.createPostcard).toHaveBeenCalledTimes(1);
+    await fireEvent.press(await second.findByText('Resume postcard'));
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+    expect(api.createPostcard.mock.calls[1]).toEqual(api.createPostcard.mock.calls[0]);
+    expect(api.getUploadUrl).toHaveBeenCalledTimes(1);
+    expect(keychain.values.size).toBe(0);
+  });
+
+  it('rechecks only the original confirmation after reopening, with no new upload or signed URL in storage', async () => {
+    mockCompleteUpload.mockResolvedValueOnce({ ok: false, uncertain: true, message: 'offline' } as any);
+    const { view } = await pickAndPost('video');
+    await view.unmount();
+    expect(keychain.values.size).toBe(1);
+    const saved = [...keychain.values.values()][0];
+    expect(saved).not.toMatch(/file:|https?:|clip\.mp4|uploadUrl|access_token/);
+    const posted = jest.fn();
+    const second = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={posted} />);
+    await fireEvent.press(await second.findByText('Retry confirmation'));
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+    expect(mockCompleteUpload.mock.calls[1]).toEqual(mockCompleteUpload.mock.calls[0]);
+    for (const fn of [api.createPostcard,api.getUploadUrl,api.uploadToSignedUrl,mockUploadVideoPoster]) expect(fn).toHaveBeenCalledTimes(1);
+    expect(keychain.values.size).toBe(0);
+    expect(mockDiscard).not.toHaveBeenCalled();
+  });
+
+  it('does not show the previous attempt to another login, even for the same account', async () => {
+    mockCompleteUpload.mockResolvedValueOnce({ ok: false, uncertain: true, message: 'offline' } as any);
+    const { view } = await pickAndPost('image');
+    await view.unmount();
+    changeSession('me','new-login');
+    const second = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={jest.fn()} />);
+    expect(await second.findByText('Library')).toBeTruthy();
+    expect(second.queryByText('Retry confirmation')).toBeNull();
+    expect(mockCompleteUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a known unfinished shell even if the slot reply arrives after Cancel', async () => {
+    let finish!: () => void;
+    api.getUploadUrl.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ok:true,data:{mediaId:'m',uploadUrl:'https://storage.test/u'}});
+    }));
+    const { view } = await pickAndPost('image', undefined, false);
+    expect(api.getUploadUrl).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByText('Cancel'));
+    await act(async () => { finish(); });
+    expect(mockDiscard).toHaveBeenCalledWith('post-1');
+    expect(api.uploadToSignedUrl).not.toHaveBeenCalled();
+    expect(keychain.values.size).toBe(0);
+  });
+
+  it('leaves an interrupted upload recoverable when the screen disappears without cancellation', async () => {
+    let finish!: () => void;
+    api.getUploadUrl.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ok:false,message:'offline'});
+    }));
+    const { view } = await pickAndPost('image', undefined, false);
+    await view.unmount();
+    await act(async () => { finish(); });
+    expect(mockDiscard).not.toHaveBeenCalled();
+    const posted = jest.fn();
+    const next = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={posted} />);
+    await fireEvent.press(await next.findByText('Resume postcard'));
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+    expect(api.createPostcard.mock.calls[1]).toEqual(api.createPostcard.mock.calls[0]);
+  });
+
+  it('keeps unreadable progress intact until a successful read', async () => {
+    keychain.getItemAsync.mockRejectedValueOnce(new Error('locked'));
+    const view = await render(<PostcardComposer visible onClose={jest.fn()} onSuccess={jest.fn()} />);
+    expect(view.queryByText('Library')).toBeNull();
+    await fireEvent.press(await view.findByText('Retry'));
+    expect(await view.findByText('Library')).toBeTruthy();
+    expect(api.createPostcard).not.toHaveBeenCalled();
+    expect(keychain.setItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and sends nothing if it cannot record the request', async () => {
+    keychain.setItemAsync.mockRejectedValueOnce(new Error('locked'));
+    const { view } = await pickAndPost('image', undefined, false);
+    expect(api.createPostcard).not.toHaveBeenCalled();
+    expect(view.getByText('Post')).toBeTruthy();
+  });
 });

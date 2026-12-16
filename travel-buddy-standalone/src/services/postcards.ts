@@ -218,8 +218,9 @@ export async function discardPostcardShell(postId: string): Promise<void> {
 /** Step 1 — create the post shell. Returns the postId for subsequent steps. */
 export async function createPostcard(
   params: CreatePostcardParams,
+  requestId?: string,
 ): Promise<ApiResult<{ id: string }>> {
-  return apiPost('/api/postcards', {
+  return apiPost(requestId === undefined ? '/api/postcards' : '/api/postcards/drafts/' + encodeURIComponent(requestId), {
     caption:         params.caption,
     visibility:      params.visibility ?? 'public',
     locationName:    params.locationName,

@@ -58,18 +58,10 @@ import {
   type StampOverlayDraft,
 } from '../lib/stampOverlay.ts';
 
-type Phase = 'pick' | 'uploading' | 'confirming' | 'uncertain';
+import { foregroundPostcard, type ForegroundPostcard, type PreparedPostcardMedia as PickedAsset } from '../services/media/postcardForeground.ts';
+import { newClientEventId } from '../services/discoveryDwell.ts';
 
-interface PickedAsset {
-  uri: string;
-  mimeType: string;
-  fileName: string;
-  fileSizeBytes: number;
-  width?: number;
-  height?: number;
-  durationSeconds?: number;
-  isVideo: boolean;
-}
+type Phase = 'pick' | 'restoring' | 'readFailed' | 'resume' | 'uploading' | 'confirming' | 'uncertain';
 
 const VISIBILITIES: { key: PostcardVisibility; label: string }[] = [
   { key: 'public',   label: 'Public' },
@@ -106,7 +98,11 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<UploadCancelRef>({});
+  // Closing the screen and explicitly cancelling an upload are distinct.
+  const cancelAttempt = useRef<(() => void) | null>(null);
   const pending = useRef<Parameters<typeof completeUpload> | null>(null);
+  const saved = useRef<ForegroundPostcard | null>(null);
+  const journal = useRef<ReturnType<typeof foregroundPostcard>>(null);
   // §37 background upload (uploadTransportFlag; ships OFF): the job id this
   // composer is watching, and its queue subscription. Closing the composer
   // unsubscribes — it does NOT cancel: the queue owns the upload.
@@ -125,8 +121,30 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
       reset();
     };
     retire();
+    if (visible) void restore();
     return onDiscoveryScopeChange(retire);
   }, [visible, tripId, layover?.sessionId]);
+
+  async function restore() {
+    const store = foregroundPostcard(tripId, layover?.sessionId ?? null);
+    if (!store) return;
+    const attempt = generation.current;
+    setPhase('restoring');
+    try {
+      const item = await store.load();
+      if (attempt !== generation.current || !store.owner.isCurrent()) return;
+      if (!item) { setPhase('pick'); return; }
+      journal.current = store;
+      draftOwner.current = store.owner;
+      saved.current = item;
+      if (item.stage === 'confirm') {
+        pending.current = item.args;
+        setPhase('uncertain');
+      } else setPhase('resume');
+    } catch {
+      if (attempt === generation.current) setPhase('readFailed');
+    }
+  }
 
   async function pickPostcardMedia() {
     const owner = captureLocalAccount();
@@ -213,7 +231,10 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     setStampPickerOpen(false);
     setPreviewSize(null);
     pending.current = null;
+    saved.current = null;
+    journal.current = null;
     cancelRef.current = {};
+    cancelAttempt.current = null;
   }
 
   function handleClose() {
@@ -241,6 +262,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
           style: 'destructive',
           onPress: () => {
             if (generation.current !== attempt || pending.current) return;
+            cancelAttempt.current?.();
             cancelRef.current.cancel?.();
             reset();
             onClose();
@@ -312,8 +334,33 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     setError(null);
   }
 
+  function forgetRecovery() {
+    const store = journal.current;
+    const item = saved.current;
+    const attempt = generation.current;
+    if (!store || !item || handingOff.current) return;
+    Alert.alert('Forget this recovery?', 'This clears the saved progress on this device. It will not delete a post. Check your postcards before posting again.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Forget', style: 'destructive', onPress: async () => {
+        if (generation.current !== attempt || handingOff.current || saved.current !== item) return;
+        const release = store.claim();
+        if (!release) return;
+        handingOff.current = true;
+        try {
+          await store.clear(item);
+          if (generation.current === attempt) reset();
+        } catch {
+          if (generation.current === attempt) setPhase('readFailed');
+        } finally {
+          release();
+          if (generation.current === attempt) handingOff.current = false;
+        }
+      } },
+    ]);
+  }
+
   async function handlePost() {
-    if (!asset || handingOff.current) return;
+    if ((!asset && !saved.current) || handingOff.current) return;
     const queued = isResumableMediaUploadEnabled();
     const owner = draftOwner.current;
     const attempt = generation.current;
@@ -322,39 +369,66 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     const current = () => generation.current === attempt && owner.isCurrent();
     setError(null);
     let shell: string | undefined;
+    let creating: ForegroundPostcard | null = null;
+    let cancelled = false;
+    cancelAttempt.current = () => { cancelled = true; };
+    const store = journal.current ?? (!queued ? foregroundPostcard(tripId, layover?.sessionId ?? null) : null);
+    const release = store?.claim();
+    const prior = saved.current;
     try {
+      if (store && !release) { setError('This postcard is still being processed. Try again shortly.'); return; }
+      if (prior && store) {
+        const held = await store.load();
+        if (!current()) return;
+        if (held?.id !== prior.id || held.stage !== prior.stage) {
+          reset();
+          await restore();
+          return;
+        }
+      }
       if (pending.current) {
         await confirmUpload(pending.current, current, true);
         return;
       }
       setPhase('uploading');
       setProgress(0);
-      const upload = await withinServerEnvelope(asset, current);
+      const upload = prior?.stage === 'create' ? prior.media : asset ? await withinServerEnvelope(asset, current) : null;
       if (!upload || !current()) return;
-      if (queued) {
+      if (queued && !prior) {
         await postThroughQueue(upload, owner, attempt);
         return;
       }
 
-      // Structured canonical location via the shared Place → payload mapping
-      // (same one the Memory composer uses): city/country strings for display
-      // and stamps, place-level coordinates, placeId for the provider
-      // reference, canonicalId linking to the universal location registry.
-      // All optional — posting works without one.
-      const postRes = await createPostcard({
-        caption: caption.trim() || undefined,
-        visibility,
-        ...postcardLocationFields(place, layover), ...tripFields, // census-layover L275: a layover postcard sends only its layover id
-        addToPassport: true,
-      });
-
+      if (!store) { setError('Sign in again before posting.'); setPhase('pick'); return; }
+      const item: ForegroundPostcard = prior?.stage === 'create' ? prior : {
+        stage: 'create', id: newClientEventId(), media: upload,
+        draft: {
+          caption: caption.trim() || undefined, visibility,
+          ...postcardLocationFields(place, layover), ...tripFields,
+          addToPassport: true,
+        },
+        overlay: stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
+      };
+      creating = item;
+      if (!prior) {
+        await store.save(item);
+        if (!current()) return;
+        journal.current = store;
+        saved.current = item;
+      }
+      const postRes = await createPostcard(item.draft, item.id);
+      if (postRes.ok) shell = postRes.data.id;
+      if (!current()) return;
       if (!postRes.ok) {
-        if (current()) { setError(postRes.message); setPhase('pick'); }
+        setError(postRes.message);
+        if (postRes.uncertain) { setPhase('resume'); return; }
+        await store.clear(item);
+        if (!current()) return;
+        saved.current = null;
+        setPhase('pick');
         return;
       }
       const postId = postRes.data.id;
-      shell = postId;
-      if (!current()) return;
       const urlRes = await getUploadUrl(postId, {
         mimeType: upload.mimeType,
         fileSizeBytes: upload.fileSizeBytes > 0 ? upload.fileSizeBytes : 1,
@@ -388,22 +462,36 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
         width: upload.width,
         height: upload.height,
         thumbnailPath: thumbnailPath ?? undefined,
-        stampOverlay:
-          stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
+        stampOverlay: item.overlay,
       }];
-      // A lost completion reply can mean a published post. Stop shell cleanup.
+      const confirmation: ForegroundPostcard = { stage: 'confirm', id: item.id, args: request };
+      setPhase('confirming');
+      await store.save(confirmation);
+      // A remount may now confirm this slot, even before this screen resumes.
       shell = undefined;
+      if (!current()) return;
+      saved.current = confirmation;
       await confirmUpload(request, current, false);
     } catch {
       if (!current()) return;
       if (pending.current) setPhase('uncertain');
+      else if (saved.current && !shell) setPhase('resume');
       else {
         setError(queued ? 'Could not save this upload on your device. Try posting again.' : 'Could not upload your postcard. Try again.');
         setPhase('pick');
       }
     } finally {
-      if (shell && owner.isCurrent()) void discardPostcardShell(shell);
+      if (owner.isCurrent() && (cancelled || (shell && current()))) {
+        if (shell) void discardPostcardShell(shell);
+        if (creating) {
+          try { await store?.clear(creating); }
+          catch { if (current()) setPhase('readFailed'); }
+          if (current()) saved.current = null;
+        }
+      }
+      release?.();
       if (generation.current === attempt) {
+        cancelAttempt.current = null;
         handingOff.current = false;
         if (!owner.isCurrent()) reset();
       }
@@ -417,13 +505,18 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     if (!current()) return;
     if (!completeRes.ok) {
       if (completeRes.uncertain || replay) { setPhase('uncertain'); return; }
+      if (saved.current) await journal.current?.clear(saved.current);
+      if (!current()) return;
       pending.current = null;
+      saved.current = null;
       void discardPostcardShell(request[0]);
       setError(completeRes.message);
       setPhase('pick');
       return;
     }
 
+    if (saved.current) await journal.current?.clear(saved.current);
+    if (!current()) return;
     // A stamp problem never blocks the post — surface it quietly after success.
     const overlayWarning =
       completeRes.data.stampOverlayApplied === false
@@ -801,6 +894,30 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
           </KeyboardSafeView>
         )}
 
+        {phase === 'restoring' && <ActivityIndicator accessibilityLabel="Checking saved postcard" />}
+        {phase === 'readFailed' && (
+          <View style={s.uploadingWrap}>
+            <Text accessibilityRole="alert" style={s.errorText}>Could not read your saved postcard. Unlock your device and try again.</Text>
+            <Pressable accessibilityRole="button" style={s.postBtn} onPress={restore}>
+              <Text style={s.postBtnText}>Retry</Text>
+            </Pressable>
+          </View>
+        )}
+        {phase === 'resume' && (
+          <View style={s.uploadingWrap}>
+            <Text accessibilityRole="alert" style={s.errorText}>{error ?? 'A postcard was interrupted. Resume with the original media and audience.'}</Text>
+            <Pressable accessibilityRole="button" style={s.postBtn} onPress={handlePost}>
+              <Text style={s.postBtnText}>Resume postcard</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {(phase === 'resume' || phase === 'uncertain') && (
+          <Pressable accessibilityRole="button" style={s.cancelUploadBtn} onPress={forgetRecovery}>
+            <Text style={s.cancelUploadText}>Forget saved progress</Text>
+          </Pressable>
+        )}
+
         {(phase === 'confirming' || phase === 'uncertain') && (
           <View style={s.uploadingWrap}>
             {phase === 'confirming' ? (
@@ -839,6 +956,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
               style={s.cancelUploadBtn}
               onPress={() => {
                 if (pending.current) { handleClose(); return; }
+                cancelAttempt.current?.();
                 cancelRef.current.cancel?.();
                 if (queuedJobRef.current) void cancelQueuedJob(queuedJobRef.current);
                 reset();

@@ -44,7 +44,7 @@ async function call<T>(
   }
   if (r.status >= 200 && r.status < 300) {
     const data = map((r.body ?? {}) as Record<string, unknown>);
-    return data ? { ok: true, data } : { ok: false, message: 'Unexpected response from the server.' };
+    return data ? { ok: true, data } : { ok: false, retryable: path.startsWith('/api/postcards/drafts/'), message: 'Unexpected response from the server.' };
   }
   const retryable = r.status === 408 || r.status === 429 || r.status >= 500;
   return { ok: false, retryable, message: messageOf(r.body, r.status) };
@@ -108,8 +108,8 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
     isCancelled: () => lifetime.signal.aborted && lifetime.isCurrent(),
     cancel: lifetime.cancel,
     dispose: () => { data.subscription.unsubscribe(); lifetime.dispose(); },
-    createShell: (input) =>
-      call('POST', '/api/postcards', createShellBody(input), (b) => (typeof b.id === 'string' ? { id: b.id } : null), lifetime),
+    createShell: (input, requestId) =>
+      call('POST', '/api/postcards/drafts/' + encodeURIComponent(requestId), createShellBody(input), (b) => (typeof b.id === 'string' && b.id.trim() ? { id: b.id } : null), lifetime),
     reserveSlot: (postId, params) =>
       call('POST', `/api/postcards/${encodeURIComponent(postId)}/media/upload-url`, params, (b) =>
         typeof b.mediaId === 'string' && typeof b.uploadUrl === 'string' ? { mediaId: b.mediaId, uploadUrl: b.uploadUrl } : null, lifetime,

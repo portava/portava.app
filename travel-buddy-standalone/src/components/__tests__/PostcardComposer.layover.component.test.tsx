@@ -9,6 +9,7 @@
  *
  * Drives the real composer through pick → Post on the shipped transport (off).
  */
+import './postcardStorageFixture.ts';
 import React from 'react';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
 import '../../context/__tests__/callOwnerFixture.ts';

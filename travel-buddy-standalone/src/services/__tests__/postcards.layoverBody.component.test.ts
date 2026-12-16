@@ -83,3 +83,11 @@ test('cancellation while reading the local file stops the signed transfer', asyn
   expect(await uploadToSignedUrl('https://upload.test/', 'file:///draft', 'image/jpeg', undefined, { isCurrent: () => active }))
     .toEqual({ ok: false, message: 'Upload cancelled' });
 });
+
+test('a retried shell uses the same keyed endpoint without adding the key to location or caption fields', async () => {
+  for (let i=0; i<2; i++) await createPostcard({ caption: 'same' }, 'pu_test_12345');
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0].url).toBe('https://api.test/api/postcards/drafts/pu_test_12345');
+  expect(bodies[0].body).toEqual({ caption: 'same', visibility: 'public', addToPassport: true });
+  expect(bodies[1]).toEqual(bodies[0]);
+});

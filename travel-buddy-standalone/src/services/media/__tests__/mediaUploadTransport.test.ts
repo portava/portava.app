@@ -520,6 +520,31 @@ describe('MD284 — the queue owns the upload: it survives the screen, the app a
     assert.deepEqual([...srv.assembled!], [...file.bytes]);
   });
 
+  it('replays the durable job ID when creation succeeded but its reply was lost', async () => {
+    const file = new FakeFile(bytesOf(CHUNK));
+    const server = fakeServer(file.size);
+    const calls = freshCalls();
+    const keys: string[] = [];
+    const rt = runtime(pipelineDeps(server, file, calls, {
+      createShell: async (_input, key) => {
+        keys.push(key);
+        if (keys.length === 1) return { ok: false, retryable: true, message: 'lost id' };
+        return { ok: true, data: { id: 'original' } };
+      },
+    }));
+    const first = new PostcardUploadQueue(rt);
+    const job = await first.enqueue(input({}, file.size));
+    await first.resumePending();
+    assert.equal((await first.list())[0]?.stage,'queued');
+    const restarted = new PostcardUploadQueue(rt);
+    await restarted.resumePending();
+    assert.ok(job?.id);
+    assert.deepEqual(keys, [job.id,job.id]);
+    const [resumed] = await restarted.list();
+    assert.equal(resumed?.postId, 'original');
+    assert.equal(resumed?.stage, 'done');
+  });
+
   it('never runs a job under another account, and enqueues nothing with no account', async () => {
     const file = new FakeFile(bytesOf(CHUNK));
     const calls = freshCalls();
