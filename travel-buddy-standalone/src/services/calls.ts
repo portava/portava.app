@@ -113,28 +113,33 @@ export async function getCall(callId: string): Promise<CallResult<{ session: Cal
 }
 
 /** The live crew room for a trip, if any (members only). */
-export async function getCrewCall(tripId: string): Promise<CallResult<{ session: CallSessionDto | null; participantCount: number }>> {
-  return api(`/api/calls/group/trip_crew/${encodeURIComponent(tripId)}`, 'GET');
+export function getCrewCall(tripId: string, context: OwnedApiContext) {
+  return readGroupPresence('trip_crew', tripId, context);
 }
 
 /** The live voice room for an event, if any (event-eligible users only). */
-export async function getEventRoom(eventId: string, context: OwnedApiContext): Promise<CallResult<{
+export function getEventRoom(eventId: string, context: OwnedApiContext) {
+  return readGroupPresence('event', eventId, context);
+}
+
+async function readGroupPresence(kind: 'event' | 'trip_crew', id: string, context: OwnedApiContext): Promise<CallResult<{
   session: CallSessionDto | null; participantCount: number; canStart: boolean;
 }>> {
   const unavailable = { ok: false, data: null, error: 'Room status unavailable' };
   if (!context.owner?.isCurrent()) return unavailable;
   try {
-    const res = await fetchOwnedApi(`/api/calls/group/event/${encodeURIComponent(eventId)}`, context);
+    const res = await fetchOwnedApi(`/api/calls/group/${kind}/${encodeURIComponent(id)}`, context);
     if (!res.ok) return unavailable;
     const data = await res.json();
     const room = data?.session;
-    if (!Number.isSafeInteger(data?.participantCount) || data.participantCount < 0 || typeof data.canStart !== 'boolean')
+    if (!Number.isSafeInteger(data?.participantCount) || data.participantCount < 0 || (kind === 'event' && typeof data.canStart !== 'boolean'))
       return unavailable;
     if (room === null ? data.participantCount !== 0 :
-      !room || typeof room.id !== 'string' || !room.id || room.contextType !== 'event' ||
-      room.contextId !== eventId || room.callType !== 'group_voice' || room.endedAt != null ||
+      !room || typeof room.id !== 'string' || !room.id || room.contextType !== kind ||
+      room.contextId !== id || room.callType !== 'group_voice' || room.endedAt != null ||
       !['ringing', 'active'].includes(room.status)) return unavailable;
-    return { ok: true, data };
+    // A successful crew read establishes membership. Event starts additionally require staff permission.
+    return { ok: true, data: { session: room, participantCount: data.participantCount, canStart: kind === 'trip_crew' || data.canStart } };
   } catch {
     return unavailable;
   }

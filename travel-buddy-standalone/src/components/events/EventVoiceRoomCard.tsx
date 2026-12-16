@@ -8,83 +8,19 @@
  * (shown briefly after a live room closes). Joining respects multiple-call
  * prevention via CallContext.
  */
-import React, { useCallback, useRef, useState } from 'react';
-import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import React from 'react';
+import { useVoiceRoomPresence } from '../../hooks/useVoiceRoomPresence.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Radio } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { getEventRoom, type CallSessionDto } from '../../services/calls.ts';
 import { useCallActions, useCallState } from '../../context/CallContext.tsx';
-import { telegraphRealtime, type TelegraphEvent } from '../../services/telegraphRealtimeService.ts';
 
-const POLL_MS = 30_000;
 
 export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; viewerId: string | null | undefined }) {
   const actions = useCallActions();
   const callState = useCallState();
-  const [loaded, setLoaded] = useState(false);
-  const [allowed, setAllowed] = useState(true);
-  const [live, setLive] = useState<{ session: CallSessionDto | null; count: number; canStart: boolean }>({
-    session: null, count: 0, canStart: false,
-  });
-  const [justEnded, setJustEnded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const scope = useRef<{ current: () => boolean; refresh: () => Promise<void>; joining: boolean } | null>(null);
-
-  usePrivateFocusEffect(useCallback(() => {
-    const captured = captureMessagingOwnerRequest();
-    if (!captured || captured.ownerId !== viewerId || !captured.isCurrent()) return () => {};
-    const owner = captured;
-    let read: AbortController | null = null;
-    let hadLive = false;
-    const active = { current: () => scope.current === active && owner.isCurrent(), refresh, joining: false };
-    scope.current = active;
-    async function refresh() {
-      if (!active.current()) return;
-      read?.abort();
-      const request = new AbortController();
-      read = request;
-      const isCurrent = () => active.current() && !request.signal.aborted;
-      const res = await getEventRoom(eventId, { owner, signal: request.signal, isCurrent });
-      if (!isCurrent()) return;
-      setLoaded(true);
-      if (!res.ok || !res.data) {
-        hadLive = false;
-        setAllowed(false);
-        setLive({ session: null, count: 0, canStart: false });
-        setJustEnded(false);
-        setFailed(false);
-        return;
-      }
-      const { session, participantCount, canStart } = res.data;
-      setAllowed(true);
-      setJustEnded(!session && hadLive);
-      hadLive = !!session;
-      setLive({ session, count: participantCount, canStart });
-    }
-    void refresh();
-    const iv = setInterval(() => { void refresh(); }, POLL_MS);
-    const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
-      if (evt.type !== 'call.group_started' && evt.type !== 'call.group_ended') return;
-      const session = (evt.payload as { session?: CallSessionDto } | null)?.session;
-      if (session?.contextType === 'event' && session.contextId === eventId) void refresh();
-    });
-    return () => {
-      scope.current = null;
-      read?.abort();
-      clearInterval(iv);
-      unsub();
-      setLive({ session: null, count: 0, canStart: false });
-      setLoaded(false);
-      setJustEnded(false);
-      setFailed(false);
-      setBusy(false);
-    };
-  }, [eventId, viewerId]));
-
-  if (!allowed || !loaded) return null;
+  const { visible, live, justEnded, busy, failed, join } = useVoiceRoomPresence('event', eventId, viewerId);
+  if (!visible) return null;
 
   const isLive = !!live.session;
   const inThisRoom =
@@ -109,27 +45,11 @@ export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; vie
       ? `Live Voice Room · ${count} listening`
       : 'Start Voice Room';
 
-  const onPress = async () => {
-    const active = scope.current;
-    if (!active?.current() || active.joining) return;
+  const onPress = () => {
     if (inThisRoom) { actions.setMinimized(false); return; }
-    if (callState.session) return; // already in another call
-    active.joining = true;
-    setBusy(true);
-    setFailed(false);
-    try {
-      const joined = live.session ? await actions.joinEventRoom({ callId: live.session.id })
-        : await actions.startEventRoom({ eventId });
-      if (active.current()) setFailed(!joined);
-    } catch {
-      if (active.current()) setFailed(true);
-    } finally {
-      if (active.current()) {
-        await active.refresh();
-        active.joining = false;
-        if (active.current()) setBusy(false);
-      }
-    }
+    if (callState.session) return;
+    return join(() => live.session ? actions.joinEventRoom({ callId: live.session.id })
+      : actions.startEventRoom({ eventId }));
   };
 
   return (

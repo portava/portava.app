@@ -1,4 +1,4 @@
-import { getEventRoom, joinCall, endCall, startGroupCall, getActiveCall } from '../calls.ts';
+import { getCrewCall, getEventRoom, joinCall, endCall, startGroupCall, getActiveCall } from '../calls.ts';
 // NOTE: SDK transport only; real observer, token checks and HTTP implementation run.
 jest.mock('../../lib/supabase.ts', () => {
   const listeners = new Set();
@@ -395,4 +395,20 @@ it('keeps call responses private and surfaces only stable denial codes', async (
   }));
   fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ message: 'private failure details' }) });
   expect((await getActiveCall()).error).not.toContain('private');
+});
+
+it('validates crew presence against the requested trip, room type, state and count', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  const crew = { ...room, contextType: 'trip_crew' };
+  for (const payload of [
+    { session: room, participantCount: 2 },
+    { session: { ...crew, contextId: 'other' }, participantCount: 2 },
+    { session: { ...crew, status: 'ended' }, participantCount: 2 },
+    { session: null, participantCount: 1 }, { session: crew, participantCount: -1 },
+  ]) {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => payload });
+    expect((await getCrewCall('market', { owner })).data).toBeNull();
+  }
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ session: crew, participantCount: 0 }) });
+  expect((await getCrewCall('market', { owner })).data?.session?.id).toBe(crew.id);
 });
