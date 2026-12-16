@@ -1,0 +1,250 @@
+/**
+ * The booking screens' own writes when the app misbehaves around them: two taps
+ * before the first is drawn, and a reply that never arrives. One intention is
+ * one request, and a request whose reply was lost is never called a failure.
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router, useLocalSearchParams } from 'expo-router';
+import Checkout from '../checkout';
+import BookingDetail from '../booking/[id]';
+import Active from '../active';
+import ServiceCases from '../admin/service-cases';
+import * as api from '../../../src/services/rentABuddy';
+
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useLocalSearchParams: jest.fn(),
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// The form reads the module's `default`, which the shared mock does not have: without this it runs with no storage at all.
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true, default: jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+}));
+jest.mock('../../../src/hooks/useBottomInset', () => ({
+  ...jest.requireActual('../../../src/hooks/useBottomInset'),
+  useStickyBarInset: () => ({ inset: 100, onBarLayout: () => {} }), useBottomInset: () => 100, usePlainBottomInset: () => 100,
+}));
+jest.mock('../../../src/hooks/useRequireAdmin', () => ({ useRequireAdmin: () => false }));
+// NOTE: intentional stub — the real pickers are full modals; each confirms one fixed value.
+jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
+  GlobalCalendarPicker: ({ visible, onConfirm }: { visible: boolean; onConfirm: (v: string) => void }) => {
+    const { createElement } = require('react'), { Pressable } = require('react-native');
+    return visible ? createElement(Pressable, { testID: 'pick-date', onPress: () => onConfirm('2099-06-01') }) : null;
+  },
+}));
+jest.mock('../../../src/components/selectors/GlobalTimePicker', () => ({
+  GlobalTimePicker: ({ visible, onChange }: { visible: boolean; onChange: (v: string) => void }) => {
+    const { createElement } = require('react'), { Pressable } = require('react-native');
+    return visible ? createElement(Pressable, { testID: 'pick-time', onPress: () => onChange('10:00') }) : null;
+  },
+}));
+jest.mock('../../../src/services/safeReturn', () => ({
+  ...jest.requireActual('../../../src/services/safeReturn'), getActiveSession: jest.fn().mockResolvedValue({ session: null }),
+}));
+jest.mock('../../../src/services/rentABuddy', () => ({
+  ...jest.requireActual('../../../src/services/rentABuddy'),
+  getBuddyProfile: jest.fn(), getBooking: jest.fn(), getBuddyBlockedDates: jest.fn(), createBooking: jest.fn(), checkoutAppointmentOptions: jest.fn(),
+  cancelBooking: jest.fn(), openDispute: jest.fn(), addExtraTime: jest.fn(), rebookBooking: jest.fn(),
+  listServiceAppeals: jest.fn(), listSegmentCases: jest.fn(), getPaymentCaseEvidence: jest.fn(), decideSegmentCase: jest.fn(), updateFinanceFollowup: jest.fn(),
+}));
+
+const on = (name: keyof typeof api) => api[name] as unknown as jest.Mock;
+const ok = (data: unknown) => ({ ok: true, data });
+const lost = { ok: false, error: 'Network request failed', transportFailed: true };
+/** Two taps before the screen can draw the first. */
+const twice = (b: Parameters<typeof fireEvent.press>[0]) => act(async () => { void fireEvent.press(b); void fireEvent.press(b); });
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const alerts = () => (Alert.alert as unknown as jest.Mock).mock.calls.map((c) => c.slice(0, 2).join(': '));
+
+const buddy = {
+  id: 'buddy-77', userId: 'user-77', displayName: 'Carlos', city: 'Lisbon', country: 'PT', categories: ['city'], languages: ['English'], verified: true,
+  averageRating: 4.8, reviewCount: 18, hourlyRateUsd: 22, status: 'active', tagline: null, bio: null, coverPhotoUrl: null, responseTimeH: 1,
+  distanceKm: null, buddyLevel: null, meetupBaseLat: null, meetupBaseLng: null,
+};
+const booking = (over: object = {}) => ok({ booking: {
+  id: 'bk-1', buddyId: 'buddy-77', travelerId: 't', packageId: null, tripId: null, bookingDate: '2099-06-01', startTime: '10:00', durationH: 2, groupSize: 1,
+  city: 'Lisbon', category: 'city', notes: null, totalUsd: 60, status: 'scheduled', cancelledAt: null, confirmedAt: null, completedAt: null,
+  createdAt: '', updatedAt: '', routePlan: [], telegraphThreadId: null, ...over,
+} });
+
+beforeEach(async () => {
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  for (const f of ['createBooking', 'checkoutAppointmentOptions', 'cancelBooking', 'openDispute', 'addExtraTime', 'rebookBooking', 'getBooking', 'listServiceAppeals', 'listSegmentCases', 'getPaymentCaseEvidence', 'decideSegmentCase'] as const) on(f).mockReset();
+  (router.replace as jest.Mock).mockClear(); (router.push as jest.Mock).mockClear();
+  await AsyncStorage.clear();
+  await AsyncStorage.setItem('rab_safety_tutorial_shown', '1');
+  on('getBuddyProfile').mockResolvedValue(ok({ buddy, packages: [], addons: [], availability: [], reviews: [], savedByMe: false }));
+  on('getBuddyBlockedDates').mockResolvedValue(ok({ blocked: [] }));
+});
+afterEach(() => { jest.restoreAllMocks(); });
+
+describe('booking form', () => {
+  async function fill(params: object = {}) {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ buddyId: buddy.id, ...params });
+    await render(<Checkout />);
+    await fireEvent.press(await screen.findByText('Select date'));
+    await fireEvent.press(screen.getByTestId('pick-date'));
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. Louvre main entrance, near the pyramid'), 'Rossio, by the fountain');
+    await fireEvent.press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
+  }
+
+  it('two taps send one request', async () => {
+    on('createBooking').mockResolvedValue(ok({ booking: { id: 'bk-9' } }));
+    await fill();
+    await twice(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    await settle();
+    expect(on('createBooking')).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('two taps on an exact offer send one request', async () => {
+    const option = { termsDigest: 'a'.repeat(64), sourceVersion: 7, placeId: 'station', meetingPlace: 'Rossio, by the fountain', required: {}, preferred: {}, budgetMinor: null, radiusM: 5000, requireEta: false };
+    on('checkoutAppointmentOptions').mockResolvedValue(ok({ options: [option] }));
+    on('createBooking').mockResolvedValue(ok({ booking: { id: 'bk-9' } }));
+    await fill({ exactTime: '10:00', timezone: 'UTC' });
+    await twice(screen.getByTestId('checkout-confirm-btn'));
+    await twice(await screen.findByText('Request this offer'));
+    await settle();
+    expect(on('createBooking')).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tap after a refusal is a new request, not a blocked one', async () => {
+    on('createBooking').mockResolvedValueOnce({ ok: false, error: 'db_error' }).mockResolvedValue(ok({ booking: { id: 'bk-9' } }));
+    await fill();
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(alerts()[0]).toMatch(/^Booking failed/));
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(1));
+    expect(on('createBooking')).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request whose reply was lost is not called a failure', async () => {
+    on('createBooking').mockResolvedValue(lost);
+    await fill();
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(alerts()[0]).toMatch(/^No reply yet: .*may have been sent.*your bookings/i);
+  });
+
+  it('an exact offer whose reply was lost says it is safe to send again', async () => {
+    const option = { termsDigest: 'a'.repeat(64), sourceVersion: 7, placeId: 'station', meetingPlace: 'Rossio, by the fountain', required: {}, preferred: {}, budgetMinor: null, radiusM: 5000, requireEta: false };
+    on('checkoutAppointmentOptions').mockResolvedValue(ok({ options: [option] }));
+    on('createBooking').mockResolvedValue(lost);
+    await fill({ exactTime: '10:00', timezone: 'UTC' });
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await fireEvent.press(await screen.findByText('Request this offer'));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(alerts()[0]).toMatch(/^No reply yet: .*will not book twice/i);
+  });
+
+  it('the same exact offer after a restart is the same request', async () => {
+    const option = { termsDigest: 'a'.repeat(64), sourceVersion: 7, placeId: 'station', meetingPlace: 'Rossio, by the fountain', required: {}, preferred: {}, budgetMinor: null, radiusM: 5000, requireEta: false };
+    on('checkoutAppointmentOptions').mockResolvedValue(ok({ options: [option] }));
+    on('createBooking').mockResolvedValue(lost);
+    for (let start = 0; start < 2; start++) {
+      await fill({ exactTime: '10:00', timezone: 'UTC' });
+      await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+      await fireEvent.press(await screen.findByText('Request this offer'));
+      await waitFor(() => expect(on('createBooking')).toHaveBeenCalledTimes(start + 1));
+      await screen.unmount();
+    }
+    const [first, second] = on('createBooking').mock.calls.map((c) => c[0].openKey);
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+  });
+});
+
+describe('booking page', () => {
+  const open = async (over: object = {}) => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'bk-1', bookingId: 'bk-1' });
+    on('getBooking').mockResolvedValue(booking(over));
+  };
+
+  it('two taps cancel once, and a cancelled booking is not reported as an error', async () => {
+    await open();
+    on('cancelBooking').mockResolvedValueOnce(ok({ ok: true })).mockResolvedValue({ ok: false, error: 'invalid_transition' });
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Cancel booking'));
+    const buttons = screen.getAllByText('Cancel booking');
+    await twice(buttons[buttons.length - 1]!);
+    await settle();
+    expect(on('cancelBooking')).toHaveBeenCalledTimes(1);
+    expect(alerts()).toEqual([expect.stringMatching(/^Booking cancelled/)]);
+  });
+
+  it('cancelling again after a lost reply shows the booking as it is', async () => {
+    await open();
+    on('cancelBooking').mockResolvedValueOnce(lost).mockResolvedValue({ ok: false, error: 'invalid_transition' });
+    await render(<BookingDetail />);
+    for (let tap = 0; tap < 2; tap++) {
+      await fireEvent.press((await screen.findAllByText('Cancel booking'))[0]!);
+      if (tap) on('getBooking').mockResolvedValue(booking({ status: 'cancelled_by_traveler' }));
+      await fireEvent.press(screen.getAllByText('Cancel booking').at(-1)!);
+      await settle();
+    }
+    await waitFor(() => expect(screen.queryByText('Cancel booking')).toBeNull());
+    expect(on('cancelBooking')).toHaveBeenCalledTimes(2);
+  });
+
+  it('two taps open one dispute', async () => {
+    await open({ status: 'in_progress' });
+    on('openDispute').mockResolvedValueOnce(ok({ ok: true, disputeId: 'd' })).mockResolvedValue({ ok: false, error: 'invalid_transition' });
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Open a dispute'));
+    await fireEvent.press(screen.getByText('Cash balance disagreement'));
+    await twice(screen.getByText('Open dispute'));
+    await settle();
+    expect(on('openDispute')).toHaveBeenCalledTimes(1);
+    expect(alerts()).toEqual([expect.stringMatching(/^Dispute opened/)]);
+  });
+
+  it.each([['booking page', BookingDetail], ['live session', Active]] as const)('two taps add time once on the %s', async (_, Screen) => {
+    await open({ status: 'in_progress' });
+    on('addExtraTime').mockResolvedValue(ok({ ok: true, newDurationH: 3 }));
+    await render(<Screen />);
+    await fireEvent.press(await screen.findByText(/^Add (extra )?time$/));
+    await twice(screen.getByText(/^Add (1|\d) ?h/));
+    await settle();
+    expect(on('addExtraTime')).toHaveBeenCalledTimes(1);
+  });
+
+  it('two taps rebook once', async () => {
+    await open({ status: 'completed' });
+    on('rebookBooking').mockResolvedValue(ok({ bookingId: 'bk-2', booking: {} }));
+    await render(<BookingDetail />);
+    await fireEvent.press(await screen.findByText('Book again'));
+    await fireEvent.press(screen.getByText('Select date'));
+    await fireEvent.press(screen.getByTestId('pick-date'));
+    await fireEvent.press(screen.getByText('Select start time'));
+    await fireEvent.press(screen.getByTestId('pick-time'));
+    await twice(screen.getByText('Book'));
+    await settle();
+    expect(on('rebookBooking')).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Finance settlement', () => {
+  it('two taps on the confirmation send one decision', async () => {
+    on('listServiceAppeals').mockResolvedValue(ok([]));
+    on('listSegmentCases').mockResolvedValue(ok([{ id: 'bk-1', reviewed_total_minor: 5500, rab_served_segments: { began_at: '2026-10-10T10:00:00Z', ended_at: '2026-10-10T11:00:00Z', currency: 'USD', agreed_minor: 2640 } }]));
+    on('decideSegmentCase').mockResolvedValue(ok({ state: 'refund_pending' }));
+    await render(<ServiceCases />);
+    await fireEvent.press(await screen.findByText('Settlement'));
+    await fireEvent.changeText(await screen.findByLabelText('Finance decision reference'), 'case 7');
+    await fireEvent.press(screen.getByText('Review settlement decision'));
+    const apply = (Alert.alert as unknown as jest.Mock).mock.calls.at(-1)![2][1].onPress as () => void;
+    await act(async () => { apply(); apply(); });
+    await settle();
+    expect(on('decideSegmentCase')).toHaveBeenCalledTimes(1);
+    expect(alerts().at(-1)).toBe('Settlement status: refund pending');
+  });
+});

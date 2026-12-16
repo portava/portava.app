@@ -503,7 +503,7 @@ export async function createBooking(payload: {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, true);
 }
 
 export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {

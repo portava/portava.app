@@ -3891,7 +3891,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, duration_h, status")
+    .select("id, traveler_id, buddy_id, duration_h, status, rab_quote_version")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -3915,11 +3915,18 @@ router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
     });
   }
 
+  // The time and price of a reviewed appointment are agreed together (4202); a longer one is a new offer.
+  if ((booking as any).rab_quote_version != null) return res.status(409).json({ error: "appointment_review_required" });
+
+  // Added to the length that was read, or not at all: of two people adding an hour at once, neither is told of one that was lost.
   const newDurationH = Number((booking as any).duration_h) + hours;
-  await serviceClient
+  const { data: added, error: addError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ duration_h: newDurationH, updated_at: new Date().toISOString() })
-    .eq("id", bookingId);
+    .eq("id", bookingId).eq("duration_h", (booking as any).duration_h).in("status", addTimeAllowedStatuses)
+    .select("id");
+  if (addError) return sendError(res, "db_error", addError.message);
+  if (affectedRows(added) === 0) return res.status(409).json({ error: "booking_changed", message: "The booking changed before the time was added. Check it and try again." });
 
   await emitBookingMilestone(
     serviceClient,

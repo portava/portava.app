@@ -26,6 +26,7 @@ import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePi
 import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset';
+import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { OfflineMeetingCard } from '../../../src/components/rentBuddy/OfflineMeetingCard';
 import { updateMeetingCard, forgetMeetingCard } from '../../../src/services/rabMeetingCard';
 import { SessionAgendaEditor } from '../../../src/components/rentBuddy/SessionAgendaEditor';
@@ -416,6 +417,7 @@ function BookingForViewer() {
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
 
   const reads=useRef(0);
+  const once=useOneAtATime();
   const [offline,setOffline]=useState(false);
   const [cardNotice,setCardNotice]=useState('');
   const load = useCallback(async (saveCard=false) => {
@@ -478,6 +480,7 @@ function BookingForViewer() {
       Alert.alert('Booking cancelled', 'Your booking has been cancelled.');
     } else {
       Alert.alert('Error', bookingErrorCopy(res.error));
+      if (res.error === 'invalid_transition') await load(); // it moved without us: an earlier reply may have been lost
     }
   };
 
@@ -817,7 +820,7 @@ function BookingForViewer() {
       <AddTimeModal
         visible={addTimeVisible}
         onClose={() => setAddTimeVisible(false)}
-        onAdd={async (h) => {
+        onAdd={(h) => void once(async () => {
           const res = await addExtraTime(id as string, h);
           if (res.ok) {
             setBooking(prev => prev ? { ...prev, durationH: res.data?.newDurationH ?? prev.durationH + h } : prev);
@@ -825,27 +828,27 @@ function BookingForViewer() {
           } else {
             Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
           }
-        }}
+        })}
       />
 
       <DisputeModal
         visible={disputeVisible}
         submitting={disputeSubmitting}
         onClose={() => setDisputeVisible(false)}
-        onConfirm={handleDispute}
+        onConfirm={(reason) => void once(() => handleDispute(reason))}
       />
 
       <CancelModal
         visible={cancelVisible}
         onClose={() => setCancelVisible(false)}
-        onConfirm={handleCancel}
+        onConfirm={(reason) => void once(() => handleCancel(reason))}
       />
 
       <RebookModal
         visible={rebookVisible}
         disabledDates={blockedDates}
         onClose={() => setRebookVisible(false)}
-        onRebook={async (date, time) => {
+        onRebook={(date, time) => void once(async () => {
           if(booking.quoteVersion) {
             setRebookVisible(false);
             router.push({pathname:'/(rent-a-buddy)/checkout' as any,params:{buddyId:booking.buddyId,exactDate:date,exactTime:time,
@@ -873,7 +876,7 @@ function BookingForViewer() {
           } else {
             Alert.alert('Could not rebook', 'Please try again.');
           }
-        }}
+        })}
       />
     </View>
   );

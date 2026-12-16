@@ -156,4 +156,24 @@ describe("what may move money beside one Buddy payment", { skip: !HAVE_DB }, () 
     assert.deepEqual(after.map((t) => [t.net, t.cause_id, t.external_ref]), Array.from({ length: 2 }, () => [0, maya.booking, charged[0]!.external_ref]), JSON.stringify(after));
     assert.deepEqual(after[0], charged[0], "the charge is kept as it was");
   });
+
+  it("G8 time is added only when the database took it: never to agreed terms, and once for each of two at the same moment", async () => {
+    await pay();
+    const thread = await w.one<string>("INSERT INTO public.message_threads DEFAULT VALUES RETURNING id::text");
+    await w.db.query("UPDATE public.rent_buddy_bookings SET telegraph_thread_id=$2 WHERE id=$1", [maya.booking, thread]);
+    const add = (who: string, by = worker) => by.call("http", who, "POST", `/rent-a-buddy/bookings/${maya.booking}/add-time`, { hours: 1 });
+    const state = async () => (await w.all<{ hours: number; price: string; messages: number }>(`SELECT b.duration_h::float AS hours, b.total_usd::text AS price,
+      (SELECT count(*)::int FROM public.messages m WHERE m.thread_id=b.telegraph_thread_id) AS messages FROM public.rent_buddy_bookings b WHERE b.id=$1`, [maya.booking]))[0]!;
+    const before = await state(), other = await w.worker();
+    const answers: Array<{ status: number; body: { error?: string } }> = [];
+    for (let i = 0; i < 4; i++) answers.push(...await still(() => Promise.all([add(w.id.ana), add(maya.user, other)])));
+    const added = answers.filter((r) => r.status === 200), later = await state();
+    assert.ok(answers.every((r) => r.status === 200 || (r.status === 409 && r.body.error === "booking_changed")), JSON.stringify(answers));
+    assert.deepEqual(later, { ...before, hours: before.hours + added.length, messages: before.messages + added.length }, "each answer of added is an hour on the booking");
+    // The same booking with agreed terms (4202 refuses to turn an old booking into one, so the trigger is set aside for this one line).
+    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rent_buddy_bookings SET rab_quote_version=1 WHERE id='" + maya.booking + "'; COMMIT");
+    const refused = await still(() => add(w.id.ana));
+    assert.deepEqual([refused.status, refused.body.error], [409, "appointment_review_required"], JSON.stringify(refused));
+    assert.deepEqual(await state(), later, "no hour, and no message that one was added");
+  });
 });
