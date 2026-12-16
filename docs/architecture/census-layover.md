@@ -611,7 +611,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L123 | Map element **Airport** — always visible; return CTA anchor | W | The airport pin is rendered (`LayoverMapCard.tsx:44-51`) but it is not always visible — the entire card returns `null` when the airport has no coordinates or coordinates of `(0,0)` (`:29-31, 66`), which is the default for a `buildFallbackProfile` airport. It is not a CTA anchor; tapping it opens a generic `PlaceDetailSheet` (`:86-91`). |
 | L124 | Map element **Crew member** — only with explicit temporary location permission | N | No crew (L28). |
 | L125 | Map element **Blocked area** — explain the reason, never imply safe fit | N | No blocked areas. |
-| L126 | Map element **Offline state** — show last-certified envelope timestamp + stale badge | N | No offline rendering; the screen shows a generic failure line (`app/layover/[id].tsx:256`). |
+| L126 | Map element **Offline state** — show last-certified envelope timestamp + stale badge | N | Original audit found only a generic error. The updated dashboard labels the cached deadline (`app/layover/[id].tsx:751#Last certified return time`). See the L126 correction below. |
 
 ### §14 Social, Layover Crew and Presence
 
@@ -1574,9 +1574,9 @@ cannot supply.
 | Surface | §9 (`cdfff599`) | Now (`743ae78f`) | Evidence |
 | --- | --- | --- | --- |
 | `certification` on `/overview` | Published, **not read** | **Read and rendered** | `LayoverOverview.certification` (`src/services/layover.ts:355`), `summarizeCertification` (`src/components/layover/layoverReturnFacts.ts:159#summarizeCertification`), rendered `LayoverSafeReturnCard.tsx:89` and `travel-buddy-standalone/src/components/layover/LayoverCompassCard.tsx:62#export function LayoverCompassCard(` |
-| `safeReturn` posture | Published, **not read** | **Read and rendered** | `LayoverOverview.safeReturn` (`layover.ts:357`), `postureHeadline` (`layoverReturnFacts.ts:186#postureHeadline`), used `LayoverSafeReturnCard.tsx:81`; `returnRoutePrimary` hoists the card above the hero (`app/layover/[id].tsx:754#returnRoutePrimary`) |
+| `safeReturn` posture | Published, **not read** | **Read and rendered** | `LayoverOverview.safeReturn` (`layover.ts:357`), `postureHeadline` (`layoverReturnFacts.ts:186#postureHeadline`), used `LayoverSafeReturnCard.tsx:81`; `returnRoutePrimary` hoists the card above the hero (`app/layover/[id].tsx:804#returnRoutePrimary`) |
 | `offlineBundle` | Published, **not read** | **Read and displayed; still not cached** | `LayoverOverview.offlineBundle` (`layover.ts:359`), `bundleFreshness`/`describeDeadline` (`layoverReturnFacts.ts:54, 92`). **`AsyncStorage` appears nowhere** under `app/layover/`, `src/components/layover/`, `src/services/layover.ts` or `src/context/LayoverSessionContext.tsx` — grep, not recollection |
-| `POST /:id/return-now` | Wired, **no client function** | **Reachable by gesture** | `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) → `LayoverSafeReturnCard.tsx:96`, mounted at `app/layover/[id].tsx:732#<LayoverSafeReturnCard` |
+| `POST /:id/return-now` | Wired, **no client function** | **Reachable by gesture** | `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) → `LayoverSafeReturnCard.tsx:96`, mounted at `app/layover/[id].tsx:782#<LayoverSafeReturnCard` |
 | `POST /:id/compass` | **Dark** — `askCompass` had no importer | **Reachable by gesture** | `LayoverCompassCard.tsx:24, 48`, mounted at `app/layover/[id].tsx:346` |
 | `runLayoverTool` (12 §12 tools) | Callable, **not passed to the model** | **Unchanged** | `LayoverCompassService.ts` line 1015-1015 — a citation into code that lead ruling L-CL02d removed after `2deef829a` still says DECLARED, NOT YET PASSED TO THE MODEL. A reachable endpoint is not a reachable tool |
 | `GET /:id/safety` | Dark — `LayoverRecommendationScreen.tsx` imported by nothing | **Still dark** | `grep -rn LayoverRecommendationScreen app/ src/` outside its own file: no hits. `getSessionSafety` still has that one importer and it is unmounted |
@@ -1587,7 +1587,7 @@ cannot supply.
 | id | Was | Now | Evidence at `743ae78f` |
 | --- | --- | --- | --- |
 | L2 | W | **C** | Both halves that kept it `W` are closed. The header is consumed — `summarizeCertification` (`layoverReturnFacts.ts:159#summarizeCertification`) renders the server's own `engineVersion`/`confidence`/`bufferPercentile` rather than a client restatement of them — and the client's DUPLICATE thresholds are gone with the file that held them: `LayoverReturnPanel.tsx` no longer exists (`git rm`, commit `a718beb5`). Grepped for surviving threshold constants in the replacement: none. |
-| L146 | W | **C** | §9 said "Reachability is the missing half" in those words. It is closed: `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) calls `POST /:id/return-now`, `LayoverSafeReturnCard.tsx:96` calls it on a **RETURN TO AIRPORT** press, and the card is mounted (`app/layover/[id].tsx:732#<LayoverSafeReturnCard`). A double press is refused by a ref written synchronously (`:77, 92-93`) — state alone loses two presses in one frame. The abort's own `statusCapability` is reported to the traveller rather than swallowed (`:240-241`, `statusCapabilityNote`), so `flag_off` reads as "your layover stays open so you keep the countdown", not as a failure. |
+| L146 | W | **C** | §9 said "Reachability is the missing half" in those words. It is closed: `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) calls `POST /:id/return-now`, `LayoverSafeReturnCard.tsx:96` calls it on a **RETURN TO AIRPORT** press, and the card is mounted (`app/layover/[id].tsx:782#<LayoverSafeReturnCard`). A double press is refused by a ref written synchronously (`:77, 92-93`) — state alone loses two presses in one frame. The abort's own `statusCapability` is reported to the traveller rather than swallowed (`:240-241`, `statusCapabilityNote`), so `flag_off` reads as "your layover stays open so you keep the countdown", not as a failure. |
 | L114 | W | **C** | §9 ended "The endpoint it lives on is still dark from the app." It is not: `askCompass` (`layover.ts:1086#askCompass`) has an importer (`LayoverCompassCard.tsx:24, 48`), the card is mounted (`app/layover/[id].tsx:346`), and the single highest-value clarifying question is the thing actually rendered (`LayoverCompassCard.tsx:83-86`). The computation (`valueOfInformation`, `LayoverCompassService.ts` line 732 — a citation into code that lead ruling L-CL02d removed after `2deef829a`) was already built and pinned; a traveller can now be asked. |
 
 ### Rows I looked at and deliberately did NOT move
@@ -2200,7 +2200,7 @@ sentences derived from the server's own diff
 (`travel-buddy-standalone/src/components/layover/LayoverFlightChangeCard.tsx:82#export function replanLines`), never re-derived on the client, and every
 refusal in the traveller's language (`travel-buddy-standalone/src/components/layover/LayoverFlightChangeCard.tsx:49#const REFUSAL_TEXT`) so a press is
 never left unanswered. It is mounted on the dashboard between the can-I-leave
-card and the plan (`travel-buddy-standalone/app/layover/[id].tsx:861#<LayoverFlightChangeCard`),
+card and the plan (`travel-buddy-standalone/app/layover/[id].tsx:911#<LayoverFlightChangeCard`),
 and `updateLayoverSession`
 (`travel-buddy-standalone/src/services/layover.ts:1006#export async function updateLayoverSession`)
 — which until this pass **had no caller anywhere in the app** — now returns the
@@ -2377,7 +2377,7 @@ not make.
    line 1341 to `routes/airport.ts:2024#manual_city` and `departure_time` from
    line 1345 to `routes/airport.ts:2028#departure_time`; `returnRoutePrimary`
    moved from line 284 to
-   `travel-buddy-standalone/app/layover/[id].tsx:754#returnRoutePrimary`; two
+   `travel-buddy-standalone/app/layover/[id].tsx:804#returnRoutePrimary`; two
    `returnToAirportNow` citations moved from line 608 to
    `travel-buddy-standalone/src/services/layover.ts:1134#returnToAirportNow`,
    and `askCompass` from line 560 to
@@ -2619,9 +2619,9 @@ safe-return pass, is in the client's own `SafeReturnPosture` type, and was read
 by **nothing**, while `returnRoutePrimary` — the field beside it in the same
 object, set from the same boolean — was read. The dashboard now collapses the
 three exploration surfaces (recommendations, map, people) into one notice
-(`travel-buddy-standalone/app/layover/[id].tsx:769#explorationCollapsed === true`,
+(`travel-buddy-standalone/app/layover/[id].tsx:819#explorationCollapsed === true`,
 rendered at
-`travel-buddy-standalone/app/layover/[id].tsx:896#layover-exploration-collapsed`).
+`travel-buddy-standalone/app/layover/[id].tsx:946#layover-exploration-collapsed`).
 
 **Collapsed, not hidden**, and the distinction is the requirement: §13 asks for
 exploration-first affordances to be suppressed when the traveller is due back,
@@ -2634,7 +2634,7 @@ mounted in every posture — which keeps L114's `C` true.
 already contextual and that half was never the gap; the gap was that nothing
 said WHY, and the OS dialog cannot — the sentence it shows is the app's name and
 the word "notifications". A rationale sheet now precedes it
-(`travel-buddy-standalone/app/layover/[id].tsx:531#notificationPromptWouldAppear`),
+(`travel-buddy-standalone/app/layover/[id].tsx:580#notificationPromptWouldAppear`),
 and only when a dialog would actually appear
 (`travel-buddy-standalone/src/lib/safeNotifications.ts:93#export async function notificationPromptWouldAppear`).
 That probe fails towards NO sheet: an unreadable permission state is treated as
@@ -2866,7 +2866,7 @@ Three things now exist:
 | --- | --- |
 | one plain-text thread writer, with the E2EE refusal that makes it safe to call from a second route | `artifacts/api-server/src/lib/threadMessage.ts:75#export async function postPlainThreadMessage` |
 | the route writing the traveller's own text, before the event that reports on it | `artifacts/api-server/src/routes/airport.ts:1774#const sent = await postPlainThreadMessage(sc, {` |
-| the screen navigating on `posted`, and saying something true when it is false | `travel-buddy-standalone/app/layover/[id].tsx:554#} else if (res.posted && overview.session.tripId) {` |
+| the screen navigating on `posted`, and saying something true when it is false | `travel-buddy-standalone/app/layover/[id].tsx:603#} else if (res.posted && overview.session.tripId) {` |
 
 **Why a helper rather than an inline insert.** One of the rules is a privacy
 rule, not a convenience: an end-to-end encrypted thread REFUSES a plaintext
@@ -3058,7 +3058,7 @@ one-tap return.
 abort is lifted
 (`travel-buddy-standalone/src/components/layover/useSafeReturnAbort.ts:47#useSafeReturnAbort`,
 created once per screen at
-`travel-buddy-standalone/app/layover/[id].tsx:363#useSafeReturnAbort`). There is
+`travel-buddy-standalone/app/layover/[id].tsx:412#useSafeReturnAbort`). There is
 still exactly one `POST /return-now` on the surface, one double-press ref guard,
 and one place the RETURN CONTRACT is rendered — `LayoverSafeReturnCard` — which
 is precisely what §13.4 said a second control must not cost.
@@ -3068,7 +3068,7 @@ is precisely what §13.4 said a second control must not cost.
 The footer read *Remind me / Ask locals / End* in every posture. At RETURN_NOW a
 reminder is a promise about a future that has arrived. The primary slot now
 becomes **Return to airport**
-(`travel-buddy-standalone/app/layover/[id].tsx:1029#layover-footer-return-now`),
+(`travel-buddy-standalone/app/layover/[id].tsx:1079#layover-footer-return-now`),
 keyed on the server's `returnRoutePrimary` — the same certified boolean that
 hoists the abort card, so the footer and the layout cannot disagree and nothing
 re-derives a return state from a clock. It fires the lifted controller, so the
@@ -3746,7 +3746,7 @@ the two outcomes and an election that is **off until it is pressed**
 (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:40#const [keepStamp, setKeepStamp]`,
 `travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:55#layover-end-stamp-election`),
 mounted at
-`travel-buddy-standalone/app/layover/[id].tsx:1113#<LayoverEndSheet`.
+`travel-buddy-standalone/app/layover/[id].tsx:1163#<LayoverEndSheet`.
 
 **ONE SHEET ON BOTH PLATFORMS, WHICH BREAKS THIS SCREEN'S OWN RULE AND SAYS SO.**
 `app/layover/[id].tsx` kept `Alert.alert` on native because an OS alert is the
@@ -6446,10 +6446,10 @@ The comparison runs through `canonCity` on both sides. The stored city is
 already canonical (`createCrew` writes it that way); the caller's is not.
 
 **No client change is required, and that is checked rather than assumed.**
-`crewAction` in `travel-buddy-standalone/src/services/layover.ts:1863#message: typeof parsed.message === 'string' ? parsed.message : 'That did not work. Please try again.',`
+`crewAction` in `travel-buddy-standalone/src/services/layover.ts:1869#message: typeof parsed.message === 'string' ? parsed.message : 'That did not work. Please try again.',`
 surfaces the server's own `message` on any non-ok response, so the new refusal
 renders as written. The surface is mounted, not dark:
-`travel-buddy-standalone/app/layover/[id].tsx:997#<LayoverCrewSection`. **No file
+`travel-buddy-standalone/app/layover/[id].tsx:1047#<LayoverCrewSection`. **No file
 under `travel-buddy-standalone/` was changed by this pass.**
 
 ### 27.3 The mutations
@@ -7051,7 +7051,7 @@ structural stands in the way any more:
 |---|---|
 | server gate | built, on `main`, reads the literal flag name, fail-closed |
 | flag row | seeded FALSE on production by 2971 |
-| client consumer | built and mounted — `LayoverDiscoveryCard` at `travel-buddy-standalone/app/layover/[id].tsx:986#<LayoverDiscoveryCard` |
+| client consumer | built and mounted — `LayoverDiscoveryCard` at `travel-buddy-standalone/app/layover/[id].tsx:1036#<LayoverDiscoveryCard` |
 | client tests | 10 across two suites, gate-off asserted as its own member rather than an empty list |
 | what remains | an owner decision to enable, after the deployed consumer is verified |
 
@@ -7072,7 +7072,7 @@ Two verdicts move. Denominator unchanged at 296.
 
 | id | was | now | why |
 |---|---|---|---|
-| L150 | W | **C** | The row's blocker was precise and is closed at exactly that point: *"nothing writes the bundle to storage. `AsyncStorage` does not appear anywhere"*. It does now — `travel-buddy-standalone/src/components/layover/layoverDeadlineCache.ts:119#await AsyncStorage.setItem(cachedDeadlineKey(sessionId), JSON.stringify(record));`, the first AsyncStorage write in the layover client. It is CONNECTED, not merely present: the screen reads it on load and again on a failed refresh (`travel-buddy-standalone/app/layover/[id].tsx:333#setCachedDeadline(await readCachedDeadline(id));`). §16's claim — a client can SERVE a stale answer offline — now holds. |
+| L150 | W | **C** | The row's blocker was precise and is closed at exactly that point: *"nothing writes the bundle to storage. `AsyncStorage` does not appear anywhere"*. It does now — `travel-buddy-standalone/src/components/layover/layoverDeadlineCache.ts:119#await AsyncStorage.setItem(cachedDeadlineKey(sessionId), JSON.stringify(record));`, the first AsyncStorage write in the layover client. It is CONNECTED, not merely present: the screen reads it on load and again on a failed refresh (`travel-buddy-standalone/app/layover/[id].tsx:331#const [deadline, plan] = await Promise.all([readCachedDeadline(id), readCachedPlan(id)]);`). §16's claim — a client can SERVE a stale answer offline — now holds. |
 | L196 | N | **W** | Not built is no longer true of half of it, and the row's stated reason is FALSE about the other half. See below. |
 
 ### L196, in full, because its reason was wrong rather than stale
@@ -7222,7 +7222,7 @@ policy.
 not "nobody knows the URL" (false) and not "the code is not written" (also
 false — the server gate is built and on `main`, the flag row is seeded FALSE by
 2971, and `LayoverDiscoveryCard` is mounted at
-`travel-buddy-standalone/app/layover/[id].tsx:986#<LayoverDiscoveryCard`). It is
+`travel-buddy-standalone/app/layover/[id].tsx:1036#<LayoverDiscoveryCard`). It is
 that **no probe of the deployed build is reachable from this session**, so
 whether the running API carries the gate is UNKNOWN here.
 
@@ -7752,7 +7752,7 @@ half ambiguous.
 | L239 | N | W | All six stages walk one session over the REAL router in `artifacts/api-server/src/test/layoverApiLifecycle.test.ts:135#L239` — detection `POST /:id/disruption`, evaluation `GET /:id/safety`, plan `POST /:id/stops`, execution `PATCH /:id/stops/:stopId`, return `POST /:id/return-now`, completion `DELETE /:id`. The body's *"four of the six stages have no implementation to test"* is false; five have a route and detection has no PRODUCER, which is what holds this at W. |
 | L221 | N | W | The 6h international case runs over the real router and the abort hands back the return CONTRACT the body says does not exist — `artifacts/api-server/src/services/airport/LayoverSafeReturnService.ts:144#ReturnContract`, driven at `artifacts/api-server/src/test/layoverApiLifecycle.test.ts:260#L221`. The body cited L24, which is about a `layover_return_plans` TABLE; that table really is absent, and a contract is a different artifact. `route` is hard-`null` on `no_routing_provider`, so the traveller is told WHEN and never HOW — W, not C. |
 | L116 | N | W | Geography IS drawn from the certified envelope: two edges at a printed metres-per-pixel scale (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:336#layover-map-safe-envelope`, `:381#layover-map-envelope-scale`). W because only two of the four bands have a producer — `BLOCKED` and `UNCERTIFIED` are the only values any server path assigns (`artifacts/api-server/src/services/airport/layoverRankingFeasibility.ts:94#UNCERTIFIED`), against the four the vocabulary declares (`artifacts/api-server/src/services/airport/LayoverEnvelope.ts:92#ENVELOPE_BANDS`). `SAFE`/`TIGHT` are spelled and never produced. |
-| L117 | N | W | Blocked pins are kept off the map and listed with the server's own reason (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:426#layover-map-blocked-`). W and not C for a reason this census had not recorded: the band is joined onto a pin by `rec.id` (`travel-buddy-standalone/app/layover/[id].tsx:397#candidateFeasibility`), and a recommendation carries an `id` only when `layover_stable_recommendation_ids_enabled` is ON. It is **False** in the 2026-09-22 production snapshot. Built, and it renders no band in production. |
+| L117 | N | W | Blocked pins are kept off the map and listed with the server's own reason (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:426#layover-map-blocked-`). W and not C for a reason this census had not recorded: the band is joined onto a pin by `rec.id` (`travel-buddy-standalone/app/layover/[id].tsx:446#candidateFeasibility`), and a recommendation carries an `id` only when `layover_stable_recommendation_ids_enabled` is ON. It is **False** in the 2026-09-22 production snapshot. Built, and it renders no band in production. |
 | L119 | N | W | The return leg and its deadline render whether or not a plan exists, with an explicit uncertified case (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:463#layover-map-route-return-leg`, `:466#layover-map-route-return-deadline`). No LINE is drawn, because there is no routed provider to draw one from — the same purchase decision that holds L142 and L152. |
 | L121 | N | W | Both radii are drawn, to a printed fixed scale, so a contracting window is a visibly smaller ring (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:336#layover-map-safe-envelope`). It is a diagram beside the map rather than an isochrone on a basemap, which is why it is W: the requirement says *isochrone/polygon*, and a two-ring plot is the honest subset of that. |
 | L122 | N | W | Same code and the same ceiling as L117: the pin carries feasibility state, and the join that puts it there is keyed on an id production does not issue. |
@@ -8462,7 +8462,7 @@ was written to any hosted database. Paths are repository-relative, as in §41.
 2. **The buddies list arrived as `[]`** (L254, L273, L294; §23.8's open client half). The client dropped
    the server's `safetyGate`, `reason` and `degraded` fields, threw on an offline fetch and stored `[]`.
    So an outage, the gate's refusal and a switched-off marketplace all rendered as no section at all.
-   `travel-buddy-standalone/src/services/layover.ts:1521#export async function getLayoverBuddies(` now
+   `travel-buddy-standalone/src/services/layover.ts:1527#export async function getLayoverBuddies(` now
    resolves the whole answer, and
    `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:240#function BuddiesNotice(`
    says which case it is. `availableDuringLayover: null` reads as "not checked", not as false.
@@ -8643,8 +8643,8 @@ touched, no migration was added or applied, and nothing was written to or read f
 | L101 | W | C | §19.5 wrote the condition for this move in its own words: *"Four of L101's five nouns are enforced. The fifth, operational state, is not."* The fifth is enforced now (49.1 item 1), on the production path: `artifacts/api-server/src/services/airport/__tests__/layoverCompassOperationalBoundary.test.ts` line 168 (`a 'your flight is delayed' answer is not published`) — a citation into code that lead ruling L-CL02d removed after `2deef829a` drives `answerLayoverQuestion` with an injected model answer and asserts the refused sentence is not what is published. 31 cases; 10/10 mutants killed. §19.7 had already falsified the row's "unreachable from the app" clause. **Caveat, stated rather than buried:** all five checks are sentence-scoped PATTERNS. A paraphrase outside them — "you have loads of time" is not in `SAFE_TO_LEAVE` — still passes. The same caveat applied to the four nouns §19.5 counted as enforced; this pass applies that standard, it does not raise it. Verified against a model double, not a live provider (§22.4's caveat). |
 | L3 | W | C | The row's evidence — *"Nothing checks the prose against the deterministic verdict"* — has been false since §19.5 added `risk_band_widened`, and was never re-graded. The prose is now checked against the certified record on all five axes the structured answer carries (deadline, usable window, entry, risk band, operational state), and a violating answer is replaced by the deterministic one (`artifacts/api-server/src/services/airport/LayoverCompassService.ts` line 824 (`violations.push(...operationalStateViolations(answer))`) — a citation into code that lead ruling L-CL02d removed after `2deef829a`). Same caveat as L101 — a pattern filter, not a proof — and the most contestable move in this section. |
 | L241 | N | W | *"Decision-diff CI comparing old/new engine behaviour over historical/synthetic corpora."* The SYNTHETIC half is built and runs in `check:all` (49.1 item 2). `artifacts/api-server/src/test/layoverDecisionDiffCheck.test.ts` (its block "the comparison goes red on every change a reviewer must see") proves red on a later deadline, an earlier one, a verdict flip, a scenario added or removed and a vacuous comparison; 19 cases; 4 engine mutants (RETURN_SOON_LEAD_MIN, SAFETY_CRITICAL_PERCENTILE, both exit-delay terms) and 8 differ mutants, 12/12 killed, and the script itself exits 1 under the RETURN_SOON mutant. **W, not C**: the HISTORICAL half needs stored decisions (`layover_certified_computations`, 2700, unapplied). §27.7 filed this row under (b) for the whole sentence; only the historical half belongs there. |
-| L156 | W | C | **Stale since 2026-09-22.** The row reads *"Not wired into any route or client"* and §29.1 named exactly what would close it: *"(b) have the client implement the same rule and pin it to this one with a shared fixture"*. Commit `5dbd364bf` did (b) the same day and nobody re-graded the row: `travel-buddy-standalone/app/layover/[id].tsx:675#localReplan(cachedDeadlineAsBundle(cached), {` asks the pinned mirror when the overview cannot be loaded, and `travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:182#layover-cached-plan-replan` shows the conservative figure when the inputs suffice and the refusal plus the last certified deadline when they do not — §16's "otherwise show unavailable/stale". Tests: `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.cachedPlan.component.test.tsx:330#layover-cached-plan-replan` (both arms) and `travel-buddy-standalone/src/components/layover/__tests__/layoverLocalReplan.test.ts`, whose fixture was generated by executing the server's `localReplan`. Re-proved here: removing the call kills 2 cases, forcing `allowed = true` kills 1. |
-| L73 | N | W | **Stale.** The row reads *"Nothing is cached (§16)."* The certified deadline and the certified plan/area are cached on every successful overview read (`travel-buddy-standalone/app/layover/[id].tsx:294#void cacheCertifiedDeadline(id, ovRead.overview.offlineBundle);`, `travel-buddy-standalone/src/lib/layoverPlanCache.ts:234#export async function cacheCertifiedPlan(`), i.e. before the traveller leaves. **W**: the ROUTE half cannot be cached because there is no routing provider (L152), and the app caches rather than REQUIRING the cache before a landside departure. |
+| L156 | W | C | **Stale since 2026-09-22.** The row reads *"Not wired into any route or client"* and §29.1 named exactly what would close it: *"(b) have the client implement the same rule and pin it to this one with a shared fixture"*. Commit `5dbd364bf` did (b) the same day and nobody re-graded the row: `travel-buddy-standalone/app/layover/[id].tsx:725#localReplan(cachedDeadlineAsBundle(cached), {` asks the pinned mirror when the overview cannot be loaded, and `travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:182#layover-cached-plan-replan` shows the conservative figure when the inputs suffice and the refusal plus the last certified deadline when they do not — §16's "otherwise show unavailable/stale". Tests: `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.cachedPlan.component.test.tsx:330#layover-cached-plan-replan` (both arms) and `travel-buddy-standalone/src/components/layover/__tests__/layoverLocalReplan.test.ts`, whose fixture was generated by executing the server's `localReplan`. Re-proved here: removing the call kills 2 cases, forcing `allowed = true` kills 1. |
+| L73 | N | W | **Stale.** The row reads *"Nothing is cached (§16)."* The certified deadline and the certified plan/area are cached on every successful overview read (`travel-buddy-standalone/app/layover/[id].tsx:370#void cacheCertifiedDeadline(id, answer.offlineBundle);`, `travel-buddy-standalone/src/lib/layoverPlanCache.ts:234#export async function cacheCertifiedPlan(`), i.e. before the traveller leaves. **W**: the ROUTE half cannot be cached because there is no routing provider (L152), and the app caches rather than REQUIRING the cache before a landside departure. |
 
 ### 49.3 Re-measured, verdict held
 
@@ -9111,7 +9111,7 @@ Three rows move up.
 The verifier accepted the wave with required fixes. Each fix below is on the wave-2 branch, after the merge of `main` `3f5ca6a60` (#637). Every new case was mutation-proved: the fix was reverted, the case went red, and the fix was restored.
 
 - **F1: an ended layover re-armed its return alerts.** The verifier confirmed it with a jest probe. The overview serves the bundle's deadline for any owned session. Opening a completed layover from history scheduled "Head back to TPE now" for a flight that had gone. Now:
-  - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/app/layover/[id].tsx:475#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:302#export const RETURN_ALERT_LIVE_STATUSES`);
+  - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/app/layover/[id].tsx:524#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:302#export const RETURN_ALERT_LIVE_STATUSES`);
   - three dashboard cases cover completed, cancelled and expired (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:268#an ENDED layover`);
   - minor 10 is closed too: alerts the device cannot record are undone, so a later mount cannot stack a second pair.
 - **F2: L3 and L101 were graded C on a vocabulary.** Five of the verifier's eight paraphrases walked past the five-topic list on a YES session. Two examples: "ample margin to venture beyond the terminal" and "the cathedral is a short cab away".
@@ -9390,7 +9390,7 @@ Mutants D1–D8, S1–S4, M1, M2 and P1 are all killed (15 of 15).
 
 - **L120: the route half is built, the gate half has no data.**
   - **The requirement:** "When RETURN_NOW is active, suppress exploration-first affordances and prioritise airport route/gate."
-  - **The new piece.** The suppression half was L141's collapse, and the CTA was L42's switch. In the certified return posture, the footer's exploration slot ("Ask locals") now gives way to **Directions** to this airport's coordinate (`travel-buddy-standalone/app/layover/[id].tsx:1064#returnCardFirst && airportPoint ? (`). The route comes from the phone's own maps app: Apple Maps `daddr` on iOS, Google Maps directions elsewhere (`travel-buddy-standalone/src/lib/maps.ts:74#export function directionsUrl(`). The app reads no location to do it. An airport at 0,0, which is the column's default, keeps the old slot rather than guess.
+  - **The new piece.** The suppression half was L141's collapse, and the CTA was L42's switch. In the certified return posture, the footer's exploration slot ("Ask locals") now gives way to **Directions** to this airport's coordinate (`travel-buddy-standalone/app/layover/[id].tsx:1114#returnCardFirst && airportPoint ? (`). The route comes from the phone's own maps app: Apple Maps `daddr` on iOS, Google Maps directions elsewhere (`travel-buddy-standalone/src/lib/maps.ts:74#export function directionsUrl(`). The app reads no location to do it. An airport at 0,0, which is the column's default, keeps the old slot rather than guess.
   - **Tests:** the dashboard gains three cases (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:664#L120 — at RETURN_NOW the footer offers directions`), and a URL suite has two. Mutants R1–R5 are killed.
   - **Still `W`:** there is no gate or terminal context to prioritise, because `terminal_info` is null on every production airport (L143). That needs data, not code.
 - **L205: re-read, still `W`, not built here.** Every layover route reads through the service-role client. Making owner reads go through RLS needs three things the platform does not have:
@@ -9937,7 +9937,7 @@ Headline unchanged: **C=78 W=159 N=59 X=0** over 296.
   - the threshold is the policy's `materialDriftMinutes`, compared the way `reminderDisposition` compares it (whole minutes, material at or above it);
   - `ALERT_MATERIAL_DRIFT_MIN` is now a fallback, used only when the server sends no policy;
   - a stored alert whose loudness differs from what the ladder now says is replaced at any drift. That includes every alert stored before this change, which is replaced once.
-- **The dashboard** passes the overview's policy to `planReturnAlerts` (`travel-buddy-standalone/app/layover/[id].tsx:486#policy: overview.returnAlertPolicy ?? null`).
+- **The dashboard** passes the overview's policy to `planReturnAlerts` (`travel-buddy-standalone/app/layover/[id].tsx:535#policy: overview.returnAlertPolicy ?? null`).
 
 Why a threshold and not a per-device verdict: the lead's 2026-10-06 delivery ruling keeps the schedule on the phone ("Nothing goes server-side"). The server never learns which deadline a device scheduled against, so it cannot rule on that device's alert. It publishes its rule's one parameter instead, and the client applies the comparison the server applies.
 
@@ -10028,7 +10028,7 @@ L275 has been held at `W` since §49.3 on one clause: *"The POSTCARD is Passport
 - **The existing route, one more optional field.** `artifacts/api-server/src/routes/postcards.ts:246#layoverSessionId: z.string().uuid().optional()` — `POST /postcards` accepts the id of the caller's layover. When it is present, the place is resolved BEFORE any write (`artifacts/api-server/src/routes/postcards.ts:271#const layover = p.layoverSessionId === undefined ? null`) by `artifacts/api-server/src/routes/postcards.ts:1813#async function resolveLayoverPostcardPlace(`, which reuses the Memory path's own rule (`layoverMemoryEligibility`, `layoverMemoryPlace`): only a `completed` layover (409 `layover_not_completed` for active, cancelled, expired), only the caller's (another traveller's answers exactly like a missing one, 404), and an unreadable table is 503, never "not found" and never a write. The shell, the upload flow and the lazy passport postcard are the ones every postcard gets; no new table, column or route.
 - **What the layover lets the postcard say.** The layover proved the traveller recorded making their flight from that airport, not where they went. So the postcard carries the airport's city and country only (`artifacts/api-server/src/routes/postcards.ts:303#location_city:      (layover ? layover.city : p.locationCity) ?? null`) — the granularity the elected stamp and the layover Memory already carry — and no coordinate, place id, canonical id or location name. A client location sent alongside a layover id is refused, not merged. The airport row's lat/lng are not selected.
 - **Presence.** Nothing claims it. The passport postcard the first ready file creates is written `location_verified: false` / `stamp_eligible: false` / `verification_method: 'unavailable'` (`artifacts/api-server/src/routes/postcards.ts:1104#location_verified:  false,`), exactly as for any postcard, and the route awards no stamp, so #680's placeless-award rule has nothing to apply to here.
-- **The client — handed to Passport by route (lead ruling LP-2).** The end-of-layover sheet has a fourth election, off by default and sent only on the completed branch (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:101#layover-end-postcard-election`). The layover screen does NOT host the composer: the composer reaches the photo picker, and L168's guard (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:420#nothing the layover surface reaches asks for photos or contacts`) forbids that from anything the layover surface reaches. Instead, once the SERVER has recorded the close as `completed`, the screen replaces itself with the Passport tab carrying the layover id only (`travel-buddy-standalone/app/layover/[id].tsx:590#if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id)`); the snapshot of a completed layover pushes the same route (`travel-buddy-standalone/app/layover/[id].tsx:796#layoverPostcardOffered(session.status)`), and a cancelled, expired or active one offers nothing. The route builder imports nothing (`travel-buddy-standalone/src/components/layover/layoverPostcard.ts:33#export function layoverPostcardHref(`). Passport — which owns postcards (§49.3) — reads the param, accepts one uuid only, and opens its own composer for that layover (`travel-buddy-standalone/app/(tabs)/passport.tsx:78#layoverPostcardParam(layoverPostcardRaw)`). In the composer a layover postcard shows the layover as its place with the picker off, sends only the layover id (`travel-buddy-standalone/src/components/postcardLocation.ts:14#export function postcardLocationFields(`) on both upload paths, and starts as "Only me", also after a reset.
+- **The client — handed to Passport by route (lead ruling LP-2).** The end-of-layover sheet has a fourth election, off by default and sent only on the completed branch (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:101#layover-end-postcard-election`). The layover screen does NOT host the composer: the composer reaches the photo picker, and L168's guard (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:420#nothing the layover surface reaches asks for photos or contacts`) forbids that from anything the layover surface reaches. Instead, once the SERVER has recorded the close as `completed`, the screen replaces itself with the Passport tab carrying the layover id only (`travel-buddy-standalone/app/layover/[id].tsx:639#if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id)`); the snapshot of a completed layover pushes the same route (`travel-buddy-standalone/app/layover/[id].tsx:846#layoverPostcardOffered(session.status)`), and a cancelled, expired or active one offers nothing. The route builder imports nothing (`travel-buddy-standalone/src/components/layover/layoverPostcard.ts:33#export function layoverPostcardHref(`). Passport — which owns postcards (§49.3) — reads the param, accepts one uuid only, and opens its own composer for that layover (`travel-buddy-standalone/app/(tabs)/passport.tsx:78#layoverPostcardParam(layoverPostcardRaw)`). In the composer a layover postcard shows the layover as its place with the picker off, sends only the layover id (`travel-buddy-standalone/src/components/postcardLocation.ts:14#export function postcardLocationFields(`) on both upload paths, and starts as "Only me", also after a reset.
 - **Whose layover.** The dashboard only ever renders the viewer's own layover (the overview is owner-only, `ownedSessionOr`), the route carries only an id, and the server refuses anyone else's layover exactly like a missing one. **L168 stays `C`**: its guard is green with no exception (13/13; in the standalone `check:all`, 7923/7923).
 
 ### §64.3 Tests and mutants
@@ -10696,7 +10696,7 @@ airport. The descriptor holds the same kind of number, so it is pinned out of th
   (`artifacts/api-server/src/routes/airport.ts:999#router.get("/airport/sessions/:id/recommendations"`) sits behind
   `airport_mode_enabled`, which is TRUE in production. `layover_safety_engine_enabled` is also TRUE there, so the route
   regenerates on every load; that is the path the route test drives. The card is mounted on the layover screen
-  (`travel-buddy-standalone/app/layover/[id].tsx:916#<LayoverRecsSection`).
+  (`travel-buddy-standalone/app/layover/[id].tsx:966#<LayoverRecsSection`).
 - **Unflagged under LR-B58-2.** The descriptor is a pure function of three fields the traveller's card already carries
   (recType, insideAirport, title) and of Trips' constants. It exposes no new data, it adds no network call (it rides in
   the existing response), and it writes nothing.
@@ -11717,9 +11717,9 @@ chips, with the reason, when:
 - The latest press wins. A changed plan under an active chip is simulated again on the server. A budget the server stops
   offering clears the chip. "All" is the certified time and makes no call.
 - The client refuses a 200 for another budget, or with a stop that does not carry the server's band
-  (`travel-buddy-standalone/src/services/layover.ts:2688#export async function simulateMapBudget(`).
+  (`travel-buddy-standalone/src/services/layover.ts:2694#export async function simulateMapBudget(`).
 - The screen hands the card the overview's offer and the session, on an existing line
-  (`travel-buddy-standalone/app/layover/[id].tsx:947#budgetChips={overview.mapBudgetChips ?? null}`).
+  (`travel-buddy-standalone/app/layover/[id].tsx:997#budgetChips={overview.mapBudgetChips ?? null}`).
 
 Every edit to a line-cited file (`routes/airport.ts`, `routes/index.ts`, `LayoverMapCard.tsx`, `app/layover/[id].tsx`,
 client `services/layover.ts`) is line-neutral. The one new import in `routes/airport.ts` is at the tail, after its last line.
@@ -12395,10 +12395,10 @@ basis. Appendix B.3's "affected sessions" fan-out is not a row of this census; i
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L148 | W | **C** | The state machine is now driven from the layover screen. The new card (`travel-buddy-standalone/src/components/layover/LayoverDisruptionCard.tsx`, mounted at `travel-buddy-standalone/app/layover/[id].tsx:866#<LayoverDisruptionCard sessionId={session.id}`) reports a delay, a cancellation, a rebooking offered or confirmed, or back on time. It shows only the server's state, previous state and source. The server route walks the transitions and records them on `layover_events` (applied). A reload shows this phone's copy of the server's last recorded answer, labelled as such, because no GET returns the ledger state (a gap noted for lane 1's files). R22. |
+| L148 | W | **C** | The state machine is now driven from the layover screen. The new card (`travel-buddy-standalone/src/components/layover/LayoverDisruptionCard.tsx`, mounted at `travel-buddy-standalone/app/layover/[id].tsx:916#<LayoverDisruptionCard sessionId={session.id}`) reports a delay, a cancellation, a rebooking offered or confirmed, or back on time. It shows only the server's state, previous state and source. The server route walks the transitions and records them on `layover_events` (applied). A reload shows this phone's copy of the server's last recorded answer, labelled as such, because no GET returns the ledger state (a gap noted for lane 1's files). R22. |
 | L149 | W | **C** | The card shows the server's recompute before and after (usable minutes, hard return, return state, delta) and `recomputedNotAppended`; the dashboard re-reads the overview after each report, so every surface uses the new certification. R22. |
 | L231 | W | **C** | A reported cancellation moves the session to CANCELLED with recoveryNeeded and offers REBOOKING / RECOVERY next. Rebooking, airline contact and airport help each read "unavailable" with the server's reason; no help is invented (L145 is N). R22. |
-| L126 | W | **C** | When the overview cannot be read and a plan is cached, the MAP card itself renders from the cache (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx`, cached mode appended; mounted on the failed-read screen at `travel-buddy-standalone/app/layover/[id].tsx:716#<LayoverOfflinePlanCard plan={plan}`). It shows the last-certified time, the stale badge from the single staleness rule, and an OFFLINE badge, and never calls the envelope safe. |
+| L126 | W | **C** | When the overview cannot be read and a plan is cached, the MAP card itself renders from the cache (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx`, cached mode appended; mounted on the failed-read screen at `travel-buddy-standalone/app/layover/[id].tsx:766#<LayoverOfflinePlanCard plan={plan}`). It shows the last-certified time, the stale badge from the single staleness rule, and an OFFLINE badge, and never calls the envelope safe. |
 | L232 | W | **C** | The stated limit, "no session can form a crew", has been false since 2984 was applied (production ledger, 2026-09-16). GET /airport/sessions/:id/crew (`artifacts/api-server/src/routes/airport.ts:3327#router.get("/airport/sessions/:id/crew"`) refuses only on `airport_mode_enabled`, which is TRUE in the 2026-09-22 snapshot, and publishes the earliest member's certified return. Pinned over the router under production flags (`artifacts/api-server/src/test/layoverCensusPins.test.ts`), and in the scenario's own words across all six member orderings and the explicit-split arm (`artifacts/api-server/src/test/layoverCrewConstraints.test.ts`). |
 | L13 | W | **C** | The Temporal Freedom Engine is its own domain package (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts`). Both adapters import it: Trips through `domain/trips/invariants/TripFreedomEngine.ts`, now a thin adapter, and Layover directly. It owns the window, the next commitment and the free gap. Its only import is `lib/travelEstimate`: no model, no prose. The move itself is byte-identical (a 7.7 MB snapshot of every output before and after the move, sha256 f39540ee…); the committed tree then renamed the layover wire's conflict label (L59, P1), so against the parent commit the same snapshot differs ONLY in that string (855 occurrences on the layover wire; the Trips sections are identical), and the Trips and Layover decision goldens are unchanged. |
 | L59 | W | **C** | The engine names no context: its reason is `TEMPORAL_CONFLICT`, its horizon is `horizonStart` / `horizonEnd`, and it has its own point type and no table. The airport reasons stay in the layover adapter. The layover wire's conflict label is now `TEMPORAL_CONFLICT` (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:345#export const LAYOVER_WIRE_CONFLICT_REASON = "TEMPORAL_CONFLICT"`; type-only import at `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:46#} from "../../domain/temporal/TemporalFreedomEngine.js";`), so a layover traveller is no longer handed a trip-shaped conflict. No client reads the field. |
@@ -13062,14 +13062,14 @@ reason given in the row.
 | L27 | N | **W** | The table is applied with all six members, and its writer is the traveller's PUT /presence/intents, which is closed again since `layover_presence_intents_enabled` went back OFF at 21:55:57Z (the owner's decision on k, §52.1). Member rule: `precise_location_enabled` is pinned FALSE by CHECK (`artifacts/api-server/src/migrations/3900_layover_presence.sql:80#CHECK (precise_location_enabled = FALSE)`). The precise control lives on 3996's crew layer instead (L166). `C` needs the owner's decision on k with the flag back ON, and an owner ruling that the crew-layer control satisfies §4's presence member (or a producer here). |
 | L64 | N | **W** | Every generated card is stamped with the stored snapshot it was certified under (`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:768#export async function recommendationSnapshotStamp(`), behind `layover_recommendation_snapshot_enabled` (ON since 2026-10-22). Production's 4 cards since then all cite a stored snapshot. The 30 older cards predate the stamp. The generation path changed on 10-23 (status flag and supersession). `C` on the owner's signed-in retest. |
 | L95 | N | **W** | The replanner stores the replan's record as a new immutable snapshot (`artifacts/api-server/src/services/airport/LayoverReplanService.ts:505#await settleReplanSnapshot(db, userId, publication, decision);`). 2992/3896's immutability triggers are on production, and persistence is ON. `C` on the owner's signed-in retest (a traveller's edit). |
-| L124 | N | **W** | The map draws a crew member only from a live explicit share. The dashboard now passes them (`travel-buddy-standalone/app/layover/[id].tsx:946#crewLocations={crewLoc && crewLoc.ok && crewLoc.available && crewLoc.inCrew ? crewLoc.crewmates : null}`), and 3996 is applied with its flag ON. `C` on the owner's signed-in retest with a crew. |
+| L124 | N | **W** | The map draws a crew member only from a live explicit share. The dashboard now passes them (`travel-buddy-standalone/app/layover/[id].tsx:996#crewLocations={crewLoc && crewLoc.ok && crewLoc.available && crewLoc.inCrew ? crewLoc.crewmates : null}`), and 3996 is applied with its flag ON. `C` on the owner's signed-in retest with a crew. |
 | L129 | N | **W** | "5 open to food": intent counts are disclosed only at five or more (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:251#export const PRESENCE_INTENT_MIN_K = 5;`, lead ruling D-PRESENCE-K), over 3900's table. The flag went back OFF at 21:55:57Z because k is the owner's decision (§52.1). `C` on that decision, the flag back ON, and the owner's signed-in retest with five travellers present. |
 | L132 | N | **W** | Explicit (the owner's own POST), scoped (crew, purpose, precision) and auto-expiring (at most 4 h: `artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:148#CHECK (expires_at > granted_at AND expires_at <= granted_at + interval '4 hours'),`). Applied, with the route mounted and the flag ON. `C` on the owner's signed-in retest. |
 | L158 | N | **W** | Exact shares are session-scoped and deleted when the member leaves, the crew disbands or the control goes off (`artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:178#await t.test("L158: leaving the crew deletes the share and forgets the control"`). Applied, flag ON. `C` on the owner's signed-in retest. |
 | L159 | N | **W** | Built in this section (§82.4). Check-ins were hidden at `expires_at` and never deleted. Once the owner presses retention, they leave storage at that same instant. `expires_at` is a read horizon that no ruling sets as a retention period, so deletion sits behind `layover_checkpoint_expiry_enabled` (3950, seeded FALSE; `artifacts/api-server/src/lib/layoverCheckpointExpirySweep.ts:139#if (!(await isFlagEnabled(db, "layover_checkpoint_expiry_enabled"))) return refused("disabled");`). `C` needs three things: the release; 3950 applied; and the owner's retention decision (OD-1012-LAY-3) with the flag ON. Then verify read-only by `count(*) FROM layover_checkpoints WHERE expires_at < now() - interval '1 hour'` staying 0 once check-ins exist. |
 | L166 | N | **W** | Its own table, with no row meaning off (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:111#CREATE TABLE IF NOT EXISTS public.layover_crew_location_controls (`), its own route (`artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`), mounted (401), and turning it off deletes the exact share. The live iOS bundle carries the control. `C` on the owner's signed-in retest. |
 | L173 | N | **W** | `recordCheckpoint` is POST /checkpoints (`artifacts/api-server/src/routes/airport.ts:4592#router.post("/airport/sessions/:id/checkpoints"`) through `artifacts/api-server/src/services/layover/LayoverCheckpointStore.ts:144#export async function recordTravellerCheckpoint(`. L30 is `C` on the same writer. This row is the operation, so it is the verifiers' bucket A. `C` on the owner's signed-in retest. |
-| L190 | N | **W** | The diff route (`artifacts/api-server/src/routes/airport.ts:5099#router.get("/airport/sessions/:id/decisions/diff"`) reads stored decisions, which production now holds, and it has a client caller (`travel-buddy-standalone/app/layover/[id].tsx:857#<LayoverAnswerChangesCard sessionId={session.id}`). Lead ruling GRADING's two conditions (storage, a caller) are met. `C` on the owner's signed-in retest. |
+| L190 | N | **W** | The diff route (`artifacts/api-server/src/routes/airport.ts:5099#router.get("/airport/sessions/:id/decisions/diff"`) reads stored decisions, which production now holds, and it has a client caller (`travel-buddy-standalone/app/layover/[id].tsx:907#<LayoverAnswerChangesCard sessionId={session.id}`). Lead ruling GRADING's two conditions (storage, a caller) are met. `C` on the owner's signed-in retest. |
 | L209 | N | **W** | `layover_sessions_evaluated` is computed from stored decisions (`artifacts/api-server/src/services/airport/layoverObservability.ts:129#name: "layover_sessions_evaluated",`), and production holds 150. It is not exported: this is the rule that scores L208, L212 and L214 `W`. `C` on the export destination (OQ-8). |
 | L210 | N | **W** | As L209 (`artifacts/api-server/src/services/airport/layoverObservability.ts:135#name: "critical_unknown_rate",`). |
 | L211 | N | **W** | As L209 (`artifacts/api-server/src/services/airport/layoverObservability.ts:141#name: "landside_eligible_rate",`). |
