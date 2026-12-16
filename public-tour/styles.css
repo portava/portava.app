@@ -646,3 +646,7 @@ html:not(.js) .globe { display: none; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
 }
+
+.hero-motion { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 42%; opacity:0; }
+.hero-motion.ready { opacity:1; }
+@media(prefers-reduced-motion:reduce){.hero-motion { display:none; }}
