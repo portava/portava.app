@@ -579,7 +579,7 @@ export default function SignIn() {
             {isForgot && (
               <View style={s.forgotHeader}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
-                  onPress={() => switchMode('signin')} style={s.backBtn} hitSlop={8}>
+                  onPress={() => switchMode('signin')} style={s.backBtn}>
                   <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
                 </Pressable>
                 <Text style={s.forgotTitle}>
@@ -592,7 +592,7 @@ export default function SignIn() {
             {mode === 'signup' && (
               <View style={s.forgotHeader}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
-                  onPress={() => switchMode('signin')} style={s.backBtn} hitSlop={8}>
+                  onPress={() => switchMode('signin')} style={s.backBtn}>
                   <ArrowLeft size={18} color="rgba(255,255,255,0.6)" />
                 </Pressable>
                 <Text style={s.forgotTitle}>Create your Passport</Text>
@@ -709,7 +709,7 @@ export default function SignIn() {
                 />
                 <Pressable
                   onPress={() => setShowPassword(v => !v)}
-                  hitSlop={8}
+                  style={s.visibilityBtn}
                   accessibilityRole="button"
                   accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 >
@@ -1076,8 +1076,10 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  backBtn: { padding: 2 },
+  backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
   forgotTitle: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '700',
     color: '#fff',

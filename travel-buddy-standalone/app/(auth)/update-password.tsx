@@ -151,7 +151,7 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
         />
         <Pressable
           onPress={() => setShowPw(v => !v)}
-          hitSlop={8}
+          style={styles.visibilityBtn}
           accessibilityRole="button"
           accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
         >
@@ -177,7 +177,7 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
         />
         <Pressable
           onPress={() => setShowConfirm(v => !v)}
-          hitSlop={8}
+          style={styles.visibilityBtn}
           accessibilityRole="button"
           accessibilityLabel={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
         >
@@ -246,11 +246,12 @@ const styles = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     paddingHorizontal: space.md,
-    paddingVertical: space.md,
+    paddingVertical: 2,
     marginBottom: space.md,
     gap: space.sm,
     backgroundColor: color.paperRaised,
   },
+  visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -space.sm },
   input: {
     flex: 1,
     ...typography.body,

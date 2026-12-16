@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Router ────────────────────────────────────────────────────────────────────
@@ -471,4 +471,26 @@ describe('Accessible authentication feedback', () => {
     expect(action('Sign In').props.accessibilityState.disabled).toBe(false);
     expect(say).not.toHaveBeenCalled();
   });
+});
+
+it('provides a full touch target for password visibility and both returns to sign-in', async () => {
+  const auth = jest.requireMock('../../../src/services/auth') as { getSignupStatus: jest.Mock };
+  auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+  await render(<SignIn />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  const pressIcon = async (name: string) => {
+    const control = button(name);
+    expect(StyleSheet.flatten(control.props.style)).toMatchObject({ width: 48, height: 48 });
+    await fireEvent.press(control);
+  };
+  expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+  await pressIcon('Show password');
+  expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
+  await pressIcon('Hide password');
+  expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+  for (const name of ['Forgot password?', 'Create your Passport']) {
+    await fireEvent.press(button(name));
+    await pressIcon('Back to sign in');
+    expect(button('Sign In')).toBeTruthy();
+  }
 });

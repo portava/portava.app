@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
@@ -267,4 +267,20 @@ describe('Accessible password update feedback', () => {
     ]);
     expect(auth.signOut).not.toHaveBeenCalled();
   });
+});
+
+it('provides separate full touch targets to show and hide each password', async () => {
+  const ui = await filledForm();
+  const secret = (field: string) => ui.getByLabelText(field).props.secureTextEntry;
+  for (const [field, suffix] of [['New password', 'password'], ['Confirm new password', 'confirm password']] as const) {
+    const other = field === 'New password' ? 'Confirm new password' : 'New password';
+    expect(secret(field)).toBe(true);
+    const show = ui.getByRole('button', { name: 'Show ' + suffix });
+    expect(StyleSheet.flatten(show.props.style)).toMatchObject({ width: 48, height: 48 });
+    await fireEvent.press(show);
+    expect(secret(field)).toBe(false);
+    expect(secret(other)).toBe(true);
+    await fireEvent.press(ui.getByRole('button', { name: 'Hide ' + suffix }));
+    expect(secret(field)).toBe(true);
+  }
 });
