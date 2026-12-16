@@ -121,7 +121,10 @@ function makeFakeClient(opts: {
       update:      (data: any) => { captureUpdates.push({ table, data }); _rows = _rows.map((r: any) => ({ ...r, ...data })); return b; },
       upsert:      (data: any, opts?: any) => { captureUpdates.push({ table, data, op: "upsert", opts }); _rows = Array.isArray(data) ? data : [data]; return b; },
       delete:      () => { _rows = []; return b; },
-      eq:          (_col: string, _val: any) => b,
+      eq:          (col: string, val: unknown) => {
+        if (table === "profiles" && col === "id") _rows = _rows.filter(row => (row as { id?: unknown }).id === val);
+        return b;
+      },
       neq:         () => b,
       is:          () => b,
       ilike:       () => b,
@@ -131,7 +134,7 @@ function makeFakeClient(opts: {
       gt:          () => b,
       gte:         () => b,
       order:       () => b,
-      limit:       () => b,
+      limit:       (n: number) => { if (table === "user_account_states") _rows = _rows.slice(0, n); return b; },
       range:       () => b,
       then:        (resolve: any) => Promise.resolve(_failed ? { data: null, error: DB_ERR, count: 0 } : { data: _rows, error: null, count: _rows.length }).then(resolve),
       maybeSingle: () => Promise.resolve(_failed ? { data: null, error: DB_ERR } : { data: _rows[0] ?? null, error: null }),
@@ -205,6 +208,35 @@ after(() => server.close());
 // ── Tests: user summary ───────────────────────────────────────────────────────
 
 describe("GET /admin/users/:userId/summary", () => {
+  it("uses enforcement state beyond the ten-row display history without changing profile status", async () => {
+    const recent = Array.from({ length: 10 }, (_, i) => ({ state: "other-" + i, expires_at: null }));
+    setClient([], [], { accountStates: [...recent, { state: "banned", expires_at: null }, { state: "suspended", expires_at: null }] });
+    const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);
+    assert.equal(status, 200);
+    assert.equal(body.profile.account_status, "active");
+    assert.deepEqual(body.accountStates, recent);
+    assert.equal(body.accessSnapshot.restriction.kind, "banned");
+    assert.ok(Number.isFinite(Date.parse(body.accessSnapshot.checkedAt)));
+  });
+
+  it("distinguishes revoked history, active interactions-only limits and a malformed suspension end", async () => {
+    const ended = { state: "banned", expires_at: "2020-01-01T00:00:00Z" };
+    setClient([], [], { accountStates: [ended, { state: "restricted", expires_at: null }] });
+    const path = `/admin/users/${TARGET_USER_ID}/summary`;
+    const first = await req("GET", path);
+    assert.equal(first.body.accessSnapshot.restriction.kind, "none");
+    assert.equal(first.body.accessSnapshot.interactionsRestricted, true);
+    setClient([], [], { accountStates: [ended, { state: "suspended", expires_at: "bad date" }] });
+    assert.equal((await req("GET", path)).body.accessSnapshot.restriction.kind, "suspended");
+  });
+
+  it("never presents a truncated enforcement read as an unrestricted account", async () => {
+    setClient([], [], { accountStates: Array.from({ length: 60 }, (_, i) => ({ state: i === 59 ? "banned" : "other-" + i })) });
+    const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);
+    assert.ok(status >= 500);
+    assert.equal(body.profile, undefined);
+  });
+
   it("returns profile + moderation context for admin", async () => {
     setClient();
     const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);

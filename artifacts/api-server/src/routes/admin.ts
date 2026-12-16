@@ -39,7 +39,7 @@ import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
 import { loadCapturedReportContent, loadModerationSubjectSnapshots, resolveContentOwnerDetailed, MODERATION_REPORT_CATEGORIES, MODERATION_REPORT_STATUSES, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "../lib/moderationReportSnapshots.js";
-
+import { pickRestriction, isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { computeAttemptsPerVerifiedUser } from "../services/identityVerification/attemptMetrics.js"; // same line on purpose: a new import line shifts every anchored citation into this file
 import { listRestrictionsForAudit } from "../services/trust/TrustRestrictionService.js"; import { countBlockRows, countMuteRows, countRestrictRows } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: muteCount, +T220d: restrictCount): same line — admin.ts is cited by line
 import {
@@ -1454,10 +1454,10 @@ router.get("/admin/users/:userId/summary", async (req, res) => {
       .eq("id", userId)
       .maybeSingle(),
     sc.from("user_account_states")
-      .select("state, reason, expires_at, set_by, created_at")
+      .select("state, reason, expires_at, set_by, created_at", { count: "exact" })
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(10),
+      .limit(SUMMARY_STATE_BOUND + 1),
     sc.from("moderation_actions")
       .select("id, action_type, reason, performed_by, created_at")
       .eq("target_user_id", userId)
@@ -1502,7 +1502,7 @@ router.get("/admin/users/:userId/summary", async (req, res) => {
   if ((profileRes as { error?: { message?: string } | null }).error) { sendError(res, "db_error", `The profile could not be read: ${(profileRes as any).error.message}. This is NOT "no such user" -- retry.`, { exposeDetail: true }); return; } if (!profileRes.data) { sendError(res, "not_found", "User not found"); return; }
 
   const failedSummaryReads = failedModerationReads([
-    ["accountStates", accountStateRes],
+    ["accountStates", checkedStateRows(accountStateRes)],
     ["moderationActions", modActionsRes],
     ["reportsReceived", reportsReceivedRes],
     ["reportsFiled", reportsFiledRes],
@@ -1525,7 +1525,7 @@ router.get("/admin/users/:userId/summary", async (req, res) => {
   void logAdminAccess(sc, admin.userId, "profile", userId, "expand", accessReason(req));
   res.json({
     profile:           profileRes.data,
-    accountStates:     accountStateRes.data    ?? [],
+    ...summarizeAccountStates(accountStateRes.data),
     moderationActions: modActionsRes.data      ?? [],
     reportsReceived:   reportsReceivedRes.data ?? [],
     reportsFiled:      reportsFiledRes.data    ?? [],
@@ -1850,7 +1850,7 @@ router.post("/admin/users/:userId/restore", async (req, res) => {
   // never a 200.
   if (revoked.sessionLock === "failed") {
     req.log?.error?.({ err: revoked.sessionLockError, userId }, "restore: auth session unlock failed — account cannot sign in");
-    sendError(res, "upstream_error", `Restriction lifted, but the auth session unlock failed (${revoked.sessionLockError}). Retry.`);
+    sendError(res, "upstream_error", "Restriction lifted, but the auth session unlock failed. Retry.", { reason: "restriction_lifted_unlock_failed" });
     return;
   }
 
@@ -3753,6 +3753,32 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
 
   res.json({ report: rows[0], audit: "recorded", auditId: auditR.id ?? null });
 });
+
+// A profile can stay active while API access is suspended. Keep the history
+// window stable, but compute enforcement from every state in this same read.
+// The table is unique by (user_id, state). An unexpectedly long or truncated
+// state list is an incomplete record, never evidence of unrestricted access.
+const SUMMARY_STATE_BOUND = 50;
+type SummaryState = { state: string; expires_at: string | null };
+function checkedStateRows(result: { data: SummaryState[] | null; error?: unknown; count?: number | null } | null) {
+  const rows = result?.data;
+  if (!Array.isArray(rows) || rows.length > SUMMARY_STATE_BOUND ||
+      (result?.count != null && result.count !== rows.length) ||
+      rows.some(row => !row || typeof row.state !== "string")) return null;
+  return result;
+}
+
+function summarizeAccountStates(rows: SummaryState[]) {
+  const now = Date.now();
+  return {
+    accountStates: rows.slice(0, 10),
+    accessSnapshot: {
+      checkedAt: new Date(now).toISOString(),
+      restriction: pickRestriction(rows, now),
+      interactionsRestricted: rows.some(row => row.state === "restricted" && isRestrictionRowInForce(row.expires_at, now)),
+    },
+  };
+}
 
 export default router;
 

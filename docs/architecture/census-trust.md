@@ -4650,7 +4650,7 @@ client handoff is superseded by this implementation, not its other blockers.
 
 An explicit queue action offers moderation only for an open/reviewing report
 with an unambiguous supported accountable user
-(`travel-buddy-standalone/src/services/adminUsers.ts:161#export function reportModerationHandoff(report: ModerationReport): ModerationReportHandoff | null {`).
+(`travel-buddy-standalone/src/services/adminUsers.ts:197#export function reportModerationHandoff(report: ModerationReport): ModerationReportHandoff | null {`).
 Navigation carries only the user and report identifiers; it neither enforces a
 sanction nor closes the report. The destination requires a matching readable
 user summary and explicit action/reason/confirmation. Linked choices are limited
