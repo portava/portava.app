@@ -563,6 +563,16 @@ describe("call routes", () => {
       assert.equal("caller" in r.body, false);
     });
 
+    it("withholds active caller identity and room details after a block", async () => {
+      const started = await req("POST", "/api/calls", startBody);
+      wireDepsKeepStore({ isBlockedEither: async () => true });
+      const active = await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN);
+      assert.deepEqual(active.body, { session: null });
+      const detail = await req("GET", `/api/calls/${started.body.session.id}`, undefined, CALLEE_TOKEN);
+      assert.equal(detail.body.reason, "blocked");
+      assert.equal(detail.body.participants, undefined);
+    });
+
     it("GET /:callId returns session + participants for a participant", async () => {
       const s = await req("POST", "/api/calls", startBody);
       const r = await req("GET", `/api/calls/${s.body.session.id}`);
@@ -681,6 +691,23 @@ describe("group crew rooms", () => {
     const r2 = await req("POST", "/api/calls", groupStartBody, CALLEE_TOKEN);
     assert.equal(r2.status, 403);
     assert.equal(r2.body.reason, "removed_from_room");
+  });
+
+  it("leaving a live crew ends automatic restore and roster access but permits explicit rejoin", async () => {
+    const started = await req("POST", "/api/calls", groupStartBody);
+    const id = started.body.session.id;
+    const room = `/api/calls/${id}`;
+    assert.equal((await req("POST", room + "/join", {}, CALLEE_TOKEN)).status, 200);
+    assert.equal((await req("POST", room + "/leave", {}, CALLEE_TOKEN)).status, 200);
+    const active = await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN);
+    assert.deepEqual(active.body, { session: null });
+    assert.equal(active.cacheControl, "private, no-store");
+    assert.equal((await req("GET", room, undefined, CALLEE_TOKEN)).body.reason, "not_a_participant");
+    assert.equal((await req("POST", room + "/join", {}, CALLEE_TOKEN)).status, 200);
+    assert.equal((await req("GET", room, undefined, CALLEE_TOKEN)).body.participants.length, 2);
+    wireDepsKeepStore({ isActiveCrewMember: async () => false });
+    assert.deepEqual((await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN)).body, { session: null });
+    assert.equal((await req("GET", room, undefined, CALLEE_TOKEN)).body.reason, "not_crew_member");
   });
 
   it("room stays open until the LAST participant leaves, then ends with history", async () => {
@@ -1151,6 +1178,20 @@ describe("event voice rooms", () => {
   });
 
   describe("join eligibility (canonical engine, server-side)", () => {
+    it("withdraws event roster and restore after attendance is revoked", async () => {
+      const id = await startEventRoom();
+      const path = `/api/calls/${id}`;
+      assert.equal((await req("POST", path + "/join", {}, CALLEE_TOKEN)).status, 200);
+      const visible = await req("GET", path, undefined, CALLEE_TOKEN);
+      assert.equal(visible.body.participants.length, 2);
+      assert.equal(visible.cacheControl, "private, no-store");
+      wireDepsKeepStore({ eventRoomIneligibility: async () => "not_event_eligible" });
+      const denied = await req("GET", path, undefined, CALLEE_TOKEN);
+      assert.equal(denied.body.reason, "not_event_eligible");
+      assert.equal(denied.body.participants, undefined);
+      assert.deepEqual((await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN)).body, { session: null });
+    });
+
     it("an approved attendee joins as a subscribe-only listener", async () => {
       const id = await startEventRoom();
       wireDepsKeepStore({ eventStaffRole: async () => null }); // CALLEE = plain attendee

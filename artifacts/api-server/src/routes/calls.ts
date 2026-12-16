@@ -216,12 +216,33 @@ router.put("/calls/preferences", async (req, res) => {
 
 // ── Active call (before /:callId) ────────────────────────────────────────────
 
+/** A past participant row alone does not authorize current room information. */
+async function liveReadDenial(
+  gw: CallContextGateway, session: StoredCallSession, userId: string,
+  participants: Awaited<ReturnType<CallStoreEx["getParticipants"]>>,
+): Promise<CallDenyReason | null> {
+  const me = participants.find(p => p.userId === userId);
+  const direct = session.contextType === "telegraph_dm" || session.contextType === "rent_a_buddy";
+  if (!me || (me.status !== "joined" && !(direct && ["invited", "ringing"].includes(me.status))))
+    return "not_a_participant";
+  const otherPartyId = direct ? participants.find(p => p.userId !== userId)?.userId ?? null : null;
+  if (direct && !otherPartyId) return "context_not_found";
+  const verdict = await canUserJoinCall(gw, {
+    userId, callId: session.id, contextType: session.contextType, contextId: session.contextId,
+    threadId: session.threadId, otherPartyId, nowMs: Date.now(),
+  });
+  return verdict.allowed ? null : verdict.reason;
+}
+
 router.get("/calls/active", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
-  const store = deps().makeStore(auth.client);
+  const d = deps();
+  const store = d.makeStore(auth.client);
   const session = await store.findActiveSessionForUser(auth.user.id);
-  if (!session) return res.json({ session: null });
+  if (!session || await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id,
+    await store.getParticipants(session.id))) return res.json({ session: null });
   // A restored ring must look like the live call.incoming event: include the
   // caller's privacy-safe identity when the viewer is not the caller.
   const caller = session.startedBy !== auth.user.id
@@ -623,6 +644,7 @@ router.post("/calls/:callId/leave", async (req, res) => {
 // ── Group room presence (crew surfaces: Start vs Join · N people) ───────────
 
 router.get("/calls/group/trip_crew/:contextId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const d = deps();
@@ -803,11 +825,15 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
 // ── Get one ──────────────────────────────────────────────────────────────────
 
 router.get("/calls/:callId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
-  const store = deps().makeStore(auth.client);
+  const d = deps();
+  const store = d.makeStore(auth.client);
   const loaded = await loadSessionForUser(store, req.params.callId, auth.user.id);
   if (!loaded) return sendDeny(res, "context_not_found");
+  const denial = await liveReadDenial(d.makeGateway(auth.client), loaded.session, auth.user.id, loaded.participants);
+  if (denial) return sendDeny(res, denial);
 
   // Privacy-safe identities for the in-room participant list (name rule).
   const ids = loaded.participants.map((p) => p.userId);

@@ -109,6 +109,19 @@ function makeSc(rows: Rows, failTables: string[] = []) {
 }
 
 describe("Group room reads", () => {
+  it("only restores invited, ringing or joined participants and distinguishes read failures", async () => {
+    const rows = fixture();
+    const store = makeCallStore(makeSc(rows).sc);
+    for (const status of ["invited", "ringing", "joined", "left", "removed", "missed", "declined"]) {
+      rows.call_participants[1].status = status;
+      const active = await store.findActiveSessionForUser(USER_B);
+      assert.equal(active?.id ?? null, ["invited", "ringing", "joined"].includes(status) ? "call-1" : null, status);
+    }
+    for (const table of ["call_participants", "call_sessions"]) {
+      await assert.rejects(makeCallStore(makeSc(rows, [table]).sc).findActiveSessionForUser(USER_A));
+    }
+  });
+
   it("distinguishes absence from an unread room or roster", async () => {
     const store = makeCallStore(makeSc({}).sc);
     assert.equal(await store.findOpenGroupSession("event", "one"), null);

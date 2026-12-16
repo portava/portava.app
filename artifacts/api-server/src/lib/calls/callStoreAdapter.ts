@@ -316,20 +316,23 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async findActiveSessionForUser(userId) {
-      const { data: parts } = await sc
+      // Voluntary leave permits explicit re-entry, never automatic restoration.
+      const { data: parts, error: partsError } = await sc
         .from("call_participants")
         .select("call_id")
         .eq("user_id", userId)
-        .not("status", "in", "(declined,removed)");
+        .in("status", ["joined", "ringing", "invited"]);
+      if (partsError || !Array.isArray(parts)) throw new Error("Active call participation unavailable");
       const callIds = [...new Set((((parts as any[]) ?? [])).map((p) => p.call_id))];
       if (callIds.length === 0) return null;
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_sessions")
         .select(SESSION_COLS)
         .in("id", callIds)
         .in("status", ["ringing", "active"])
         .order("started_at", { ascending: false })
         .limit(1);
+      if (error || !Array.isArray(data)) throw new Error("Active call lookup unavailable");
       const row = ((data as any[]) ?? [])[0];
       return row ? mapSessionRow(row) : null;
     },
