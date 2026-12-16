@@ -132,6 +132,14 @@ At `b26ac2acb`, the owner read filters on the original upload before limiting re
 
 [Local checks and receipts](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/story-publication-crew/README.md) cover 376 mobile, 397 integrated server and 234 additional media checks. The mobile checks include simulated file transfer, retained screens, account changes, permission loss and audience selection after retry. Check status operates while the draft is open. Process death, real native transfers, signed-link expiration on a device and deployed behavior remain open.
 
+### Story confirmation after reopening
+
+At `9e60480dd`, the [composer](../../travel-buddy-standalone/src/components/StoryComposer.tsx) saves the original upload reference, caption and exact audience before asking to publish. The [shared storage checks](../../travel-buddy-standalone/src/services/media/publicationCheckpoint.ts) retain the existing postcard keys and separate Story progress by account, login and trip context. The original Story reader handles **Check status**. A missing, changed or ambiguous match leaves the check open. A refusal returns to editing. Forgetting a saved check removes only local progress.
+
+Recording recovery [retains proof](../../travel-buddy-standalone/src/services/media/storyForeground.ts) only in native secure storage for the exact sealed file. The initial status action reads the Story and any stamp. An explicit retry requests only the missing stamp after checking both again. The existing server enforces ownership, expiry and attachment. Recovery cannot reconstruct an upload-capable camera capture. Web tab storage never retains the proof, so after reload the web client can only check for an existing stamp.
+
+[Five initial failures and final results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/story-reopen/README.md) include locked storage, concurrent editors, account change, a lost receipt, a wrong Story ID and a lost stamp response. Fresh modules shared only simulated keychain state and equivalent sign-in identity. Four PostgreSQL tests ran in a separate disposable cluster. Physical termination, OS storage and real media transfer remain open.
+
 ## Event admission
 
 Direct RSVPs could take a seat held by a live offer. A race on a single-seat event produced two Going attendees. Separately, a check-in survived withdrawal between authorization and the write. The [PostgreSQL replay](../../artifacts/api-server/scripts/event-admission-local.mjs) demonstrates all three behaviors before applying [4337](../../artifacts/api-server/src/migrations/4337_event_admission.sql). It then verifies the repaired paths with two local sessions, including real lock waits. The [local evidence and exact commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/event-admission/README.md) include both runs and the database startup recipe.
