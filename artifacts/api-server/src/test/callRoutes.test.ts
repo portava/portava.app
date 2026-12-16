@@ -864,7 +864,7 @@ describe("groupCallEndLine", () => {
 });
 
 /** Re-wire gateway overrides while keeping the current store (mid-test). */
-function wireDepsKeepStore(gwOverrides: Partial<CallContextGateway>) {
+function wireDepsKeepStore(gwOverrides: Partial<CallContextGateway>, failMedia = false) {
   gateway = makeFakeGateway(gwOverrides);
   const keep = store;
   _setTestCallDeps({
@@ -872,8 +872,14 @@ function wireDepsKeepStore(gwOverrides: Partial<CallContextGateway>) {
     makeStore: () => keep,
     roomAdmin: () => ({
       endRoom: async (room: string) => { endedRooms.push(room); },
-      muteParticipantAudio: async (room: string, userId: string) => { mutedInRoom.push({ room, userId }); },
-      removeParticipant: async (room: string, userId: string) => { removedInRoom.push({ room, userId }); },
+      muteParticipantAudio: async (room: string, userId: string) => {
+        if (failMedia) throw new Error("offline");
+        mutedInRoom.push({ room, userId });
+      },
+      removeParticipant: async (room: string, userId: string) => {
+        if (failMedia) throw new Error("offline");
+        removedInRoom.push({ room, userId });
+      },
     }),
     mintToken: async (opts: any) => {
       mintedTokens.push({ userId: opts.userId, canPublishAudio: opts.canPublishAudio });
@@ -1244,6 +1250,18 @@ describe("event voice rooms", () => {
   });
 
   describe("raise hand", () => {
+    it("refuses a hand after event eligibility is withdrawn without waiting for the roster poll", async () => {
+      const id = await startEventRoom();
+      const path = "/api/calls/" + id;
+      wireDepsKeepStore({ eventStaffRole: async () => null });
+      assert.equal((await req("POST", path + "/join", {}, CALLEE_TOKEN)).status, 200);
+      wireDepsKeepStore({ eventRoomIneligibility: async () => "not_event_eligible" });
+      const r = await req("POST", path + "/hand", { raised: true }, CALLEE_TOKEN);
+      assert.equal(r.status, 403);
+      assert.equal(r.body.reason, "not_event_eligible");
+      assert.ok(!(await store.getParticipants(id)).find(p => p.userId === CALLEE_ID)?.handRaisedAt);
+    });
+
     it("a joined listener raises and lowers a hand; state shows in GET /calls/:id", async () => {
       const id = await startEventRoom();
       wireDepsKeepStore({ eventStaffRole: async (_e, u) => (u === CALLER_ID ? "host" : null) });
@@ -1273,6 +1291,32 @@ describe("event voice rooms", () => {
       const j = await req("POST", `/api/calls/${id}/join`, {}, CALLEE_TOKEN);
       assert.equal(j.status, 200);
       return id;
+    }
+
+    for (const command of ["mute", "role", "remove"]) {
+      it(command + " does not claim media confirmation after a remote failure", async () => {
+        const id = await roomWithListener();
+        const path = "/api/calls/" + id + "/participants/" + CALLEE_ID + "/";
+        if (command === "role") assert.equal((await req("POST", path + command, {role:"speaker"})).status, 200);
+        wireDepsKeepStore({ eventStaffRole: async (_e, u) => u === CALLER_ID ? "host" : null }, true);
+        const before = store.__audit.length;
+        const result = await req("POST", path + command, command === "role" ? {role:"listener"} : {});
+        assert.equal(result.status, 503);
+        assert.equal(result.body.error, "media_unconfirmed");
+        const participant = (await store.getParticipants(id)).find(p => p.userId === CALLEE_ID)!;
+        if (command === "mute") assert.equal(store.__audit.length, before);
+        if (command === "role") assert.equal(participant.role, "listener");
+        if (command === "remove") assert.equal(participant.status, "removed");
+      });
+
+      it(command + " ignores a departed target", async () => {
+        const id = await roomWithListener();
+        await store.setParticipantStatus(id, CALLEE_ID, "left");
+        const result = await req("POST", "/api/calls/" + id + "/participants/" + CALLEE_ID + "/" + command,
+          command === "role" ? {role:"speaker"} : {});
+        assert.equal(result.status, 404);
+        assert.equal(store.__audit.length, 0);
+      });
     }
 
     it("host promotes a listener to speaker (audit) and demotion revokes publish", async () => {
@@ -1741,5 +1785,70 @@ describe("block landing mid-ring", () => {
     const again = await req("POST", `/api/calls/${id}/accept`, {}, CALLEE_TOKEN);
     assert.equal(again.status, 403);
     assert.equal(again.body.reason, "room_terminated");
+  });
+});
+
+describe("event room control receipts", () => {
+  it("separates unavailable media, empty audio, partial mute and a verified removal", async (t) => {
+    const { RoomServiceClient } = await import("livekit-server-sdk");
+    const { makeRoomAdmin } = await import("../lib/calls/livekitService.js");
+    const media = makeRoomAdmin({url:"http://127.0.0.1:9",apiKey:"local",apiSecret:"local"});
+    const sdk = RoomServiceClient.prototype;
+    let roster: unknown[] | null = null;
+    t.mock.method(sdk, "listParticipants", async () => {
+      if (!roster) throw new Error("offline");
+      return roster;
+    });
+    const attempted: string[] = [];
+    t.mock.method(sdk, "mutePublishedTrack", async (_room:string, _id:string, sid:string) => {
+      attempted.push(sid);
+      return {sid, muted:sid !== "two"};
+    });
+    t.mock.method(sdk, "removeParticipant", async () => { throw new Error("endpoint not found"); });
+    const mute = () => media.muteParticipantAudio("room", "one");
+    const remove = () => media.removeParticipant("room", "one");
+    await assert.rejects(mute);
+    await assert.rejects(remove);
+    roster = [{identity:"one", tracks:[{type:0,sid:"two"},{type:0,sid:"one"},{type:1,sid:"skip"}]}];
+    await assert.rejects(mute);
+    assert.deepEqual(attempted, ["two","one"]);
+    await assert.rejects(remove);
+    roster = [{identity:"one",tracks:[{type:0,sid:"one"}]}];
+    await mute();
+    roster = [];
+    await remove();
+    await mute();
+    assert.deepEqual(attempted, ["two","one","one"]);
+  });
+
+  it("conditions each write on joined participation and checks the returned row", async () => {
+    const { makeCallStore } = await import("../lib/calls/callStoreAdapter.js");
+    const filters = new Map<string,unknown>();
+    let receipt: Record<string,unknown> | null = null;
+    const query = {
+      update() { filters.clear(); return this; },
+      eq(key:string, value:unknown) { filters.set(key,value); return this; },
+      in(key:string, values:string[]) { filters.set(key,values); return this; },
+      select() { return this; },
+      async single() { return { data:receipt, error:null }; },
+    };
+    const adapter = makeCallStore({from: () => query} as any);
+    const cases = [
+      { write: () => adapter.setParticipantStatus("room","one","removed"), row:{status:"removed"} },
+      { write: () => adapter.setParticipantRole("room","one","speaker"), row:{role:"speaker"} },
+      { write: () => adapter.setHandRaised("room","one",true,"listener"), row:{hand_raised_at:"2026-12-16T15:00:00Z"} },
+    ];
+    for (const test of cases) {
+      receipt = null;
+      await assert.rejects(test.write);
+      assert.equal(filters.get("status"), "joined");
+      assert.equal(filters.get("user_id"), "one");
+      assert.equal(filters.get("call_id"), "room");
+      assert.deepEqual(filters.get("role"), 'hand_raised_at' in test.row ? "listener" : ["speaker","listener","participant"]);
+      receipt = {user_id:"other", ...test.row};
+      await assert.rejects(test.write);
+      receipt = {user_id:"one", ...test.row};
+      await test.write();
+    }
   });
 });

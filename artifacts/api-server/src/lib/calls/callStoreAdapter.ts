@@ -79,7 +79,7 @@ export interface CallStoreEx extends CallStore {
   /** Event rooms: promote/demote — the role drives publish grants. */
   setParticipantRole(callId: string, userId: string, role: CallParticipant["role"]): Promise<void>;
   /** Event rooms: raise-hand state (null clears). */
-  setHandRaised(callId: string, userId: string, raised: boolean): Promise<void>;
+  setHandRaised(callId: string, userId: string, raised: boolean, expectedRole: CallParticipant["role"]): Promise<void>;
   /** Append one immutable moderation audit entry. */
   logModerationAction(entry: {
     callId: string;
@@ -308,6 +308,15 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async setParticipantStatus(callId, userId, status) {
+      if (status === "removed") {
+        const { data, error } = await sc.from("call_participants")
+          .update({ status, hand_raised_at: null })
+          .eq("call_id", callId).eq("user_id", userId).eq("status", "joined")
+          .in("role", ["speaker", "listener", "participant"])
+          .select("user_id, status").single();
+        if (error || data?.user_id !== userId || data.status !== status) throw new Error("Room removal unconfirmed");
+        return;
+      }
       await sc
         .from("call_participants")
         .update({ status })
@@ -371,21 +380,21 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async setParticipantRole(callId, userId, role) {
-      const { error } = await sc
-        .from("call_participants")
+      const { data, error } = await sc.from("call_participants")
         .update({ role, hand_raised_at: null })
-        .eq("call_id", callId)
-        .eq("user_id", userId);
-      if (error) throw new Error(`setParticipantRole failed: ${error.message}`);
+        .eq("call_id", callId).eq("user_id", userId).eq("status", "joined")
+        .in("role", ["speaker", "listener", "participant"])
+        .select("user_id, role").single();
+      if (error || data?.user_id !== userId || data.role !== role) throw new Error("Room role unconfirmed");
     },
 
-    async setHandRaised(callId, userId, raised) {
-      const { error } = await sc
-        .from("call_participants")
+    async setHandRaised(callId, userId, raised, expectedRole) {
+      const { data, error } = await sc.from("call_participants")
         .update({ hand_raised_at: raised ? new Date().toISOString() : null })
-        .eq("call_id", callId)
-        .eq("user_id", userId);
-      if (error) throw new Error(`setHandRaised failed: ${error.message}`);
+        .eq("call_id", callId).eq("user_id", userId).eq("status", "joined").eq("role", expectedRole)
+        .select("user_id, hand_raised_at").single();
+      if (error || data?.user_id !== userId || (raised ? !data.hand_raised_at : data.hand_raised_at !== null))
+        throw new Error("Hand update unconfirmed");
     },
 
     async logModerationAction(entry) {

@@ -701,9 +701,11 @@ router.post("/calls/:callId/hand", async (req, res) => {
   if (session.contextType !== "event" || isTerminal(session.status)) {
     return sendDeny(res, "room_terminated");
   }
-  const me = participants.find((p) => p.userId === auth.user.id);
-  if (!me || me.status !== "joined") return sendDeny(res, "not_a_participant");
-  await store.setHandRaised(session.id, auth.user.id, parsed.data.raised);
+  const denied = await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id, participants);
+  if (denied) return sendDeny(res, denied);
+  const me = participants.find(p => p.userId === auth.user.id);
+  if (!me) return sendDeny(res, "not_a_participant");
+  await store.setHandRaised(session.id, auth.user.id, parsed.data.raised, me.role);
   publishCallEvent("call.room_updated", participants.map((p) => p.userId), session, {
     userId: auth.user.id, handRaised: parsed.data.raised,
   });
@@ -735,6 +737,20 @@ async function authorizeModeration(req: any, res: any): Promise<{
   return { d, store, session, actorId: auth.user.id, participants };
 }
 
+// Durable room changes and remote media acknowledgement are independent.
+// Keep revocations in force and notify clients even during a media outage.
+async function confirmRoomMedia(
+  ctx: NonNullable<Awaited<ReturnType<typeof authorizeModeration>>>, targetId: string,
+  operation: "muteParticipantAudio" | "removeParticipant",
+) {
+  try {
+    const admin = ctx.d.roomAdmin();
+    if (!admin[operation]) return false;
+    await admin[operation](ctx.session.roomName, targetId);
+    return true;
+  } catch { return false; }
+}
+
 const roleSchema = z.object({ role: z.enum(["speaker", "listener"]) });
 
 /** Promote a listener to speaker / demote a speaker back to listener. */
@@ -747,7 +763,7 @@ router.post("/calls/:callId/participants/:userId/role", async (req, res) => {
   }
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target) return sendDeny(res, "context_not_found");
+  if (!target || target.status !== "joined") return sendDeny(res, "context_not_found");
   // Hosts/co-hosts are never demoted through this surface.
   if (target.role === "host" || target.role === "cohost") {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_change_staff_role" });
@@ -758,15 +774,11 @@ router.post("/calls/:callId/participants/:userId/role", async (req, res) => {
     callId: ctx.session.id, actorId: ctx.actorId, targetId,
     action: role === "speaker" ? "promote_speaker" : "demote_speaker",
   });
-  // Demotion revokes publishing immediately — the fresh token grant on the
-  // target's next join is subscribe-only, and live tracks are muted now.
-  if (role === "listener") {
-    await ctx.d.roomAdmin().muteParticipantAudio?.(ctx.session.roomName, targetId)
-      .catch(() => { /* participant may not be publishing */ });
-  }
+  const confirmed = role !== "listener" || await confirmRoomMedia(ctx, targetId, "muteParticipantAudio");
   publishCallEvent("call.role_changed", ctx.participants.map((p) => p.userId), ctx.session, {
     userId: targetId, role,
   });
+  if (!confirmed) return res.status(503).json({ error: "media_unconfirmed", role });
   res.json({ ok: true, role });
 });
 
@@ -776,13 +788,14 @@ router.post("/calls/:callId/participants/:userId/mute", async (req, res) => {
   if (!ctx) return;
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target) return sendDeny(res, "context_not_found");
+  if (!target || target.status !== "joined") return sendDeny(res, "context_not_found");
   // Staff are never mute targets — moderation flows only downward.
   if (target.role === "host" || target.role === "cohost") {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_moderate_staff" });
   }
-  await ctx.d.roomAdmin().muteParticipantAudio?.(ctx.session.roomName, targetId)
-    .catch(() => { /* not publishing = already effectively muted */ });
+  if (!await confirmRoomMedia(ctx, targetId, "muteParticipantAudio")) {
+    return res.status(503).json({ error: "media_unconfirmed" });
+  }
   await ctx.store.logModerationAction({
     callId: ctx.session.id, actorId: ctx.actorId, targetId, action: "mute",
   });
@@ -798,7 +811,7 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
   if (!ctx) return;
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target) return sendDeny(res, "context_not_found");
+  if (!target || target.status !== "joined") return sendDeny(res, "context_not_found");
   if (targetId === ctx.actorId) {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_remove_self" });
   }
@@ -807,8 +820,7 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_moderate_staff" });
   }
   await ctx.store.setParticipantStatus(ctx.session.id, targetId, "removed");
-  await ctx.d.roomAdmin().removeParticipant?.(ctx.session.roomName, targetId)
-    .catch(() => { /* already disconnected */ });
+  const confirmed = await confirmRoomMedia(ctx, targetId, "removeParticipant");
   await ctx.store.logModerationAction({
     callId: ctx.session.id, actorId: ctx.actorId, targetId, action: "remove",
   });
@@ -819,6 +831,7 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
     ctx.session,
     { userId: targetId, removed: true },
   );
+  if (!confirmed) return res.status(503).json({ error: "media_unconfirmed", removed: true });
   res.json({ ok: true });
 });
 

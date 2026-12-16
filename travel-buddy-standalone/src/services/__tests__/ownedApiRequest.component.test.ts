@@ -1,4 +1,4 @@
-import { getCrewCall, getEventRoom, joinCall, endCall, startGroupCall, getActiveCall } from '../calls.ts';
+import { getCrewCall, getEventRoom, joinCall, endCall, startGroupCall, getActiveCall, removeParticipant, setParticipantRole } from '../calls.ts';
 // NOTE: SDK transport only; real observer, token checks and HTTP implementation run.
 jest.mock('../../lib/supabase.ts', () => {
   const listeners = new Set();
@@ -385,6 +385,16 @@ it('withholds a decoded media grant after the same account signs in again', asyn
   emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'new-session'));
   pending.resolve({ session: room, token: 'fixture' });
   expect((await result).data).toBeNull();
+});
+
+it('requires the exact saved restriction before reporting partial media confirmation', async () => {
+  const partial = (facts: object) => ({ ok:false, status:503, json:async () => ({error:'media_unconfirmed', ...facts}) });
+  fetchMock.mockResolvedValueOnce(partial({})).mockResolvedValueOnce(partial({removed:true}))
+    .mockResolvedValueOnce(partial({role:'listener'})).mockResolvedValueOnce(partial({role:'listener'}));
+  expect((await removeParticipant('room','p')).error).toBe('unavailable');
+  expect((await removeParticipant('room','p')).error).toBe('media_unconfirmed');
+  expect((await setParticipantRole('room','p','speaker')).error).toBe('unavailable');
+  expect((await setParticipantRole('room','p','listener')).error).toBe('media_unconfirmed');
 });
 
 it('keeps call responses private and surfaces only stable denial codes', async () => {

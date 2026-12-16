@@ -11,6 +11,7 @@ jest.mock('../../services/calls.ts', () => ({
   startCall: jest.fn(), startGroupCall: jest.fn(), joinCall: jest.fn(),
   getActiveCall: jest.fn(), getCall: jest.fn(), leaveCall: jest.fn(), endCall: jest.fn(),
   acceptCall: jest.fn(), declineCall: jest.fn(), setHandRaised: jest.fn(),
+  muteParticipant: jest.fn(), removeParticipant: jest.fn(), setParticipantRole: jest.fn(),
 }));
 const api = jest.mocked(calls);
 const direct = { threadId: 't', contextType: 'telegraph_dm', calleeId: 'peer', callType: 'voice' } as const;
@@ -241,4 +242,76 @@ it('requires an end receipt and ignores a late acknowledgment after joining anot
   });
   expect(result.current.state.session?.id).toBe('d');
   expect(bridge.disconnect).toHaveBeenCalledTimes(1);
+});
+
+it('accepts one matching hand receipt at a time and ignores stale controls after reentry', async () => {
+  const { result, join } = await setup();
+  await act(async () => { await join(); });
+  const old = result.current.actions;
+  const waiting = deferred<Awaited<ReturnType<typeof calls.setHandRaised>>>();
+  api.setHandRaised.mockReturnValue(waiting.promise);
+  await act(async () => { void old.setHandRaised(true); void old.setHandRaised(true); });
+  expect(api.setHandRaised).toHaveBeenCalledTimes(1);
+  expect(result.current.state.handRaised).toBe(false);
+  await act(async () => { waiting.resolve(ok({ ok:true, handRaised:false })); });
+  expect(result.current.state.handRaised).toBe(false);
+  expect(result.current.state.error).toMatch(/confirm/);
+  api.setHandRaised.mockResolvedValue(ok({ ok:true, handRaised:true }));
+  await act(async () => { await result.current.actions.setHandRaised(true); });
+  expect(result.current.state.handRaised).toBe(true);
+  await act(async () => { await result.current.actions.hangUp(); await join(); });
+  await act(async () => { await old.setHandRaised(true); });
+  expect(api.setHandRaised).toHaveBeenCalledTimes(2);
+  expect(result.current.state.handRaised).toBe(false);
+});
+
+it('restores a raised hand from the current joined listener row, then clears it with the roster', async () => {
+  const { result, join } = await setup();
+  const me = { userId:'me', name:null, handle:null, avatarUrl:null, joinedAt:'now', leftAt:null,
+    role:'listener', status:'joined', handRaisedAt:'2026-07-19T00:00:00.000Z' };
+  api.getCall.mockResolvedValueOnce(ok({session, participants:[me]}));
+  await act(async () => { await join(); });
+  expect(result.current.state.handRaised).toBe(true);
+  await act(async () => { result.current.actions.noteRoomUpdated('e'); });
+  expect(result.current.state.handRaised).toBe(false);
+});
+
+it('binds participant controls to the original room attempt and current roster, including same-room reentry', async () => {
+  const {result, join} = await setup();
+  const row = {userId:'p', role:'listener', status:'joined', name:null, handle:null, avatarUrl:null, joinedAt:'now', leftAt:null};
+  api.joinCall.mockResolvedValue(ok({...grant, role:'host', canPublishAudio:true}));
+  api.getCall.mockResolvedValue(ok({session, participants:[row]}));
+  await act(async () => { await join(); });
+  const old = result.current.actions;
+  await act(async () => { await old.hangUp(); await join(); });
+  await act(async () => { await old.moderateParticipant(row, 'remove'); await old.endEventRoom(); });
+  expect(api.removeParticipant).not.toHaveBeenCalled();
+  expect(api.endCall).not.toHaveBeenCalled();
+  api.getCall.mockResolvedValueOnce(ok({session, participants:[{...row,role:'speaker'}]}));
+  await act(async () => { result.current.actions.noteRoomUpdated('e'); });
+  await act(async () => { await result.current.actions.moderateParticipant(row,'speaker'); });
+  expect(api.setParticipantRole).not.toHaveBeenCalled();
+});
+
+it('waits for moderation confirmation and keeps the room open on failure', async () => {
+  const {result, join} = await setup();
+  const row = {userId:'p', role:'speaker', status:'joined', name:null, handle:null, avatarUrl:null, joinedAt:'now', leftAt:null};
+  api.joinCall.mockResolvedValue(ok({...grant, role:'cohost', canPublishAudio:true}));
+  api.getCall.mockResolvedValue(ok({session, participants:[row]}));
+  await act(async () => { await join(); });
+  const wait = deferred<Awaited<ReturnType<typeof calls.muteParticipant>>>();
+  api.muteParticipant.mockReturnValue(wait.promise);
+  await act(async () => {
+    void result.current.actions.moderateParticipant(row, 'mute');
+    void result.current.actions.moderateParticipant(row, 'remove');
+  });
+  expect(api.muteParticipant).toHaveBeenCalledTimes(1);
+  expect(api.removeParticipant).not.toHaveBeenCalled();
+  await act(async () => { wait.resolve({ok:false,data:null,error:'media_unconfirmed'}); });
+  expect(result.current.state.error).toMatch(/confirm/);
+  expect(result.current.state.phase).toBe('connected');
+  api.setParticipantRole.mockResolvedValueOnce(ok({ok:true,role:'speaker'}));
+  await act(async () => { await result.current.actions.moderateParticipant(row, 'listener'); });
+  expect(api.setParticipantRole).toHaveBeenCalledWith('e', 'p', 'listener');
+  expect(result.current.state.error).toMatch(/confirm/);
 });

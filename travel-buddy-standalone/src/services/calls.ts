@@ -47,7 +47,10 @@ async function api<T>(path: string, method: 'GET' | 'POST', body?: object): Prom
     if (!response.ok) {
       const reason = data?.error === 'call_denied' && typeof data.reason === 'string' && /^[a-z_]{1,64}$/.test(data.reason)
         ? data.reason : 'unavailable';
-      return { ok: false, data: null, error: reason };
+      const partial = response.status === 503 && data?.error === 'media_unconfirmed' &&
+        (path.endsWith('/mute') || (path.endsWith('/remove') && data.removed === true) ||
+         (path.endsWith('/role') && data.role === 'listener' && (body as { role?: string })?.role === 'listener'));
+      return { ok: false, data: null, error: partial ? 'media_unconfirmed' : reason };
     }
     return { ok: true, data: data as T };
   } catch {
@@ -146,14 +149,14 @@ async function readGroupPresence(kind: 'event' | 'trip_crew', id: string, contex
 }
 
 /** Raise or lower a hand in an event voice room. */
-export async function setHandRaised(callId: string, raised: boolean): Promise<CallResult<{ ok: boolean }>> {
+export async function setHandRaised(callId: string, raised: boolean): Promise<CallResult<{ ok: boolean; handRaised: boolean }>> {
   return api(`/api/calls/${encodeURIComponent(callId)}/hand`, 'POST', { raised });
 }
 
 /** Moderation (event room hosts/co-hosts only — server authorizes). */
 export async function setParticipantRole(
   callId: string, userId: string, role: 'speaker' | 'listener',
-): Promise<CallResult<{ ok: boolean }>> {
+): Promise<CallResult<{ ok: boolean; role: string }>> {
   return api(`/api/calls/${encodeURIComponent(callId)}/participants/${encodeURIComponent(userId)}/role`, 'POST', { role });
 }
 

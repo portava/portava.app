@@ -41,7 +41,7 @@ export function EventRoomScreen({
   visible, phase, elapsedSec, participants, activeSpeakerIds,
   myRole, myUserId, handRaised, micMuted, speakerOn,
   onToggleMute, onToggleSpeaker, onToggleHand, onHangUp, onMinimize,
-  moderation,
+  moderation, roomPending = false,
 }: {
   visible: boolean;
   phase: CallPhase;
@@ -61,6 +61,7 @@ export function EventRoomScreen({
   onMinimize: () => void;
   /** Present only for hosts/co-hosts — drives the moderation sheet. */
   moderation?: EventRoomModeration;
+  roomPending?: boolean;
 }) {
   const statusLine =
     phase === 'connecting' ? 'Connecting…'
@@ -69,6 +70,7 @@ export function EventRoomScreen({
     : '';
   const speaking = new Set(activeSpeakerIds);
   const isListener = myRole === 'listener';
+  const waiting = roomPending || phase !== 'connected';
   const canModerate = !!moderation && (myRole === 'host' || myRole === 'cohost');
 
   const speakers = participants.filter((p) => SPEAKER_ROLES.has(p.role));
@@ -80,7 +82,7 @@ export function EventRoomScreen({
   ];
 
   const openModeration = (p: CallParticipantDto) => {
-    if (!canModerate || !moderation || p.userId === myUserId) return;
+    if (waiting || !canModerate || !moderation || p.userId === myUserId) return;
     const isStaff = p.role === 'host' || p.role === 'cohost';
     const isSpeaker = p.role === 'speaker';
     const buttons: Array<{ text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }> = [];
@@ -102,7 +104,7 @@ export function EventRoomScreen({
             {(phase === 'connecting' || phase === 'reconnecting') ? (
               <ActivityIndicator size="small" color="#D1D5DB" />
             ) : null}
-            <Text style={s.status}>{statusLine}</Text>
+            <Text style={s.status} accessibilityLiveRegion="polite">{roomPending ? 'Confirming room change…' : statusLine}</Text>
           </View>
         </View>
 
@@ -120,7 +122,9 @@ export function EventRoomScreen({
             return (
               <Pressable
                 style={s.row}
+                disabled={!canModerate || waiting || item.userId === myUserId}
                 onLongPress={() => openModeration(item)}
+                onPress={() => openModeration(item)}
                 accessibilityRole={canModerate ? 'button' : undefined}
                 accessibilityLabel={`${participantLabel(item)}${hasHand ? ', hand raised' : ''}${isSpeaking ? ', speaking' : ''}`}
               >
@@ -145,6 +149,8 @@ export function EventRoomScreen({
             <Pressable
               style={[s.handBtn, handRaised && s.handBtnActive]}
               onPress={onToggleHand}
+              disabled={waiting}
+              accessibilityState={{ busy: roomPending, disabled: waiting }}
               accessibilityRole="button"
               accessibilityLabel={handRaised ? 'Lower hand' : 'Raise hand'}
             >
@@ -159,6 +165,8 @@ export function EventRoomScreen({
         {canModerate ? (
           <Pressable
             style={s.endRoomBtn}
+            disabled={waiting}
+            accessibilityState={{ busy: roomPending, disabled: waiting }}
             onPress={() => {
               Alert.alert('End room', 'End this voice room for everyone?', [
                 { text: 'Cancel', style: 'cancel' },

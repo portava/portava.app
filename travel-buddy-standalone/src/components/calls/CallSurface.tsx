@@ -15,11 +15,6 @@ import { GroupCallScreen } from './GroupCallScreen.tsx';
 import { EventRoomScreen } from './EventRoomScreen.tsx';
 import { ActiveCallPill } from './ActiveCallPill.tsx';
 import { ensureCallMediaPermissions } from '../../services/callPermissions.ts';
-import {
-  setParticipantRole as apiSetRole, muteParticipant as apiMuteParticipant,
-  removeParticipant as apiRemoveParticipant,
-} from '../../services/calls.ts';
-
 const IN_CALL_PHASES = new Set(['outgoing_ringing', 'connecting', 'connected', 'reconnecting']);
 
 export function CallSurface() {
@@ -60,8 +55,11 @@ export function CallSurface() {
     : isGroup
       ? `Crew Call · ${groupCount} ${groupCount === 1 ? 'person' : 'people'}`
       : `Call with ${peerName}`;
-  const callId = state.session?.id ?? null;
   const canModerate = state.myRole === 'host' || state.myRole === 'cohost';
+  const moderate = (uid: string, action: 'speaker' | 'listener' | 'mute' | 'remove') => {
+    const target = state.participants.find(p => p.userId === uid);
+    if (target) void actions.moderateParticipant(target, action);
+  };
 
   const incoming = useRef(state.incoming);
   incoming.current = state.incoming;
@@ -103,11 +101,12 @@ export function CallSurface() {
         onToggleHand={() => { void actions.setHandRaised(!state.handRaised); }}
         onHangUp={() => { void actions.hangUp(); }}
         onMinimize={() => actions.setMinimized(true)}
-        moderation={canModerate && callId ? {
-          promote: (uid) => { void apiSetRole(callId, uid, 'speaker'); },
-          demote: (uid) => { void apiSetRole(callId, uid, 'listener'); },
-          mute: (uid) => { void apiMuteParticipant(callId, uid); },
-          remove: (uid) => { void apiRemoveParticipant(callId, uid); },
+        roomPending={state.roomPending}
+        moderation={canModerate && state.session ? {
+          promote: uid => moderate(uid, 'speaker'),
+          demote: uid => moderate(uid, 'listener'),
+          mute: uid => moderate(uid, 'mute'),
+          remove: uid => moderate(uid, 'remove'),
           endRoom: () => { void actions.endEventRoom(); },
         } : undefined}
       />

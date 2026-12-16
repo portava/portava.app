@@ -59,6 +59,17 @@ test('listener: raise-hand control shown, mic disabled, no End room', async () =
   expect(mic.props.accessibilityState?.disabled).toBe(true);
 });
 
+test('a pending hand stays unchanged and disabled until the owner confirms it', async () => {
+  const onToggleHand = jest.fn();
+  const view = await render(<EventRoomScreen {...baseProps} myRole="listener" myUserId="lst-1"
+    handRaised={false} micMuted roomPending onToggleHand={onToggleHand} />);
+  const button = view.getByLabelText('Raise hand');
+  expect(button.props.accessibilityState).toMatchObject({busy:true, disabled:true});
+  expect(view.getByText('Confirming room change…')).toBeTruthy();
+  await fireEvent.press(button);
+  expect(onToggleHand).not.toHaveBeenCalled();
+});
+
 test('listener with hand up sees Lower hand', async () => {
   const view = await render(
     <EventRoomScreen {...baseProps} myRole="listener" myUserId="lst-1" handRaised micMuted />,

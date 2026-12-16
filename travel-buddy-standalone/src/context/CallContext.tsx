@@ -23,7 +23,7 @@ import {
   startCall as apiStart, acceptCall as apiAccept, declineCall as apiDecline,
   endCall as apiEnd, joinCall as apiJoin, leaveCall as apiLeave, getActiveCall,
   startGroupCall as apiStartGroup, getCall as apiGetCall,
-  setHandRaised as apiSetHand,
+  setHandRaised as apiSetHand, muteParticipant, removeParticipant, setParticipantRole,
   type CallJoinGrant, type CallSessionDto, type CallContextType as CallCtxType, type CallType,
   type CallParticipantDto,
 } from '../services/calls.ts';
@@ -97,6 +97,7 @@ export interface CallState {
   myRole: string | null;
   /** Event rooms: whether my own hand is raised. */
   handRaised: boolean;
+  roomPending: boolean;
 }
 
 export interface CallActions {
@@ -119,6 +120,7 @@ export interface CallActions {
   endEventRoom(): Promise<void>;
   /** Event rooms: raise or lower my hand. */
   setHandRaised(raised: boolean): Promise<void>;
+  moderateParticipant(target: CallParticipantDto, action: 'speaker' | 'listener' | 'mute' | 'remove'): Promise<void>;
   /** Realtime: my role changed (promotion/demotion) — refresh grant + media. */
   noteRoleChanged(callId: string, userId: string, role: string): void;
   /** Realtime: I was removed from the room — leave immediately. */
@@ -153,7 +155,7 @@ const INITIAL: CallState = {
   phase: 'idle', session: null, incoming: null, peer: null, minimized: false,
   micMuted: false, cameraOn: false, speakerOn: false, elapsedSec: 0, error: null,
   participants: [], participantCount: 0, activeSpeakerIds: [],
-  myRole: null, handRaised: false,
+  myRole: null, handRaised: false, roomPending: false,
 };
 
 /** Poll cadence for the group participant list while in a crew room. */
@@ -194,7 +196,10 @@ export function CallProvider({
   const restoreRevision = useRef(0);
   const rosterRevision = useRef(0);
   const canSpeak = useRef(false);
-  const ending = useRef<MessagingOwnerRequest | null>(null);
+  const roomControl = useRef<MessagingOwnerRequest | null>(null);
+  const handRevision = useRef(0);
+  const latest = useRef(state);
+  React.useLayoutEffect(() => { latest.current = state; }, [state]);
   const begin = useCallback(() => {
     if (!mounted.current || attempt.current || incoming.current) return null;
     restoreRevision.current++;
@@ -221,7 +226,7 @@ export function CallProvider({
     restoreRevision.current++;
     rosterRevision.current++;
     attempt.current = null;
-    ending.current = null;
+    roomControl.current = null;
     incoming.current = null;
     clearTimers();
     holdRinging.current = false;
@@ -248,6 +253,7 @@ export function CallProvider({
     const owner = attempt.current;
     if (!owner || sessionRef.current?.id !== callId) return;
     const revision = ++rosterRevision.current;
+    const handAtRead = handRevision.current;
     const res = await apiGetCall(callId);
     if (attempt.current !== owner || revision !== rosterRevision.current) return;
     if (!res.ok || res.data?.session?.id !== callId || !Array.isArray(res.data.participants)) {
@@ -259,7 +265,10 @@ export function CallProvider({
     }
     if (res.data.session.status !== 'active' || res.data.session.endedAt) { teardown(); return; }
     const joined = res.data.participants.filter((p) => p.status === 'joined');
-    patch({ participants: joined, participantCount: joined.length });
+    const me = joined.find(p => p.userId === owner.ownerId);
+    patch({ participants: joined, participantCount: joined.length,
+      ...(res.data.session.contextType === 'event' && handAtRead === handRevision.current && roomControl.current !== owner
+        ? { handRaised: me?.role === 'listener' && !!me.handRaisedAt } : {}) });
   }, [patch, teardown]);
 
   /** Start the periodic roster poll for a group room. */
@@ -356,6 +365,31 @@ export function CallProvider({
     return connectMedia(owner, grant, false);
   }, [begin, connectMedia, teardown]);
 
+  // Native alert callbacks can outlive the room, even when rejoining with
+  // the same call ID. Capture the attempt that actually showed the control.
+  const roomAttempt = state.session ? attempt.current : null;
+  const runControl = useCallback(async (
+    staff: boolean, perform: (callId: string, owner: MessagingOwnerRequest) => Promise<void>,
+  ) => {
+    const owner = roomAttempt;
+    const current = latest.current;
+    const s = current.session;
+    if (!owner || attempt.current !== owner || !owner.isCurrent() || roomControl.current || !s ||
+        s !== sessionRef.current || s.contextType !== 'event' || current.phase !== 'connected' ||
+        (staff ? !['host','cohost'].includes(current.myRole ?? '') : current.myRole !== 'listener')) return;
+    roomControl.current = owner;
+    patch({ roomPending: true, error: null });
+    try { await perform(s.id, owner); }
+    catch {
+      if (attempt.current === owner && owner.isCurrent()) patch({ error: 'Could not confirm the room change. Check again.' });
+    } finally {
+      if (roomControl.current === owner) {
+        roomControl.current = null;
+        patch({ roomPending: false });
+      }
+    }
+  }, [roomAttempt, patch]);
+
   const actions = useMemo<CallActions>(() => ({
     async startDirectCall(input) {
       const owner = begin();
@@ -390,25 +424,52 @@ export function CallProvider({
     startEventRoom({ eventId }) { return enterRoom('event', eventId); },
     joinEventRoom({ callId }) { return enterRoom('event', null, callId); },
 
-    async endEventRoom() {
-      const owner = attempt.current;
-      const session = state.session;
-      if (!owner || ending.current === owner || !session || session !== sessionRef.current ||
-        session.contextType !== 'event' || !['host', 'cohost'].includes(state.myRole ?? '')) return;
-      ending.current = owner;
-      const reply = await apiEnd(session.id);
-      if (attempt.current !== owner) return;
-      ending.current = null;
-      if (reply.ok && reply.data?.status === 'ended') teardown();
-      else patch({ error: 'Could not confirm the room ended. Please try again.' });
+    endEventRoom() {
+      return runControl(true, async (callId, owner) => {
+        const reply = await apiEnd(callId);
+        if (attempt.current !== owner || !owner.isCurrent()) return;
+        if (reply.ok && reply.data?.status === 'ended') teardown();
+        else patch({ error: 'Could not confirm the room ended. Please try again.' });
+      });
     },
 
-    async setHandRaised(raised) {
-      const s = sessionRef.current;
-      const owner = attempt.current;
-      if (s?.contextType !== 'event' || !owner) return;
-      const res = await apiSetHand(s.id, raised);
-      if (attempt.current === owner && res.ok) patch({ handRaised: raised });
+    setHandRaised(raised) {
+      return runControl(false, async (callId, owner) => {
+        if (latest.current.handRaised === raised) return;
+        const res = await apiSetHand(callId, raised);
+        if (attempt.current !== owner || !owner.isCurrent()) return;
+        handRevision.current++;
+        if (res.ok && res.data?.ok === true && res.data.handRaised === raised) patch({ handRaised: raised });
+        else {
+          patch({ error: 'Could not confirm the hand change. Check again.' });
+          void refreshGroupRoster(callId);
+        }
+      });
+    },
+
+    moderateParticipant(target, action) {
+      return runControl(true, async (callId, owner) => {
+        const uid = target.userId;
+        const row = latest.current.participants.find(p => p.userId === uid);
+        if (!row || uid === owner.ownerId || row.status !== 'joined' || row.joinedAt !== target.joinedAt ||
+            row.role !== target.role || !['listener','speaker','participant'].includes(row.role)) {
+          patch({ error: 'The room has changed. Check the current participant list.' });
+          return;
+        }
+        const reply = action === 'mute' ? await muteParticipant(callId, uid)
+          : action === 'remove' ? await removeParticipant(callId, uid)
+          : await setParticipantRole(callId, uid, action);
+        if (attempt.current !== owner || !owner.isCurrent()) return;
+        if (!reply.ok || reply.data?.ok !== true ||
+            ((action === 'speaker' || action === 'listener') && (!('role' in reply.data) || reply.data.role !== action))) {
+          const message = reply.error !== 'media_unconfirmed' ? 'Could not confirm the change. Check the participant list.'
+            : action === 'remove' ? 'Room access removed. Live disconnection is unconfirmed.'
+            : action === 'listener' ? 'Moved to listeners. Live mute is unconfirmed.'
+            : 'Live mute is unconfirmed. Check the room and try again.';
+          patch({ error: message });
+        }
+        void refreshGroupRoster(callId);
+      });
     },
 
     noteRoleChanged(callId, userId) {
@@ -424,7 +485,8 @@ export function CallProvider({
       clearTimers();
       unbindConn.current?.();
       unbindSpeakers.current?.();
-      patch({ phase: 'connecting', micMuted: true, myRole: null, activeSpeakerIds: [], handRaised: false });
+      roomControl.current = null;
+      patch({ phase: 'connecting', micMuted: true, myRole: null, activeSpeakerIds: [], handRaised: false, roomPending: false });
       void bridge?.disconnect().catch(() => {});
       void (async () => {
         const fresh = await apiJoin(callId);
@@ -582,7 +644,7 @@ export function CallProvider({
       const ok = await connectMedia(owner, grant, false, { muted: true });
       if (ok && attempt.current === owner) patch({ minimized: true });
     },
-  }), [begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
+  }), [runControl, begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
 
   return (
     <StateCtx.Provider value={state}>
