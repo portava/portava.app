@@ -25,7 +25,8 @@ import { Text } from 'react-native';
 jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphOutboxForOwner: jest.fn().mockResolvedValue(undefined) }));
 import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
 
-let mockAuthCallback: ((uid: string | null) => void) | null = null;
+const mockRole = jest.fn(async () => ({ data: { role: null as string | null } }));
+let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
 
 // NOTE: intentionally exhaustive — services/profile.ts pulls in the API client
 // chain at module level, so spreading requireActual would execute it.
@@ -39,7 +40,7 @@ jest.mock('../../services/profile.ts', () => ({
 // client at import time.
 jest.mock('../../services/auth.ts', () => ({
   getSessionUserId: () => Promise.resolve('user-x'),
-  onAuthChange: (cb: (uid: string | null) => void) => {
+  onAuthChange: (cb: (uid: string | null, sessionId?: string) => void) => {
     mockAuthCallback = cb;
     return () => { mockAuthCallback = null; };
   },
@@ -55,7 +56,7 @@ jest.mock('../../lib/supabase.ts', () => ({
     auth: { getSession: jest.fn().mockResolvedValue({ data: { session: null } }) },
     from: () => ({
       select: () => ({
-        eq: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }),
+        eq: () => ({ maybeSingle: mockRole }),
       }),
     }),
   },
@@ -72,6 +73,7 @@ jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
 
+import { signOut as signOutSdk } from '../../services/auth.ts';
 import { postAuthDestination, setPostAuthRedirect, clearPostAuthRedirect } from '../../lib/postAuthRedirect.ts';
 import { SessionProvider, useSession } from '../SessionContext.tsx';
 import {
@@ -81,8 +83,10 @@ import {
 } from '../../services/discoveryViewerScope.ts';
 
 let signOutFromUi: (() => Promise<void>) | null = null;
+let visibleRole: string | null = null;
 function Probe() {
-  const { userId, signOut } = useSession();
+  const { userId, signOut, role } = useSession();
+  visibleRole = role;
   signOutFromUi = signOut;
   return <Text>{userId ?? 'signed-out'}</Text>;
 }
@@ -201,6 +205,8 @@ it('waits for the old account outbox erase before publishing the replacement acc
   jest.mocked(clearTelegraphOutboxForOwner).mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
   await act(async () => { mockAuthCallback!('replacement'); });
   expect(clearTelegraphOutboxForOwner).toHaveBeenCalledWith('user-x');
+  // Repeated SDK events must not publish early while the erase is pending.
+  await act(async () => { mockAuthCallback!('replacement'); });
   expect(view.queryByText('replacement')).toBeNull();
   // Request fences move immediately, even while encrypted storage is being erased.
   expect(currentDiscoveryScope().viewer).toBe('u:replacement');
@@ -215,4 +221,39 @@ it('continues account replacement on a secure erase failure with old requests al
   await waitFor(() => expect(view.getByText('replacement')).toBeTruthy());
   expect(currentDiscoveryScope().viewer).toBe('u:replacement');
   expect(clearTelegraphOutboxForOwner).toHaveBeenCalledWith('user-x');
+});
+
+it.each(['user-y', 'user-x'])('does not finish an outgoing logout against a new session for %s during cleanup', async next => {
+  const ui = await mountProvider();
+  await act(async () => { mockAuthCallback!('user-x', 'initial'); });
+  jest.mocked(signOutSdk).mockClear();
+  let resume!: () => void;
+  let entered!: () => void;
+  const suspended = new Promise<void>(resolve => { entered = resolve; });
+  jest.mocked(clearTelegraphOutboxForOwner).mockImplementationOnce(async () => {
+    entered();
+    await new Promise<void>(resolve => { resume = resolve; });
+  });
+  await act(async () => {
+    const signOut = signOutFromUi!();
+    await suspended;
+    mockAuthCallback!(next, 'new');
+    resume();
+    await signOut;
+  });
+  expect(signOutSdk).not.toHaveBeenCalled();
+  expect(ui.getByText(next)).toBeTruthy();
+  expect(currentDiscoveryScope().viewer).toBe('u:' + next);
+});
+
+it('discards the previous viewer’s late admin role after a switch', async () => {
+  let finish!: () => void;
+  mockRole.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: { role: 'admin' } });
+  }));
+  const ui = await mountProvider();
+  await act(async () => { mockAuthCallback!('user-y'); });
+  await waitFor(() => expect(ui.getByText('user-y')).toBeTruthy());
+  await act(async () => { finish(); });
+  expect(visibleRole).toBeNull();
 });

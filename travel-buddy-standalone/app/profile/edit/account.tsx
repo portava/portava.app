@@ -1,3 +1,6 @@
+import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../../src/services/discoveryViewerScope.ts';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
 /**
  * Account — email display, download your data, account status,
  * reactivate/deactivate/delete flows, and log out. All confirmation flows are preserved verbatim from
@@ -22,8 +25,16 @@ import {
 import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport';
 
 export default function AccountScreen() {
-  const { signOut, isAuthed, configured } = useSession();
-  const live = configured && isAuthed;
+  const scope = usePrivateSurfaceKey();
+  const { userId } = useSession();
+  return <ViewerSettings key={JSON.stringify([scope, userId])} />;
+}
+
+function ViewerSettings() {
+  const { signOut, isAuthed, configured, userId } = useSession();
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
+  const live = configured && isAuthed && current();
 
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState<string | null>(null);
@@ -31,18 +42,19 @@ export default function AccountScreen() {
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
+    if (!live) { setLoading(false); return; }
     let alive = true;
     supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return;
+      if (!alive || !current() || data.session?.user.id !== userId) return;
       setEmail(data.session?.user?.email ?? null);
-    });
+    }).catch(() => {});
     getAccountStatus().then((res) => {
-      if (!alive) return;
+      if (!alive || !current()) return;
       if (res.ok && res.data) setAccountStatus(res.data.accountStatus);
       setLoading(false);
     }).catch(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, []);
+  }, [live, userId, current]);
 
   // ── Confirmation flows — copied verbatim from settings/index.tsx ──────────
 
@@ -55,10 +67,12 @@ export default function AccountScreen() {
         {
           text: 'Deactivate', style: 'destructive',
           onPress: async () => {
-            const res = await deactivateAccount();
+            if (!owner || !current()) return;
+            const res = await deactivateAccount(owner);
+            if (!current()) return;
             if (res.ok) {
               await signOut();
-              router.replace('/(auth)/sign-in');
+              if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
               Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
             }
@@ -66,7 +80,7 @@ export default function AccountScreen() {
         },
       ],
     );
-  }, [signOut]);
+  }, [signOut, current, owner]);
 
   const handleReactivate = useCallback(() => {
     Alert.alert(
@@ -77,7 +91,9 @@ export default function AccountScreen() {
         {
           text: 'Reactivate',
           onPress: async () => {
-            const res = await reactivateAccount();
+            if (!owner || !current()) return;
+            const res = await reactivateAccount(owner);
+            if (!current()) return;
             if (res.ok) {
               setAccountStatus('active');
               Alert.alert('Account reactivated', 'Your profile is now visible to other users.');
@@ -91,7 +107,7 @@ export default function AccountScreen() {
         },
       ],
     );
-  }, []);
+  }, [current, owner]);
 
   // Delete — two-step confirmation. First Alert, then a second confirm before
   // hitting requestAccountDeletion (whose success flow is copied verbatim).
@@ -104,6 +120,7 @@ export default function AccountScreen() {
         {
           text: 'Continue', style: 'destructive',
           onPress: () => {
+            if (!current()) return;
             Alert.alert(
               'Are you absolutely sure?',
               'This permanently deletes your account and all your data within 30 days. This action cannot be undone.',
@@ -112,7 +129,9 @@ export default function AccountScreen() {
                 {
                   text: 'Delete my account', style: 'destructive',
                   onPress: async () => {
-                    const res = await requestAccountDeletion();
+                    if (!owner || !current()) return;
+                    const res = await requestAccountDeletion(owner);
+                    if (!current()) return;
                     if (res.ok) {
                       Alert.alert('Request submitted', 'We will contact you to confirm. Your account will be deleted within 30 days.');
                     } else {
@@ -126,26 +145,28 @@ export default function AccountScreen() {
         },
       ],
     );
-  }, []);
+  }, [current, owner]);
 
   // Download your data — the in-app access and portability the privacy policy
   // promises. The server answers all-or-nothing, so a failure means no file.
   const handleDownloadData = useCallback(async () => {
-    if (exporting) return;
+    if (!owner || !current() || exporting) return;
     setExporting(true);
     try {
-      const res = await downloadMyData();
+      const res = await downloadMyData(undefined, owner);
+      if (!current()) return;
       if (!res.ok) Alert.alert('Could not download your data', dataExportErrorMessage(res.error));
       else if (!res.complete) Alert.alert('Your data is ready', 'One or more sections were too large to include in full; the file marks which ones.');
     } finally {
       setExporting(false);
     }
-  }, [exporting]);
+  }, [exporting, current, owner]);
 
   const handleLogout = useCallback(async () => {
+    if (!current()) return;
     await signOut();
-    router.replace('/(auth)/sign-in');
-  }, [signOut]);
+    if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
+  }, [signOut, current]);
 
   if (loading) {
     return (

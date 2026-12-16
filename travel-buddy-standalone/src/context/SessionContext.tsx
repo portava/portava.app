@@ -104,27 +104,53 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [accountStatusLoaded, setAccountStatusLoaded] = useState(false);
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(null);
 
+  // Invalidate outgoing work on the SDK event, before the replacement
+  // account is published. A refresh of the same session keeps its epoch.
+  const sessionEpoch = useRef(0);
+  const [publishedEpoch, setPublishedEpoch] = useState(0);
+  const statusRequest = useRef(0);
   useEffect(() => {
+    let lastSessionId: string | undefined;
+    let cleanup: Promise<unknown> | undefined;
     let active = true; let lastUid: string | null | undefined; let authEpoch = 0;
     getSessionUserId().then((uid) => { if (active && authEpoch === 0) { lastUid = uid; setDiscoveryViewerFromSession(uid); telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } });
     // The Discovery device caches follow the auth event itself, BEFORE any screen
     // re-renders: a synchronous cache read at mount must never paint the previous
     // account's page (services/discoveryViewerScope.ts).
-    const unsub = onAuthChange((uid) => {
+    const unsub = onAuthChange((uid, sessionId) => {
       const epoch = ++authEpoch;
       const outgoingUserId = lastUid;
       const changed = outgoingUserId !== undefined && uid !== outgoingUserId;
-      if (changed && outgoingUserId) clearPostAuthRedirect();
+      const replaced = changed || (!!sessionId && !!lastSessionId && sessionId !== lastSessionId);
+      if (changed || sessionId) lastSessionId = sessionId;
+      if (replaced) {
+        sessionEpoch.current += 1;
+        setRole(null);
+        setRoleLoaded(false);
+        setAccountStatus(null);
+        setAccountStatusLoaded(false);
+        setDeletionScheduledAt(null);
+        if (outgoingUserId) clearPostAuthRedirect();
+      }
       if (changed) { telegraphRealtime.setViewer(null); clearThreadCursors(); }
       lastUid = uid;
       setDiscoveryViewerFromSession(uid);
-      const publish = () => { if (active && epoch === authEpoch) { telegraphRealtime.setViewer(uid); setUserId(uid); setLoading(false); } };
+      const publish = () => {
+        if (!active || epoch !== authEpoch) return;
+        cleanup = undefined;
+        telegraphRealtime.setViewer(uid);
+        setUserId(uid);
+        setPublishedEpoch(sessionEpoch.current);
+        setLoading(false);
+      };
       if (changed) {
         // Invalidate pending writes immediately; await storage erasure before
         // mounting the replacement account. A cleanup failure cannot prevent logout.
         const outbox = outgoingUserId ? clearTelegraphOutboxForOwner(outgoingUserId) : Promise.resolve();
-        void Promise.allSettled([clearLayoverOfflineStorage(), outbox]).then(publish);
-      } else publish();
+        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), outbox]);
+      }
+      if (cleanup) void cleanup.then(publish);
+      else publish();
     });
     return () => { active = false; unsub(); telegraphRealtime.setViewer(null); };
   }, []);
@@ -135,13 +161,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setRoleLoaded(true);
       return;
     }
+    let active = true;
+    const current = () => active && publishedEpoch === sessionEpoch.current;
     setRoleLoaded(false);
     supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
       .then(
-        ({ data }) => { setRole((data as any)?.role ?? null); setRoleLoaded(true); },
-        () => { setRole(null); setRoleLoaded(true); }
+        ({ data }) => { if (current()) { setRole((data as any)?.role ?? null); setRoleLoaded(true); } },
+        () => { if (current()) { setRole(null); setRoleLoaded(true); } }
       );
-  }, [userId]);
+    return () => { active = false; };
+  }, [userId, publishedEpoch]);
 
   // Tracks the current userId so async completions can detect a sign-out or
   // account switch that happened while their request was in flight.
@@ -160,6 +189,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const fetchAccountStatus = useCallback(async (uid: string | null, opts?: { background?: boolean }) => {
+    if (sessionEpoch.current !== publishedEpoch || userIdRef.current !== uid) return;
+    const request = ++statusRequest.current;
     clearStatusRetry();
     if (!uid) {
       // NOT LOADED — "we have not asked", not "we asked and failed".
@@ -191,7 +222,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Fence: if the signed-in user changed while the request was in flight,
     // discard the result — the effect keyed on userId re-fetches for the new
     // user (or clears state on sign-out).
-    if (userIdRef.current !== uid) return;
+    if (userIdRef.current !== uid || publishedEpoch !== sessionEpoch.current || statusRequest.current !== request) return;
     if (result.ok && result.data) {
       setAccountStatus(result.data.accountStatus);
       setDeletionScheduledAt(result.data.deletionScheduledAt);
@@ -234,7 +265,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setDeletionScheduledAt(null);
     }
     setAccountStatusLoaded(true);
-  }, [clearStatusRetry]);
+  }, [clearStatusRetry, publishedEpoch]);
 
   // Self-reference for the scheduled background retry (avoids a useCallback
   // self-dependency).
@@ -262,7 +293,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try {
         const { data: sessionData } = await supabase.auth.getSession();
         const session = sessionData.session;
-        if (!session) {
+        if (sessionEpoch.current !== publishedEpoch) return;
+        if (!session || session.user.id !== userId) {
           lastRecoveredUserId.current = null;
           return;
         }
@@ -279,7 +311,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
 
     recover();
-  }, [userId]);
+  }, [userId, publishedEpoch]);
 
   const refreshAccountStatus = useCallback(async () => {
     await fetchAccountStatus(userId);
@@ -290,9 +322,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     fetchMySavedPostIds().then((postIds) => {
-      if (postIds.length > 0) primeSaved(userId, postIds);
+      if (publishedEpoch === sessionEpoch.current && postIds.length > 0) primeSaved(userId, postIds);
     }).catch(() => {});
-  }, [userId]);
+  }, [userId, publishedEpoch]);
 
   // Pause Circle presence when the app goes to background / is suspended so
   // other members don't see a stale "active" badge after the user closes the
@@ -309,6 +341,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   const signOut = useCallback(async () => {
+    const stillOutgoing = () => sessionEpoch.current === publishedEpoch && userIdRef.current === userId;
+    if (!stillOutgoing()) return;
     clearPostAuthRedirect();
     // Clear per-user caches before wiping the userId so we can still
     // reference the outgoing user's id inside the clear calls.
@@ -317,6 +351,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await clearTelegraphOutboxForOwner(userId).catch(() => {
         console.warn('Telegraph local cleanup could not finish; pending messages remain account-bound.');
       });
+      if (!stillOutgoing()) return;
       clearSavedForUser(userId);
       // Remove the personalised Compass feed cache so it doesn't persist
       // private recommendation data (event addresses, place details) to disk.
@@ -338,6 +373,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Non-fatal — native module absent (e.g. web / test environment).
     }
+    if (!stillOutgoing()) return;
     // Wipe E2EE key material from SecureStore so a different account signing
     // in later on this device cannot use the outgoing user's identity.
     // Sign-out must never fail on cleanup, so failures are swallowed.
@@ -346,12 +382,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Non-fatal — proceed with sign-out regardless.
     }
-    await unregisterPushDeviceOnSignOut().catch(() => 'failed'); await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    if (!stillOutgoing()) return;
+    await unregisterPushDeviceOnSignOut().catch(() => 'failed');
+    if (!stillOutgoing()) return;
+    await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    if (!stillOutgoing()) return;
     setUserId(null);
     setAccountStatus(null);
     setDeletionScheduledAt(null);
     setAccountStatusLoaded(false);
-  }, [userId]);
+  }, [userId, publishedEpoch]);
 
   return (
     <SessionContext.Provider value={{

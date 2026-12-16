@@ -3,6 +3,7 @@
  * supabase.auth directly, so the implementation can be swapped or mocked.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { messagingSessionIdentity } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 import { getSentry } from '../lib/sentry.ts';
 import { timeoutSignal } from '../lib/timeoutSignal.ts';
@@ -220,9 +221,9 @@ export async function getSessionUserId(): Promise<string | null> {
 }
 
 /** Subscribe to auth changes. Returns an unsubscribe function. */
-export function onAuthChange(cb: (userId: string | null) => void): () => void {
+export function onAuthChange(cb: (userId: string | null, sessionId?: string) => void): () => void {
   if (!isSupabaseConfigured) { cb(null); return () => {}; }
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user?.id ?? null));
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => cb(session?.user?.id ?? null, messagingSessionIdentity(session)?.sessionId));
   return () => data.subscription.unsubscribe();
 }
 

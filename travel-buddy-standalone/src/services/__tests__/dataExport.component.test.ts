@@ -21,7 +21,7 @@ import { downloadMyData, dataExportErrorMessage, exportFilename, type DataExport
 
 const EXPORT = {
   format: 'portava.personal-data-export',
-  version: 1,
+  version: 1, userId: 'u-1',
   generatedAt: '2026-11-04T23:10:00.000Z',
   complete: true,
   sections: [{ key: 'profile', label: 'Your profile', rows: 1, truncated: false }, { key: 'posts', label: 'Your posts', rows: 3, truncated: false }],
@@ -36,6 +36,8 @@ function deps(over: Partial<DataExportDeps> = {}) {
   const calls = { fetch: [] as string[], write: [] as Array<[string, string]>, shareFile: [] as string[], shareText: [] as string[] };
   const d: DataExportDeps = {
     fetch: (async (url: string) => { calls.fetch.push(String(url)); return reply(200, EXPORT); }) as unknown as typeof fetch,
+    owner: () => ({ ownerId: 'u-1', sessionId: 'fixture', isCurrent: () => true, invalidate: jest.fn() }),
+    removeFile: async () => {},
     token: async () => 'tok',
     apiBase: () => 'http://api.test',
     configured: () => true,
@@ -104,5 +106,35 @@ describe('downloadMyData', () => {
     assert.match(dataExportErrorMessage('server'), /Nothing was sent/);
     assert.equal(exportFilename('2025-01-02T00:00:00Z'), 'portava-data-2025-01-02.json');
     assert.match(exportFilename(undefined), /^portava-data-\d{4}-\d{2}-\d{2}\.json$/);
+  });
+});
+
+describe('export audience', () => {
+  it.each(['u-2', undefined])('never writes an export with the wrong or absent owner (%s)', async userId => {
+    const { d, calls } = deps({ fetch: async () => reply(200, { ...EXPORT, userId }) });
+    expect((await downloadMyData(d)).ok).toBe(false);
+    expect(calls.write).toHaveLength(0);
+  });
+  it.each(['token', 'body', 'write', 'fallback'])('checks ownership after %s and cleans up the temporary file', async step => {
+    let valid = true;
+    const removeFile = jest.fn(async () => {});
+    const { d, calls } = deps({
+      owner: () => ({ ownerId: 'u-1', sessionId: 'fixture', isCurrent: () => valid, invalidate: jest.fn() }),
+      token: async () => { if (step === 'token') valid = false; return 'tok'; },
+      removeFile,
+    });
+    if (step === 'body') d.fetch = async () => {
+      const result = reply(200, EXPORT);
+      result.json = async () => { valid = false; return EXPORT; };
+      return result;
+    };
+    if (step === 'write') d.writeFile = async () => { valid = false; return 'file:///fixture'; };
+    if (step === 'fallback') d.shareFile = async () => { valid = false; return false; };
+    expect((await downloadMyData(d)).ok).toBe(false);
+    if (step === 'token') expect(calls.fetch).toHaveLength(0);
+    if (step === 'body') expect(calls.write).toHaveLength(0);
+    if (step === 'write') expect(calls.shareFile).toHaveLength(0);
+    expect(calls.shareText).toHaveLength(0);
+    expect(removeFile).toHaveBeenCalledTimes(step === 'write' || step === 'fallback' ? 1 : 0);
   });
 });

@@ -1,3 +1,7 @@
+import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { fetchOwnedApi } from '../../src/services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -19,7 +23,15 @@ import { InputAssistanceSettings } from '../../src/platform/input-assistance/com
 import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine';
 
 export default function Settings() {
-  const { signOut, isAuthed, configured } = useSession();
+  const scope = usePrivateSurfaceKey();
+  const { userId } = useSession();
+  return <ViewerSettings key={JSON.stringify([scope, userId])} />;
+}
+
+function ViewerSettings() {
+  const { signOut, isAuthed, configured, userId } = useSession();
+  const [owner] = useState(captureMessagingOwnerRequest);
+  const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [accountStatus, setAccountStatus] = useState<string | null>(null);
   // A pending deletion request: the account is hidden and is deleted on this
@@ -30,43 +42,41 @@ export default function Settings() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
-      const userId = data.session?.user?.id;
-      if (!userId) return;
+      if (!owner || !current() || data.session?.user?.id !== userId || !userId) return;
       supabase.from('profiles').select('role, account_status').eq('id', userId).maybeSingle().then(({ data: p }) => {
+        if (!current()) return;
         if ((p as any)?.role === 'admin') setIsAdmin(true);
         setAccountStatus((p as any)?.account_status ?? null);
       });
-      getAccountDeletionRequest().then((r) => {
+      getAccountDeletionRequest(owner).then((r) => {
+        if (!current()) return;
         if (r.ok && r.data?.pending) setDeletionScheduledAt(r.data.scheduledAt ?? '');
       });
     });
-  }, []);
+  }, [owner, current, userId]);
 
   useFocusEffect(useCallback(() => {
+    if (!isAdmin || !owner || !current()) return;
     let cancelled = false;
-    async function checkKillSwitches() {
+    const checkKillSwitches = async () => {
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData.session?.access_token;
-        if (!token) return;
-        const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-        const res = await fetch(`${apiBase}/api/admin/feature-flags`, {
-          headers: { Authorization: `Bearer ${token}` },
+        const res = await fetchOwnedApi('/api/admin/feature-flags', {
+          owner, isCurrent: () => !cancelled && current(),
         });
         if (!res.ok || cancelled) return;
         const body = await res.json();
         const flags: Array<{ flag: string; enabled: boolean }> = body?.flags ?? [];
         const count = flags.filter((f) => KILL_SWITCH_FLAGS.includes(f.flag) && f.enabled).length;
-        if (!cancelled) setKillSwitchCount(count);
+        if (!cancelled && current()) setKillSwitchCount(count);
       } catch { }
-    }
+    };
     checkKillSwitches();
     const interval = setInterval(checkKillSwitches, 60_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, []));
+  }, [isAdmin, owner, current]));
 
   const [telegraphDM, setTelegraphDM] = useState(true);
   const [telegraphTrip, setTelegraphTrip] = useState(true);
@@ -121,10 +131,12 @@ export default function Settings() {
         {
           text: 'Deactivate', style: 'destructive',
           onPress: async () => {
-            const res = await deactivateAccount();
+            if (!owner || !current()) return;
+            const res = await deactivateAccount(owner);
+            if (!current()) return;
             if (res.ok) {
               await signOut();
-              router.replace('/(auth)/sign-in');
+              if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
               Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
             }
@@ -143,7 +155,9 @@ export default function Settings() {
         {
           text: 'Reactivate',
           onPress: async () => {
-            const res = await reactivateAccount();
+            if (!owner || !current()) return;
+            const res = await reactivateAccount(owner);
+            if (!current()) return;
             const directive = applyReactivateResult(res);
             if (directive.type === 'success') {
               setAccountStatus(directive.nextStatus);
@@ -166,7 +180,9 @@ export default function Settings() {
         {
           text: 'Request deletion', style: 'destructive',
           onPress: async () => {
-            const res = await requestAccountDeletion();
+            if (!owner || !current()) return;
+            const res = await requestAccountDeletion(owner);
+            if (!current()) return;
             if (res.ok) {
               const scheduledAt = res.data?.scheduledAt ?? null;
               // The server hides the account while the deletion is pending.
@@ -194,7 +210,9 @@ export default function Settings() {
         {
           text: 'Cancel deletion',
           onPress: async () => {
-            const res = await cancelAccountDeletion();
+            if (!owner || !current()) return;
+            const res = await cancelAccountDeletion(owner);
+            if (!current()) return;
             if (res.ok) {
               setDeletionScheduledAt(null);
               setAccountStatus('active');
@@ -276,8 +294,9 @@ export default function Settings() {
 
   async function onItem(label: string) {
     if (label === 'Log out') {
+      if (!current()) return;
       await signOut();
-      router.replace('/(auth)/sign-in');
+      if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
     } else if (label === 'Close Friends') {
       router.push('/close-friends' as any);
     } else if (label === 'Blocked accounts') {

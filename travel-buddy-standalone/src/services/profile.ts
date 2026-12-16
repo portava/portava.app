@@ -1,3 +1,5 @@
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Profile service — wraps the API server's profile endpoints.
  * All mutations route through the API server (service-role pattern, matching
@@ -650,21 +652,21 @@ export async function getAccountStatus(): Promise<ProfileResult<AccountStatusRes
 
 // ── Account controls ──────────────────────────────────────────────────────────
 
-export async function deactivateAccount(): Promise<ProfileResult<{ deactivated: boolean }>> {
+export async function deactivateAccount(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ deactivated: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/deactivate`, {
+    const res = await fetchOwnedApi('/api/me/deactivate', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.deactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -703,42 +705,42 @@ export async function getProfileAnalytics(): Promise<ProfileResult<ProfileAnalyt
   }
 }
 
-export async function reactivateAccount(): Promise<ProfileResult<{ reactivated: boolean }>> {
+export async function reactivateAccount(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ reactivated: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/reactivate`, {
+    const res = await fetchOwnedApi('/api/me/reactivate', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.reactivated !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
-export async function requestAccountDeletion(): Promise<ProfileResult<{ deletionScheduled: boolean; scheduledAt: string | null }>> {
+export async function requestAccountDeletion(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ deletionScheduled: boolean; scheduledAt: string | null }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
+    const res = await fetchOwnedApi('/api/me/delete-request', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.deletionScheduled !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -751,14 +753,12 @@ export interface DeletionRequestState {
 }
 
 /** Whether this account has a pending deletion request, and when it runs. */
-export async function getAccountDeletionRequest(): Promise<ProfileResult<DeletionRequestState>> {
+export async function getAccountDeletionRequest(owner?: MessagingOwnerRequest): Promise<ProfileResult<DeletionRequestState>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchOwnedApi('/api/me/delete-request', {
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -776,21 +776,21 @@ export async function getAccountDeletionRequest(): Promise<ProfileResult<Deletio
 }
 
 /** Cancels a pending deletion request; the server makes the account active again. */
-export async function cancelAccountDeletion(): Promise<ProfileResult<{ cancelled: boolean }>> {
+export async function cancelAccountDeletion(owner?: MessagingOwnerRequest): Promise<ProfileResult<{ cancelled: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/delete-request`, {
+    const res = await fetchOwnedApi('/api/me/delete-request', {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
+      owner,
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    const data = await res.json();
+    if (data?.cancelled !== true) return { ok: false, data: null, errorKind: 'db_error', message: 'The account change was not confirmed. Please check the account status.' };
+    return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
