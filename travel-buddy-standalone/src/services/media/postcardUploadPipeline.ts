@@ -78,6 +78,8 @@ export interface PostcardUploadJob {
   lastError?: string | null;
   /** True while paused on a transient failure; the next run resumes the same stage. */
   retryable?: boolean;
+  /** A previous /complete may have landed. Do not offer a new post from this job. */
+  completionUncertain?: boolean;
   runs: number;
   result?: { stampOverlayApplied?: boolean; stampOverlayError?: string };
 }
@@ -158,10 +160,17 @@ export async function runPostcardUpload(
   const interrupted = () => cancelled() || deps.isCurrent?.() === false;
   const pause = (message: string) => save({ retryable: true, lastError: message });
   const fail = async (message: string) => {
-    if (job.postId) await deps.discardShell(job.postId).catch(() => {});
-    await save({ stage: 'failed', retryable: false, lastError: message });
+    if (job.postId && start.stage !== 'poster') await deps.discardShell(job.postId).catch(() => {});
+    await save({ stage: 'failed', retryable: false, completionUncertain: start.stage === 'poster', lastError: start.stage === 'poster' ? 'Check your postcards before posting again.' : message });
   };
+  // The durable poster checkpoint precedes /complete. After restart the
+  // server may already have committed, even without a saved response.
+  let mayBePublished = start.stage === 'poster';
   const cancel = async () => {
+    if (mayBePublished) {
+      await save({ stage: 'cancelled', retryable: false, lastError: 'Confirmation stopped. Check your postcards before posting again.' });
+      return;
+    }
     if (job.postId && job.mediaId && job.transport === 'resumable') {
       await abandonSlotSession({ postId: job.postId, mediaId: job.mediaId }, deps.resumable.transport);
     }
@@ -269,6 +278,7 @@ export async function runPostcardUpload(
   if (job.stage === 'poster') {
     if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
     if (cancelled()) { await cancel(); return job; }
+    mayBePublished = true;
     const done = await deps.complete(job.postId!, job.mediaId!, {
       mimeType: asset.mimeType,
       fileSizeBytes: job.fileSizeBytes ?? asset.fileSizeBytes ?? 1,

@@ -10,6 +10,7 @@
  */
 import React from 'react';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
+import '../../context/__tests__/callOwnerFixture.ts';
 import type * as ImagePickerNS from 'expo-image-picker';
 
 let resolvePick: ((assets: ImagePickerNS.ImagePickerAsset[] | null) => void) | null = null;

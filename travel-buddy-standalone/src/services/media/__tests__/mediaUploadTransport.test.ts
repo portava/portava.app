@@ -567,6 +567,34 @@ describe('MD284 — the queue owns the upload: it survives the screen, the app a
     assert.deepEqual(calls.discarded, ['post-1']);
   });
 
+  it('never discards a possibly completed upload on restart, cancellation, refusal or retry exhaustion', async () => {
+    for (const outcome of ['cancel', 'refuse', 'offline', 'confirmed']) {
+      storage = memoryStorage();
+      const file = new FakeFile(bytesOf(CHUNK));
+      const calls = freshCalls();
+      const srv = fakeServer(file.size);
+      const first = new PostcardUploadQueue(runtime(pipelineDeps(srv, file, calls, {
+        complete: async () => ({ ok: false, message: 'lost reply', retryable: true }),
+      })));
+      await first.enqueue(input({}, file.size));
+      await first.resumePending();
+      const [pending] = await first.list();
+      assert.equal(pending?.stage, 'poster');
+      const q = new PostcardUploadQueue(runtime(pipelineDeps(srv, file, calls, {
+        complete: async (postId, mediaId) => {
+          assert.deepEqual([postId, mediaId], [pending!.postId, pending!.mediaId]);
+          return outcome === 'confirmed' ? { ok: true, data: {} } : { ok: false, message: outcome, retryable: outcome === 'offline' };
+        },
+      })));
+      if (outcome === 'cancel') q.cancel(pending!.id);
+      for (let i = 0; i < MAX_RUNS + 1; i++) await q.resumePending();
+      assert.deepEqual(calls.discarded, [], outcome);
+      assert.equal(calls.shells, 1);
+      assert.equal(calls.slots, 1);
+      assert.equal((await q.list())[0]!.stage, outcome === 'confirmed' ? 'done' : outcome === 'cancel' ? 'cancelled' : 'failed');
+    }
+  });
+
   it('ships OFF: the transport flag defaults false until a device run proves it', () => {
     _setTestResumableUploadFlag(null);
     assert.equal(isResumableMediaUploadEnabled(), false);

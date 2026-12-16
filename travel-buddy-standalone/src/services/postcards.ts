@@ -9,6 +9,7 @@
  *   5. deleteMedia()         — DELETE /api/postcards/:id/media/:mediaId (owner removal)
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { acknowledgedPostcard, apiCall } from './media/uploadHttp.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 export type PostcardVisibility = 'public' | 'private' | 'trip_only';
@@ -74,9 +75,10 @@ export type UploadProgressCallback = (progress: number) => void;
 
 export interface UploadCancelRef {
   cancel?: () => void;
+  isCurrent?: () => boolean;
 }
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
+type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string; uncertain?: boolean };
 
 /**
  * Convert a server error payload into text safe to show users.
@@ -139,25 +141,18 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) {
-    return { ok: false, message: 'Backend not configured' };
-  }
-  const token = await freshToken();
-  if (!token) return { ok: false, message: 'Please sign in to continue' };
+async function apiPost<T>(path: string, body: unknown, accepts: (status: number, data: Record<string, unknown>) => boolean): Promise<ApiResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, message: 'Backend not configured', uncertain: true };
   try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, message: readableError(json, res.status) };
-    }
-    return { ok: true, data: json as T };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    const res = await apiCall('POST', path, body);
+    const data = res.body as Record<string, unknown> | null;
+    if (data && typeof data === 'object' && accepts(res.status, data)) return { ok: true, data: data as T };
+    // Only an explicit invalid-payload response proves that the first
+    // completion was refused. A proxy, timeout or malformed body cannot.
+    const refused = res.status === 400 && data?.error === 'invalid_payload' && data.ok !== true;
+    return { ok: false, uncertain: !refused, message: readableError(data ?? {}, res.status) };
+  } catch {
+    return { ok: false, uncertain: true, message: 'Could not reach the server. Try again.' };
   }
 }
 
@@ -217,7 +212,7 @@ async function apiDelete(path: string): Promise<ApiResult<unknown>> {
  * that survives a failed discard is the old behaviour, not a new problem.
  */
 export async function discardPostcardShell(postId: string): Promise<void> {
-  await apiDelete(`/api/posts/${encodeURIComponent(postId)}`).catch(() => undefined);
+  await apiCall('DELETE', `/api/posts/${encodeURIComponent(postId)}`).catch(() => undefined);
 }
 
 /** Step 1 — create the post shell. Returns the postId for subsequent steps. */
@@ -236,7 +231,7 @@ export async function createPostcard(
     placeId:         params.placeId,
     canonicalLocationId: params.canonicalLocationId,
     addToPassport:   params.addToPassport ?? true, layoverSessionId: params.layoverSessionId, // census-layover L275
-  });
+  }, (status, data) => status === 201 && typeof data.id === 'string' && !!data.id.trim());
 }
 
 /** Step 2 — reserve a media slot and get a signed upload URL. */
@@ -246,7 +241,8 @@ export async function getUploadUrl(
 ): Promise<ApiResult<{ mediaId: string; uploadUrl: string; path: string }>> {
   return apiPost(
     `/api/postcards/${encodeURIComponent(postId)}/media/upload-url`,
-    params,
+    params, (status, data) => status === 200 && typeof data.mediaId === 'string' && !!data.mediaId.trim()
+      && typeof data.uploadUrl === 'string' && /^https:\/\//i.test(data.uploadUrl) && typeof data.path === 'string',
   );
 }
 
@@ -262,43 +258,41 @@ export function uploadToSignedUrl(
   onProgress?: UploadProgressCallback,
   cancelRef?: UploadCancelRef,
 ): Promise<{ ok: boolean; message?: string }> {
-  return new Promise(async (resolve) => {
-    let blob: Blob;
-    try {
-      const resp = await fetch(fileUri);
-      blob = await resp.blob();
-    } catch (e) {
-      resolve({ ok: false, message: e instanceof Error ? e.message : 'Failed to read file' });
-      return;
-    }
+  return (async () => {
+    const resp = await fetch(fileUri);
+    const blob = await resp.blob();
+    if (cancelRef?.isCurrent?.() === false) return { ok: false, message: 'Upload cancelled' };
+    return new Promise<{ ok: boolean; message?: string }>((resolve) => {
+      const xhr = new XMLHttpRequest();
 
-    const xhr = new XMLHttpRequest();
-
-    if (cancelRef) {
-      cancelRef.cancel = () => {
-        xhr.abort();
-      };
-    }
-
-    xhr.upload.addEventListener('progress', (e) => {
-      if (e.lengthComputable) onProgress?.(e.loaded / e.total);
-    });
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve({ ok: true });
-      } else {
-        resolve({ ok: false, message: `Upload failed (HTTP ${xhr.status})` });
+      if (cancelRef) {
+        cancelRef.cancel = () => {
+          xhr.abort();
+        };
       }
-    };
 
-    xhr.onerror = () => resolve({ ok: false, message: 'Network error during upload' });
-    xhr.onabort = () => resolve({ ok: false, message: 'Upload cancelled' });
+      xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) onProgress?.(e.loaded / e.total);
+      });
 
-    xhr.open('PUT', signedUrl);
-    xhr.setRequestHeader('Content-Type', mimeType);
-    xhr.send(blob);
-  });
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve({ ok: true });
+        } else {
+          resolve({ ok: false, message: `Upload failed (HTTP ${xhr.status})` });
+        }
+      };
+
+      xhr.onerror = () => resolve({ ok: false, message: 'Network error during upload' });
+      xhr.onabort = () => resolve({ ok: false, message: 'Upload cancelled' });
+
+      xhr.open('PUT', signedUrl);
+      xhr.setRequestHeader('Content-Type', mimeType);
+      xhr.timeout = 15 * 60_000;
+      xhr.ontimeout = () => resolve({ ok: false, message: 'Upload timed out' });
+      xhr.send(blob);
+    });
+  })().catch(() => ({ ok: false, message: 'Could not upload the file. Try again.' }));
 }
 
 /** Step 4 — tell the server the upload is done; it marks status=ready and updates counts. */
@@ -308,15 +302,15 @@ export async function completeUpload(
   params: CompleteUploadParams,
 ): Promise<ApiResult<{
   ok: boolean;
-  mediaCount: number;
-  hasVideo: boolean;
+  mediaCount?: number;
+  hasVideo?: boolean;
   /** Present only when a stampOverlay was requested. */
   stampOverlayApplied?: boolean;
   stampOverlayError?: string;
 }>> {
   return apiPost(
     `/api/postcards/${encodeURIComponent(postId)}/media/${encodeURIComponent(mediaId)}/complete`,
-    params,
+    params, acknowledgedPostcard,
   );
 }
 

@@ -12,6 +12,7 @@
  */
 import React from 'react';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
+import { changeSession } from '../../context/__tests__/callOwnerFixture.ts';
 import type * as ImagePickerNS from 'expo-image-picker';
 
 let resolvePick: ((assets: ImagePickerNS.ImagePickerAsset[] | null) => void) | null = null;
@@ -255,4 +256,87 @@ describe('PostcardComposer — MD282 device video compression, through its seam'
     expect(postcards().uploadToSignedUrl.mock.calls[0]![1]).toBe('file:///clip.small.mp4');
     expect(mockCompleteUpload.mock.calls[0]![2]).toEqual(expect.objectContaining({ fileSizeBytes: 900_000, width: 720, height: 1280 }));
   });
+});
+
+describe('Single upload recovery after the server may have posted', () => {
+  const api = jest.requireMock('../../services/postcards.ts') as Record<string, jest.Mock>;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCompleteUpload.mockReset().mockResolvedValue({ ok: true, data: { ok: true, mediaCount: 1, hasVideo: true } });
+    resolvePick = null;
+  });
+  it('checks the original slot after a lost reply, without another upload or deletion', async () => {
+    mockCompleteUpload.mockResolvedValueOnce({ ok: false, uncertain: true, message: 'offline' } as any);
+    const { view, onSuccess } = await pickAndPost('video');
+    expect(mockDiscard).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    const retry = view.getByText('Retry confirmation');
+    await act(async () => { fireEvent.press(retry); fireEvent.press(retry); });
+    expect(mockCompleteUpload).toHaveBeenCalledTimes(2);
+    expect(mockCompleteUpload.mock.calls[1]).toEqual(mockCompleteUpload.mock.calls[0]);
+    for (const fn of [api.createPostcard, api.getUploadUrl, api.uploadToSignedUrl, mockUploadVideoPoster, onSuccess]) expect(fn).toHaveBeenCalledTimes(1);
+    expect(mockDiscard).not.toHaveBeenCalled();
+  });
+  it('never deletes a possibly posted item after a later refusal', async () => {
+    mockCompleteUpload.mockResolvedValueOnce({ ok: false, uncertain: true, message: 'offline' } as any)
+      .mockResolvedValueOnce({ ok: false, message: 'refused' } as any);
+    const { view, onSuccess } = await pickAndPost('image');
+    await act(async () => { fireEvent.press(view.getByText('Retry confirmation')); });
+    expect(mockDiscard).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(view.queryByText('Post')).toBeNull();
+  });
+  it('still removes a definitely refused first attempt and allows editing', async () => {
+    mockCompleteUpload.mockResolvedValueOnce({ ok: false, message: 'Bad media' } as any);
+    const { view, onSuccess } = await pickAndPost('image');
+    expect(view.getByText('Bad media')).toBeTruthy();
+    expect(mockDiscard).toHaveBeenCalledWith('post-1');
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+  it('cancelling during preparation never creates a shell', async () => {
+    let finish!: () => void;
+    mockPrepare.mockImplementationOnce(a => new Promise<Prepared>(resolve => { finish = () => resolve({ ok: true, resized: false, asset: a }); }));
+    const { view } = await pickAndPost('image', undefined, false);
+    await act(async () => { fireEvent.press(view.getByText('Cancel')); finish(); });
+    expect(api.createPostcard).not.toHaveBeenCalled();
+  });
+  it('a fresh login by the same person cannot continue a previous upload', async () => {
+    api.createPostcard.mockImplementationOnce(async () => { changeSession('me'); return { ok: true, data: { id: 'old' } }; });
+    const { onSuccess } = await pickAndPost('image', undefined, false);
+    expect(api.createPostcard).toHaveBeenCalledTimes(1);
+    expect(api.getUploadUrl).not.toHaveBeenCalled();
+    expect(mockDiscard).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+  it('an unmounted screen cannot report a late receipt', async () => {
+    let finish!: () => void;
+    mockCompleteUpload.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: true, data: { ok: true, mediaCount: 1, hasVideo: true } }); }));
+    const { view, onSuccess } = await pickAndPost('video');
+    await view.unmount();
+    await act(async () => { finish(); });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(mockDiscard).not.toHaveBeenCalled();
+  });
+});
+
+it('retires an unanswered confirmation when the same modal moves to another trip', async () => {
+  jest.clearAllMocks();
+  mockCompleteUpload.mockResolvedValueOnce({ ok: false, uncertain: true, message: 'offline' } as any);
+  const { view, onSuccess } = await pickAndPost('image');
+  expect(view.getByText('Retry confirmation')).toBeTruthy();
+  await view.rerender(<PostcardComposer visible tripId="other" onClose={jest.fn()} onSuccess={onSuccess} />);
+  expect(view.queryByText('Retry confirmation')).toBeNull();
+  expect(view.getByText('Library')).toBeTruthy();
+  expect(mockDiscard).not.toHaveBeenCalled();
+  expect(onSuccess).not.toHaveBeenCalled();
+});
+
+it('clears a retained preview on account switching without waiting for a tap', async () => {
+  jest.clearAllMocks();
+  mockPrepare.mockResolvedValueOnce({ ok: false, message: 'Choose a smaller image' });
+  const { view } = await pickAndPost('image', undefined, false);
+  expect(view.getByText('Change')).toBeTruthy();
+  await act(async () => { changeSession('someone-else'); });
+  expect(view.queryByText('Change')).toBeNull();
+  expect(view.getByText('Library')).toBeTruthy();
 });

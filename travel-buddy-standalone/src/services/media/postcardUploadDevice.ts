@@ -9,7 +9,7 @@
 import type { QueueRuntime } from './postcardUploadQueue.ts';
 import type { ApiResult, PipelineDeps, PostcardUploadInput } from './postcardUploadPipeline.ts';
 import type { FileLike } from './resumableUpload.ts';
-import { apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
+import { acknowledgedPostcard, apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
 import { backgroundFile, backgroundPartTransport, loadExpoFs, sweepStagedParts, type FsLike, type PartDescriptor, type StagedSweepResult } from './backgroundTransfer.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
 import { isResumableMediaUploadEnabled } from './uploadTransportFlag.ts';
@@ -37,6 +37,10 @@ async function call<T>(
     r = await apiCall(method, path, body, lifetime);
   } catch (e) {
     return { ok: false, retryable: true, message: e instanceof Error ? e.message : 'Network error' };
+  }
+  if (path.endsWith('/complete') && !acknowledgedPostcard(r.status, r.body)) {
+    const b = r.body as Record<string, unknown> | null;
+    return { ok: false, retryable: !(r.status === 400 && b?.error === 'invalid_payload' && b.ok !== true), message: messageOf(b, r.status) };
   }
   if (r.status >= 200 && r.status < 300) {
     const data = map((r.body ?? {}) as Record<string, unknown>);

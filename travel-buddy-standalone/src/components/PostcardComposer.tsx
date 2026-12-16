@@ -8,7 +8,8 @@
  *   'pick'     — media picker + preview + caption/location/visibility form
  *   'uploading' — progress bar, cancel button
  */
-import React, { useEffect, useRef, useState } from 'react';
+import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, StyleSheet,
   ActivityIndicator, Alert, Image, ScrollView, PanResponder,
@@ -57,7 +58,7 @@ import {
   type StampOverlayDraft,
 } from '../lib/stampOverlay.ts';
 
-type Phase = 'pick' | 'uploading';
+type Phase = 'pick' | 'uploading' | 'confirming' | 'uncertain';
 
 interface PickedAsset {
   uri: string;
@@ -105,7 +106,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<UploadCancelRef>({});
-  const abortedRef = useRef(false);
+  const pending = useRef<Parameters<typeof completeUpload> | null>(null);
   // §37 background upload (uploadTransportFlag; ships OFF): the job id this
   // composer is watching, and its queue subscription. Closing the composer
   // unsubscribes — it does NOT cancel: the queue owns the upload.
@@ -114,8 +115,18 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   const draftOwner = useRef<ReturnType<typeof captureLocalAccount>>(null);
   const generation = useRef(0);
   const handingOff = useRef(false);
-  useEffect(() => () => { generation.current++; queueUnsubRef.current?.(); }, []);
+  useEffect(() => () => { generation.current++; cancelRef.current.cancel?.(); queueUnsubRef.current?.(); }, []);
   const { pickMedia } = useMediaPicker();
+  // A retained modal can be pointed at another trip or another account.
+  useLayoutEffect(() => {
+    const retire = () => {
+      cancelRef.current.cancel?.();
+      stopWatchingQueue();
+      reset();
+    };
+    retire();
+    return onDiscoveryScopeChange(retire);
+  }, [visible, tripId, layover?.sessionId]);
 
   async function pickPostcardMedia() {
     const owner = captureLocalAccount();
@@ -125,7 +136,12 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
       mediaTypes: ['images', 'videos'],
       videoMaxDuration: 60,
     });
-    if (assets?.[0] && selection === generation.current) applyAsset(assets[0], owner);
+    if (!assets?.[0] || selection !== generation.current || handingOff.current) return;
+    if ((owner && !owner.isCurrent()) || (draftOwner.current && !draftOwner.current.isCurrent())) {
+      reset();
+      return;
+    }
+    applyAsset(assets[0], owner);
   }
 
 
@@ -184,6 +200,9 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     setPhase('pick');
     setAsset(null);
     setCaption('');
+    setMentionSuggestions([]);
+    setMentionVisible(false);
+    setMentionLoading(false);
     setPlace(null);
     setCityPickerOpen(false);
     setVisibility(layover ? 'private' : 'public');
@@ -193,15 +212,24 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     setStampOverlay(null);
     setStampPickerOpen(false);
     setPreviewSize(null);
-    abortedRef.current = false;
+    pending.current = null;
+    cancelRef.current = {};
   }
 
   function handleClose() {
+    const attempt = generation.current;
+    if (pending.current) {
+      Alert.alert('Close confirmation?', 'Your postcard may already be posted. Check your postcards before posting again.', [
+        { text: 'Keep open', style: 'cancel' },
+        { text: 'Close', onPress: () => { if (attempt === generation.current) { reset(); onClose(); } } },
+      ]);
+      return;
+    }
     if (phase === 'uploading' && queuedJobRef.current) {
       const jobId = queuedJobRef.current;
       Alert.alert('Upload in progress', 'Your postcard keeps uploading if you close this.', [
-        { text: 'Continue in background', style: 'cancel', onPress: () => { stopWatchingQueue(); reset(); onClose(); } },
-        { text: 'Cancel upload', style: 'destructive', onPress: () => { void cancelQueuedJob(jobId); reset(); onClose(); } },
+        { text: 'Continue in background', style: 'cancel', onPress: () => { if (attempt === generation.current) { stopWatchingQueue(); reset(); onClose(); } } },
+        { text: 'Cancel upload', style: 'destructive', onPress: () => { if (attempt === generation.current) { void cancelQueuedJob(jobId); reset(); onClose(); } } },
       ]);
       return;
     }
@@ -212,7 +240,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
           text: 'Cancel upload',
           style: 'destructive',
           onPress: () => {
-            abortedRef.current = true;
+            if (generation.current !== attempt || pending.current) return;
             cancelRef.current.cancel?.();
             reset();
             onClose();
@@ -289,121 +317,108 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     const queued = isResumableMediaUploadEnabled();
     const owner = draftOwner.current;
     const attempt = generation.current;
-    if (queued) {
-      if (!owner?.isCurrent()) { reset(); setError('Choose your photo or video again after signing in.'); return; }
-      handingOff.current = true;
-    }
+    if (!owner?.isCurrent()) { reset(); setError('Choose your photo or video again after signing in.'); return; }
+    handingOff.current = true;
+    const current = () => generation.current === attempt && owner.isCurrent();
     setError(null);
-    setPhase('uploading');
-    setProgress(0);
-    abortedRef.current = false;
-
-    // §40 mediaProcessing — a photo OUTSIDE the server's envelope (longest edge
-    // over 4096 px, or over 15 MB) is resized on this device, so it neither
-    // travels whole only to be resampled nor is refused on arrival. A photo
-    // inside the envelope, and every video, is uploaded untouched.
-    if (queued && owner) {
-      try {
-        const upload = await withinServerEnvelope(asset);
-        if (upload && generation.current === attempt) await postThroughQueue(upload, owner, attempt);
-      } catch {
-        if (generation.current !== attempt) return;
-        if (!owner.isCurrent()) { reset(); return; }
-        setError('Could not save this upload on your device. Try posting again.');
-        setPhase('pick');
-      } finally {
-        if (generation.current === attempt) handingOff.current = false;
+    let shell: string | undefined;
+    try {
+      if (pending.current) {
+        await confirmUpload(pending.current, current, true);
+        return;
       }
-      return;
-    }
-    const upload = await withinServerEnvelope(asset);
-    if (!upload) return;
-
-    // Structured canonical location via the shared Place → payload mapping
-    // (same one the Memory composer uses): city/country strings for display
-    // and stamps, place-level coordinates, placeId for the provider
-    // reference, canonicalId linking to the universal location registry.
-    // All optional — posting works without one.
-    const postRes = await createPostcard({
-      caption: caption.trim() || undefined,
-      visibility,
-      ...postcardLocationFields(place, layover), ...tripFields, // census-layover L275: a layover postcard sends only its layover id
-      addToPassport: true,
-    });
-
-    if (!postRes.ok || abortedRef.current) {
-      // The shell is a real, publicly-visible posts row created before any bytes
-      // exist. Whenever we bail after it was created, discard it — otherwise the
-      // attempt leaves an empty active post on the author's profile that nothing
-      // reaps (sweep-orphans collects post_media rows only, never the posts row).
-      if (postRes.ok) void discardPostcardShell(postRes.data.id);
-      if (!abortedRef.current) {
-        setError(postRes.ok ? 'Upload cancelled' : postRes.message);
-        setPhase('pick');
+      setPhase('uploading');
+      setProgress(0);
+      const upload = await withinServerEnvelope(asset, current);
+      if (!upload || !current()) return;
+      if (queued) {
+        await postThroughQueue(upload, owner, attempt);
+        return;
       }
-      return;
-    }
 
-    const postId = postRes.data.id;
+      // Structured canonical location via the shared Place → payload mapping
+      // (same one the Memory composer uses): city/country strings for display
+      // and stamps, place-level coordinates, placeId for the provider
+      // reference, canonicalId linking to the universal location registry.
+      // All optional — posting works without one.
+      const postRes = await createPostcard({
+        caption: caption.trim() || undefined,
+        visibility,
+        ...postcardLocationFields(place, layover), ...tripFields, // census-layover L275: a layover postcard sends only its layover id
+        addToPassport: true,
+      });
 
-    const urlRes = await getUploadUrl(postId, {
-      mimeType: upload.mimeType,
-      fileSizeBytes: upload.fileSizeBytes > 0 ? upload.fileSizeBytes : 1,
-    });
-
-    if (!urlRes.ok || abortedRef.current) {
-      void discardPostcardShell(postId);
-      if (!abortedRef.current) {
-        setError(urlRes.ok ? 'Upload cancelled' : urlRes.message);
-        setPhase('pick');
+      if (!postRes.ok) {
+        if (current()) { setError(postRes.message); setPhase('pick'); }
+        return;
       }
-      return;
-    }
+      const postId = postRes.data.id;
+      shell = postId;
+      if (!current()) return;
+      const urlRes = await getUploadUrl(postId, {
+        mimeType: upload.mimeType,
+        fileSizeBytes: upload.fileSizeBytes > 0 ? upload.fileSizeBytes : 1,
+      });
 
-    const { mediaId, uploadUrl } = urlRes.data;
+      if (!current()) return;
+      if (!urlRes.ok) { setError(urlRes.message); setPhase('pick'); return; }
+      const { mediaId, uploadUrl } = urlRes.data;
 
-    const uploadRes = await uploadToSignedUrl(
-      uploadUrl,
-      upload.uri,
-      upload.mimeType,
-      (p) => setProgress(p),
-      cancelRef.current,
-    );
+      cancelRef.current = { isCurrent: current };
+      const uploadRes = await uploadToSignedUrl(
+        uploadUrl,
+        upload.uri,
+        upload.mimeType,
+        (p) => { if (current()) setProgress(p); },
+        cancelRef.current,
+      );
 
-    if (!uploadRes.ok || abortedRef.current) {
-      void discardPostcardShell(postId);
-      if (!abortedRef.current) {
-        setError(uploadRes.message ?? 'Upload failed');
+      if (!current()) return;
+      if (!uploadRes.ok) { setError(uploadRes.message ?? 'Upload failed'); setPhase('pick'); return; }
+
+      // §37 "Thumbnail generation": a video postcard gets a real poster frame,
+      // extracted on this device and stored by the server beside the video (the
+      // server has no decoder). Fail-soft — a video without one still posts.
+      const thumbnailPath = upload.isVideo ? await uploadVideoPoster(postId, mediaId, upload.uri) : null;
+      if (!current()) return;
+      const request: Parameters<typeof completeUpload> = [postId, mediaId, {
+        mimeType: upload.mimeType,
+        fileSizeBytes: upload.fileSizeBytes > 0 ? upload.fileSizeBytes : 1,
+        durationSeconds: upload.durationSeconds,
+        width: upload.width,
+        height: upload.height,
+        thumbnailPath: thumbnailPath ?? undefined,
+        stampOverlay:
+          stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
+      }];
+      // A lost completion reply can mean a published post. Stop shell cleanup.
+      shell = undefined;
+      await confirmUpload(request, current, false);
+    } catch {
+      if (!current()) return;
+      if (pending.current) setPhase('uncertain');
+      else {
+        setError(queued ? 'Could not save this upload on your device. Try posting again.' : 'Could not upload your postcard. Try again.');
         setPhase('pick');
       }
-      return;
+    } finally {
+      if (shell && owner.isCurrent()) void discardPostcardShell(shell);
+      if (generation.current === attempt) {
+        handingOff.current = false;
+        if (!owner.isCurrent()) reset();
+      }
     }
+  }
 
-    // §37 "Thumbnail generation": a video postcard gets a real poster frame,
-    // extracted on this device and stored by the server beside the video (the
-    // server has no decoder). Fail-soft — a video without one still posts.
-    const thumbnailPath = upload.isVideo ? await uploadVideoPoster(postId, mediaId, upload.uri) : null;
-    if (abortedRef.current) {
-      void discardPostcardShell(postId);
-      return;
-    }
-
-    const completeRes = await completeUpload(postId, mediaId, {
-      mimeType: upload.mimeType,
-      fileSizeBytes: upload.fileSizeBytes > 0 ? upload.fileSizeBytes : 1,
-      durationSeconds: upload.durationSeconds,
-      width: upload.width,
-      height: upload.height,
-      thumbnailPath: thumbnailPath ?? undefined,
-      stampOverlay:
-        stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
-    });
-
+  async function confirmUpload(request: Parameters<typeof completeUpload>, current: () => boolean, replay: boolean) {
+    pending.current = request;
+    setPhase('confirming');
+    const completeRes = await completeUpload(...request);
+    if (!current()) return;
     if (!completeRes.ok) {
-      // Completion is rejected as retryable (e.g. the server's fail-closed byte
-      // verification), and the composer resets to 'pick' — so a retry creates a
-      // fresh shell. Discard this one rather than stranding it.
-      void discardPostcardShell(postId);
+      if (completeRes.uncertain || replay) { setPhase('uncertain'); return; }
+      pending.current = null;
+      void discardPostcardShell(request[0]);
       setError(completeRes.message);
       setPhase('pick');
       return;
@@ -423,7 +438,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
   }
 
   /** The picked asset, brought inside the server's envelope — or null (error already shown). */
-  async function withinServerEnvelope(picked: PickedAsset): Promise<PickedAsset | null> {
+  async function withinServerEnvelope(picked: PickedAsset, current: () => boolean): Promise<PickedAsset | null> {
     if (picked.isVideo) return (await compressVideoForUpload(picked)).video; // §37 MD282: the SAME asset unless a compressor module is in the binary AND its switch is on (both absent today)
     const prepared = await prepareImageForUpload(
       normalizePickedAsset({
@@ -436,6 +451,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
         type: 'image',
       }),
     );
+    if (!current()) return null;
     if (!prepared.ok) {
       setError(prepared.message);
       setPhase('pick');
@@ -506,7 +522,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
     queuedJobRef.current = job.id;
     queueUnsubRef.current?.();
     queueUnsubRef.current = queue.subscribe((e) => {
-      if (e.job.id !== job.id || e.job.accountId !== owner.ownerId || !owner.isCurrent()) return;
+      if (generation.current !== attempt || e.job.id !== job.id || e.job.accountId !== owner.ownerId || !owner.isCurrent()) return;
       if (e.paused) { setError('Upload paused. Return to the app to try again.'); return; }
       if (typeof e.progress === 'number') setProgress(e.progress);
       if (e.job.stage === 'done') {
@@ -518,6 +534,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
         if (warning) Alert.alert('Posted without stamp', warning);
       } else if (e.job.stage === 'failed') {
         stopWatchingQueue();
+        if (e.job.completionUncertain) reset();
         setError(e.job.lastError ?? 'Upload failed');
         setPhase('pick');
       } else if (e.job.retryable) {
@@ -784,6 +801,27 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
           </KeyboardSafeView>
         )}
 
+        {(phase === 'confirming' || phase === 'uncertain') && (
+          <View style={s.uploadingWrap}>
+            {phase === 'confirming' ? (
+              <>
+                <ActivityIndicator size="large" color={color.signal} />
+                <Text accessibilityLiveRegion="polite" style={s.uploadingTitle}>Confirming your postcard…</Text>
+              </>
+            ) : (
+              <>
+                <Text accessibilityRole="alert" style={s.errorText}>Your postcard may already be posted. Retry confirmation without uploading again.</Text>
+                <Pressable accessibilityRole="button" style={s.postBtn} onPress={handlePost}>
+                  <Text style={s.postBtnText}>Retry confirmation</Text>
+                </Pressable>
+              </>
+            )}
+            <Pressable accessibilityRole="button" style={s.cancelUploadBtn} onPress={handleClose}>
+              <Text style={s.cancelUploadText}>Close</Text>
+            </Pressable>
+          </View>
+        )}
+
         {phase === 'uploading' && (
           <View style={s.uploadingWrap}>
             <ActivityIndicator size="large" color={color.signal} />
@@ -800,7 +838,7 @@ export function PostcardComposer({ visible, onClose, onSuccess, layover = null, 
             <Pressable
               style={s.cancelUploadBtn}
               onPress={() => {
-                abortedRef.current = true;
+                if (pending.current) { handleClose(); return; }
                 cancelRef.current.cancel?.();
                 if (queuedJobRef.current) void cancelQueuedJob(queuedJobRef.current);
                 reset();

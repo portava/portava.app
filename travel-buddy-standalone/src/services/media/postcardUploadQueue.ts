@@ -200,8 +200,8 @@ export class PostcardUploadQueue {
       try {
       let job = stored;
       if (job.runs >= MAX_RUNS) {
-        if (job.postId) await deps.discardShell(job.postId).catch(() => {});
-        job = { ...job, stage: 'failed', retryable: false, lastError: 'Upload gave up after repeated failures', updatedAt: this.rt.now() };
+        if (job.postId && job.stage !== 'poster') await deps.discardShell(job.postId).catch(() => {});
+        job = { ...job, stage: 'failed', retryable: false, completionUncertain: job.stage === 'poster', lastError: job.stage === 'poster' ? 'Confirmation timed out. Check your postcards before posting again.' : 'Upload gave up after repeated failures', updatedAt: this.rt.now() };
         await this.upsert(accountId, job);
         if (deps.isCurrent?.() !== false) this.emit({ job });
         continue;

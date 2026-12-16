@@ -392,6 +392,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  __flagRows = [];
   resetDb();
   __videoTotalBytes = 500_000;
   __videoHeadBytes = __testMp4Head();
@@ -780,6 +781,27 @@ describe('POST /api/postcards/:id/media/:mediaId/complete', () => {
     assert.equal(status, 200);
     assert.equal(allPostcards.length, 0, 'no postcard when add_to_passport=false');
   });
+
+  for (const held of [false, true]) {
+    it(`replaying a lost completion preserves media, counts, passport and moderation (held=${held})`, async () => {
+      if (held) __flagRows = [{ flag: 'media_moderation_classifier_enabled', enabled: true }];
+      seedPendingImage();
+      const path = `/postcards/${POST_ID}/media/${MEDIA_ID}/complete`;
+      const payload = { mimeType: 'image/jpeg', fileSizeBytes: 500_000 };
+      const first = await apiReq('POST', path, payload, TOKEN_OWNER);
+      assert.equal(first.status, 200);
+      assert.equal(allPostMedia[0].moderation_status, held ? 'flagged' : 'approved');
+      assert.equal(posts[POST_ID].media_count, held ? 0 : 1);
+      assert.equal(allPostcards.length, held ? 0 : 1);
+      const state = () => JSON.stringify([posts, allPostMedia, allPostcards, __storageUploads.length]);
+      const previous = state();
+      assert.equal((await apiReq('POST', path, payload, TOKEN_OTHER)).status, 403);
+      const replay = await apiReq('POST', path, payload, TOKEN_OWNER);
+      assert.equal(replay.status, 200);
+      assert.equal(replay.body.ok, true);
+      assert.equal(state(), previous);
+    });
+  }
 
   it('is idempotent — calling complete on an already-ready item returns 200', async () => {
     allPostMedia.push({
