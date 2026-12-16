@@ -72,6 +72,7 @@ jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
 
+import { postAuthDestination, setPostAuthRedirect, clearPostAuthRedirect } from '../../lib/postAuthRedirect.ts';
 import { SessionProvider, useSession } from '../SessionContext.tsx';
 import {
   currentDiscoveryScope,
@@ -100,6 +101,25 @@ async function mountProvider() {
 }
 
 describe('SessionProvider → Discovery viewer scope', () => {
+  it.each(['user-y', null])('retires an unconsumed invite before publishing %s', async next => {
+    await mountProvider();
+    setPostAuthRedirect('/invite/unconsumed');
+    await act(async () => { mockAuthCallback!('user-x'); });
+    expect(postAuthDestination()).toBe('/invite/unconsumed');
+    await act(async () => { mockAuthCallback!(next); });
+    expect(postAuthDestination()).toBe('/(tabs)');
+  });
+
+  it('retains a signed-out invite on first sign-in, including double redirect', async () => {
+    await mountProvider();
+    await act(async () => { mockAuthCallback!(null); });
+    setPostAuthRedirect('/invite/requested');
+    await act(async () => { mockAuthCallback!('user-y'); });
+    expect(postAuthDestination()).toBe('/invite/requested');
+    expect(postAuthDestination()).toBe('/invite/requested');
+    clearPostAuthRedirect();
+  });
+
   it('the initial session names the viewer', async () => {
     await mountProvider();
     expect(currentDiscoveryScope().viewer).toBe('u:user-x');
@@ -144,7 +164,9 @@ describe('SessionProvider → Discovery viewer scope', () => {
     await mountProvider();
     const cleared = jest.fn();
     const off = onDiscoveryScopeChange(cleared);
+    setPostAuthRedirect('/invite/unconsumed');
     await act(async () => { await signOutFromUi!(); });
+    expect(postAuthDestination()).toBe('/(tabs)');
     expect(currentDiscoveryScope().viewer).toBe('anon');
     expect(cleared).toHaveBeenCalled();
     off();

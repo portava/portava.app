@@ -5,7 +5,8 @@
  */
 import { supabase, isSupabaseConfigured, authedClient } from '../lib/supabase.ts';
 import type { TripStatus, TripVisibility } from '../types/models.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import type { TripDestinationGeo } from '../lib/tripDestinationGeo.ts'; const TRIP_GEO_KEYS = ['destinationLat', 'destinationLng', 'destinationPlaceId', 'timezone'] as const;
+import { MAX_INVITE_ACCEPT_ATTEMPTS, isRetriableStatus, retryDelayMs } from '../lib/inviteRetryGuard.ts';
+import { isCurrentSessionToken, freshToken as freshApiToken } from './apiToken.ts'; import type { TripDestinationGeo } from '../lib/tripDestinationGeo.ts'; const TRIP_GEO_KEYS = ['destinationLat', 'destinationLng', 'destinationPlaceId', 'timezone'] as const;
 
 const API_BASE = (() => {
   const d = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -525,15 +526,28 @@ export interface InvitePreviewResult {
 }
 
 /**
+ * Keep a join and all its retries attached to the opened invitation.
+ * SessionContext retires the viewer synchronously before React repaints.
+ */
+type InviteReader = { userId: string; current: () => boolean };
+
+async function inviteToken(reader: InviteReader): Promise<string | null> {
+  if (!reader.current()) return null;
+  const token = await freshToken();
+  if (!token || !reader.current() || !await isCurrentSessionToken(reader.userId, token)) return null;
+  return reader.current() ? token : null;
+}
+
+/**
  * Fetch a non-sensitive preview of the trip for a given invite token.
  * Requires the caller to be authenticated; returns `error: 'not_authenticated'` if not.
  * Returns `gone: true` when the link is expired, revoked, or exhausted.
  * Sets `goneReason: 'trip_inactive'` when the 410 is specifically because the
  * trip itself has ended or been cancelled (vs the link being revoked/expired).
  */
-export async function previewInviteLink(token: string): Promise<InvitePreviewResult> {
-  const accessToken = await freshToken();
-  if (!accessToken) return { data: null, error: 'not_authenticated' };
+export async function previewInviteLink(token: string, reader: InviteReader): Promise<InvitePreviewResult> {
+  const accessToken = await inviteToken(reader);
+  if (!accessToken || !reader.current()) return { data: null, error: 'not_authenticated' };
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   const res = await fetch(
     `${apiBase}/api/trips/invite-link/${encodeURIComponent(token)}/preview`,
@@ -577,20 +591,21 @@ export interface AcceptInviteResult {
  * (e.g. 410 Gone, 403 Forbidden) are never retried — they represent a definitive
  * server decision.
  */
-export async function acceptInviteByToken(token: string): Promise<AcceptInviteResult> {
-  const accessToken = await freshToken();
-  if (!accessToken) return { tripId: null, alreadyMember: false, error: 'not_authenticated' };
+export async function acceptInviteByToken(token: string, reader: InviteReader): Promise<AcceptInviteResult> {
+  const refused = { tripId: null, alreadyMember: false, error: 'not_authenticated' };
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   const url = `${apiBase}/api/trips/invite-link/${encodeURIComponent(token)}/accept`;
 
-  const MAX_ATTEMPTS = 3;
   let lastError: string = 'error';
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < MAX_INVITE_ACCEPT_ATTEMPTS; attempt++) {
     if (attempt > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 500 * attempt));
+      if (!reader.current()) return refused;
+      await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs(attempt)));
     }
     try {
+      const accessToken = await inviteToken(reader);
+      if (!accessToken || !reader.current()) return refused;
       const res = await fetch(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -599,13 +614,14 @@ export async function acceptInviteByToken(token: string): Promise<AcceptInviteRe
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as Record<string, unknown>;
         const errCode = (body?.error as string) ?? 'error';
-        if (res.status >= 400 && res.status < 500) {
+        if (!isRetriableStatus(res.status)) {
           return { tripId: null, alreadyMember: false, error: errCode, reason: (body?.reason as string) ?? undefined };
         }
         lastError = errCode;
         continue;
       }
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+      if (!reader.current()) return refused;
       return {
         tripId: (body.tripId as string) ?? null,
         alreadyMember: body.status === 'already_member',

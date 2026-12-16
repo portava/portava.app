@@ -1,3 +1,4 @@
+import { clearPostAuthRedirect } from '../lib/postAuthRedirect.ts';
 import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { AppState } from 'react-native';
@@ -113,6 +114,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const epoch = ++authEpoch;
       const outgoingUserId = lastUid;
       const changed = outgoingUserId !== undefined && uid !== outgoingUserId;
+      if (changed && outgoingUserId) clearPostAuthRedirect();
       if (changed) { telegraphRealtime.setViewer(null); clearThreadCursors(); }
       lastUid = uid;
       setDiscoveryViewerFromSession(uid);
@@ -307,6 +309,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   const signOut = useCallback(async () => {
+    clearPostAuthRedirect();
     // Clear per-user caches before wiping the userId so we can still
     // reference the outgoing user's id inside the clear calls.
     if (userId) {

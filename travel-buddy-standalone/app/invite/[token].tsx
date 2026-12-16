@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForUser, onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope.ts';
+import React, { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator,
   StyleSheet, Alert, ScrollView,
@@ -29,34 +30,87 @@ function formatDateRange(start: string | null, end: string | null): string {
 
 export default function InviteLinkScreen() {
   const { token } = useLocalSearchParams<{ token: string }>();
+  const { configured, isAuthed, userId, loading } = useSession();
+  const viewer = isAuthed ? userId : null;
+  // Invalidate the old content even while SessionContext is clearing private
+  // storage before publishing the next account.
+  const activeViewer = useSyncExternalStore(onDiscoveryScopeChange, () => currentDiscoveryScope().viewer);
+  const opened = useRef({ token, viewer });
+  if (opened.current.token !== token) opened.current = { token, viewer };
+  if (!opened.current.viewer && viewer) opened.current.viewer = viewer;
+  // A token opened by a signed-in person must not be submitted to the next
+  // account. Opening the invitation again starts a new review.
+  if (opened.current.viewer && (opened.current.viewer !== viewer || activeViewer !== viewerKeyForUser(viewer))) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.heading}>Account changed</Text>
+        <Text style={styles.bodyText}>Open the invitation again to review it with this account.</Text>
+        <Pressable accessibilityRole="button" style={styles.ghostBtn} onPress={() => router.replace('/')}>
+          <Text style={styles.ghostBtnText}>Go back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return <InviteContent key={JSON.stringify([viewer, token])} token={token} userId={viewer} configured={configured} loading={loading} />;
+}
+
+function InviteContent({ token, userId, configured, loading }: {
+  token?: string; userId: string | null; configured: boolean; loading: boolean;
+}) {
   const insets = useSafeAreaInsets();
-  const { configured, isAuthed } = useSession();
+  const generation = useRef(0);
+  const joinPending = useRef(false);
+  const reader = useCallback(() => {
+    const request = ++generation.current;
+    const scope = currentDiscoveryScope();
+    return {
+      userId: userId ?? '',
+      attached: () => generation.current === request,
+      current: () => generation.current === request && scope.viewer === viewerKeyForUser(userId) && isCurrentDiscoveryScope(scope),
+    };
+  }, [userId]);
   const [screen, setScreen] = useState<ScreenState>({ kind: 'loading' });
   const [joining, setJoining] = useState(false);
 
   const load = useCallback(async () => {
-    if (!configured) return;
-    if (!isAuthed) { setScreen({ kind: 'not_authed' }); return; }
+    if (loading) return;
+    if (!configured) { setScreen({ kind: 'error' }); return; }
+    if (!userId) { setScreen({ kind: 'not_authed' }); return; }
     if (!token) { setScreen({ kind: 'gone', message: 'Invalid invite link.' }); return; }
     // Signed in and on the invite: the sign-in detour (if any) is finished.
     clearPostAuthRedirect();
     setScreen({ kind: 'loading' });
-    const result = await previewInviteLink(token);
-    setScreen(mapInvitePreviewToScreenState(result));
-  }, [configured, isAuthed, token]);
+    const owner = reader();
+    try {
+      const result = await previewInviteLink(token, owner);
+      if (owner.attached()) setScreen(owner.current() ? mapInvitePreviewToScreenState(result) : { kind: 'error' });
+    } catch {
+      if (owner.attached()) setScreen({ kind: 'error' });
+    }
+  }, [configured, userId, loading, token, reader]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { generation.current += 1; };
+  }, [load]);
 
   const handleClose = useCallback(() => {
+    generation.current += 1;
     if (router.canGoBack()) router.back();
     else router.replace('/');
   }, []);
 
   async function handleAccept(preview: InvitePreview) {
-    if (joining || !token) return;
+    if (joinPending.current || !token || !userId) return;
+    const owner = reader();
+    if (!owner.current()) return;
+    joinPending.current = true;
     setJoining(true);
-    const result = await acceptInviteByToken(token);
+    const result = await acceptInviteByToken(token, owner);
+    if (!owner.attached()) return;
+    joinPending.current = false;
     setJoining(false);
+    if (!owner.current()) { setScreen({ kind: 'error' }); return; }
     const action = mapAcceptResultToAction(result, preview.tripId);
     switch (action.kind) {
       case 'navigate':
@@ -81,7 +135,7 @@ export default function InviteLinkScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: pt, paddingBottom: pb }]}>
-      <Pressable style={styles.closeBtn} hitSlop={12} onPress={handleClose}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close invitation" style={styles.closeBtn} hitSlop={12} onPress={handleClose}>
         <X size={20} color={color.ink} />
       </Pressable>
 
@@ -183,7 +237,7 @@ export default function InviteLinkScreen() {
         <View style={styles.center}>
           <Text style={styles.heading}>Something went wrong</Text>
           <Text style={styles.bodyText}>We couldn't load this invite. Try again.</Text>
-          <Pressable style={styles.primaryBtn} onPress={load}>
+          <Pressable accessibilityRole="button" style={styles.primaryBtn} onPress={load}>
             <Text style={styles.primaryBtnText}>Retry</Text>
           </Pressable>
         </View>
@@ -314,6 +368,9 @@ export default function InviteLinkScreen() {
 
           <Pressable
             style={[styles.primaryBtn, styles.primaryBtnFull, joining && styles.btnDisabled]}
+            accessibilityRole="button"
+            accessibilityLabel={joining ? 'Joining trip' : 'Accept Invite'}
+            accessibilityState={{ busy: joining, disabled: joining }}
             disabled={joining}
             onPress={() => handleAccept(screen.preview)}
           >
