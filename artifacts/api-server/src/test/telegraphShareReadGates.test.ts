@@ -115,7 +115,7 @@ function tables(): Record<string, Row[]> {
     event_rsvps: [],
     user_friendships: [],
     feature_flags: [],
-    message_thread_members: [],
+    message_thread_members: [{ thread_id: THREAD, user_id: ALICE, left_at: null, trip_return_from_at: null }],
     media_assets: [{ id: MEDIA, owner_user_id: BOB, caption: "The alley at dusk", alt_text: null, media_type: "image", thumbnail_url: "post-media/x/m1t.jpg", public_url: "post-media/x/m1.jpg", visibility: "public", moderation_status: "approved", processing_status: "ready", updated_at: "2026-05-01T00:00:00.000Z" }],
     profiles: [
       { id: BOB, handle: "bob", name: "Robert Realname", avatar_url: "post-media/x/bob.jpg", account_status: "active", is_private: false, passport_visibility: "public", updated_at: "2026-05-01T00:00:00.000Z" }, // census-telegraph T446 (B58 TM-1): image fixtures are storage refs — shareables.ts#proj withholds any other host
@@ -746,6 +746,17 @@ describe("Telegraph share card — LAYOVER_PLAN under the §14.3 history bound (
   it("bound ON and the viewer's membership UNREADABLE: unknown, never a card", async () => {
     const r = await card("LAYOVER_PLAN", LAY, shared("2026-10-01T00:00:00.000Z", true), new Set(["message_thread_members"]));
     assert.equal(r.available === false && r.reason, "unknown");
+  });
+
+  it("bound OFF still withholds pre-return shares and refuses a missing or departed membership", async () => {
+    const db = shared(null, false);
+    const member = { thread_id: THREAD, user_id: ALICE, left_at: null, trip_return_from_at: "2026-10-04T00:00:00.000Z" };
+    for (const rows of [[member], [], [{ ...member, left_at: SHARED_AT, trip_return_from_at: null }]]) {
+      db.message_thread_members = rows;
+      const result = await card("LAYOVER_PLAN", LAY, db);
+      assert.equal(result.available, false);
+      assert.equal(result.available === false && result.reason, "private");
+    }
   });
 
   it("bound ON and the viewer holds no membership row: refused", async () => {

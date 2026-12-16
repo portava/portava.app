@@ -1158,7 +1158,7 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * read takes the same bound through the same helpers
  * (services/groupChatHistoryBound.ts), so a member admitted after the owner's
  * share — who cannot read that message — does not resolve the card by id.
- * Flag off: no membership read, and the query is what it was.
+ * Trip return windows still apply when general history bounds are off.
  */
 async function ownerSharedIntoThread(
   client: SupabaseClient,
@@ -1170,20 +1170,17 @@ async function ownerSharedIntoThread(
 ): Promise<"shared" | "not_shared" | "unreadable"> {
   if (!conversationId || typeof ownerId !== "string" || !UUID_SHAPE.test(objectId)) return "not_shared";
   const boundOn = await historyBoundEnabled(client);
-  let visibleFrom: string | null = null;
-  if (boundOn) {
-    const { data: membership, error: mErr } = await client
-      .from("message_thread_members")
-      // A literal, not membershipSelect(...): check:write-path-columns resolves only
-      // literals and same-file consts, and this branch runs only with the bound on.
-      .select("thread_id, user_id, visible_from_at")
-      .eq("thread_id", conversationId)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return "unreadable";
-    if (!membership) return "not_shared";
-    visibleFrom = visibleFromOf(membership as { visible_from_at?: string | null }, boundOn);
-  }
+  const member = boundOn
+    ? client.from("message_thread_members").select("thread_id, user_id, visible_from_at")
+    : client.from("message_thread_members").select("thread_id, user_id, trip_return_from_at");
+  const { data: membership, error: mErr } = await member
+    .eq("thread_id", conversationId)
+    .eq("user_id", viewerId)
+    .is("left_at", null)
+    .maybeSingle();
+  if (mErr) return "unreadable";
+  if (!membership) return "not_shared";
+  const visibleFrom = visibleFromOf(membership, boundOn);
   const query = client
     .from("messages")
     .select("id, body, content_ref")

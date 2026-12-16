@@ -71,7 +71,7 @@ export async function readSequenceResume(sc: any, userId: string, cursors: Reado
   const boundOn = await historyBoundEnabled(sc);
   const rosterQuery = boundOn
     ? sc.from("message_thread_members").select("thread_id, visible_from_at")
-    : sc.from("message_thread_members").select("thread_id");
+    : sc.from("message_thread_members").select("thread_id, trip_return_from_at");
   const { data: memberRows, error: memberErr } = await rosterQuery
     .eq("user_id", userId)
     .is("left_at", null)

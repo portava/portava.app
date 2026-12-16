@@ -1037,6 +1037,15 @@ describe("T366 hardening, round 3 — the verifier's three shapes (verification 
         for (const x of c[0]!.creates) assert.ok(r.components.some((k) => x === `call:${k}`), `${x} is not a reviewed component`);
       });
     }
+    it("PIN — Circle opens a thread and feeds its social list to CircleUserRow", () => {
+      const src = stripComments(readFileSync(join(CLIENT,"app/circle.tsx"),"utf8"));
+      const open = src.slice(src.indexOf("async function handleOpenCircleChat()"),src.indexOf("const freeCount"));
+      assert.match(open,/const \{ threadId, title \} = res\.data/);
+      assert.match(open,/router\.push\(\x60\/messages\/\$\{threadId\}/);
+      assert.doesNotMatch(open,/setFollowing|setFollowers|createMemory|addMemoryItem|saveMessageAsMemoryDraft/);
+      assert.match(src,/const list = tab === 'circle' \? following : followers/);
+      assert.match(src,/list\.map\(\(u\) => \(\s*<CircleUserRow key=\{u\.id\} u=\{u\}/);
+    });
     it("PIN — the thread screen's LongPressActionSheet creates ONE message's private draft, only on its own press", () => {
       const src = stripComments(readFileSync(join(CLIENT, "app/messages/[id].tsx"), "utf8"));
       const sheet = src.slice(src.indexOf("function LongPressActionSheet("), src.indexOf("export default function TelegraphThread("));
@@ -1405,7 +1414,7 @@ describe("T366 wave 5 correction — a history read consumed only as a yes/no (R
   const clientViolations = (a: Analysis) => a.files.flatMap((f) => a.crossings(f)
     .filter((c) => !REVIEWED_CLIENT_JSX_NON_FLOWS.some((r) => relative(CLIENT, f) === r.file && c.unit.startsWith(r.unit) && c.creates.every((x) => r.components.some((k) => x === `call:${k}`))))
     .map((c) => `${relative(CLIENT, f)} :: ${c.unit} — reads ${c.reads.join(",")} → creates ${c.creates.join(",")}`)).sort();
-  const MEMORY_DETAIL = "app/memory/[id].tsx :: export default function MemoryDetailScreen()";
+  const MEMORY_DETAIL = "app/memory/[id].tsx :: function MemoryDetail({ id, userId, social, requestedAction, claimAction }:";
 
   it("every entry holds on the real tree: a declared boolean, primitive parameters, no module state, exactly its reads and selects", () => {
     assert.ok(REVIEWED_PREDICATE_READS.length >= 1);

@@ -284,7 +284,7 @@ the member's earliest message also returns every OTHER sender's message after
 that instant, which is most of the gap §14.3 exists to deny.
 
 **What accepting it commits to, measured.**
-`artifacts/api-server/src/services/groupChatHistoryBound.ts:109#export function withinWindow`
+`artifacts/api-server/src/services/groupChatHistoryBound.ts:89#export function withinWindow`
 has **31 call sites across 13 files**, but it is one predicate, so all 31
 inherit the carve-out untouched. **18 of those paths also push the bound into
 the query first** as a `created_at` `.gte`, so a carve-out written only in

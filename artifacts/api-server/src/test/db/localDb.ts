@@ -160,7 +160,7 @@ export function creatorLedgerPurgeSql(beneficiaryIds: readonly string[], booking
 }
 
 /** Fixture flags are scoped to this test, including on assertion failure. */
-export function setFlag(t:import('node:test').TestContext,flag:'trip_kernel_enabled'|'reservation_import_enabled'|'roam_activity_enabled'|'roam_public_live_plans_enabled',enabled:boolean) {
+export function setFlag(t:import('node:test').TestContext,flag:'trip_kernel_enabled'|'reservation_import_enabled'|'roam_activity_enabled'|'roam_public_live_plans_enabled'|'telegraph_history_bound_enabled',enabled:boolean) {
   const previous=scalar(`SELECT enabled::text FROM feature_flags WHERE flag='${flag}'`);
   t.after(()=>{exec(previous===null ? `DELETE FROM feature_flags WHERE flag='${flag}'`
     : `UPDATE feature_flags SET enabled=${previous} WHERE flag='${flag}'`);});

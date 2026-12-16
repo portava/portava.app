@@ -168,41 +168,45 @@ export async function syncTripChatMembers(
   // "a trip-membership sync is silent to open clients", so a crew-mate
   // appearing in a thread was something you found out by scrolling.
   //
-  // An unreadable roster means no event rather than an event for everyone: a
-  // burst of false "X joined" lines is worse than a missing one, and the
-  // client's next poll shows the real roster either way.
+  // A deliberate exit remains a row. Include closed rows in the diff so
+  // opening this chat cannot reopen someone else's membership. The database
+  // owns a new interval following a reviewed return (4329).
   const { data: priorMembers, error: priorErr } = await sc
     .from('message_thread_members')
-    .select('user_id')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-  const priorIds = priorErr
-    ? null
-    : new Set(((priorMembers ?? []) as any[]).map((m) => m.user_id as string));
-
-  // Upsert all accepted members as active (left_at = null).
-  const upsertRows = [...acceptedIds].map((userId) => ({
-    thread_id: threadId,
-    user_id: userId,
-    role: threadRoleOf.get(userId) ?? 'member',
-    joined_at: now,
-    left_at: null,
+    .select('user_id, role, left_at')
+    .eq('thread_id', threadId);
+  if (priorErr) throw new Error(`syncTripChatMembers: thread roster read failed: ${priorErr.message}`);
+  const prior = new Map((priorMembers ?? []).map(m => [m.user_id, m]));
+  const additions = [...acceptedIds].filter(id => !prior.has(id)).map(userId => ({
+    thread_id: threadId, user_id: userId, role: threadRoleOf.get(userId) ?? 'member',
+    joined_at: now, left_at: null,
   }));
-
-  const { error: upsertErr } = await sc.from('message_thread_members').upsert(upsertRows, {
-    onConflict: 'thread_id,user_id',
-    ignoreDuplicates: false,
-  });
-  if (upsertErr) throw new Error(`syncTripChatMembers: member upsert failed for trip ${tripId}: ${upsertErr.message}`);
-
-  if (priorIds !== null) {
-    const newcomers = [...acceptedIds].filter((id) => !priorIds.has(id));
-    for (const userId of newcomers) {
+  if (additions.length) {
+    // A concurrent insert (even one already closed) wins. Announce only
+    // additions acknowledged by this write.
+    const { data: added, error } = await sc.from('message_thread_members')
+      .upsert(additions, { onConflict:'thread_id,user_id', ignoreDuplicates:true })
+      .select('user_id');
+    if (error) throw new Error(`syncTripChatMembers: member insert failed: ${error.message}`);
+    const requested = new Set(additions.map(m => m.user_id));
+    for (const {user_id:userId} of added ?? []) {
+      if (!requested.has(userId)) continue;
       void publishToThread(sc, threadId, {
         type: 'member.joined',
         payload: { userId, source: 'trip_sync', tripId, joinedAt: now },
       });
     }
+  }
+  // Change roles in at most two batches, without touching join times or exits.
+  for (const role of ['member','admin'] as const) {
+    const changed = [...acceptedIds].filter(id => {
+      const m = prior.get(id);
+      return m?.left_at === null && m.role !== role && threadRoleOf.get(id) === role;
+    });
+    if (!changed.length) continue;
+    const {error} = await sc.from('message_thread_members').update({role})
+      .eq('thread_id', threadId).in('user_id', changed).is('left_at',null);
+    if (error) throw new Error(`syncTripChatMembers: role update failed: ${error.message}`);
   }
 
   // Mark any thread members no longer in the accepted set as left.
@@ -234,7 +238,8 @@ export async function syncTripChatMembers(
       .from('message_thread_members')
       .update({ left_at: now })
       .eq('thread_id', threadId)
-      .in('user_id', toRemove);
+      .in('user_id', toRemove)
+      .is('left_at',null);
     if (removeErr) throw new Error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${removeErr.message}`);
   }
 

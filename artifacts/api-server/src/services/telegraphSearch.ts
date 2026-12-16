@@ -110,14 +110,11 @@ export async function authorizedConversationScope(
   conversationId?: string | null,
 ): Promise<AuthorizedScope> {
   const boundOn = await historyBoundEnabled(sc);
-  // Two LITERAL select lists rather than one computed list. The flag gate is
-  // unchanged: a database without 2400 is still never asked for the column.
-  // What changes is that `check:write-path-columns` can resolve both branches
-  // and verify them against the live schema, so this site no longer needs the
-  // UNRESOLVED_ALLOWLIST entry it used to carry.
+  // Literal projections keep both the general window and the required
+  // 4329 return floor visible to check:write-path-columns.
   let q = (boundOn
     ? sc.from("message_thread_members").select("thread_id, visible_from_at")
-    : sc.from("message_thread_members").select("thread_id"))
+    : sc.from("message_thread_members").select("thread_id, trip_return_from_at"))
     .eq("user_id", viewerId)
     .is("left_at", null);
   if (conversationId) q = q.eq("thread_id", conversationId);

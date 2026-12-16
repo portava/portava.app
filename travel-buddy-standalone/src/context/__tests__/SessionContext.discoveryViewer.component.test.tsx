@@ -84,6 +84,7 @@ import { _setTestNotifier, createReminder, getReminder } from '../../services/re
 import { seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 import { signOut as signOutSdk } from '../../services/auth.ts';
 import { postAuthDestination, setPostAuthRedirect, clearPostAuthRedirect } from '../../lib/postAuthRedirect.ts';
+import { clearThreadCursors, cursorHeaderValue, noteThreadCursor } from '../../features/telegraph/connection/sequenceCursorStore.ts';
 import { SessionProvider, useSession } from '../SessionContext.tsx';
 import {
   currentDiscoveryScope,
@@ -207,6 +208,24 @@ describe('Layover device cache boundary', () => {
   });
 });
 
+
+it('the viewer change observes an empty Telegraph cursor header even before cleanup finishes', async () => {
+  await mountProvider();
+  clearThreadCursors();
+  const seen: Array<string|null> = [];
+  const off = onDiscoveryScopeChange(() => seen.push(cursorHeaderValue()));
+  try {
+    noteThreadCursor('old-thread', 71);
+    await act(async () => { mockAuthCallback!('user-x'); });
+    expect(cursorHeaderValue()).toBe('old-thread:71');
+    await act(async () => { mockAuthCallback!('user-y'); });
+    expect(seen).toEqual([null]);
+    noteThreadCursor('other-thread', 8);
+    await act(async () => { mockAuthCallback!(null); });
+    expect(seen).toEqual([null,null]);
+    expect(cursorHeaderValue()).toBeNull();
+  } finally { off(); clearThreadCursors(); }
+});
 
 it('waits for the old account outbox erase before publishing the replacement account', async () => {
   const view = await mountProvider();

@@ -162,17 +162,11 @@ async function readResume(
   // own window. See the window comment below the message read.
   const boundOn = await historyBoundEnabled(sc);
 
-  // TWO LITERAL SELECT LISTS, NOT ONE COMPUTED ONE. While the bound is off this
-  // is still the byte-identical `select('thread_id')` it has always been, so a
-  // database without 2400 is never asked for the column — the gate is unchanged.
-  // What changed is that each branch now names its columns as a LITERAL, because
-  // `check:write-path-columns` resolves select lists statically and the computed
-  // form was counted as an UNRESOLVABLE SITE: a blind spot where the checker
-  // could not verify these columns against the live schema at all. Making the
-  // site resolvable is the remedy that check prefers over widening its allowlist.
+  // Literal projections keep both the general window and the required
+  // 4329 return floor visible to check:write-path-columns.
   const rosterQuery = boundOn
     ? sc.from("message_thread_members").select("thread_id, visible_from_at")
-    : sc.from("message_thread_members").select("thread_id");
+    : sc.from("message_thread_members").select("thread_id, trip_return_from_at");
   const { data: memberRows, error: memberErr } = await rosterQuery
     .eq("user_id", userId)
     .is("left_at", null)
@@ -236,8 +230,8 @@ async function readResume(
   //
   // FILTERED PER THREAD, not by one global floor: each membership row has its
   // own `visible_from_at`, and a caller with ten threads has up to ten windows.
-  // A NULL window (pre-2400 row, or a §14.1 grant) admits everything, so while
-  // the flag is OFF every window is null and this loop is the identity.
+  // An ordinary member can have a NULL window. A returned trip member
+  // keeps a floor even when general history bounds are off.
   //
   // `truncated` is computed on the RAW read, not on the windowed set: the limit
   // was hit or it was not, and that fact decides whether the client is told to

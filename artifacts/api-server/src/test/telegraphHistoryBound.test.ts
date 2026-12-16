@@ -16,9 +16,8 @@
  * telegraph_history_bound_enabled, seeded FALSE.
  *
  * WHAT IS PROVED HERE
- *   - OFF: every reader is byte-identical to before — the membership query
- *     does not even name the new column, and no created_at lower bound is
- *     applied. (A build carrying this code is safe against a DB without 2400.)
+ *   - OFF: ordinary memberships keep their previous history. Returned
+ *     trip memberships retain their mandatory 4329 window.
  *   - ON: a member with visible_from_at sees only messages created at or after
  *     it — in the thread read, its quoted-reply context, the inbox preview and
  *     unread count, the unread badge, and the saved-messages projection. A
@@ -64,6 +63,7 @@ interface State {
   flag?: boolean | null;          // null → no row; boolean → row with that value
   feature_flags_error?: { message: string; code?: string };
   saved_messages_error?: { message: string; code?: string };
+  returned?: boolean;
   bobLastReadAt?: string | null;
 }
 
@@ -87,9 +87,9 @@ function fixture(state: State) {
     ],
     message_thread_members: [
       { thread_id: THREAD_T, user_id: ALICE, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null },
-      { thread_id: THREAD_T, user_id: BOB, role: "member", joined_at: BOUND, left_at: null, last_read_at: state.bobLastReadAt ?? null, muted_at: null, archived_at: null, visible_from_at: BOUND },
+      { thread_id: THREAD_T, user_id: BOB, role: "member", joined_at: BOUND, left_at: null, last_read_at: state.bobLastReadAt ?? null, muted_at: null, archived_at: null, trip_return_from_at: state.returned ? BOUND : null, visible_from_at: BOUND },
       { thread_id: THREAD_U, user_id: ALICE, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null },
-      { thread_id: THREAD_U, user_id: BOB, role: "member", joined_at: BOUND, left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: BOUND },
+      { thread_id: THREAD_U, user_id: BOB, role: "member", joined_at: BOUND, left_at: null, last_read_at: null, muted_at: null, archived_at: null, trip_return_from_at: state.returned ? BOUND : null, visible_from_at: BOUND },
       { thread_id: THREAD_V, user_id: ALICE, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null },
       { thread_id: THREAD_V, user_id: BOB, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: "2026-03-06T00:00:00.000Z", last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null },
     ],
@@ -273,6 +273,7 @@ after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
+const threadOf = (r: { body: any }, id: string) => (r.body.threads as any[]).find((t) => t.id === id);
 const ids = (r: { body: any }) => (r.body.messages as any[]).map((m) => m.id).sort();
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
@@ -295,8 +296,8 @@ describe("groupChatHistoryBound helpers", () => {
     assert.equal(visibleFromOf({ visible_from_at: BOUND }, true), BOUND);
   });
 
-  it("membershipSelect names the column only when enabled", () => {
-    assert.equal(membershipSelect("user_id, left_at", false), "user_id, left_at");
+  it("membershipSelect always selects the applicable floor", () => {
+    assert.equal(membershipSelect("user_id, left_at", false), "user_id, left_at, trip_return_from_at");
     assert.equal(membershipSelect("user_id, left_at", true), "user_id, left_at, visible_from_at");
   });
 });
@@ -331,7 +332,7 @@ describe("GET /threads/:id/messages — §14.3 bound", () => {
     assert.equal(messages.find(m=>m.id===M4)?.body,stored);
   });
 
-  it("flag OFF (the seed): the new member reads the whole history, the query is byte-identical, the column is never named", async () => {
+  it("flag OFF (the seed): the new member reads the whole history, only the mandatory trip return column is selected", async () => {
     const c = useState({ flag: false });
     const r = await get(`/threads/${THREAD_T}/messages`, BOB);
     assert.equal(r.status, 200);
@@ -418,7 +419,6 @@ describe("GET /threads/:id/messages — §14.3 bound", () => {
 // ── GET /me/threads ───────────────────────────────────────────────────────────
 
 describe("GET /me/threads — preview and unread honour the bound", () => {
-  const threadOf = (r: { body: any }, id: string) => (r.body.threads as any[]).find((t) => t.id === id);
 
   it("flag OFF: preview and unread count include pre-window messages", async () => {
     useState({ flag: false, bobLastReadAt: null });
@@ -503,4 +503,27 @@ describe("GET /me/saved-messages — the read half of saved_messages, re-authori
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.saved, []);
   });
+});
+
+describe("reviewed trip return keeps the new window", () => {
+  for (const state of [{ flag: false }, { flag: null }, { flag: true, feature_flags_error: { message: "timeout" } }]) {
+    it("hides the earlier interval across history, quotes, previews, counts and saves " + JSON.stringify(state), async () => {
+      const c = useState({ ...state, returned: true });
+      const history = await get(`/threads/${THREAD_T}/messages`, BOB);
+      assert.equal(history.status, 200);
+      assert.deepEqual(ids(history), [M3, M4, M5, D1].sort());
+      const reply = history.body.messages.find((m: { id: string }) => m.id === M4);
+      assert.equal(reply.replyToBody, null);
+      assert.equal(reply.replyToSenderName, null);
+      const inbox = await get("/me/threads", BOB);
+      assert.equal(inbox.status, 200);
+      assert.equal(threadOf(inbox, THREAD_T).unreadCount, 2);
+      assert.equal(threadOf(inbox, THREAD_U).lastMessagePreview, null);
+      assert.equal(threadOf(inbox, THREAD_U).unreadCount, 0);
+      assert.equal((await get("/me/unread-counts", BOB)).body.messages, 0);
+      const saved = await get("/me/saved-messages", BOB);
+      assert.deepEqual(saved.body.saved.map((m: { messageId: string }) => m.messageId), [M4]);
+      assert.ok(c._observed.selects.some(s => s.table === "message_thread_members" && s.sel.includes("trip_return_from_at")));
+    });
+  }
 });

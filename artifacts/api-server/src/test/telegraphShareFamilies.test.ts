@@ -182,6 +182,7 @@ function fixture(): Record<string, any[]> {
     rent_buddy_bookings: [],
     // BOB shared LAY_TRIP (and only LAY_TRIP) into THREAD — lead ruling
     // D-LAYOVER-SHARE-CREW: that share, not the trip, is what opens it.
+    message_thread_members: [{ thread_id: THREAD, user_id: ALICE, left_at: null, trip_return_from_at: null }],
     messages: [
       { id: "m-share-1", thread_id: THREAD, sender_id: BOB, msg_type: "portava_object", subtype: "layover_plan", deleted_at: null, body: JSON.stringify(buildPortavaObjectBody("LAYOVER_PLAN", LAY_TRIP, null)) },
     ],

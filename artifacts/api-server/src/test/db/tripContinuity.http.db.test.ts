@@ -8,9 +8,11 @@ import express from 'express';
 import {z} from 'zod';
 import {createClient} from '@supabase/supabase-js';
 import {pressedPostgresServer} from './pressedPostgres.ts';
-import {setFlag,command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
+import {asUser,setFlag,command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
 import {_setTestClient} from '../../lib/http.ts';
 import {_setTestServiceClient} from '../../lib/supabase.ts';
+import messaging from '../../routes/messaging.ts';
+import groupChat from '../../routes/groupChat.ts';
 import requests from '../../routes/requests.ts';
 import trips from '../../routes/trips.ts';
 import reservations from '../../routes/tripReservations.ts';
@@ -34,6 +36,7 @@ it('serves accepted succession, private copies and dated exports over the instal
   }
   setFlag(t,'trip_kernel_enabled',true);
   setFlag(t,'reservation_import_enabled',true);
+  setFlag(t,'telegraph_history_bound_enabled',true);
   const portProbe=createServer().listen(0,'127.0.0.1'); await once(portProbe,'listening');
   const address=portProbe.address(); assert.ok(address && typeof address==='object');
   await new Promise<void>(resolve=>portProbe.close(()=>resolve()));
@@ -66,7 +69,7 @@ it('serves accepted succession, private copies and dated exports over the instal
   });
   app.use(express.json());
   app.use((req,_res,next)=>{Object.assign(req,{log:{warn(){},error(){},debug(){},info(){}}});next();});
-  app.use('/api',trips,reservations,requests);
+  app.use('/api',trips,reservations,requests,messaging,groupChat);
   const server=app.listen(0,'127.0.0.1');
   try {
     await once(server,'listening');
@@ -302,18 +305,38 @@ it('serves accepted succession, private copies and dated exports over the instal
     };
     const chat=()=>scalar(`SELECT count(*) FROM message_thread_members m JOIN message_threads t ON t.id=m.thread_id
       WHERE t.trip_id='${trip}' AND t.thread_type='trip' AND m.user_id='${outsider}' AND m.left_at IS NULL`);
+    const opening=await linkCall(successor,trip,'chat');
+    assert.equal(opening.status,200);
+    const {threadId}=z.object({threadId:z.string().uuid()}).parse(await opening.json());
+    const chatUrl='http://127.0.0.1:'+appPort+'/api/threads/'+threadId;
+    const headers={authorization:'Bearer '+outsider};
+    const history=()=>fetch(chatUrl+'/messages',{headers});
+    const message=(id:string)=>exec(`INSERT INTO public.messages(id,thread_id,sender_id,body)
+      VALUES ('${id}','${threadId}','${successor}','Fixture message')`);
+    const readable=(id:string)=>asUser(outsider,`SELECT count(*) FROM public.messages WHERE id='${id}'`).at(-1);
+    assert.equal(chat(),'1');
+    let cycle=0;
     let priorKey=legacyAccept;
     let priorExit:string|null=null;
-    for (const enabled of [false,true]) {
+    for (const [enabled,optOut] of [[false,false],[true,false],[false,true],[true,true]] as const) {
+      cycle++;
       const before=scalar(`SELECT version FROM trips WHERE id='${trip}'`);
       const ctx=randomUUID();
       const threadMember=`user_id='${outsider}' AND thread_id IN
         (SELECT id FROM message_threads WHERE trip_id='${trip}' AND thread_type='trip')`;
-      if (enabled) {
-        // A separate, explicit departure from the chat must survive a trip invitation.
-        exec(`UPDATE message_thread_members SET left_at=now() WHERE ${threadMember} AND left_at IS NULL`);
-        priorExit=scalar(`SELECT left_at FROM message_thread_members WHERE ${threadMember}`);
-        assert.ok(priorExit);
+      const joined=()=>scalar(`SELECT joined_at FROM message_thread_members WHERE ${threadMember}`);
+      const began=joined();
+      if (optOut) {
+        // This is the real leave handler, including the repeated request.
+        const left=await fetch(chatUrl+'/leave',{method:'POST',headers});
+        assert.equal(left.status,200,await left.text());
+        const at=scalar(`SELECT left_at FROM message_thread_members WHERE ${threadMember}`);
+        assert.ok(at);
+        if (priorExit) assert.equal(at,priorExit);
+        priorExit=at;
+        assert.equal((await linkCall(successor,trip,'chat')).status,200);
+        assert.equal((await linkCall(outsider,trip,'chat')).status,403);
+        assert.equal(chat(),'0');
       }
       exec(`UPDATE feature_flags SET enabled=${enabled} WHERE flag='trip_kernel_enabled';
         UPDATE trip_members SET role='co_host',permissions='{"can_edit":true}',joined_at=now() WHERE ${mine};
@@ -324,6 +347,11 @@ it('serves accepted succession, private copies and dated exports over the instal
           100,200,90,150,0,'EUR',2,1,'{}','{step-free}','{}','{}',true);
         UPDATE trip_members SET status='left' WHERE ${mine}`);
       assert.equal(await picker(),true);
+      assert.equal((await linkCall(outsider,trip,'chat')).status,403);
+      assert.equal((await history()).status,403);
+      const gap=randomUUID();
+      message(gap);
+      assert.equal(readable(gap),'0');
       const add={userId:outsider,role:'member'};
       assert.equal((await linkCall(successor,trip,'members',add)).status,409);
       const send=randomUUID(), body={userId:outsider};
@@ -333,7 +361,7 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal(await picker(),false);
       assert.equal(scalar(`SELECT count(*) FROM public.trip_return_invitations WHERE trip_id='${trip}'
         AND traveler_id='${outsider}' AND departure->>'role'='co_host' AND departure->>'plan_editor'='true'
-        AND departure->'permissions'->>'can_edit'='true'`),enabled?'2':'1');
+        AND departure->'permissions'->>'can_edit'='true'`),String(cycle));
       assert.equal(chat(),'0');
       const first=await revision();
       const pristine=snapshot();
@@ -370,15 +398,42 @@ it('serves accepted succession, private copies and dated exports over the instal
       const fresh=randomUUID();
       await retry(outsider,tripPath+'accept-invite',{},fresh,200,final);
       priorKey=fresh;
-      // Wait for the asynchronous sync to finish its PostgREST reads before teardown.
       await call(outsider,'');
+      const since=joined();
+      assert.equal((await linkCall(successor,trip,'chat')).status,200);
+      assert.equal((await linkCall(successor,trip,'chat/sync',{})).status,200);
+      assert.equal(joined(),since,'opening an active chat cannot change the interval');
+      assert.equal(readable(gap),'0');
+      const current=randomUUID();
+      message(current);
+      const page=await history();
       if (priorExit) {
         assert.equal(chat(),'0');
+        assert.equal(joined(),began);
         assert.equal(scalar(`SELECT left_at FROM message_thread_members WHERE ${threadMember}`),priorExit);
+        assert.equal(readable(current),'0');
+        assert.equal(page.status,403);
+        assert.equal((await linkCall(outsider,trip,'chat')).status,403);
       } else {
-        for(let i=0;i<50 && chat()==='0';i++) await new Promise(resolve=>setTimeout(resolve,30));
         assert.equal(chat(),'1');
+        assert.notEqual(since,began);
+        assert.equal(readable(current),'1');
+        assert.equal(page.status,200);
+        const {messages}=z.object({messages:z.array(z.object({id:z.string()}))}).parse(await page.json());
+        assert.deepEqual(messages.map(m=>m.id),[current]);
+        exec("UPDATE public.feature_flags SET enabled=false WHERE flag='telegraph_history_bound_enabled'");
+        try {
+          const later=await history();
+          assert.equal(later.status,200);
+          const data=z.object({messages:z.array(z.object({id:z.string()}))}).parse(await later.json());
+          assert.deepEqual(data.messages.map(m=>m.id),[current],'a rollout change cannot reopen an earlier interval');
+          assert.equal(readable(gap),'0');
+        } finally {
+          exec("UPDATE public.feature_flags SET enabled=true WHERE flag='telegraph_history_bound_enabled'");
+        }
+        assert.equal((await linkCall(outsider,trip,'chat')).status,200);
       }
+      t.diagnostic(`kernel=${enabled} explicitExit=${optOut} active=${chat()} gap hidden on both reads, interval preserved across both syncs`);
       assert.equal(state(),'member/accepted');
       assert.equal(scalar(`SELECT count(*) FROM trip_members WHERE ${mine}
         AND permissions IS NULL AND invite_link_id IS NULL AND joined_at IS NULL`),'1');
@@ -389,6 +444,11 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal(Number(scalar(`SELECT version FROM trips WHERE id='${trip}'`)),Number(before)+(enabled?6:0));
       t.diagnostic(`kernel=${enabled} departed co-host visible, invited, cancelled, declined, blocked for cooldown and rejoined by fresh review. Prior grants and sharing stayed withdrawn.`);
     }
+    // An older trip may have no explicit membership row for its owner.
+    exec(`DELETE FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${successor}'`);
+    assert.equal((await linkCall(successor,trip,'chat')).status,200);
+    assert.equal((await linkCall(successor,trip,'chat/sync',{})).status,200);
+    assert.equal(chat(),'0');
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
     pg.kill();await ended;_setTestServiceClient(null);_setTestClient(null,false);

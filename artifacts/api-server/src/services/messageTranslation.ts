@@ -550,17 +550,16 @@ async function readTranslationRecipient(
   const boundOn = await historyBoundEnabled(sc);
   const membershipQuery = boundOn
     ? sc.from('message_thread_members').select('thread_id, user_id, left_at, visible_from_at')
-    : sc.from('message_thread_members').select('thread_id, user_id, left_at');
+    : sc.from('message_thread_members').select('thread_id, user_id, left_at, trip_return_from_at');
   const { data: membership, error: membershipError } = await membershipQuery
     .eq('thread_id', source.threadId).eq('user_id', userId).maybeSingle();
   if (membershipError) throw new Error('retranslate_membership_fetch_failed');
   if (!membership || membership.thread_id !== source.threadId || membership.user_id !== userId
     || membership.left_at !== null) return null;
-  const visibleFrom = 'visible_from_at' in membership ? membership.visible_from_at : undefined;
-  if (boundOn && visibleFrom !== null && (typeof visibleFrom !== 'string' || !visibleFrom)) return null;
-  if (!withinWindow(source.createdAt, visibleFromOf({
-    visible_from_at: typeof visibleFrom === 'string' ? visibleFrom : null,
-  }, boundOn), { senderId: source.senderId, viewerId: userId })) return null;
+  const visibleFrom = 'visible_from_at' in membership ? membership.visible_from_at : membership.trip_return_from_at;
+  if ((boundOn || visibleFrom !== undefined) && visibleFrom !== null && (typeof visibleFrom !== 'string' || !visibleFrom)) return null;
+  if (!withinWindow(source.createdAt, visibleFromOf(membership, boundOn),
+    { senderId: source.senderId, viewerId: userId })) return null;
 
   const { data: thread, error: threadError } = await sc.from('message_threads')
     .select('id, is_e2ee').eq('id', source.threadId).maybeSingle();

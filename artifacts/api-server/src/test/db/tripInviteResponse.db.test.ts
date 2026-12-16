@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { HAVE_DB, asUser, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
+import { HAVE_DB, asUser, setFlag, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 
 describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LOCAL_DB_URL required"}, () => {
   let trip: string, host: string, guest: string;
@@ -32,7 +32,10 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
     assert.equal(kernel(issue("INVITE_PARTICIPANT",host,{user_id:guest})).ok,true);
     invitation=generation();
   });
-  afterEach(() => { deleteUser(host); deleteUser(guest); });
+  afterEach(() => {
+    exec(`DELETE FROM public.message_threads WHERE trip_id='${trip}' AND thread_type='trip'`);
+    deleteUser(host); deleteUser(guest);
+  });
 
   it("converts explicit pending status to accepted crew and replays the original receipt", () => {
     exec(`UPDATE public.trip_members SET status='invited' WHERE user_id='${guest}'`);
@@ -54,7 +57,7 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
   const respond = (sql:string) => JSON.parse(scalar("SET ROLE service_role; "+sql)!);
   const cooldown = () => scalar(`SELECT expires_at FROM public.user_interaction_cooldowns
     WHERE user_id='${host}' AND target_user_id='${guest}' AND cooldown_type='trip_invite'`);
-  async function assertQueuedResponse(holder:string, waiter:string, replay=false) {
+  async function assertQueuedResponse(holder:string, waiter:string, replay:boolean|"both"=false) {
     const child=spawn("psql",["-X","-qAt","-v","ON_ERROR_STOP=1",currentDatabaseUrl()],{stdio:"pipe"});
     const exit=once(child,"exit");
     let errors="";
@@ -81,8 +84,8 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
       assert.equal((await exit)[0],0,errors);
       assert.equal((await finished)[0],0,errors);
       const second=JSON.parse(output);
-      assert.equal(second.ok,replay);
-      if (replay) {
+      assert.equal(second.ok,replay === "both" || replay);
+      if (replay === true) {
         assert.equal(second.duplicate,true);
         assert.equal(second.version,result.version??null);
         assert.equal(second.event_id,result.event_id??null);
@@ -171,6 +174,84 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
       }finally{exec(`ALTER TABLE public.trip_members DROP CONSTRAINT ${constraint}`);}
     });
   }
+  // Start with an active conversation before the trip departure, not an
+  // invitation masquerading as a thread role. Old chat rows have no marker.
+  function returnWithChat(t:import("node:test").TestContext, history:boolean) {
+    setFlag(t,"telegraph_history_bound_enabled",history);
+    const thread=randomUUID();
+    const who=`thread_id='${thread}' AND user_id='${guest}'`;
+    const row=`trip_id='${trip}' AND user_id='${guest}'`;
+    assert.equal(kernel(accept()).ok,true);
+    exec(`INSERT INTO message_threads(id,thread_type,trip_id,title,status) VALUES ('${thread}','trip','${trip}','Return','active');
+      INSERT INTO message_thread_members(thread_id,user_id,role,notification_level) VALUES ('${thread}','${guest}','member','muted');
+      UPDATE trip_members SET status='left',permissions_version=7 WHERE ${row}`);
+    assert.equal(scalar(`SELECT trip_access_ended_at=left_at FROM message_thread_members WHERE ${who}`),'t');
+    assert.equal(respond(sendAgain(true,{role:'member',created_at:invitation.created_at,permissions_version:7})).ok,true);
+    const reply=issue('ACCEPT_INVITE',guest,{invitation:{...generation(),reviewed:true,revision:'c'.repeat(64)}});
+    const chooseLeave=`UPDATE message_thread_members SET left_at=clock_timestamp(),trip_access_ended_at=NULL
+      WHERE ${who} AND (left_at IS NULL OR trip_access_ended_at IS NOT NULL)
+      RETURNING json_build_object('ok',true)`;
+    return {thread,who,row,reply,chooseLeave};
+  }
+  for(const enabled of [false,true]) for(const leaveFirst of [false,true]){
+    it(`explicit chat exit survives concurrent trip acceptance kernel=${enabled} leaveFirst=${leaveFirst}`,async t=>{
+      const {who,reply,chooseLeave}=returnWithChat(t,true);
+      const join=responseSql(reply,enabled);
+      const at=scalar(`SELECT left_at FROM message_thread_members WHERE ${who}`);
+      assert.ok(at);
+      await assertQueuedResponse(leaveFirst?chooseLeave:join,leaveFirst?join:chooseLeave,'both');
+      assert.equal(membership(),'member/accepted');
+      assert.equal(scalar(`SELECT left_at IS NOT NULL AND trip_access_ended_at IS NULL AND notification_level='muted'
+        FROM message_thread_members WHERE ${who}`),'t');
+      if (leaveFirst) assert.equal(scalar(`SELECT left_at FROM message_thread_members WHERE ${who}`),at);
+      assert.equal(respond(responseSql(reply,null)).duplicate,true);
+      assert.throws(()=>exec(`SET ROLE service_role; UPDATE message_thread_members SET left_at=NULL WHERE ${who}`),/cannot be reversed/);
+    });
+  }
+  it("a missing history gate keeps a trip-only exit closed and a stale add cannot outlive removal", t=>{
+    const {who,row,thread,reply}=returnWithChat(t,false);
+    assert.equal(respond(responseSql(reply,true)).ok,true);
+    assert.equal(membership(),'member/accepted');
+    assert.equal(scalar(`SELECT left_at IS NOT NULL FROM message_thread_members WHERE ${who}`),'t');
+    assert.throws(()=>exec(`SET ROLE service_role; INSERT INTO message_thread_members(thread_id,user_id)
+      VALUES ('${thread}','${guest}') ON CONFLICT(thread_id,user_id) DO UPDATE SET left_at=NULL`),/cannot be reversed/);
+    exec(`UPDATE trip_members SET status='removed' WHERE ${row};
+      DELETE FROM message_thread_members WHERE ${who}`);
+    assert.throws(()=>exec(`SET ROLE service_role; INSERT INTO message_thread_members(thread_id,user_id)
+      VALUES ('${thread}','${guest}')`),/membership changed/);
+    assert.equal(scalar(`SELECT count(*) FROM message_thread_members WHERE ${who}`),'0');
+  });
+  it("a delayed first chat insert after a return cannot backdate the new interval", t=>{
+    const {who,thread,reply}=returnWithChat(t,true);
+    const message=randomUUID();
+    exec(`DELETE FROM message_thread_members WHERE ${who};
+      INSERT INTO messages(id,thread_id,sender_id,body) VALUES ('${message}','${thread}','${host}','While away')`);
+    assert.equal(respond(responseSql(reply,true)).ok,true);
+    exec(`SET ROLE service_role; INSERT INTO message_thread_members(thread_id,user_id,joined_at)
+      VALUES ('${thread}','${guest}',now()-interval '1 day')`);
+    assert.equal(scalar(`SELECT joined_at=visible_from_at AND joined_at=trip_return_from_at
+      AND joined_at>(SELECT created_at FROM messages WHERE id='${message}')
+      FROM message_thread_members WHERE ${who}`),'t');
+    assert.equal(asUser(guest,`SELECT count(*) FROM messages WHERE id='${message}'`).at(-1),'0');
+    // 2966 restores a cleared timestamp. 4329 also rejects a non-null backdate.
+    exec(`UPDATE message_thread_members SET visible_from_at=NULL WHERE ${who}`);
+    assert.equal(scalar(`SELECT visible_from_at=trip_return_from_at FROM message_thread_members WHERE ${who}`),'t');
+    assert.throws(()=>exec(`UPDATE message_thread_members SET visible_from_at=now()-interval '1 day' WHERE ${who}`),/check constraint/);
+  });
+  it("resuming a confirmed return opens a new bounded interval and preserves mute", t=>{
+    const {who,thread,reply}=returnWithChat(t,true);
+    const message=randomUUID();
+    exec(`INSERT INTO messages(id,thread_id,sender_id,body) VALUES ('${message}','${thread}','${host}','While away')`);
+    assert.equal(respond(responseSql(reply,true)).ok,true);
+    assert.equal(scalar(`SELECT left_at IS NULL AND trip_access_ended_at IS NULL AND joined_at=visible_from_at AND joined_at=trip_return_from_at
+      AND visible_from_sequence IS NOT NULL AND visible_until_sequence IS NULL AND notification_level='muted'
+      FROM message_thread_members WHERE ${who}`),'t');
+    assert.equal(asUser(guest,`SELECT count(*) FROM messages WHERE id='${message}'`).at(-1),'0');
+    for (const role of ['anon','authenticated']) {
+      assert.equal(scalar(`SELECT has_column_privilege('${role}','public.message_thread_members','trip_access_ended_at','SELECT')`),'f');
+      assert.equal(scalar(`SELECT has_column_privilege('${role}','public.message_thread_members','trip_return_from_at','SELECT')`),'f');
+    }
+  });
   const review = () => ({...invitation,revision:"a".repeat(64)});
   it("withholds response keys, guest bindings and the lookup from API users", () => {
     for (const role of ["anon","authenticated","service_role"]) {

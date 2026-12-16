@@ -54,7 +54,7 @@ import { resolveSenderConnectedness } from '../domain/telegraph/policies/senderC
 // names, not a redundancy.
 import { resolveConversationCapabilities } from '../domain/telegraph/policies/conversationCapabilityPolicy.js'; import { redactForWire } from '../domain/telegraph/contracts/telegraphReasonCodes.js'; // §11.1: the block is not told (wire redaction, used by the page's permissions block) — on this line so no cited line moves
 import { z } from 'zod';
-import { requireUser, sendError } from '../lib/http';
+import { requireUser, requireTripMember, sendError } from '../lib/http';
 import { canMessage } from '../lib/messagingPermissions';
 import { nameVisibilitySet, sanitizeIdentity, resolveHandle, presentedName, actorHandleFrom } from '../lib/publicIdentity';
 import { getServiceClient } from '../lib/supabase';
@@ -1336,7 +1336,7 @@ router.get('/me/unread-counts', async (req, res) => {
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
   // Telegraph §14.3: the unread badge counts only messages inside the caller's
-  // per-thread window (visible_from_at, migration 2400), flag-gated.
+  // per-thread window (2400, with mandatory trip returns under 4329).
   const boundOn = await historyBoundEnabled(sc);
 
   // ── Run messages query and notifications queries in parallel ──────────────
@@ -1937,7 +1937,7 @@ router.get('/me/threads', async (req, res) => {
 
   // Telegraph §14.3: the inbox preview and unread count are reads of message
   // history too, so they honour the same per-membership bound as the thread
-  // read (visible_from_at, migration 2400), under the same flag.
+  // read (2400 and the mandatory 4329 trip return floor).
   const boundOn = await historyBoundEnabled(client);
 
   const { data: memberships, error: mErr } = await client
@@ -2274,9 +2274,9 @@ router.get('/threads/:threadId/messages', async (req, res) => {
 
   // Telegraph §14.3 / §26: "New member reads pre-membership history without
   // policy → DENY". The bound lives on the caller's OWN membership row
-  // (visible_from_at, migration 2400) and is honoured only while
-  // telegraph_history_bound_enabled is TRUE; while OFF this read is exactly
-  // the query it was before 2400, column list included.
+  // (visible_from_at with the general switch on, trip_return_from_at
+  // otherwise). Both are applied in the paginated query, including after
+  // a flag rollback.
   const boundOn = await historyBoundEnabled(client);
   const canonicalSequence = await sequenceStateEnabled(client);
   const beforeSequence = parseSequenceCursor(req.query.beforeSequence);
@@ -3856,16 +3856,11 @@ router.get('/threads/:threadId/messages/:messageId/edits', async (req, res) => {
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
   const boundOn = await historyBoundEnabled(sc);
-  // Two literal select lists rather than `membershipSelect(...)`, for the reason
-  // the four reads in groupChat.ts/telegraphStream.ts already give:
-  // check:write-path-columns resolves select lists STATICALLY, so a computed one
-  // is a blind spot where none of these columns is verified against the live
-  // schema. `membershipSelect` is still the single definition of what the bound
-  // adds and is still exercised by its own unit tests; this site just spells the
-  // answer out where the checker can read it.
+  // Literal projections keep both the general window and the required
+  // 4329 return floor visible to check:write-path-columns.
   const membershipQuery = boundOn
     ? sc.from('message_thread_members').select('user_id, left_at, visible_from_at')
-    : sc.from('message_thread_members').select('user_id, left_at');
+    : sc.from('message_thread_members').select('user_id, left_at, trip_return_from_at');
   const { data: membership, error: membershipErr } = await membershipQuery
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
@@ -3954,18 +3949,18 @@ router.get('/trips/:tripId/chat', async (req, res) => {
   const { tripId } = req.params;
   if (!isUuid(tripId)) { sendError(res, 'invalid_payload', 'Invalid trip id'); return; }
 
-  // Verify caller is an accepted trip member.
-  const { data: tripMembership, error: tripMembershipErr } = await sc
-    .from('trip_members')
-    .select('role')
-    .eq('trip_id', tripId)
-    .eq('user_id', user.id)
-    .in('role', ['owner', 'member'])
-    .maybeSingle();
-
-  if (tripMembershipErr) { refuseUnreadableAccess(req, res, 'trip_members', { err: tripMembershipErr, tripId, userId: user.id }); return; }
-  if (!tripMembership) {
-    const { data: invited, error: invitedErr } = await sc.from('trip_members').select('role').eq('trip_id', tripId).eq('user_id', user.id).eq('role', 'invited').maybeSingle(); if (invitedErr) { refuseUnreadableAccess(req, res, 'trip_members', { err: invitedErr, tripId, userId: user.id }); return; } if (invited) { res.status(403).json({ error: 'forbidden', reason: 'pending_invite', message: 'Your invite is pending. Accept the invite to join this chat.' }); return; } sendError(res, 'forbidden', 'You must be an accepted trip member to access the trip chat'); // §20.7: a live invite is not "No longer a member" — useGroupChat shows its accept-the-invite state for a forbidden whose message names the invite (an unknown error code would read as a server error)
+  // Membership status matters even if the role was retained after departure.
+  // The shared policy also recognizes trips created without an owner row.
+  const crew = await requireTripMember(sc, tripId, user.id);
+  if (!crew || !['owner','member'].includes(crew.role)) {
+    const {data:invited,error} = await sc.from('trip_members').select('role, status')
+      .eq('trip_id',tripId).eq('user_id',user.id).eq('role','invited').maybeSingle();
+    if (error) { refuseUnreadableAccess(req,res,'trip_members',{err:error,tripId,userId:user.id}); return; }
+    if (invited && !['left','removed','declined'].includes(invited.status)) {
+      res.status(403).json({error:'forbidden',reason:'pending_invite',message:'Your invite is pending. Accept the invite to join this chat.'});
+      return;
+    }
+    sendError(res,'forbidden','You must be an accepted trip member to access the trip chat');
     return;
   }
 
@@ -3993,6 +3988,12 @@ router.get('/trips/:tripId/chat', async (req, res) => {
 
   try {
     const threadId = await syncTripChatMembers(sc, tripId);
+    // An accepted traveler can separately leave chat. Never present a
+    // thread as open until the caller's own active interval is confirmed.
+    const {data:active,error} = await sc.from('message_thread_members').select('user_id')
+      .eq('thread_id',threadId).eq('user_id',user.id).is('left_at',null).maybeSingle();
+    if (error) { refuseUnreadableAccess(req,res,'message_thread_members',{err:error,threadId,userId:user.id}); return; }
+    if (!active) { sendError(res,'forbidden','You are no longer in this trip chat.'); return; }
     const threadTitle = (trip as any).title ?? (trip as any).destination_city ?? 'Trip Chat';
 
     res.status(200).json({
@@ -4143,10 +4144,12 @@ router.post('/threads/:threadId/leave', async (req, res) => {
 
   const { error } = await sc
     .from('message_thread_members')
-    .update({ left_at: now })
+    // If trip withdrawal won the row lock first, the explicit choice
+    // still wins. 4329 keeps the original time of closure in that case.
+    .update({ left_at: now, trip_access_ended_at: null })
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
-    .is('left_at', null);
+    .or('left_at.is.null,trip_access_ended_at.not.is.null');
 
   if (error) { req.log.error({ err: error }, 'leave thread failed'); sendError(res, 'db_error', error.message); return; }
 

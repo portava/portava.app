@@ -27,6 +27,7 @@ const mockGetTripChat = jest.fn();
 const mockGetThreadMessages = jest.fn();
 const mockEditThreadMessage = jest.fn();
 const mockEditMessage = jest.fn();
+const mockSendMessage = jest.fn();
 
 // NOTE: intentionally exhaustive — the real module touches Supabase/network;
 // the hook only calls the functions stubbed here.
@@ -34,7 +35,7 @@ jest.mock('../../services/messaging.ts', () => ({
   getTripChat: (...a: unknown[]) => mockGetTripChat(...a),
   getCircleChat: jest.fn(),
   getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
-  sendMessage: jest.fn(),
+  sendMessage: (...a: unknown[]) => mockSendMessage(...a),
   editMessage: (...a: unknown[]) => mockEditMessage(...a),
   editThreadMessage: (...a: unknown[]) => mockEditThreadMessage(...a),
   deleteMessage: jest.fn(),
@@ -147,6 +148,30 @@ describe('useGroupChat — catch-up on reconnect (TEL-F10)', () => {
     await act(async () => { emitApp('background'); });
     await act(async () => { emitApp('active'); });
     await waitFor(() => expect(result.current.state).toBe('no_access'));
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.thread).toBeNull();
+  });
+
+  it('a denied page retires the conversation and a late acknowledgement cannot refill it', async () => {
+    const {result}=await openChat();
+    let finish!: (reply:unknown) => void;
+    mockSendMessage.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const stale=result.current;
+    let pending!:Promise<{ok:boolean}>;
+    await act(async()=>{pending=stale.send('before withdrawal');});
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    mockGetThreadMessages.mockResolvedValueOnce({ok:false,errorKind:'forbidden'});
+    await act(async()=>{await result.current.loadMore();});
+    expect(result.current.state).toBe('no_access');
+    await act(async()=>{
+      finish({ok:true,data:MSG('old','2026-08-02T10:00:00Z')});
+      await pending;
+      expect((await stale.send('after withdrawal')).ok).toBe(false);
+    });
+    expect(result.current.sending).toBe(false);
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.thread).toBeNull();
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('a failed first message page is the error state, not an empty chat (DV-83)', async () => {

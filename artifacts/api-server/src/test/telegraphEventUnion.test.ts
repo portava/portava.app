@@ -129,9 +129,8 @@ function makeClient(state: State) {
       return _limit !== null ? rows.slice(0, _limit) : rows;
     };
     const injected = () => {
-      // The joined-event's prior-roster read is `select(user_id).eq(thread_id).is(left_at,null)`
-      // — two filters. The caller's own membership lookup adds an eq(user_id).
-      if (table === "message_thread_members" && state.rosterError && nFilters === 2) {
+      // Trip sync reads the entire thread roster, including prior exits.
+      if (table === "message_thread_members" && state.rosterError && nFilters === 1) {
         return { message: "roster read blew up" };
       }
       return null;

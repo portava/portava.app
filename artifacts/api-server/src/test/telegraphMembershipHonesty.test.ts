@@ -254,7 +254,7 @@ const SITES: Site[] = [
   { what: "GET /threads/:id/messages — an unreadable `message_thread_members` is not 'Not a member of this thread'",
     harness: () => messagingHarness, method: "GET", path: `/threads/${DM}/messages`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id, left_at", healthyStatus: 200 },
+    table: "message_thread_members", sel: "user_id, left_at, trip_return_from_at", healthyStatus: 200 },
 
   { what: "POST /threads/:id/messages — the same, on send",
     harness: () => messagingHarness, method: "POST", path: `/threads/${DM}/messages`,
@@ -282,7 +282,7 @@ const SITES: Site[] = [
   { what: "GET /trips/:id/chat — an unreadable `trip_members` is not 'You must be an accepted trip member'",
     harness: () => messagingHarness, method: "GET", path: `/trips/${TRIP}/chat`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "trip_members", sel: "role" },
+    table: "trip_members", sel: "role, status" },
 
   { what: "GET /circles/:id/chat — an unreadable `circle_memberships` is not 'You must be a member of this circle'",
     harness: () => messagingHarness, method: "GET", path: `/circles/${A}/chat`,
@@ -310,17 +310,17 @@ const SITES: Site[] = [
     harness: () => groupChatHarness, method: "PATCH", path: `/messages/${MSG}`,
     body: { body: "hello there friend, edited" },
     actor: A, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id, left_at" },
+    table: "message_thread_members", sel: "user_id, left_at, trip_return_from_at" },
 
   { what: "groupChat DELETE /messages/:id — the same, on delete",
     harness: () => groupChatHarness, method: "DELETE", path: `/messages/${MSG}`,
     actor: A, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id, left_at" },
+    table: "message_thread_members", sel: "user_id, left_at, trip_return_from_at" },
 
   { what: "groupChat POST /trips/:id/chat/sync — an unreadable `trip_members` is not 'Only the trip owner'",
     harness: () => groupChatHarness, method: "POST", path: `/trips/${TRIP}/chat/sync`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "trip_members", sel: "role" },
+    table: "trip_members", sel: "role, status" },
 ];
 
 describe("§20.7 — an unreadable authorization table is not a settled refusal (fourteen sites)", () => {
