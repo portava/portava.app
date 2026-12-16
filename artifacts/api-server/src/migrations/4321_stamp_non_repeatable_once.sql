@@ -1,13 +1,18 @@
 -- 4321_stamp_non_repeatable_once.sql — rollback: db/rollback/2026-12-16-4321-stamp-non-repeatable-once-rollback.sql
--- (either may be numbered first). Rollback: stamp_non_repeatable_once.rollback.sql.
 --
 -- A non-repeatable stamp is held at most once per person. The existing live
 -- uniqueness, user_stamps_live_award_unique (2072), is keyed per SOURCE, so two
 -- concurrent awards of one non-repeatable definition from two source objects
--- both passed awardStamp's read-then-insert check and both inserted. This makes
--- the database refuse the second with 23505, which awardStamp already reports
--- as `already_earned`. Repeatable definitions are untouched (once_key NULL).
--- A revoked stamp frees the slot, exactly as 2072 already allows.
+-- both passed awardStamp's read-then-insert check and both inserted. The
+-- database now refuses the second with 23505 under the name
+-- user_stamps_live_once, which awardStamp already reports as `already_earned`.
+--
+-- Enforced by trigger, not by a new column and index: user_stamps' column set is
+-- pinned by 3520's privilege classification, and no existing row is rewritten.
+-- Concurrent writers of one (person, definition) take one transaction-scoped
+-- advisory lock in turn; under READ COMMITTED each check after the lock sees the
+-- other writer's committed row. Repeatable definitions are untouched; a revoked
+-- stamp frees the slot, exactly as 2072 already allows.
 BEGIN;
 
 -- Refuse rather than guess if a target already holds duplicates.
@@ -21,40 +26,38 @@ DO $$ DECLARE dupes integer; BEGIN
   END IF;
 END $$;
 
--- The definition id when, and only when, the definition is non-repeatable.
-ALTER TABLE public.user_stamps ADD COLUMN once_key uuid;
-COMMENT ON COLUMN public.user_stamps.once_key IS
-  'Set by trigger: stamp_definition_id for a non-repeatable definition, else NULL. Backs user_stamps_live_once. Never written by callers.';
-
-CREATE FUNCTION public.user_stamps_set_once_key() RETURNS trigger
+CREATE FUNCTION public.user_stamps_live_once() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
-  NEW.once_key := CASE WHEN EXISTS(SELECT FROM public.stamp_definitions d
-    WHERE d.id = NEW.stamp_definition_id AND NOT coalesce(d.is_repeatable, false)) THEN NEW.stamp_definition_id END;
+  IF NEW.is_revoked OR NOT EXISTS(SELECT FROM public.stamp_definitions d
+      WHERE d.id = NEW.stamp_definition_id AND NOT coalesce(d.is_repeatable, false)) THEN
+    RETURN NEW;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('user_stamps_live_once:' || NEW.user_id || ':' || NEW.stamp_definition_id, 0));
+  IF EXISTS(SELECT FROM public.user_stamps s WHERE s.user_id = NEW.user_id
+      AND s.stamp_definition_id = NEW.stamp_definition_id AND NOT s.is_revoked AND s.id <> NEW.id) THEN
+    RAISE EXCEPTION 'duplicate key value violates unique constraint "user_stamps_live_once"'
+      USING ERRCODE = '23505', CONSTRAINT = 'user_stamps_live_once', TABLE = 'user_stamps', SCHEMA = 'public';
+  END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER user_stamps_set_once_key BEFORE INSERT OR UPDATE OF stamp_definition_id, once_key ON public.user_stamps
-  FOR EACH ROW EXECUTE FUNCTION public.user_stamps_set_once_key();
+CREATE TRIGGER user_stamps_live_once BEFORE INSERT OR UPDATE OF user_id, stamp_definition_id, is_revoked ON public.user_stamps
+  FOR EACH ROW EXECUTE FUNCTION public.user_stamps_live_once();
 
--- A definition changing repeatability re-derives its rows. Making one
--- non-repeatable while a person holds two live copies fails on the index.
-CREATE FUNCTION public.stamp_definitions_sync_once_key() RETURNS trigger
+-- Making a definition non-repeatable while a person holds two live copies is refused.
+CREATE FUNCTION public.stamp_definitions_live_once() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
-  UPDATE public.user_stamps SET once_key = NULL WHERE stamp_definition_id = NEW.id;
+  IF EXISTS(SELECT FROM public.user_stamps s WHERE s.stamp_definition_id = NEW.id AND NOT s.is_revoked
+      GROUP BY s.user_id HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'duplicate key value violates unique constraint "user_stamps_live_once"'
+      USING ERRCODE = '23505', CONSTRAINT = 'user_stamps_live_once', TABLE = 'user_stamps', SCHEMA = 'public';
+  END IF;
   RETURN NULL;
 END $$;
-CREATE TRIGGER stamp_definitions_sync_once_key AFTER UPDATE OF is_repeatable ON public.stamp_definitions
-  FOR EACH ROW WHEN (OLD.is_repeatable IS DISTINCT FROM NEW.is_repeatable)
-  EXECUTE FUNCTION public.stamp_definitions_sync_once_key();
+CREATE TRIGGER stamp_definitions_live_once AFTER UPDATE OF is_repeatable ON public.stamp_definitions
+  FOR EACH ROW WHEN (coalesce(OLD.is_repeatable, false) AND NOT coalesce(NEW.is_repeatable, false))
+  EXECUTE FUNCTION public.stamp_definitions_live_once();
 
--- Derive existing rows (a column fill, not an award backfill).
-UPDATE public.user_stamps SET once_key = NULL;
-
-CREATE UNIQUE INDEX user_stamps_live_once ON public.user_stamps (user_id, once_key)
-  WHERE once_key IS NOT NULL AND is_revoked = false;
-COMMENT ON INDEX public.user_stamps_live_once IS
-  'One live non-repeatable stamp per person and definition. awardStamp maps the 23505 to already_earned.';
-
-REVOKE ALL ON FUNCTION public.user_stamps_set_once_key(), public.stamp_definitions_sync_once_key() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.user_stamps_live_once(), public.stamp_definitions_live_once() FROM PUBLIC, anon, authenticated;
 COMMIT;
