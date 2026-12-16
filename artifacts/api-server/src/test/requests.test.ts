@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import tripsRouter from "../routes/trips.js";
 import requestsRouter from "../routes/requests.js";
 
 // ── Fake state ────────────────────────────────────────────────────────────────
@@ -27,7 +28,7 @@ import requestsRouter from "../routes/requests.js";
 interface FR { id: string; requester_id: string; recipient_id: string; status: string; created_at: string; responded_at?: string | null; updated_at?: string | null }
 interface CI { id: string; owner_id: string; recipient_id: string; status: string; created_at: string }
 interface TM { status?: string; trip_id: string; user_id: string; role: string; created_at: string }
-interface Trip { id: string; title: string }
+interface Trip { id: string; title: string; owner_id: string; visibility?: string; end_date?: string; status?: string }
 interface Profile { id: string; handle: string; name: string; avatar_url: string | null }
 interface UF { user_a: string; user_b: string; accepted_request_id: string; created_at: string }
 interface CM { user_id: string; other_id: string; created_at: string }
@@ -37,6 +38,13 @@ interface State {
   friend_requests:    FR[];
   circle_invites:     CI[];
   trip_members:       TM[];
+  blocks: Array<{blocker_id:string; blocked_id:string}>;
+  trust_restrictions: Array<{user_id:string; restriction_type:string}>;
+  user_interaction_cooldowns: Array<{user_id:string; target_user_id:string; cooldown_type:string; expires_at:string}>;
+  failRead?: string;
+  beforeWrite?: () => void;
+  failDelete?: boolean;
+  transferAfterListing?: string;
   trips:              Trip[];
   profiles:           Profile[];
   user_friendships:   UF[];
@@ -52,7 +60,7 @@ function baseState(): State {
     },
     friend_requests:    [],
     circle_invites:     [],
-    trip_members:       [],
+    trip_members:       [], blocks: [], trust_restrictions: [], user_interaction_cooldowns: [],
     trips:              [],
     profiles: [
       { id: ALICE_ID, handle: "alice", name: "Alice", avatar_url: null },
@@ -73,8 +81,9 @@ function makeFakeClient(state: State) {
     let _op: "select" | "update" | "delete" = "select";
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select(_sel?: string) { return b; },
+      select(_sel?: string) { returning = _op !== "select"; return b; },
 
       update(changes: any) { _op = "update"; _updatePayload = changes; return b; },
 
@@ -122,6 +131,11 @@ function makeFakeClient(state: State) {
       single()      { return resolveOne(); },
 
       then(onF: any, onR: any) {
+        if (table === "trip_members" && _op !== "select" && state.beforeWrite) {
+          const before = state.beforeWrite;
+          state.beforeWrite = undefined;
+          before();
+        }
         if (_op === "update") return resolveUpdate().then(onF, onR);
         if (_op === "delete") return resolveDelete().then(onF, onR);
         return resolveList().then(onF, onR);
@@ -134,17 +148,33 @@ function makeFakeClient(state: State) {
     function matchedRows() {
       return getSource().filter((r: any) => filters.every((f) => f(r)));
     }
-    async function resolveOne()   { return { data: matchedRows()[0] ?? null, error: null }; }
-    async function resolveList()  { return { data: matchedRows(),             error: null }; }
+    const offline = {data:null, error:{message:"private fixture failure",code:"57014"}};
+    async function resolveOne() {
+      if (state.failRead === table) return offline;
+      const row = matchedRows()[0];
+      return {data: row ? {...row} : null,error:null};
+    }
+    async function resolveList() {
+      if (state.failRead === table) return offline;
+      const data = matchedRows().map(row => ({...row}));
+      if (table === "trips" && state.transferAfterListing) {
+        state.trips[0].owner_id = state.transferAfterListing;
+        state.transferAfterListing = undefined;
+      }
+      return { data, error: null };
+    }
     async function resolveUpdate() {
+      const changed = matchedRows();
       for (const row of getSource()) {
         if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
       }
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     async function resolveDelete() {
+      const changed = matchedRows();
+      if (state.failDelete) return {data:null,error:{message:"write refused"}};
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     return b;
@@ -172,7 +202,7 @@ function makeApp(state: State) {
     req.log = { error: () => {}, info: () => {}, warn: () => {} };
     next();
   });
-  app.use("/api", requestsRouter);
+  app.use("/api", requestsRouter, tripsRouter);
   return app;
 }
 
@@ -291,7 +321,7 @@ describe("GET /api/me/requests", () => {
 
   it("returns incoming trip invite with trip name and owner as actor", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali Adventure" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali Adventure" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "owner",   created_at: T1 });
     const srv = await startServer(state);
@@ -320,7 +350,7 @@ describe("GET /api/me/requests", () => {
 
   it("returns outgoing trip invite for trip owner (actor = invitee)", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Tokyo Run" });
+    state.trips.push({ id: TRIP_ID, owner_id: ALICE_ID, title: "Tokyo Run" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner",   created_at: T1 });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "invited", created_at: T1 });
     const srv = await startServer(state);
@@ -376,7 +406,7 @@ describe("GET /api/me/requests/count", () => {
     const state = baseState();
     state.friend_requests.push({ id: FR_ID,  requester_id: BOB_ID, recipient_id: ALICE_ID, status: "pending", created_at: T1 });
     state.circle_invites.push({ id: CI_ID,   owner_id: BOB_ID,    recipient_id: ALICE_ID, status: "pending", created_at: T1 });
-    state.trips.push({ id: TRIP_ID, title: "Trip" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Trip" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
     const srv = await startServer(state);
     try {
@@ -589,7 +619,7 @@ describe("POST /me/requests/circle_invite/:id/decline", () => {
 describe("POST /me/requests/trip_invite/:tripId/accept", () => {
   it("invitee accepts → role becomes member", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "owner",   created_at: T1 });
     const srv = await startServer(state);
@@ -604,7 +634,7 @@ describe("POST /me/requests/trip_invite/:tripId/accept", () => {
 
   it("non-invitee cannot accept (no row → 404)", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
     // alice is NOT a trip_member at all — carol is invited
     state.trip_members.push({ trip_id: TRIP_ID, user_id: CAROL_ID, role: "invited", created_at: T1 });
     const srv = await startServer(state);
@@ -620,7 +650,7 @@ describe("POST /me/requests/trip_invite/:tripId/accept", () => {
 describe("POST /me/requests/trip_invite/:tripId/decline", () => {
   it("invitee declines → trip_members row is deleted", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
     const srv = await startServer(state);
     try {
@@ -634,7 +664,7 @@ describe("POST /me/requests/trip_invite/:tripId/decline", () => {
 
   it("non-invitee cannot decline (no row → 404)", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
     const srv = await startServer(state);
     try {
       const r = await post(srv.port, `/api/me/requests/trip_invite/${TRIP_ID}/decline`, "alice-tok");
@@ -648,7 +678,7 @@ describe("POST /me/requests/trip_invite/:tripId/decline", () => {
 describe("POST /me/requests/trip_invite/:tripId/cancel", () => {
   it("trip owner cancels invite → invitee row is deleted", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: ALICE_ID, title: "Bali" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner",   created_at: T1 });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "invited", created_at: T1 });
     const srv = await startServer(state);
@@ -663,7 +693,7 @@ describe("POST /me/requests/trip_invite/:tripId/cancel", () => {
 
   it("non-owner cannot cancel a trip invite (403)", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: CAROL_ID, title: "Bali" });
     // alice is a member, not owner
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "member",  created_at: T1 });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "invited", created_at: T1 });
@@ -722,7 +752,7 @@ describe("count transitions after actions", () => {
 
   it("declining a trip invite removes it from the badge count", async () => {
     const state = baseState();
-    state.trips.push({ id: TRIP_ID, title: "Bali" });
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
     state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
     const srv = await startServer(state);
     try {
@@ -740,7 +770,7 @@ describe("count transitions after actions", () => {
 for (const status of ["left", "removed", "declined"]) {
   it(`keeps ${status} trip invitations out of the inbox, badge and actions`, async () => {
     const state = baseState();
-    state.trips.push({id: TRIP_ID, title:"Retired"});
+    state.trips.push({id: TRIP_ID, owner_id: BOB_ID, title:"Retired"});
     state.trip_members.push({trip_id:TRIP_ID,user_id:ALICE_ID,role:"invited",status,created_at:T1},
       {trip_id:TRIP_ID,user_id:BOB_ID,role:"owner",created_at:T1});
     const before = JSON.stringify(state.trip_members);
@@ -763,3 +793,160 @@ for (const status of ["left", "removed", "declined"]) {
     } finally { await srv.close(); }
   });
 }
+
+describe("Trip invitations across Requests and Trips", () => {
+  const action = (verb:string) => "/api/me/requests/trip_invite/" + TRIP_ID + "/" + verb;
+  const pending = "/api/me/trip-invites/pending";
+  const inbox = "/api/me/requests";
+  const badge = inbox + "/count";
+  function handover() {
+    const s = baseState();
+    s.trips.push({id:TRIP_ID, title:"Current trip", owner_id:CAROL_ID, visibility:"private"});
+    s.trip_members.push({trip_id:TRIP_ID,user_id:ALICE_ID,role:"invited",status:"invited",created_at:T1},
+      {trip_id:TRIP_ID,user_id:BOB_ID,role:"owner",created_at:T1});
+    return s;
+  }
+  async function check(s:State, fn:(port:number) => Promise<void>) {
+    const srv = await startServer(s);
+    try { await fn(srv.port); } finally { await srv.close(); }
+  }
+  it("attributes the invite to the current owner without a membership row", async () => {
+    await check(handover(), async port => {
+      const answer = await get(port,inbox,"alice-tok");
+      assert.equal(answer.status,200);
+      assert.deepEqual((answer.body as InboxItemResult).items.map(item => item.actor?.id),[CAROL_ID]);
+      const outgoing = await get(port,inbox,"carol-tok");
+      assert.deepEqual((outgoing.body as InboxItemResult).items.map(item => [item.id,item.direction]),[[TRIP_ID+"|"+ALICE_ID,"outgoing"]]);
+    });
+  });
+  it("removes outgoing details from the former owner even when transfer races the list",async () => {
+    for (const during of [false,true]) {
+      const s = handover();
+      if (during) { s.trips[0].owner_id=BOB_ID; s.transferAfterListing=CAROL_ID; }
+      await check(s,async port => {
+        assert.deepEqual((await get(port,inbox,"bob-tok")).body,{items:[]});
+      });
+    }
+  });
+  it("only allows the current owner to cancel",async () => {
+    const s = handover();
+    await check(s,async port => {
+      const cancel = (token:string) => post(port,action("cancel"),token,{inviteeId:ALICE_ID});
+      assert.equal((await cancel("bob-tok")).status,403);
+      assert.equal(s.trip_members.length,2);
+      assert.equal((await cancel("carol-tok")).status,200);
+      assert.equal(s.trip_members.length,1);
+      assert.equal(s.trip_members[0].user_id,BOB_ID);
+    });
+  });
+  type InboxItemResult = {items:Array<{id:string; direction:string; actor:{id:string}|null}>};
+  for (const why of ["expired","cancelled","incoming block","outgoing block"]) {
+    it("removes an unavailable invitation from all three reads for "+why,async () => {
+      const s = handover();
+      if (why === "expired") s.trips[0].end_date="2001-01-01";
+      if (why === "cancelled") s.trips[0].status="cancelled";
+      if (why === "incoming block") s.blocks.push({blocker_id:CAROL_ID,blocked_id:ALICE_ID});
+      if (why === "outgoing block") s.blocks.push({blocker_id:ALICE_ID,blocked_id:CAROL_ID});
+      await check(s,async port => {
+        assert.deepEqual((await get(port,inbox,"alice-tok")).body,{items:[]});
+        assert.deepEqual((await get(port,inbox,"carol-tok")).body,{items:[]});
+        assert.deepEqual((await get(port,badge,"alice-tok")).body,{count:0});
+        assert.deepEqual((await get(port,pending,"alice-tok")).body,{invites:[]});
+        assert.equal(s.trip_members.length,2);
+      });
+    });
+  }
+  for (const table of ["trips","trip_members","blocks","circle_invites","friend_requests"]) {
+    it("refuses incomplete lists and badge counts when "+table+" is unreadable",async () => {
+      const s = handover();
+      s.failRead = table;
+      await check(s,async port => {
+        for (const path of [inbox,badge]) {
+          const r = await get(port,path,"alice-tok");
+          assert.equal(r.status,503,path);
+          assert.doesNotMatch(JSON.stringify(r.body),/private fixture failure|Current trip/);
+        }
+        if (table==="blocks") assert.equal((await get(port,pending,"alice-tok")).status,503);
+      });
+    });
+  }
+  for (const fromRequests of [true,false]) {
+    const via = fromRequests ? "Requests" : "Trips";
+    const path = (verb:string) => fromRequests ? action(verb) : "/api/trips/"+TRIP_ID+"/"+verb+"-invite";
+    for (const why of ["host","private","public","expired","blocks","mutual","outage","trust outage","owner unknown"]) {
+      it(via+" checks "+why+" on acceptance",async () => {
+        const s=handover();
+        if (why==="host") s.trust_restrictions.push({user_id:CAROL_ID,restriction_type:"hosting"});
+        if (why==="private" || why==="public") s.trust_restrictions.push({user_id:ALICE_ID,restriction_type:"private_plan_access"});
+        if (why==="public") s.trips[0].visibility="public";
+        if (why==="expired") s.trips[0].end_date="2001-01-01";
+        if (why==="blocks" || why==="mutual") s.blocks.push({blocker_id:ALICE_ID,blocked_id:CAROL_ID});
+        if (why==="mutual") s.blocks.push({blocker_id:CAROL_ID,blocked_id:ALICE_ID});
+        if (why==="outage") s.failRead="blocks";
+        if (why==="trust outage") s.failRead="trust_restrictions";
+        if (why==="owner unknown") s.failRead="trips";
+        await check(s,async port => {
+          const r = await post(port,path("accept"),"alice-tok");
+          const expected = why==="public" ? 200 : why==="expired" ? 410 : s.failRead ? 503 : 403;
+          assert.equal(r.status,expected,JSON.stringify(r.body));
+          assert.equal(s.trip_members[0].role,expected===200?"member":"invited");
+          if (expected===200) assert.equal(s.trip_members[0].status,"accepted");
+          if (why==="host" || why==="blocks" || why==="mutual") {
+            assert.doesNotMatch(JSON.stringify(r.body),/hosting|restricted|blocked|blocker/i);
+          }
+        });
+      });
+    }
+    it(via+" binds the existing 48-hour decline cooldown to the current host",async () => {
+      const s=handover();
+      await check(s,async port => {
+        const start = Date.now();
+        const decline = await post(port,path("decline"),"alice-tok");
+        assert.equal(decline.status,200);
+        assert.equal(s.user_interaction_cooldowns.length,1);
+        const entry = s.user_interaction_cooldowns[0];
+        assert.deepEqual([entry.user_id,entry.target_user_id,entry.cooldown_type],[CAROL_ID,ALICE_ID,"trip_invite"]);
+        assert.ok(Date.parse(entry.expires_at)>=start+48*3600000 && Date.parse(entry.expires_at)<=Date.now()+48*3600000);
+        const again = await post(port,"/api/trips/"+TRIP_ID+"/invite","carol-tok",{userId:ALICE_ID});
+        assert.equal(again.status,403);
+        assert.equal(s.trip_members.length,1);
+      });
+    });
+  }
+
+  for (const [path,token] of [
+    [action("accept"),"alice-tok"], [action("decline"),"alice-tok"], [action("cancel"),"carol-tok"],
+    ["/api/trips/"+TRIP_ID+"/accept-invite","alice-tok"], ["/api/trips/"+TRIP_ID+"/decline-invite","alice-tok"],
+  ]) {
+    for (const race of ["accepted","replaced","withdrawn","deleted"]) {
+      it(path+" does not change a concurrently "+race+" invitation",async () => {
+        const s = handover();
+        s.beforeWrite = () => {
+          const first=s.trip_members[0];
+          if (race==="accepted") Object.assign(first,{role:"member",status:"accepted"});
+          if (race==="replaced") first.created_at=T2;
+          if (race==="withdrawn") first.status="removed";
+          if (race==="deleted") s.trip_members.shift();
+        };
+        await check(s,async port => {
+          const r=await post(port,path,token,{inviteeId:ALICE_ID});
+          assert.equal(r.status,409);
+          assert.equal(s.user_interaction_cooldowns.length,0);
+          const row = s.trip_members.find(m => m.user_id===ALICE_ID);
+          if (race==="deleted") assert.equal(row,undefined);
+          else assert.deepEqual([row?.role,row?.status,row?.created_at],
+            race==="accepted" ? ["member","accepted",T1] : ["invited",race==="withdrawn"?"removed":"invited",race==="replaced"?T2:T1]);
+        });
+      });
+    }
+  }
+  it("never acknowledges a failed cancellation",async () => {
+    const s = handover();
+    s.failDelete = true;
+    await check(s,async port => {
+      const r=await post(port,action("cancel"),"carol-tok",{inviteeId:ALICE_ID});
+      assert.equal(r.status,500);
+      assert.equal(s.trip_members[0].role,"invited");
+    });
+  });
+});

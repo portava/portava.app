@@ -210,8 +210,9 @@ function makeFakeClient(state: State) {
         if (ex) Object.assign(ex, row); else src(table).push({ ...row });
         return { data: null, error: null };
       }
+      const deleted = match();
       T[table] = src(table).filter((r) => !preds.every((p) => p(r)));
-      return { data: null, error: null };
+      return { data: selected ? deleted : null, error: null };
     }
     return b;
   }
@@ -289,8 +290,10 @@ function makeFakeClient(state: State) {
         T.trip_members = T.trip_members.filter((m) => m !== row);
         eventType = "trip.participant_removed"; result = { role_at_removal: row.role }; break;
       }
-      case "ACCEPT_INVITE": { const row = rowOf(c.actor_user_id); row.role = "member"; eventType = "trip.participant_joined"; result = { ...row }; break; }
-      case "DECLINE_INVITE": { T.trip_members = T.trip_members.filter((m) => !(m.trip_id === c.trip_id && m.user_id === c.actor_user_id)); eventType = "trip.participant_declined"; result = {}; break; }
+      case "ACCEPT_INVITE": { const row = rowOf(c.actor_user_id); row.role = "member"; row.status = "accepted"; eventType = "trip.participant_joined"; result = { ...row }; break; }
+      case "DECLINE_INVITE": {
+        src("user_interaction_cooldowns").push({user_id:trip.owner_id,target_user_id:c.actor_user_id,cooldown_type:"trip_invite",expires_at:new Date(Date.now()+48*3600000).toISOString()});
+        T.trip_members = T.trip_members.filter((m) => !(m.trip_id === c.trip_id && m.user_id === c.actor_user_id)); eventType = "trip.participant_declined"; result = {}; break; }
       case "JOIN_VIA_LINK": {
         if (rowOf(c.actor_user_id)) return reject("TRIP_PARTICIPANT_ALREADY_EXISTS", { current_role: rowOf(c.actor_user_id).role });
         if (trip.max_members != null && T.trip_members.filter((m) => m.trip_id === c.trip_id && m.status === "accepted").length >= trip.max_members) return reject("TRIP_PARTICIPANT_CAPACITY_REACHED");
@@ -402,13 +405,13 @@ describe("trip_kernel_enabled = false: the ten writes are the legacy direct writ
         assert.equal(s.tables.trip_invite_link_attempts.length, 0, "attempt row cleared on success"); } },
     { name: "POST /me/requests/trip_invite/:id/accept", run: (p) => call(p, "POST", `/api/me/requests/trip_invite/${TRIP}/accept`, "dave-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "member", tripId: TRIP }); const w = canonicalWrites(s);
-        assert.deepEqual(w, [{ table: "trip_members", verb: "update", payload: { role: "member" }, filters: [["trip_id", TRIP], ["user_id", DAVE]] }]); } },
+        assert.deepEqual(w, [{ table: "trip_members", verb: "update", payload: { role: "member", status: "accepted" }, filters: [["trip_id", TRIP], ["user_id", DAVE], ["role", "invited"], ["status","accepted"]] }]); } },
     { name: "POST /me/requests/trip_invite/:id/decline", run: (p) => call(p, "POST", `/api/me/requests/trip_invite/${TRIP}/decline`, "dave-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "declined", tripId: TRIP }); const w = canonicalWrites(s);
-        assert.deepEqual(w, [{ table: "trip_members", verb: "delete", payload: null, filters: [["trip_id", TRIP], ["user_id", DAVE]] }]); } },
+        assert.deepEqual(w, [{ table: "trip_members", verb: "delete", payload: null, filters: [["trip_id", TRIP], ["user_id", DAVE], ["role", "invited"], ["status","accepted"]] }]); } },
     { name: "POST /me/requests/trip_invite/:id/cancel", run: (p) => call(p, "POST", `/api/me/requests/trip_invite/${TRIP}/cancel`, "alice-tok", { inviteeId: DAVE }),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "cancelled", tripId: TRIP, inviteeId: DAVE }); const w = canonicalWrites(s);
-        assert.deepEqual(w, [{ table: "trip_members", verb: "delete", payload: null, filters: [["trip_id", TRIP], ["user_id", DAVE]] }]); } },
+        assert.deepEqual(w, [{ table: "trip_members", verb: "delete", payload: null, filters: [["trip_id", TRIP], ["user_id", DAVE], ["role", "invited"], ["status","accepted"]] }]); } },
   ];
 
   for (const c of cases) {
@@ -636,13 +639,19 @@ describe("trip_kernel_enabled = true: each write is a command, the legacy twin d
     assert.deepEqual(dec.body, { status: "declined", tripId: TRIP }); assert.equal(dec.version, "2");
     assert.equal(kernelCalls(state)[1].args.p_command.type, "DECLINE_INVITE");
     assert.equal(state.tables.trip_members.some((m) => m.user_id === CAROL), false);
-    assert.ok(state.writes.some((w) => w.table === "user_interaction_cooldowns"), "the anti-retaliation cooldown side-effect still runs");
+    assert.equal(state.tables.user_interaction_cooldowns.length,1);
+    assert.equal(state.tables.user_interaction_cooldowns[0].user_id,ALICE);
+    assert.equal(state.tables.user_interaction_cooldowns[0].target_user_id,CAROL);
+    assert.ok(!state.writes.some((w) => w.table === "user_interaction_cooldowns"), "no second cooldown outside the kernel");
+    for (const call of kernelCalls(state)) {
+      assert.deepEqual(call.args.p_command.payload.invitation, {host:ALICE,created_at:null,status:"accepted"});
+    }
 
     state.tables.trip_members.push({ trip_id: TRIP, user_id: CAROL, role: "invited", status: "accepted" });
     const can = await call(port, "POST", `/api/me/requests/trip_invite/${TRIP}/cancel`, "alice-tok", { inviteeId: CAROL });
     assert.deepEqual(can.body, { status: "cancelled", tripId: TRIP, inviteeId: CAROL }); assert.equal(can.version, "3");
     assert.equal(kernelCalls(state)[2].args.p_command.type, "REMOVE_PARTICIPANT");
-    assert.deepEqual(kernelCalls(state)[2].args.p_command.payload, { user_id: CAROL });
+    assert.deepEqual(kernelCalls(state)[2].args.p_command.payload, { user_id: CAROL, invitation:{host:ALICE,created_at:null,status:"accepted"} });
     assert.equal(kernelCalls(state)[2].args.p_command.actor_user_id, ALICE);
     assert.equal(state.tables.trip_events.at(-1)!.type, "trip.participant_removed");
 

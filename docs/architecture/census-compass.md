@@ -4640,7 +4640,7 @@ These reach the same writes with no restriction read, and are Trips files (lane 
 | --- | --- |
 | `POST /trips/:tripId/commands` with `CREATE_PROPOSAL` | `artifacts/api-server/src/server/trips/commandRoute.ts:146#router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {` (the type is in the list at `:80`) |
 | `POST /trips/:tripId/replan` with `createProposals: true` | `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:544#if (body.createProposals === true) {` |
-| `POST /trips/:tripId/plan/items` and its PATCH / DELETE | `artifacts/api-server/src/routes/trips.ts:1860#router.post("/trips/:tripId/plan/items", async (req, res) => {` |
+| `POST /trips/:tripId/plan/items` and its PATCH / DELETE | `artifacts/api-server/src/routes/trips.ts:1841#router.post("/trips/:tripId/plan/items", async (req, res) => {` |
 | `POST /places/:placeId/add-to-trip-plan` | `artifacts/api-server/src/routes/plan.ts:152#router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) => {` |
 
 The `replan_day` tool told the model to send the person to the second door; it no longer does
@@ -4745,18 +4745,18 @@ through one mapping (`artifacts/api-server/src/compass/CompassRestrictionGate.ts
 
 | Compass door | shared decision | stopped by |
 | --- | --- | --- |
-| `create_proposal` (tool) | `create_proposal` | hosting or messaging (`artifacts/api-server/src/lib/tripTrustGate.ts:62#create_proposal: Object.freeze(["hosting", "messaging"])`) |
+| `create_proposal` (tool) | `create_proposal` | hosting or messaging (`artifacts/api-server/src/lib/tripTrustGate.ts:64#create_proposal: Object.freeze(["hosting", "messaging"])`) |
 | `add_to_trip` (tool, newly gated) | `change_shared_plan` | hosting (`artifacts/api-server/src/compass/CompassTools.ts:1746#const restriction = await checkCompassActionRestriction(sc, userId, tripId, "add_to_trip");`) |
 | `POST /compass/proposals/:id/confirm` | `change_shared_plan` | hosting |
 | `POST /autopilot/proposals/:id/confirm` | `change_shared_plan` | hosting |
 
 The group test is lane C's `readTripShape`
-(`artifacts/api-server/src/lib/tripTrustGate.ts:103#export async function readTripShape(`): any other
+(`artifacts/api-server/src/lib/tripTrustGate.ts:105#export async function readTripShape(`): any other
 accepted member makes it a group trip, whoever owns it; an invited-only person does not. A solo trip
 is allowed before the restriction state is read
-(`artifacts/api-server/src/lib/tripTrustGate.ts:155#if (shape.kind === "solo") return { allowed: true, shape: "solo" };`);
+(`artifacts/api-server/src/lib/tripTrustGate.ts:157#if (shape.kind === "solo") return { allowed: true, shape: "solo" };`);
 an unreadable shape refuses as unverifiable
-(`artifacts/api-server/src/lib/tripTrustGate.ts:153#if (shape.kind === "unreadable") return`). A refusal
+(`artifacts/api-server/src/lib/tripTrustGate.ts:155#if (shape.kind === "unreadable") return`). A refusal
 carries the restriction's own sentence. `lib/tripTrustGate.ts` and `lib/discoveryTrustGate.ts` are
 byte-identical copies of lane C's files at `4de2cc5f5`, so the two branches merge them cleanly.
 
@@ -4820,7 +4820,7 @@ unreachable (verifier finding 10) and is gone: the shared helper catches its rea
 §40.1 said the two vendored files were "byte-identical copies of lane C's files at `4de2cc5f5`". True of
 that commit only: C's head moved on. `lib/tripTrustGate.ts` is now byte-identical to C's head `4c5cd26665`,
 which answers `read_only` for a member restored to an ENDED trip's record only after an upheld appeal
-(`artifacts/api-server/src/lib/tripTrustGate.ts:154#if (shape.actorAccess === "retained_record_only") return { allowed: false, kind: "read_only"`);
+(`artifacts/api-server/src/lib/tripTrustGate.ts:156#if (shape.actorAccess === "retained_record_only") return { allowed: false, kind: "read_only"`);
 `lib/discoveryTrustGate.ts` is unchanged at that head. The Compass gate carries the verdict through
 (`artifacts/api-server/src/compass/CompassRestrictionGate.ts:132#if (v.kind === "read_only") return { allowed: false, kind: "read_only", message: v.message };`)
 and a route answers it as the Trips doors do

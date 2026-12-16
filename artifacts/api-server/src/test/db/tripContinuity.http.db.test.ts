@@ -11,6 +11,7 @@ import {pressedPostgresServer} from './pressedPostgres.ts';
 import {setFlag,command,kernel,seedUser,deleteUser,exec,scalar,LOCAL_DB_URL} from './localDb.ts';
 import {_setTestClient} from '../../lib/http.ts';
 import {_setTestServiceClient} from '../../lib/supabase.ts';
+import requests from '../../routes/requests.ts';
 import trips from '../../routes/trips.ts';
 import reservations from '../../routes/tripReservations.ts';
 
@@ -51,7 +52,7 @@ it('serves accepted succession, private copies and dated exports over the instal
   const app=express();
   app.use(express.json());
   app.use((req,_res,next)=>{Object.assign(req,{log:{warn(){},error(){},debug(){},info(){}}});next();});
-  app.use('/api',trips,reservations);
+  app.use('/api',trips,reservations,requests);
   const server=app.listen(0,'127.0.0.1');
   try {
     await once(server,'listening');
@@ -107,6 +108,21 @@ it('serves accepted succession, private copies and dated exports over the instal
       await (await linkCall(owner,dest,'linked-reservations')).json());
     assert.deepEqual(shared.map(row=>[row.id,row.note]),[[booking,'Destination only']]);
     assert.equal((await linkCall(outsider,dest,'linked-reservations')).status,403);
+    const url='http://127.0.0.1:'+appPort+'/api/me/requests';
+    async function requestsAs(actor:string,path='',body?:object,expected=200) {
+      const res=await fetch(url+path,{method:body?'POST':'GET',
+        headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:body&&JSON.stringify(body)});
+      const result=await res.json();
+      assert.equal(res.status,expected,JSON.stringify(result));
+      return result;
+    }
+    const roster=z.object({items:z.array(z.object({id:z.string(),actor:z.object({id:z.string()}).nullable()}))});
+    const sentId=trip+'|'+outsider;
+    const request='/trip_invite/'+trip+'/';
+    const cancel={inviteeId:outsider};
+    assert.equal((await linkCall(owner,trip,'invite',{userId:outsider})).status,201);
+    assert.ok(roster.parse(await requestsAs(owner)).items.some(row=>row.id===sentId));
+    assert.deepEqual(await requestsAs(outsider,'/count'),{count:1});
     const current=head.parse(await call(owner,''));
     const proposal={action:'offer',successor,offer:randomUUID(),command:randomUUID(),version:current.version};
     const proposed=z.object({version:z.number().int()}).parse(await call(owner,'/handover',proposal));
@@ -116,6 +132,38 @@ it('serves accepted succession, private copies and dated exports over the instal
     const accepted=await call(successor,'/handover',acceptance);
     assert.deepEqual(await call(successor,'/handover',acceptance),accepted);
     assert.equal(head.parse(await call(owner,'')).organizer,successor);
+    const incoming=roster.parse(await requestsAs(outsider)).items.find(row=>row.id===trip);
+    assert.equal(incoming?.actor?.id,successor);
+    assert.ok(!roster.parse(await requestsAs(owner)).items.some(row=>row.id===sentId));
+    assert.ok(roster.parse(await requestsAs(successor)).items.some(row=>row.id===sentId));
+    await requestsAs(owner,request+'cancel',cancel,403);
+    await requestsAs(successor,request+'cancel',cancel);
+    assert.deepEqual(await requestsAs(outsider,'/count'),{count:0});
+    const invite=()=>linkCall(successor,trip,'invite',{userId:outsider});
+    assert.equal((await invite()).status,201);
+    await requestsAs(outsider,request+'decline',{});
+    assert.equal((await invite()).status,403);
+    assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${trip}' AND type='trip.participant_declined'`),'1');
+    assert.equal(scalar(`SELECT count(*) FROM trip_events WHERE trip_id='${trip}' AND (payload_json->'payload') ? 'invitation'`),'0');
+    t.diagnostic('Transferred organizer alone could see and revoke the outgoing invitation. Kernel decline prevented a repeat.');
+
+    // Use the same PostgREST client to verify the legacy conditional writes.
+    exec(`UPDATE feature_flags SET enabled=false WHERE flag='trip_kernel_enabled';
+      UPDATE user_interaction_cooldowns SET expires_at=now() WHERE user_id='${successor}' AND target_user_id='${outsider}'`);
+    try {
+      const oldVersion=scalar(`SELECT version FROM trips WHERE id='${trip}'`);
+      assert.equal((await invite()).status,201);
+      await requestsAs(successor,request+'cancel',cancel);
+      assert.equal((await invite()).status,201);
+      exec(`UPDATE trip_members SET status='invited' WHERE trip_id='${trip}' AND user_id='${outsider}'`);
+      await requestsAs(outsider,request+'accept',{});
+      assert.equal(scalar(`SELECT role::text||'/'||status FROM trip_members WHERE trip_id='${trip}' AND user_id='${outsider}'`),'member/accepted');
+      await requestsAs(successor,request+'cancel',cancel,400);
+      assert.equal(scalar(`SELECT version FROM trips WHERE id='${trip}'`),oldVersion);
+      t.diagnostic('Legacy cancellation and acceptance confirmed the affected rows. Later cancellation could not remove the member.');
+    } finally {
+      exec("UPDATE feature_flags SET enabled=true WHERE flag='trip_kernel_enabled'");
+    }
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
     pg.kill();await ended;_setTestServiceClient(null);_setTestClient(null,false);

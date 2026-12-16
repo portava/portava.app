@@ -22,7 +22,7 @@ interface State {
   circle_invites: any[];
   circle_memberships: any[];
   trip_members: any[];
-  trips: Array<{ id: string; status: string; end_date: string | null; timezone: string }>;
+  trips: Array<{ id: string; owner_id: string; status: string; end_date: string | null; timezone: string }>;
   circle_age_settings: any[];
   profiles: any[];
   user_interaction_cooldowns: any[];
@@ -49,7 +49,7 @@ function baseState(): State {
     circle_invites: [],
     circle_memberships: [],
     trip_members: [],
-    trips: [{ id: TRIP_ID, status: "active", end_date: null, timezone: "UTC" }],
+    trips: [{ id: TRIP_ID, owner_id: OWNER_ID, status: "active", end_date: null, timezone: "UTC" }],
     circle_age_settings: [],
     profiles: [
       { id: OWNER_ID, handle: "owner", name: "Owner", avatar_url: null, date_of_birth: null },
@@ -75,8 +75,9 @@ function makeFakeClient(state: State) {
     let _op: "select" | "update" | "delete" = "select";
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select(_sel?: string) { return b; },
+      select(_sel?: string) { returning = _op !== "select"; return b; },
       update(changes: any) { _op = "update"; _updatePayload = changes; return b; },
       delete() { _op = "delete"; return b; },
       upsert(row: any) {
@@ -113,20 +114,22 @@ function makeFakeClient(state: State) {
     async function resolveOne()  { return { data: matchedRows()[0] ?? null, error: null }; }
     async function resolveList() { return { data: matchedRows(), error: null }; }
     async function resolveUpdate() {
+      const changed = matchedRows();
       if (state.failUpdateTables.has(table)) {
         return { data: null, error: DRIFT_ERROR };
       }
       for (const row of getSource()) {
         if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
       }
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     async function resolveDelete() {
+      const changed = matchedRows();
       if (state.failDeleteTables.has(table)) {
         return { data: null, error: DRIFT_ERROR };
       }
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     return b;
@@ -304,6 +307,22 @@ describe("trip_invite update failure surfaces db_error", () => {
       assert.equal(state.trip_members.length, 1, "trip_members row must survive failed delete");
       assert.equal(state.trip_members[0].role, "invited");
       assert.equal(state.user_interaction_cooldowns.length, 0, "no cooldown row on failed decline");
+    } finally { await srv.close(); }
+  });
+
+  it("reports partial completion if the legacy cooldown cannot be confirmed", async () => {
+    const state = baseState();
+    state.trip_members.push(invitedTripMember());
+    state.failUpsertTables.add("user_interaction_cooldowns");
+    const srv = await startServer(state);
+    try {
+      const r = await post(srv.port, `/api/me/requests/trip_invite/${TRIP_ID}/decline`, "recip-tok");
+      assert.equal(r.status, 503);
+      assert.ok(r.body && typeof r.body === "object" && "error" in r.body);
+      assert.equal(r.body.error, "degraded_unavailable");
+      assert.match(JSON.stringify(r.body), /invitation was declined/);
+      assert.equal(state.trip_members.length, 0);
+      assert.equal(state.user_interaction_cooldowns.length, 0);
     } finally { await srv.close(); }
   });
 

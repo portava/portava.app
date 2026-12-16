@@ -73,6 +73,7 @@ function makeFakeClient(state: State) {
       update(patch: any) { _op = "update"; _updatePayload = patch; return b; },
       delete() { _op = "delete"; return b; },
       eq(col: string, val: any) { filters.push((r: any) => r[col] === val); return b; },
+      in(col: string, values: any[]) { filters.push((r: any) => values.includes(r[col])); return b; },
       // The adder's hosting check (verifier R2 on 1867c97df) reads trust_restrictions with .is() and .or();
       // no state here holds a restriction row, so .or() narrows nothing that exists.
       is(col: string, val: any) { filters.push((r: any) => (val === null ? r[col] == null : r[col] === val)); return b; },

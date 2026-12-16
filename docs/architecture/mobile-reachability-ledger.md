@@ -451,7 +451,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | POST | `/api/trips/:tripId/join-requests/:requestId/approve` | `artifacts/api-server/src/routes/trips-expansion.ts:843` |
 | POST | `/api/trips/:tripId/join-requests/:requestId/cancel` | `artifacts/api-server/src/routes/trips-expansion.ts:1043` |
 | POST | `/api/trips/:tripId/join-requests/:requestId/decline` | `artifacts/api-server/src/routes/trips-expansion.ts:965` |
-| GET | `/api/trips/:tripId/members/:userId/passport` | `artifacts/api-server/src/routes/trips.ts:522` |
+| GET | `/api/trips/:tripId/members/:userId/passport` | `artifacts/api-server/src/routes/trips.ts:523` |
 | GET | `/api/trips/:tripId/nearby-places` | `artifacts/api-server/src/routes/trips-expansion.ts:1612` |
 | GET, POST | `/api/trips/:tripId/notes` | `artifacts/api-server/src/routes/trips-expansion.ts:2166` |
 | DELETE, PATCH | `/api/trips/:tripId/notes/:noteId` | `artifacts/api-server/src/routes/trips-expansion.ts:2238` |

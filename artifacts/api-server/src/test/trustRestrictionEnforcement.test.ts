@@ -74,7 +74,17 @@ describe("every declared restriction type has an enforcement point", () => {
   });
 
   it("private_plan_access is gated on ACCEPTING AN INVITE, and only for a private trip", () => {
-    const h = handler(read("../routes/trips.ts"), 'router.post("/trips/:tripId/accept-invite"');
+    for (const [file, marker] of [
+      ["../routes/trips.ts", 'router.post("/trips/:tripId/accept-invite"'],
+      ["../routes/requests.ts", 'router.post("/me/requests/trip_invite/:tripId/accept"'],
+    ]) {
+      const route = handler(read(file), marker);
+      const gate = route.indexOf("const host = await readTripAcceptanceHost(");
+      const refusal = route.indexOf("if (!host) return;", gate);
+      assert.ok(gate >= 0 && refusal > gate && refusal < route.indexOf("executeTripCommand("),file);
+      assert.ok(gate < route.indexOf(".update("),file);
+    }
+    const h = handler(read("../lib/tripTrustGate.ts"), "export async function readTripAcceptanceHost(");
     assert.match(h, /canJoinPrivatePlans/, "the accept-invite handler must consult the restriction");
     assert.match(
       h, /\["private", "invite"\]/,
@@ -124,7 +134,7 @@ describe("a degraded restriction read refuses every join, and both join gates sa
   });
 
   for (const [label, file, marker, flag] of [
-    ["accept-invite (private_plan_access)", "../routes/trips.ts", 'router.post("/trips/:tripId/accept-invite"', "canJoinPrivatePlans"],
+    ["accept-invite (private_plan_access)", "../lib/tripTrustGate.ts", "export async function readTripAcceptanceHost(", "canJoinPrivatePlans"],
     ["live-share start (location_plan_join)", "../routes/tripCrewLocation.ts", 'router.post("/trips/:tripId/crew/live-share/start"', "canJoinLocationPlans"],
   ] as const) {
     it(`${label}: a fail_closed read is answered degraded_unavailable BEFORE the restriction message`, () => {

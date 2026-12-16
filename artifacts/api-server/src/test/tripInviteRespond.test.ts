@@ -77,8 +77,9 @@ function makeFakeClient(state: State) {
     let _op: "select" | "update" | "delete" | "insert" = "select";
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select(_cols?: string) { return b; },
+      select(_cols?: string) { returning = _op !== "select"; return b; },
       update(patch: any) { _op = "update"; _updatePayload = patch; return b; },
       delete() { _op = "delete"; return b; },
       insert(row: any) { _op = "insert"; return b; },
@@ -90,7 +91,15 @@ function makeFakeClient(state: State) {
       // fail_closed — and case 5 below passed only because fail_closed used to
       // leave private_plan_access OPEN. Unlifted, unexpired rows are all this
       // suite seeds, so both are honest no-ops here.
-      is() { return b; },
+      is(column:string, value:unknown) {
+        filters.push(r => value === null ? r[column] == null : r[column] === value);
+        return b;
+      },
+      upsert(row:unknown) {
+        const target = ((state as any)[table] ??= []);
+        target.push(row);
+        return Promise.resolve({data:null,error:null});
+      },
       or() { return b; },
       maybeSingle() { return resolveOne(); },
       single() { return resolveOne(); },
@@ -118,15 +127,17 @@ function makeFakeClient(state: State) {
     }
 
     async function resolveUpdate() {
+      const changed = matchedRows();
       for (const row of getSource()) {
         if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
       }
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     async function resolveDelete() {
+      const changed = matchedRows();
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     return b;

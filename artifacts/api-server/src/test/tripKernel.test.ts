@@ -57,6 +57,7 @@ interface State {
   users: Record<string, { id: string } | null>;
   trips: any[];
   trip_members: any[];
+  user_interaction_cooldowns: Array<{user_id:string;target_user_id:string;cooldown_type:string;expires_at:string}>;
   trip_plan_items: any[];
   feature_flags: any[];
   trip_events: any[];
@@ -97,6 +98,7 @@ function baseState(kernelOn: boolean): State {
       status: "upcoming", visibility: "private", timezone: "Europe/Lisbon", trip_notes: null, cover_url: null, cover_media_type: null,
       show_header_publicly: false, reminder_sent_at: null, internal_notes: "NEVER-TO-CLIENT",
       created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" }],
+    user_interaction_cooldowns: [],
     trip_members: [
       { trip_id: TRIP_ID, user_id: BOB_ID, role: "member", status: "accepted" },
       // Legacy invite row shape: role 'invited', status left at its default.
@@ -135,8 +137,14 @@ function makeFakeClient(state: State) {
     let _insertRow: any = null;
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select() { return b; },
+      select() { returning = _op !== "select"; return b; },
+      async upsert(row:any) {
+        const existing = getSource().find(r => r.user_id === row.user_id && r.target_user_id === row.target_user_id && r.cooldown_type === row.cooldown_type);
+        if (existing) Object.assign(existing,row); else getSource().push({...row});
+        return {data:null,error:null};
+      },
       insert(row: any) { _op = "insert"; _insertRow = row; return b; },
       update(patch: any) { _op = "update"; _updatePayload = patch; return b; },
       delete() { _op = "delete"; return b; },
@@ -202,12 +210,14 @@ function makeFakeClient(state: State) {
     }
     async function resolveList() { return { data: matchedRows(), error: null }; }
     async function resolveUpdate() {
+      const changed = matchedRows();
       for (const row of getSource()) if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     async function resolveDelete() {
+      const changed = matchedRows();
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     return b;
   }
@@ -401,10 +411,11 @@ function makeFakeClient(state: State) {
       }
       case "ACCEPT_INVITE": {
         const row = state.trip_members.find((m) => m.trip_id === c.trip_id && m.user_id === c.actor_user_id)!;
-        row.role = "member";
+        row.role = "member"; row.status = "accepted";
         eventType = "trip.participant_joined"; result = { trip_id: c.trip_id, user_id: c.actor_user_id, role: "member", status: row.status }; break;
       }
       case "DECLINE_INVITE": {
+        state.user_interaction_cooldowns.push({user_id:trip.owner_id,target_user_id:c.actor_user_id,cooldown_type:"trip_invite",expires_at:new Date(Date.now()+48*3600000).toISOString()});
         state.trip_members = state.trip_members.filter((m) => !(m.trip_id === c.trip_id && m.user_id === c.actor_user_id));
         eventType = "trip.participant_declined"; result = { trip_id: c.trip_id, user_id: c.actor_user_id }; break;
       }
@@ -960,6 +971,10 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
     const dec = await call(port, "POST", `/api/trips/${TRIP_ID}/decline-invite`, "carol-tok");
     assert.equal(dec.status, 200);
     assert.deepEqual(dec.body, { status: "declined", tripId: TRIP_ID });
+    assert.equal((await call(port,"POST",`/api/trips/${TRIP_ID}/members`,"alice-tok",{userId:CAROL_ID,role:"invited"})).status,403);
+    assert.equal((await call(port,"POST",`/api/trips/${TRIP_ID}/members`,"alice-tok",{userId:CAROL_ID,role:"member"})).status,403);
+    assert.equal(state.user_interaction_cooldowns[0].target_user_id,CAROL_ID);
+    state.user_interaction_cooldowns[0].expires_at = new Date(0).toISOString();
 
     const add = await call(port, "POST", `/api/trips/${TRIP_ID}/members`, "alice-tok", { userId: CAROL_ID, role: "invited" });
     assert.equal(add.status, 201);
@@ -1156,6 +1171,14 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     const dec = await call(port, "POST", `/api/trips/${TRIP_ID}/decline-invite`, "carol-tok");
     assert.equal(dec.status, 200);
     assert.equal(dec.version, "3");
+    for (const path of ["invite","members"]) {
+      const denied = await call(port,"POST",`/api/trips/${TRIP_ID}/${path}`,"alice-tok",{userId:CAROL_ID,role:"invited"});
+      assert.equal(denied.status,403,path);
+    }
+    assert.equal(state.rpcCalls.length,3,"a refused repeat must not invoke a command");
+    assert.equal(state.user_interaction_cooldowns.length,1);
+    assert.equal(state.rpcCalls[0].args.p_command.payload.invitation.host,ALICE_ID);
+    assert.equal(state.rpcCalls[2].args.p_command.payload.invitation.host,ALICE_ID);
     assert.equal(state.trip_events.at(-1)!.type, "trip.participant_declined");
     assert.equal(state.trip_members.some((m) => m.user_id === CAROL_ID), false, "declined row is deleted, as legacy does");
     await srv.close();
