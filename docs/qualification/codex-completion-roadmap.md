@@ -37,6 +37,9 @@ The local comparison supports up to eight fixed-start optional visits and 512 se
 
 **Extend verification and fix failures · AUTH-01–03, ITIN-01/02, CHANGE-01–03, CMP-01/02**
 
+December 15 · `447970f9d` · [Commands and logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-roam/README.md). The copy, replacement and departure runs are separate scenarios. Validation for a particular combination does not cover all possible changes in the same request.
+
+- [x] Verify independent, replayable trip copies for flight, stay, activity, transport and other. The five continuity tests preserved source history, excluded private notes and refused inherited approval. The 15 PostgreSQL checks included each service paired with Roam and separately with a second service and four carrier legs. The 173 focused tests covered calendar, availability, privacy and departure regressions.
 - [ ] Run the combined replacement and independent-copy tests for non-RAB bookings. Vary service identity, date, traveler, payer, source revision and membership. Check exactly which approvals carry, expire or require a new vote. Refuse old or cross-trip commands, including after leaving and rejoining. Keep unrelated reservations, private notes and original receipts.
 - [ ] Extend [departure checks](../../artifacts/api-server/src/domain/trips/projections/TripCompassTrailReview.ts) beyond the tested activity and other-service pair. Exercise flight, stay and transport combinations with moving endpoints, personal detours, rejoining, overnight obligations, preparation time and separate currency limits. Verify the actual preceding location and each person's firm return.
 - [ ] Exercise current versus expired evidence, a one-second deadline miss, unavailable owners, changed passenger, revoked approval and corrected receipts. Compare participant, organizer, sponsor and outsider views. Show only the authorized reason or action.
@@ -47,6 +50,10 @@ The local comparison supports up to eight fixed-start optional visits and 512 se
 
 **Verify additional combinations · CORE-01, CHANGE-04–06, ROAM-01, PROD-02**
 
+December 15 · `447970f9d` and `7b1bf2efe` · [Local evidence](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-roam/README.md). The two service layouts are enforced by the zero-skip database job. Read-only owner evidence does not establish provider-side cancellation or late execution behavior.
+
+- [x] Exercise opposite publication outages across five service types. Preserve successful siblings, require matching original receipts and repeat cancellation without duplicating credits.
+- [x] Verify the earlier Live Plan cutoff, interrupted reads, stale named offers, changed rosters, exact coordinator expiry and corrected recap targets. All 36 mobile tests passed locally. Existing server grants and admission checks remain authoritative.
 - [ ] Extend the [coordinator](../../artifacts/api-server/src/server/trips/roamCoordinator.ts) tests across independent service and carrier publication failures. Pause workers before and after dispatch, lose an acknowledgement, revoke authority, restart, repeat cancellation and roll back with work pending. Reconcile a successful sibling from its original receipt. Check one booking, capacity change and calendar obligation per occurrence.
 - [ ] Prove late execution is fenced wherever a local owner controls dispatch. Label a fixture that only reads a booking as read-only evidence. Hand financial discrepancies to Claude with the failing input.
 - [ ] Retain [Roam admission and seats](roam/seat-allocation.md), [restart and recovery](roam/restart-and-integrations.md) and [discovery](roam/discovery-catalog.md) as regressions. Test changed grants during public Live Plans, Following, backup and last-call offers, host meeting moves after check-in, outing end and recap. Check stale actions after reopening.
