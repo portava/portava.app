@@ -63,6 +63,7 @@ jest.mock('../../../src/services/messaging.ts', () => ({
 jest.mock('../../../src/services/posts.ts', () => ({
   ...jest.requireActual('../../../src/services/posts.ts'),
   getPostById: jest.fn(),
+  capturePostShare: jest.fn(() => ({ isCurrent: () => true, check: mockShareDecision })),
 }));
 jest.mock('../../../src/hooks/useNavBarCollapse.ts', () => ({
   ...jest.requireActual('../../../src/hooks/useNavBarCollapse.ts'),
@@ -105,7 +106,8 @@ jest.mock('../../../src/components/ui/KeyboardSafeView.tsx', () => ({
 
 import PostDetail from '../[id].tsx';
 import { router } from 'expo-router';
-import { getPostById, type PostRow } from '../../../src/services/posts.ts';
+const mockShareDecision = jest.fn(async (_repost: boolean) => true);
+import { capturePostShare, getPostById, type PostRow } from '../../../src/services/posts.ts';
 import { LanguagePreferenceProvider } from '../../../src/context/LanguagePreferenceContext.tsx';
 import type { ContentTranslationResponse } from '../../../src/services/contentTranslation.ts';
 
@@ -376,6 +378,8 @@ test('shares the canonical post and keeps its original edit target while transla
   await fireEvent.press(screen.getByText('Share to my profile'));
   await waitFor(() => expect(router.push).toHaveBeenCalledWith({ pathname: '/create', params: { sharePostId: canonicalId } }));
   await fireEvent.press(screen.getByLabelText('More options'));
+  expect(capturePostShare).toHaveBeenCalledWith(canonicalId);
+  expect(mockShareDecision).toHaveBeenCalledWith(true);
   await fireEvent.press(screen.getByText('Edit post'));
   expect(router.push).toHaveBeenCalledWith(`/post/edit/${canonicalId}`);
   expect(screen.getByText(translated)).toBeTruthy();

@@ -1883,7 +1883,17 @@ router.get("/posts/saved-by-me", async (req, res) => {
  * only see published posts)
  * ===========================================================================
  */
+// The check uses the detail audience without fetching the post's contents,
+// media, saves or counts. No read reserves permission for a later write.
+const POST_SHARE_FIELDS = "id, author_id, visibility, trip_id, post_status, deleted_at, sharing_disabled, reposting_disabled";
+function postSharePolicy(post: {sharing_disabled?: boolean; reposting_disabled?: boolean; visibility: string}, isAuthor: boolean, eligible: boolean) {
+  const canShare = eligible && post.visibility !== "private" && (isAuthor || post.sharing_disabled === false);
+  return {canShare, canRepost: canShare && (isAuthor || post.reposting_disabled === false)};
+}
+
 router.get("/posts/:postId", async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const shareCheck = req.query.check === "share";
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user, client } = auth;
@@ -1895,7 +1905,7 @@ router.get("/posts/:postId", async (req, res) => {
 
   const { data, error } = await sc
     .from("posts")
-    .select(POST_COLUMNS + ", deleted_at")
+    .select(shareCheck ? POST_SHARE_FIELDS : POST_COLUMNS + ", deleted_at, sharing_disabled, reposting_disabled")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -1903,7 +1913,7 @@ router.get("/posts/:postId", async (req, res) => {
   if (error) { sendError(res, "db_error", error.message); return; }
   if (!data) { sendError(res, "not_found", "Post not found"); return; }
 
-  const post = data as any;
+  const { sharing_disabled, reposting_disabled, ...post } = data as any;
   if (post.deleted_at != null || !(await filterCurrentPostAuthors(sc, user.id, [post])).length) {
     sendError(res, "not_found", "Post not found"); return;
   }
@@ -1957,6 +1967,16 @@ router.get("/posts/:postId", async (req, res) => {
       "post read refused by visibility gate",
     );
     sendError(res, "not_found", "Post not found");
+    return;
+  }
+
+  // Unlike reading their own post, sharing a trip-only post also requires
+  // current trip membership for the author, as on the receipt route.
+  const canEngage = post.visibility !== "private" && (post.visibility !== "trip_only"
+    || viewerIsTripMember || (isAuthor && !!post.trip_id && await isAcceptedTripMember(client, post.trip_id, user.id)));
+  const sharing = postSharePolicy({ visibility: post.visibility, sharing_disabled, reposting_disabled }, isAuthor, canEngage && isPublished);
+  if (shareCheck) {
+    res.json({id:post.id, ...sharing});
     return;
   }
 
@@ -2033,9 +2053,9 @@ router.get("/posts/:postId", async (req, res) => {
     stampCount: stampCountRes.error ? null : (stampCountRes.count ?? null),
     isStampedByViewer: myStampRes.error ? null : !!myStampRes.data,
     media: projectedMedia(postId, detailFallback, media),
-    canLike: true,
-    canComment: true,
-    canShare: true,
+    canLike: canEngage,
+    canComment: canEngage,
+    canShare: sharing.canShare,
     featuredByPortava, ...singleFailed.body(), // census-media §47: last, so every unread() above has run
   });
 });
@@ -3231,15 +3251,19 @@ router.post("/posts/:postId/share", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc
-    .from("posts").select("id, author_id, visibility, trip_id, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
-  if (!post) { sendError(res, "not_found", "Post not found"); return; }
-
-  if ((post as any).sharing_disabled === true && user.id !== (post as any).author_id) {
+  const { data: post, error: readError } = await sc
+    .from("posts").select(POST_SHARE_FIELDS).eq("id", postId).eq("status", "active").maybeSingle();
+  if (readError) { sendError(res, "degraded_unavailable", "Could not check sharing. Please try again."); return; }
+  if (!post || !post.author_id || !isPostPublished(post) ||
+    (post.author_id !== user.id && isExcluded(await readPairExclusion(sc, user.id, post.author_id), post.author_id))) {
+    sendError(res, "not_found", "Post not found"); return;
+  }
+  // The same live author, membership and follower checks as the comments
+  // reader. A prior share sheet may have opened before access was withdrawn.
+  if (!(await checkPostCommentsReadPermission(res, post, user.id, client))) return;
+  if (!postSharePolicy(post, post.author_id === user.id, true).canShare) {
     sendError(res, "sharing_disabled", "Sharing is disabled for this post"); return;
   }
-
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   const rl = checkRateLimit("share", user.id, 10, 60_000);
   if (!rl.allowed) {

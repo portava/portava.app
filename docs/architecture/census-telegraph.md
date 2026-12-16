@@ -1587,7 +1587,7 @@ What is NOT claimed:
 - **Nothing sends a PORTAVA_OBJECT yet from the UI.** Historical baseline only:
   that absence is no longer current. `ShareSheet` now calls
   `shareObjectIntoThread` when supplied a `telegraphObject`
-  (mounted controlled evidence: `travel-buddy-standalone/src/components/__tests__/ShareSheets.lifecycleFence.component.test.tsx:366#it('ShareSheet preserves the object-reference send path', async () => {`),
+  (mounted controlled evidence: `travel-buddy-standalone/src/components/__tests__/ShareSheets.lifecycleFence.component.test.tsx:368#it('ShareSheet preserves the object-reference send path', async () => {`),
   through the existing structured-share transport
   (`travel-buddy-standalone/src/features/telegraph/sharing/shareApi.ts:118#shareObjectIntoThread`).
   The no-caller claim was the reason given here for keeping T36–T39 W; this

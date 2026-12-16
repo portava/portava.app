@@ -390,7 +390,7 @@ test('rail: Telegraph share sends an object reference; Save Route / plan / invit
   assert.match(share, /const reference = telegraphObject \?\?/);
   assert.match(share, /if \(reference\) return shareObjectIntoThread\(threadId, reference\.objectType, reference\.objectId,/);
   assert.match(share, /const msgRes = await sendToChat\(threadId,/, 'a newly opened direct message uses the reference dispatcher');
-  assert.match(share, /const res = await sendToChat\(selectedId, thread\.isE2ee\)/, 'an existing thread uses the same dispatcher');
+  assert.match(share, /const res = await sendToChat\(selectedId, thread\.isE2ee, source\)/, 'an existing thread uses the same dispatcher');
 });
 
 test('services forward originMediaId to the endpoints that attribute it', () => {

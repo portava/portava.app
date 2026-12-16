@@ -428,6 +428,30 @@ export async function getPostById(postId: string): Promise<PostResult<PostRow>> 
   }
 }
 
+/**
+ * Capture the initiating login before dismissal or recipient lookup. Each
+ * handoff reads a fresh decision. A regular detail reply from an older API
+ * lacks canRepost and cannot be mistaken for this contract.
+ */
+export function capturePostShare(postId: string) {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !postId || postId === '.' || postId === '..') return null;
+  return {
+    isCurrent: owner.isCurrent,
+    async check(repost: boolean): Promise<boolean> {
+      try {
+        const res = await fetchOwnedApi(`/api/posts/${encodeURIComponent(postId)}?check=share`, {owner});
+        if (!res.ok) return false;
+        const result = await res.json();
+        return owner.isCurrent() && result?.id === postId && result.canShare === true
+          && typeof result.canRepost === 'boolean' && (!repost || result.canRepost);
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 interface UpdatePostInput {
   content?: string;
   mediaUrls?: string[];

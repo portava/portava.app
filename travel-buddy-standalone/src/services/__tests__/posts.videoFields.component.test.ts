@@ -27,7 +27,7 @@ afterEach(() => {
   else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
 });
 
-import { getPostById } from '../posts.ts';
+import { capturePostShare, getPostById } from '../posts.ts';
 
 const MOV = 'post-media/d47c09d6-0000-4000-8000-00000000a001/1792727980484.mov';
 const realFetch = global.fetch;
@@ -100,4 +100,36 @@ it('does not dispatch when the login changes while getting a token', async () =>
   provide({data:{session:{access_token:observedOwnerAccessToken('b','new-login'),expires_at:Math.floor(Date.now()/1000)+3600}}});
   expect((await pending).data).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('checks the exact source and distinguishes permission to send a link from permission to repost', async () => {
+  const check = capturePostShare('p2')!;
+  serve({id:'p2',canShare:true,canRepost:false});
+  expect(await check.check(false)).toBe(true);
+  expect(fetch).toHaveBeenCalledWith('https://api.test/api/posts/p2?check=share',expect.objectContaining({cache:'no-store'}));
+  expect(await check.check(true)).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const data of [
+    {id:'p3',canShare:true,canRepost:true},
+    {id:'p2',canShare:true},
+    {id:'p2',canShare:false,canRepost:true},
+  ]) {
+    serve(data);
+    expect(await check.check(false)).toBe(false);
+  }
+  serve({id:'p2',canShare:true,canRepost:true});
+  expect(await check.check(true)).toBe(true);
+});
+
+it('does not accept permission decoded after withdrawal and does not check on a replacement login', async () => {
+  const check = capturePostShare('p2')!;
+  const body = waitForBody();
+  const pending = check.check(false);
+  await body.started;
+  invalidateDiscoveryCaches();
+  body.finish({id:'p2',canShare:true,canRepost:true});
+  expect(await pending).toBe(false);
+  expect(check.isCurrent()).toBe(false);
+  expect(await check.check(false)).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
