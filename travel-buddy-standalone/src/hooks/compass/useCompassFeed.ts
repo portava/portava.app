@@ -1,10 +1,14 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   fetchCompassSection,
   getCachedFeed,
   setCachedFeed,
+  clearCachedFeed,
+  type CompassFeedScope,
   type CompassFeedResponse,
 } from '../../services/compass.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { usePrivateSurfaceKey } from '../usePrivateSurfaceKey.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 
 interface UseCompassFeedOptions {
@@ -25,7 +29,7 @@ interface UseCompassFeedResult {
 }
 
 /**
- * Fetches a Compass feed section with AsyncStorage caching.
+ * Fetches one Compass section with a short, same-session memory cache.
  *
  * - On mount: serves cached feed immediately (no loading flash), then
  *   silently refreshes in the background.
@@ -38,34 +42,48 @@ export function useCompassFeed({
   enabled = true,
 }: UseCompassFeedOptions = {}): UseCompassFeedResult {
   const { userId, isAuthed } = useSession();
-  const [data, setData]           = useState<CompassFeedResponse | null>(null);
+  const session = usePrivateSurfaceKey();
+  const scope = useMemo<CompassFeedScope | null>(() => {
+    if (!enabled || !isAuthed || !userId) return null;
+    const owner = captureMessagingOwnerRequest();
+    return owner?.ownerId === userId ? { owner, city, section } : null;
+  }, [enabled, isAuthed, userId, session, city, section]);
+  const active = useRef(scope);
+  const [page, setPage] = useState<{ scope: CompassFeedScope; data: CompassFeedResponse } | null>(null);
   const [loading, setLoading]     = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]         = useState<string | null>(null);
   const loadIdRef = useRef(0);
-  const dataOwner = useRef(userId);
-  const visibleData = dataOwner.current === userId ? data : null;
-  const dataRef = useRef(data);
+  const visibleData = scope?.owner.isCurrent() && page?.scope === scope ? page.data : null;
+  const dataRef = useRef(visibleData);
   dataRef.current = visibleData;
   const lastRequestedAt = useRef(0);
   const pending = useRef(false);
   const networkAnswered = useRef(false);
 
-  // Serve cached feed immediately on mount
+  // A disabled interval ends reuse, even if the login and city do not change.
+  useEffect(() => () => { active.current = null; }, []);
   useEffect(() => {
-    if (!userId) return;
+    const previous = active.current;
+    if (!scope && previous) void clearCachedFeed(previous.owner.ownerId, previous).catch(() => {});
+    active.current = scope;
+    setPage(null);
+    setError(null);
+    if (!userId || !scope) return;
     let cancelled = false;
     networkAnswered.current = false;
-    getCachedFeed(userId).then((cached) => {
-      if (!cancelled && !networkAnswered.current && cached) { dataOwner.current = userId; setData(cached); }
+    getCachedFeed(userId, scope).then(cached => {
+      if (!cancelled && !networkAnswered.current && scope.owner.isCurrent() && cached) setPage({ scope, data: cached });
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [userId]);
+  }, [userId, scope]);
 
   const load = useCallback(async (isRefresh = false) => {
-    if (!isAuthed || !enabled || pending.current) return;
+    if (!scope || !userId || active.current !== scope || !scope.owner.isCurrent() || pending.current) return;
+    const request = captureMessagingOwnerRequest();
+    if (!request || request.ownerId !== userId || request.sessionId !== scope.owner.sessionId) return;
     const myId = ++loadIdRef.current;
-    const stale = () => loadIdRef.current !== myId;
+    const stale = () => loadIdRef.current !== myId || active.current !== scope || !scope.owner.isCurrent();
     pending.current = true;
     lastRequestedAt.current = Date.now();
     setError(null);
@@ -73,7 +91,7 @@ export function useCompassFeed({
     if (isRefresh) setRefreshing(true);
     else if (!dataRef.current) setLoading(true);
 
-    const result = await fetchCompassSection(section, { city: city ?? undefined })
+    const result = await fetchCompassSection(scope.section, { city: scope.city ?? undefined }, request)
       .catch(() => ({ ok: false, data: undefined, error: 'network_error' }));
 
     if (stale()) return;
@@ -83,23 +101,22 @@ export function useCompassFeed({
     setRefreshing(false);
 
     if (result.ok && result.data) {
-      dataOwner.current = userId;
-      setData(result.data);
+      setPage({ scope, data: result.data });
       setError(null);
-      if (userId) setCachedFeed(userId, result.data).catch(() => {});
+      void setCachedFeed(userId, result.data, scope).catch(() => {});
     } else {
+      setPage(null);
+      void clearCachedFeed(userId, scope).catch(() => {});
       lastRequestedAt.current = 0;
       setError(result.error ?? 'unknown');
     }
-  }, [isAuthed, enabled, section, city, userId]);
+  }, [scope, userId]);
 
   useEffect(() => {
     pending.current = false;
     lastRequestedAt.current = 0;
-    if (!isAuthed || !enabled) {
-      setLoading(false);
-      setRefreshing(false);
-    }
+    setLoading(false);
+    setRefreshing(false);
     void load(false);
     return () => { loadIdRef.current += 1; pending.current = false; };
   }, [load]);
@@ -119,7 +136,7 @@ export function useCompassFeed({
     // Treat missing compassEnabled as disabled when the response is a fallback —
     // the section route omits the field on disabled/error paths, so this prevents
     // the client from treating a fallback response as "enabled" and waiting forever.
-    compassEnabled: visibleData?.fallback ? false : (visibleData?.compassEnabled !== false),
+    compassEnabled: !!scope && !visibleData?.fallback && visibleData?.compassEnabled !== false,
     error,
     refresh,
     refreshIfStale,

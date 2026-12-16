@@ -5,7 +5,7 @@
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { withSensingZone } from './sensing/sensingZoneHint.ts';
@@ -204,6 +204,7 @@ const COMPASS_SECTION_TIMEOUT_MS = 15_000;
 export async function fetchCompassSection(
   section: string,
   params: { city?: string; cursor?: string } = {},
+  session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; data?: CompassFeedResponse; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const { signal, cancel } = timeoutSignal(COMPASS_SECTION_TIMEOUT_MS);
@@ -212,9 +213,14 @@ export async function fetchCompassSection(
     if (params.city) qs.set('city', params.city);
     if (params.cursor) qs.set('cursor', params.cursor);
     qs.set('tzOffsetMinutes', String(deviceTzOffsetMinutes()));
-    const r = await authedFetch(`/api/compass/feed/section/${encodeURIComponent(section)}?${qs.toString()}`, { signal });
+    const path = `/api/compass/feed/section/${encodeURIComponent(section)}?${qs.toString()}`;
+    const r = session
+      ? await fetchOwnedApi(path, { owner: session, signal })
+      : await authedFetch(path, { signal, cache: 'no-store' }, currentDiscoveryScope());
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true, data: normalizeSectionResponse(await r.json()) };
+    const data = normalizeSectionResponse(await r.json());
+    if (data.sections.some(row => row.name !== section)) return { ok: false, error: 'wrong_section' };
+    return { ok: true, data };
   } catch (err) {
     return { ok: false, error: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'network_error' };
   } finally {
@@ -1724,44 +1730,58 @@ export async function checkCompassTelegraphAvailable(threadId: string): Promise<
   return result.ok && !result.flagDisabled;
 }
 
-// ── AsyncStorage helpers ──────────────────────────────────────────────────────
-
+// Recommendations carry private context and issued tokens. Never replay
+// user-only disk entries across sign-ins or persist a new response there.
+export interface CompassFeedScope {
+  owner: MessagingOwnerRequest;
+  section: string;
+  city?: string | null;
+}
 const FEED_CACHE_PREFIX = 'compass_feed_cache:';
+const feedPages = new Map<string, { owner: MessagingOwnerRequest; feed: CompassFeedResponse; at: number }>();
+onDiscoveryScopeChange(() => feedPages.clear());
 
-export async function getCachedFeed(userId: string): Promise<CompassFeedResponse | null> {
-  const store = getStorage();
-  if (!store) return null;
-  try {
-    const raw = await store.getItem(`${FEED_CACHE_PREFIX}${userId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    // Expire cache after 30 minutes
-    if (Date.now() - (parsed._cachedAt ?? 0) > 30 * 60 * 1000) return null;
-    return parsed.feed ?? null;
-  } catch {
+function feedKey(scope: CompassFeedScope): string {
+  return JSON.stringify([scope.owner.ownerId, scope.section, scope.city ?? null, deviceTzOffsetMinutes()]);
+}
+
+async function removeLegacyFeed(userId: string) {
+  try { await getStorage()?.removeItem(FEED_CACHE_PREFIX + userId); } catch { /* Never read it back. */ }
+}
+
+export async function getCachedFeed(userId: string, scope: CompassFeedScope): Promise<CompassFeedResponse | null> {
+  if (!scope.owner.isCurrent() || scope.owner.ownerId !== userId) return null;
+  void removeLegacyFeed(userId);
+  const key = feedKey(scope);
+  const page = feedPages.get(key);
+  if (!page) return null;
+  const age = Date.now() - page.at;
+  if (!page.owner.isCurrent() || page.owner.sessionId !== scope.owner.sessionId || age < 0 || age >= 60_000) {
+    feedPages.delete(key);
     return null;
   }
+  return page.feed;
 }
 
-export async function setCachedFeed(userId: string, feed: CompassFeedResponse): Promise<void> {
-  const store = getStorage();
-  if (!store) return;
-  try {
-    await store.setItem(`${FEED_CACHE_PREFIX}${userId}`, JSON.stringify({ feed, _cachedAt: Date.now() }));
-  } catch {
-    // ignore storage errors
-  }
+export async function setCachedFeed(userId: string, feed: CompassFeedResponse, scope: CompassFeedScope): Promise<void> {
+  if (!scope.owner.isCurrent() || scope.owner.ownerId !== userId) return;
+  const key = feedKey(scope);
+  feedPages.delete(key);
+  if (feed.fallback || feed.compassEnabled === false || feed.sections.some(row => row.name !== scope.section)) return;
+  if (feedPages.size >= 8) feedPages.delete(feedPages.keys().next().value!);
+  feedPages.set(key, { owner: scope.owner, feed, at: Date.now() });
 }
 
-/** Remove the cached Compass feed for a user from local storage (e.g. on logout). */
-export async function clearCachedFeed(userId: string): Promise<void> {
-  const store = getStorage();
-  if (!store) return;
-  try {
-    await store.removeItem(`${FEED_CACHE_PREFIX}${userId}`);
-  } catch {
-    // best-effort
+/** Logout clears every section for this account. A denied request retires its page. */
+export async function clearCachedFeed(userId: string, scope?: CompassFeedScope): Promise<void> {
+  if (scope) {
+    if (scope.owner.isCurrent() && scope.owner.ownerId === userId) feedPages.delete(feedKey(scope));
+    return;
   }
+  for (const [key, page] of feedPages) {
+    if (page.owner.ownerId === userId) feedPages.delete(key);
+  }
+  await removeLegacyFeed(userId);
 }
 
 // ── Phase 6: Compass Remembers — layered memory ───────────────────────────────

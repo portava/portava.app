@@ -97,7 +97,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     userLng: sortBy === 'nearest' ? userLng : null };
   const { isAuthed }            = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
   // SWR: seed from in-memory client cache so second opens paint instantly.
-  const [items, setItems]       = useState<ForYouItem[]>(() => {
+  const [baseline, setItems]       = useState<ForYouItem[]>(() => {
     if (!destination) return [];
     const cached = getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions);
     return cached?.places.slice(0, 15).map((p) => ({ kind: 'osm' as const, place: p })) ?? [];
@@ -116,12 +116,31 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // 'none' here is exactly the consumer-side collapse the sentence forbids —
   // the user is told "there is nothing in Lisbon" when the truth is "we never
   // managed to look".
-  const [source, setSource]     = useState<'compass' | 'osm' | 'none' | 'refused'>(() => ((destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)?.places.length ?? 0 : 0) > 0 ? 'osm' : 'none')); const [osmPartial, setOsmPartial] = useState(() => (destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)?.refusal?.coverage === 'partial' : false)); const [railRefreshKey, setRailRefreshKey] = useState(0); // §80 (DV-83): the OSM lane answered PARTIAL; §126: the first frame, seeded from the cache like `items` above, carries the cached page's source and coverage
+  const [baselineSource, setSource] = useState<'osm' | 'none' | 'refused'>(() => ((destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)?.places.length ?? 0 : 0) > 0 ? 'osm' : 'none')); const [osmPartial, setOsmPartial] = useState(() => (destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)?.refusal?.coverage === 'partial' : false)); const [railRefreshKey, setRailRefreshKey] = useState(0); // §80 (DV-83): the OSM lane answered PARTIAL; §126: the first frame, seeded from the cache like `items` above, carries the cached page's source and coverage
   // The saved-places read is a separate surface with a separate failure: your
   // bookmarks are not the place list, and one can fail while the other works.
   const [savedIdsUnavailable, setSavedIdsUnavailable] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the GET /discovery page's "now" claims were withheld (meta.liveSafety)
-  const [detail, setDetail]     = useState<DiscoveryPlace | null>(null);
-  const [shareItem, setShareItem] = useState<ForYouItem | null>(null);
+  // Derive the current cards and any open sheets from the same response.
+  // Keeping the place baseline separate lets a withdrawal remove Compass
+  // immediately, even when an earlier places request finished second.
+  const compass = useCompassFeed({ section: 'for_you', city: destination, enabled: isAuthed && !forYouPde });
+  const personalized = useMemo(() => {
+    if (!isAuthed || forYouPde || !compass.compassEnabled || !compass.data) return [];
+    const rows = (compass.data.sections ?? []).flatMap(section => section.items ?? []);
+    return (rows.length ? rows : compass.data.safeItems ?? []).map(item => ({
+      kind: 'compass' as const, item, place: compassItemToPlace(item),
+    }));
+  }, [compass.data, compass.compassEnabled, isAuthed, forYouPde]);
+  const items = personalized.length ? personalized : baseline;
+  const source = personalized.length ? 'compass' : baselineSource;
+  const [selected, setDetail] = useState<ForYouItem | null>(null);
+  const [sharing, setShareItem] = useState<ForYouItem | null>(null);
+  const [explaining, setExplaining] = useState<ForYouItem | null>(null);
+  const current = (row: ForYouItem | null) => row?.kind === 'compass' && !items.includes(row) ? null : row;
+  const detail = current(selected)?.place ?? null;
+  const shareItem = current(sharing);
+  const whyItem = current(explaining);
+  const whyId = whyItem?.kind === 'compass' ? whyItem.item.recommendationToken ?? whyItem.item.id : null;
 
   // Outcome attribution surface. OSM (GET /discovery) and community items have
   // impression rows under surface 'discovery'. Compass picks are served by
@@ -130,19 +149,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // stay silent rather than post an outcome nothing can be matched to.
   const rankSurfaceFor = (item: ForYouItem): RankSurface | null =>
     item.kind === 'compass' ? null : 'discovery';
-  const detailRankSurface: RankSurface | null =
-    detail !== null && items.some((i) => i.kind === 'compass' && i.place.id === detail.id)
-      ? null
-      : 'discovery';
+  const detailRankSurface: RankSurface | null = selected ? rankSurfaceFor(selected) : 'discovery';
 
   // Compass city switcher — Compass-local context (does not update profile city)
   const [compassCity, setCompassCity]               = useState<string | null>(null);
   const [citySwitcherOpen, setCitySwitcherOpen]     = useState(false);
   const [citySwitcherInput, setCitySwitcherInput]   = useState('');
 
-  // Why sheet state
-  const [whyId, setWhyId]         = useState<string | null>(null);
-  const [whySheetOpen, setWhySheetOpen] = useState(false);
   // Dismissed item ids (optimistic hide for "not interested")
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   // "Show more" tagged items
@@ -156,9 +169,6 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     // Persist the override as a Compass context update (fire-and-forget)
     postCompassContext({ city }).catch(() => {});
   }, [citySwitcherInput]);
-
-  // Compass feed — runs in background alongside OSM/Telegraph
-  const compass = useCompassFeed({ section: 'for_you', city: destination, enabled: isAuthed && !forYouPde });
 
   // Pre-populate the module-level savedPlaceIds set so returning users see
   // filled bookmarks for places they saved in previous sessions.
@@ -196,11 +206,6 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     return () => { cancelled = true; };
   }, [isAuthed]);
 
-  const handleWhyPress = (id: string) => {
-    setWhyId(id);
-    setWhySheetOpen(true);
-  };
-
   // Post a navigation learning event when this tab comes into focus, and
   // silently background-refresh the Compass feed so data stays fresh.
   useFocusEffect(
@@ -231,26 +236,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const nearestUserLat = sortBy === 'nearest' ? userLat : null;
   const nearestUserLng = sortBy === 'nearest' ? userLng : null;
 
-  // When the Compass feed resolves with enabled items, silently upgrade the feed
-  // to Compass source — runs independently of load() so it never wipes existing
-  // OSM/Telegraph content; only upgrades when Compass data is present and enabled.
-  useEffect(() => {
-    if (forYouPde || !compass.data || !compass.compassEnabled) return;  // §79: a cached Compass feed (useCompassFeed seeds one on mount) must not supersede the one-pipeline page either
-    const compassItems = (compass.data.sections ?? []).flatMap((s) => s.items ?? []);
-    const safeItems = compass.data.safeItems ?? [];
-    const all = compassItems.length > 0 ? compassItems : safeItems;
-    if (all.length > 0) {
-      setItems(all.map((ci) => ({ kind: 'compass' as const, item: ci, place: compassItemToPlace(ci) })));
-      setSource('compass');
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [compass.data, compass.compassEnabled, forYouPde]);
-
-  // load() always fetches OSM + Telegraph as the reliable baseline.
-  // The Compass useEffect above upgrades items asynchronously when Compass
-  // data resolves — no short-circuiting inside load() based on Compass state,
-  // so OSM fallback always runs regardless of whether Compass is enabled/disabled.
+  // Always keep the ordinary place page current, including its coverage.
   const load = useCallback(async (isRefresh = false) => {
     if (!destination) return;
     const myId = ++loadIdRef.current;
@@ -259,7 +245,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     if (!isRefresh) setLoading(true);
     setPlacesError(null);
 
-    // Fire OSM as baseline. Compass upgrades items via its own useEffect when enabled.
+    // Keep the baseline available while a separate Compass response is visible.
     const osmPromise = getDiscoveryPlaces(
       destination, 'for_you',
       { radiusKm: 25, openNow: false, minRating: null, sortBy: sortBy ?? null, ...(intentMode ? { intentMode } : {}) },
@@ -272,20 +258,15 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
       setPlacesError(osm.ok ? null : osm.error);
       setLoading(false);
       setRefreshing(false); setLiveUnchecked(osm.ok && liveClaimsUnchecked(osm.data));  // §91 (A07)
-      setItems((prev) => {
-        // Don't overwrite if Compass has already upgraded the feed.
-        if (prev.some((i) => i.kind === 'compass')) return prev;
-        if (osm.ok && osm.data.places.length > 0) {
-          setSource('osm'); setOsmPartial(osm.data.refusal?.coverage === 'partial');
-          return osm.data.places.slice(0, 15).map((p) => ({ kind: 'osm' as const, place: p }));
-        }
-        // An empty list with a `coverage: "nothing"` refusal beside it is not an
-        // empty city — see the `source` declaration above. A `partial` refusal
-        // is NOT routed here: some of what it carries is real, and the branch
-        // above has already rendered it.
-        setSource(osm.ok && osm.data.refusal?.coverage === 'nothing' ? 'refused' : 'none'); setOsmPartial(osm.ok && osm.data.refusal?.coverage === 'partial');
-        return [];
-      });
+      setOsmPartial(osm.ok && osm.data.refusal?.coverage === 'partial');
+      if (osm.ok && osm.data.places.length > 0) {
+        setSource('osm');
+        setItems(osm.data.places.slice(0, 15).map(place => ({ kind: 'osm' as const, place })));
+      } else {
+        // Distinguish an unreadable list from a confirmed empty destination.
+        setSource(osm.ok && osm.data.refusal?.coverage === 'nothing' ? 'refused' : 'none');
+        setItems([]);
+      }
     }).catch(() => {
       if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); }
     });
@@ -298,38 +279,21 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // SWR: immediately hydrate with the cache for the active destination so that
   // city switches never show content from the previous city while loading.
   useEffect(() => {
-    // Preserve an active Compass-personalized feed across a sort/filter change.
-    // The Compass upgrade effect keys on compass.data, which a sort switch does
-    // NOT change, so it will not re-personalize — wiping to OSM here would
-    // silently drop personalization until the next Compass fetch. When Compass is
-    // active we keep the current items and just refresh the OSM baseline in the
-    // background (load() won't overwrite Compass items — see the guard in load()).
-    const compassActive = Boolean(
-      !forYouPde && compass?.compassEnabled && compass?.data &&
-      (((compass.data.sections ?? []).some((s: any) => (s.items ?? []).length > 0)) ||
-        (compass.data.safeItems ?? []).length > 0),
-    );
-    if (!compassActive) {
-      const cachedResult = destination
-        ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)
-        : null;
-      if (cachedResult) {
-        setItems(cachedResult.places.slice(0, 15).map((p) => ({ kind: 'osm' as const, place: p })));
-        setLoading(false);
-      } else {
-        setItems([]);
-      }
-      setSource(cachedResult && cachedResult.places.length > 0 ? 'osm' : 'none'); setOsmPartial(cachedResult?.refusal?.coverage === 'partial');  // census-discovery §126 (DV-83): the cached page is replayed as the network served it — a partial page keeps its notice (or its partial-empty state) while the refetch loads, as DiscoveryCategoryTab's hydration does
-      load(cachedResult !== null); // isRefresh=true when cache hit → no skeleton
-    } else {
-      load(true); // keep personalized items; refresh OSM baseline without a skeleton
-    }
+    const cachedResult = destination
+      ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)
+      : null;
+    setItems(cachedResult?.places.slice(0, 15).map(place => ({ kind: 'osm' as const, place })) ?? []);
+    if (cachedResult) setLoading(false);
+    setSource(cachedResult?.places.length ? 'osm' : 'none');
+    setOsmPartial(cachedResult?.refusal?.coverage === 'partial');
+    void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; };
-  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load, forYouPde]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);
+    compass.refresh?.();
     onRefresh?.();
   };
 
@@ -341,7 +305,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         <DiscoveryMapView
           key={destination}
           places={mapPlaces}
-          placesLoading={loading || community.loading}
+          placesLoading={(loading && source !== 'compass') || community.loading}
           placesError={placesError ?? (source === 'refused' ? 'Places did not load' : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
@@ -349,7 +313,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             // Strip "comm/" prefix so PlaceDetailSheet uses the bare UUID
             // for save/bookmark calls — the prefix only exists for map rendering.
             const id = p.id.startsWith('comm/') ? p.id.slice(5) : p.id;
-            setDetail(id === p.id ? p : { ...p, id });
+            const match = id === p.id ? items.find(item => item.place.id === id) : undefined;
+            setDetail(match ?? { kind: 'osm', place: id === p.id ? p : { ...p, id } });
           }}
           fallbackLat={lat}
           fallbackLng={lng}
@@ -433,7 +398,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     recommendationId={item.item.recommendationToken ?? item.item.id}
                     itemType={item.item.type}
                     category={item.item.category}
-                    onWhyPress={() => handleWhyPress(item.item.recommendationToken ?? item.item.id)}
+                    onWhyPress={() => setExplaining(item)}
                     onDismiss={() => setDismissed((prev) => { const s = new Set(prev); s.add(item.place.id); return s; })}
                     onTagShowMore={() => setShowMoreIds((prev) => { const s = new Set(prev); s.add(item.place.id); return s; })}
                   />
@@ -443,7 +408,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               <PlaceCard
                 place={item.place}
                 rankSurface={rankSurfaceFor(item)}
-                onPress={() => setDetail(item.place)}
+                onPress={() => setDetail(item)}
                 onAddToPlan={() => onAddToPlan({
                   id:       item.place.id,
                   name:     item.place.name,
@@ -591,9 +556,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
       {/* "Why am I seeing this?" sheet — Compass explanations */}
       <CompassWhySheet
-        visible={whySheetOpen}
+        visible={whyId !== null}
         recommendationId={whyId}
-        onClose={() => { setWhySheetOpen(false); setWhyId(null); }}
+        onClose={() => setExplaining(null)}
       />
 
       {/* ── Compass city switcher modal ── */}

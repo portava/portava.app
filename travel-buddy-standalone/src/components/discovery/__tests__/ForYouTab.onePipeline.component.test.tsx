@@ -19,7 +19,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
 
 // ── Services ──────────────────────────────────────────────────────────────────
 
@@ -81,12 +81,18 @@ const Null = () => null;
 jest.mock('../PlaceCard', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return { __esModule: true, default: ({ place }: { place: { name: string } }) => React.createElement(Text, null, `card:${place.name}`) };
+  return { __esModule: true, default: ({ place, onPress }: { place: { name: string }; onPress: () => void }) => React.createElement(Text, {onPress}, `card:${place.name}`) };
 });
-// NOTE: intentional stub — not under test; pulls native Sheet modules.
-jest.mock('../PlaceDetailSheet', () => ({ PlaceDetailSheet: Null }));
-// NOTE: intentional stub — not under test; pulls native Share + Sheet modules.
-jest.mock('../../DiscoveryShareSheet', () => ({ DiscoveryShareSheet: Null }));
+// NOTE: expose the host's detail selection without a native modal.
+jest.mock('../PlaceDetailSheet', () => ({
+  PlaceDetailSheet: ({visible,place}:{visible:boolean;place:{name:string}|null}) => visible && place
+    ? require('react').createElement(require('react-native').Text,null,'detail:'+place.name) : null,
+}));
+// NOTE: observe the share payload without calling native share.
+jest.mock('../../DiscoveryShareSheet', () => ({
+  DiscoveryShareSheet: ({visible,item}:{visible:boolean;item:{title:string}|null}) => visible && item
+    ? require('react').createElement(require('react-native').Text,null,'share:'+item.title) : null,
+}));
 // NOTE: intentional stub — not under test; pulls Supabase.
 jest.mock('../../compass/CompassFeedbackMenu', () => ({ CompassFeedbackMenu: Null }));
 // NOTE: intentional stub — not under test; pulls Supabase.
@@ -182,4 +188,31 @@ describe('ForYouTab — one ranking pipeline (3455)', () => {
     expect(screen.queryByText('card:Ranked First')).toBeNull();
     expect(mockUseCompassFeed).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
   });
+});
+
+it.each(['withdrawal','empty','disabled','one pipeline'])('retires superseded Compass cards after %s without losing the baseline',async change=>{
+  const view=await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+  await screen.findByText('card:Compass Cafe');
+  if (change==='one pipeline') mockFlags.on.add('discovery_for_you_pde_enabled');
+  else mockUseCompassFeed.mockReturnValue({
+    data:change==='withdrawal'?null:{sections:[{name:'for_you',items:change==='empty'?[]:[COMPASS_ITEM]}]},
+    compassEnabled:change!=='disabled',refresh:jest.fn(),
+  });
+  await view.rerender(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+  expect(screen.queryByText('card:Compass Cafe')).toBeNull();
+  expect(screen.getByText('card:Ranked First')).toBeTruthy();
+});
+
+it.each(['detail','share'])('closes the Compass %s when the same ID is returned in a corrected response',async sheet=>{
+  const view=await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+  await screen.findByText('card:Compass Cafe');
+  await fireEvent.press(screen.getByText(sheet==='detail'?'card:Compass Cafe':'Send to Telegraph'));
+  expect(screen.getByText(sheet+':Compass Cafe')).toBeTruthy();
+  const replacement={...COMPASS_ITEM,title:'Corrected Cafe'};
+  mockUseCompassFeed.mockReturnValue({
+    data:{sections:[{name:'for_you',items:[replacement]}]},compassEnabled:true,refresh:jest.fn(),
+  });
+  await view.rerender(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+  expect(screen.queryByText(sheet+':Compass Cafe')).toBeNull();
+  expect(screen.getByText('card:Corrected Cafe')).toBeTruthy();
 });

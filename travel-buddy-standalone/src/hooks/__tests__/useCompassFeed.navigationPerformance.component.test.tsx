@@ -3,11 +3,27 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useCompassFeed } from '../compass/useCompassFeed.ts';
 import { fetchCompassSection, getCachedFeed, setCachedFeed, type CompassFeedResponse } from '../../services/compass.ts';
 
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+
 let mockUserId = 'owner-a';
+function signIn(userId: string) {
+  mockUserId = userId;
+  seedObservedOwnerSession(userId, 'test');
+  setDiscoveryViewerFromSession(userId);
+}
 // NOTE: isolate authentication and transport; the real hook and its focus-like consumer run below.
 jest.mock('../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: mockUserId, isAuthed: true }) }));
 // NOTE: no native auth client should be constructed by these scheduling tests.
-jest.mock('../../lib/supabase.ts', () => ({ supabase: {}, isSupabaseConfigured: true }));
+jest.mock('../../lib/supabase.ts', () => {
+  const listeners = new Set<unknown>();
+  return { isSupabaseConfigured:true, supabase:{auth:{listeners,
+    onAuthStateChange(listener:unknown) {
+      listeners.add(listener);
+      return {data:{subscription:{unsubscribe:()=>listeners.delete(listener)}}};
+    },
+  }}};
+});
 jest.mock('../../services/compass.ts', () => ({
   ...jest.requireActual('../../services/compass.ts'),
   fetchCompassSection: jest.fn(), getCachedFeed: jest.fn(), setCachedFeed: jest.fn(),
@@ -28,11 +44,11 @@ function useFocusedFeed(city: string) {
   return result;
 }
 beforeEach(() => {
-  jest.resetAllMocks(); mockUserId = 'owner-a';
+  jest.resetAllMocks(); signIn('owner-a');
   jest.mocked(getCachedFeed).mockResolvedValue(null);
   jest.mocked(setCachedFeed).mockResolvedValue(undefined);
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => { disposeObservedOwnerSession(); jest.restoreAllMocks(); });
 
 it('opens with one request and does not repeat after data or a fresh focus arrives', async () => {
   const response = deferred<Awaited<ReturnType<typeof fetchCompassSection>>>();
@@ -87,12 +103,13 @@ it('does not display the previous account’s feed while the next account loads'
   const next = deferred<Awaited<ReturnType<typeof fetchCompassSection>>>();
   jest.mocked(fetchCompassSection).mockResolvedValueOnce({ ok: true, data: feed('owner-a') }).mockReturnValueOnce(next.promise);
   const view = await renderHook(() => useFocusedFeed('Cebu'));
-  mockUserId = 'owner-b';
+  await act(async()=>{ signIn('owner-b'); });
   await view.rerender(undefined);
   expect(view.result.current.data).toBeNull();
   await act(async () => { next.resolve({ ok: true, data: feed('owner-b') }); });
   expect(view.result.current.data?.sections[0].items[0].id).toBe('owner-b');
-  expect(setCachedFeed).toHaveBeenLastCalledWith('owner-b', expect.any(Object));
+  expect(setCachedFeed).toHaveBeenLastCalledWith('owner-b', expect.any(Object),
+    expect.objectContaining({ city:'Cebu', section:'for_you', owner:expect.objectContaining({ownerId:'owner-b'}) }));
 });
 
 it('permits a failed request to retry on the next focus without a request loop', async () => {
