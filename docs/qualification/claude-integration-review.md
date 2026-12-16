@@ -1,5 +1,9 @@
 # Claude review · December 16, 2026
 
+## December 16 · Paired proposal and protected places
+
+[Local follow-up and raw logs](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/withdrawals-map/README.md) cover the protected map center at `ee37d5f1a` and the paired Trips proposal at `5ffa9f041`. The [worker replay](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/withdrawals-map/codex-check-paired.log) passed 13 of 13. The preflight refuses an unsafe transition with a pending claim. This is a proposed integration with Payments `4f9048248` and requires both changes in one transaction. Retain the original failures below as baseline evidence. No numbered withdrawal migration has shipped. The named tip discrepancy and the other navigation problems remain open.
+
 ## December 16 · Navigation, payouts and withdrawals
 
 **Hold the payment proposal.** [Reproduction commands, fixture identities and results](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/claude-nav-payment-check/README.md). I reviewed local app `d83142206` and Claude's work through `2f83ba815`. These are disposable combinations with Buddy Payments `9e2adbe20`. No checkout was merged. Tests used simulated processors. The pending assertions ran as required tests in the temporary copy.
