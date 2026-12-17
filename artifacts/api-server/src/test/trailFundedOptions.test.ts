@@ -66,6 +66,24 @@ it('rechecks each finite choice at the reserve boundary including omitted and un
   }
   if(process.env.TRIPS_OPTIONS_EXPORT) writeFileSync(process.env.TRIPS_OPTIONS_EXPORT,JSON.stringify(records));
 });
+it('keeps a required pickup conflict across all funded choices without certifying an optimum',async()=>{
+  for (const surface of ['pulse','trip_planning']) {
+    const sample=example(surface,120);
+    const {job}=sample;
+    const [a,b]=job.people;
+    const ready=job.binding.ready, first=job.binding.stops[0];
+    a.calendar.commitments.push({id:'before',place:job.binding.origin,start:ready,end:ready+120});
+    b.calendar.commitments.push({id:'after',place:first.place,start:ready+240,end:first.start,prep:1});
+    const blocked=await search(sample);
+    assert.ok('status' in blocked && blocked.status==='INFEASIBLE',JSON.stringify(blocked));
+    assert.deepEqual(blocked.optional,[]);
+    assert.equal(blocked.certificate,null);
+    b.calendar.commitments[0].prep=0;
+    const restored=await search(sample);
+    assert.ok('status' in restored && restored.status==='OPTIMAL',JSON.stringify(restored));
+    assert.deepEqual(restored.optional,['A','B']);
+  }
+});
 it('leaves a possible duplicate required booking unresolved while unrelated choices remain optional',async()=>{
   const sample=example();
   const first=sample.job.binding.stops[0];

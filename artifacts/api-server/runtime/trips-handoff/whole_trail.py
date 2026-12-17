@@ -116,6 +116,87 @@ def shared_departures_fit(job, scenario, chosen, routes):
     return True
 
 
+def vehicle_window_conflict(job, scenario):
+    """Prove a contradiction even with free, instantaneous private transfers.
+
+    Fixed visits, mandatory vehicles and protected time alone can rule out
+    the reviewed selection. Waiting is allowed, so the earliest compatible
+    pickup never constrains a later vehicle more than a later pickup would.
+    Finding room in this relaxation cannot prove a day feasible.
+    """
+    b, now = job['binding'], scenario['now']
+    if (b.get('until', now) <= now or any(stop['until'] <= now for stop in b['stops'])
+            or any('observed' not in leg or not leg['observed'] <= now < leg['until'] for leg in job['legs'])):
+        return False
+    places, departures, passengers, paths = personal_routes(job, {})
+    if None in paths.values():
+        return False  # seat assignment itself still needs reconciliation
+    members = {p['id']: p for p in scenario['participants']}
+    if any(not (p['calendar_complete'] and p['recurrence_complete'] and p['origin']['confirmed'])
+           for p in members.values()):
+        return False
+    # Use occurrence indices, never place equality, for split and through rides.
+    order = {key: i for i, key in enumerate(places)}
+    parties = b.get('stop_attendees', [job['attendees']] * len(b['stops']))
+    visits = {}
+    ready, due, busy = {}, {}, {}
+    for person in job['attendees']:
+        p = members[person]
+        clock = ready[person] = p['origin']['ready_at']
+        endpoint = p['endpoint']
+        due[person] = endpoint['deadline'] - endpoint['prep']
+        visits[person] = [(order[s['stop']], s['start'], s['start'] + s['duration'])
+                          for s, party in zip(b['stops'], parties) if person in party]
+        intervals = busy[person] = []
+        for c in p['commitments']:
+            if c['end'] <= clock or c['start'] >= endpoint['deadline']:
+                continue
+            if c['start'] < clock or c['end'] > endpoint['deadline']:
+                return False  # in-progress or spanning a return
+            intervals.append((c['start'] - c.get('prep', 0), c['end']))
+    if any(m['id'] in paths and paths[m['id']] and not m['facts']['use_group_route']
+           for m in job['people']):
+        return False
+
+    legs = sorted(enumerate(job['legs']), key=lambda item: order[item[1]['from_stop']])
+    for i, leg in legs:
+        src, dst = leg['from_stop'], leg['to_stop']
+        if leg['mode'] == 'walk' or departures[src] == places[dst] or leg['seconds'] <= 0:
+            continue
+        riders = passengers[i]
+        if not riders or any(person not in paths or i not in paths[person] for person in riders):
+            return False
+        earliest, latest = leg['depart_from'], leg['depart_until'] - 1
+        blocked = []
+        for person in riders:
+            earliest = max(earliest, ready[person])
+            latest = min(latest, due[person] - leg['seconds'])
+            for idx, start, end in visits[person]:
+                if idx <= order[src]:
+                    earliest = max(earliest, end)
+                elif idx >= order[dst]:
+                    latest = min(latest, start - leg['seconds'])
+            # A calendar import may be this very ride. Without an occurrence
+            # link it cannot independently occupy the passenger's time.
+            for c in members[person]['commitments']:
+                if (c['place'] == departures[src] and c.get('end_place') == places[dst]
+                        and c['end'] - c['start'] == leg['seconds']
+                        and leg['depart_from'] <= c['start'] < leg['depart_until']):
+                    return False
+            blocked.extend(busy[person])
+        # Equal arrival and prep-start, or departure and commitment-end,
+        # are both allowed. The quoted departure upper bound is exclusive.
+        for start, end in sorted(blocked):
+            if earliest + leg['seconds'] <= start:
+                break
+            earliest = max(earliest, end)
+        if earliest > latest:
+            return True
+        for person in riders:
+            ready[person] = earliest + leg['seconds']
+    return False
+
+
 def ambiguous_overlap(scenario, chosen):
     starts = {a['id']: a['start'] for a in chosen}
     for p in scenario['participants']:
@@ -472,8 +553,11 @@ def evaluate_selection(job, now, scenario, chosen):
         boarded = verify_boarding(job, scenario, chosen)
         if boarded:
             result = dict(valid=True, feasible=True, unknown=False)
-    if result['valid'] and not result['feasible'] and not result['unknown'] and ambiguous_overlap(scenario, chosen):
-        result = dict(valid=True, feasible=False, unknown=True)
+    if result['valid'] and not result['feasible']:
+        if ambiguous_overlap(scenario, chosen):
+            result = dict(valid=True, feasible=False, unknown=True)
+        elif result['unknown'] and vehicle_window_conflict(job, scenario):
+            result = dict(valid=True, feasible=False, unknown=False)
     status = ('INVALID' if not result['valid'] else 'NEEDS_INFORMATION' if result['unknown']
               else 'FEASIBLE' if result['feasible'] else 'INFEASIBLE')
     return dict(status=status, proposal_only=True, actual_trips_called=True, trips_source_sha256=TRIPS_SHA256,
@@ -496,6 +580,11 @@ def replan_reviewed_trail(job, now, node_limit=512):
     # A native search can reuse a same-place route. The application's named
     # passengers still need every exact transfer even when the baseline wins.
     exact, boarded = evaluate_selection(job, now, scenario, chosen)
+    if (status in ('NEEDS_INFORMATION', 'OPTIMAL', 'FEASIBLE') and exact['status'] == 'INFEASIBLE'
+            and vehicle_window_conflict(job, scenario)):
+        # A conflict between required appointments and a fixed quote does
+        # not certify that the native route search completed.
+        return dict(status='INFEASIBLE', complete=False, certificate=None, nodes=plan['work']['native_reported_search_nodes'])
     if boarded:
         # A witnessed fixed selection has no certificate of optimality.
         return dict(status='FEASIBLE', complete=False, certificate=None, nodes=plan['work']['native_reported_search_nodes'])

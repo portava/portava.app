@@ -34,7 +34,8 @@ it('a shared ride must depart once and arrive before each rider’s preparation'
   a.facts.commitments.push({id:'meeting',place:first.place,start:ready+220,end:first.start,prep:10});
   await verdict(d,'FEASIBLE');
   a.facts.commitments[0].prep++;
-  await verdict(d,'NEEDS_INFORMATION');
+  // The only common pickup would be at +90 or later and at +89 or earlier.
+  await verdict(d,'INFEASIBLE');
   // Individually timed walks are not a vehicle for two passengers.
   d.job.legs[0].mode='walk';
   for (const p of [a,b]) p.facts.modes.push('walk');
@@ -84,6 +85,70 @@ it('binds each ride to its stop occurrence even when two directed legs have iden
   }
   await verdict(d,'FEASIBLE');
   d.job.legs[2].depart_until=d.second.start+d.second.duration;
+  // No departure at this occurrence. The identical first edge cannot stand in.
+  await verdict(d,'INFEASIBLE');
+  d.job.legs[2].depart_until++;
+  await verdict(d,'FEASIBLE');
+});
+
+it('proves a vehicle cannot fit any gap even with instantaneous connections',async()=>{
+  const d=day();
+  const {a,b,ready,home,first}=d;
+  // Each rider has a 120-second window, but never at the same time.
+  a.calendar.commitments.push({id:'before',place:home,start:ready,end:ready+120});
+  b.facts.commitments.push({id:'after',place:first.place,start:ready+230,end:first.start,prep:1});
+  await verdict(d,'INFEASIBLE');
+  b.facts.commitments[0].start+=11; // exactly 120 seconds plus preparation
+  await verdict(d,'FEASIBLE');
+  d.job.legs[0].depart_until=ready+120;
+  await verdict(d,'INFEASIBLE');
+  d.job.legs[0].depart_until++;
+  await verdict(d,'FEASIBLE');
+});
+
+it('retains uncertainty for unconfirmed coverage, expired vehicle evidence and ambiguous copies',async()=>{
+  const d=day();
+  const {a,b,first,now}=d;
+  const ride=d.job.legs[0];
+  ride.depart_from=first.start-ride.seconds+1;
+  await verdict(d,'INFEASIBLE');
+  const original=ride.until;
+  ride.until=now;
+  await verdict(d,'NEEDS_INFORMATION');
+  ride.until=original;
+  b.calendar.recurrence_complete=false;
+  await verdict(d,'NEEDS_INFORMATION');
+  b.calendar.recurrence_complete=true;
+  a.calendar.commitments.push({id:'possible-copy',place:first.place,start:first.start,end:first.start+first.duration});
+  await verdict(d,'NEEDS_INFORMATION');
+});
+
+it('leaves an imported copy of the only possible ride unresolved until reconciled',async()=>{
+  const d=day();
+  const {first,a,home,job,ready}=d;
+  const leg=job.legs[0];
+  leg.depart_until=ready+1;
+  const imported={id:'imported:airport-ride',place:home,end_place:first.place,start:ready,end:ready+leg.seconds};
+  a.calendar.commitments.push(imported);
+  await verdict(d,'NEEDS_INFORMATION');
+  imported.end_place=home;
+  await verdict(d,'INFEASIBLE');
+  a.calendar.commitments=[];
+  await verdict(d,'FEASIBLE');
+});
+
+it('uses a rider’s actual return and the reviewed vehicle even when other riders have time',async()=>{
+  const d=day();
+  const {b,last}=d;
+  // A private obligation makes the native transfer graph incomplete.
+  b.calendar.commitments.push({id:'exit',place:last.place,start:last.start+last.duration,end:last.start+last.duration+30});
+  b.facts.endpoint_prep=40;
+  b.facts.deadline=last.start+last.duration+30+120+40;
+  await verdict(d,'FEASIBLE');
+  b.facts.deadline--;
+  await verdict(d,'INFEASIBLE');
+  b.facts.deadline++;
+  b.facts.origin_confirmed=false;
   await verdict(d,'NEEDS_INFORMATION');
 });
 
@@ -231,7 +296,12 @@ it('keeps a through passenger on the reviewed clock even while other people visi
   leg.depart_from=second.start+second.duration;
   leg.depart_until=leg.depart_from+1;
   job.legs[2].depart_until=leg.depart_from+1;
-  await verdict(d,'NEEDS_INFORMATION');
+  // The through passenger is still aboard the first vehicle when the next closes.
+  await verdict(d,'INFEASIBLE');
+  job.legs[2].depart_until=leg.depart_from+leg.seconds;
+  await verdict(d,'INFEASIBLE');
+  job.legs[2].depart_until++;
+  await verdict(d,'FEASIBLE');
 });
 
 it('joins two current personal walks only across the same waypoint with both windows and access',async()=>{

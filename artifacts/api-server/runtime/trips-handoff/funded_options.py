@@ -2,7 +2,7 @@
 from copy import deepcopy
 from pde.common import PDEError, canonical, identifier, integer
 from pde.handoff import trips_module
-from whole_trail import ambiguous_overlap, build_scenario, evaluate_selection
+from whole_trail import ambiguous_overlap, build_scenario, evaluate_selection, vehicle_window_conflict
 
 
 def require(condition):
@@ -102,7 +102,12 @@ def compare_options(job, now, snapshot, node_limit):
     status = result['status']
     chosen = []
     complete = search.get('complete', False)
-    if status == 'INFEASIBLE' and ambiguous_overlap(scenario, original):
+    # Every optional selection retains the same named vehicles and fixed
+    # visits. Removing every optional visit still cannot repair this conflict.
+    if (status in ('NEEDS_INFORMATION', 'OPTIMAL', 'FEASIBLE')
+            and not ambiguous_overlap(scenario, original) and vehicle_window_conflict(job, scenario)):
+        status, complete = 'INFEASIBLE', False
+    elif status == 'INFEASIBLE' and ambiguous_overlap(scenario, original):
         status, complete = 'NEEDS_INFORMATION', False
     if status in ('OPTIMAL', 'FEASIBLE'):
         selected = {row['id'] for row in result['selections']}
