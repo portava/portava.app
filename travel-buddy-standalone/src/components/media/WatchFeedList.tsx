@@ -27,10 +27,11 @@ import {
   StyleSheet,
   Dimensions,
   Text,
-  Image,
   Animated,
   type ViewToken, AppState, Platform,
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Volume2, VolumeX, Play } from 'lucide-react-native';
@@ -545,12 +546,16 @@ export function WatchFeedList({
   // ── Poster prefetch — preload upcoming items so they start fast ────────────
 
   useEffect(() => {
-    // Prefetch poster images for the next 2 items whenever the active item changes.
+    // Warm only public posters in the cache used by the mounted image.
+    // Private references need the visible cell's current viewer and no disk cache.
     const nextItems = items.slice(activeIndex + 1, activeIndex + 3);
-    for (const ni of nextItems) {
-      if (ni.posterUrl && !isPrivateMediaRefOf(ni.posterUrl) && hydratedMediaSource(ni.posterUrl)) {
-        Image.prefetch(ni.posterUrl).catch(() => {});
-      }
+    let warmed: string | undefined;
+    for (const item of nextItems) {
+      const poster = imageHydrationRef(item.posterUrl);
+      if (poster === warmed) continue;
+      if (!poster?.startsWith('https://') || isPrivateMediaRefOf(poster) || !hydratedMediaSource(poster)) continue;
+      warmed = poster;
+      ExpoImage.prefetch(poster, 'disk').catch(() => {});
     }
   }, [activeIndex, items]);
 

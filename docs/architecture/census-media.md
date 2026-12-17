@@ -50,7 +50,7 @@ and the §32 Compass viewer affordances. Meanwhile the Media tab's mode set is s
 `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true` (`2037_media_tab_flags.sql:17-20`) and the
 store's default mode is `'watch'` (`src/stores/mediaStore.ts:104,145`) — a full-screen
 vertical autoplaying video feed (`src/components/media/WatchFeed.tsx:1-8`,
-`WatchVideoCell.tsx:99#shouldPlay = isActive` `shouldPlay={isActive}`) with a Stamp/comment/save counter rail
+`WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}`) with a Stamp/comment/save counter rail
 (`WatchItemOverlay.tsx:403-437`). §46.2 forbids exactly that, twice.
 
 **3. I disagree with `media-v2-certification.md` on two of its eight properties and on its
@@ -288,7 +288,7 @@ left untouched and additive, not the new primary."* Both halves are true. But §
 list of what **Media** must not be, not a list of what the newest shell must not be, and
 the surface a user reaches is `app/(tabs)/media.tsx:56-59` with `defaultMode = 'watch'`
 (`src/stores/mediaStore.ts:104,145`) — `WatchFeed.tsx:1-8` *"full-screen vertical video
-feed … renders a paging list"*, autoplaying on viewability (`WatchVideoCell.tsx:99#shouldPlay = isActive`
+feed … renders a paging list"*, autoplaying on viewability (`WatchVideoCell.tsx:101#shouldPlay = isActive`
 `shouldPlay={isActive}`; `WatchFeedList.tsx:589` drives `isActive` from viewability
 tracking), with a Stamp / comment / save counter rail (`WatchItemOverlay.tsx:403-437`,
 `formatCompactCount` at `:134`). That is four §46.2 anti-patterns implemented and working:
@@ -779,17 +779,17 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD275 | Thumbnail generation | **W** | Server-side thumbnails exist for **images only**: `lib/mediaProcessing.ts:15-16,18-22` — *"Dimensions, thumbnails and pHash remain image-only."* `media_assets.thumbnail_path` exists for video and no writer fills it; `WatchVideoCell.tsx:207#buffering` shows a poster *"while buffering"* from a client-supplied URL. |
+| MD275 | Thumbnail generation | **W** | Server-side thumbnails exist for **images only**: `lib/mediaProcessing.ts:15-16,18-22` — *"Dimensions, thumbnails and pHash remain image-only."* `media_assets.thumbnail_path` exists for video and no writer fills it; `WatchVideoCell.tsx:209#buffering` shows a poster *"while buffering"* from a client-supplied URL. |
 | MD276 | Duration metadata | **W** | `0191:23` `duration_ms` exists and is client-declared — the server never probes a video (no ffmpeg, `mediaProcessing.ts:18-19`), so duration is whatever the uploader said. `2089_media_assets_ready_requires_dimensions.sql` constrains dimensions, not duration. |
-| MD277 | Adaptive playback | **N** | No HLS/DASH anywhere. `WatchVideoCell.tsx:185#<Video` plays a single progressive `videoUrl` through `expo-av`. |
-| MD278 | Mute state | **C** | `WatchFeedList.tsx:525#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:200#isMuted={isMuted`; `SharedVideoPlayer.tsx:205-207#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:326`. |
-| MD279 | Seek | **C** | `WatchFeedList.tsx:319#const scrubGesture = useMemo(` supplies pan-to-seek; `WatchFeedList.tsx:337#if (now - lastSeekRef.current >= 80 && durationMsRef.current)` throttles seeks to ≈12 fps and `WatchFeedList.tsx:350#?.setPositionAsync(scrubProgressRef.current * durationMsRef.current)` issues a final exact seek. |
+| MD277 | Adaptive playback | **N** | At the census baseline no HLS/DASH ladder was verified. `WatchVideoCell.tsx:197#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
+| MD278 | Mute state | **C** | `WatchFeedList.tsx:526#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:202#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:326`. |
+| MD279 | Seek | **C** | `WatchFeedList.tsx:320#const scrubGesture = useMemo(` supplies pan-to-seek; `WatchFeedList.tsx:338#if (now - lastSeekRef.current >= 80 && durationMsRef.current)` throttles seeks to ≈12 fps and `WatchFeedList.tsx:351#?.setPositionAsync(scrubProgressRef.current * durationMsRef.current)` issues a final exact seek. |
 | MD280 | Captions | **N** | No caption/subtitle/`textTrack` anywhere in the client. |
 | MD281 | Upload resume / retry | **N** | `src/services/media.ts:153` `uploadMedia` is a single `fetch` POST to `/api/media/upload` (`:199`) with no chunking, no range, no resume token and no retry loop. The postcard transport (`lib/mediaPipeline.ts:14-19`) gives progress and cancellation, not resume. |
 | MD282 | Compression / transcoding | **N** | `lib/mediaProcessing.ts:18-19` — *"Videos are NOT transcoded here (no ffmpeg in this tier) — they are sniffed and size-capped only; that limitation is documented, not hidden."* Images are re-encoded and capped; video is not. |
 | MD283 | Moderation | **C** | `media_assets.moderation_status`, `post_media_moderation_ledger`, `routes/adminMedia.ts` — the same pipeline for video as for images. |
 | MD284 | Background upload | **N** | No background task, no `expo-task-manager` upload registration, no queue. `uploadMedia` runs in the foreground and dies with the screen. |
-| MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:119#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:220#isBuffering` distinguishes buffering from failure. |
+| MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:121#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:222#isBuffering` distinguishes buffering from failure. |
 | MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:104,145` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:589` drives autoplay from viewability. The compliant alternative exists and is dark. |
 
 ### §38 Search
@@ -1002,7 +1002,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 | MD422 | No Facebook-style newsfeed cards | **C** | The newsfeed card pattern lives in the Wall, not Media; the media surfaces are feed/mosaic/mosaic. |
 | MD423 | No follower/view counts dominating Media | **C** | Follower and view counts are absent from the media overlays — `WatchItemOverlay.tsx` shows stamp/comment/save, not followers or views. |
 | MD424 | No Heart/Like as primary hierarchy | **W** | Built. `WatchItemOverlay.tsx:403-411` — the Stamp control sits in `s.heartGroup`, is the first and largest item in the action rail, and carries a compact count. It is the primary hierarchy on the default surface. |
-| MD425 | No autoplay as primary navigation | **W** | Built. `WatchFeedList.tsx:589` sets `isActive` from viewability and `WatchVideoCell.tsx:99#shouldPlay = isActive` `shouldPlay={isActive}` — advancing the feed *is* the play control. |
+| MD425 | No autoplay as primary navigation | **W** | Built. `WatchFeedList.tsx:589` sets `isActive` from viewability and `WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}` — advancing the feed *is* the play control. |
 | MD426 | No random engagement-ranked viral feed | **C** | Ranking is not random and not virality-driven: `portavaRank.ts:182-201` weights recency, geo, taste and actionability above `socialProof 0.25`, and `LOCAL_MOMENTUM_MAX_CONTRIBUTION` is capped by ruling (`:143-150`) so momentum *"cannot lift a place over one the viewer's taste prefers by even a single interest tag."* This one the tree gets right on purpose. |
 | MD427 | No full-screen stranger video immediately on Media open | **W** | Built. Opening the Media tab with the seeded flags lands directly in `WatchFeed`, full-screen, autoplaying, with no place or context first. |
 
@@ -2664,7 +2664,7 @@ decision with a cost, not a code change, and should be recorded as such.
 | --- | --- |
 | MD275 | A writer filling `media_assets.thumbnail_path` for video. The column exists. |
 | MD276 | A server-side probe of the container. Duration is whatever the uploader declared. |
-| MD277 | An HLS/DASH manifest. `WatchVideoCell.tsx:184#<Video` plays one progressive URL. |
+| MD277 | An HLS/DASH manifest. `WatchVideoCell.tsx:197#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
 | MD280 | A caption/subtitle track on the asset and a `textTrack` on the player. |
 | MD281 · MD284 | A chunked/resumable upload with a resume token, and a background task registration. `uploadMedia` is a single foreground `fetch`. |
 | MD282 | Transcoding. Images are already re-encoded and capped; video is not. |
@@ -3434,7 +3434,7 @@ and each says which.
 | MD412 | **W** | Compass is a primary control in the dark rail and absent from the shipped overlay. | Compass primary on the surface that ships, or F1. | Owner decision + client lane. |
 | MD419 | **W** | F2 — the forbidden feed is built and is the default. | The full-screen paging feed is not the seeded default mode. | Integration owner + owner decision. |
 | MD424 | **W** | F2 — Stamp is the first and largest control on the default surface. | The Stamp/count rail is not the primary overlay. | Owner decision + client lane. |
-| MD425 | **W** | F2 — advancing the feed is the play control (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:99#const shouldPlay = isActive && playbackEligible && layer.allowed`). | Autoplay-on-viewability is not the primary navigation of the default surface. | Owner decision + client lane. |
+| MD425 | **W** | F2 — advancing the feed is the play control (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:101#const shouldPlay = isActive && playbackEligible && layer.allowed`). | Autoplay-on-viewability is not the primary navigation of the default surface. | Owner decision + client lane. |
 | MD427 | **W** | F2 — opening the tab lands in the full-screen feed. | The tab opens on a context-first surface. | Integration owner + owner decision. |
 | MD428 | **W** | The sheet is right and its content is not §47's. `GET /media/world` emits no `whyThis` at all, so the shell now offers "Why this?" ONLY where the server supplied a reason (`travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:141#if (item.whyThis) setWhy({ visible: true, explanation: item.whyThis });`) — the sheet's generic fallback sentence was an invented explanation. | A §47 explanation on World items built from the five named reasons, two of which (MD184, MD185) are not ranking inputs today. The client already renders it the moment it is served. | Lane C (ranking + explanation), then nothing further here. |
 | MD82–MD85 | **N** ×4 | No column stores a vantage (`artifacts/api-server/src/services/media/MediaPerspectiveService.ts:6#There is no perspective COLUMN in the schema today`). The contribution sheet built here offers NO vantage on purpose (`travel-buddy-standalone/src/features/media/state/mediaContribution.ts:16#What it deliberately does NOT offer: the §12 physical VANTAGES`) — a choice with nowhere to be stored would be dropped on the floor. | A migration adds a vantage column with a CHECK over the §12 vocabularies, the post write accepts it, `MediaPerspectiveService` groups by it, and the sheet offers it. | Owner (schema), Lane B (grouping), the posts-route owner (write), then this lane (picker). |
@@ -7400,11 +7400,11 @@ own formulas, and the test then measured each chosen value independently.
 | Backing under the left column (name, handle, follow, caption, hashtags, chips, audio, featured badge, verified mark, quick actions) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:501#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 12 pairs, each at 1.00 before; tightest after: featured badge 4.54 |
 | Backing under the action rail; idle stamp icon white (it was the shared StampIcon's `mute`) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:624#backgroundColor: 'rgba(17,17,15,0.80)',`, `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:409#color={stampVisualIsStamped ? color.signal : '#fff'}` | 0.80 | 6 pairs at 1.00 before; tightest after: saved bookmark (`signal`) 3.11 |
 | Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:608#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 1.00 → 4.62 |
-| Video cell failure overlay | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:246#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 3.34 → 4.59 |
-| Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:222#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:262#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
-| Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:689#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
-| Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:721#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
-| Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:753#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
+| Video cell failure overlay | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:248#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 3.34 → 4.59 |
+| Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:224#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:264#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
+| Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:694#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
+| Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:726#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
+| Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:758#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
 | Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:126#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
 | Mode selector row (Watch, Gems) | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:128#backgroundColor: 'rgba(0,0,0,0.66)',` | 0.66 | inactive label 1.68 → 4.50 |
 | Mode selector, selected (Watch, Gems): an opaque onInk pill, ink label | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:145#backgroundColor: color.onInk,` | opaque | fill 1.18 → 6.90; label 1.70 → 17.95 |
@@ -7424,9 +7424,9 @@ own formulas, and the test then measured each chosen value independently.
 
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
-| Tile badges | `travel-buddy-standalone/src/components/media/GridTile.tsx:255#backgroundColor: 'rgba(0,0,0,0.55)',` | 0.55 | 3.18 → 4.52 |
-| Tile meta row | `travel-buddy-standalone/src/components/media/GridTile.tsx:215#const SCRIM_BOTTOM = 'rgba(0,0,0,0.55)';` | 0.55 | 3.52 → 4.52 |
-| Backing under the tile's StampButton | `travel-buddy-standalone/src/components/media/GridTile.tsx:314#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.95)',` | 0.95 | idle icon 1.00 → 3.04 |
+| Tile badges | `travel-buddy-standalone/src/components/media/GridTile.tsx:254#backgroundColor: 'rgba(0,0,0,0.55)',` | 0.55 | 3.18 → 4.52 |
+| Tile meta row | `travel-buddy-standalone/src/components/media/GridTile.tsx:214#const SCRIM_BOTTOM = 'rgba(0,0,0,0.55)';` | 0.55 | 3.52 → 4.52 |
+| Backing under the tile's StampButton | `travel-buddy-standalone/src/components/media/GridTile.tsx:313#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.95)',` | 0.95 | idle icon 1.00 → 3.04 |
 | Filter chip text: `mute` x 0.98 | `travel-buddy-standalone/src/components/media/GridFilterBar.tsx:214#color: '#696660',` | #696660 | 4.41 → 4.55 |
 | VerifiedLocationStamp (Watch and grid): opaque, on its own backing | `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:33#opacity: 1,`, `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:40#borderStyle: 'dashed', backgroundColor: 'rgba(17,17,15,0.66)',` | 0.66 | 1.00 → 4.61 |
 
@@ -7715,7 +7715,7 @@ This pass:
 | --- | --- | --- | --- |
 | `viewer.stampButton.count.idle.photoFloor` | 3.12 | 16.47 | The World viewer passes `tone="onDark"` (`travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:550#iconSize={22} tone="onDark"`). The count draws in onInk on the existing 0.96 overlay. |
 | `gems.rail.stampButton.count.idle` | 3.07 | 16.18 | The gems rail passes the tone (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:148#iconSize={24} tone="onDark"`). |
-| `gridTile.stampButton.count.idle.photoFloor` | 3.04 | 9.77 | The grid tile passes the tone (`travel-buddy-standalone/src/components/media/GridTile.tsx:204#iconSize={16} tone="onDark"`). Its disc drops from 0.95 to 0.80 (`travel-buddy-standalone/src/components/media/GridTile.tsx:314#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',`). |
+| `gridTile.stampButton.count.idle.photoFloor` | 3.04 | 9.77 | The grid tile passes the tone (`travel-buddy-standalone/src/components/media/GridTile.tsx:203#iconSize={16} tone="onDark"`). Its disc drops from 0.95 to 0.80 (`travel-buddy-standalone/src/components/media/GridTile.tsx:313#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',`). |
 | `gridFeed.emptyState.retryButton` | 3.14 | 4.99 | The Grid's error state passes `primaryAction.fill` as the Media-local vermilion (`travel-buddy-standalone/src/components/media/GridFeed.tsx:161#fill: '#C43B23'`), with onInk text. |
 | `tab.appHeaderOverlay.title.photoFloor` | 1.99 | 4.62 | The Media tab passes `overlayTint` as an ink tint at 0.58, the least alpha at which the white title clears 4.5:1 over any frame (`travel-buddy-standalone/app/(tabs)/media.tsx:134#overlayTint="rgba(17,17,15,0.58)"`). |
 
@@ -11716,16 +11716,16 @@ server reads the fourth through `isFlagEnabled`.
 **F2 autoplay: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` (3342).**
 - *Unbuilt before:* two paths play a cell with no tap. Viewability makes a
   cell active and the cell plays,
-  `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:99#const shouldPlay = isActive && playbackEligible && layer.allowed`.
+  `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:101#const shouldPlay = isActive && playbackEligible && layer.allowed`.
   Separately, the playback manager calls `playAsync` on whichever item becomes
   active, on refocus, and on foreground.
 - *Built:*
   - A cell that becomes the viewable one starts paused under a "Tap to play"
     mark,
-    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:100#const [playbackState, setPlaybackState] = useState({`.
+    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:101#const [playbackState, setPlaybackState] = useState({`.
     The single tap that pauses today is what starts it.
   - The manager is told not to autoplay,
-    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:522#const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView });`,
+    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:523#const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView });`,
     and honours it:
     `travel-buddy-standalone/src/hooks/useWatchPlayback.ts:137#if (id && focusedRef.current && foregroundRef.current && eligibleRef.current && autoplayRef.current) {`.
   - Leaving the tab or the app returns a started cell to "Tap to play". With
@@ -11913,7 +11913,7 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | MD412 | W | **W** | IMPLEMENTATION done: Compass is the first and largest Watch control (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#{contextFirst ? <ContextCompassButton item={item} /> : null}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
 | MD419 | W | **W** | IMPLEMENTATION done: the paging feed need not be the default mode. **ACTIVATION: F1 flags as MD1 (owner decision F1). Strict reading (no such feed at all): `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false, existing flag, no code, owner decision F2.** |
 | MD424 | W | **W** | IMPLEMENTATION done: Stamp is neither first nor largest, and carries no count, on the context overlay. **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
-| MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:100#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
+| MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:101#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
 | MD427 | W | **W** | IMPLEMENTATION done: the tab opens context-first on every launch, even over a persisted Watch (`travel-buddy-standalone/src/stores/mediaStore.ts:172#const candidate = openOnDefault ? defaultMode`). **ACTIVATION: F1 flags as MD1, owner decision F1.** EXTERNAL VERIFICATION: a device cold start straight into the tab while the flag fetch is in flight, §34.7. |
 | MD435 | W | **W** | IMPLEMENTATION done: with the flag on, `rankMediaFeed` has no request path (`artifacts/api-server/src/routes/mediaFeed.ts:1768#rankedResults = watchStage24 ? [] : rankMediaFeed({`). Deleting it is a follow-up that belongs after activation, because the flag-off path must survive until the owner decides; `buildPlaceAffinities` in the same file has other callers. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2. OWNER DEFINITION still open: §42 against §48, whether Media may own the §24 stage at all (§21.4).** |
 
@@ -12483,7 +12483,7 @@ base, `e9e0b0404`. Geometry is in CSS px at 390×844 (§40.4).
   "…K".
 - **Fix.** The disc now sits above the meta row, at the same height the
   verified-location stamp already uses:
-  `travel-buddy-standalone/src/components/media/GridTile.tsx:312#bottom: 28,`.
+  `travel-buddy-standalone/src/components/media/GridTile.tsx:311#bottom: 28,`.
 - **The slot.** The count's line box has a fixed 11-px line height. It stays
   clear of the disc up to a font scale of about 2.2×.
 
@@ -12659,7 +12659,7 @@ BUILT ON BRANCH IS NOT MERGED. MERGED IS NOT DEPLOYED.
 | File | Change |
 | --- | --- |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:368#zIndex: 2` | The rail's layer and its FAB-relative bottom. Line-neutral, with one constant appended. |
-| `travel-buddy-standalone/src/components/media/GridTile.tsx:312#bottom: 28,` | The disc's slot. Line-neutral. |
+| `travel-buddy-standalone/src/components/media/GridTile.tsx:311#bottom: 28,` | The disc's slot. Line-neutral. |
 | `travel-buddy-standalone/app/media-viewer/[id].tsx:904#const PAGE_DOTS_SLOT` | The dots' slot. Line-neutral, with a constant and a helper appended. |
 | the three test suites in §40.3 | new |
 | `artifacts/api-server/src/scripts/checkCensusFreshness.ts` | census-media's scope widened by one file: the viewer's new suite, which the §40.3 table cites |
@@ -12824,9 +12824,9 @@ The disc paints over the name's end.
 - **The width.** The stamp's `maxWidth` is what the disc leaves: the tile,
   less the stamp's left 6, the disc's right 4, the disc's measured width, and
   an 8-px gap (which also absorbs the stamp's −12° turn):
-  `travel-buddy-standalone/src/components/media/GridTile.tsx:180#maxWidth: verifiedStampMaxWidth(cellWidth, discWidth)`.
+  `travel-buddy-standalone/src/components/media/GridTile.tsx:179#maxWidth: verifiedStampMaxWidth(cellWidth, discWidth)`.
 - **The measurement.** The disc's width is measured through `onLayout`
-  (`travel-buddy-standalone/src/components/media/GridTile.tsx:198#testID="grid-tile-stamp-disc" onLayout=`),
+  (`travel-buddy-standalone/src/components/media/GridTile.tsx:197#testID="grid-tile-stamp-disc" onLayout=`),
   so a wider count cannot run into it.
 - **The text.** The stamp's two lines now fill the stamp and truncate inside
   it: `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:59#alignSelf: 'stretch', textAlign: 'center',`.
@@ -12929,7 +12929,7 @@ The api-server checks are in the report that carries this section.
 | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:246#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:101#const tabBarClearance` | The bottom content's tab-bar clearance. Line-neutral. |
 | `travel-buddy-standalone/app/media-viewer/[id].tsx:921#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
-| `travel-buddy-standalone/src/components/media/GridTile.tsx:328#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
+| `travel-buddy-standalone/src/components/media/GridTile.tsx:327#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
 | `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:51#alignSelf: 'stretch'` | The stamp's lines fill it. Line-neutral. |
 | the four new suites in §40.17, and six cases added to the viewer's suite | tests |
 
@@ -17017,7 +17017,7 @@ No census measurement base is reset. No beta criterion or activation authority i
   This is query-scope isolation and mounted local proof, not account-isolation or live-flow certification.
 - **Watch policy:** §34's original single paused-state implementation did not cover a mounted
   OFF-to-ON policy rise and stale hold restoration. Current state at
-  `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:100#const [playbackState, setPlaybackState] = useState({`
+  `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:101#const [playbackState, setPlaybackState] = useState({`
   binds policy, permission and pending restore. Leave/scroll and explicit later pause invalidate
   restoration; OFF compatibility remains. Native Video/gesture substitutions do not prove physical playback.
 - **MD403 accessibility:** two local defects were red-proven, then repaired: persistent name
@@ -17172,10 +17172,10 @@ EXTERNAL column names before it can be C. **No row moves to C.**
     `artifacts/api-server/src/routes/index.ts:448#router.use(createMediaAdaptiveRouter(sc => createConfiguredAdaptiveRuntime(sc)));`.
   - Both shared players hand the master playlist to the native player
     (`travel-buddy-standalone/src/services/media/adaptive.ts:19#return { uri: result.manifestUrl, headers: { Authorization:`;
-    `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:100#const playback = useAdaptivePlayback(captionSource ?? videoUrl, videoUrl, shouldPlay);`;
-    `travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx:140#const playback = useAdaptivePlayback(captionSource ?? uri, playbackUri);`).
+    `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:102#const playback = useAdaptivePlayback(captionSource ?? videoUrl, videoUrl, shouldPlay);`;
+    `travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx:139#const playback = useAdaptivePlayback(captionSource ?? uri, playbackUri);`).
     AVPlayer and ExoPlayer choose the rung; a ladder failure falls back to the original
-    (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:140#if (playback.rejectAdaptive()) return;`).
+    (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:142#if (playback.rejectAdaptive()) return;`).
   - **Still wrong:**
     - `media_transcoder_enabled` (3357) is seeded OFF
       (`travel-buddy-standalone/src/hooks/useAdaptivePlayback.ts:12#const enabled = useFeatureFlags().isEnabled('media_transcoder_enabled')`);

@@ -154,11 +154,13 @@ export interface DisplayMediaImageProps {
   /** Source URL. Null / undefined → designed fallback immediately. */
   uri: string | null | undefined;
   /** Required for reserved dimensions; must not be 0. */
-  width: number;
+  width: number | '100%';
   /** Required for reserved dimensions; must not be 0. */
-  height: number;
+  height: number | '100%';
   style?: StyleProp<ViewStyle>;
   resizeMode?: ResizeMode;
+  /** Decorative letterbox fill. Keep the authorized image and hide loading/error controls. */
+  videoBackdrop?: boolean;
   /** Optional blurhash string shown while the image loads. */
   blurhash?: string;
   /** Forwarded to accessibilityLabel. */
@@ -223,6 +225,7 @@ function ScopedMediaImage({
   height,
   style,
   resizeMode = 'cover',
+  videoBackdrop = false,
   blurhash,
   alt,
   title,
@@ -272,15 +275,15 @@ function ScopedMediaImage({
   // A private image requests the resized rendition for this instance's size.
   const transform = thumbnailWidth ? { width: thumbnailWidth, quality: 80 } : undefined;
   const { resolved: hydratedMap, sources } = useHydratedMedia(resolved ? [resolved] : [], transform);
+  const hydratedUrl = resolved ? hydratedMap[resolved] : undefined;
 
   useEffect(() => {
     if (!current() || !resolved) return;
-    const hydratedUrl = hydratedMap[resolved];
     if (typeof hydratedUrl === 'string') setResolvedSource(hydratedMediaSource(hydratedUrl, sources));
     else if (hydratedUrl === null) {
       retired.current = true; setResolvedSource(null); setPhase('error'); onErrorRef.current?.();
     }
-  }, [resolved, hydratedMap, sources, current, retired]);
+  }, [resolved, hydratedUrl, sources, current, retired]);
 
   const handleError = useCallback(() => {
     if (!current() || sourceRef.current !== resolvedSource?.uri) return;
@@ -324,13 +327,13 @@ function ScopedMediaImage({
   );
 
   return (
-    <View style={[{ width, height, overflow: 'hidden' }, style]} testID={testID}>
+    <View style={[{ width, height, overflow: 'hidden' }, style, videoBackdrop && dm.backdrop]} testID={testID}>
       {/* Skeleton shown while image is loading or source is being resolved */}
-      {phase === 'loading' && <SkeletonBox style={StyleSheet.absoluteFill} />}
+      {!videoBackdrop && phase === 'loading' && <SkeletonBox style={StyleSheet.absoluteFill} />}
 
       {/* Fallback shown when uri is null or the image errors (incl. 403) */}
-      {phase === 'error' && renderedFallback}
-      {phase === 'error' && resolved && <Pressable onPress={onRetry} accessibilityRole="button"
+      {!videoBackdrop && phase === 'error' && renderedFallback}
+      {!videoBackdrop && phase === 'error' && resolved && <Pressable onPress={onRetry} accessibilityRole="button"
         accessibilityLabel="Retry image" style={dm.retry}>
         <Text style={dm.retryText}>Retry</Text>
       </Pressable>}
@@ -350,7 +353,8 @@ function ScopedMediaImage({
             key={resolvedSource.uri}
             recyclingKey={resolvedSource.uri}
             source={resolvedSource}
-            style={StyleSheet.absoluteFill}
+            style={videoBackdrop ? dm.backdropImage : StyleSheet.absoluteFill}
+            blurRadius={videoBackdrop ? (Platform.OS === 'ios' ? 28 : Platform.OS === 'web' ? 22 : 10) : undefined}
             contentFit={contentFit}
             // Private bytes and authenticated relay sources never reach the disk cache.
             cachePolicy={isPrivateMediaRefOf(resolved) || resolvedSource.headers ? 'none' : 'memory-disk'}
@@ -375,6 +379,13 @@ function ScopedMediaImage({
 }
 
 const dm = StyleSheet.create({
+  backdrop: { backgroundColor: '#000' },
+  // Blur spreads beyond the letterbox. Scale inside the clipped frame to hide edge fade.
+  backdropImage: {
+    ...StyleSheet.absoluteFillObject,
+    transform: [{ scale: Platform.OS === 'web' ? 1.16 : 1.08 }],
+    opacity: Platform.OS === 'web' ? 0.45 : 0.62,
+  },
   retry: { position: 'absolute', bottom: 0, alignSelf: 'center', minWidth: 64, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: color.deep, borderRadius: radius.sm },
   retryText: { ...t.small, color: color.paper, fontWeight: '600' },
   attrWrap: {

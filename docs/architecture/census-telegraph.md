@@ -15993,7 +15993,7 @@ applied to NO database; nothing is flag-gated.
   storage-or-nothing — the same rule as TM-1's `storageImageOrNull` and TM-2's `telegraphMediaUri` — applied to the
   stored value BEFORE hydration, so signed URLs and offline copies are untouched. It is in the primitives
   (`travel-buddy-standalone/src/components/ui/Avatar.tsx:81#const uri = avatarImageUri(rawUri);`,
-  `travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:432#resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)])`,
+  `travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx:443#resolveDisplayMedia([avatarImageUri(uri), avatarImageUri(user?.avatarUrl)])`,
   `travel-buddy-standalone/src/components/telegraph/TelegraphPrimitives.tsx:37#const uri = avatarImageUri(rawUri);`,
   `travel-buddy-standalone/src/utils/identity.ts:62#return avatarImageUri(url);`), in the reader chips' faces
   (`travel-buddy-standalone/src/features/telegraph/lifecycle/useReaderAvatars.ts:8#avatarImageUri(readerFace(userId))`)
