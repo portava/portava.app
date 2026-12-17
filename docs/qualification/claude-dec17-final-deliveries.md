@@ -1,6 +1,6 @@
 # Claude deliveries reviewed on December 17
 
-The review used `5ee88792c` on `rumazi/master-v2-upgrade`. These are local results. No app patch from this review went into the checkout, a shared database or an installed build. Ranking stays in shadow, live rescue stays off and the eight RAB release gates remain open.
+The initial review used `5ee88792c` on `rumazi/master-v2-upgrade`. It ran in isolation. The [subsequent Pulse integration](pulse-live-actions.md) used `97909a9f9` and reached `4ff1c1de9` locally. Nothing in these runs changed a shared database or installed build. Ranking stays in shadow, live rescue stays off and the eight RAB release gates remain open.
 
 [Commands](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/COMMANDS.md) · [Package verification](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/deliveries-final.log) · [Comparison with earlier reviews](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/patch-final.log) · [Evidence hashes](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/SHA256SUMS)
 
@@ -38,6 +38,6 @@ Applied the new test additions to the current test harness without changing the 
 | Telegraph withdrawal | Identical input patches. Keep the [38 passing mounted checks](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/trips-clock-performance/tg-fixed.log) and superseding-read fix at `f104e165a`. The [final report](/Users/areyouok/build/rumazi-telegraph-withdrawal-lab/REPORT.md) still flags hung requests, stale status after a same-account login and notification of a recipient acceptance during cancellation. |
 | Six-journey performance | The delivery changed after the earlier review. Its final formatter tests passed against the existing implementation with [18 total time tests](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/mixed-funding-review/journey-final.log). Keep the [independent timing comparison](performance-4140.md#december-17-matched-screen-comparison). The full benchmark package was not rerun in this review. |
 | Notification producers | The latest two patches match the [earlier review](claude-dec17-compass-trail-review.md#notifications). Recovery after storage and duplicate rows from older writers remain open. |
-| Pulse buttons | Work directory present without a final report at review time. Excluded from completed results. |
+| Pulse buttons | The completed delivery arrived after the first review. [Reproduced 28 failures, verified all 34 donor tests, then integrated and extended the controls](pulse-live-actions.md). Includes Claude’s exact Buddy navigation changes and the Compass correction. The original mobile Node failures and cancellations passed on local loopback. Device work is open. |
 
 The hash check also covered the earlier mobile sheets and iOS startup deliveries. No device run, provider action, production capture, shared CI run, push or deployment took place here.
