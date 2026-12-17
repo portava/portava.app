@@ -1,3 +1,5 @@
+import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js";
+import { AWAITING_BUDDY_STATUSES } from "../lib/rentBuddyBookingStatus.js";
 import { tripHasEnded, tripExpiryInstant } from "../domain/trips/invariants/tripStatus.js";
 import { randomUUID } from 'node:crypto';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
@@ -1085,6 +1087,18 @@ const livePulseQuerySchema = z.object({
   tripId:   z.string().uuid().optional(),
 });
 
+// Use the Dashboard's two pre-acceptance statuses. An accepted version can
+// still have requested status while the traveler reviews it. An earlier
+// acceptance never answers a newer quote. Expiry can precede the sweeper.
+function awaitingBuddyResponse(row: {
+  rab_quote_retired?: boolean; rab_quote_version?: number; rab_accepted_version?: number;
+  expires_at?: string | null;
+}) {
+  return !row.rab_quote_retired
+    && (row.rab_quote_version == null || row.rab_accepted_version !== row.rab_quote_version)
+    && (row.expires_at == null || Date.parse(row.expires_at) > Date.now());
+}
+
 router.get("/pulse/live", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
@@ -1353,12 +1367,13 @@ router.get("/pulse/live", async (req, res) => {
   try {
     const { data: memberRows } = await sc
       .from("trip_members")
-      .select("trip_id, role")
+      .select("trip_id, role, status")
       .eq("user_id", user.id)
       .in("role", ["owner", "co_host", "member"]);
 
-    callerTripIds = ((memberRows as any[]) ?? []).map((r: any) => r.trip_id as string);
-    const roleMap = new Map<string, string>(((memberRows as any[]) ?? []).map((r: any) => [r.trip_id as string, r.role as string]));
+    const members = ((memberRows as any[]) ?? []).filter(isAcceptedStatus);
+    callerTripIds = members.map((r: any) => r.trip_id as string);
+    const roleMap = new Map<string, string>(members.map((r: any) => [r.trip_id as string, r.role as string]));
 
     if (callerTripIds.length > 0) {
       // When context is specificTrip, narrow to that trip only
@@ -1404,7 +1419,7 @@ router.get("/pulse/live", async (req, res) => {
             people_count:      null,
             user_relationship: isHost ? 'host' : 'joined',
             primary_action:    { label: 'View plan', type: 'navigate_trip' },
-            secondary_action:  isHost ? { label: 'Invite', type: 'invite_to_trip' } : null,
+            secondary_action:  trip.owner_id === user.id ? { label: 'Invite', type: 'invite_to_trip' } : null,
             reason_labels:     [isHost ? 'Your trip' : 'Trip member'],
             expires_at:        tripExpiryInstant(trip.end_date, trip.timezone),
             is_joinable:       false,
@@ -1484,45 +1499,11 @@ router.get("/pulse/live", async (req, res) => {
 
   // ── 4. Buddy bookings — pending requests (both directions) ─────────────────
   try {
-    // Build a set of blocked profile IDs (buddy_bookings.buddy_id is a profile ID, not user ID)
-    // blockedSet contains user IDs; we need to map those to profile IDs for the traveler-side check.
-    const blockedProfileSet = new Set<string>();
-    if (blockedSet.size > 0) {
-      try {
-        const { data: blockedProfiles, error: blockedProfilesErr } = await sc
-          .from("rent_buddy_profiles")
-          .select("id")
-          .in("user_id", [...blockedSet]);
-        // A rejected query is indistinguishable from "none of the blocked users
-        // has a buddy profile", and this set is the ONLY block filter on the
-        // buddy side of the booking rail (the secondary guard below covers the
-        // traveler side only). Fail-open stays, but not silently.
-        if (blockedProfilesErr) {
-          req.log?.warn(
-            {
-              userId: user.id,
-              code: (blockedProfilesErr as any)?.code,
-              err: blockedProfilesErr,
-            },
-            "pulse/live: blocked-user → buddy-profile mapping failed — buddy-side block filter is OFF for this response",
-          );
-        }
-        for (const bp of (blockedProfiles as any[]) ?? []) {
-          blockedProfileSet.add(bp.id as string);
-        }
-      } catch (err) {
-        req.log?.warn(
-          { err, userId: user.id },
-          "pulse/live: blocked-user → buddy-profile mapping rejected — buddy-side block filter is OFF for this response",
-        );
-      }
-    }
-
     const [travelerRes, buddyProfileRes] = await Promise.all([
       sc.from("rent_buddy_bookings")
-        .select("id, buddy_id, booking_date, city, status")
+        .select("id, buddy_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at")
         .eq("traveler_id", user.id)
-        .eq("status", "pending"),
+        .in("status", [...AWAITING_BUDDY_STATUSES]),
       // rent_buddy_profiles is the correct table; gate on admin_status = 'active'
       sc.from("rent_buddy_profiles")
         .select("id")
@@ -1531,9 +1512,30 @@ router.get("/pulse/live", async (req, res) => {
         .maybeSingle(),
     ]);
 
-    for (const bk of (travelerRes.data as any[]) ?? []) {
-      // buddy_id is a profile ID; compare against blockedProfileSet (not blockedSet of user IDs)
-      if (blockedProfileSet.has(bk.buddy_id as string)) continue;
+    // Booking rows name a profile, blocks name a user. Resolve only the
+    // profiles on these requests. A partial lookup cannot authorize a missing
+    // profile, and a large block list never becomes a URL or gets truncated.
+    const outgoing = ((travelerRes.data as any[]) ?? []).filter(awaitingBuddyResponse);
+    const allowed = new Set<string>();
+    if (blockedSet.size) {
+      const ids = [...new Set<string>(outgoing.map(bk => bk.buddy_id))];
+      for (let i = 0; i < ids.length; i += 50) {
+        try {
+          const { data, error } = await sc.from("rent_buddy_profiles")
+            .select("id, user_id").in("id", ids.slice(i, i + 50));
+          if (!error && Array.isArray(data)) {
+            for (const profile of data) {
+              if (profile.user_id && !blockedSet.has(profile.user_id)) allowed.add(profile.id);
+            }
+            continue;
+          }
+        } catch { /* skip this batch */ }
+        req.log?.warn("pulse/live: block mapping unavailable, withholding traveler requests");
+      }
+    }
+
+    for (const bk of outgoing) {
+      if (blockedSet.size && !allowed.has(bk.buddy_id)) continue;
       if (citySlug && context !== 'myPlans') {
         const bkCity = ((bk.city as string | null) ?? '').toLowerCase().replace(/\s+/g, '-');
         if (bkCity !== citySlug) continue;
@@ -1551,9 +1553,9 @@ router.get("/pulse/live", async (req, res) => {
         people_count:      null,
         user_relationship: 'pending',
         primary_action:    { label: 'View Request', type: 'navigate_buddy_booking' },
-        secondary_action:  { label: 'Cancel', type: 'cancel_buddy_booking' },
+        secondary_action:  bk.status === 'requested' ? { label: 'Cancel', type: 'cancel_buddy_booking' } : null,
         reason_labels:     ['Awaiting response'],
-        expires_at:        null,
+        expires_at:        bk.expires_at ?? null,
         is_joinable:       false,
         _urgency:          3,
       });
@@ -1564,12 +1566,12 @@ router.get("/pulse/live", async (req, res) => {
     if (buddyProfileRow?.id) {
       const { data: incomingBookings } = await sc
         .from("rent_buddy_bookings")
-        .select("id, traveler_id, booking_date, city, status")
+        .select("id, traveler_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at")
         .eq("buddy_id", buddyProfileRow.id as string)
-        .eq("status", "pending");
+        .in("status", [...AWAITING_BUDDY_STATUSES]);
 
       for (const bk of (incomingBookings as any[]) ?? []) {
-        if (blockedSet.has(bk.traveler_id as string)) continue;
+        if (!awaitingBuddyResponse(bk) || blockedSet.has(bk.traveler_id as string)) continue;
         addItem({
           id:                `buddy_request:${bk.id as string}`,
           item_type:         'buddy_request',
@@ -1582,10 +1584,12 @@ router.get("/pulse/live", async (req, res) => {
           ends_at:           null,
           people_count:      null,
           user_relationship: 'pending',
-          primary_action:    { label: 'Respond', type: 'navigate_buddy_booking' },
-          secondary_action:  { label: 'Decline', type: 'decline_buddy_booking' },
+          // The dashboard can only answer current requests. Keep the
+          // booking detail destination for historical pending records.
+          primary_action:    { label: bk.status === 'requested' ? 'Respond' : 'View Request', type: 'navigate_buddy_booking' },
+          secondary_action:  bk.status === 'requested' ? { label: 'Decline', type: 'decline_buddy_booking' } : null,
           reason_labels:     ['Action needed'],
-          expires_at:        null,
+          expires_at:        bk.expires_at ?? null,
           is_joinable:       false,
           _urgency:          3,
         });
@@ -1978,6 +1982,24 @@ router.get("/pulse/live", async (req, res) => {
     if (aStart !== bStart) return aStart - bStart;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
+
+  // A save refreshes the rail. Read the current viewer's bookmarks once
+  // for the disclosed gems only, including Compass picks. An unknown state
+  // keeps the idempotent Save action and never reports a successful save.
+  const gemCards = items.filter(item => item.secondary_action?.type === 'save_gem');
+  if (gemCards.length) {
+    try {
+      const ids = [...new Set(gemCards.map(item => item.item_id))];
+      const { data, error } = await sc.from("hidden_gem_saves")
+        .select("gem_id").eq("user_id", user.id).in("gem_id", ids);
+      if (!error && Array.isArray(data)) {
+        const saved = new Set(data.map(row => row.gem_id));
+        for (const item of gemCards) {
+          if (saved.has(item.item_id)) item.user_relationship = 'saved';
+        }
+      }
+    } catch { /* a failed read leaves Save available */ }
+  }
 
   const responseItems: LivePulseItem[] = items.map(
     ({ _urgency: _u, _rankItemId: _r, ...rest }) => rest,

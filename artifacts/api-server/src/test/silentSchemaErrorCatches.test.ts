@@ -302,7 +302,7 @@ const FIXED_SITES: Array<{ file: string; markers: string[]; reason: string }> = 
     file: "routes/pulse.ts",
     markers: [
       "returning an empty rail (fail-closed)",
-      "buddy-side block filter is OFF for this response",
+      "block mapping unavailable, withholding traveler requests",
     ],
     reason:
       "The Live rail's block set. It WAS fail-open in the same file whose feed endpoint treats the identical unknown as " +

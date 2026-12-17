@@ -79,8 +79,8 @@ function TripDetailScreen() {
   const eventOwnerEpoch=useInputAccountEpoch();
   const [eventRevision, refreshEventMenu] = useState(0);
   // `focus` lets another route deep-link into a section of this screen rather
-  // than the top of it. Today the only value is 'plan', used by app/plan/[id]
-  // — a trip's plan has no route of its own, it is a section here.
+  // than the top of it: 'plan', used by app/plan/[id] — a trip's plan has no
+  // route of its own, it is a section here — and 'invite' (see below).
   const { id, focus } = useLocalSearchParams<{ id: string; focus?: string }>();
   const insets = useSafeAreaInsets();
   const { configured, isAuthed, userId } = useSession();
@@ -136,6 +136,20 @@ function TripDetailScreen() {
   const inviteOwner = isAuthed && userId && realTrip && realTrip.id === id && realTrip.ownerId === userId
     && !tripWindowEnded(realTrip) ? JSON.stringify([id, userId]) : null;
   useEffect(() => { setInviteTarget(null); }, [inviteOwner]);
+  // `focus=invite` (Live Pulse's "Invite" on a trip you host) opens the same
+  // Invite sheet as the Invite button above, once per arrival, after the trip
+  // has loaded. A co-host or an ended trip gets no Invite button, so say why
+  // rather than land on a page without the thing the card offered.
+  const inviteArrival = useRef<string | null>(null);
+  useEffect(() => {
+    if (focus !== 'invite' || !id) { inviteArrival.current = null; return; }
+    if (inviteArrival.current === id || !live || !userId || !realTrip || realTrip.id !== id) return;
+    inviteArrival.current = id;
+    if (inviteOwner) setInviteTarget(inviteOwner);
+    else Alert.alert('Invite not available', tripWindowEnded(realTrip)
+      ? 'This trip has ended, so it no longer takes new invites.'
+      : 'Only the trip owner can invite people to this trip.');
+  }, [focus, id, live, userId, realTrip, inviteOwner]);
   const [linksSheetOpen, setLinksSheetOpen] = useState(false);
   const [crewRefreshKey, setCrewRefreshKey] = useState(0); const [decisionsKey, setDecisionsKey] = useState(0); const [stagesKey, setStagesKey] = useState(0); // a decision task, risk or goal just added: re-read the board; a stage, leg or commitment: re-read the spine
   const [meetupDate, setMeetupDate] = useState<string | null>(null);

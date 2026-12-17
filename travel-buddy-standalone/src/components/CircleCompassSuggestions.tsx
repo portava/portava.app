@@ -7,7 +7,9 @@
  * Guarded by the find_your_circle_enabled feature flag (via useCircleFlag).
  *
  * Each card row maps to one CompassCircleCard returned by the endpoint.
- * Tapping "Invite" navigates to the /circle-presence screen for that context.
+ * Tapping a row or its button opens the /circle-presence screen for that
+ * context. The button names what that screen offers for the card's type (it
+ * used to say "Invite" for every type, and the screen has no invite at all).
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -63,31 +65,45 @@ interface CardRowProps {
   card: CompassCircleCard;
 }
 
+/**
+ * What the Circle screen offers for each card type, named on the button.
+ * set_meeting_point is sent only to the context's host (server: GET
+ * /api/circle/compass-suggestions), so it opens the screen with the host's
+ * "Update meeting point" action shown; the server still checks the host.
+ */
+function cardAction(card: CompassCircleCard): { label: string; isHost: boolean } {
+  switch (card.cardType) {
+    case 'circle_active': return { label: "See who's here", isHost: false };
+    case 'set_meeting_point': return { label: 'Set meeting point', isHost: true };
+    default: return { label: 'Open Circle', isHost: false };
+  }
+}
+
 function CardRow({ card }: CardRowProps) {
-  function handleInvite() {
+  const action = cardAction(card);
+  function handleOpen() {
     router.push({
       pathname: '/circle-presence',
       params: {
         contextType: card.contextType,
         contextId: card.contextId,
+        contextLabel: card.contextTitle,
+        ...(action.isHost ? { isHost: 'true' } : {}),
       },
     } as any);
   }
 
   return (
-    <Pressable style={styles.row} onPress={handleInvite}>
+    <Pressable style={styles.row} onPress={handleOpen} accessibilityRole="button"
+      accessibilityLabel={`${action.label}: ${card.contextTitle}`}>
       <AvatarIcon cardType={card.cardType} />
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle} numberOfLines={1}>{card.contextTitle}</Text>
         <Text style={styles.rowSub} numberOfLines={1}>{subLabel(card)}</Text>
       </View>
-      <Pressable
-        style={styles.inviteBtn}
-        onPress={handleInvite}
-        hitSlop={8}
-      >
-        <Text style={styles.inviteBtnText}>Invite</Text>
-      </Pressable>
+      <View style={styles.inviteBtn}>
+        <Text style={styles.inviteBtnText}>{action.label}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -192,11 +208,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   inviteBtn: {
-    backgroundColor: color.signal,
+    backgroundColor: color.deep,
     borderRadius: radius.pill,
     paddingHorizontal: 14,
     paddingVertical: 7,
-    flexShrink: 0,
+    maxWidth: '48%',
   },
   inviteBtnText: {
     ...t.bodyStrong,

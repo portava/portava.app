@@ -25,6 +25,7 @@ import { LivePulseCard } from './LivePulseCard.tsx';
 import { buildSummaryText, filterItems, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
 import type { UseLivePulseResult } from '../hooks/useLivePulse.ts';
 import type { LivePulseItem } from '../services/livePulse.ts';
+import { useLocationContext } from '../context/LocationContext.tsx';
 
 // Re-export so the test file can import from the component barrel if needed
 export { buildSummaryText } from './LivePulseRail.machine.ts';
@@ -32,6 +33,9 @@ export { buildSummaryText } from './LivePulseRail.machine.ts';
 // ── Empty state actions ────────────────────────────────────────────────────────
 
 function EmptyState() {
+  // "Choose City" opens the city picker (mounted by the Pulse tab), not
+  // traveler search: /discover is a people search with no city in it.
+  const { openCityPicker } = useLocationContext();
   return (
     <View style={styles.emptyState}>
       <Text style={styles.emptyTitle}>No live plans right now</Text>
@@ -47,7 +51,7 @@ function EmptyState() {
         <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
           <Text style={styles.emptyBtnText}>Find Your Circle</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/discover' as any)}>
+        <TouchableOpacity style={styles.emptyBtn} onPress={openCityPicker}>
           <Text style={styles.emptyBtnText}>Choose City</Text>
         </TouchableOpacity>
       </ScrollView>

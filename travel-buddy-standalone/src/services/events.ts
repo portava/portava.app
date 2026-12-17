@@ -764,8 +764,20 @@ export interface EventShareLink {
 
 export async function shareEvent(
   eventId: string,
-): Promise<ApiResult<EventShareLink>> {
-  return apiCall(`/api/events/${eventId}/share-link`, { method: 'POST' });
+): Promise<ApiResult<EventShareLink> & { guestLink?: boolean }> {
+  try {
+    // The route validates a JSON object and returns a raw link row, without
+    // the { ok: true } envelope used by other writes.
+    const reply = await fetchOwnedApi(`/api/events/${encodeURIComponent(eventId)}/share-link`, {
+      method: 'POST', body: {},
+    });
+    const data = await reply.json();
+    if (reply.status === 403 && data?.error === 'forbidden') return { ok: false, guestLink: true };
+    if (reply.status === 201 && typeof data?.token === 'string' && data.token.trim()) {
+      return { ok: true, data };
+    }
+  } catch { /* A lost receipt or a changed session cannot authorize a link. */ }
+  return { ok: false };
 }
 
 export async function reportEvent(

@@ -1154,7 +1154,7 @@ So, before this pass:
 - **Nothing was hidden.** `post_hides` — created by
   `artifacts/api-server/src/migrations/0116_post_hides.sql:9#CONSTRAINT post_hides_unique UNIQUE (user_id, post_id)`,
   present in production, and READ by
-  `artifacts/api-server/src/routes/pulse.ts:163#const { data: hiddenRows } = await sc`
+  `artifacts/api-server/src/routes/pulse.ts:165#const { data: hiddenRows } = await sc`
   to suppress a viewer's hidden posts — was written by **nothing anywhere in the tree**.
   Pulse honoured a list no surface could add to.
 - **The cited ranking penalty had no inputs.** `notInterestedPenalty` reads three fields
@@ -1423,7 +1423,7 @@ Both halves are wrong. At `3eaf2436f`, `post_hides` had **one writer and three r
 | WRITER | `POST /api/posts/:postId/hide` — `artifacts/api-server/src/routes/posts.ts:2696#router.post("/posts/:postId/hide"`, an idempotent upsert on the same conflict target §9 later duplicated |
 | READER | the following feed — `artifacts/api-server/src/routes/posts.ts:1270#.from("post_hides")` |
 | READER | the global feed — `artifacts/api-server/src/routes/posts.ts:1412#.from("post_hides")` |
-| READER | Pulse — `artifacts/api-server/src/routes/pulse.ts:163#const { data: hiddenRows } = await sc` |
+| READER | Pulse — `artifacts/api-server/src/routes/pulse.ts:165#const { data: hiddenRows } = await sc` |
 | CLIENT | `travel-buddy-standalone/src/services/posts.ts:693#export async function hidePost` , called from `travel-buddy-standalone/src/components/PulseFeedCard.tsx:147#const ok = await hidePost(item.id);` |
 | TEST | `artifacts/api-server/src/test/postHide.test.ts:5#- Authenticated user can hide a post (upserts into post_hides, returns { hidden: true })` |
 
@@ -12387,7 +12387,7 @@ records the exit, restores the file and compares SHA-256.
 ### 36.9 Found while doing it: recorded, not fixed
 
 - **Pulse serves the venue whatever the owner chose**
-  (`artifacts/api-server/src/routes/pulse.ts:360#locationName:    row.location_name ?? null,`).
+  (`artifacts/api-server/src/routes/pulse.ts:362#locationName:    row.location_name ?? null,`).
   - Every venue-withholding mode is ignored there, including the new one.
   - It is not a Media read, and it is Pulse's to fix.
   - The fix: select `location_privacy_mode` and run the row through mapPublicPost.
@@ -13019,11 +13019,11 @@ withhold the venue for everything else, an unknown mode included.
 **The three readers that did not decide, traced end to end.**
 - **GET /api/pulse.** Every public post, to every signed-in viewer:
   - `locationName` from `posts.location_name`
-    (`artifacts/api-server/src/routes/pulse.ts:360#locationName:    row.location_name ?? null,`);
+    (`artifacts/api-server/src/routes/pulse.ts:362#locationName:    row.location_name ?? null,`);
   - `venueName` from the geo tag
-    (`artifacts/api-server/src/routes/pulse.ts:364#venueName:       geoTag?.venue_name ?? null,`);
+    (`artifacts/api-server/src/routes/pulse.ts:366#venueName:       geoTag?.venue_name ?? null,`);
   - the geo tag's district, and the canonical place id
-    (`artifacts/api-server/src/routes/pulse.ts:389#canonical_place_id: (row.canonical_place_id as string | null) ?? null,`).
+    (`artifacts/api-server/src/routes/pulse.ts:391#canonical_place_id: (row.canonical_place_id as string | null) ?? null,`).
   - The client maps `locationName` to the card's `neighborhood`
     (`travel-buddy-standalone/src/services/pulse.ts:165#neighborhood: p.locationName ?? undefined,`),
     and the card renders it as the location chip
@@ -13109,11 +13109,11 @@ too, and the suite checks it over every mode × status (D1).
 
 **GET /api/pulse**
 - The feed SELECTs the mode
-  (`artifacts/api-server/src/routes/pulse.ts:90#location_source, canonical_place_id, location_privacy_mode`).
+  (`artifacts/api-server/src/routes/pulse.ts:92#location_source, canonical_place_id, location_privacy_mode`).
   Without it, every row reads as `none`.
 - The rule runs on the SERVED page, at `res.json`
-  (`artifacts/api-server/src/routes/pulse.ts:922#res.json({ posts: pulsePostsForViewer(rows, orderedPosts, user.id),`),
-  through `artifacts/api-server/src/routes/pulse.ts:2049#export function pulsePostsForViewer`.
+  (`artifacts/api-server/src/routes/pulse.ts:924#res.json({ posts: pulsePostsForViewer(rows, orderedPosts, user.id),`),
+  through `artifacts/api-server/src/routes/pulse.ts:2071#export function pulsePostsForViewer`.
 - A withheld post keeps every field and loses four: `locationName`,
   `venueName`, `locationDistrict` and `canonical_place_id`. It keeps its city
   and country.
@@ -13337,8 +13337,8 @@ was not fixed here.
    This is a separate axis, and adding it would change `none`-mode rows.
 8. **Ordering still reads what it withholds.**
    - Pulse ranks on the post's venue and place id
-     (`artifacts/api-server/src/routes/pulse.ts:594#neighborhood: (p.locationName as string | null) ?? null,`,
-     `artifacts/api-server/src/routes/pulse.ts:609#placeId: (p.canonical_place_id as string | null) ?? null,`).
+     (`artifacts/api-server/src/routes/pulse.ts:596#neighborhood: (p.locationName as string | null) ?? null,`,
+     `artifacts/api-server/src/routes/pulse.ts:611#placeId: (p.canonical_place_id as string | null) ?? null,`).
      A place the viewer has viewed earns ×1.15.
    - Discovery scores on `public_lat`/`public_lng`. The write path leaves them
      null for every withholding mode
@@ -14123,7 +14123,7 @@ The search was the one §44.2 ran for posts, repeated for `pulse_geo_tags`,
 | Reader | Runs as | Columns of the three it reads | Reads a withheld column? | After 3363 |
 | --- | --- | --- | --- | --- |
 | The app (`travel-buddy-standalone`) and the legacy root app | anon or authenticated | **None.** The three names appear only in comments and types. There is no `.from()`, no embed, no RPC and no channel, now or in history. `.storage.from('post-media')` is the storage bucket, not the table. | no | unaffected |
-| The API: Pulse's embedded `pulse_geo_tags(…)`, passport, postcards, the Wall, media | service_role | all, including `stamp_overlay` (`artifacts/api-server/src/routes/pulse.ts:116#stamp_overlay:     m.stamp_overlay ?? null,`) | yes, and it keeps them | unaffected (G3-4) |
+| The API: Pulse's embedded `pulse_geo_tags(…)`, passport, postcards, the Wall, media | service_role | all, including `stamp_overlay` (`artifacts/api-server/src/routes/pulse.ts:118#stamp_overlay:     m.stamp_overlay ?? null,`) | yes, and it keeps them | unaffected (G3-4) |
 | Scripts that hold the anon key | anon | none. `auditPostMediaPublicRead` probes the storage bucket over `/storage/v1`; the others sign in or call the API. | no | unaffected |
 | `scripts/src/backfill-stamps.ts` (it reads postcards' `location_city` and `location_country`), and the archived copies under `files/` and `passport-backend/` | service_role | as service_role, not as a client role | not as a client role | unaffected |
 | The live-DB suites' client-role statements: postMediaModerationBoundary, passportPostcardLocationVerification, passportPostcardStatusModeration | authenticated, anon | UPDATEs and INSERTs filtered on `id`. One owner INSERT reads back `id`, `moderation_status` and `processing_status` (`artifacts/api-server/src/test/postMediaModerationBoundary.test.ts:117#const { data, error } = await uc.from(TABLE).insert`). | no; all are granted | readable. G3-3 runs that exact read-back. |
@@ -14541,7 +14541,7 @@ recorded here and left alone.
      (the read side). G3-3 pins today's write privileges, so the fix would have
      to update G3-3 on purpose. Migration number 3364 is free for it.
 2. **The API serves a stamp overlay whatever the mode**
-   (`artifacts/api-server/src/routes/pulse.ts:116#stamp_overlay:     m.stamp_overlay ?? null,`).
+   (`artifacts/api-server/src/routes/pulse.ts:118#stamp_overlay:     m.stamp_overlay ?? null,`).
    The author places the stamp on their own photo, and its label is drawn on the
    image. Whether a withheld post's overlay label counts as disclosing the place
    is §42.6's class and the owner's call. 3363 closes only the direct path.
@@ -15276,7 +15276,7 @@ kept everywhere, as mapPublicPost keeps them.
   1. move `PostGemContext`, `loadPostGemContext` and `gemProtectPost` into a
      lib module and export them, with routes/posts.ts importing them;
   2. Pulse: load the context for the SERVED page after
-     `artifacts/api-server/src/routes/pulse.ts:922#res.json({ posts: pulsePostsForViewer(rows, orderedPosts, user.id),`
+     `artifacts/api-server/src/routes/pulse.ts:924#res.json({ posts: pulsePostsForViewer(rows, orderedPosts, user.id),`
      and coarsen each served post. Pulse's served post is camelCase
      (`locationName`, `venueName`, coordinates), so it needs an adapter or a
      Pulse-shaped variant;
@@ -15295,8 +15295,8 @@ kept everywhere, as mapPublicPost keeps them.
 **8. Ranking still reads what it withholds (§42.6, item 8): unchanged, on
 purpose.**
 - Pulse's ranking terms are as §42.6 (8) records them
-  (`artifacts/api-server/src/routes/pulse.ts:594#neighborhood: (p.locationName as string | null) ?? null,`,
-  `artifacts/api-server/src/routes/pulse.ts:609#placeId: (p.canonical_place_id as string | null) ?? null,`).
+  (`artifacts/api-server/src/routes/pulse.ts:596#neighborhood: (p.locationName as string | null) ?? null,`,
+  `artifacts/api-server/src/routes/pulse.ts:611#placeId: (p.canonical_place_id as string | null) ?? null,`).
 - This lane adds three readers of the same kind, all deliberately left
   reading the place:
   - Compass's affinity boost and live constraints (A4 proves they still read

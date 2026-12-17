@@ -26,7 +26,7 @@ import { recordCardEvidence } from '../../src/services/eventMenuEvidence';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
-  StyleSheet, Alert, Image, Share, ActionSheetIOS, Platform, Linking,
+  StyleSheet, Alert, Image, ActionSheetIOS, Platform, Linking,
   Animated, Modal,
 } from 'react-native';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
@@ -43,7 +43,7 @@ import {
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import {
   getEvent,
-  saveEvent, unsaveEvent, shareEvent, reportEvent, addEventToTrip,
+  saveEvent, unsaveEvent, reportEvent, addEventToTrip,
   buildRentBuddyCtaUrl, shouldShowRentBuddyCta,
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
@@ -80,7 +80,7 @@ import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type VenueContactInfo } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
-import { canonicalUrl } from '../../src/constants/canonicalUrl';
+import { shareEventLink } from '../../src/lib/shareEventLink.ts';
 import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts';
 
 /**
@@ -182,10 +182,11 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   const [isSaved, setIsSaved] = useState<boolean | null>(null);
   const saving = useRef(false);
   const [hiding, setHiding] = useState(false);
+  const shareAttempt = useRef<symbol | null>(null);
   const hideAttempt = useRef<symbol | null>(null);
   useFocusEffect(useCallback(() => {
     setHiding(false);
-    return () => { hideAttempt.current = null; };
+    return () => { hideAttempt.current = null; shareAttempt.current = null; };
   }, []));
   const [saveLoading, setSaveLoading] = useState(false);
   const [addingToTrip, setAddingToTrip] = useState(false);
@@ -595,22 +596,16 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
   // ── Share ──────────────────────────────────────────────────────────────────
   async function handleShare() {
-    if (!event) return;
-    // The endpoint mints an event_share_links row and returns it raw; it does
-    // not return a URL. Carry the token as ?share= on the event's own landing
-    // path so the link stays addressable when no token could be minted (the
-    // caller may not be host or co-host — that's a 403, not a failure to share).
-    const res = await shareEvent(event.id);
-    const token = res.ok ? res.data?.token : null;
-    const path = `/event/${encodeURIComponent(event.id)}`;
-    const url = canonicalUrl(token ? `${path}?share=${encodeURIComponent(token)}` : path);
+    if (!event || shareAttempt.current) return;
+    const attempt = Symbol();
+    shareAttempt.current = attempt;
+    const revision = loadRevision.current;
     try {
-      await Share.share({
-        title: event.title,
-        message: `Check out this event on Portava: ${event.title}\n${url}`,
-        url,
-      });
-    } catch { }
+      await shareEventLink(event.id, event.title,
+        () => shareAttempt.current === attempt && revision === loadRevision.current);
+    } finally {
+      if (shareAttempt.current === attempt) shareAttempt.current = null;
+    }
   }
 
   // ── Report ─────────────────────────────────────────────────────────────────

@@ -23,6 +23,8 @@ import {
 } from '../services/livePulse.ts';
 import { rsvpEvent, saveEvent, unsaveEvent } from '../services/events.ts';
 import { saveGem } from '../services/hiddenGems.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { useRankOutcome } from '../hooks/useRankOutcome.ts';
@@ -77,6 +79,9 @@ const OUTCOME_REPORTABLE_TYPES: ReadonlySet<LivePulseItemType> = new Set<LivePul
 /** Outcomes this card can produce, from the rank_events outcome vocabulary. */
 type CardOutcome = 'save' | 'rsvp';
 
+/** Where a buddy accepts or declines a booking request (with a reason). */
+const BUDDY_REQUESTS = '/(rent-a-buddy)/buddy-dashboard/requests';
+
 // ── Status badge colours ───────────────────────────────────────────────────────
 
 const BADGE_STYLES: Record<string, { bg: string; text: string }> = {
@@ -115,9 +120,10 @@ const TYPE_LABELS: Record<string, string> = {
 async function handleAction(
   type: string,
   item: LivePulseItem,
+  current: () => boolean,
   onDone?: () => void,
   onOutcome?: (outcome: CardOutcome) => void,
-): Promise<void> {
+): Promise<'saved' | void> {
   switch (type) {
     // ── Navigation ───────────────────────────────────────────────────────────
     // Route paths match actual Expo Router file structure:
@@ -133,7 +139,11 @@ async function handleAction(
         : `/trip/${encodeURIComponent(item.item_id)}`);
       break;
     case 'navigate_buddy_booking':
-      router.push(`/(rent-a-buddy)/booking/${item.item_id}` as any);
+      // The server sends this type for both sides of a request. The buddy's
+      // card ("Respond", paired with "Decline") must open the screen where a
+      // buddy can answer: the booking page has no Accept or Decline for them.
+      if (item.secondary_action?.type === 'decline_buddy_booking') router.push(BUDDY_REQUESTS as any);
+      else router.push(`/(rent-a-buddy)/booking/${item.item_id}` as any);
       break;
     case 'navigate_buddy_profile':
       router.push(`/(rent-a-buddy)/buddy/${item.item_id}` as any);
@@ -151,9 +161,13 @@ async function handleAction(
       break;
 
     // ── Buddy booking actions ─────────────────────────────────────────────────
+    // Neither cancels or declines from the card: each opens that screen's own
+    // confirmation (refund wording, decline reason), where the rules live.
     case 'cancel_buddy_booking':
+      router.push(`/(rent-a-buddy)/booking/${encodeURIComponent(item.item_id)}?intent=cancel` as any);
+      break;
     case 'decline_buddy_booking':
-      router.push(`/(rent-a-buddy)/booking/${item.item_id}` as any);
+      router.push(`${BUDDY_REQUESTS}?decline=${encodeURIComponent(item.item_id)}` as any);
       break;
 
     // ── Event actions ─────────────────────────────────────────────────────────
@@ -161,6 +175,7 @@ async function handleAction(
       // Only 'going' is a commitment, and only a successful one converts —
       // same rule useEventRsvp applies on the event screen.
       const res = await rsvpEvent(item.item_id, 'going').catch(() => null);
+      if (!current()) return;
       if (!res?.ok) Alert.alert('Could not RSVP', res?.message ?? 'Refresh the event and try again.');
       else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', res.data.message);
       else if (res.data?.status === 'going' && res.data.eventId === item.item_id) onOutcome?.('rsvp');
@@ -168,17 +183,21 @@ async function handleAction(
       break;
     }
     case 'share_event':
-      router.push(`/event/${item.item_id}` as any);
+      // "Invite": send the event's link, as the event page's Share does.
+      await shareEventLink(item.item_id, item.title, current);
       break;
 
     // ── Trip actions ──────────────────────────────────────────────────────────
     case 'invite_to_trip':
-      router.push(`/trip/${item.item_id}` as any);
+      // "Invite": open the trip's own Invite sheet, which only the trip's
+      // owner gets; the trip page tells anyone else why there is none.
+      router.push(`/trip/${encodeURIComponent(item.item_id)}?focus=invite` as any);
       break;
 
     // ── Event save/unsave ─────────────────────────────────────────────────────
     case 'save_event': {
       const res = await saveEvent(item.item_id).catch(() => null);
+      if (!current()) return;
       if (res?.ok) onOutcome?.('save');
       onDone?.();
       break;
@@ -187,6 +206,7 @@ async function handleAction(
       // No outcome: rank_events has no "unsave" value, and downgrading an
       // already-recorded save is not something the outcome route supports.
       await unsaveEvent(item.item_id).catch(() => null);
+      if (!current()) return;
       onDone?.();
       break;
 
@@ -197,9 +217,14 @@ async function handleAction(
       // a conversion of this impression — matching SaveButton, which fires
       // only on the transition into the saved state.
       const res = await saveGem(item.item_id).catch(() => null);
-      if (res && !res.alreadySaved) onOutcome?.('save');
+      if (!current()) return;
+      if (typeof res?.alreadySaved !== 'boolean') {
+        Alert.alert('Could not save', `Could not confirm the save for ${item.title}. Try again.`);
+        return;
+      }
+      if (!res.alreadySaved) onOutcome?.('save');
       onDone?.();
-      break;
+      return 'saved';
     }
 
     default:
@@ -209,6 +234,11 @@ async function handleAction(
 
 export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: LivePulseCardProps) {
   const [primaryLoading, setPrimaryLoading] = useState(false);
+  const [secondaryLoading, setSecondaryLoading] = useState(false);
+  // Keep the receipt until the next batch supplies the authoritative relationship.
+  const [savedGem, setSavedGem] = useState<string | null>(null);
+  const batchKey = JSON.stringify([item.id, item.item_id, sessionId]);
+  const gemSaved = item.user_relationship === 'saved' || savedGem === batchKey;
 
   const badge = BADGE_STYLES[item.status_label] ?? BADGE_STYLES['My Plan'];
   const typeLabel = TYPE_LABELS[item.item_type] ?? item.item_type;
@@ -241,6 +271,13 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   );
 
   const acting = useRef(false);
+  const generation = useRef(0);
+  React.useLayoutEffect(() => {
+    setPrimaryLoading(false);
+    setSecondaryLoading(false);
+    setSavedGem(null);
+    return () => { generation.current++; acting.current = false; };
+  }, [batchKey]);
   const safetyEpoch = useRef(0);
   const [pendingSafety, setPendingSafety] = useState<'extend' | 'confirm' | null>(null);
   const safetyBusy = pendingSafety !== null;
@@ -319,29 +356,41 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   async function runAction(action: LivePulseItem['primary_action'], primary: boolean) {
     if (!action || acting.current) return;
     if (item.item_type === 'safe_return') { reviewSafety(action); return; }
+    if (action.type === 'save_gem' && gemSaved) return;
     acting.current = true;
-    if (primary) setPrimaryLoading(true);
+    const attempt = generation.current;
+    const scope = currentDiscoveryScope();
+    const current = () => attempt === generation.current && isCurrentDiscoveryScope(scope);
+    if (primary) setPrimaryLoading(true); else setSecondaryLoading(true);
     try {
-      await handleAction(action.type, item, onActionDone, reportOutcome);
+      const result = await handleAction(action.type, item, current, onActionDone, reportOutcome);
+      if (current() && result === 'saved') setSavedGem(batchKey);
     } finally {
-      acting.current = false;
-      if (primary) setPrimaryLoading(false);
+      if (attempt === generation.current) {
+        acting.current = false;
+        if (primary) setPrimaryLoading(false); else setSecondaryLoading(false);
+      }
     }
   }
-  const onPrimary = () => runAction(item.primary_action, true);
-  const onSecondary = () => runAction(item.secondary_action, false);
+  const secondaryIsSave = item.secondary_action?.type === 'save_gem';
+  const secondaryLabel = secondaryIsSave && gemSaved ? 'Saved' : item.secondary_action?.label;
+  // Start the action and return nothing: a press handler's promise is not the
+  // button's business, and the busy state already covers the wait.
+  const onPrimary = () => { void runAction(item.primary_action, true); };
+  const onSecondary = () => { void runAction(item.secondary_action, false); };
 
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onPrimary}
-      disabled={safetyBusy || completed}
-      activeOpacity={0.85}
-    >
+    <View style={styles.card}>
+      {/* Let the complete card respond to touch without grouping its buttons
+          into one screen-reader target. The named primary control is below. */}
+      <TouchableOpacity style={StyleSheet.absoluteFill} accessible={false}
+        disabled={safetyBusy || completed} onPress={onPrimary} />
       {/* Dismiss button */}
       {dismissible && onDismiss && (
         <TouchableOpacity
           style={styles.dismissBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`Dismiss ${item.title}`}
           onPress={() => onDismiss(item.id)}
           hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
         >
@@ -349,41 +398,42 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         </TouchableOpacity>
       )}
 
-      {/* Header row: type label + status badge */}
-      <View style={styles.headerRow}>
-        <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
-        <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-          <Text style={[styles.badgeText, { color: badge.text }]}>{item.status_label}</Text>
+      <View pointerEvents="none" style={styles.summary}>
+        {/* Header row: type label + status badge */}
+        <View style={styles.headerRow}>
+          <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
+          <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+            <Text style={[styles.badgeText, { color: badge.text }]}>{item.status_label}</Text>
+          </View>
         </View>
+
+        {/* Title */}
+        <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+
+        {/* Subtitle */}
+        {item.subtitle ? (
+          <Text style={styles.subtitle} numberOfLines={1}>{item.subtitle}</Text>
+        ) : null}
+
+        {/* People count */}
+        {item.people_count != null && item.people_count > 0 ? (
+          <View style={styles.peopleRow}>
+            <Users size={12} color={color.mute} />
+            <Text style={styles.peopleText}>{item.people_count}</Text>
+          </View>
+        ) : null}
+
+        {/* Reason labels */}
+        {item.reason_labels.length > 0 ? (
+          <View style={styles.reasonRow}>
+            {item.reason_labels.map((label) => (
+              <View key={label} style={styles.reasonChip}>
+                <Text style={styles.reasonText}>{label}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
-
-      {/* Title */}
-      <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
-
-      {/* Subtitle */}
-      {item.subtitle ? (
-        <Text style={styles.subtitle} numberOfLines={1}>{item.subtitle}</Text>
-      ) : null}
-
-      {/* People count */}
-      {item.people_count != null && item.people_count > 0 ? (
-        <View style={styles.peopleRow}>
-          <Users size={12} color={color.mute} />
-          <Text style={styles.peopleText}>{item.people_count}</Text>
-        </View>
-      ) : null}
-
-      {/* Reason labels */}
-      {item.reason_labels.length > 0 ? (
-        <View style={styles.reasonRow}>
-          {item.reason_labels.map((label) => (
-            <View key={label} style={styles.reasonChip}>
-              <Text style={styles.reasonText}>{label}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
       {/* Actions */}
       {(item.primary_action || item.secondary_action) ? (
         <View style={styles.actionsRow}>
@@ -400,16 +450,18 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
           ) : null}
           {item.secondary_action ? (
             <TouchableOpacity style={styles.secondaryBtn} onPress={onSecondary}
-              disabled={safetyBusy || completed} accessibilityRole="button"
-              accessibilityLabel={item.secondary_action.label} accessibilityState={{ busy: pendingSafety === 'extend' }}>
-              {pendingSafety === 'extend'
+              disabled={safetyBusy || completed || (secondaryIsSave && gemSaved)} accessibilityRole="button"
+              accessibilityLabel={secondaryLabel}
+              accessibilityState={{ busy: pendingSafety === 'extend' || secondaryLoading,
+                ...(secondaryIsSave ? { selected: gemSaved, disabled: gemSaved } : {}) }}>
+              {pendingSafety === 'extend' || secondaryLoading
                 ? <ActivityIndicator size="small" color={color.mute} />
-                : <Text style={styles.secondaryBtnText}>{item.secondary_action.label}</Text>}
+                : <Text style={styles.secondaryBtnText}>{secondaryLabel}</Text>}
             </TouchableOpacity>
           ) : null}
         </View>
       ) : null}
-    </TouchableOpacity>
+    </View>
   );
 }
 
@@ -428,6 +480,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
+  summary: { gap: space.xs },
   dismissBtn: {
     position: 'absolute',
     top: space.sm,

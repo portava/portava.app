@@ -29,7 +29,7 @@
  *        app/event/__tests__/EventDetail.offerRefresh.component.test.tsx
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 import { render, act, fireEvent, screen } from '@testing-library/react-native';
 
 // ── Supabase SDK transport only ────────────────────────────────────────────────
@@ -316,6 +316,10 @@ class SyntheticEventsServer {
         this.signals.push({ viewer, item: body.item_id, outcome: body.outcome });
         return { status: 200, body: { ok: true } };
       }
+      if (m && m[1] === this.id && method === 'POST' && m[2] === '/share-link') {
+        return init?.body === '{}' ? { status: 201, body: { token: 'guest token' } }
+          : { status: 400, body: { error: 'invalid_payload' } };
+      }
       if (m && method === 'GET' && !m[2]) return this.detail(viewer, m[1]);
       if (m && m[1] === this.id && method === 'POST' && m[2] === '/waitlist/accept') return this.accept(viewer);
       if (m && m[1] === this.id && viewer && method === 'POST' && m[2] === '/rsvp' && this.state === 'open') {
@@ -435,6 +439,42 @@ afterEach(async () => {
   if (realBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = realBase;
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+describe('Event detail sharing', () => {
+  const post = /\/share-link$/;
+  it('uses a plain guest URL only on the expected refusal and never on a missing receipt', async () => {
+    const open = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    await mountAs(LATER);
+    for (const [status, body] of [[403, { error: 'forbidden' }], [401, {}], [201, {}], [503, {}]] as const) {
+      server.plan('POST', post, { kind: 'reply', reply: { status, body } });
+      await fireEvent.press(screen.getByLabelText('Share this event'));
+      expect(open).toHaveBeenCalledTimes(1);
+    }
+    expect(open.mock.calls[0][0].url).toMatch(new RegExp('/event/' + EVENT_ID + '$'));
+    expect(alerts().filter(alert => alert.title === 'Could not share')).toHaveLength(3);
+  });
+
+  it.each(['same viewer', 'blur', 'account switch'])('presents one current invitation after %s', async change => {
+    const open = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    try {
+      await mountAs(LATER);
+      const gate = server.hold('POST', post);
+      const press = await pressHeld(screen.getByLabelText('Share this event'));
+      await settle();
+      await pressHeld(screen.getByLabelText('Share this event'));
+      expect(server.count('POST', post, LATER)).toBe(1);
+      expect(open).not.toHaveBeenCalled();
+      if (change === 'blur') await blur();
+      if (change === 'account switch') await act(async () => { switchAccount(EARLIER); });
+      await release(gate);
+      await press.done;
+      if (change === 'same viewer') {
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.calls[0][0].url).toContain('/event/' + EVENT_ID + '?share=guest%20token');
+      } else expect(open).not.toHaveBeenCalled();
+    } finally { open.mockRestore(); }
+  });
 });
 
 // ═══ 1 · One Going, two offers, a cut from three to two (A18) ═════════════════

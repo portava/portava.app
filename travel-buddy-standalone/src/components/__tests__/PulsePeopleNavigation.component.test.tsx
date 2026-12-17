@@ -25,8 +25,9 @@ it('opens the Circle context and removes it when a later read withdraws the invi
   service.mockResolvedValueOnce(allowed).mockImplementationOnce(() => new Promise(resolve => { obsolete = resolve; }))
     .mockResolvedValueOnce({ ok: true, data: { cards: [] } });
   const view = await render(<CircleCompassSuggestions />);
-  await fireEvent.press(await screen.findByText('Invite'));
-  expect(router.push).toHaveBeenCalledWith({ pathname: '/circle-presence', params: { contextType: 'trip', contextId: 'trip-1' } });
+  await fireEvent.press(await screen.findByText('Open Circle'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/circle-presence',
+    params: { contextType: 'trip', contextId: 'trip-1', contextLabel: 'Cebu group' } });
   await fireEvent.press(screen.getByText('Manage →'));
   expect(router.push).toHaveBeenCalledWith('/circle');
   await view.rerender(<CircleCompassSuggestions refreshKey={1} />);

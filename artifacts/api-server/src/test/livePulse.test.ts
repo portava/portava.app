@@ -61,6 +61,7 @@ interface FakeState {
   rent_buddy_bookings?: any[];
   rent_buddy_profiles?: any[];
   hidden_gems?: any[];
+  hidden_gem_saves?: any[];
   blocks?: any[];
   safe_return_sessions?: any[];
   circle_presence?: any[];
@@ -79,6 +80,7 @@ function makeClient(state: FakeState = {}, callerUserId = ALICE_ID) {
     trip_join_requests:   state.trip_join_requests   ?? [],
     rent_buddy_bookings:       state.rent_buddy_bookings       ?? [],
     rent_buddy_profiles:  state.rent_buddy_profiles  ?? [],
+    hidden_gem_saves:     state.hidden_gem_saves    ?? [],
     hidden_gems:          state.hidden_gems          ?? [],
     blocks:               state.blocks               ?? [],
     safe_return_sessions: state.safe_return_sessions ?? [],
@@ -287,6 +289,101 @@ describe("GET /api/pulse/live", () => {
         ["trip-a", "trip-b"]);
     }
   });
+
+  it("checks current membership before showing the trip or using its destination", async () => {
+    for (const status of ["left", "removed", "declined", "invited"]) {
+      _setTestClient(makeClient({
+        trip_members: [{ trip_id: "trip-a", user_id: ALICE_ID, role: "co_host", status }],
+        trips: [{ id: "trip-a", owner_id: BOB_ID, title: "Old trip", start_date: in3days,
+          end_date: in20days, status: "planning", destination_city: "Berlin", visibility: "private" }],
+      }), true);
+      const { body } = await req(app, "/api/pulse/live?context=tripCity");
+      assert.equal(body.items.some((c: any) => c.item_id === "trip-a"), false, status);
+      assert.equal(body.fallbackContext, "myPlans");
+    }
+  });
+
+  it("withholds traveler requests on an incomplete block mapping but preserves unrelated items", async () => {
+    for (const rejected of [false, true]) {
+      const client = makeClient({
+        blocks: [{ blocker_id: ALICE_ID, blocked_id: BOB_ID }],
+        trip_members: [{ trip_id: "trip-a", user_id: ALICE_ID, role: "member", status: "accepted" }],
+        trips: [{ id: "trip-a", owner_id: "other", title: "Current trip", start_date: in3days,
+          end_date: in20days, status: "planning", visibility: "private" }],
+        rent_buddy_bookings: [{ id: "legacy", status: "pending", buddy_id: "bp", booking_date: in2h,
+          traveler_id: ALICE_ID }],
+      });
+      const from = client.from;
+      client.from = table => {
+        const query = from(table);
+        if (table === "rent_buddy_profiles") {
+          query.select = () => query;
+          query.in = async () => {
+            if (rejected) throw new Error("unavailable");
+            return { data: null, error: { code: "timeout" } };
+          };
+        }
+        return query;
+      };
+      _setTestClient(client, true);
+      const { body } = await req(app, "/api/pulse/live");
+      assert.deepEqual(body.items.map((c: any) => c.item_id), ["trip-a"]);
+    }
+  });
+
+  it("offers Invite only when the current trip owner can open the invitation sheet", async () => {
+    for (const [role, owner_id] of [["owner", ALICE_ID], ["co_host", BOB_ID], ["owner", BOB_ID]]) {
+      _setTestClient(makeClient({
+        trip_members: [{ trip_id: "trip-a", user_id: ALICE_ID, role }],
+        trips: [{ id: "trip-a", owner_id, title: "Current owner", start_date: in3days,
+          end_date: in20days, status: "planning", visibility: "private" }],
+      }), true);
+      const { body } = await req(app, "/api/pulse/live");
+      const trip = body.items.find((item: any) => item.item_id === "trip-a");
+      assert.equal(trip.primary_action.type, "navigate_trip");
+      assert.deepEqual(trip.secondary_action, owner_id === ALICE_ID ? { label: "Invite", type: "invite_to_trip" } : null);
+    }
+  });
+
+  for (const incoming of [false, true]) {
+    it(`shows only actionable current requests and preserves legacy detail access for the ${incoming ? "Buddy" : "traveler"}`, async () => {
+      const request = { status: "requested", buddy_id: "bp", booking_date: in2h, city: "Manila",
+        traveler_id: incoming ? BOB_ID : ALICE_ID, rab_quote_version: 3, expires_at: in2h };
+      _setTestClient(makeClient({
+        rent_buddy_profiles: [{ id: "bp", user_id: incoming ? ALICE_ID : BOB_ID, admin_status: "active" }],
+        rent_buddy_bookings: [
+          { ...request, id: "current", rab_accepted_version: 2 },
+          { ...request, id: "stale", rab_quote_retired: true },
+          { ...request, id: "accepted", rab_accepted_version: 3 },
+          { ...request, id: "expired", expires_at: new Date(0).toISOString() },
+          { ...request, id: "malformed", expires_at: "not a date" },
+          { ...request, id: "done", status: "scheduled" },
+          { ...request, id: "legacy", status: "pending", rab_quote_version: null, expires_at: null },
+        ],
+      }), true);
+      const { body } = await req(app, "/api/pulse/live");
+      const cards = body.items.filter((item: any) => item.item_type === "buddy_request");
+      assert.deepEqual(cards.map((c: any) => c.item_id).sort(), ["current", "legacy"]);
+      const current = cards.find((c: any) => c.item_id === "current");
+      assert.equal(current.primary_action.label, incoming ? "Respond" : "View Request");
+      assert.equal(current.secondary_action.type, incoming ? "decline_buddy_booking" : "cancel_buddy_booking");
+      assert.equal(current.expires_at, in2h);
+      const legacy = cards.find((c: any) => c.item_id === "legacy");
+      assert.equal(legacy.primary_action.type, "navigate_buddy_booking");
+      assert.equal(legacy.secondary_action, null);
+    });
+
+    it(`withholds a blocked ${incoming ? "traveler's" : "Buddy's"} current request`, async () => {
+      _setTestClient(makeClient({
+        blocks: [{ blocker_id: ALICE_ID, blocked_id: BOB_ID }],
+        rent_buddy_profiles: [{ id: "bp", user_id: incoming ? ALICE_ID : BOB_ID, admin_status: "active" }],
+        rent_buddy_bookings: [{ id: "current", status: "requested", buddy_id: "bp", booking_date: in2h,
+          traveler_id: incoming ? BOB_ID : ALICE_ID }],
+      }), true);
+      const { body } = await req(app, "/api/pulse/live");
+      assert.equal(body.items.some((c: any) => c.item_type === "buddy_request"), false);
+    });
+  }
 
   it("A — returns pending buddy booking as item_type=buddy_request", async () => {
     _setTestClient(makeClient({
@@ -783,6 +880,31 @@ describe("GET /api/pulse/live", () => {
     const { body } = await req(app, "/api/pulse/live?citySlug=manila");
     const gem = (body.items as any[]).find((i: any) => i.item_type === "hidden_gem");
     assert.equal(gem, undefined, "hidden gems not shown when flag disabled");
+  });
+
+  it("reads saved gem relationships once for the current viewer and refreshes after removal", async () => {
+    const gems = ["mine", "other"].map(id => ({ id, name: id, city: "Manila", status: "active",
+      sensitivity_level: "public", submitted_by: null, save_count: 2 }));
+    const saves = [{ user_id: ALICE_ID, gem_id: "mine" }, { user_id: BOB_ID, gem_id: "other" }];
+    for (const saved of [true, false]) {
+      let reads = 0;
+      const client = makeClient({
+        hidden_gems: gems, hidden_gem_saves: saved ? saves : saves.slice(1),
+        feature_flags: [{ flag: "hidden_gems_enabled", enabled: true }],
+      });
+      const from = client.from;
+      client.from = table => {
+        if (table === "hidden_gem_saves") reads++;
+        return from(table);
+      };
+      _setTestClient(client, true);
+      const { body } = await req(app, "/api/pulse/live?citySlug=manila");
+      const cards = body.items.filter((i: any) => i.item_type === "hidden_gem");
+      assert.equal(cards.length, 2);
+      assert.deepEqual(cards.filter((i: any) => i.user_relationship === "saved").map((i: any) => i.item_id),
+        saved ? ["mine"] : []);
+      assert.equal(reads, 1);
+    }
   });
 
   it("L — hidden gems returned when hidden_gems_enabled=true", async () => {

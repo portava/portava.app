@@ -439,7 +439,10 @@ export function PeopleYouMayKnow({ refreshKey }: PeopleYouMayKnowProps = {}) {
               <RefreshCw size={15} color={color.signal} />
             )}
           </Pressable>
-          <Pressable onPress={() => router.push('/(tabs)/discovery' as any)}>
+          {/* "See all" opens Find Travelers, which lists the same "People you
+              may know" suggestions in full; the Discovery tab is places. */}
+          <Pressable onPress={() => router.push('/discover' as any)} accessibilityRole="button"
+            accessibilityLabel="See all people you may know">
             <Text style={styles.seeAll}>See all</Text>
           </Pressable>
         </View>
