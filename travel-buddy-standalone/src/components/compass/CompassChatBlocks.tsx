@@ -16,8 +16,10 @@
  * cards expose "Plan" through the existing PlanPicker flow (user-confirmed;
  * mutations never fire from a bare tap).
  */
-import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
+import { directionsUrl } from '../../lib/maps.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
   MapPin, CalendarClock, ChevronRight, Users, Map as MapIcon, Plus, Star, Sparkles, Navigation,
@@ -94,6 +96,11 @@ function BlockRenderer({ block, onAddPlaceToPlan }: {
 
 // ── Navigation targets (all real screens) ─────────────────────────────────────
 
+function hasCoordinates(point: { lat?: number | null; lng?: number | null } | null | undefined): point is { lat: number; lng: number } {
+  return point != null && typeof point.lat === 'number' && Math.abs(point.lat) <= 90
+    && typeof point.lng === 'number' && Math.abs(point.lng) <= 180;
+}
+
 export function usePlaceNavigation() {
   const router = useRouter();
   return (place: CompassUiPlace) => {
@@ -101,7 +108,7 @@ export function usePlaceNavigation() {
     // Prefer the server-issued recommendation token (exact attribution);
     // fall back to the bare item id on older payloads.
     reportCompassViewed(place.recommendationToken ?? null, place.id);
-    if (place.lat != null && place.lng != null) {
+    if (hasCoordinates(place)) {
       router.push({
         pathname: '/map',
         params: {
@@ -160,6 +167,7 @@ function ConfidencePill({ confidence, testID }: {
   testID: string;
 }) {
   const [open, setOpen] = useState(false);
+  useFocusEffect(useCallback(() => () => setOpen(false), []));
   if (!confidence) return null;
   const c = CONFIDENCE_STYLE[confidence.sourceClass];
   if (!c) return null;
@@ -183,13 +191,17 @@ function ConfidencePill({ confidence, testID }: {
         animationType="fade"
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable
-          style={s.confidenceBackdrop}
-          onPress={() => setOpen(false)}
-          accessible={false}
-          testID={`${testID}-sheet-backdrop`}
-        >
-          <View style={s.confidenceSheet} testID={`${testID}-sheet`}>
+        <View style={s.confidenceBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpen(false)}
+            accessible={false}
+            testID={`${testID}-sheet-backdrop`}
+          />
+          {/* Contain body taps here. The surrounding card has its own navigation action. */}
+          <Pressable accessible={false} onPress={event => event?.stopPropagation()}
+            style={s.confidenceSheet} testID={`${testID}-sheet`}
+            accessibilityViewIsModal onAccessibilityEscape={() => setOpen(false)}>
             <View style={s.confidenceSheetHead}>
               <Text style={[s.confidencePill, { color: c.fg, backgroundColor: c.bg }]}>
                 {c.text}
@@ -220,8 +232,8 @@ function ConfidencePill({ confidence, testID }: {
             >
               <Text style={s.confidenceSheetBtnText}>Got it</Text>
             </Pressable>
-          </View>
-        </Pressable>
+          </Pressable>
+        </View>
       </Modal>
     </>
   );
@@ -234,12 +246,46 @@ function PlaceBlockCard({ place, onAddToPlan }: {
   onAddToPlan?: (place: CompassUiPlace) => void;
 }) {
   const openPlace = usePlaceNavigation();
+  const [directionsFailed, setDirectionsFailed] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const activeLink = useRef<object | null>(null);
+  const mapLink = hasCoordinates(place) ? directionsUrl('web', place.lat, place.lng) : null;
+  useLayoutEffect(() => {
+    setDirectionsFailed(false);
+    setOpening(false);
+    return () => { activeLink.current = null; };
+  }, [mapLink, place.id]);
+  const openDirections = async () => {
+    if (!mapLink || activeLink.current) return;
+    const attempt = currentDiscoveryScope();
+    activeLink.current = attempt;
+    setOpening(true);
+    setDirectionsFailed(false);
+    try {
+      if (await Linking.openURL(mapLink) === false) throw new Error('Directions unavailable');
+    } catch {
+      if (activeLink.current === attempt && isCurrentDiscoveryScope(attempt)) {
+        setDirectionsFailed(true);
+        AccessibilityInfo.announceForAccessibility?.('Could not open directions. Try again.');
+      }
+    } finally {
+      if (activeLink.current === attempt) {
+        activeLink.current = null;
+        setOpening(false);
+      }
+    }
+  };
   const [whyOpen, setWhyOpen] = useState(false);
   // The AI chat tab stays mounted across navigation (it's a persistent tab,
   // not a stack screen), so tapping into a place and coming back would
   // otherwise leave this sheet's local state open — a "ghost sheet" that
   // reappears without the trigger being pressed again. Close on blur.
-  useFocusEffect(useCallback(() => () => setWhyOpen(false), []));
+  useFocusEffect(useCallback(() => () => {
+    setWhyOpen(false);
+    activeLink.current = null;
+    setOpening(false);
+    setDirectionsFailed(false);
+  }, []));
   // Track hero image load errors so we can fall back to the accent strip
   const [imageError, setImageError] = useState(false);
   const placeFallback = getPlaceCategoryFallback(place.category ?? '');
@@ -350,13 +396,11 @@ function PlaceBlockCard({ place, onAddToPlan }: {
               </Pressable>
             ) : null}
             {/* Honest coordinates only — no name-only fallback. Mirrors PlaceCard/PlaceDetailSheet. */}
-            {place.lat != null && place.lng != null ? (
+            {mapLink ? (
               <Pressable
                 style={({ pressed }) => [s.planBtn, pressed && s.pressed]}
-                onPress={() => {
-                  const url = `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`;
-                  Linking.openURL(url).catch(() => {});
-                }}
+                onPress={openDirections}
+                accessibilityState={{ busy: opening, disabled: opening }}
                 hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel={`Directions to ${place.name}`}
@@ -380,6 +424,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
               </Pressable>
             ) : null}
           </View>
+          {directionsFailed ? <Text style={s.blurb}>Could not open directions. Try again.</Text> : null}
         </View>
       </Pressable>
       {place.recommendationToken ? (
@@ -440,7 +485,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
           </View>
           {event.description ? <Text style={s.blurb} numberOfLines={2}>{event.description}</Text> : null}
           <View style={s.cardActions}>
-            {event.lat != null && event.lng != null ? (
+            {hasCoordinates(event) ? (
               <Pressable
                 style={({ pressed }) => [s.planBtn, pressed && s.pressed]}
                 onPress={() => {
@@ -498,7 +543,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
 
 function EventCardsBlock({ events }: { events: CompassUiEvent[] }) {
   const router = useRouter();
-  const coordEvents = events.filter((e) => e.lat != null && e.lng != null);
+  const coordEvents = events.filter((e) => hasCoordinates(e));
   const points: CompassMiniMapPoint[] = coordEvents.map((e) => ({
     id: e.id, label: e.title, lat: e.lat!, lng: e.lng!,
   }));
@@ -564,14 +609,14 @@ function PersonBlockCard({ person }: { person: CompassUiPerson }) {
 
 function placesToPoints(places: CompassUiPlace[]): CompassMiniMapPoint[] {
   return places
-    .filter((p) => p.lat != null && p.lng != null)
+    .filter((p) => hasCoordinates(p))
     .map((p) => ({ id: p.id, label: p.name, lat: p.lat!, lng: p.lng! }));
 }
 
 function MapBlock({ places }: { places: CompassUiPlace[] }) {
   const openPlace = usePlaceNavigation();
   const points = placesToPoints(places);
-  const firstWithCoords = places.find((p) => p.lat != null && p.lng != null);
+  const firstWithCoords = places.find((p) => hasCoordinates(p));
   return (
     <View style={s.mapBlock}>
       <View style={s.mapHead}>
@@ -627,7 +672,7 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
   // Rows of either kind count — places and events (hydrated venue coords).
   const rowCoords = (r: CompassComparisonRow): { lat: number; lng: number } | null => {
     const src = r.kind === 'event' ? r.event : r.place;
-    return src?.lat != null && src?.lng != null ? { lat: src.lat, lng: src.lng } : null;
+    return hasCoordinates(src) ? { lat: src.lat, lng: src.lng } : null;
   };
   const coordRows = rows.filter((r) => rowCoords(r) != null);
   const points: CompassMiniMapPoint[] = coordRows.map((r) => {

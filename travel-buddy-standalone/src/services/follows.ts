@@ -64,6 +64,17 @@ interface FollowReceipt {
   status?: 'outgoing_pending' | 'friends';
 }
 
+// Only a receipt naming this traveler can change what the viewer sees.
+// A private connection may already have been reciprocated by the other person.
+export function confirmedFollowStatus(userId: string, response: FollowResult<FollowReceipt> | null) {
+  const data = response?.ok ? response.data : null;
+  if (!userId || !data || data.userId !== userId) return null;
+  if (data.following === true && !data.friendRequest && data.status == null) return 'following' as const;
+  if (data.following === false && data.friendRequest === true &&
+      (data.status === 'outgoing_pending' || data.status === 'friends')) return data.status;
+  return null;
+}
+
 export async function followUser(userId: string): Promise<FollowResult<FollowReceipt>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };

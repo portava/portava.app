@@ -20,7 +20,7 @@
  *  - labels carry no ids.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
@@ -106,7 +106,7 @@ describe('CompassTravelerRow — separate profile, Follow and More options', () 
   });
 
   it('Follow never opens the profile: pending is busy, and later taps do not fall through', async () => {
-    const request = deferred<{ ok: boolean }>();
+    const request = deferred<Awaited<ReturnType<typeof followUser>>>();
     follow.mockReturnValue(request.promise as never);
     await mount();
     const pressing = fireEvent.press(button('Follow Ada'));
@@ -118,7 +118,7 @@ describe('CompassTravelerRow — separate profile, Follow and More options', () 
     expect(follow).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
 
-    await act(async () => { request.resolve({ ok: true }); });
+    await act(async () => { request.resolve({ ok: true, data: { following: true, userId: ADA.data.userId } }); });
     await pressing;
     expect(button('Following Ada').props.accessibilityState).toMatchObject({ disabled: true, busy: false });
     // A tap on the finished "Following" button does not open the profile either.
@@ -136,16 +136,21 @@ describe('CompassTravelerRow — separate profile, Follow and More options', () 
   });
 
   it('a refused follow restores Follow and opens nothing', async () => {
-    follow.mockResolvedValueOnce({ ok: false } as never);
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    follow.mockResolvedValueOnce({ ok: false, data: null, message: 'private server detail' });
     await mount();
     await fireEvent.press(button('Follow Ada'));
     await waitFor(() => expect(button('Follow Ada').props.accessibilityState).toMatchObject({ busy: false, disabled: false }));
     expect(screen.queryByRole('button', { name: 'Following Ada' })).toBeNull();
+    expect(screen.getByText('Could not confirm. Try again.')).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith('Ada. Could not confirm. Try again.');
+    expect(screen.queryByText(/private server detail/)).toBeNull();
     expect(push).not.toHaveBeenCalled();
-    follow.mockResolvedValueOnce({ ok: true } as never);
+    follow.mockResolvedValueOnce({ ok: true, data: { following: true, userId: ADA.data.userId } });
     await fireEvent.press(button('Follow Ada'));
     await waitFor(() => expect(button('Following Ada')).toBeTruthy());
     expect(follow).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Could not confirm. Try again.')).toBeNull();
   });
 
   it('opening the profile never follows, by the screen-reader action or by touch', async () => {
@@ -195,4 +200,57 @@ describe('CompassTravelerRow — separate profile, Follow and More options', () 
     expect(follow).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['outgoing_pending', 'Requested to follow Kim'],
+  ['friends', 'Friends with Kim'],
+] as const)('renders the private %s receipt without granting profile access', async (status, label) => {
+  follow.mockResolvedValueOnce({ ok: true, data: { following: false, userId: KIM.data.userId, friendRequest: true, status } });
+  await mount();
+  await fireEvent.press(button('Request to follow Kim'));
+  expect(button(label).props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+  await fireEvent.press(screen.getByText('Kim'));
+  expect(screen.queryByRole('button', { name: /^Open Kim/ })).toBeNull();
+  expect(push).not.toHaveBeenCalled();
+});
+
+it('uses the acknowledged relationship when the profile changed since discovery', async () => {
+  follow.mockResolvedValueOnce({ ok: true, data: { following: false, userId: ADA.data.userId, friendRequest: true, status: 'outgoing_pending' } });
+  await mount();
+  await fireEvent.press(button('Follow Ada'));
+  expect(button('Requested to follow Ada')).toBeTruthy();
+  expect(screen.queryByText('Following Ada')).toBeNull();
+});
+
+it.each([
+  null, { following: true }, { userId: SAM.data.userId, following: true },
+  { following: false, userId: ADA.data.userId },
+  { following: true, userId: ADA.data.userId, friendRequest: true, status: 'friends' as const },
+])('leaves Follow retryable for a missing or conflicting confirmation %#', async (data) => {
+  follow.mockResolvedValueOnce({ ok: true, data });
+  await mount();
+  await fireEvent.press(button('Follow Ada'));
+  expect(button('Follow Ada').props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+  expect(screen.getByText('Could not confirm. Try again.')).toBeTruthy();
+  expect(push).not.toHaveBeenCalled();
+});
+
+it('releases a rejected follow and ignores an obsolete failure after a city change', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  follow.mockRejectedValueOnce(new Error('synthetic failure'));
+  await mount();
+  await fireEvent.press(button('Follow Ada'));
+  expect(button('Follow Ada').props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+  expect(announce).toHaveBeenCalledTimes(1);
+  const old = deferred<Awaited<ReturnType<typeof followUser>>>();
+  follow.mockReturnValueOnce(old.promise);
+  const pending = fireEvent.press(button('Follow Ada'));
+  await waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
+  await screen.rerender(<CompassTravelerRow city="York" />);
+  await screen.findByText('Ada');
+  await act(async () => { old.resolve({ ok: false, data: null }); });
+  await pending;
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Could not confirm. Try again.')).toBeNull();
 });

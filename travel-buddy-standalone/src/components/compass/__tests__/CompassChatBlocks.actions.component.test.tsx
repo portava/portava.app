@@ -17,11 +17,11 @@
  *  - Why and the confidence explanation never plan, navigate or open directions;
  *  - the card still opens on its own, by touch on its body and by the
  *    screen-reader action, through the same path;
- *  - actions that are unavailable are not offered, and a refused map link is quiet;
+ *  - actions that are unavailable are not offered, and a refused map link gives feedback;
  *  - labels carry no ids or recommendation tokens.
  */
 import React from 'react';
-import { Linking } from 'react-native';
+import { AccessibilityInfo, Linking } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { CompassChatBlocks } from '../CompassChatBlocks.tsx';
@@ -72,7 +72,7 @@ beforeEach(() => {
   why.mockResolvedValue({ ok: true, explanation: 'Synthetic: near your saved cafes', factors: [] } as never);
   openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
 });
-afterEach(() => openURL.mockRestore());
+afterEach(() => { jest.restoreAllMocks(); });
 
 describe('CompassChatBlocks — place card actions', () => {
   it('offers the card and each action inside it as separate named stops', async () => {
@@ -98,7 +98,8 @@ describe('CompassChatBlocks — place card actions', () => {
     expect(openURL).not.toHaveBeenCalled();
   });
 
-  it('Directions opens only the map link, and a refused link stays quiet and navigates nowhere', async () => {
+  it('Directions opens only the map link, and a refused link can be retried without navigation', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
     const plan = await mount([{ type: 'place_cards', places: [PLACE] }]);
     await fireEvent.press(button('Directions to Cafe Uno'));
     expect(openURL).toHaveBeenCalledTimes(1);
@@ -108,6 +109,12 @@ describe('CompassChatBlocks — place card actions', () => {
     await fireEvent.press(button('Directions to Cafe Uno'));
     await act(async () => {});
     expect(openURL).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Could not open directions. Try again.')).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith('Could not open directions. Try again.');
+    expect(screen.queryByText(/no maps app/)).toBeNull();
+    await fireEvent.press(button('Directions to Cafe Uno'));
+    expect(openURL).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Could not open directions. Try again.')).toBeNull();
     expect(pushMock).not.toHaveBeenCalled();
     expect(viewed).not.toHaveBeenCalled();
     expect(plan).not.toHaveBeenCalled();
@@ -206,4 +213,43 @@ describe('CompassChatBlocks — event card actions', () => {
     expect(pushMock).toHaveBeenCalledTimes(2);
     expect(pushMock).toHaveBeenLastCalledWith({ pathname: '/map', params: expect.objectContaining({ focusId: 'synthetic-event-1' }) });
   });
+});
+
+it('keeps confidence content open until an explicit dismissal or accessibility escape', async () => {
+  await mount([{ type: 'place_cards', places: [PLACE] }]);
+  const name = 'Data confidence: Community reported. Tap to learn what this means.';
+  const id = 'compass-confidence-synthetic-place-1-sheet';
+  await fireEvent.press(button(name));
+  await fireEvent.press(screen.getByTestId(id));
+  expect(screen.getByTestId(id).props.accessibilityViewIsModal).toBe(true);
+  await fireEvent(screen.getByTestId(id), 'accessibilityEscape');
+  expect(screen.queryByTestId(id)).toBeNull();
+  await fireEvent.press(button(name));
+  // The modal isolates assistive focus. Touch can still reach its sibling backdrop.
+  expect(screen.queryByTestId(id + '-backdrop')).toBeNull();
+  await fireEvent.press(screen.getByTestId(id + '-backdrop', { includeHiddenElements: true }));
+  expect(screen.queryByTestId(id)).toBeNull();
+  expect(pushMock).not.toHaveBeenCalled();
+  expect(viewed).not.toHaveBeenCalled();
+});
+
+it('withholds directions for non-finite and out-of-range coordinates', async () => {
+  await mount([{ type: 'place_cards', places: [
+    { ...PLACE, lat: Number.NaN }, { ...PLACE, id: 'b', lat: 94 }, { ...PLACE, id: 'c', lng: -184 },
+  ] }]);
+  expect(screen.queryAllByRole('button', { name: /Directions to/ })).toHaveLength(0);
+  expect(openURL).not.toHaveBeenCalled();
+});
+
+it('does not announce a late map failure after the card is removed', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  let refuse!: () => void;
+  openURL.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = () => reject(new Error('unavailable')); }));
+  await mount([{ type: 'place_cards', places: [PLACE] }]);
+  const pending = fireEvent.press(button('Directions to Cafe Uno'));
+  await waitFor(() => expect(openURL).toHaveBeenCalledTimes(1));
+  await screen.rerender(<CompassChatBlocks blocks={[]} />);
+  await act(async () => { refuse(); });
+  await pending;
+  expect(announce).not.toHaveBeenCalled();
 });

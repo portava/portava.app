@@ -499,10 +499,10 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           <View ref={mediaRef} testID="story-media" style={{ flex: 1 }} onLayout={onMediaLayout}>
             {isVideo ? <SharedVideoPlayer key={current.id} uri={current.media_url}
               autoplay={!held} onPositionChange={onProgress} onEnd={() => onVideoEnd(token)} style={{ flex: 1 }} /> :
-            <DisplayMediaImage key={current.id} uri={current.media_url} onLoad={ready} width={viewport.width} height={viewport.height} resizeMode="cover" />}
+            <DisplayMediaImage key={current.id} uri={current.media_url} alt={current.caption?.trim() || 'Photo story'} onLoad={ready} width={viewport.width} height={viewport.height} resizeMode="cover" />}
             {current.caption ? (
               <View style={s.captionBg}>
-                <Text style={s.caption}>{current.caption}</Text>
+                <Text style={s.caption} accessible={isVideo || loaded !== token}>{current.caption}</Text>
               </View>
             ) : null}
           </View>

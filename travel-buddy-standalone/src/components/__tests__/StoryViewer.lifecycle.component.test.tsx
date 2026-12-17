@@ -34,9 +34,11 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: { children: React.ReactNode }) => children }));
 // NOTE: intentionally exhaustive — media hydration signs URLs through the API.
 jest.mock('../ui/DisplayMediaImage.tsx', () => ({
-  DisplayMediaImage: ({ onLoad }: { onLoad: () => void }) => {
+  DisplayMediaImage: ({ onLoad, alt }: { onLoad: () => void; alt?: string }) => {
     require('react').useEffect(() => { onLoad(); }, [onLoad]);
-    return null;
+    return require('react').createElement(require('react-native').View, {
+      accessible: !!alt, accessibilityRole: 'image', accessibilityLabel: alt,
+    });
   },
 }));
 const mockVideo = jest.fn();
@@ -491,4 +493,19 @@ it('recognizes a created highlight with a failed link and does not offer to crea
   await fireEvent.press(screen.getByTestId('story-save-highlight'));
   expect(screen.getByText(/story link could not be saved/)).toBeTruthy();
   expect(screen.queryByTestId('story-save-highlight')).toBeNull();
+});
+
+it('gives each photo its own accessible description and leaves the video caption readable', async () => {
+  const stories = [story('first', { caption: '  On the pier  ' }), story('blank', { caption: '   ' }), story('none', { caption: null }), video('clip')];
+  await render(<StoryViewer visible feedUser={feedUser(stories) as never} onClose={() => {}} />);
+  expect(screen.getByRole('image', { name: 'On the pier' })).toBeTruthy();
+  expect(screen.getByText('On the pier').props.accessible).toBe(false);
+  for (const _ of [1, 2]) {
+    await press('Next story');
+    expect(screen.getByRole('image', { name: 'Photo story' })).toBeTruthy();
+    expect(screen.queryByRole('image', { name: 'On the pier' })).toBeNull();
+  }
+  await press('Next story');
+  expect(screen.queryByRole('image', { name: 'Photo story' })).toBeNull();
+  expect(screen.getByText('caption clip').props.accessible).not.toBe(false);
 });

@@ -25,9 +25,9 @@
  * see. A refusal, a failure and a person with nothing to say all render
  * identically here — nothing — so the client never infers from a silence.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert,
+  AccessibilityInfo, View, Text, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -42,7 +42,7 @@ import {
   fetchCompassTravelerMatches,
   type CompassTravelerResult,
 } from '../../services/compass.ts';
-import { followUser } from '../../services/follows.ts';
+import { confirmedFollowStatus, followUser } from '../../services/follows.ts';
 import { reportContent } from '../../services/reports.ts';
 import { blockUser } from '../../services/blocks.ts';
 
@@ -108,8 +108,16 @@ function TravelerSkeleton() {
 
 function TravelerCard({ item }: { item: CompassTravelerResult }) {
   const d = item.data;
-  const [followed, setFollowed] = useState(d.followStatus === 'following');
-  const [requested, setRequested] = useState(d.followStatus === 'requested');
+  const [relationship, setRelationship] = useState<'following' | 'friends' | 'outgoing_pending' | null>(
+    d.followStatus === 'following' ? 'following' : d.followStatus === 'requested' ? 'outgoing_pending' : null,
+  );
+  const followed = relationship === 'following';
+  const requested = relationship === 'outgoing_pending';
+  const friends = relationship === 'friends';
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const generation = useRef(0);
+  useLayoutEffect(() => () => { generation.current++; }, [d.userId]);
   const [inFlight, setInFlight] = useState(false);
   const [hidden, setHidden] = useState(false);
   // CP-02 — the Passport person card for this traveler. Null until it answers,
@@ -132,13 +140,28 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
   const initials = displayName.replace(/^@/, '').slice(0, 2).toUpperCase();
 
   const handleFollow = async () => {
-    if (followed || requested || inFlight) return;
+    if (relationship || pending.current) return;
+    const scope = currentDiscoveryScope();
+    const issued = generation.current;
+    pending.current = true;
+    setFailed(false);
     setInFlight(true);
-    const res = await followUser(d.userId);
+    let receipt = null;
+    try {
+      receipt = await followUser(d.userId);
+    } catch {
+      // Leave the last confirmed status intact on a failed token refresh.
+    }
+    if (issued !== generation.current) return;
     setInFlight(false);
-    if (res.ok) {
-      if (d.isPrivate) setRequested(true);
-      else setFollowed(true);
+    const status = confirmedFollowStatus(d.userId, receipt);
+    if (!isCurrentDiscoveryScope(scope)) { pending.current = false; return; }
+    if (status) {
+      setRelationship(status);
+    } else {
+      pending.current = false;
+      setFailed(true);
+      AccessibilityInfo.announceForAccessibility?.(`${displayName}. Could not confirm. Try again.`);
     }
   };
 
@@ -205,12 +228,13 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
     );
   };
 
-  const btnLabel = followed ? 'Following' : requested ? 'Requested' : d.isPrivate ? 'Request' : 'Follow';
-  const btnDisabled = followed || requested || inFlight;
+  const btnLabel = friends ? 'Friends' : followed ? 'Following' : requested ? 'Requested' : d.isPrivate ? 'Request' : 'Follow';
+  const btnDisabled = relationship !== null || inFlight;
   // What each control says: only what the card shows, never an id.
   const canOpenProfile = !d.isPrivate || followed;
   const identity = d.verified ? `${displayName}, verified` : displayName;
-  const followA11yLabel = followed ? `Following ${displayName}`
+  const followA11yLabel = friends ? `Friends with ${displayName}`
+    : followed ? `Following ${displayName}`
     : requested ? `Requested to follow ${displayName}`
     : d.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`;
 
@@ -284,7 +308,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       <Pressable
         style={({ pressed }) => [
           s.followBtn,
-          (followed || requested) && s.followedBtn,
+          relationship && s.followedBtn,
           (inFlight || btnDisabled) && { opacity: 0.7 },
           pressed && !btnDisabled && { opacity: 0.6 },
         ]}
@@ -295,10 +319,12 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
         accessibilityLabel={followA11yLabel}
         accessibilityState={{ disabled: btnDisabled, busy: inFlight }}
       >
-        <Text style={[s.followText, (followed || requested) && s.followedText]}>
+        <Text style={[s.followText, relationship && s.followedText]}>
           {btnLabel}
         </Text>
       </Pressable>
+
+      {failed ? <Text style={s.followError}>Could not confirm. Try again.</Text> : null}
 
       {/* Overflow — report / block */}
       <Pressable
@@ -498,6 +524,11 @@ const s = StyleSheet.create({
     fontSize: 11,
     color: color.onInk,
     fontWeight: '600',
+  },
+  followError: {
+    ...t.small,
+    color: color.ink,
+    textAlign: 'center',
   },
   followedText: {
     color: color.mute,
