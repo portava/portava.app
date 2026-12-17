@@ -30,7 +30,7 @@ export interface CancelRequestButtonProps {
 export function CancelRequestButton({ requestId, refreshing = false, onCancelled, onRecheck, isCurrent }: CancelRequestButtonProps) {
   const [busy, setBusy] = useState(false);
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
-  const prompt = useRef<symbol | null>(null);
+  const prompt = useRef<{ refreshed: boolean } | null>(null);
   const running = useRef<symbol | null>(null);
   useLayoutEffect(() => {
     setBusy(false);
@@ -41,18 +41,23 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
   // newest one settles, the last known request cannot authorize another tap.
   const pending = busy || refreshing;
   useLayoutEffect(() => {
-    if (refreshing) prompt.current = null;
+    if (refreshing && prompt.current) prompt.current.refreshed = true;
   }, [refreshing]);
 
   function ask() {
     if (pending || running.current || isCurrent?.() === false) return;
     const owner = captureObservedOwnerSnapshot();
     if (!owner?.isCurrent()) return;
-    const key = Symbol();
-    prompt.current = key;
+    const question = { refreshed: false };
+    prompt.current = question;
     async function confirm() {
-      if (prompt.current !== key || isCurrent?.() === false || !owner?.isCurrent() || running.current) return;
+      if (prompt.current !== question || isCurrent?.() === false || !owner?.isCurrent() || running.current) return;
       prompt.current = null;
+      if (question.refreshed) {
+        Alert.alert('Check request status', 'The app started checking this request again. No cancellation was sent. If the request is still pending, tap Cancel again.');
+        return;
+      }
+      const key = Symbol();
       running.current = key;
       setBusy(true);
       const result = await cancelMessageRequest(requestId).catch(() => null);
@@ -86,7 +91,7 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       return onRecheck?.();
     }
     Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [
-      { text: 'Keep waiting', style: 'cancel', onPress: () => { if (prompt.current === key) prompt.current = null; } },
+      { text: 'Keep waiting', style: 'cancel', onPress: () => { if (prompt.current === question) prompt.current = null; } },
       { text: 'Cancel request', style: 'destructive', onPress: () => { void confirm(); } },
     ]);
   }

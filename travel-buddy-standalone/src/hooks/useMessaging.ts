@@ -67,7 +67,8 @@ function makeClientId(): string {
 const unavailableRequest = { ok: false, data: null, errorKind: 'unauthenticated' } as const;
 const uncertainRequest = { ok: false, data: null, errorKind: 'db_error', message: 'Request status not confirmed.' } as const;
 
-function useRequestPage<T>(target: string | null | undefined, read: (id: string) => Promise<MsgResult<T>>, auto = true) {
+function useRequestPage<T>(target: string | null | undefined, read: (id: string) => Promise<MsgResult<T>>,
+  auto = true, pendingId?: (rows: T) => string | null) {
   const { userId, sessionRevision } = useSession();
   const social = useSocialVersion();
   const [revision, invalidate] = useState(0);
@@ -75,6 +76,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     const owner = captureObservedOwnerSnapshot();
     const state = {
       mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
+      reading: false, withdrawal: null as { id: string; read: Promise<void> } | null,
       current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
         && owner.isCurrent() && currentSocialVersion() === social,
     };
@@ -88,18 +90,32 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   const publish = useCallback((data: T | null, error: string | null = null) => {
     if (!scope.current()) return;
     ++scope.generation;
+    scope.reading = false;
+    scope.withdrawal = null;
     scope.rows = data;
     setPage({scope, loading:false, error, data});
   }, [scope]);
   const reload = useCallback(async () => {
     if (!target || !scope.current()) return;
     const gen = ++scope.generation;
+    scope.reading = true;
+    scope.withdrawal = null;
     setPage({scope, loading:true, error:null, data:scope.rows});
     const result = await read(target).catch(() => uncertainRequest);
     if (!scope.current() || gen !== scope.generation) return;
     if (result.ok && result.data) publish(result.data);
     else publish(null, 'Could not check message requests. Try again.');
   }, [scope, target, read, publish]);
+  // HTTP confirmation and the sender's own stream can arrive in either order.
+  // Share only that reread. A foreground refresh or reconnect still supersedes it.
+  const recheckWithdrawal = useCallback((id: string) => {
+    if (!scope.current() || !pendingId) return Promise.resolve();
+    if (scope.withdrawal?.id === id) return scope.withdrawal.read;
+    if (!scope.reading && scope.rows && pendingId(scope.rows) !== id) return Promise.resolve();
+    const read = reload();
+    scope.withdrawal = { id, read };
+    return read;
+  }, [scope, pendingId, reload]);
   useEffect(() => {
     if (auto) void reload();
     const listener = AppState.addEventListener('change', state => {
@@ -110,13 +126,20 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
       if (evt.type === 'user.blocked' || evt.type === 'access.revoked') {
         scope.mounted = false;
         invalidate(n => n + 1);
+      } else if (pendingId && evt.type === 'request.cancelled') {
+        const id = evt.payload?.requestId;
+        if (typeof id === 'string' && id.trim()) void recheckWithdrawal(id);
+      } else if (pendingId && evt.type === 'stream.resumed') {
+        // A request has no thread sequence to replay. Catch up after a missed
+        // commit even if an older status read is still in flight.
+        if (scope.reading || !scope.rows || pendingId(scope.rows)) void reload();
       } else if (evt.type === 'request.accepted' || evt.type === 'request.declined'
         || (target === 'inbox' && evt.type === 'request.created')) void reload();
     });
     return () => { unsubscribe(); listener.remove(); };
-  }, [auto, reload, scope, target]);
+  }, [auto, reload, scope, target, pendingId, recheckWithdrawal]);
   const current = page.scope === scope && scope.current();
-  return { scope, publish, reload, data: current ? page.data : null, loading: current && page.loading,
+  return { scope, publish, reload, recheckWithdrawal, data: current ? page.data : null, loading: current && page.loading,
     error: current ? page.error : target ? 'Message requests are unavailable.' : null };
 }
 
@@ -137,10 +160,16 @@ export function useMessagePermission(userId: string | null | undefined) {
   return { verdict: result?.verdict ?? null, result, loading, error, reload, send, isCurrent: scope.current };
 }
 
+const outgoingId = (row: {pending: boolean; requestId: string | null}) => row.pending ? row.requestId : null;
+
 export function useOutgoingRequestStatus(otherUserId: string | null | undefined) {
-  const { data, loading, reload, error, scope } = useRequestPage(otherUserId, getOutgoingRequestStatus);
+  const { data, loading, reload, recheckWithdrawal, error, scope } =
+    useRequestPage(otherUserId, getOutgoingRequestStatus, true, outgoingId);
   const pending = typeof data?.pending === 'boolean' ? data.pending : null;
-  return { pending, requestId: pending ? data?.requestId ?? null : null, loading, reload, error, isCurrent: scope.current };
+  const requestId = pending ? data?.requestId ?? null : null;
+  const refresh = useCallback(() => requestId ? recheckWithdrawal(requestId) : reload(),
+    [requestId, recheckWithdrawal, reload]);
+  return { pending, requestId, loading, reload: refresh, error, isCurrent: scope.current };
 }
 
 async function readRequestInbox() {
